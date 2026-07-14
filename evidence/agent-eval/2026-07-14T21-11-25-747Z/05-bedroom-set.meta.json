@@ -1,0 +1,40 @@
+{
+  "title": "Nora's Bedroom",
+  "summary": "Camera-ready bedroom with bed arrangement, wardrobe, window, and resident Nora.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 14828,
+    "outputTokens": 1842,
+    "totalTokens": 16670,
+    "cachedTokens": 14784,
+    "costUsdTicks": 76168000,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "31a8e4f4b2e2f6a06b68a0130f3eba12dae728a2c16c9a33db599f5bed345c28",
+  "primitiveCount": 56,
+  "labelCount": 12,
+  "entityCodes": [
+    "rm",
+    "bd",
+    "wr",
+    "et",
+    "fl",
+    "wd",
+    "person"
+  ],
+  "labels": [
+    "Rm",
+    "Bd 1",
+    "Wr 1",
+    "Et 1",
+    "Et 2",
+    "Fl 1",
+    "Bd 1",
+    "Et 1",
+    "Et 2",
+    "Wardrobe",
+    "Window",
+    "Nora"
+  ]
+}

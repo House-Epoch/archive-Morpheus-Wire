@@ -4,13 +4,13 @@
   "fixture": {
     "id": "gate4.settlement.40",
     "version": "1.0.0",
-    "stamp": "sha256:f8132bc6fa363b738a09599b23ddbe86fb06eeba77ea96fbc5610a3f60c9fa98"
+    "stamp": "sha256:adba418d69581628cce03d84df44689c1681ab2793d711efbf23e18cd8d8575d"
   },
   "semantics": {
     "valid": true,
     "objectCount": 40,
-    "worldHash": "sha256:f367b46e39c543efec0d938989d62940b3eee4d8a7c5ef89c16e1fddb051a98e",
-    "semanticDigest": "sha256:1ceadfd1aaf30e904a0db9966c62e9201f419deaf7b1c90716a6a7c6e0231148",
+    "worldHash": "sha256:3bd76b188a0f69b3ca6f244998dba0598e75d9519800bba8a562be25dddb3819",
+    "semanticDigest": "sha256:81ee96be6ab5e745df8476e9fda742d6f9546d65186dd984eddb13670882deb6",
     "semanticCounts": {
       "module.city.plaza": 1,
       "module.city.road": 20,
@@ -20,12 +20,12 @@
   },
   "texts": {
     "spatialLang": {
-      "bytes": 52,
-      "sha256": "sha256:1c4df20b129f80957120c206945707b46272b42f1ca6dd5a90f94de17c46520b"
+      "bytes": 118,
+      "sha256": "sha256:431740303049a01ce414a115858d02043401fcfac22ab0091bcf93ff0e2cbc36"
     },
     "prose": {
-      "bytes": 10458,
-      "sha256": "sha256:88d1afa596ae06173900d4e20f5043f2fe65653ecb0ec8f7fa8cc1a7b798a72b"
+      "bytes": 9775,
+      "sha256": "sha256:3d24222acfc7fa903150aee10a26a3eb398547f40f9c4547c802d3407a4f85e4"
     }
   },
   "certificate": {
@@ -37,32 +37,32 @@
       "id": "gate4.settlement.40",
       "version": "1.0.0",
       "objectCount": 40,
-      "semanticDigest": "sha256:1ceadfd1aaf30e904a0db9966c62e9201f419deaf7b1c90716a6a7c6e0231148",
-      "worldHash": "sha256:f367b46e39c543efec0d938989d62940b3eee4d8a7c5ef89c16e1fddb051a98e"
+      "semanticDigest": "sha256:81ee96be6ab5e745df8476e9fda742d6f9546d65186dd984eddb13670882deb6",
+      "worldHash": "sha256:3bd76b188a0f69b3ca6f244998dba0598e75d9519800bba8a562be25dddb3819"
     },
     "tokenizer": {
-      "id": "xai-evidence:gate4-xai-b52d31388b00ce7ad9c0",
+      "id": "xai-evidence:gate4-xai-134730c4269b872914df",
       "provider": "xai",
       "model": "grok-4.3",
       "tokenizerRevision": "xai-tokenize-text-v1",
       "mode": "usage-evidence",
-      "evidenceId": "gate4-xai-b52d31388b00ce7ad9c0",
+      "evidenceId": "gate4-xai-134730c4269b872914df",
       "authority": "xai-tokenizer"
     },
     "exactTexts": {
-      "spatialLangSha256": "sha256:1c4df20b129f80957120c206945707b46272b42f1ca6dd5a90f94de17c46520b",
-      "proseSha256": "sha256:88d1afa596ae06173900d4e20f5043f2fe65653ecb0ec8f7fa8cc1a7b798a72b"
+      "spatialLangSha256": "sha256:431740303049a01ce414a115858d02043401fcfac22ab0091bcf93ff0e2cbc36",
+      "proseSha256": "sha256:3d24222acfc7fa903150aee10a26a3eb398547f40f9c4547c802d3407a4f85e4"
     },
     "measurements": {
-      "spatialLangTokens": 30,
-      "proseTokens": 3871,
-      "compressionRatio": 129.033333,
-      "tokenReductionPercent": 99.225006
+      "spatialLangTokens": 61,
+      "proseTokens": 3582,
+      "compressionRatio": 58.721311,
+      "tokenReductionPercent": 98.297041
     },
     "blockers": [],
     "watermark": null,
-    "headline": "For fixture gate4.settlement.40, SpatialLang used 30 tokens versus 3871 prose tokens (129.033333x).",
-    "stamp": "sha256:836ee740a5a0f466b9c30105cc068d5bed2026b8d2d79a9421f8e4641d407857"
+    "headline": "For fixture gate4.settlement.40, SpatialLang used 61 tokens versus 3582 prose tokens (58.721311x).",
+    "stamp": "sha256:ef95278667552a59c3bf92616638b9dd0fd4ee402920884a2958429cb2d44423"
   },
-  "stamp": "sha256:ae079f479432e1b849265d21bd8313d6cc6fd829f2278a1ecd3911a81c41a969"
+  "stamp": "sha256:17f8377c16d010a982dc360ae68ea2ce0b5374696140ce5391ba97f2bb1edfa3"
 }

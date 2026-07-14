@@ -1,0 +1,2586 @@
+{
+  "format": "spatiallang-xai-mnemonic-token-inventory",
+  "formatVersion": "1.0.0",
+  "provider": "xai",
+  "model": "grok-4.3",
+  "tokenizerRevision": "xai-tokenize-text-v1",
+  "endpoint": "/v1/tokenize-text",
+  "registry": {
+    "id": "spatiallang.core",
+    "version": "3.8.0"
+  },
+  "concurrency": 1,
+  "totalMnemonics": 171,
+  "uniqueTextsMeasured": 164,
+  "singleTokenCount": 171,
+  "multiTokenCount": 0,
+  "multiTokenCodes": [],
+  "rows": [
+    {
+      "namespace": "object",
+      "code": "cu",
+      "id": "primitive.cube",
+      "textSha256": "sha256:e67be79550661604d9b9c646911c80d74f6c691613224c207fa7088c20698acd",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        12642
+      ],
+      "stringTokens": [
+        "cu"
+      ],
+      "requestId": "72486796-c59e-9eeb-b953-ae631c6c4e77"
+    },
+    {
+      "namespace": "object",
+      "code": "bx",
+      "id": "primitive.box",
+      "textSha256": "sha256:3ff1726cd4437f1f30e268f95c9e56d7d77ddbaa40ef94d7fb376882e9c32ada",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        31362
+      ],
+      "stringTokens": [
+        "bx"
+      ],
+      "requestId": "2b501984-45d4-92a6-966d-d53284e2a475"
+    },
+    {
+      "namespace": "object",
+      "code": "pl",
+      "id": "primitive.pillar",
+      "textSha256": "sha256:3485639faf1591f3c16f295198e9389db5b33c949587ec48663597d4e00299d5",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        563
+      ],
+      "stringTokens": [
+        "pl"
+      ],
+      "requestId": "2bd3b9b7-30af-93c1-8eef-6cfcca497dc8"
+    },
+    {
+      "namespace": "object",
+      "code": "sp",
+      "id": "primitive.sphere",
+      "textSha256": "sha256:be18b85f77fc024db379acf19e8a1ce62307ab7bb1bca395389ecfc2dafaf741",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        870
+      ],
+      "stringTokens": [
+        "sp"
+      ],
+      "requestId": "7c85d14a-0363-9936-b4fc-6afa2f40738e"
+    },
+    {
+      "namespace": "object",
+      "code": "py",
+      "id": "primitive.pyramid",
+      "textSha256": "sha256:6e491c02882ac36e3bcaaac4d151d4b2793135d4482adf227b1b730cdd90b46d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        3850
+      ],
+      "stringTokens": [
+        "py"
+      ],
+      "requestId": "5ea0afeb-a003-95c8-874f-7fb27454fc8a"
+    },
+    {
+      "namespace": "object",
+      "code": "cp",
+      "id": "primitive.disk",
+      "textSha256": "sha256:e44b4bd707c540bca8615b21f850fb41e02029701df241d179c1a5f3acbf5bf1",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        9754
+      ],
+      "stringTokens": [
+        "cp"
+      ],
+      "requestId": "8756acb1-48fc-9d10-b915-abb7f0b9d64f"
+    },
+    {
+      "namespace": "object",
+      "code": "st",
+      "id": "primitive.strip",
+      "textSha256": "sha256:56af4bde70a47ae7d0f1ebb30e45ed336165d5c9ec00ba9a92311e33a4256d74",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        431
+      ],
+      "stringTokens": [
+        "st"
+      ],
+      "requestId": "3933f1eb-917b-9bd2-8ce1-3aade6a0d3a9"
+    },
+    {
+      "namespace": "object",
+      "code": "ch",
+      "id": "mesh.furniture.chair",
+      "textSha256": "sha256:343677762813eaeb65704cc8d9e96f7a444ba0cca92ff861af7f68648b3e6ef1",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        475
+      ],
+      "stringTokens": [
+        "ch"
+      ],
+      "requestId": "6803abff-3954-9b07-9cf3-b9b27b26aecc"
+    },
+    {
+      "namespace": "object",
+      "code": "tb",
+      "id": "mesh.furniture.table",
+      "textSha256": "sha256:7aa5ae9ecf82f6fc5208ecd0940fd71d50cd4ac596fccac2ede05af806a87b6e",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        32838
+      ],
+      "stringTokens": [
+        "tb"
+      ],
+      "requestId": "64b6f15b-c18f-99ac-83f8-9271b39fdaec"
+    },
+    {
+      "namespace": "object",
+      "code": "dk",
+      "id": "mesh.furniture.desk",
+      "textSha256": "sha256:867b4bf4357a7c0e415ffd537f61ea8785dd47113104000b534a130c98a42ce8",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        8089
+      ],
+      "stringTokens": [
+        "dk"
+      ],
+      "requestId": "40197911-a77a-9999-b708-5e99124dfacf"
+    },
+    {
+      "namespace": "object",
+      "code": "bd",
+      "id": "mesh.furniture.bed",
+      "textSha256": "sha256:5e657ff6158d3e2a6d23e2a523917a2305acee9423365e268695c4b7b8919f4c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        9405
+      ],
+      "stringTokens": [
+        "bd"
+      ],
+      "requestId": "16a5221e-f6c7-9747-b5f5-1dbf3beab318"
+    },
+    {
+      "namespace": "object",
+      "code": "et",
+      "id": "mesh.furniture.end_table",
+      "textSha256": "sha256:f056b8cae37dc3ed60ee52da9a2951f8a6c531fe3222a3ad6835dbdd905c7d2a",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        426
+      ],
+      "stringTokens": [
+        "et"
+      ],
+      "requestId": "fa422aea-bab9-9033-bc6b-871ec3b6cfc9"
+    },
+    {
+      "namespace": "object",
+      "code": "sh",
+      "id": "mesh.storage.shelf",
+      "textSha256": "sha256:89c4ec9f6b3f1086b158d8ef03dfe8155e6f79d9e66434b8f9b3432fe8720e50",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        1236
+      ],
+      "stringTokens": [
+        "sh"
+      ],
+      "requestId": "1caa4716-dc3e-9e4e-b23b-efdf2296e420"
+    },
+    {
+      "namespace": "object",
+      "code": "cb",
+      "id": "mesh.storage.cabinet",
+      "textSha256": "sha256:103d6254a6d94bacc82e822885185f56c69cb799ec5124c0aa405e386975151b",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        11232
+      ],
+      "stringTokens": [
+        "cb"
+      ],
+      "requestId": "9296f6a4-1af8-903f-b3f7-e5ffcd504eb4"
+    },
+    {
+      "namespace": "object",
+      "code": "cn",
+      "id": "mesh.furniture.counter",
+      "textSha256": "sha256:ff2082aa78aea80a27cb4fb91f0350153702c16dce790a77f0bb0bfbf6899977",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        24455
+      ],
+      "stringTokens": [
+        "cn"
+      ],
+      "requestId": "59e70679-c310-9d9a-8a07-dfce2ca4b0be"
+    },
+    {
+      "namespace": "object",
+      "code": "sk",
+      "id": "mesh.fixture.sink",
+      "textSha256": "sha256:32b56ed53348a8587f30c90e5c6406df95d3b8ab1130b1da62bcf492a8ed8a63",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        2428
+      ],
+      "stringTokens": [
+        "sk"
+      ],
+      "requestId": "858399a2-86a8-9795-8e6b-fbba161167b1"
+    },
+    {
+      "namespace": "object",
+      "code": "ks",
+      "id": "mesh.fixture.kitchen_sink",
+      "textSha256": "sha256:59548661e252a6f235e5d2da3e691a4d02d3729716a025f19de0af07638a70d3",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        2574
+      ],
+      "stringTokens": [
+        "ks"
+      ],
+      "requestId": "9de73cf3-8ec5-9125-b549-ce3e48c1546d"
+    },
+    {
+      "namespace": "object",
+      "code": "tl",
+      "id": "mesh.fixture.toilet",
+      "textSha256": "sha256:e66016570cfafca08140913fe701f02954a11fde7f8660500a617597fd17e09d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        17902
+      ],
+      "stringTokens": [
+        "tl"
+      ],
+      "requestId": "b05b54cb-2f81-9e21-a902-a775f92be786"
+    },
+    {
+      "namespace": "object",
+      "code": "fr",
+      "id": "mesh.appliance.refrigerator",
+      "textSha256": "sha256:67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        1130
+      ],
+      "stringTokens": [
+        "fr"
+      ],
+      "requestId": "9e8f15ac-5be8-95ac-814a-2cf900673fa0"
+    },
+    {
+      "namespace": "object",
+      "code": "dr",
+      "id": "mesh.architecture.door",
+      "textSha256": "sha256:a6b988796bd91c209657d13fc7c14b8a7c9652cec0232f97046adb2e916ed5cc",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        5100
+      ],
+      "stringTokens": [
+        "dr"
+      ],
+      "requestId": "dd2bfa3f-e0f8-94ba-8a50-e23ea522c7a9"
+    },
+    {
+      "namespace": "object",
+      "code": "wd",
+      "id": "mesh.architecture.window",
+      "textSha256": "sha256:aeefbb670b0875997e7748e0f26be80a7d859410202123635792e413f8d0dfbe",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        11282
+      ],
+      "stringTokens": [
+        "wd"
+      ],
+      "requestId": "04fde804-5953-9943-bde2-0f21ad32772d"
+    },
+    {
+      "namespace": "object",
+      "code": "sr",
+      "id": "module.building.stair",
+      "textSha256": "sha256:cc8844298c08e2fb7ba75080b9fad6fbd23d63bf3534c713e87ad87cee8f5b57",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        26111
+      ],
+      "stringTokens": [
+        "sr"
+      ],
+      "requestId": "0cbec12e-adca-903f-b406-357deda9d60e"
+    },
+    {
+      "namespace": "object",
+      "code": "hw",
+      "id": "module.building.hallway",
+      "textSha256": "sha256:91660cd41bd4fe159351ab036b7ca3e998602a9fec70b362ca11e0177fe706e3",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        41173
+      ],
+      "stringTokens": [
+        "hw"
+      ],
+      "requestId": "9b238acf-fe85-9cf6-83e5-1d3774400e69"
+    },
+    {
+      "namespace": "object",
+      "code": "rm",
+      "id": "module.building.room",
+      "textSha256": "sha256:58466ebdd352f801198118e294e38715f864985fd87977f348bfcd7db62e7c76",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        735
+      ],
+      "stringTokens": [
+        "rm"
+      ],
+      "requestId": "6aed8c8c-f02a-9750-8834-04e2c5c10b18"
+    },
+    {
+      "namespace": "object",
+      "code": "sg",
+      "id": "prefab.architecture.stage",
+      "textSha256": "sha256:88195283220112932b02b8aa03dc289106f478e998cadaeeea2e181f8aa1a01d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        3727
+      ],
+      "stringTokens": [
+        "sg"
+      ],
+      "requestId": "9788980b-bd41-9072-8418-d2aa9c2ad75b"
+    },
+    {
+      "namespace": "object",
+      "code": "hs",
+      "id": "prefab.building.house",
+      "textSha256": "sha256:780f86745746934c7b4b0421ceb9d2be1d38468084a9b74ae13668c20099e828",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        10230
+      ],
+      "stringTokens": [
+        "hs"
+      ],
+      "requestId": "c80ca395-9aa0-9e8c-9914-c8ea24749eed"
+    },
+    {
+      "namespace": "object",
+      "code": "sy",
+      "id": "prefab.building.skyscraper",
+      "textSha256": "sha256:8ff5d4f4e62aec1b3c0c12373c825c090a388e183635cfcea8b398cfe845bed0",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        35176
+      ],
+      "stringTokens": [
+        "sy"
+      ],
+      "requestId": "85bbb7f7-a448-9147-bb10-6e2215e5cb31"
+    },
+    {
+      "namespace": "object",
+      "code": "bl",
+      "id": "module.building.balcony",
+      "textSha256": "sha256:29d9489564c875d731108c8fbd8dfa3e698ca20be4c00878dda716de8c993b97",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        1451
+      ],
+      "stringTokens": [
+        "bl"
+      ],
+      "requestId": "e57ada45-0e7d-99fa-8305-9de352dc4dcf"
+    },
+    {
+      "namespace": "object",
+      "code": "fe",
+      "id": "module.building.fire_escape",
+      "textSha256": "sha256:2c9dcded5b6e7e0ee0e0dc6555b45b9ac044efd2b6daa1a1982c3887ddc6d6d4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        2015
+      ],
+      "stringTokens": [
+        "fe"
+      ],
+      "requestId": "7549239a-b9d5-9c55-8041-4d9bc0390f79"
+    },
+    {
+      "namespace": "object",
+      "code": "ya",
+      "id": "module.site.yard",
+      "textSha256": "sha256:6663103a3e47efc879ea31fa38458be23be0ce0895f3d8b27b7ea19a1120b3d4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        6208
+      ],
+      "stringTokens": [
+        "ya"
+      ],
+      "requestId": "9c17df0e-1b74-986a-8214-464db3dc123a"
+    },
+    {
+      "namespace": "object",
+      "code": "fn",
+      "id": "mesh.architecture.fence",
+      "textSha256": "sha256:0f1e18bb4143dc4be22e61ea4deb0491c2bf7018c6504ad631038aed5ca4a0ca",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        13546
+      ],
+      "stringTokens": [
+        "fn"
+      ],
+      "requestId": "dd838719-d44c-9400-bde6-41dd40771618"
+    },
+    {
+      "namespace": "object",
+      "code": "rl",
+      "id": "mesh.architecture.railing",
+      "textSha256": "sha256:52df7f2f1048dc2201a77314d0f8b6896e89a31c0d6f679874a9f29a4dea2bf3",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        4119
+      ],
+      "stringTokens": [
+        "rl"
+      ],
+      "requestId": "f19520f2-5b7e-90d3-bc5e-1f101c8de042"
+    },
+    {
+      "namespace": "object",
+      "code": "lp",
+      "id": "mesh.fixture.lamp_post",
+      "textSha256": "sha256:0a7aacae9b43f934498185566d2a865ef93d4f4c4488c60d085f5b268c949825",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        25553
+      ],
+      "stringTokens": [
+        "lp"
+      ],
+      "requestId": "9bb90d3f-9e4f-985b-81f3-aaa1e7b92c14"
+    },
+    {
+      "namespace": "object",
+      "code": "rd",
+      "id": "module.city.road",
+      "textSha256": "sha256:4573a839ffe27bbd6a9305d6ea6617b7332a5cb8659fbfdc256fe917eda0a79e",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        7198
+      ],
+      "stringTokens": [
+        "rd"
+      ],
+      "requestId": "37a437e5-cb5f-94d0-8003-cdc3d00c2179"
+    },
+    {
+      "namespace": "object",
+      "code": "pz",
+      "id": "module.city.plaza",
+      "textSha256": "sha256:917adf1964c2772112669d809de9655b97ab6fb11242f802489b9689436e5a5a",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        113817
+      ],
+      "stringTokens": [
+        "pz"
+      ],
+      "requestId": "9d0ee3b4-baa9-9311-811f-6d41b24cf37b"
+    },
+    {
+      "namespace": "object",
+      "code": "ml",
+      "id": "prefab.city.mall",
+      "textSha256": "sha256:5d58d41913d9fea4e42cecd7a5d1b692aa6d0d792977ad7c6d6bb1507e8f3dbd",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        1419
+      ],
+      "stringTokens": [
+        "ml"
+      ],
+      "requestId": "8ca2bdad-12c2-9f76-945e-84495813955f"
+    },
+    {
+      "namespace": "object",
+      "code": "gs",
+      "id": "prefab.city.gas_station",
+      "textSha256": "sha256:7a5443b6636713baa6350c1cf3ec620b2771a8d411ea3180c5d46b502b9ab77d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        4956
+      ],
+      "stringTokens": [
+        "gs"
+      ],
+      "requestId": "522232b9-e11d-9174-9fe1-31604521db62"
+    },
+    {
+      "namespace": "object",
+      "code": "cab",
+      "id": "prefab.building.shack",
+      "textSha256": "sha256:6548d955790a22925c1e23508ec4e2bffb8e45d80261b4b2c1f9d8c9b0d152b6",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        82296
+      ],
+      "stringTokens": [
+        "cab"
+      ],
+      "requestId": "d8363fd8-04f3-901a-b17c-1fd67a285806"
+    },
+    {
+      "namespace": "object",
+      "code": "tr",
+      "id": "mesh.vegetation.tree",
+      "textSha256": "sha256:7817bb812e82168bd48fe1ea6783078d42be37e8db9bdaafdac5c45804aca64f",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        574
+      ],
+      "stringTokens": [
+        "tr"
+      ],
+      "requestId": "f12822de-e735-9d25-a636-893870491c75"
+    },
+    {
+      "namespace": "object",
+      "code": "bu",
+      "id": "mesh.vegetation.bush",
+      "textSha256": "sha256:9508394fe63a491fdcc07886367a676baac5e1207bfcc5ae13b08f37b3a31b49",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        10928
+      ],
+      "stringTokens": [
+        "bu"
+      ],
+      "requestId": "470f2ab3-2f0b-932e-966f-81164f1465ed"
+    },
+    {
+      "namespace": "object",
+      "code": "mq",
+      "id": "mesh.actor.mannequin_prop",
+      "textSha256": "sha256:d4a2b734a5b9d5aa8ee44521d918cb4070398bb383c1d07e6dc8be6ca910bb26",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        49042
+      ],
+      "stringTokens": [
+        "mq"
+      ],
+      "requestId": "35f7fa0b-6cca-9d2a-8350-0852a7878e5e"
+    },
+    {
+      "namespace": "object",
+      "code": "cr",
+      "id": "mesh.vehicle.car",
+      "textSha256": "sha256:2b6bdfb2a0c30eaf5b7e128575ecc13354d74315c22edafa1141ea3445cefc5d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        6214
+      ],
+      "stringTokens": [
+        "cr"
+      ],
+      "requestId": "9b5d8b7d-3580-9151-8bc3-1e13d3f75852"
+    },
+    {
+      "namespace": "object",
+      "code": "tk",
+      "id": "mesh.vehicle.truck",
+      "textSha256": "sha256:1ec22d56dbbc91e849b00643bc4f10eb764441c93bde5c6090fe81db55cf6932",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        11109
+      ],
+      "stringTokens": [
+        "tk"
+      ],
+      "requestId": "ef301ff9-ffbf-9c6c-8fd5-2f34237560be"
+    },
+    {
+      "namespace": "object",
+      "code": "pn",
+      "id": "mesh.vehicle.aircraft",
+      "textSha256": "sha256:589f2376ee2c18afc70b92a242c05ad78ee09efdf41f609cede2df6ff7e6efc2",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        21283
+      ],
+      "stringTokens": [
+        "pn"
+      ],
+      "requestId": "f786e6fd-51f8-9ca3-a22d-42e8d8386a36"
+    },
+    {
+      "namespace": "object",
+      "code": "wl",
+      "id": "mesh.architecture.wall_segment",
+      "textSha256": "sha256:9d709a05ea3ef8e47d527b1ad766e60447b90f0cb58c3b5ba9a77c30e53b0f4c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        39269
+      ],
+      "stringTokens": [
+        "wl"
+      ],
+      "requestId": "1d165c8f-4211-9808-8e9c-76d0041b72b9"
+    },
+    {
+      "namespace": "object",
+      "code": "pad",
+      "id": "mesh.architecture.floor_slab",
+      "textSha256": "sha256:f563fcd3fb8578799b80b370673b693ec2a72ea5fdff9aa08e633d4e90f448eb",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        17050
+      ],
+      "stringTokens": [
+        "pad"
+      ],
+      "requestId": "09c9c401-ac07-9b52-96ef-b01635a5fb47"
+    },
+    {
+      "namespace": "object",
+      "code": "cov",
+      "id": "mesh.architecture.ceiling",
+      "textSha256": "sha256:b545b0ddb892c70cdb7470b7e9a7b350ab80f9a9f600cb696beaa5e4ca743da4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        38659
+      ],
+      "stringTokens": [
+        "cov"
+      ],
+      "requestId": "ab9bb053-e4d7-965e-b3fe-9bbcf8ef9e1f"
+    },
+    {
+      "namespace": "object",
+      "code": "rf",
+      "id": "mesh.architecture.roof",
+      "textSha256": "sha256:54e67ab9c29a6cfd19408098a96b2a40ede7e06aadcf77336da0dd2b57f25ba7",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        16988
+      ],
+      "stringTokens": [
+        "rf"
+      ],
+      "requestId": "e551464b-b36d-9798-adb4-ce205c79f4d4"
+    },
+    {
+      "namespace": "object",
+      "code": "gt",
+      "id": "mesh.architecture.gate",
+      "textSha256": "sha256:e294affa6863e16fbecdff7cffbaf1237a8f2ee2ab2805bb3cacc7fc16d079b2",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        5002
+      ],
+      "stringTokens": [
+        "gt"
+      ],
+      "requestId": "da8e21aa-0c92-92a8-bd85-f344dbcefcec"
+    },
+    {
+      "namespace": "object",
+      "code": "gd",
+      "id": "mesh.architecture.garage_door",
+      "textSha256": "sha256:2b88144311832d59ef138600c90be12a821c7cf01a9dc56a925893325c0af99f",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        40758
+      ],
+      "stringTokens": [
+        "gd"
+      ],
+      "requestId": "60eedd5f-cbdb-992c-a008-1a5bdeaf48ac"
+    },
+    {
+      "namespace": "object",
+      "code": "cm",
+      "id": "mesh.architecture.column",
+      "textSha256": "sha256:b5039c325d7107d60895787cd759095631d3fe594913e6ff284434b254a46b4c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        6210
+      ],
+      "stringTokens": [
+        "cm"
+      ],
+      "requestId": "daa1f244-b00e-9690-bcc5-661cfaba542a"
+    },
+    {
+      "namespace": "object",
+      "code": "rp",
+      "id": "mesh.architecture.ramp",
+      "textSha256": "sha256:796e80c7e5bf8a48cb603f229eeec578ec72443dbfe37710cc80de67228c6713",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        43624
+      ],
+      "stringTokens": [
+        "rp"
+      ],
+      "requestId": "fa94ec9f-17ca-9774-aa45-49231a3c9772"
+    },
+    {
+      "namespace": "object",
+      "code": "ld",
+      "id": "mesh.architecture.ladder",
+      "textSha256": "sha256:e5a08ffd3d7509c66e79642edbdcd8ed889269a7164c718afca541304188423d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        629
+      ],
+      "stringTokens": [
+        "ld"
+      ],
+      "requestId": "a8fb5a77-64ec-907b-b535-603f187528eb"
+    },
+    {
+      "namespace": "object",
+      "code": "el",
+      "id": "module.building.elevator",
+      "textSha256": "sha256:d65c3e892354b17a4c032593974d46bc8732c6c0b1ce56edf0c95511d1749cf5",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        428
+      ],
+      "stringTokens": [
+        "el"
+      ],
+      "requestId": "e752e87a-b13c-93ef-ab2f-cc7f9572b7c9"
+    },
+    {
+      "namespace": "object",
+      "code": "bg",
+      "id": "mesh.architecture.bridge",
+      "textSha256": "sha256:3f14db6ed20043e880a29460790f5f5cec2a7d38c41795e59fdac71789322af2",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        16492
+      ],
+      "stringTokens": [
+        "bg"
+      ],
+      "requestId": "85f2c66c-fa3b-9d91-9da5-afda0aa49275"
+    },
+    {
+      "namespace": "object",
+      "code": "scf",
+      "id": "mesh.architecture.scaffold",
+      "textSha256": "sha256:7032613e87a7c012203093144d5f1b1854643826832ffa09a34b6d8ef7cf76e5",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        84457
+      ],
+      "stringTokens": [
+        "scf"
+      ],
+      "requestId": "a55af675-bea0-944b-9e96-ede227640b2e"
+    },
+    {
+      "namespace": "object",
+      "code": "cat",
+      "id": "mesh.architecture.catwalk",
+      "textSha256": "sha256:77af778b51abd4a3c51c5ddd97204a9c3ae614ebccb75a606c3b6865aed6744e",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        7787
+      ],
+      "stringTokens": [
+        "cat"
+      ],
+      "requestId": "62ffb9e6-04a0-9c75-a189-4ef5a02ec6de"
+    },
+    {
+      "namespace": "object",
+      "code": "cur",
+      "id": "mesh.architecture.curtain",
+      "textSha256": "sha256:b3ca0b199c8a9e6ff2836cd49979cfc8b8f31936f91ac36a77e04e59c3c7eccf",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        2791
+      ],
+      "stringTokens": [
+        "cur"
+      ],
+      "requestId": "4715a5c9-cf97-97f1-b38b-8fa8302cd6c3"
+    },
+    {
+      "namespace": "object",
+      "code": "sf",
+      "id": "mesh.furniture.sofa",
+      "textSha256": "sha256:2df44271fb4e3dff8d32905bb983cba17112f8ea76ad368e969c85927f123423",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        23011
+      ],
+      "stringTokens": [
+        "sf"
+      ],
+      "requestId": "0f5547a7-23fd-9cb5-8b3a-e91f01dc9c71"
+    },
+    {
+      "namespace": "object",
+      "code": "ac",
+      "id": "mesh.furniture.armchair",
+      "textSha256": "sha256:f45de51cdef30991551e41e882dd7b5404799648a0a00753f44fc966e6153fc1",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        450
+      ],
+      "stringTokens": [
+        "ac"
+      ],
+      "requestId": "33c478d2-abf4-977e-af0a-9b7f167f68f6"
+    },
+    {
+      "namespace": "object",
+      "code": "bn",
+      "id": "mesh.furniture.bench",
+      "textSha256": "sha256:c81b021331344adcdd57a84413824fe14faa33769d9982e13d00c260e643b0f7",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        17492
+      ],
+      "stringTokens": [
+        "bn"
+      ],
+      "requestId": "c2537235-3721-9a7b-a82d-119de82db0e1"
+    },
+    {
+      "namespace": "object",
+      "code": "bs",
+      "id": "mesh.furniture.barstool",
+      "textSha256": "sha256:8185d5e4c340bf13a2f2933e13c90727a16ea6991a2314f36bfa5eadfe58fb87",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        2209
+      ],
+      "stringTokens": [
+        "bs"
+      ],
+      "requestId": "93514c11-f455-960e-9750-eca6a3c61039"
+    },
+    {
+      "namespace": "object",
+      "code": "bo",
+      "id": "mesh.furniture.booth",
+      "textSha256": "sha256:3d099d0f13df9d0bb4427a6ce99d61b988861761e286d6e34b17d6371b46b13f",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        2019
+      ],
+      "stringTokens": [
+        "bo"
+      ],
+      "requestId": "f260f012-4417-975b-b044-880568717ffa"
+    },
+    {
+      "namespace": "object",
+      "code": "bt",
+      "id": "mesh.fixture.bathtub",
+      "textSha256": "sha256:5e73d6d7edd38daeae9f10721987e301e4d4b5421e88eb17063ac5a41b168273",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        12669
+      ],
+      "stringTokens": [
+        "bt"
+      ],
+      "requestId": "cabd824c-914e-9dde-8751-c2dedb848058"
+    },
+    {
+      "namespace": "object",
+      "code": "ct",
+      "id": "mesh.furniture.coffee_table",
+      "textSha256": "sha256:f8dcb34308e5c69f46a33cafa62bd922476b18c78a114eb144e34a5e374f7d60",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        429
+      ],
+      "stringTokens": [
+        "ct"
+      ],
+      "requestId": "d8699417-09ec-9077-a193-283e3a22b7cf"
+    },
+    {
+      "namespace": "object",
+      "code": "is",
+      "id": "mesh.furniture.kitchen_island",
+      "textSha256": "sha256:fa51fd49abf67705d6a35d18218c115ff5633aec1f9ebfdc9d5d4956416f57f6",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        401
+      ],
+      "stringTokens": [
+        "is"
+      ],
+      "requestId": "6b3cdbb4-ca84-9855-820b-2fb687bdde1b"
+    },
+    {
+      "namespace": "object",
+      "code": "ba",
+      "id": "mesh.furniture.bar_counter",
+      "textSha256": "sha256:970f519c2cadbcefb1e81694f904bc6229dd2a8300e98c6d0d4fc4bfca584140",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        3220
+      ],
+      "stringTokens": [
+        "ba"
+      ],
+      "requestId": "75062a9d-a09f-9a10-8552-0264f63cfacc"
+    },
+    {
+      "namespace": "object",
+      "code": "sv",
+      "id": "mesh.appliance.stove_oven",
+      "textSha256": "sha256:afac70e63187b00e8fc5f50d7a23eeeae956e72af28c5ecd25e1cc664811ce6e",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        5469
+      ],
+      "stringTokens": [
+        "sv"
+      ],
+      "requestId": "c8a8515a-097a-98bc-b151-f631acead5dc"
+    },
+    {
+      "namespace": "object",
+      "code": "mw",
+      "id": "mesh.appliance.microwave",
+      "textSha256": "sha256:bade9ea57931f2ef43df04da9c1afc263971bca2cc9d0eb931f88ae8293323a9",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        37886
+      ],
+      "stringTokens": [
+        "mw"
+      ],
+      "requestId": "b5fef214-3d0a-9ccd-865a-9857ef3be438"
+    },
+    {
+      "namespace": "object",
+      "code": "dw",
+      "id": "mesh.appliance.dishwasher",
+      "textSha256": "sha256:b2608d57488c00156d82401ba5114dc1eddbae104173c08bfa061c1a24019423",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        44711
+      ],
+      "stringTokens": [
+        "dw"
+      ],
+      "requestId": "95f3dddb-3091-979c-af8e-3876d18afb9e"
+    },
+    {
+      "namespace": "object",
+      "code": "wm",
+      "id": "mesh.appliance.washer",
+      "textSha256": "sha256:1a6c21b2d495962c3f8cc9aae253669c33f781ca27a3d5474eeca4006e8abd98",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        34253
+      ],
+      "stringTokens": [
+        "wm"
+      ],
+      "requestId": "b3df5e30-6084-9de3-b335-ff56ee2c8b45"
+    },
+    {
+      "namespace": "object",
+      "code": "dy",
+      "id": "mesh.appliance.dryer",
+      "textSha256": "sha256:aa1be933fec0f68c7d1ef42b15259b73f88c582d5f535753d9ad647394deefe8",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        6882
+      ],
+      "stringTokens": [
+        "dy"
+      ],
+      "requestId": "019b7ae3-368f-9f30-ad9f-b8aa83011ea0"
+    },
+    {
+      "namespace": "object",
+      "code": "ds",
+      "id": "mesh.storage.dresser",
+      "textSha256": "sha256:f9c7af7ebcbf098b9f5f37361d1b168bb2e5b98d930ceef0f055377a8c94db61",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        7803
+      ],
+      "stringTokens": [
+        "ds"
+      ],
+      "requestId": "94479c7c-8f99-987c-ab30-b04548f4be83"
+    },
+    {
+      "namespace": "object",
+      "code": "wr",
+      "id": "mesh.storage.wardrobe",
+      "textSha256": "sha256:bc3fafdb3abbcdf78aaf40a184f12299919d5b8829e394ec8a21ecfbc0404f65",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        22354
+      ],
+      "stringTokens": [
+        "wr"
+      ],
+      "requestId": "a4ceaa4b-1ea4-9b13-8a1e-4a69187e4ac9"
+    },
+    {
+      "namespace": "object",
+      "code": "mr",
+      "id": "mesh.fixture.mirror",
+      "textSha256": "sha256:79032b8a85663acddd601fd25371b7cb91f3ee6fbe68215f3cf6d4736bcbeea9",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        29487
+      ],
+      "stringTokens": [
+        "mr"
+      ],
+      "requestId": "41c5c7d8-e76a-9c98-abdb-33499d8d9693"
+    },
+    {
+      "namespace": "object",
+      "code": "sw",
+      "id": "mesh.fixture.shower",
+      "textSha256": "sha256:7865b7e6b9d241d744d330eec3b3a0fe4f9d36af75d96291638504680f805bfd",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        2294
+      ],
+      "stringTokens": [
+        "sw"
+      ],
+      "requestId": "afcf080a-60aa-92a1-aff8-5ec081abf6c1"
+    },
+    {
+      "namespace": "object",
+      "code": "tv",
+      "id": "mesh.electronics.television",
+      "textSha256": "sha256:a46e5d2bbe2d3b05b2d28b6054d98c18046bce28893d04e050724168116d5587",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        32102
+      ],
+      "stringTokens": [
+        "tv"
+      ],
+      "requestId": "0a6a5df1-2ee0-986c-9f57-b4790369fccc"
+    },
+    {
+      "namespace": "object",
+      "code": "mn",
+      "id": "mesh.electronics.monitor",
+      "textSha256": "sha256:ea43de53dc947fdf3cedaa4abc519f7889d5cd61f66a5ae764eb30d32c6186f9",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        29750
+      ],
+      "stringTokens": [
+        "mn"
+      ],
+      "requestId": "5bf3dc65-8ce3-9106-878e-89b74724f3c7"
+    },
+    {
+      "namespace": "object",
+      "code": "lt",
+      "id": "mesh.electronics.laptop",
+      "textSha256": "sha256:67d4143062b55c25f383c9fabbbf1422fad06a2fe0644b43da67c17886dd4bd4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        3208
+      ],
+      "stringTokens": [
+        "lt"
+      ],
+      "requestId": "2ce3498c-10a5-9c3b-9d61-9c67f763c294"
+    },
+    {
+      "namespace": "object",
+      "code": "cup",
+      "id": "prop.container.cup",
+      "textSha256": "sha256:c6171781d65f3ccce1135e3c89850cfbaa7f332fd72a1f8f6a841fbcf7fd362a",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        21391
+      ],
+      "stringTokens": [
+        "cup"
+      ],
+      "requestId": "f01a3df3-abde-942e-b0dc-67995e54bd48"
+    },
+    {
+      "namespace": "object",
+      "code": "plt",
+      "id": "prop.tableware.plate",
+      "textSha256": "sha256:013bf32a27d95e317699b1104f097bc4e71f0bf15cdbb27c03b652e6cfc503b9",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        16271
+      ],
+      "stringTokens": [
+        "plt"
+      ],
+      "requestId": "b8dfa903-44e0-9b6c-b3d4-a213b727e7e2"
+    },
+    {
+      "namespace": "object",
+      "code": "jug",
+      "id": "prop.container.bottle",
+      "textSha256": "sha256:44b2255326ec1b073f52f569db4aa7baae174433a60e9ddad28459d08b2904f1",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        36083
+      ],
+      "stringTokens": [
+        "jug"
+      ],
+      "requestId": "5334c53e-5b78-9529-9f6e-78eefe3fc871"
+    },
+    {
+      "namespace": "object",
+      "code": "bk",
+      "id": "prop.media.book",
+      "textSha256": "sha256:7a7db4726ec27397cbbd002d9819a07656cce115b481522a6caa6e24d4725695",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        55426
+      ],
+      "stringTokens": [
+        "bk"
+      ],
+      "requestId": "f39ef3b0-33bd-937d-b4c0-16877e276a2e"
+    },
+    {
+      "namespace": "object",
+      "code": "tel",
+      "id": "prop.electronics.phone",
+      "textSha256": "sha256:f4313db688f3f006050627de322e91718c211df16f74f53888c4aa109ef3ac58",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        31671
+      ],
+      "stringTokens": [
+        "tel"
+      ],
+      "requestId": "ff4a731a-48ec-9571-949b-a1ac4482adbf"
+    },
+    {
+      "namespace": "object",
+      "code": "bag",
+      "id": "prop.container.bag",
+      "textSha256": "sha256:c018019b6a8b01ab5868cf4be8db327a7549ae03202548b9ffcd2671c4c2b624",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        26309
+      ],
+      "stringTokens": [
+        "bag"
+      ],
+      "requestId": "c5811bac-47b6-9a42-92a0-13ee5101b337"
+    },
+    {
+      "namespace": "object",
+      "code": "crt",
+      "id": "prop.container.crate",
+      "textSha256": "sha256:793ff64f83b41b5d467a0d017c4cb99bc56e969a028ca7ea65a8795724f16bd1",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        193665
+      ],
+      "stringTokens": [
+        "crt"
+      ],
+      "requestId": "0e35b75b-d41e-91bc-9075-f13cbe186638"
+    },
+    {
+      "namespace": "object",
+      "code": "vat",
+      "id": "prop.container.barrel",
+      "textSha256": "sha256:7c512b48ba8aba50a396d19cc33884f60b9b6474c66f4e9c927f36742d13c6b1",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        41174
+      ],
+      "stringTokens": [
+        "vat"
+      ],
+      "requestId": "4cf510a5-c262-9060-9c00-b33fbe8ab51d"
+    },
+    {
+      "namespace": "object",
+      "code": "gun",
+      "id": "prop.weapon.generic",
+      "textSha256": "sha256:3eed0f33297699415de55d2d980e60d30869bf6564e2055b62173d368974a149",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        28861
+      ],
+      "stringTokens": [
+        "gun"
+      ],
+      "requestId": "6733dbeb-3f34-9a7a-9308-2329481c185f"
+    },
+    {
+      "namespace": "object",
+      "code": "cl",
+      "id": "mesh.light.ceiling",
+      "textSha256": "sha256:d192375885ec7d50df1287cb5e19b55d4a79f1cdd1597b9cc52fd59e05da6730",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        649
+      ],
+      "stringTokens": [
+        "cl"
+      ],
+      "requestId": "7c6ae20e-23c0-98ca-9f6e-1b9c3098c17f"
+    },
+    {
+      "namespace": "object",
+      "code": "fl",
+      "id": "mesh.light.floor_lamp",
+      "textSha256": "sha256:593f2d04aab251f60c9e4b8bbc1e05a34e920980ec08351a18459b2bc7dbf2f6",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        1836
+      ],
+      "stringTokens": [
+        "fl"
+      ],
+      "requestId": "885433d8-ee70-9f95-811a-0ddcaceffcad"
+    },
+    {
+      "namespace": "object",
+      "code": "sc",
+      "id": "mesh.light.sconce",
+      "textSha256": "sha256:e0b9a8799f32453a478c9122f8b83cee68e16db18f493ac81bc1d474594b5df4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        1170
+      ],
+      "stringTokens": [
+        "sc"
+      ],
+      "requestId": "8c1cc2fe-210f-9432-8455-cc4f292a2c64"
+    },
+    {
+      "namespace": "object",
+      "code": "tf",
+      "id": "mesh.light.traffic",
+      "textSha256": "sha256:8541c2d149faea7b7e534fcd56f5d352c7ed5a620d81394c002a17f07e18a567",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        20034
+      ],
+      "stringTokens": [
+        "tf"
+      ],
+      "requestId": "a577572d-f2c4-94a0-b0fa-91491fc5d7e9"
+    },
+    {
+      "namespace": "object",
+      "code": "ns",
+      "id": "mesh.light.neon_sign",
+      "textSha256": "sha256:7bfba6e0021f1fd1183dfefe60216f13140365788780f2a26fd8fc1f08b2aa2c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        5083
+      ],
+      "stringTokens": [
+        "ns"
+      ],
+      "requestId": "e0907011-af43-969d-871e-84f35f2bae47"
+    },
+    {
+      "namespace": "object",
+      "code": "sid",
+      "id": "mesh.urban.sidewalk",
+      "textSha256": "sha256:34b36454cab2e7842c389f7d88ecb7df279e3918cbac07970d4cde496e70f4c8",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        36852
+      ],
+      "stringTokens": [
+        "sid"
+      ],
+      "requestId": "66024ad2-cae4-9e76-916b-e9130b7d95f0"
+    },
+    {
+      "namespace": "object",
+      "code": "zeb",
+      "id": "mesh.urban.crosswalk",
+      "textSha256": "sha256:8a1de20d6c37c303b2303768d62013a6495c04fe546be635b3f1ad377e97cd9f",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        133473
+      ],
+      "stringTokens": [
+        "zeb"
+      ],
+      "requestId": "9f947122-556c-9114-9604-a7832143b017"
+    },
+    {
+      "namespace": "object",
+      "code": "lot",
+      "id": "mesh.urban.parking_lot",
+      "textSha256": "sha256:b7b30d6e4f8c864714bf46cb6df3e5cc89c91af4ac4f31edac07cdf1f9090d4d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        11671
+      ],
+      "stringTokens": [
+        "lot"
+      ],
+      "requestId": "3b78ed67-a5a7-9bcd-85f4-6260699d1022"
+    },
+    {
+      "namespace": "object",
+      "code": "tc",
+      "id": "mesh.urban.trash_can",
+      "textSha256": "sha256:8f455bba4522752c63bbcd2b6d4c954e66a2bade8792dbe67be7c088affa422e",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        20864
+      ],
+      "stringTokens": [
+        "tc"
+      ],
+      "requestId": "1db416fa-3f9c-9baf-9f41-5c60c5226d77"
+    },
+    {
+      "namespace": "object",
+      "code": "hub",
+      "id": "mesh.urban.bus_stop",
+      "textSha256": "sha256:08d33503ee27d4c13055d0cefec5e730be4ef2e41cd6cfce434936ec1e7c9d4b",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        45407
+      ],
+      "stringTokens": [
+        "hub"
+      ],
+      "requestId": "e73d2190-56f9-9d01-b714-fcebb1eb2ed4"
+    },
+    {
+      "namespace": "object",
+      "code": "hy",
+      "id": "mesh.urban.hydrant",
+      "textSha256": "sha256:02b9fee20b66a5d1fe467835495b12d65754db28c5433f04305211b37e567c23",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        8160
+      ],
+      "stringTokens": [
+        "hy"
+      ],
+      "requestId": "442a1821-eef6-91bc-969a-fe96310bc065"
+    },
+    {
+      "namespace": "object",
+      "code": "sn",
+      "id": "mesh.urban.sign",
+      "textSha256": "sha256:8320afe4786b1bdfe350c64a36bde810a887e47e975d1b886e929f9316cacf32",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        19009
+      ],
+      "stringTokens": [
+        "sn"
+      ],
+      "requestId": "0b028be7-e46d-9070-9821-a87c1b40e1e0"
+    },
+    {
+      "namespace": "object",
+      "code": "bb",
+      "id": "mesh.urban.billboard",
+      "textSha256": "sha256:3b64db95cb55c763391c707108489ae18b4112d783300de38e033b4c98c3deaf",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        3027
+      ],
+      "stringTokens": [
+        "bb"
+      ],
+      "requestId": "4772b112-c03d-96c9-b45d-1e841602faf2"
+    },
+    {
+      "namespace": "object",
+      "code": "aw",
+      "id": "mesh.urban.awning",
+      "textSha256": "sha256:f5fe88ee08735ae259265495a93c8de2b0eacfecf0cd90b5821479be3199fa8c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        1253
+      ],
+      "stringTokens": [
+        "aw"
+      ],
+      "requestId": "f19d3668-cc98-9745-84c9-0a089aa7084b"
+    },
+    {
+      "namespace": "object",
+      "code": "dm",
+      "id": "mesh.urban.dumpster",
+      "textSha256": "sha256:cde0e753dc250f2c57e27a5815e9eaf3a64df85acf8a3311aab066ba7c90643c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        21810
+      ],
+      "stringTokens": [
+        "dm"
+      ],
+      "requestId": "8671b7bc-45db-9e27-932a-dc339ed1079a"
+    },
+    {
+      "namespace": "object",
+      "code": "rk",
+      "id": "mesh.terrain.rock",
+      "textSha256": "sha256:da8d176f739559b1fb9c2b64cbe793ce280732f2ef239090d75df41dc9054e7c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        63298
+      ],
+      "stringTokens": [
+        "rk"
+      ],
+      "requestId": "3feefab6-1718-9190-8c75-80af90148251"
+    },
+    {
+      "namespace": "object",
+      "code": "hl",
+      "id": "mesh.terrain.hill",
+      "textSha256": "sha256:0369a36fe856043f6475e9da1a38e9b406df859bf6f23ca56b9e14722d7e4c1e",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        11504
+      ],
+      "stringTokens": [
+        "hl"
+      ],
+      "requestId": "3e21af39-3130-9c5c-9d0c-e77f28124199"
+    },
+    {
+      "namespace": "object",
+      "code": "wt",
+      "id": "mesh.terrain.water_plane",
+      "textSha256": "sha256:a721dbc8d16825a64a51a444cf567374830a57a6a38cf72443af78c0bdc22851",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        13199
+      ],
+      "stringTokens": [
+        "wt"
+      ],
+      "requestId": "b8e82107-7cb8-9d7f-9d05-20aa913df1d5"
+    },
+    {
+      "namespace": "object",
+      "code": "cf",
+      "id": "mesh.terrain.cliff",
+      "textSha256": "sha256:730f7d03509cce2ddaed4203d62baac9b68d92824a9bafbe14c0214c82bf7fb4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        8296
+      ],
+      "stringTokens": [
+        "cf"
+      ],
+      "requestId": "a471e6a7-ea9b-9e64-b663-b167c1758f48"
+    },
+    {
+      "namespace": "object",
+      "code": "gp",
+      "id": "mesh.terrain.grass_patch",
+      "textSha256": "sha256:ce552f91e9dc79133d2c327dcc006de9fe02e1411e44d1a012f5e9451c0a34c2",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        34102
+      ],
+      "stringTokens": [
+        "gp"
+      ],
+      "requestId": "68cf0b64-6ab9-91cd-8616-185b74d380e3"
+    },
+    {
+      "namespace": "object",
+      "code": "lg",
+      "id": "mesh.terrain.log",
+      "textSha256": "sha256:0e6ba33f8bc8f41515b9d77c0e27c07ad66f2ae9b09dd7561729d6cd4d27c292",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        17429
+      ],
+      "stringTokens": [
+        "lg"
+      ],
+      "requestId": "bab6652a-8876-9ddd-af48-0c628ecbdb20"
+    },
+    {
+      "namespace": "object",
+      "code": "fbd",
+      "id": "mesh.terrain.flowerbed",
+      "textSha256": "sha256:ea6bed675653bc7848a6ea69452db6064341cc1f034da048a9a21921c96cc058",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        160116
+      ],
+      "stringTokens": [
+        "fbd"
+      ],
+      "requestId": "1b243989-d8cb-912f-bb72-db3e5524786a"
+    },
+    {
+      "namespace": "object",
+      "code": "bus",
+      "id": "mesh.vehicle.bus",
+      "textSha256": "sha256:04e027e4990a203f4899f7e87c2d5ff6b9019e9565795619a59ce06c099560d4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        16692
+      ],
+      "stringTokens": [
+        "bus"
+      ],
+      "requestId": "d0caa3a3-deaa-9c9e-9402-8c0332221aa6"
+    },
+    {
+      "namespace": "object",
+      "code": "vn",
+      "id": "mesh.vehicle.van",
+      "textSha256": "sha256:0217e4ba5939e0f93036eb33734d1d722b25af6362662f1dd49267a2faff1b54",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        36506
+      ],
+      "stringTokens": [
+        "vn"
+      ],
+      "requestId": "bf8da301-f76c-9684-a85d-c8b410fb9c8f"
+    },
+    {
+      "namespace": "object",
+      "code": "mc",
+      "id": "mesh.vehicle.motorcycle",
+      "textSha256": "sha256:6bc0f9c4ecb0acbebf1b9f6c816bdd66f4885f67c917d9e141cf893014fba936",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        18394
+      ],
+      "stringTokens": [
+        "mc"
+      ],
+      "requestId": "0f660798-3a18-9b76-a882-acadb15d633b"
+    },
+    {
+      "namespace": "object",
+      "code": "bc",
+      "id": "mesh.vehicle.bicycle",
+      "textSha256": "sha256:1e0bbd6c686ba050b8eb03ffeedc64fdc9d80947fce821abbe5d6dc8d252c5ac",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        12177
+      ],
+      "stringTokens": [
+        "bc"
+      ],
+      "requestId": "15963b3e-b83d-906d-a236-e76da33629f0"
+    },
+    {
+      "namespace": "object",
+      "code": "boa",
+      "id": "mesh.vehicle.boat",
+      "textSha256": "sha256:20b64b140d73d033dd058e19dd6a08f8028e9494f7cf809ea0dcc867b0bfff3a",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        59553
+      ],
+      "stringTokens": [
+        "boa"
+      ],
+      "requestId": "9b8c07a8-587c-9bb9-abf7-413671cde945"
+    },
+    {
+      "namespace": "object",
+      "code": "hc",
+      "id": "mesh.vehicle.helicopter",
+      "textSha256": "sha256:850f9ef8d53cf476852c69f1bb5018af1fe3b8493a8d2aea7b1c9398b469ff53",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        49921
+      ],
+      "stringTokens": [
+        "hc"
+      ],
+      "requestId": "3c088e45-3cca-9fee-a4fe-a7a23d7b1da3"
+    },
+    {
+      "namespace": "object",
+      "code": "tn",
+      "id": "mesh.vehicle.train",
+      "textSha256": "sha256:193d984cc43c234ce581f221496f1965ff3be1a7f416f8ea6ed83e7b96a132a2",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        3046
+      ],
+      "stringTokens": [
+        "tn"
+      ],
+      "requestId": "bc8c8bfa-b753-91f1-9c29-a5acb92fc487"
+    },
+    {
+      "namespace": "material",
+      "code": "wd",
+      "id": "material.wood",
+      "textSha256": "sha256:aeefbb670b0875997e7748e0f26be80a7d859410202123635792e413f8d0dfbe",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        11282
+      ],
+      "stringTokens": [
+        "wd"
+      ],
+      "requestId": "04fde804-5953-9943-bde2-0f21ad32772d"
+    },
+    {
+      "namespace": "material",
+      "code": "mt",
+      "id": "material.metal",
+      "textSha256": "sha256:fe7f7ccc3fc17be1d0804567821a101836b66dd8eb03ed7604872285e013f771",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        4105
+      ],
+      "stringTokens": [
+        "mt"
+      ],
+      "requestId": "61b0f26e-f495-96dc-9e9a-4f131784619b"
+    },
+    {
+      "namespace": "material",
+      "code": "gl",
+      "id": "material.glass",
+      "textSha256": "sha256:7ee0a6aea916330f53642770fe109e59c0d7d6139f0bc702609029b0124cce4c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        2607
+      ],
+      "stringTokens": [
+        "gl"
+      ],
+      "requestId": "20c73f8f-8671-97a9-9aed-345902e4524b"
+    },
+    {
+      "namespace": "material",
+      "code": "br",
+      "id": "material.brick",
+      "textSha256": "sha256:885036a0da3dff3c3e05bc79bf49382b12bc5098514ed57ce0875aba1aa2c40d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        764
+      ],
+      "stringTokens": [
+        "br"
+      ],
+      "requestId": "38f2cf17-96cb-9972-afbc-aa2e788a066c"
+    },
+    {
+      "namespace": "material",
+      "code": "cc",
+      "id": "material.concrete",
+      "textSha256": "sha256:355b1bbfc96725cdce8f4a2708fda310a80e6d13315aec4e5eed2a75fe8032ce",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        729
+      ],
+      "stringTokens": [
+        "cc"
+      ],
+      "requestId": "1ab3f6dd-24b4-9a20-95d0-4c716bf9a0d1"
+    },
+    {
+      "namespace": "material",
+      "code": "fb",
+      "id": "material.fabric",
+      "textSha256": "sha256:5f3731b52ad0fb2f820b91495eb9961aebcbbc79d5881e5a26a382e694b9ccc0",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        16301
+      ],
+      "stringTokens": [
+        "fb"
+      ],
+      "requestId": "a3143d3e-a88f-97d0-9f91-2e86b110acfd"
+    },
+    {
+      "namespace": "relation",
+      "code": "face",
+      "id": "relation.actor.head_facing",
+      "textSha256": "sha256:0282d9b79f42c74c1550b20ff2dd16aafc3fe5d8ae9a00b2f66996d0ae882775",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        1953
+      ],
+      "stringTokens": [
+        "face"
+      ],
+      "requestId": "f125c8ad-50a9-9e63-a3a5-0f7c43ccfeef"
+    },
+    {
+      "namespace": "relation",
+      "code": "on",
+      "id": "relation.actor.standing_on",
+      "textSha256": "sha256:b8d31e852725afb1e26d53bab6095b2bff1749c9275be13ed1c05a56ed31ec09",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        390
+      ],
+      "stringTokens": [
+        "on"
+      ],
+      "requestId": "6957aff0-38d0-984c-9e62-1df57101ff66"
+    },
+    {
+      "namespace": "relation",
+      "code": "sit",
+      "id": "relation.actor.sitting_on",
+      "textSha256": "sha256:584178e5e3517ddcebc66340917adc3a27ce4be359a29aa827563d481ff5d67a",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        50481
+      ],
+      "stringTokens": [
+        "sit"
+      ],
+      "requestId": "c5f67dd1-948b-9049-8725-30a6ad1d97a0"
+    },
+    {
+      "namespace": "relation",
+      "code": "lay",
+      "id": "relation.actor.lying_on",
+      "textSha256": "sha256:360cdbba702f58890c261b2c4ec7d6cc3c214850a584ed74deaa7700cdefe07a",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        9087
+      ],
+      "stringTokens": [
+        "lay"
+      ],
+      "requestId": "70b02d2b-96b3-9303-a4a2-0cfb37c11dd1"
+    },
+    {
+      "namespace": "relation",
+      "code": "kne",
+      "id": "relation.actor.kneeling_on",
+      "textSha256": "sha256:bbe44520acd215e1c3fb6781dfeb2afc61cb10427db9cdc47159350a1c36cc3d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        139844
+      ],
+      "stringTokens": [
+        "kne"
+      ],
+      "requestId": "4281fc5b-9e82-938e-adb7-c62463827b52"
+    },
+    {
+      "namespace": "relation",
+      "code": "gra",
+      "id": "relation.actor.grabbing",
+      "textSha256": "sha256:66daf00c96681b1de36f98236d23d110bc42ea1681b7dc22ae26c730aef4e6fe",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        24463
+      ],
+      "stringTokens": [
+        "gra"
+      ],
+      "requestId": "45ccee77-917b-9161-a6bf-6d08a46215bd"
+    },
+    {
+      "namespace": "relation",
+      "code": "adj",
+      "id": "relation.spatial.adjoined",
+      "textSha256": "sha256:a1dcbd2066be82d79e45f84f92fc3c9a89c98de744818af33c462c53c372954c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        37029
+      ],
+      "stringTokens": [
+        "adj"
+      ],
+      "requestId": "68b3e9a1-3d90-9ab2-8d91-63785c469683"
+    },
+    {
+      "namespace": "relation",
+      "code": "sep",
+      "id": "relation.spatial.separated",
+      "textSha256": "sha256:c19588ee9c7265b5eae9b67db0d4bf7edb1cb919d10c3b71c6c71dd0bc63d7b4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        40024
+      ],
+      "stringTokens": [
+        "sep"
+      ],
+      "requestId": "a46b3510-d820-9e4f-8787-226470800d5c"
+    },
+    {
+      "namespace": "relation",
+      "code": "dep",
+      "id": "relation.solve.dependency",
+      "textSha256": "sha256:8ce3e71ef8635d2bf27913bb680d7f88ad0238ea42c779c4b30f4e587d07da8e",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        32482
+      ],
+      "stringTokens": [
+        "dep"
+      ],
+      "requestId": "51a37cd6-e126-9f11-b2ef-24777595ae62"
+    },
+    {
+      "namespace": "pose",
+      "code": "sit",
+      "id": "pose.actor.sitting",
+      "textSha256": "sha256:584178e5e3517ddcebc66340917adc3a27ce4be359a29aa827563d481ff5d67a",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        50481
+      ],
+      "stringTokens": [
+        "sit"
+      ],
+      "requestId": "c5f67dd1-948b-9049-8725-30a6ad1d97a0"
+    },
+    {
+      "namespace": "pose",
+      "code": "run",
+      "id": "pose.actor.running",
+      "textSha256": "sha256:acba25512100f80b56fc3ccd14c65be55d94800cda77585c5f41a887e398f9be",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        12120
+      ],
+      "stringTokens": [
+        "run"
+      ],
+      "requestId": "b7f57105-0876-919f-8993-8643686eec22"
+    },
+    {
+      "namespace": "pose",
+      "code": "walk",
+      "id": "pose.actor.walking",
+      "textSha256": "sha256:7a6c4fac6c5cd7209ee2eecd9d6ad3673c55315117de1d8daa5aeb3f71bbd7c7",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        22004
+      ],
+      "stringTokens": [
+        "walk"
+      ],
+      "requestId": "d5d7b30d-0d44-9c05-877d-8c60c80804e7"
+    },
+    {
+      "namespace": "pose",
+      "code": "lean",
+      "id": "pose.actor.leaning",
+      "textSha256": "sha256:92e89a1ed0d392158c9144cd57e48a1545e46928d65d2e4a382f7af577e38190",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        3735
+      ],
+      "stringTokens": [
+        "lean"
+      ],
+      "requestId": "52a70f34-29a5-9b10-aba3-94fc441a5155"
+    },
+    {
+      "namespace": "pose",
+      "code": "idle",
+      "id": "pose.actor.idle",
+      "textSha256": "sha256:4fb62348858c2f6fbd6db27fa4c11edd8559119869d1034e2bd3390fd92b1a04",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        77301
+      ],
+      "stringTokens": [
+        "idle"
+      ],
+      "requestId": "956b1cae-7e89-9239-a2e1-adb5587df5f1"
+    },
+    {
+      "namespace": "pose",
+      "code": "gst",
+      "id": "pose.actor.gesture",
+      "textSha256": "sha256:b408f4a34b41276155c0beb05ca85bfb06718a5e5b372b5ad8d0af69c16b3011",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        96127
+      ],
+      "stringTokens": [
+        "gst"
+      ],
+      "requestId": "3d51d60b-92c0-9947-bfec-4e1d952fd597"
+    },
+    {
+      "namespace": "pose",
+      "code": "war",
+      "id": "pose.actor.combat",
+      "textSha256": "sha256:a2d8daa4281b886508f0abfe6e8f736e34f4dcaae4374e390ebf699f83d2b44f",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        9910
+      ],
+      "stringTokens": [
+        "war"
+      ],
+      "requestId": "d679b706-886d-981c-8528-641d924c2c85"
+    },
+    {
+      "namespace": "camera",
+      "code": "wide",
+      "id": "camera.shot.wide",
+      "textSha256": "sha256:0abaa40b10436a8fbba40ad39a0ba58da06f7aa0fd12a488f1ee358ed04fb942",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        10554
+      ],
+      "stringTokens": [
+        "wide"
+      ],
+      "requestId": "430292b7-b8d8-95e1-9436-be13c6421b32"
+    },
+    {
+      "namespace": "camera",
+      "code": "close",
+      "id": "camera.shot.close",
+      "textSha256": "sha256:310ff200149b44a32f124023d7caba19a1a890763a980606813d3a3d4a085d36",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        10750
+      ],
+      "stringTokens": [
+        "close"
+      ],
+      "requestId": "ead4b2ca-88b4-9793-9d2b-8790778a018b"
+    },
+    {
+      "namespace": "camera",
+      "code": "low",
+      "id": "camera.shot.low",
+      "textSha256": "sha256:6c1ff09db3a73dc4a854f695d20d174a848d55f2d743bab2ee1f8fc75be454f3",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        988
+      ],
+      "stringTokens": [
+        "low"
+      ],
+      "requestId": "cc4e11fb-3403-941b-9be2-553f13e65713"
+    },
+    {
+      "namespace": "camera",
+      "code": "high",
+      "id": "camera.shot.high",
+      "textSha256": "sha256:6ef7c9b15ecdd69083724b84cfdc2100351963488b51b4ea2fcbddf493fbec94",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        15568
+      ],
+      "stringTokens": [
+        "high"
+      ],
+      "requestId": "35f8b446-2340-9c98-856c-dd9bf8e83d49"
+    },
+    {
+      "namespace": "camera",
+      "code": "orbit",
+      "id": "camera.shot.orbit",
+      "textSha256": "sha256:4fa1a13ac468ac495f3390e859d76d5e8ef49806815b45a21de7711bcc624194",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        91359
+      ],
+      "stringTokens": [
+        "orbit"
+      ],
+      "requestId": "b4ae425b-7895-90bc-b41c-245419663521"
+    },
+    {
+      "namespace": "camera",
+      "code": "cut",
+      "id": "camera.shot.cutaway",
+      "textSha256": "sha256:378bfce5cda2599a6cda399f1cacef861e4e575ec794744dcf0e55e9c4780633",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        11320
+      ],
+      "stringTokens": [
+        "cut"
+      ],
+      "requestId": "7e7f6681-cff8-9d50-8020-9266aa3c6614"
+    },
+    {
+      "namespace": "camera",
+      "code": "auto",
+      "id": "camera.shot.auto",
+      "textSha256": "sha256:929260ad9b9ea9fe0f3553dd964f4ff3deb5792efd031a2b90f573fe91f012bb",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        6832
+      ],
+      "stringTokens": [
+        "auto"
+      ],
+      "requestId": "46b6d872-cf6f-9a9a-b189-62fe73ccff91"
+    },
+    {
+      "namespace": "rule",
+      "code": "hs",
+      "id": "rule.building.shared",
+      "textSha256": "sha256:780f86745746934c7b4b0421ceb9d2be1d38468084a9b74ae13668c20099e828",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        10230
+      ],
+      "stringTokens": [
+        "hs"
+      ],
+      "requestId": "c80ca395-9aa0-9e8c-9914-c8ea24749eed"
+    },
+    {
+      "namespace": "rule",
+      "code": "city",
+      "id": "rule.city.settlement",
+      "textSha256": "sha256:11a62c23412b77477a71481aa2dc7323bcc61d076c8449076c4c58a8356c1bb1",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        22670
+      ],
+      "stringTokens": [
+        "city"
+      ],
+      "requestId": "7f0e25bc-a930-980c-a149-fe4279e39cf8"
+    },
+    {
+      "namespace": "rule",
+      "code": "stl",
+      "id": "assembly.settlement.population",
+      "textSha256": "sha256:3ce85354423fe3d84b3dd4167836007c9a39e6f2ee472b6e30ac3f85c9c3eac3",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        77505
+      ],
+      "stringTokens": [
+        "stl"
+      ],
+      "requestId": "a743b3b0-2aba-9c25-beaf-297bc97a49c1"
+    },
+    {
+      "namespace": "rule",
+      "code": "path",
+      "id": "rule.path.spline",
+      "textSha256": "sha256:a0af9f865bf637e6736817f4ce552e4cdf7b8c36ea75bc254c1d1f0af744b5bf",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        4303
+      ],
+      "stringTokens": [
+        "path"
+      ],
+      "requestId": "8e83e8b1-2bd8-918b-a667-829e3dfe39f9"
+    },
+    {
+      "namespace": "rule",
+      "code": "rom",
+      "id": "assembly.room.furnished",
+      "textSha256": "sha256:1a0806c20104d3461d8ede70362f16734dbd6a17db24005d1841a7387c9b2405",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        587
+      ],
+      "stringTokens": [
+        "rom"
+      ],
+      "requestId": "20155aa3-e57f-9d4b-9762-e565ebecd9f0"
+    },
+    {
+      "namespace": "rule",
+      "code": "sty",
+      "id": "assembly.story.rooms",
+      "textSha256": "sha256:baaddc247b5e4cbcdd93cf808b75773b895a5f2a741459774de2e46c636c9364",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        45960
+      ],
+      "stringTokens": [
+        "sty"
+      ],
+      "requestId": "28555446-f4c0-912f-a089-576252adb3af"
+    },
+    {
+      "namespace": "rule",
+      "code": "din",
+      "id": "assembly.arrangement.dining",
+      "textSha256": "sha256:7f6f787ea6b6a34c64e7ddf6f8e34f2320104cf1484b4dc17e5df95c7024e5c0",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        25884
+      ],
+      "stringTokens": [
+        "din"
+      ],
+      "requestId": "5902c579-0040-9a31-8861-f9ee149267f2"
+    },
+    {
+      "namespace": "rule",
+      "code": "bed",
+      "id": "assembly.arrangement.bed_set",
+      "textSha256": "sha256:c5052532c2206140dfdc3b0d756cce0831ac00fd978f2bfd150858e7ee217a8c",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        4631
+      ],
+      "stringTokens": [
+        "bed"
+      ],
+      "requestId": "316f4a9e-974d-952b-9780-b382391538f1"
+    },
+    {
+      "namespace": "rule",
+      "code": "stv",
+      "id": "assembly.arrangement.sofa_tv",
+      "textSha256": "sha256:7369fdc98cdbe4833d7b7d8cf6904c03bd1d57b896abdcf6cf2bc7a8a0a4df13",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        183956
+      ],
+      "stringTokens": [
+        "stv"
+      ],
+      "requestId": "0b7a3914-83e2-9d61-b449-ee2a3af0f8e8"
+    },
+    {
+      "namespace": "rule",
+      "code": "bus",
+      "id": "assembly.vehicle.bus",
+      "textSha256": "sha256:04e027e4990a203f4899f7e87c2d5ff6b9019e9565795619a59ce06c099560d4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        16692
+      ],
+      "stringTokens": [
+        "bus"
+      ],
+      "requestId": "d0caa3a3-deaa-9c9e-9402-8c0332221aa6"
+    },
+    {
+      "namespace": "rule",
+      "code": "pn",
+      "id": "assembly.vehicle.plane",
+      "textSha256": "sha256:589f2376ee2c18afc70b92a242c05ad78ee09efdf41f609cede2df6ff7e6efc2",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        21283
+      ],
+      "stringTokens": [
+        "pn"
+      ],
+      "requestId": "f786e6fd-51f8-9ca3-a22d-42e8d8386a36"
+    },
+    {
+      "namespace": "rule",
+      "code": "boa",
+      "id": "assembly.vehicle.boat",
+      "textSha256": "sha256:20b64b140d73d033dd058e19dd6a08f8028e9494f7cf809ea0dcc867b0bfff3a",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        59553
+      ],
+      "stringTokens": [
+        "boa"
+      ],
+      "requestId": "9b8c07a8-587c-9bb9-abf7-413671cde945"
+    },
+    {
+      "namespace": "rule",
+      "code": "tn",
+      "id": "assembly.vehicle.train",
+      "textSha256": "sha256:193d984cc43c234ce581f221496f1965ff3be1a7f416f8ea6ed83e7b96a132a2",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        3046
+      ],
+      "stringTokens": [
+        "tn"
+      ],
+      "requestId": "bc8c8bfa-b753-91f1-9c29-a5acb92fc487"
+    },
+    {
+      "namespace": "statement",
+      "code": "W",
+      "id": "statement.world",
+      "textSha256": "sha256:fcb5f40df9be6bae66c1d77a6c15968866a9e6cbd7314ca432b019d17392f6f4",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        215
+      ],
+      "stringTokens": [
+        "W"
+      ],
+      "requestId": "9f00197b-fc50-928c-a48b-139a137c4c90"
+    },
+    {
+      "namespace": "statement",
+      "code": "P",
+      "id": "statement.place",
+      "textSha256": "sha256:5c62e091b8c0565f1bafad0dad5934276143ae2ccef7a5381e8ada5b1a8d26d2",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        208
+      ],
+      "stringTokens": [
+        "P"
+      ],
+      "requestId": "c35cfbe2-6216-9d8d-bc31-a2331dfa47bd"
+    },
+    {
+      "namespace": "statement",
+      "code": "R",
+      "id": "statement.rule",
+      "textSha256": "sha256:8c2574892063f995fdf756bce07f46c1a5193e54cd52837ed91e32008ccf41ac",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        210
+      ],
+      "stringTokens": [
+        "R"
+      ],
+      "requestId": "30129972-7777-9deb-8b40-16b17f6d0df4"
+    },
+    {
+      "namespace": "statement",
+      "code": "L",
+      "id": "statement.relation",
+      "textSha256": "sha256:72dfcfb0c470ac255cde83fb8fe38de8a128188e03ea5ba5b2a93adbea1062fa",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        204
+      ],
+      "stringTokens": [
+        "L"
+      ],
+      "requestId": "a16d7148-d0ed-9cab-b58d-7adf50ea8cbb"
+    },
+    {
+      "namespace": "statement",
+      "code": "C",
+      "id": "statement.cast",
+      "textSha256": "sha256:6b23c0d5f35d1b11f9b683f0b0a617355deb11277d91ae091d399c655b87940d",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        195
+      ],
+      "stringTokens": [
+        "C"
+      ],
+      "requestId": "e1a06465-86ac-94a2-ae7b-9ce4f77c6c36"
+    },
+    {
+      "namespace": "statement",
+      "code": "X",
+      "id": "statement.extras",
+      "textSha256": "sha256:4b68ab3847feda7d6c62c1fbcbeebfa35eab7351ed5e78f4ddadea5df64b8015",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        216
+      ],
+      "stringTokens": [
+        "X"
+      ],
+      "requestId": "9d34d2a6-3138-9293-91a8-59516f75ff0a"
+    },
+    {
+      "namespace": "statement",
+      "code": "A",
+      "id": "statement.act",
+      "textSha256": "sha256:559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        193
+      ],
+      "stringTokens": [
+        "A"
+      ],
+      "requestId": "270a09cd-3a08-9fc2-8a5b-270e8430420f"
+    },
+    {
+      "namespace": "statement",
+      "code": "K",
+      "id": "statement.camera",
+      "textSha256": "sha256:86be9a55762d316a3026c2836d044f5fc76e34da10e1b45feee5f18be7edb177",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        203
+      ],
+      "stringTokens": [
+        "K"
+      ],
+      "requestId": "9e3e8ec0-3a72-98fa-b3d3-3ba94adb90cc"
+    },
+    {
+      "namespace": "statement",
+      "code": "M",
+      "id": "statement.material",
+      "textSha256": "sha256:08f271887ce94707da822d5263bae19d5519cb3614e0daedc4c7ce5dab7473f1",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        205
+      ],
+      "stringTokens": [
+        "M"
+      ],
+      "requestId": "9d6c8ac6-6df4-970c-a471-b939c1d47dd9"
+    },
+    {
+      "namespace": "statement",
+      "code": "D",
+      "id": "statement.delta",
+      "textSha256": "sha256:3f39d5c348e5b79d06e842c114e6cc571583bbf44e4b0ebfda1a01ec05745d43",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        196
+      ],
+      "stringTokens": [
+        "D"
+      ],
+      "requestId": "bf9ddcfd-26d3-9f30-af4e-0838dc043b72"
+    },
+    {
+      "namespace": "statement",
+      "code": "Q",
+      "id": "statement.query",
+      "textSha256": "sha256:4ae81572f06e1b88fd5ced7a1a000945432e83e1551e6f721ee9c00b8cc33260",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        209
+      ],
+      "stringTokens": [
+        "Q"
+      ],
+      "requestId": "12bbc5ac-727f-98ea-869d-48c4dc5e3781"
+    },
+    {
+      "namespace": "statement",
+      "code": "E",
+      "id": "statement.error",
+      "textSha256": "sha256:a9f51566bd6705f7ea6ad54bb9deb449f795582d6529a0e22207b8981233ec58",
+      "tokenCount": 1,
+      "singleToken": true,
+      "tokenIds": [
+        197
+      ],
+      "stringTokens": [
+        "E"
+      ],
+      "requestId": "b8eae73f-3e32-9f5c-b355-f18c917b8121"
+    }
+  ],
+  "stamp": "sha256:54b8a504ba6a4adacdb2a9e82897bd56d7437e3c146ce6684bde8a278225b23f"
+}
