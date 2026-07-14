@@ -51,6 +51,9 @@ export function recordEntity(world, record) {
     immutable: Boolean(record.immutable),
     deleted: false,
     aliases: record.aliases ?? [],
+    ...(record.appearanceColor ? { appearanceColor: record.appearanceColor } : {}),
+    ...(record.connects ? { connects: [...record.connects] } : {}),
+    ...(record.pathPoints ? { pathPoints: record.pathPoints.map((point) => [...point]) } : {}),
   });
   for (const alias of record.aliases ?? []) world.aliases.set(alias, record.id);
   return world.entities.get(record.id);
@@ -95,6 +98,17 @@ export function hashWorldState(world) {
       localPosition: e.localPosition ? e.localPosition.map((n) => Number(n.toFixed(6))) : null,
       immutable: Boolean(e.immutable),
       variant: e.variant ?? null,
+      ...(e.appearanceColor ? { appearanceColor: e.appearanceColor } : {}),
+      ...(e.connects ? { connects: [...e.connects].map(String).sort() } : {}),
+      ...(e.pathPoints
+        ? { pathPoints: e.pathPoints.map((point) => point.map((n) => Number(Number(n).toFixed(6)))) }
+        : {}),
+      ...(e.roadClass ? { roadClass: e.roadClass } : {}),
+      ...(e.roadTier ? { roadTier: e.roadTier } : {}),
+      ...(e.zone ? { zone: e.zone } : {}),
+      ...(e.landCover ? { landCover: e.landCover } : {}),
+      ...(e.infrastructureType ? { infrastructureType: e.infrastructureType } : {}),
+      ...(e.frontageRoadId ? { frontageRoadId: e.frontageRoadId } : {}),
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
   const rules = (world.ruleActivations ?? [])
@@ -159,6 +173,15 @@ export function syncWorldEntities(world, entitiesIterable) {
       variant: entity.variant ?? null,
       deleted: false,
       aliases: entity.aliases ?? [],
+      ...(entity.appearanceColor ? { appearanceColor: entity.appearanceColor } : {}),
+      ...(entity.connects ? { connects: [...entity.connects] } : {}),
+      ...(entity.pathPoints ? { pathPoints: entity.pathPoints.map((point) => [...point]) } : {}),
+      ...(entity.roadClass ? { roadClass: entity.roadClass } : {}),
+      ...(entity.roadTier ? { roadTier: entity.roadTier } : {}),
+      ...(entity.zone ? { zone: entity.zone } : {}),
+      ...(entity.landCover ? { landCover: entity.landCover } : {}),
+      ...(entity.infrastructureType ? { infrastructureType: entity.infrastructureType } : {}),
+      ...(entity.frontageRoadId ? { frontageRoadId: entity.frontageRoadId } : {}),
     });
   }
 }
@@ -215,6 +238,8 @@ export function deserializeWorldState(snapshot) {
       size: entity.size ? [...entity.size] : null,
       localPosition: entity.localPosition ? [...entity.localPosition] : null,
       aliases: entity.aliases ?? [],
+      pathPoints: entity.pathPoints ? entity.pathPoints.map((point) => [...point]) : undefined,
+      connects: entity.connects ? [...entity.connects] : undefined,
     });
   }
   return world;

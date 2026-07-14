@@ -6,7 +6,7 @@
   "registry": {
     "id": "spatiallang.core",
     "version": "3.8.0",
-    "stamp": "sha256:fa9338e25d28425d83fdf494f1fd5fa502e24b5d3bff6a46b7cf1942b4a37f05"
+    "stamp": "sha256:52d7607722c370e02e403186afecd6b182646d26e97e5070c8eea168fb243c6d"
   },
   "modules": {
     "M0": {
@@ -42,7 +42,7 @@
       "name": "FEWSHOT-BUILD",
       "version": "3.8.4",
       "variants": {
-        "default": "sha256:dd8e5f5768e6f56a037cb20c21cb30e90ccad79b569dc91c5e2018570a51cd03"
+        "default": "sha256:745938e5b7449cf15694388dff20f2b6d380d9489052fd974713a82c400a1f0d"
       }
     },
     "M5": {
@@ -56,7 +56,7 @@
       "name": "FEWSHOT-ACTS",
       "version": "3.8.0",
       "variants": {
-        "default": "sha256:2be0489b1cc98b832c4a730d1f46cfd93f23a40b92856d76e1f50921ec560539"
+        "default": "sha256:684c3de8838a82dfd6b7e74b2a0c05aefb38b43569af2566212318da2b03bac9"
       }
     },
     "M7": {
@@ -70,21 +70,21 @@
       "name": "BUILD-INSTRUCT",
       "version": "3.8.8",
       "variants": {
-        "default": "sha256:e3d757ec86445835f8c73d2cadb7a176382fb3127cb10ea13cf8c6260c44cff6"
+        "default": "sha256:3428858ab21e12bbf17e222c03747dc5b0aa1ebb7b845dd4b13bad4a6cb93c98"
       }
     },
     "M9": {
       "name": "ACTS-INSTRUCT",
       "version": "3.8.1",
       "variants": {
-        "default": "sha256:7e94822e52738ba88bd0c7ce57554ea612c3fd39ea80abc63627b38d07de6008"
+        "default": "sha256:647d0b5eb32c6abdb424b9929bd697da49e12d9703131a62418bd8312af70826"
       }
     }
   },
   "profiles": {
     "BUILD": {
       "version": "3.8.8",
-      "stamp": "sha256:64177f37876b4d9666b1d6a385843c34f2300d75208f42e033b15aedabad983c",
+      "stamp": "sha256:d8e4f40e72aa8dc82ea5c7df20ea9e71b1c83d4e61ade103014956ba4dd31e2d",
       "file": "spatiallang-build.prompt.txt",
       "composition": [
         "M0",
@@ -129,14 +129,14 @@
           "id": "M8",
           "version": "3.8.8",
           "variant": "default",
-          "stamp": "sha256:e3d757ec86445835f8c73d2cadb7a176382fb3127cb10ea13cf8c6260c44cff6"
+          "stamp": "sha256:3428858ab21e12bbf17e222c03747dc5b0aa1ebb7b845dd4b13bad4a6cb93c98"
         },
         {
           "slot": "M4",
           "id": "M4",
           "version": "3.8.4",
           "variant": "default",
-          "stamp": "sha256:dd8e5f5768e6f56a037cb20c21cb30e90ccad79b569dc91c5e2018570a51cd03"
+          "stamp": "sha256:745938e5b7449cf15694388dff20f2b6d380d9489052fd974713a82c400a1f0d"
         },
         {
           "slot": "M7",
@@ -149,7 +149,7 @@
     },
     "ACTS": {
       "version": "3.8.2",
-      "stamp": "sha256:c35d1971a4442580366bfc6b3de579a120e51e24a9b63dd1bb38836341d63551",
+      "stamp": "sha256:e61db9d4c332fcfce405c568ac9d420d5ddc039eae50591e27d4ff224188b72d",
       "file": "spatiallang-acts.prompt.txt",
       "composition": [
         "M0",
@@ -194,14 +194,14 @@
           "id": "M9",
           "version": "3.8.1",
           "variant": "default",
-          "stamp": "sha256:7e94822e52738ba88bd0c7ce57554ea612c3fd39ea80abc63627b38d07de6008"
+          "stamp": "sha256:647d0b5eb32c6abdb424b9929bd697da49e12d9703131a62418bd8312af70826"
         },
         {
           "slot": "M6",
           "id": "M6",
           "version": "3.8.0",
           "variant": "default",
-          "stamp": "sha256:2be0489b1cc98b832c4a730d1f46cfd93f23a40b92856d76e1f50921ec560539"
+          "stamp": "sha256:684c3de8838a82dfd6b7e74b2a0c05aefb38b43569af2566212318da2b03bac9"
         },
         {
           "slot": "M7",

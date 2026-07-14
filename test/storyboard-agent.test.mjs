@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
+import { buildSceneIr } from '../src/ir/emit.mjs';
 import { encodePngRgba, pngSha256 } from '../src/render/png.mjs';
 import { buildStoryboard, renderShotPng } from '../src/render/softpng.mjs';
 import { AGENT_EXAMPLES, exampleIds, formatExamplesForPrompt } from '../src/agent/examples.mjs';
@@ -10,6 +11,35 @@ import { systemPromptLength } from './_agent_prompt_probe.mjs';
 
 const HEADER = 'W seed=5 u=m tod=day';
 const registry = await loadRegistry();
+
+const FIDELITY_SHOT = Object.freeze({
+  operation: 'wide',
+  target: 'subject',
+  time: 0,
+  eye: [9, 7, 11],
+  look: [0, 2, 0],
+  fov: 48,
+});
+
+function fidelityScene(shape, { timeOfDay = 'day', size = [4, 4, 4], rotation = [0, 0, 0] } = {}) {
+  return buildSceneIr({
+    seed: 5,
+    timeOfDay,
+    primitives: [{
+      id: 'subject:body',
+      entityId: 'subject',
+      shape,
+      size,
+      position: [0, size[1] / 2, 0],
+      rotation,
+      color: '#c88448',
+      opacity: 1,
+      wireframe: false,
+      visible: true,
+    }],
+    anchorPositions: { subject: [0, 0, 0] },
+  });
+}
 
 test('PNG encoder writes a valid signature and stable hash', () => {
   const w = 8;
@@ -41,6 +71,66 @@ test('renderShotPng is deterministic for the same scene/shot', () => {
   assert.equal(a.sha256, b.sha256);
   assert.equal(a.bytes, b.bytes);
   assert.ok(a.png[0] === 137);
+});
+
+test('soft PNG uses shape-aware silhouettes instead of one bounds ellipse', () => {
+  const options = { width: 180, height: 120 };
+  const box = renderShotPng(fidelityScene('box'), FIDELITY_SHOT, options);
+  const sphere = renderShotPng(fidelityScene('sphere'), FIDELITY_SHOT, options);
+  const cylinder = renderShotPng(fidelityScene('cylinder'), FIDELITY_SHOT, options);
+  const cone = renderShotPng(fidelityScene('cone'), FIDELITY_SHOT, options);
+
+  assert.equal(new Set([box.sha256, sphere.sha256, cylinder.sha256, cone.sha256]).size, 4);
+  assert.deepEqual(box.rasterization.shapes, { box: 1 });
+  assert.deepEqual(sphere.rasterization.shapes, { sphere: 1 });
+  assert.deepEqual(cylinder.rasterization.shapes, { cylinder: 1 });
+  assert.deepEqual(cone.rasterization.shapes, { cone: 1 });
+  assert.ok(box.rasterization.triangles >= 8);
+  assert.ok(sphere.rasterization.triangles > box.rasterization.triangles);
+  assert.ok(cylinder.rasterization.triangles > box.rasterization.triangles);
+  assert.ok(cone.rasterization.pixelWrites > 0);
+});
+
+test('soft PNG preserves oriented box silhouettes when rotated AABBs are identical', () => {
+  const options = { width: 180, height: 120 };
+  const clockwise = renderShotPng(
+    fidelityScene('box', { size: [6, 2, 1], rotation: [35, 0, 0] }),
+    FIDELITY_SHOT,
+    options,
+  );
+  const counterclockwise = renderShotPng(
+    fidelityScene('box', { size: [6, 2, 1], rotation: [-35, 0, 0] }),
+    FIDELITY_SHOT,
+    options,
+  );
+
+  assert.notEqual(clockwise.sha256, counterclockwise.sha256);
+  assert.ok(clockwise.rasterization.pixelWrites > 0);
+  assert.ok(counterclockwise.rasterization.pixelWrites > 0);
+});
+
+test('soft PNG background and object palette honor scene time of day', () => {
+  const options = { width: 160, height: 100 };
+  const renders = Object.fromEntries(
+    ['dawn', 'day', 'dusk', 'night'].map((timeOfDay) => [
+      timeOfDay,
+      renderShotPng(fidelityScene('box', { timeOfDay }), FIDELITY_SHOT, options),
+    ]),
+  );
+
+  assert.equal(new Set(Object.values(renders).map((rendered) => rendered.sha256)).size, 4);
+  for (const [timeOfDay, rendered] of Object.entries(renders)) {
+    assert.equal(rendered.timeOfDay, timeOfDay);
+    assert.equal(rendered.backgroundPalette.skyTop.length, 3);
+    assert.equal(rendered.backgroundPalette.skyBottom.length, 3);
+  }
+  const dayBrightness = renders.day.backgroundPalette.skyTop.reduce((sum, component) => sum + component, 0);
+  const nightBrightness = renders.night.backgroundPalette.skyTop.reduce((sum, component) => sum + component, 0);
+  assert.ok(dayBrightness > nightBrightness);
+
+  const board = buildStoryboard({ ...fidelityScene('box', { timeOfDay: 'night' }), cameras: [FIDELITY_SHOT] }, options);
+  assert.equal(board.frames[0].timeOfDay, 'night');
+  assert.ok(board.frames[0].rasterization.triangles > 0);
 });
 
 test('soft PNG interior cuts match the wall-plane policy instead of hiding every wall', () => {

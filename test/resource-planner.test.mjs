@@ -5,8 +5,11 @@ import { loadRegistry } from '../src/registry.mjs';
 import {
   assertResourcePlan,
   estimatePrimitiveTriangles,
+  geometryClassForPrimitive,
+  geometryMaterialKey,
   loadExecutionProfile,
   planResources,
+  primitiveCastsShadow,
 } from '../src/profile/resource-planner.mjs';
 
 const HEADER = 'W seed=1 u=m tod=day';
@@ -31,6 +34,9 @@ test('profile loads with hard budget keys', () => {
   assert.ok(profile.budgets.expandedNodes > 0);
   assert.ok(profile.budgets.drawCallsPerFrame > 0);
   assert.ok(profile.budgets.residentTriangles > 0);
+  assert.equal(profile.budgets.devicePixelRatio, 1.5);
+  assert.equal(profile.render.maxDevicePixelRatio, 1.5);
+  assert.equal(profile.render.shadowsDefault, 'single-directional');
   assert.ok(profile.degradationOrder.includes('fail'));
 });
 
@@ -140,7 +146,7 @@ test('compileSpatialLang rejects over-budget entity expansion', () => {
   );
 });
 
-test('draw-call budget fails when unique geometry groups exceed limit', () => {
+test('differently sized primitives share unit geometry and draw-call groups', () => {
   const prims = [];
   for (let i = 0; i < 5; i += 1) {
     prims.push({
@@ -158,8 +164,44 @@ test('draw-call budget fails when unique geometry groups exceed limit', () => {
     labels: 5,
     people: 0,
     primitives: prims,
+    profile: tinyProfile({ drawCallsPerFrame: 5, expandedNodes: 100 }),
+  });
+  assert.equal(geometryClassForPrimitive(prims[0]), 'box');
+  assert.equal(geometryMaterialKey(prims[0]), geometryMaterialKey(prims[4]));
+  assert.equal(primitiveCastsShadow(prims[0]), true);
+  assert.equal(plan.estimates.uniqueGeometryKeys, 1);
+  assert.equal(plan.estimates.fixedBeautyDrawCalls, 3);
+  assert.equal(plan.estimates.beautyDrawCallsPerFrame, 4);
+  assert.equal(plan.estimates.shadowDrawCallsPerFrame, 1);
+  assert.equal(plan.estimates.drawCallsPerFrame, 5);
+  assert.equal(plan.estimates.shadowMapColorBytes, 2048 * 2048 * 4);
+  assert.equal(plan.estimates.shadowMapDepthBytes, 2048 * 2048 * 4);
+  assert.equal(plan.estimates.shadowMapBytes, 2048 * 2048 * 8);
+  assert.equal(plan.ok, true);
+});
+
+test('draw-call budget still fails when unique material groups exceed limit', () => {
+  const colors = ['#abcdef', '#bcdefa', '#cdefab', '#defabc', '#efabcd'];
+  const prims = Array.from({ length: 5 }, (_, index) => ({
+    shape: 'box',
+    size: [1 + index, 1, 1],
+    color: colors[index],
+    opacity: 1,
+    wireframe: false,
+  }));
+  const plan = planResources({
+    sourceBytes: 100,
+    astNodes: 5,
+    entities: 5,
+    labels: 5,
+    people: 0,
+    primitives: prims,
     profile: tinyProfile({ drawCallsPerFrame: 3, expandedNodes: 100 }),
   });
+  assert.equal(plan.estimates.fixedBeautyDrawCalls, 3);
+  assert.equal(plan.estimates.beautyDrawCallsPerFrame, 8);
+  assert.equal(plan.estimates.shadowDrawCallsPerFrame, 5);
+  assert.equal(plan.estimates.drawCallsPerFrame, 13);
   assert.equal(plan.ok, false);
   assert.ok(plan.violations.some((v) => v.budget === 'drawCallsPerFrame'));
 });
@@ -184,7 +226,10 @@ test('vehicle material class splits draw-call groups like the browser renderer',
     ],
     profile: tinyProfile({ drawCallsPerFrame: 1, expandedNodes: 100 }),
   });
-  assert.equal(plan.estimates.drawCallsPerFrame, 2);
+  assert.equal(plan.estimates.fixedBeautyDrawCalls, 3);
+  assert.equal(plan.estimates.beautyDrawCallsPerFrame, 5);
+  assert.equal(plan.estimates.shadowDrawCallsPerFrame, 2);
+  assert.equal(plan.estimates.drawCallsPerFrame, 7);
   assert.equal(plan.ok, false);
   assert.ok(plan.violations.some((v) => v.budget === 'drawCallsPerFrame'));
 });

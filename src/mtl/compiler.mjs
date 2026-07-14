@@ -4,6 +4,7 @@ import { PIPELINE_STAGES, stageIds } from './pipeline.mjs';
 import { seeded, hash32, PRNG_ID } from '../pcg/prng.mjs';
 import { planBuildingFromStatement } from '../pcg/building.mjs';
 import { planCityFromStatement } from '../pcg/city.mjs';
+import { planCityFromStatement as planLegacyCityFromStatement } from '../pcg/city-legacy.mjs';
 import { compileCameras } from '../camera/compiler.mjs';
 import { validateRuleStatement, resolveStoryCounts } from './rule-contract.mjs';
 import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
@@ -67,6 +68,12 @@ const PRIMITIVES_PER_EXPANDED_NODE = 4;
 const ARRANGEMENT_CODES = new Set(['din', 'bed', 'stv']);
 const DERIVED_POSE_RELATIONS = new Set(['sit', 'lay', 'kne']);
 
+function assignEntityPose(entity, pose) {
+  entity.pose = { code: pose.code, index: pose.index ?? null };
+  if (entity.labelRecord) entity.labelRecord.pose = entity.pose.code;
+  return entity.pose;
+}
+
 function humanize(value) {
   const spaced = String(value).replaceAll('_', ' ').replaceAll('-', ' ').replace(/([a-z])([0-9]+)/gu, '$1 $2');
   return spaced.replace(/\b[a-z]/gu, (letter) => letter.toUpperCase());
@@ -74,12 +81,6 @@ function humanize(value) {
 
 function semanticName(entry) {
   return humanize(entry.id.split('.').at(-1));
-}
-
-function assignEntityPose(entity, pose) {
-  entity.pose = { code: pose.code, index: pose.index ?? null };
-  if (entity.labelRecord) entity.labelRecord.pose = entity.pose.code;
-  return entity.pose;
 }
 
 function resolvedLabel(explicit, id, entry, kind) {
@@ -342,11 +343,8 @@ export function compileSpatialLang(source, registry, options = {}) {
     preview: { shape: 'box', size: [0.05, 0.05, 0.05], color: '#000000' },
   });
 
-  function ensureEntityCapacity(site) {
+  function ensureCapacity(site) {
     if (entities.size >= maxEntities) fail('Expanded entity limit exceeded', 'MCG402', site);
-  }
-
-  function ensurePrimitiveCapacity(site) {
     if (primitives.length >= maxPrimitives) fail('Prototype primitive limit exceeded', 'MCG402', site);
   }
 
@@ -364,7 +362,7 @@ export function compileSpatialLang(source, registry, options = {}) {
   }
 
   function addPrimitive(entity, suffix, shape, size, color, options = {}) {
-    ensurePrimitiveCapacity(entity.id);
+    ensureCapacity(entity.id);
     const baseY = entity.position[1];
     const height = size[1];
     const horizontalRadius = Math.max(size[0], size[2]) / 2;
@@ -522,7 +520,7 @@ export function compileSpatialLang(source, registry, options = {}) {
     prototypeParts = null,
   }) {
     if (entities.has(id) || tombstones.has(id)) fail('Duplicate or tombstoned entity ID ' + id, 'MCG305', 'P:' + id);
-    ensureEntityCapacity('P:' + id);
+    ensureCapacity('P:' + id);
     const resolvedSize = size ?? [...entry.preview.size];
     const resolvedKind = kind === 'person' ? 'person' : entry.category === 'actor' ? 'actor-prop' : kind;
     const parentEntity = parentId ? entities.get(parentId) : null;
@@ -974,7 +972,8 @@ export function compileSpatialLang(source, registry, options = {}) {
     }
     let plan;
     try {
-      plan = planCityFromStatement(statement, {
+      const planStatement = statement.code === 'city' ? planLegacyCityFromStatement : planCityFromStatement;
+      plan = planStatement(statement, {
         ruleId: id,
         basePosition,
         seed: statement.seed ?? statement.args?.seed ?? ast.header.s,
@@ -984,6 +983,8 @@ export function compileSpatialLang(source, registry, options = {}) {
       fail(error.message, error.code ?? 'MCG310', 'R:' + (statement.line ?? id));
     }
     const generatedIds = [];
+    const naturalSettlement = statement.code === 'stl';
+    const rulePackVersion = naturalSettlement ? (plan.rulePackVersion ?? '2.0.0') : '1.0.0';
     for (const ent of plan.entities) {
       if (ent.disclosed || disclosedPlacementIds.has(ent.id)) continue;
       const entity = addGenerated(ent.code, ent.id, ent.position, ent.aliases ?? [], {
@@ -999,12 +1000,12 @@ export function compileSpatialLang(source, registry, options = {}) {
         lod: ent.lod ?? null,
       });
       generatedIds.push(entity.id);
-      if (ent.connects) entity.connects = ent.connects;
+      if (naturalSettlement && ent.connects) entity.connects = ent.connects;
       for (const field of ['roadClass', 'roadTier', 'zone', 'landCover', 'infrastructureType', 'frontageRoadId']) {
-        if (ent[field] != null) entity[field] = ent[field];
+        if (naturalSettlement && ent[field] != null) entity[field] = ent[field];
       }
       if (ent.pathPoints) {
-        entity.pathPoints = ent.pathPoints;
+        if (naturalSettlement) entity.pathPoints = ent.pathPoints;
         for (const primitive of primitives) {
           if (primitive.entityId !== entity.id) continue;
           primitive.pathPoints = ent.pathPoints;
@@ -1022,7 +1023,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       args: statement.args,
       storiesAbove: 0,
       storiesBelow: 0,
-      rulePackVersion: plan.rulePackVersion ?? '2.0.0',
+      rulePackVersion,
     });
     ruleManifests.push({
       ordinal: ruleCounter,
@@ -1048,7 +1049,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       roadPattern: plan.roadPattern ?? null,
       seedStreams: plan.seedStreams ?? null,
       disclosures: disclosures.map((item) => item.id),
-      rulePackVersion: plan.rulePackVersion ?? '2.0.0',
+      rulePackVersion,
     });
   }
 
@@ -1679,13 +1680,9 @@ export function compileSpatialLang(source, registry, options = {}) {
             statement.time,
             { applyFacing: false },
           ));
-          if (DERIVED_POSE_RELATIONS.has(assignment.relation)) {
-            derivedPose = { code: assignment.relation, index: null };
-          }
+          if (DERIVED_POSE_RELATIONS.has(assignment.relation)) derivedPose = { code: assignment.relation, index: null };
         } else compiled.waypoints.push(assignment.value);
       }
-      // A physical targeted relation wins regardless of token order. This is
-      // the catalog contract behind sit=/lay=/kne= deriving a body pose.
       if (derivedPose) {
         compiled.pose = derivedPose;
         assignEntityPose(actor, derivedPose);

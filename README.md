@@ -22,8 +22,8 @@ The pre-freeze tokenizer migration also preserves compatibility: old mnemonic sp
 - Deterministic Scene IR, Timeline IR, stable world hashes, selectors, two-pass exact-ID authoring, deltas, queries, and bounded three-attempt `E!` repair.
 - Registry-owned M0–M9 prompt modules, fixed BUILD/ACTS profiles, generated hash-stamped prompt artifacts, and a staging-only contribution valve.
 - Anchor-first 0.25 m interior placement, room arrangements, kitchen work-triangle checks, floor adjacency, wet-wall constraints, named assemblies, disclosures, and hermetic dependencies.
-- Vehicle sockets and mobile-room interiors, transform parenting, settlement population-to-stock generation, scope-aware lazy shells, focus expansion, and eager/lazy identity.
-- WebGL 2 representative rendering with instancing, cutaway metadata, visible labels, orbit and first-person walk modes, previews/storyboards, and portable bundles.
+- Vehicle sockets and mobile-room interiors, transform parenting, and seeded mile-scale `stl()` settlements with density-sensitive occupancy, natural street hierarchies, frontage-aware buildings, barren land, vegetation, and infrastructure; legacy `city()` expansion remains frozen for serialized-world and Gate 4 compatibility.
+- WebGL 2 representative rendering with exact-scale unit instancing, scene-scale ground/fog/camera fitting, soft directional shadows, adaptive pixel density, cutaway metadata, visible labels, orbit and first-person walk modes, previews/storyboards, and portable bundles.
 - Continuous parser, solver, repair-loop, security, and deterministic-regression coverage.
 
 ## Northstar gates
@@ -42,7 +42,7 @@ The current canonical mnemonic inventory is **171/171 single-token** on the same
 The generated matrix reports 18 verified operative requirements and exactly three northstar-deferred horizon requirements:
 
 1. Auto-path interpolation that activates reserved waypoints.
-2. Seeded terrain heightfields and biome palettes.
+2. Continuous render-displaced terrain heightfields and complete biome palettes; settlements currently emit deterministic relief samples, representative terrain geometry, land-cover zones, and vegetation.
 3. The full ten-rung assembly solve including planet and sol.
 
 Weather is not a fourth gap. The northstar permanently rejects a dynamic weather system; sky remains static through `mn=` moon phase and `cld=` cloud coverage.

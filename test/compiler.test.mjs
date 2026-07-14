@@ -35,7 +35,15 @@ test('compiles a labeled low-RAM scene with person names over every person', () 
   assert.ok(result.scene.labels.every((label) => label.text && label.description));
   assert.ok(result.scene.labels.find((label) => label.text === 'Dr Ada Reyes').description.includes('person'));
   assert.equal(result.validation.personLabels, 2);
-  assert.ok(result.scene.stats.estimatedGpuBytes < 2 * 1024 * 1024);
+  const gpu = result.scene.resourcePlan.estimates;
+  assert.ok(gpu.managedGpuBytes - gpu.shadowMapBytes < 2 * 1024 * 1024);
+  assert.ok(gpu.managedGpuBytes < 36 * 1024 * 1024);
+  assert.equal(gpu.fixedBeautyDrawCalls, 3);
+  assert.equal(gpu.beautyDrawCallsPerFrame, gpu.uniqueGeometryKeys + 3);
+  assert.equal(gpu.beautyDrawCallsPerFrame + gpu.shadowDrawCallsPerFrame, gpu.drawCallsPerFrame);
+  assert.equal(gpu.shadowMapColorBytes, 2048 * 2048 * 4);
+  assert.equal(gpu.shadowMapDepthBytes, 2048 * 2048 * 4);
+  assert.equal(gpu.shadowMapBytes, 2048 * 2048 * 8);
 });
 
 test('same source and seed compile to byte-equivalent Scene IR and canonical source', () => {
@@ -137,4 +145,18 @@ test('rejects unknown codes and executable E lines with repair diagnostics', () 
       return true;
     },
   );
+});
+
+test('first numbered room remains addressable through its root-qualified singular alias', () => {
+  const source = [
+    'W seed=58321 u=m tod=dawn scope=lot',
+    'R hs(rm=2,kit=1,liv=2,bth=1,off=0)^2 pavilion1 *',
+    'R hs(rm=0,kit=0,liv=1,bth=0,off=0) shop1 *',
+    'C meiling @pavilion1.liv face=shop1',
+    'C xiaoyu @pavilion1.liv',
+    'C chenwei @shop1.liv',
+  ].join('\n');
+  const result = compileSpatialLang(source, registry);
+  assert.ok(result.worldState.entities.some((entity) => entity.id === 'pavilion1.liv1'));
+  assert.equal(result.scene.anchorPositions.meiling[0], result.scene.anchorPositions['pavilion1.liv1'][0]);
 });

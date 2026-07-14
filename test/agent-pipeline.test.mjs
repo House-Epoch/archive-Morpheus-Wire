@@ -120,6 +120,37 @@ test('regenerates once after deterministic validation and sends a bounded E line
   assert.equal(result.compiled.validation.personLabels, 1);
 });
 
+test('regenerates after an unresolved generated-room reference without surfacing an intermediate failure', async () => {
+  const registry = await loadRegistry();
+  const badSource = [
+    'W seed=58321 u=m tod=dawn scope=lot',
+    'R hs(rm=1,kit=1,liv=0,bth=1) pavilion1 *',
+    'C meiling @pavilion1.liv',
+  ].join('\n');
+  const repairedSource = [
+    'W seed=58321 u=m tod=dawn scope=lot',
+    'R hs(rm=1,kit=1,liv=1,bth=1) pavilion1 *',
+    'C meiling @pavilion1.liv',
+  ].join('\n');
+  const calls = [];
+  const outputs = [agentResult(badSource), agentResult(repairedSource)];
+  const result = await generateValidatedScene({
+    apiKey: 'test-key-not-sent',
+    prompt: 'A pavilion with Meiling in the living room',
+    registry,
+    traceId: 'unresolved-room-reference',
+    generate: async (options) => {
+      calls.push(options);
+      return outputs.shift();
+    },
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].validationFeedback.code, 'MCG306');
+  assert.match(calls[1].validationFeedback.message, /Unresolved reference pavilion1\.liv/u);
+  assert.equal(result.agent.generationAttempts, 2);
+  assert.match(result.agent.warnings[0], /validator/u);
+});
+
 test('caps hard failures without sugg= at three attempts', async () => {
   const registry = await loadRegistry();
   let calls = 0;

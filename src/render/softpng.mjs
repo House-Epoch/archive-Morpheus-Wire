@@ -9,9 +9,46 @@ import {
 } from '../../public/cutaway-policy.js';
 import {
   primitiveBounds,
+  primitiveLocalSize,
+  rotationMatrix,
   summarizePrimitiveBounds,
   summarizeSceneMeasurements,
 } from '../spatial/measurement.mjs';
+
+export const SOFTPNG_TIME_PALETTES = Object.freeze({
+  dawn: Object.freeze({
+    skyTop: Object.freeze([54, 62, 94]),
+    skyBottom: Object.freeze([218, 148, 112]),
+    tint: Object.freeze([255, 224, 205]),
+    ambient: 0.48,
+    diffuse: 0.5,
+    accent: Object.freeze([255, 193, 118]),
+  }),
+  day: Object.freeze({
+    skyTop: Object.freeze([92, 157, 218]),
+    skyBottom: Object.freeze([210, 229, 238]),
+    tint: Object.freeze([255, 255, 248]),
+    ambient: 0.6,
+    diffuse: 0.5,
+    accent: Object.freeze([246, 183, 74]),
+  }),
+  dusk: Object.freeze({
+    skyTop: Object.freeze([42, 42, 78]),
+    skyBottom: Object.freeze([187, 102, 79]),
+    tint: Object.freeze([255, 198, 165]),
+    ambient: 0.42,
+    diffuse: 0.46,
+    accent: Object.freeze([255, 166, 91]),
+  }),
+  night: Object.freeze({
+    skyTop: Object.freeze([5, 9, 22]),
+    skyBottom: Object.freeze([20, 31, 54]),
+    tint: Object.freeze([142, 169, 226]),
+    ambient: 0.3,
+    diffuse: 0.34,
+    accent: Object.freeze([235, 188, 91]),
+  }),
+});
 
 function parseColor(hex, fallback = [120, 130, 140]) {
   if (typeof hex !== 'string') return fallback;
@@ -21,11 +58,30 @@ function parseColor(hex, fallback = [120, 130, 140]) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function drawableBounds(primitive) {
-  return {
-    ...primitiveBounds(primitive),
-    color: parseColor(primitive.color),
-  };
+function resolvedPalette(timeOfDay) {
+  return SOFTPNG_TIME_PALETTES[timeOfDay] ?? SOFTPNG_TIME_PALETTES.day;
+}
+
+function clampByte(value) {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function fillBackground(rgba, w, h, palette) {
+  const denominator = Math.max(1, h - 1);
+  for (let y = 0; y < h; y += 1) {
+    const t = y / denominator;
+    const eased = t * t * (3 - 2 * t);
+    const color = palette.skyTop.map((component, index) =>
+      clampByte(component + (palette.skyBottom[index] - component) * eased),
+    );
+    for (let x = 0; x < w; x += 1) {
+      const offset = (y * w + x) * 4;
+      rgba[offset] = color[0];
+      rgba[offset + 1] = color[1];
+      rgba[offset + 2] = color[2];
+      rgba[offset + 3] = 255;
+    }
+  }
 }
 
 function lookAtBasis(eye, look) {
@@ -70,73 +126,249 @@ function projectPoint(p, eye, basis, fovDeg, aspect, w, h) {
   return { x: sx, y: sy, depth };
 }
 
-function drawBox(rgba, zbuf, w, h, bounds, eye, basis, fov) {
-  const aspect = w / h;
-  const corners = [];
-  const [x0, y0, z0] = bounds.min;
-  const [x1, y1, z1] = bounds.max;
-  const raw = [
-    [x0, y0, z0],
-    [x1, y0, z0],
-    [x0, y1, z0],
-    [x1, y1, z0],
-    [x0, y0, z1],
-    [x1, y0, z1],
-    [x0, y1, z1],
-    [x1, y1, z1],
+function clampSegments(value, fallback = 10, minimum = 6) {
+  const numeric = Number(value);
+  return Math.max(minimum, Math.min(16, Number.isFinite(numeric) ? Math.round(numeric) : fallback));
+}
+
+function primitiveHalfSize(primitive) {
+  const size = primitiveLocalSize(primitive);
+  const authoritative = Array.isArray(primitive.size)
+    && primitive.size.length === 3
+    && primitive.size.every((component) => Number.isFinite(component) && component > 0);
+  const scale = !authoritative && Array.isArray(primitive.scale) && primitive.scale.length === 3
+    ? primitive.scale.map((component) => Math.abs(Number(component)) || 1)
+    : [1, 1, 1];
+  return size.map((component, index) => (component * scale[index]) / 2);
+}
+
+function boxMesh([hx, hy, hz]) {
+  return {
+    vertices: [
+      [-hx, -hy, -hz], [hx, -hy, -hz], [hx, hy, -hz], [-hx, hy, -hz],
+      [-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz],
+    ],
+    faces: [
+      [0, 3, 2, 1], [4, 5, 6, 7], [0, 4, 7, 3],
+      [1, 2, 6, 5], [0, 1, 5, 4], [3, 7, 6, 2],
+    ],
+  };
+}
+
+function sphereMesh([hx, hy, hz], segments) {
+  const latitudeBands = Math.max(4, Math.floor(segments / 2));
+  const vertices = [[0, -hy, 0]];
+  for (let latitude = 1; latitude < latitudeBands; latitude += 1) {
+    const angle = -Math.PI / 2 + (latitude * Math.PI) / latitudeBands;
+    const ring = Math.cos(angle);
+    for (let longitude = 0; longitude < segments; longitude += 1) {
+      const theta = (longitude * Math.PI * 2) / segments;
+      vertices.push([Math.cos(theta) * hx * ring, Math.sin(angle) * hy, Math.sin(theta) * hz * ring]);
+    }
+  }
+  const top = vertices.length;
+  vertices.push([0, hy, 0]);
+  const faces = [];
+  for (let longitude = 0; longitude < segments; longitude += 1) {
+    faces.push([0, 1 + longitude, 1 + ((longitude + 1) % segments)]);
+  }
+  for (let latitude = 0; latitude < latitudeBands - 2; latitude += 1) {
+    const row = 1 + latitude * segments;
+    const next = row + segments;
+    for (let longitude = 0; longitude < segments; longitude += 1) {
+      const right = (longitude + 1) % segments;
+      faces.push([row + longitude, next + longitude, next + right, row + right]);
+    }
+  }
+  const lastRow = 1 + (latitudeBands - 2) * segments;
+  for (let longitude = 0; longitude < segments; longitude += 1) {
+    faces.push([lastRow + longitude, top, lastRow + ((longitude + 1) % segments)]);
+  }
+  return { vertices, faces };
+}
+
+function cylinderMesh([hx, hy, hz], segments, cone = false) {
+  const vertices = [];
+  for (let index = 0; index < segments; index += 1) {
+    const angle = (index * Math.PI * 2) / segments;
+    vertices.push([Math.cos(angle) * hx, -hy, Math.sin(angle) * hz]);
+  }
+  const bottomCenter = vertices.length;
+  vertices.push([0, -hy, 0]);
+  const topStart = vertices.length;
+  if (cone) {
+    vertices.push([0, hy, 0]);
+  } else {
+    for (let index = 0; index < segments; index += 1) {
+      const angle = (index * Math.PI * 2) / segments;
+      vertices.push([Math.cos(angle) * hx, hy, Math.sin(angle) * hz]);
+    }
+    vertices.push([0, hy, 0]);
+  }
+  const faces = [];
+  for (let index = 0; index < segments; index += 1) {
+    const next = (index + 1) % segments;
+    faces.push([bottomCenter, next, index]);
+    if (cone) faces.push([index, next, topStart]);
+    else faces.push([index, next, topStart + next, topStart + index]);
+  }
+  if (!cone) {
+    const topCenter = topStart + segments;
+    for (let index = 0; index < segments; index += 1) {
+      const next = (index + 1) % segments;
+      faces.push([topCenter, topStart + index, topStart + next]);
+    }
+  }
+  return { vertices, faces };
+}
+
+function primitiveMesh(primitive) {
+  const half = primitiveHalfSize(primitive);
+  const segments = clampSegments(
+    primitive.segments,
+    primitive.shape === 'sphere' ? 12 : 10,
+    primitive.shape === 'sphere' ? 6 : 3,
+  );
+  if (primitive.shape === 'sphere') return sphereMesh(half, segments);
+  if (primitive.shape === 'cylinder') return cylinderMesh(half, segments, false);
+  if (primitive.shape === 'cone') return cylinderMesh(half, segments, true);
+  return boxMesh(half);
+}
+
+function transformPoint(local, position, matrix) {
+  return [
+    position[0] + matrix[0][0] * local[0] + matrix[0][1] * local[1] + matrix[0][2] * local[2],
+    position[1] + matrix[1][0] * local[0] + matrix[1][1] * local[1] + matrix[1][2] * local[2],
+    position[2] + matrix[2][0] * local[0] + matrix[2][1] * local[1] + matrix[2][2] * local[2],
   ];
-  for (const c of raw) {
-    const p = projectPoint(c, eye, basis, fov, aspect, w, h);
-    if (p) corners.push(p);
+}
+
+function faceNormal(a, b, c) {
+  const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const normal = [
+    ab[1] * ac[2] - ab[2] * ac[1],
+    ab[2] * ac[0] - ab[0] * ac[2],
+    ab[0] * ac[1] - ab[1] * ac[0],
+  ];
+  const length = Math.hypot(...normal) || 1;
+  return normal.map((component) => component / length);
+}
+
+const LIGHT_DIRECTION = Object.freeze([-0.431, 0.862, 0.274]);
+
+function shadedColor(base, palette, normal, depth) {
+  const diffuse = Math.abs(
+    normal[0] * LIGHT_DIRECTION[0]
+      + normal[1] * LIGHT_DIRECTION[1]
+      + normal[2] * LIGHT_DIRECTION[2],
+  );
+  const distanceFade = Math.max(0.58, Math.min(1, 1.08 - depth * 0.006));
+  const light = Math.min(1.16, (palette.ambient + palette.diffuse * diffuse) * distanceFade);
+  return base.map((component, index) =>
+    clampByte(component * (palette.tint[index] / 255) * light),
+  );
+}
+
+function blendPixel(rgba, zbuf, w, h, x, y, depth, color, alpha, stats) {
+  if (x < 0 || x >= w || y < 0 || y >= h || !Number.isFinite(depth) || depth <= 0.05) return;
+  const pixel = y * w + x;
+  if (depth >= zbuf[pixel]) return;
+  zbuf[pixel] = depth;
+  const offset = pixel * 4;
+  rgba[offset] = clampByte(rgba[offset] * (1 - alpha) + color[0] * alpha);
+  rgba[offset + 1] = clampByte(rgba[offset + 1] * (1 - alpha) + color[1] * alpha);
+  rgba[offset + 2] = clampByte(rgba[offset + 2] * (1 - alpha) + color[2] * alpha);
+  rgba[offset + 3] = 255;
+  stats.pixelWrites += 1;
+}
+
+function edge(a, b, x, y) {
+  return (x - a.x) * (b.y - a.y) - (y - a.y) * (b.x - a.x);
+}
+
+function rasterizeTriangle(rgba, zbuf, w, h, triangle, color, alpha, stats) {
+  const [a, b, c] = triangle;
+  if (!a || !b || !c) return;
+  const area = edge(a, b, c.x, c.y);
+  if (!Number.isFinite(area) || Math.abs(area) < 1e-6) return;
+  const minX = Math.max(0, Math.floor(Math.min(a.x, b.x, c.x)));
+  const maxX = Math.min(w - 1, Math.ceil(Math.max(a.x, b.x, c.x)));
+  const minY = Math.max(0, Math.floor(Math.min(a.y, b.y, c.y)));
+  const maxY = Math.min(h - 1, Math.ceil(Math.max(a.y, b.y, c.y)));
+  if (minX > maxX || minY > maxY) return;
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const px = x + 0.5;
+      const py = y + 0.5;
+      const wa = edge(b, c, px, py) / area;
+      const wb = edge(c, a, px, py) / area;
+      const wc = 1 - wa - wb;
+      if (wa < -1e-7 || wb < -1e-7 || wc < -1e-7) continue;
+      const depth = wa * a.depth + wb * b.depth + wc * c.depth;
+      blendPixel(rgba, zbuf, w, h, x, y, depth, color, alpha, stats);
+    }
   }
-  if (corners.length < 2) return;
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  let avgD = 0;
-  for (const c of corners) {
-    minX = Math.min(minX, c.x);
-    maxX = Math.max(maxX, c.x);
-    minY = Math.min(minY, c.y);
-    maxY = Math.max(maxY, c.y);
-    avgD += c.depth;
+  stats.triangles += 1;
+}
+
+function rasterizeLine(rgba, zbuf, w, h, a, b, color, alpha, stats) {
+  if (!a || !b) return;
+  const steps = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
+  for (let step = 0; step <= steps; step += 1) {
+    const t = step / steps;
+    const x = Math.round(a.x + (b.x - a.x) * t);
+    const y = Math.round(a.y + (b.y - a.y) * t);
+    const depth = a.depth + (b.depth - a.depth) * t;
+    blendPixel(rgba, zbuf, w, h, x, y, depth, color, alpha, stats);
   }
-  avgD /= corners.length;
-  // Expand slightly for thin features
-  minX = Math.floor(minX);
-  maxX = Math.ceil(maxX);
-  minY = Math.floor(minY);
-  maxY = Math.ceil(maxY);
-  const [cr, cg, cb] = bounds.color;
-  const alpha = bounds.wireframe ? 0.35 : Math.min(1, bounds.opacity);
-  const shade = Math.max(0.35, Math.min(1, 1.2 - avgD * 0.02));
-  const r = Math.round(cr * shade);
-  const g = Math.round(cg * shade);
-  const b = Math.round(cb * shade);
-  for (let y = Math.max(0, minY); y <= Math.min(h - 1, maxY); y += 1) {
-    for (let x = Math.max(0, minX); x <= Math.min(w - 1, maxX); x += 1) {
-      // Soft ellipse fill inside AABB for rounder look
-      const u = (x - (minX + maxX) * 0.5) / Math.max(1, (maxX - minX) * 0.5);
-      const v = (y - (minY + maxY) * 0.5) / Math.max(1, (maxY - minY) * 0.5);
-      if (u * u + v * v > 1.05 && !bounds.wireframe) continue;
-      if (bounds.wireframe) {
-        const edge =
-          x <= minX + 1 ||
-          x >= maxX - 1 ||
-          y <= minY + 1 ||
-          y >= maxY - 1;
-        if (!edge) continue;
+  stats.wireEdges += 1;
+}
+
+function drawPrimitive(rgba, zbuf, w, h, primitive, eye, basis, fov, palette, stats) {
+  const mesh = primitiveMesh(primitive);
+  const position = Array.isArray(primitive.position) ? primitive.position : [0, 0, 0];
+  const matrix = rotationMatrix(primitive.rotation);
+  const world = mesh.vertices.map((vertex) => transformPoint(vertex, position, matrix));
+  const projected = world.map((point) => projectPoint(point, eye, basis, fov, w / h, w, h));
+  const base = parseColor(primitive.color);
+  const alpha = Math.max(0, Math.min(1, Number(primitive.opacity ?? 1)));
+  const shape = ['sphere', 'cylinder', 'cone'].includes(primitive.shape) ? primitive.shape : 'box';
+  stats.shapes[shape] = (stats.shapes[shape] ?? 0) + 1;
+  if (alpha <= 0) return;
+
+  for (const face of mesh.faces) {
+    if (face.length < 3) continue;
+    const normal = faceNormal(world[face[0]], world[face[1]], world[face[2]]);
+    const averageDepth = face.reduce((sum, index) => sum + (projected[index]?.depth ?? 0), 0) / face.length;
+    const color = shadedColor(base, palette, normal, averageDepth);
+    if (primitive.wireframe) {
+      for (let index = 0; index < face.length; index += 1) {
+        rasterizeLine(
+          rgba,
+          zbuf,
+          w,
+          h,
+          projected[face[index]],
+          projected[face[(index + 1) % face.length]],
+          color,
+          Math.max(0.35, alpha),
+          stats,
+        );
       }
-      const i = y * w + x;
-      if (avgD >= zbuf[i]) continue;
-      zbuf[i] = avgD;
-      const o = i * 4;
-      const a = alpha;
-      rgba[o] = Math.round(rgba[o] * (1 - a) + r * a);
-      rgba[o + 1] = Math.round(rgba[o + 1] * (1 - a) + g * a);
-      rgba[o + 2] = Math.round(rgba[o + 2] * (1 - a) + b * a);
-      rgba[o + 3] = 255;
+      continue;
+    }
+    for (let index = 1; index < face.length - 1; index += 1) {
+      rasterizeTriangle(
+        rgba,
+        zbuf,
+        w,
+        h,
+        [projected[face[0]], projected[face[index]], projected[face[index + 1]]],
+        color,
+        alpha,
+        stats,
+      );
     }
   }
 }
@@ -150,20 +382,9 @@ export function renderShotPng(scene, shot, options = {}) {
   const rgba = new Uint8ClampedArray(w * h * 4);
   const zbuf = new Float32Array(w * h);
   zbuf.fill(Infinity);
-  // Background gradient
-  for (let y = 0; y < h; y += 1) {
-    const t = y / (h - 1);
-    const r = Math.round(11 + t * 8);
-    const g = Math.round(16 + t * 10);
-    const b = Math.round(22 + t * 14);
-    for (let x = 0; x < w; x += 1) {
-      const o = (y * w + x) * 4;
-      rgba[o] = r;
-      rgba[o + 1] = g;
-      rgba[o + 2] = b;
-      rgba[o + 3] = 255;
-    }
-  }
+  const timeOfDay = Object.hasOwn(SOFTPNG_TIME_PALETTES, scene.timeOfDay) ? scene.timeOfDay : 'day';
+  const palette = resolvedPalette(timeOfDay);
+  fillBackground(rgba, w, h, palette);
   const eye = shot.eye || [20, 15, 20];
   const look = shot.look || [0, 0, 0];
   const fov = shot.fov || 48;
@@ -187,8 +408,14 @@ export function renderShotPng(scene, shot, options = {}) {
     const db = Math.hypot(bc[0] - eye[0], bc[1] - eye[1], bc[2] - eye[2]);
     return db - da;
   });
+  const rasterization = {
+    triangles: 0,
+    wireEdges: 0,
+    pixelWrites: 0,
+    shapes: {},
+  };
   for (const p of primitives) {
-    drawBox(rgba, zbuf, w, h, drawableBounds(p), eye, basis, fov);
+    drawPrimitive(rgba, zbuf, w, h, p, eye, basis, fov, palette, rasterization);
   }
   // Title strip
   const label = `${shot.operation || 'shot'}${shot.target ? '(' + shot.target + ')' : ''}`;
@@ -197,9 +424,9 @@ export function renderShotPng(scene, shot, options = {}) {
   for (let i = 0; i < label.length; i += 1) hsh = (hsh * 33 + label.charCodeAt(i)) >>> 0;
   for (let x = 0; x < Math.min(w, 8 + (hsh % 40)); x += 1) {
     const o = (4 * w + x) * 4;
-    rgba[o] = 240;
-    rgba[o + 1] = 179;
-    rgba[o + 2] = 90;
+    rgba[o] = palette.accent[0];
+    rgba[o + 1] = palette.accent[1];
+    rgba[o + 2] = palette.accent[2];
   }
   const png = encodePngRgba(w, h, rgba);
   return {
@@ -215,6 +442,15 @@ export function renderShotPng(scene, shot, options = {}) {
     eye,
     look,
     fov,
+    timeOfDay,
+    backgroundPalette: {
+      skyTop: [...palette.skyTop],
+      skyBottom: [...palette.skyBottom],
+    },
+    rasterization: {
+      ...rasterization,
+      shapes: { ...rasterization.shapes },
+    },
     hiddenPrimitiveCount,
     visiblePrimitiveCount: primitives.length,
     measurement: summarizeSceneMeasurements(scene),
@@ -267,6 +503,8 @@ export function buildStoryboard(scene, options = {}) {
       eye: rendered.eye,
       look: rendered.look,
       fov: rendered.fov,
+      timeOfDay: rendered.timeOfDay,
+      rasterization: rendered.rasterization,
       // base64 for API transport (bounded by maxShots * resolution)
       pngBase64: rendered.png.toString('base64'),
     };
