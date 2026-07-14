@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildSystemPrompt } from '../src/agent.mjs';
 import { loadRegistry } from '../src/registry.mjs';
+import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import {
   generatePromptArtifacts,
   generatedSystemPrompt,
@@ -108,7 +109,7 @@ async function candidateWithFixture(stagingDirectory, overrides = {}) {
 }
 
 test('canonical registry publishes the complete v3.8 module inventory and fixed profiles', () => {
-  assert.equal(registry.prompt.designVersion, '3.8.0');
+  assert.equal(registry.prompt.designVersion, '3.8.2');
   assert.deepEqual(
     registry.prompt.modules.map((module) => module.id),
     ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'],
@@ -178,6 +179,41 @@ test('M2 full/slim rendering is distinct and append-stable', async () => {
     assert.ok(nextSlim.startsWith(slim + '\n'));
   } finally {
     await rm(staging, { recursive: true, force: true });
+  }
+});
+
+test('BUILD prompt publishes visual-completeness policy and machine-readable assembly metadata', () => {
+  const build = generatedSystemPrompt(registry, 'BUILD');
+  const assemblies = renderPromptModule(registry, 'M3').text;
+  assert.match(build, /Full scene activation is the default/u);
+  assert.match(build, /R hs\(rm=0\.\.24,kit=0\.\.4,liv=0\.\.4,bth=0\.\.8/u);
+  assert.match(build, /R rom\(type=kit\|liv\|bth\|off\|rm\)/u);
+  assert.match(build, /Never stack multiple heterogeneous P furniture or props/u);
+  assert.match(build, /two to four purposeful K shots/u);
+  assert.match(build, /at most 12 total people/u);
+  assert.match(build, /Never copy a few-shot seed by habit/u);
+  assert.doesNotMatch(build, /Do not write A, K, or D lines during build/u);
+  assert.match(assemblies, /assembly hs id=rule\.building\.shared kind=building shell=hs required=rm/u);
+  assert.match(assemblies, /assembly rom id=assembly\.room\.furnished kind=room shell=rm required=type/u);
+});
+
+test('BUILD few-shots are legal, varied, camera-covered, and use supported room types', () => {
+  const examples = registry.prompt.examples.build;
+  const seeds = new Set();
+  assert.ok(examples.length >= 6);
+  for (const example of examples) {
+    const source = example.output.join('\n');
+    assert.doesNotMatch(source, /type=(?:kitchen|living|bathroom|office|bedroom|reading)\b/u, example.id);
+    assert.doesNotMatch(source, /^P\s+\w+\s+\S+\s+@[A-Za-z][A-Za-z0-9_.-]*$/mu, example.id);
+    assert.ok((source.match(/^K\b/gmu) ?? []).length >= 2, example.id + ' camera coverage');
+    assert.ok((source.match(/^M\b/gmu) ?? []).length >= 1, example.id + ' material coverage');
+    const seed = /^W\b[^\n]*\bseed=(\d+)/mu.exec(source)?.[1];
+    assert.ok(seed, example.id + ' seed');
+    assert.equal(seeds.has(seed), false, example.id + ' unique seed');
+    seeds.add(seed);
+    const compiled = compileSpatialLang(source, registry);
+    assert.ok(compiled.scene.cameras.length >= 2, example.id + ' compiled cameras');
+    assert.ok(compiled.scene.stats.people <= 12, example.id + ' low-RAM people');
   }
 });
 
@@ -272,4 +308,3 @@ test('staging failures use E! repairs for semver, uniqueness, placement, fixture
     await rm(staging, { recursive: true, force: true });
   }
 });
-

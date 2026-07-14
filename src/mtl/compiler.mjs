@@ -66,6 +66,10 @@ function resolvedLabel(explicit, id, entry, kind) {
   if (explicit) return explicit;
   if (kind === 'person') return EXTRA_ID.test(id) ? id : humanize(id);
   const segment = id.split('.').at(-1);
+  // Count expansion appends a numeric path segment (for example
+  // `center.lamps.2`). A bare number is not a useful camera-visible label, so
+  // retain the catalog meaning while keeping the deterministic instance index.
+  if (/^[0-9]+$/u.test(segment)) return semanticName(entry) + ' ' + segment;
   const suffix = segment.startsWith(entry.code) ? segment.slice(entry.code.length) : '';
   if (suffix && /^[0-9]+$/u.test(suffix)) return semanticName(entry) + ' ' + suffix;
   return humanize(segment) || semanticName(entry);
@@ -93,6 +97,84 @@ function rotateOffset(index, total, spacing = 2) {
   const angle = index * 2.399963229728653;
   const radius = spacing * Math.sqrt(index + 1);
   return [Math.cos(angle) * radius, 0, Math.sin(angle) * radius];
+}
+
+function isBuildingFootprintParent(parent) {
+  return Boolean(
+    parent &&
+      (parent.role === 'shell' || parent.role === 'building' || parent.entry?.code === 'hs') &&
+      Array.isArray(parent.size) &&
+      Number.isFinite(parent.size[0]) &&
+      Number.isFinite(parent.size[2]),
+  );
+}
+
+/**
+ * Building-root extras should activate the whole footprint instead of forming
+ * the small prop-scale spiral used around a chair or room anchor.  A centered,
+ * aspect-aware grid is deterministic, stays inset from the shell, and keeps a
+ * partial final row balanced rather than biased toward one corner.
+ */
+function buildingFootprintExtraOffset(parent, index, total) {
+  if (total <= 1) return [0, 0, 0];
+
+  const width = Math.max(0, parent.size[0]);
+  const depth = Math.max(0, parent.size[2]);
+  const insetX = Math.min(1.6, width * 0.25);
+  const insetZ = Math.min(1.6, depth * 0.25);
+  const halfX = Math.max(0, width / 2 - insetX);
+  const halfZ = Math.max(0, depth / 2 - insetZ);
+
+  // Degenerate prefab sizes cannot support a footprint layout safely.
+  if (halfX < 0.5 || halfZ < 0.5) return rotateOffset(index, total, 1.15);
+
+  const aspect = halfX / halfZ;
+  const columns = Math.max(1, Math.min(total, Math.round(Math.sqrt(total * aspect))));
+  const rows = Math.ceil(total / columns);
+  const row = Math.floor(index / columns);
+  const column = index % columns;
+  const rowCount = Math.min(columns, total - row * columns);
+  const x = rowCount <= 1 ? 0 : -halfX + (2 * halfX * column) / (rowCount - 1);
+  const z = rows <= 1 ? 0 : -halfZ + (2 * halfZ * row) / (rows - 1);
+  return [x, 0, z];
+}
+
+function extraLocalPosition(parent, index, total) {
+  return isBuildingFootprintParent(parent)
+    ? buildingFootprintExtraOffset(parent, index, total)
+    : rotateOffset(index, total, 1.15);
+}
+
+function roomGridOffset(index, total) {
+  if (total <= 1) return [0, 0, 0];
+  const columns = Math.ceil(Math.sqrt(total));
+  const rows = Math.ceil(total / columns);
+  const column = index % columns;
+  const row = Math.floor(index / columns);
+  const xStep = columns > 1 ? 2.4 / (columns - 1) : 0;
+  const zStep = rows > 1 ? 2.4 / (rows - 1) : 0;
+  return [
+    (column - (columns - 1) / 2) * xStep,
+    0,
+    (row - (rows - 1) / 2) * zStep,
+  ];
+}
+
+function referencePlacementClass(reference, ruleByInstanceId) {
+  const rule = ruleByInstanceId.get(reference);
+  if (rule?.code === 'rom') return 'room';
+  if (rule?.code === 'stl' || rule?.code === 'city') return 'region';
+  if (rule?.code === 'hs' || rule?.code === 'sty') return 'building';
+  const segment = String(reference).split('.').at(-1)?.replace(/\*$/u, '') ?? '';
+  if (/^(?:kit|liv|bth|off|rm|bedroom|reading)(?:[0-9]+)?$/u.test(segment)) return 'room';
+  return 'generic';
+}
+
+function plannedReferenceOffset(index, total, placementClass) {
+  if (placementClass === 'room') return roomGridOffset(index, total);
+  if (placementClass === 'region') return rotateOffset(index, total, 8);
+  if (placementClass === 'building') return rotateOffset(index, total, 7);
+  return rotateOffset(index, total, 2.4);
 }
 
 function addVector(left, right) {
@@ -167,6 +249,23 @@ export function compileSpatialLang(source, registry, options = {}) {
   const queryStatements = [];
   const warnings = [];
   const ruleManifests = [];
+  const rulesByInstanceId = new Map(
+    ast.statements
+      .filter((statement) => statement.type === 'rule' && statement.instanceId)
+      .map((statement) => [statement.instanceId, statement]),
+  );
+  const placementsByReference = new Map();
+  for (const statement of ast.statements) {
+    if (statement.type !== 'place' || !statement.atRef) continue;
+    if (!placementsByReference.has(statement.atRef)) placementsByReference.set(statement.atRef, []);
+    placementsByReference.get(statement.atRef).push(statement);
+  }
+  for (const [reference, statements] of placementsByReference) {
+    const placementClass = referencePlacementClass(reference, rulesByInstanceId);
+    statements.forEach((statement, index) => {
+      statement._referenceLocalPosition = plannedReferenceOffset(index, statements.length, placementClass);
+    });
+  }
   const disclosedPlacementIds = new Set(
     ast.statements.filter((statement) => statement.type === 'place').map((statement) => statement.id),
   );
@@ -527,7 +626,7 @@ export function compileSpatialLang(source, registry, options = {}) {
         id: candidate.id,
         position: candidate.position
           ? addVector(rootPosition, candidate.position)
-          : [...rootPosition],
+          : addVector(rootPosition, candidate._referenceLocalPosition ?? [0, 0, 0]),
         size: candidate.size ? previewSize(registry.byCode.get(candidate.code), candidate.size) : undefined,
         label: candidate.label,
       }))
@@ -820,7 +919,9 @@ export function compileSpatialLang(source, registry, options = {}) {
   function expandArrangement(statement) {
     ruleCounter += 1;
     const id = explicitRuleId(statement) ?? statement.code + ruleCounter;
-    const basePosition = defaultPosition();
+    const parentId = findDottedParent(id, entities);
+    const parent = parentId ? entities.get(parentId) : null;
+    const basePosition = parent ? [...parent.position] : defaultPosition();
     addEntity({
       id,
       entry: socketEntry,
@@ -830,6 +931,8 @@ export function compileSpatialLang(source, registry, options = {}) {
       origin: 'generated',
       ruleId: id,
       role: 'arrangement-root',
+      parentId: parent?.id ?? null,
+      localPosition: parent ? [0, 0, 0] : null,
       renderable: false,
     });
     const plan = statement.code === 'din'
@@ -978,7 +1081,7 @@ export function compileSpatialLang(source, registry, options = {}) {
   for (const statement of deferredPlacements) {
     const target = resolveReference(statement.atRef, [0, 0, 0], 'P:' + statement.id);
     statement._parentId = target.id;
-    statement._localPosition = [0, 0, 0];
+    statement._localPosition = statement._referenceLocalPosition ?? [0, 0, 0];
     placementBase(statement, target.position);
   }
 
@@ -1028,7 +1131,7 @@ export function compileSpatialLang(source, registry, options = {}) {
     for (let index = 0; index < statement.count; index += 1) {
       extraCounter += 1;
       const id = 'Xt' + extraCounter;
-      const localPosition = rotateOffset(index, statement.count, 1.15);
+      const localPosition = extraLocalPosition(extrasParent, index, statement.count);
       const extra = addEntity({
         id,
         entry: extraEntry,
@@ -1133,7 +1236,7 @@ export function compileSpatialLang(source, registry, options = {}) {
         const base = payload.position ?? parent?.position ?? defaultPosition();
         for (let index = 0; index < payload.count; index += 1) {
           extraCounter += 1;
-          const localPosition = rotateOffset(index, payload.count, 1.15);
+          const localPosition = extraLocalPosition(parent, index, payload.count);
           const extra = addEntity({
             id: 'Xt' + extraCounter,
             entry: extraEntry,

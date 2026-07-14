@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeModelSource, parseGrokStructuredOutput, repairCommonAgentSyntax } from '../src/agent.mjs';
+import {
+  AGENT_REQUEST_LIMITS,
+  normalizeModelSource,
+  parseGrokStructuredOutput,
+  repairCommonAgentSyntax,
+} from '../src/agent.mjs';
 import { AgentValidationError, generateValidatedScene } from '../src/agent-pipeline.mjs';
 import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
@@ -53,11 +58,21 @@ test('normalizes whole model wrappers without weakening the compiler', async () 
   const registry = await loadRegistry();
   assert.throws(() => compileSpatialLang(VALID_SOURCE + '\ntrailing prose', registry), /Unknown statement prefix/);
   const repaired = repairCommonAgentSyntax(
-    'W seed=1 u=m tod=day\nR bed room1.bedset *\nR rom(type=bedroom) room1 *',
+    'W seed=1 u=m tod=day\nR bed room1.bedset *\nR rom(type=off) room1 *',
     registry,
   );
   assert.match(repaired, /^R bed\(\) room1\.bedset \*$/mu);
-  assert.match(repaired, /^R rom\(type=bedroom\) room1 \*$/mu);
+  assert.match(repaired, /^R rom\(type=off\) room1 \*$/mu);
+});
+
+test('agent request limits leave headroom for visually complete structured worlds', () => {
+  assert.deepEqual(AGENT_REQUEST_LIMITS, {
+    promptCharacters: 8000,
+    sourceCharacters: 16384,
+    maxOutputTokens: 6000,
+    attemptTimeoutMs: 90000,
+    reasoningEffort: 'medium',
+  });
 });
 
 test('parses a whole fenced structured response and classifies incomplete output', () => {

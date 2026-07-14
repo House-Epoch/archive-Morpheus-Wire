@@ -730,6 +730,10 @@ export function serializeSpatialLang(ast) {
     if (left.statement.type === 'act' || left.statement.type === 'camera') {
       const timeOrder = left.statement.time - right.statement.time;
       if (timeOrder) return timeOrder;
+      // Equal-time K lines are a storyboard sequence: the first authored view
+      // is the viewer's initial shot. Preserve that order through canonical
+      // round trips instead of lexically reshuffling the visual presentation.
+      if (left.statement.type === 'camera') return left.index - right.index;
     }
     return left.text.localeCompare(right.text);
   });

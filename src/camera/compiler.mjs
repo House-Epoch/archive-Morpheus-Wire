@@ -3,17 +3,38 @@
  */
 
 const DEG = Math.PI / 180;
+const ROOM_VIRTUAL_HEIGHT_M = 2.8;
+const ROOM_LOOK_HEIGHT_M = 1.15;
+const ROOM_CLOSE_PITCH_DEG = 26;
+const ROOM_CLOSE_FOV_DEG = 50;
+const ROOM_CAMERA_KIND_ORDER = Object.freeze(['kit', 'liv', 'off', 'bth', 'rm']);
+
+function roomCameraRank(entity) {
+  const segment = String(entity?.id ?? '').split('.').at(-1) ?? '';
+  const inferredKind = String(entity?.roomKind ?? segment).replace(/[0-9]+$/u, '');
+  const rank = ROOM_CAMERA_KIND_ORDER.indexOf(inferredKind);
+  return rank === -1 ? ROOM_CAMERA_KIND_ORDER.length : rank;
+}
 
 function entityAnchor(entities, id) {
   const e = entities.get(id);
   if (!e || e.deleted) return null;
-  const h = e.size?.[1] ?? (e.kind === 'person' ? 1.8 : 1);
+  const physicalHeight = e.size?.[1] ?? (e.kind === 'person' ? 1.8 : 1);
+  const isRoom = e.role === 'room';
+  // Room entities are represented by thin floor slabs. Camera framing needs the
+  // occupied room volume, not the slab's 12 cm preview height.
+  const h = isRoom ? Math.max(ROOM_VIRTUAL_HEIGHT_M, physicalHeight) : physicalHeight;
+  const centerY = isRoom
+    ? e.position[1] + Math.min(ROOM_LOOK_HEIGHT_M, h * 0.5)
+    : e.position[1] + h * 0.25;
   return {
     id,
     position: e.position,
-    top: [e.position[0], e.position[1] + h * 0.5, e.position[2]],
-    center: [e.position[0], e.position[1] + h * 0.25, e.position[2]],
-    size: e.size ?? [1, h, 1],
+    top: [e.position[0], e.position[1] + (isRoom ? h : h * 0.5), e.position[2]],
+    center: [e.position[0], centerY, e.position[2]],
+    size: isRoom
+      ? [e.size?.[0] ?? 1, h, e.size?.[2] ?? 1]
+      : e.size ?? [1, h, 1],
     kind: e.kind,
     role: e.role ?? null,
     floor: e.floor ?? null,
@@ -51,7 +72,9 @@ function shotBase({ operation, targetId, time, args, eye, look, fov, macro }) {
 export function compileShot(operation, target, time, args = {}) {
   const look = target.center;
   const orbitAngle = Number(args.a ?? args.angle ?? 35);
-  const distClose = Math.max(2.5, Math.max(target.size[0], target.size[2]) * 1.2);
+  const distClose = target.role === 'room'
+    ? Math.max(5, Math.hypot(target.size[0], target.size[2]) * 1.2)
+    : Math.max(2.5, Math.max(target.size[0], target.size[2]) * 1.2);
   const distWide = Math.max(8, Math.max(target.size[0], target.size[1], target.size[2]) * 2.4);
 
   switch (operation) {
@@ -62,9 +85,12 @@ export function compileShot(operation, target, time, args = {}) {
         targetId: target.id,
         time,
         args,
-        eye: offsetFrom(look, 20, 8, distClose),
+        eye: offsetFrom(look, 20, target.role === 'room' ? ROOM_CLOSE_PITCH_DEG : 8, distClose),
         look,
-        fov: 40,
+        // A room needs enough margin to show its furnishing plan after the
+        // ceiling and near walls are removed. Subject close-ups retain the
+        // tighter 40 degree framing.
+        fov: target.role === 'room' ? ROOM_CLOSE_FOV_DEG : 40,
         }),
         ...(target.role === 'room'
           ? {
@@ -177,7 +203,9 @@ export function compileShot(operation, target, time, args = {}) {
  */
 export function expandAutoMacro(kind, entities, time) {
   const live = [...entities.values()].filter((e) => !e.deleted);
-  const rooms = live.filter((e) => e.role === 'room' || String(e.id).includes('.rm') || String(e.id).includes('.kit') || String(e.id).includes('.liv'));
+  const rooms = live
+    .filter((e) => e.role === 'room')
+    .sort((left, right) => roomCameraRank(left) - roomCameraRank(right) || left.id.localeCompare(right.id));
   const shells = live.filter((e) => e.role === 'shell' || /^bld\d+$/.test(e.id) || e.semanticId?.includes('building'));
   const landmarks = live.filter((e) => e.role === 'module' || String(e.id).startsWith('city.'));
   const people = live.filter((e) => e.kind === 'person');
@@ -235,7 +263,10 @@ export function compileCameras(cameraStatements, entities, fail) {
     if (!anchor) fail('Unresolved camera target ' + statement.target, 'MCG306', 'K:' + statement.line);
     shots.push(compileShot(statement.operation ?? statement.camera, anchor, statement.time, statement.args || {}));
   }
-  // Stable order: time then operation then target
-  shots.sort((a, b) => a.time - b.time || a.operation.localeCompare(b.operation) || String(a.target).localeCompare(String(b.target)));
-  return shots;
+  // Timeline order is chronological, while equal-time shots retain the order
+  // authored in the document (including the order produced by auto macros).
+  return shots
+    .map((shot, sourceOrder) => ({ shot, sourceOrder }))
+    .sort((a, b) => a.shot.time - b.shot.time || a.sourceOrder - b.sourceOrder)
+    .map(({ shot }) => shot);
 }

@@ -2,7 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
-import { planBuilding, resolveBathCount, STOREY_HEIGHT_M } from '../src/pcg/building.mjs';
+import {
+  planBuilding,
+  resolveBathCount,
+  STOREY_HEIGHT_M,
+  WINDOW_SILL_HEIGHT_M,
+} from '../src/pcg/building.mjs';
 
 const HEADER = 'W seed=73 u=m tod=day';
 const registry = await loadRegistry();
@@ -58,6 +63,45 @@ test('three-story building emits stairs between levels', () => {
   const result = compileSpatialLang([HEADER, 'R bld(rm=4,kit=1)^3 *'].join('\n'), registry);
   assert.ok(countByPrefix(result, '.sr') >= 1, 'stairs required for multi-story');
   assert.ok(countByPrefix(result, '.flr') >= 3, 'floor slabs per storey');
+});
+
+test('generated vertical primitives use grounded base-Y coordinates', () => {
+  const result = compileSpatialLang([HEADER, 'R bld(rm=4,kit=1)^2 *'].join('\n'), registry);
+  const checked = { wall: 0, door: 0, window: 0, stair: 0 };
+  for (const primitive of result.scene.primitives.filter((item) => Object.hasOwn(checked, item.role))) {
+    const bottom = primitive.position[1] - primitive.size[1] / 2;
+    const floorY = (primitive.floor ?? 0) * STOREY_HEIGHT_M;
+    const expected = primitive.role === 'window' ? floorY + WINDOW_SILL_HEIGHT_M : floorY;
+    assert.ok(
+      Math.abs(bottom - expected) < 1e-9,
+      primitive.entityId + ' bottom=' + bottom + ' expected=' + expected,
+    );
+    checked[primitive.role] += 1;
+  }
+  for (const [role, count] of Object.entries(checked)) assert.ok(count > 0, role + ' primitive was not checked');
+});
+
+test('odd-column floor allocates a real hallway gap without room overlap', () => {
+  const plan = planBuilding({
+    ruleId: 'bld1',
+    args: { rm: 5 },
+    storiesAbove: 1,
+    storiesBelow: 0,
+    autofill: true,
+    basePosition: [0, 0, 0],
+    seed: 73,
+  });
+  const hall = plan.entities.find((entity) => entity.role === 'hallway');
+  assert.ok(hall, 'five-room floor should have a hallway');
+  assert.notEqual(hall.position[0], 0, 'odd-column corridor should occupy the gap beside the center column');
+  const hallMinX = hall.position[0] - hall.size[0] / 2;
+  const hallMaxX = hall.position[0] + hall.size[0] / 2;
+  for (const room of plan.rooms) {
+    const roomMinX = room.position[0] - room.size[0] / 2;
+    const roomMaxX = room.position[0] + room.size[0] / 2;
+    const overlapX = Math.min(roomMaxX, hallMaxX) - Math.max(roomMinX, hallMinX);
+    assert.ok(overlapX <= 0, room.id + ' overlaps hallway by ' + overlapX + 'm on X');
+  }
 });
 
 test('basement v1 adds below-grade floor and rooms', () => {
