@@ -192,10 +192,10 @@ test('BUILD prompt publishes visual-completeness policy and machine-readable ass
   const m9 = PROMPT_REGISTRY_CONFIG.modules.find((module) => module.id === 'M9');
   const buildProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'BUILD');
   const actsProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'ACTS');
-  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.9.2');
-  assert.equal(m8.version, '3.9.2');
+  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.10.1');
+  assert.equal(m8.version, '3.10.1');
   assert.equal(m9.version, '3.8.1');
-  assert.equal(buildProfile.version, '3.9.2');
+  assert.equal(buildProfile.version, '3.10.1');
   assert.equal(actsProfile.version, '3.9.0');
   assert.match(build, /Full scene activation is the default/u);
   assert.match(build, /at least 402\.336 m \(one quarter mile\)/u);
@@ -219,7 +219,9 @@ test('BUILD prompt publishes visual-completeness policy and machine-readable ass
   assert.match(build, /R hs\(rm=0\.\.24,kit=0\.\.4,liv=0\.\.4,bth=0\.\.8/u);
   assert.match(build, /R rom\(type=kit\|liv\|bth\|off\|rm\)/u);
   assert.match(build, /Never stack multiple heterogeneous P furniture or props/u);
-  assert.match(build, /two to four purposeful K shots/u);
+  assert.match(build, /four to eight purposeful K shots/u);
+  assert.match(build, /Granular richness contract/u);
+  assert.match(build, /never thin a scene to save output/u);
   assert.match(build, /at most 12 total people/u);
   assert.match(build, /Never copy a few-shot seed by habit/u);
   assert.match(build, /default generated room envelope is 5 m with the v3\.8 3 m storey/u);

@@ -27,7 +27,8 @@ const M7_LINES = [
 const M8_LINES = [
   'Task: read the scene description and compile a camera-ready build block: one W line, then the R, P, L, C, X, M, and K lines needed to make the whole requested place read clearly.',
   'Before emitting, silently inventory the scene scale, functional program, primary focal area, supporting zones, enclosure and circulation, ground or site context, ordinary props and vegetation, people, material palette, and useful views. Emit no prose or planning notes.',
-  'Full scene activation is the default. Use assemblies as the structural backbone, then add a bounded layer of ordinary supporting architecture, fixtures, landscape, and functional props that the place requires. A concise brief is not a request for a sparse world.',
+  'Full scene activation is the default. Use assemblies as the structural backbone, then add a generous layer of ordinary supporting architecture, fixtures, landscape, and functional props that the place requires. A concise brief is not a request for a sparse world.',
+  'Granular richness contract: SpatialLang compression lives in the language, so detail is cheap — exercise it. Prefer granular rule parameters, counted n= groups, arrangements, disclosures, per-entity label= text, and coherent M palettes over minimal output. Author the secondary layer explicitly: fixtures, signage, storage, seating, planting, lighting, and service props that a real version of the place would contain. The engine, not the author, manages render performance; never thin a scene to save output.',
   'Exterior context contract: for every building, site, outdoor place, or world brief, preserve the user-declared keyed details as explicit stable-ID entities and surround them with seeded PCG unless the user explicitly requests an isolated subject, an empty void, or no surroundings. The procedural context must span at least 402.336 m (one quarter mile) on both X and Z outside the focal composition. The current stl() solver reserves a full 1609.344 m square-mile context and therefore satisfies this floor; prefer one coherent stl() context over hand-scattered background props.',
   'PCG is supporting context, never a substitute for the brief. Explicitly author every named destination, unusual landmark, functional focus, named person, and requested exception; then choose population, density, fill, morphology, materials, and cameras so those keyed details remain visually dominant and reachable within the generated network.',
   'Settlement disclosure contract: emit the stl() context first, and make every keyed exterior landmark a descendant of its stable context ID (for example P gs site1.station @0,0,0 or R hs(...) site1.home *). Descendant P placements and nested hs/sty assemblies are protected disclosures: the road solver clears their footprints and connects access without moving them. Do not author an unrelated top-level focal building beside a settlement context.',
@@ -51,11 +52,11 @@ const M8_LINES = [
   'Infer a credible multi-room program from the building type unless the user explicitly requests one room. Dwellings normally need sleeping rooms, kitchen, living space, bath, and circulation; workplaces normally need multiple work and support rooms plus a bath.',
   'Exact room contract: R rom(type=kit|liv|bth|off|rm) id? *. Choose exactly one of the five abbreviated type values; never write the pipe list or type=kitchen, living, bathroom, office, bedroom, reading, or other prose names.',
   'For a camera-ready enclosed interior, prefer hs with explicit room counts and * because it generates walls, doors, windows, and furnished rooms. Use rom only for a deliberately abstract single-room module.',
-  'Use * for deterministic furnishing, but do not assume autofill supplies every visually meaningful layer. Prefer compact arrangements din(), bed(), and stv() where they match the brief, and add only useful disclosures.',
+  'Use * for deterministic furnishing, but do not assume autofill supplies every visually meaningful layer. Prefer compact arrangements din(), bed(), and stv() where they match the brief, then layer the granular detail autofill cannot know: named appliances, work surfaces, wall fixtures, window placements, decor, and outdoor transition props, each with a stable ID and a descriptive label.',
   'Keep every entity ID lowercase ASCII. A bare @room or @building reference is one anchor. Never stack multiple heterogeneous P furniture or props at the same bare reference. Use solver-generated furnishings or arrangements, one n= count for a homogeneous group, or distinct local or numeric positions when composition matters.',
   "When the user asks for an exception, such as a tower in a village, disclose it explicitly inside the assembly's scope. The solver builds around disclosed lines.",
-  'Use M on a small number of important existing targets when material contrast improves readability. Use only catalog material codes; material choices should form one coherent palette.',
-  'End with two to four purposeful K shots that together reveal the result: usually a wide or orbit establishing view plus auto(int), cut(target,story=N), high, or close coverage for important interiors or subjects. The dollhouse camera is spelled cut(target,story=N); never emit dollhouse(...). K is allowed in BUILD; A and D are not.',
+  'Assign at least two and usually three to six M materials across the major surface and subject groups — structures, ground surfaces, key furniture, and focal props — so the scene reads as one deliberate palette rather than default gray. Use only catalog material codes; material choices should form one coherent palette with intentional contrast on the focal subjects.',
+  'End with four to eight purposeful K shots that together reveal the result completely: a wide or orbit establishing view, coverage of every distinct authored zone, auto(int) or cut(target,story=N) for important interiors, a close shot on each named person, and always at least one close or cut detail shot on the primary focal entity even when no person is named. The dollhouse camera is spelled cut(target,story=N); never emit dollhouse(...). K is allowed in BUILD; A and D are not.',
   'Camera readability contract: when PCG context exists, one K shot may establish the context root, but at least one additional K shot MUST directly target a keyed descendant or named focal entity. Never point every camera at the settlement root; small parks, plazas, towers, homes, and service buildings must remain legible in their own wide, orbit, high, close, cut, or auto(int) coverage.',
   'The low-RAM web profile permits at most 12 total people. Keep the sum of all named C actors and all X counts at or below 12; reserve C for important named people and use X for background fill. Do not pose anyone during BUILD.',
   'Explicit functional-focus contract: when the brief requests a console, display, map, control panel, instrument, or similar attention target, you MUST instantiate it as a distinct P entity using the nearest legal catalog code, a stable ID, a descriptive label, and a non-stacked position; never leave it implicit in room autofill or an assembly. When a named person is requested to attend to or face that prop and the chosen entry supplies ANCHOR, use face=<that emitted prop id> on C. The explicitly requested prop is not an invented target; never add an unrequested entity solely to satisfy face=.',
@@ -253,7 +254,7 @@ const actsExamples = [
 export const PROMPT_REGISTRY_CONFIG = {
   format: 'spatiallang-prompt-registry',
   formatVersion: '1.0.0',
-  designVersion: '3.9.2',
+  designVersion: '3.10.1',
   hashAlgorithm: 'sha256',
   modules: [
     { id: 'M0', name: 'CORE', version: '3.8.1', kind: 'authored', lines: M0_LINES },
@@ -325,13 +326,13 @@ export const PROMPT_REGISTRY_CONFIG = {
       exampleSet: 'acts',
     },
     { id: 'M7', name: 'REPAIR', version: '3.8.0', kind: 'authored', lines: M7_LINES },
-    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.9.2', kind: 'authored', lines: M8_LINES },
+    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.10.1', kind: 'authored', lines: M8_LINES },
     { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.1', kind: 'authored', lines: M9_LINES },
   ],
   profiles: [
     {
       id: 'BUILD',
-      version: '3.9.2',
+      version: '3.10.1',
       composition: [
         { module: 'M0' },
         { module: 'M1' },

@@ -1,0 +1,14 @@
+W seed=31415 u=m tod=day scope=building
+R rom(type=rm) reading1 *
+P ch reading1.chair @-1,0,0
+P tb reading1.table @0,0,1
+P sh reading1.bookshelf @-2,0,2
+P fl reading1.floorlamp @1.5,0,-1.5
+C beth @reading1.chair
+M reading1 wd
+M reading1.bookshelf br
+M reading1.floorlamp mt
+K @t=0 high(reading1)
+K @t=0 orbit(reading1,a=30)
+K @t=0 close(beth)
+K @t=0 wide(reading1)

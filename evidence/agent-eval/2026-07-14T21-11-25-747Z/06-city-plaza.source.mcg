@@ -1,0 +1,7 @@
+W seed=31415 u=m tod=day scope=region
+R stl(pop=150,dn=2) plaza_town
+P pz plaza_town.central_plaza @0,0,0
+X 8 @plaza_town.central_plaza
+K @t=0 wide(plaza_town)
+K @t=0 high(plaza_town.central_plaza)
+K @t=0 orbit(plaza_town.central_plaza,a=30)

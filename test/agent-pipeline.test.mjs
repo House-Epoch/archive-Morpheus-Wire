@@ -68,11 +68,16 @@ test('normalizes whole model wrappers without weakening the compiler', async () 
 test('agent request limits leave headroom for visually complete structured worlds', () => {
   assert.deepEqual(AGENT_REQUEST_LIMITS, {
     promptCharacters: 8000,
-    sourceCharacters: 16384,
-    maxOutputTokens: 6000,
-    attemptTimeoutMs: 90000,
-    reasoningEffort: 'medium',
+    sourceCharacters: 65536,
+    maxOutputTokens: 24000,
+    attemptTimeoutMs: 240000,
+    reasoningEffort: 'high',
   });
+  // Granular richness is the product goal: the source ceiling matches the
+  // low-RAM profile sourceBytes budget, and output tokens must never be the
+  // binding constraint on scene detail.
+  assert.ok(AGENT_REQUEST_LIMITS.sourceCharacters >= 65536);
+  assert.ok(AGENT_REQUEST_LIMITS.maxOutputTokens >= 24000);
 });
 
 test('parses a whole fenced structured response and classifies incomplete output', () => {

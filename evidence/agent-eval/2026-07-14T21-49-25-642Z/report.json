@@ -1,0 +1,206 @@
+{
+  "generatedAt": "2026-07-14T21:49:52.345Z",
+  "model": "grok-4.3",
+  "outDir": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\0.creation_engine\\SpatialLang\\.claude\\worktrees\\pcg-render-quality-rules\\evidence\\agent-eval\\2026-07-14T21-49-25-642Z",
+  "total": 2,
+  "succeeded": 2,
+  "failed": 0,
+  "matchPass": 2,
+  "matchPartial": 0,
+  "matchFail": 0,
+  "scoreAvg": 100,
+  "scoreMin": 100,
+  "cases": [
+    {
+      "id": "06-city-plaza",
+      "prompt": "A small town plaza for about 150 people with a central plaza and some crowd extras.",
+      "ok": true,
+      "error": null,
+      "durationMs": 9858,
+      "agent": {
+        "title": "Small Town Plaza",
+        "summary": "A small town plaza for about 150 people with central plaza and crowd extras.",
+        "source": "W seed=57291 u=m tod=day scope=region\nR stl(pop=150,dn=3) town_plaza\nP pz town_plaza.central @0,0,0\nP lp town_plaza.lights @0,0,5 n=4\nP bn town_plaza.benches @0,0,8 n=6\nP fbd town_plaza.planters @0,0,10 n=3\nX 8 @town_plaza.central\nM town_plaza.central cc\nM town_plaza.lights mt\nK @t=0 wide(town_plaza)\nK @t=0 high(town_plaza)\nK @t=0 orbit(town_plaza.central,a=36)\nK @t=0 orbit(town_plaza.lights,a=28)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 15024,
+          "outputTokens": 1608,
+          "totalTokens": 16632,
+          "cachedTokens": 192,
+          "costUsdTicks": 225984000,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "stl",
+              "pz",
+              "lp",
+              "bn",
+              "fbd"
+            ]
+          },
+          {
+            "id": "assembly",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "extras",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=280"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.91 hits=small,town,plaza,about,people,with,central,plaza,crowd,extras"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=wide+high+orbit"
+          },
+          {
+            "id": "extras-count",
+            "pass": true,
+            "detail": "extras=8/2"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 280,
+          "labels": 116,
+          "sourceLines": 13,
+          "worldHash": "63304c2597ebde58252c54ecc0359048593ec2bae5e3899456f9322f6cf773a4",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "06-city-plaza-01-wide-town_plaza.png",
+      "pngs": [
+        "06-city-plaza-01-wide-town_plaza.png",
+        "06-city-plaza-02-high-town_plaza.png",
+        "06-city-plaza-03-orbit-town_plaza.central.png",
+        "06-city-plaza-04-orbit-town_plaza.lights.1.png"
+      ]
+    },
+    {
+      "id": "10-village-tower",
+      "prompt": "A small village for 200 people with one unusually tall tower that must stay where it is placed.",
+      "ok": true,
+      "error": null,
+      "durationMs": 16845,
+      "agent": {
+        "title": "Village with Tall Tower",
+        "summary": "A small rural village for 200 people featuring one unusually tall tower placed explicitly at center.",
+        "source": "W seed=45678 u=m tod=day scope=region\nR stl(pop=200,dn=2,fill=0,morph=rural) village_context\nP sy village_context.tower @0,0,0 s!=10,10,50\nP lp village_context.entry_lights @8,0,8 n=4\nP tr village_context.trees @-8,0,8 n=6\nX 8 @village_context\nM village_context.tower mt\nM village_context wd\nK @t=0 wide(village_context)\nK @t=0 high(village_context.tower)\nK @t=0 orbit(village_context.tower,a=42)\nK @t=0 orbit(village_context,a=28)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 15026,
+          "outputTokens": 2024,
+          "totalTokens": 17050,
+          "cachedTokens": 192,
+          "costUsdTicks": 236409000,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "stl",
+              "sy",
+              "lp",
+              "tr"
+            ]
+          },
+          {
+            "id": "assembly",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=245"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.67 hits=small,village,people,with,unusually,tall,tower,placed"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=wide+high+orbit"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 245,
+          "labels": 106,
+          "sourceLines": 12,
+          "worldHash": "85d5d4a036df667784c3348e5393dd566541bea3596777ea2a20eacb68efe181",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "10-village-tower-01-wide-village_context.png",
+      "pngs": [
+        "10-village-tower-01-wide-village_context.png",
+        "10-village-tower-02-high-village_context.tower.png",
+        "10-village-tower-03-orbit-village_context.tower.png",
+        "10-village-tower-04-orbit-village_context.png"
+      ]
+    }
+  ]
+}

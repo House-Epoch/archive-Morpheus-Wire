@@ -1085,6 +1085,19 @@ export function compileSpatialLang(source, registry, options = {}) {
     const generatedIds = [];
     const naturalSettlement = statement.code === 'stl';
     const rulePackVersion = naturalSettlement ? (plan.rulePackVersion ?? '2.0.0') : '1.0.0';
+    // Auto-map the solved occupied core onto the settlement root so cameras
+    // frame the built extent instead of the reserved mile context.
+    const occupiedCore = naturalSettlement ? plan.context?.occupiedCore : null;
+    const focusRoot = entities.get(id);
+    if (occupiedCore && focusRoot) {
+      const focusHeightM = Math.max(1, occupiedCore.maxHeightM);
+      focusRoot.focusCenterM = [
+        occupiedCore.centerX,
+        occupiedCore.baseY + focusHeightM / 2,
+        occupiedCore.centerZ,
+      ];
+      focusRoot.focusEnvelopeM = [occupiedCore.widthM, focusHeightM, occupiedCore.depthM];
+    }
     for (const ent of plan.entities) {
       if (ent.disclosed || disclosedPlacementIds.has(ent.id)) continue;
       const entity = addGenerated(ent.code, ent.id, ent.position, ent.aliases ?? [], {

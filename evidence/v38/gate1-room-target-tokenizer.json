@@ -12,7 +12,7 @@
     "implementation": "/v1/tokenize-text",
     "version": "xai-tokenize-text-v1",
     "proxy": false,
-    "requestId": "b42c7802-a661-9c01-9c28-e43ae4b5450a"
+    "requestId": "228bc9ae-2bc4-9ac4-9c18-bd0788c0de03"
   },
   "source": {
     "contextId": "room",
@@ -45,5 +45,5 @@
   "blockers": [],
   "watermark": null,
   "headline": "GATE-1 room canonical source used 23 target-model tokens (<150).",
-  "stamp": "sha256:a03c5db28fe1bef7a7ec59b073e26e68504f521f46cd150c65d7ba474cf1c864"
+  "stamp": "sha256:87e09a88757569d84ab68c61b39d72873118ea9820f66819b857650ed58c3cd8"
 }

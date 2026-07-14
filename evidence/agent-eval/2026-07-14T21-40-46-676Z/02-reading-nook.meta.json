@@ -1,0 +1,44 @@
+{
+  "title": "Quiet Reading Room",
+  "summary": "SpatialLang build for a quiet reading room with chair, table, bookshelf, floor lamp, and named reader Beth.",
+  "warnings": [
+    "Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft.",
+    "Resolved MCG307 by omitting invalid face relation to non-ANCHOR table"
+  ],
+  "usage": {
+    "inputTokens": 30085,
+    "outputTokens": 4838,
+    "totalTokens": 34923,
+    "cachedTokens": 256,
+    "costUsdTicks": 494324500,
+    "attempts": 2
+  },
+  "generationAttempts": 2,
+  "worldHash": "445b819ce0d4957436aa70f2ab203b3c885c3c01e8383a74d4131c30750e94d4",
+  "primitiveCount": 52,
+  "labelCount": 11,
+  "entityCodes": [
+    "rm",
+    "bd",
+    "wr",
+    "et",
+    "fl",
+    "ch",
+    "tb",
+    "sh",
+    "person"
+  ],
+  "labels": [
+    "Rm",
+    "Bd 1",
+    "Wr 1",
+    "Et 1",
+    "Et 2",
+    "Fl 1",
+    "Chair",
+    "Table",
+    "Bookshelf",
+    "Floorlamp",
+    "Beth"
+  ]
+}

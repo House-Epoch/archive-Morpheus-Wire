@@ -207,6 +207,25 @@ test('camera-free regional settlements receive a deterministic overview-and-focu
   assert.ok(first.scene.cameras.every((shot) => shot.framingEntityIds.length >= 1));
 });
 
+test('settlement shots frame the occupied core instead of the reserved mile context', () => {
+  const result = compileSpatialLang([
+    'W seed=52791 u=m tod=day scope=region',
+    'R stl(pop=7200,hs=20,sy=2,pz=2,dn=7,morph=suburban) civic1',
+    'K @t=0 high(civic1)',
+    'K @t=0 orbit(civic1,a=36)',
+  ].join('\n'), registry);
+  assert.equal(result.scene.cameras.length, 2);
+  for (const shot of result.scene.cameras) {
+    const [width, , depth] = shot.framingEnvelopeM;
+    assert.ok(
+      Math.max(width, depth) < 1000,
+      shot.operation + ' framing envelope must track the built extent, not the 1609 m context',
+    );
+    const distance = Math.hypot(...shot.eye.map((value, axis) => value - shot.look[axis]));
+    assert.ok(distance < 900, shot.operation + ' camera distance stays near the occupied core');
+  }
+});
+
 test('an authored K statement suppresses the implicit settlement tour', () => {
   const result = compileSpatialLang([
     'W seed=27182 u=m tod=day scope=region',

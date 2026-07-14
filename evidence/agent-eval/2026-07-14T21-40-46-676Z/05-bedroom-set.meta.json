@@ -1,0 +1,40 @@
+{
+  "title": "Nora's Bedroom",
+  "summary": "Bedroom interior with bed arrangement including two end tables, wardrobe, window, and resident Nora.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 14993,
+    "outputTokens": 4164,
+    "totalTokens": 19157,
+    "cachedTokens": 14848,
+    "costUsdTicks": 135608500,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "f97b05e1ea0b7f75f926d25c550d5137063d104ada0ef7fbfab143acdb318e32",
+  "primitiveCount": 56,
+  "labelCount": 12,
+  "entityCodes": [
+    "rm",
+    "bd",
+    "wr",
+    "et",
+    "fl",
+    "wd",
+    "person"
+  ],
+  "labels": [
+    "Rm",
+    "Bd 1",
+    "Wr 1",
+    "Et 1",
+    "Et 2",
+    "Fl 1",
+    "Bd 1",
+    "Et 1",
+    "Et 2",
+    "Wardrobe",
+    "Window",
+    "Nora"
+  ]
+}

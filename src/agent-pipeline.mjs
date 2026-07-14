@@ -196,6 +196,21 @@ export function inferAgentQualityRequirements(prompt) {
     : null;
   const minimumDirectionalSpanM = directionalDestinations ? 80 : 0;
   const destinationContracts = DESTINATION_CONTRACTS.filter((contract) => contract.mention.test(text));
+  // A night brief must stay readable: at least one practical light fixture.
+  const nightScene = /\b(?:night|nighttime|midnight|after[ -]dark)\b/u.test(text);
+  const minimumLightFixtures = nightScene ? 1 : 0;
+  // Requested background crowds are part of the brief, not optional set dressing.
+  const minimumExtras = mentionedCount(
+    text,
+    '(?:background|crowd)[ -]+(?:[a-z][a-z-]*[ -]+){0,2}(?:extras|people|pedestrians|travellers|travelers|visitors)',
+  ) || mentionedCount(text, '(?:extras|bystanders|passers[ -]?by)');
+  // A person the brief names deserves direct camera coverage, not just
+  // presence. Real prose capitalizes the name, so match on the raw brief.
+  const rawBrief = String(prompt ?? '');
+  const namesCast = /\b[Nn]amed\b[^.\n]{0,24}?\b[A-Z][a-z]{2,30}\b/u.test(rawBrief)
+    || /\b[Cc]alled\b[^.\n]{0,24}?\b[A-Z][a-z]{2,30}\b/u.test(rawBrief)
+    || /\b(?:Attendant|Cook|Guide|Host|Reader|Resident|Worker)\s*:?\s+[A-Z][a-z]{2,30}\b/u.test(rawBrief);
+  const minimumPersonShots = namesCast ? 1 : 0;
   const minimumCourtyards = /\bcourtyards?\b/u.test(text) ? 1 : 0;
   const courtyardRoomRing = text.split(/[.;]/u).some((clause) =>
     /\bcourtyards?\b/u.test(clause)
@@ -230,6 +245,10 @@ export function inferAgentQualityRequirements(prompt) {
     destinationContracts,
     minimumCourtyards,
     minimumCourtyardRoomSides,
+    nightScene,
+    minimumLightFixtures,
+    minimumExtras,
+    minimumPersonShots,
   });
 }
 
@@ -544,6 +563,14 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
     (largest, courtyard) => Math.max(largest, courtyardRoomSideCount(courtyard, rooms)),
     0,
   );
+  const lightFixtures = [...entities.values()].filter((entity) =>
+    /(?:lamp|lantern|light)/u.test(String(entity.semanticId ?? ''))).length;
+  const extras = [...entities.values()].filter((entity) =>
+    String(entity.semanticId ?? '') === 'actor.person.extra').length;
+  const personIds = new Set([...entities.values()]
+    .filter((entity) => String(entity.semanticId ?? '').startsWith('actor.person'))
+    .map((entity) => entity.id));
+  const personShots = (scene.cameras ?? []).filter((camera) => personIds.has(camera?.target)).length;
   const metrics = Object.freeze({
     rooms: roomIds.size,
     stories: Math.max(floorLevels.size, manifestStories),
@@ -563,8 +590,20 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
     destinations: Object.freeze(destinationMetrics),
     courtyards: courtyards.length,
     courtyardRoomSides,
+    lightFixtures,
+    extras,
+    personShots,
   });
   const issues = [];
+  if (requirements.minimumLightFixtures > metrics.lightFixtures) {
+    issues.push({ check: 'night-lighting', expected: requirements.minimumLightFixtures, actual: metrics.lightFixtures });
+  }
+  if (requirements.minimumExtras > metrics.extras) {
+    issues.push({ check: 'extras', expected: requirements.minimumExtras, actual: metrics.extras });
+  }
+  if (requirements.minimumPersonShots > metrics.personShots) {
+    issues.push({ check: 'person-shot', expected: requirements.minimumPersonShots, actual: metrics.personShots });
+  }
   if (requirements.minimumRooms > metrics.rooms) {
     issues.push({ check: 'rooms', expected: requirements.minimumRooms, actual: metrics.rooms });
   }
@@ -657,6 +696,9 @@ export class AgentQualityError extends Error {
       .join('; ');
     const checks = new Set(report.issues.map((issue) => issue.check));
     const actions = [];
+    if (checks.has('night-lighting')) actions.push('add practical lp lamp fixtures near the focal area so the night scene stays readable');
+    if (checks.has('extras')) actions.push('place the requested number of X background extras near the focal area');
+    if (checks.has('person-shot')) actions.push('author the named cast with C lines and aim at least one K close shot directly at a named person');
     if (checks.has('rooms')) actions.push('materialize the requested distinct rooms with room/building assemblies');
     if (checks.has('stories')) actions.push('use a multi-story assembly with the requested realized story count');
     if (checks.has('cameras')) actions.push('author at least one requested K camera line');

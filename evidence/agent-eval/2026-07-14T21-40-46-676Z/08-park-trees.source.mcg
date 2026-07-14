@@ -1,0 +1,10 @@
+W seed=47281 u=m tod=dawn scope=lot
+R stl(pop=50,dn=1,fill=0,morph=rural) lot_context
+P tr lot_context.trees @0,0,0 n=3
+P bn lot_context.bench @4,0,2
+P lp lot_context.lamp_post @-4,0,3
+P fn lot_context.fence @0,0,8 ~(@-5,0,10 @5,0,10 @5,0,6 @-5,0,6 @-5,0,10)
+K @t=0 wide(lot_context)
+K @t=0 high(lot_context)
+K @t=0 orbit(lot_context.trees,a=30)
+K @t=0 close(lot_context.bench)
