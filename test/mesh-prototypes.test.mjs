@@ -96,6 +96,15 @@ test('prototype sizing is parametric and missing semantics fail closed', () => {
   assert.equal(MESH_PROTOTYPE_PROFILES['mesh.vehicle.car'].variant, 'car');
 });
 
+test('log prototypes preserve nonuniform vertical envelopes', () => {
+  const tall = buildMeshPrototype('mesh.terrain.log', { size: [0.5, 1, 2.4] });
+  assert.deepEqual(tall.bounds.min, [-0.25, 0, -1.2]);
+  assert.deepEqual(tall.bounds.max, [0.25, 1, 1.2]);
+  const alongX = buildMeshPrototype('mesh.terrain.log', { size: [2.4, 0.8, 0.4] });
+  assert.deepEqual(alongX.bounds.min, [-1.2, 0, -0.2]);
+  assert.deepEqual(alongX.bounds.max, [1.2, 0.8, 0.2]);
+});
+
 test('prototype color tinting is deterministic and bounded', () => {
   assert.equal(tintPrototypeColor('#808080', 1.25), '#a0a0a0');
   assert.equal(tintPrototypeColor('#f0f0f0', 2), '#ffffff');

@@ -106,6 +106,16 @@ function shotBase({ operation, targetId, time, args, eye, look, fov, macro }) {
   };
 }
 
+/** Attach framing envelope metadata shared by explicit and auto-expanded shots. */
+function withFramingMetadata(shot, anchor) {
+  if (!anchor) return shot;
+  return {
+    ...shot,
+    framingEnvelopeM: [...(anchor.size ?? [1, 1, 1])],
+    framingEntityIds: [...(anchor.framingEntityIds ?? [anchor.id].filter(Boolean))],
+  };
+}
+
 /**
  * Compile one primitive camera op against a resolved target anchor.
  */
@@ -264,30 +274,26 @@ export function expandAutoMacro(kind, entities, time) {
 
   const pick = (list, n) => list.slice(0, n);
   const shots = [];
+  const pushShot = (operation, anchor, args = {}, macro) => {
+    if (!anchor) return;
+    shots.push(withFramingMetadata({ ...compileShot(operation, anchor, time, args), macro }, anchor));
+  };
 
   if (kind === 'int') {
     const targets = pick(rooms.length ? rooms : people, 3);
-    for (const t of targets) {
-      const anchor = entityAnchor(entities, t.id);
-      if (anchor) shots.push({ ...compileShot('close', anchor, time, {}), macro: 'auto(int)' });
-    }
+    for (const t of targets) pushShot('close', entityAnchor(entities, t.id), {}, 'auto(int)');
   } else if (kind === 'ext') {
     const targets = pick(shells.length ? shells : landmarks, 3);
-    for (const t of targets) {
-      const anchor = entityAnchor(entities, t.id);
-      if (anchor) shots.push({ ...compileShot('wide', anchor, time, {}), macro: 'auto(ext)' });
-    }
+    for (const t of targets) pushShot('wide', entityAnchor(entities, t.id), {}, 'auto(ext)');
   } else if (kind === 'orb') {
     const targets = pick(landmarks.length ? landmarks : shells.length ? shells : live, 3);
     targets.forEach((t, i) => {
-      const anchor = entityAnchor(entities, t.id);
-      if (anchor) shots.push({ ...compileShot('orbit', anchor, time, { a: 20 + i * 40 }), macro: 'auto(orb)' });
+      pushShot('orbit', entityAnchor(entities, t.id), { a: 20 + i * 40 }, 'auto(orb)');
     });
   }
 
   if (!shots.length && live.length) {
-    const anchor = entityAnchor(entities, live[0].id);
-    if (anchor) shots.push({ ...compileShot('wide', anchor, time, {}), macro: 'auto(' + kind + ')' });
+    pushShot('wide', entityAnchor(entities, live[0].id), {}, 'auto(' + kind + ')');
   }
   return shots;
 }
@@ -313,11 +319,10 @@ export function compileCameras(cameraStatements, entities, fail) {
     const resolvedId = statement._resolvedTarget || statement.target;
     const anchor = entityAnchor(entities, resolvedId);
     if (!anchor) fail('Unresolved camera target ' + statement.target, 'MCG306', 'K:' + statement.line);
-    shots.push({
-      ...compileShot(statement.operation ?? statement.camera, anchor, statement.time, statement.args || {}),
-      framingEnvelopeM: [...anchor.size],
-      framingEntityIds: [...anchor.framingEntityIds],
-    });
+    shots.push(withFramingMetadata(
+      compileShot(statement.operation ?? statement.camera, anchor, statement.time, statement.args || {}),
+      anchor,
+    ));
   }
   // Timeline order is chronological, while equal-time shots retain the order
   // authored in the document (including the order produced by auto macros).

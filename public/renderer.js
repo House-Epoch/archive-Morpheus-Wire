@@ -66,12 +66,31 @@ function roundedMeters(value, digits = 2) {
   return Math.round(Number(value || 0) * factor) / factor;
 }
 
-function niceScaleLength(value) {
-  const safe = Math.max(0.01, Number(value) || 1);
-  const magnitude = 10 ** Math.floor(Math.log10(safe));
-  const normalized = safe / magnitude;
-  const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
-  return step * magnitude;
+/** Largest nice scale (1/2/5×10^n m) whose bar length is ≤ maxPixels. */
+function niceScaleLength(metersPerPixel, { targetPixels = 96, minPixels = 48, maxPixels = 150 } = {}) {
+  const mpp = Math.max(1e-9, Number(metersPerPixel) || 1e-9);
+  const candidates = [];
+  const base = Math.max(0.01, mpp * targetPixels);
+  for (let exp = -2; exp <= 6; exp += 1) {
+    const magnitude = 10 ** exp;
+    for (const step of [1, 2, 5]) candidates.push(step * magnitude);
+  }
+  // Prefer the largest nice value that still fits the pixel budget without clamping.
+  let best = candidates[0];
+  for (const scaleM of candidates) {
+    const px = scaleM / mpp;
+    if (px >= minPixels && px <= maxPixels) best = scaleM;
+    if (px > maxPixels) break;
+  }
+  // Fallback: if even the smallest nice value is huge, shrink toward minPixels.
+  if (best / mpp > maxPixels) {
+    const safe = Math.max(0.01, mpp * minPixels);
+    const magnitude = 10 ** Math.floor(Math.log10(safe));
+    const normalized = safe / magnitude;
+    const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+    best = step * magnitude;
+  }
+  return best;
 }
 
 function metricBoundsForPrimitive(primitive) {
@@ -1959,8 +1978,8 @@ export class SpatialLangRenderer {
     const distanceM = Math.max(0.1, this.camera.position.distanceTo(this.target));
     const visibleHeightM = 2 * distanceM * Math.tan((this.camera.fov * DEG) / 2);
     const metersPerPixel = visibleHeightM / Math.max(1, height);
-    const scaleM = niceScaleLength(metersPerPixel * 96);
-    const pixelLength = THREE.MathUtils.clamp(scaleM / Math.max(metersPerPixel, 1e-9), 48, 150);
+    const scaleM = niceScaleLength(metersPerPixel, { targetPixels: 96, minPixels: 48, maxPixels: 150 });
+    const pixelLength = scaleM / Math.max(metersPerPixel, 1e-9);
     const x = 24;
     const y = Math.max(28, height - 106);
     ctx.save();

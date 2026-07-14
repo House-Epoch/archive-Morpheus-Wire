@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:458b94a727d2ca40107e168f2f6b0e80bf5d6e3c38ac788682bf76a6913e2c05"
   },
-  "evidenceDigest": "sha256:91adafb93d05e518f1bd88bfc80f7461b7f9f1b85cde216677d61e52fee795cb",
+  "evidenceDigest": "sha256:0f9d08cacb40fb1ef520dedea0803383b96cae35fd83b3c1f16bde2f64b7c764",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -32,14 +32,14 @@
     "statusCounts": {
       "missing": 0,
       "implemented": 0,
-      "verified": 18,
-      "empirical_pending": 0,
+      "verified": 17,
+      "empirical_pending": 1,
       "deferred": 3,
       "certified": 0
     },
-    "verifiedGateCount": 4,
+    "verifiedGateCount": 3,
     "certifiedGateCount": 1,
-    "residualGapCount": 3
+    "residualGapCount": 5
   },
   "phases": [
     {
@@ -68,7 +68,7 @@
       "title": "Interiors, vehicles, placement, scope, and viewing slice",
       "mapPath": "15.4.2",
       "mapOId": "nHeqhlxAofOU3qnj8sMiGElO",
-      "status": "verified",
+      "status": "empirical_pending",
       "ongoing": false,
       "requirements": [
         {
@@ -101,7 +101,7 @@
         },
         {
           "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
-          "status": "verified"
+          "status": "empirical_pending"
         }
       ],
       "exitGates": [
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:37f8e078905baede95a7e5431e49543bb76b31844eddea2229f3a6383bd5af4a",
+          "sha256": "sha256:edf10778625d0fb4a11a430f2144b951777d131a44eb0a6b8a434829320b5c77",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -462,7 +462,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:bebf14b41eecd700fe2daac6e6676066c27b3803b6d4b80a77a251ac4fecf258",
+          "sha256": "sha256:9f8948a3013484d0d2e8fd15a977693e31a08b03d8700651b8b50c9348f5d70b",
           "markers": [
             {
               "marker": "case 'cut'",
@@ -500,7 +500,7 @@
         {
           "path": "test/v38-language-surface.test.mjs",
           "exists": true,
-          "sha256": "sha256:259bc8aa4cf42184bb36d6e7d4386bdb898d10981f283e5b0dd0169ddb3330b2",
+          "sha256": "sha256:dc18a19f39c52c6dcc5e900e40a3ff55117ee37f315b9932a0a0733e9d81f828",
           "markers": [
             {
               "marker": "v3.8 W fields parse",
@@ -551,7 +551,7 @@
         {
           "path": "src/pcg/interiors.mjs",
           "exists": true,
-          "sha256": "sha256:9eee60e2b151f8b1aad0c030f7f3745a7cf266126cf476c18542917db16aa283",
+          "sha256": "sha256:1f20cce9262667d03177cc9ee47be1b43e9639635e3bcb60e8378b4629e1c274",
           "markers": [
             {
               "marker": "INTERIOR_GRID_STEP_M",
@@ -575,7 +575,7 @@
         {
           "path": "src/pcg/building.mjs",
           "exists": true,
-          "sha256": "sha256:51fbf58f70e436c95666eacf4ff9f61e08047b93186b1149426ca90af1f7fdad",
+          "sha256": "sha256:6cf5136219017a91506ad3dc7d8dc6f03562ba569e37b23e47f941035806a824",
           "markers": [
             {
               "marker": "gateAssertions",
@@ -593,7 +593,7 @@
         {
           "path": "test/interiors-v38.test.mjs",
           "exists": true,
-          "sha256": "sha256:066243a2a072e3a7ab8c4fb05b4b4d3d01dd6f08620c6b4f78480a5a1104f6fc",
+          "sha256": "sha256:78fd297c203f611fb39e3bd97fe41f66dc2185b743258b8dfa585ec8c5023803",
           "markers": [
             {
               "marker": "room fill is anchor-first",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:ad22a4de68a878dc527a32d51c48b4aea1b7942cb916a76f63a27ae53b056d55",
+          "sha256": "sha256:13070c1450f63221b98428909a8cc8d5740391b12d119016d2ea4fb42d228d26",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:ad22a4de68a878dc527a32d51c48b4aea1b7942cb916a76f63a27ae53b056d55",
+          "sha256": "sha256:13070c1450f63221b98428909a8cc8d5740391b12d119016d2ea4fb42d228d26",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -927,7 +927,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:bebf14b41eecd700fe2daac6e6676066c27b3803b6d4b80a77a251ac4fecf258",
+          "sha256": "sha256:9f8948a3013484d0d2e8fd15a977693e31a08b03d8700651b8b50c9348f5d70b",
           "markers": [
             {
               "marker": "dollhouse",
@@ -943,7 +943,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:8ce3665fb6c1cbea80e5b30e95b14657763e6fa879b98105420772d7766e44be",
+          "sha256": "sha256:39b1834f6a75fb0f9e7a07e475959bda4375aaa1e5c020cb8d0ce656a4e3532e",
           "markers": [
             {
               "marker": "toggleNavigationMode",
@@ -977,7 +977,7 @@
         {
           "path": "test/v38-language-surface.test.mjs",
           "exists": true,
-          "sha256": "sha256:259bc8aa4cf42184bb36d6e7d4386bdb898d10981f283e5b0dd0169ddb3330b2",
+          "sha256": "sha256:dc18a19f39c52c6dcc5e900e40a3ff55117ee37f315b9932a0a0733e9d81f828",
           "markers": [
             {
               "marker": "cut compiles to a concrete dollhouse shot",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:ad22a4de68a878dc527a32d51c48b4aea1b7942cb916a76f63a27ae53b056d55",
+          "sha256": "sha256:13070c1450f63221b98428909a8cc8d5740391b12d119016d2ea4fb42d228d26",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -1666,13 +1666,13 @@
         }
       ],
       "assessment": {
-        "status": "verified",
+        "status": "empirical_pending",
         "implemented": true,
         "verificationDeclared": true,
         "testsPassed": true,
-        "verified": true,
+        "verified": false,
         "empiricalRequired": true,
-        "empiricalValid": true,
+        "empiricalValid": false,
         "deferred": false
       },
       "implementationEvidence": [
@@ -1770,8 +1770,10 @@
         "measurement": "building-token-budget",
         "exists": true,
         "sha256": "sha256:edc01986674735d693fbc0d7035788d9b60cf200cf13ddc477c1d7b68cf98565",
-        "valid": true,
-        "errors": [],
+        "valid": false,
+        "errors": [
+          "certificate solver evidence does not match the current eager/lazy solve"
+        ],
         "claims": {
           "targetModel": "grok-4.3",
           "tokenizer": {
@@ -2036,7 +2038,7 @@
         {
           "path": "src/agent-pipeline.mjs",
           "exists": true,
-          "sha256": "sha256:085450163463bb3d38a7337889a5d89de1c705a396987765b66c122b1befe518",
+          "sha256": "sha256:ee8d2145097c6de6f479ad7cbd54e02a4d76b5856da3c24abb21051486b116c4",
           "markers": [
             {
               "marker": "repairLine",
@@ -2145,7 +2147,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:8ce3665fb6c1cbea80e5b30e95b14657763e6fa879b98105420772d7766e44be",
+          "sha256": "sha256:39b1834f6a75fb0f9e7a07e475959bda4375aaa1e5c020cb8d0ce656a4e3532e",
           "markers": [
             {
               "marker": "class",
@@ -2163,7 +2165,7 @@
         {
           "path": "test/storyboard-agent.test.mjs",
           "exists": true,
-          "sha256": "sha256:e7ee2c3d61e23b5cf774f2c7c65a101506a58af574fd7f8dc7f81a3cd71738ae",
+          "sha256": "sha256:3e67a2971e2a1986475cca7eb078b01bc7c008f8992122503fba54953353deab",
           "markers": [
             {
               "marker": "renderShotPng is deterministic",
@@ -2370,7 +2372,7 @@
       "mapPath": "15.3.2",
       "mapOId": "+lfU5IAaMQ41Oaxzx5V1PZ3B",
       "evidencePolicy": "verification-and-empirical",
-      "status": "verified",
+      "status": "empirical_pending",
       "requirements": [
         {
           "id": "SL38-P1-INTERIORS",
@@ -2386,7 +2388,7 @@
         },
         {
           "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
-          "status": "verified"
+          "status": "empirical_pending"
         }
       ],
       "certificate": {
@@ -2396,8 +2398,10 @@
         "measurement": "building-token-budget",
         "exists": true,
         "sha256": "sha256:edc01986674735d693fbc0d7035788d9b60cf200cf13ddc477c1d7b68cf98565",
-        "valid": true,
-        "errors": [],
+        "valid": false,
+        "errors": [
+          "certificate solver evidence does not match the current eager/lazy solve"
+        ],
         "claims": {
           "targetModel": "grok-4.3",
           "tokenizer": {
@@ -2445,7 +2449,7 @@
           "fixture": null
         }
       },
-      "certificationBlockedReason": null
+      "certificationBlockedReason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE2-BUILDING-TOKENS."
     },
     {
       "id": "GATE-3",
@@ -2602,8 +2606,10 @@
       "measurement": "building-token-budget",
       "exists": true,
       "sha256": "sha256:edc01986674735d693fbc0d7035788d9b60cf200cf13ddc477c1d7b68cf98565",
-      "valid": true,
-      "errors": [],
+      "valid": false,
+      "errors": [
+        "certificate solver evidence does not match the current eager/lazy solve"
+      ],
       "claims": {
         "targetModel": "grok-4.3",
         "tokenizer": {
@@ -2854,6 +2860,13 @@
   "residualGaps": [
     {
       "kind": "requirement",
+      "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
+      "phase": "phase-1",
+      "status": "empirical_pending",
+      "title": "Gate 2 building serialization is below 800 tokens on the real target tokenizer"
+    },
+    {
+      "kind": "requirement",
       "id": "SL38-H-AUTOPATH",
       "phase": "horizon",
       "status": "deferred",
@@ -2872,6 +2885,13 @@
       "phase": "horizon",
       "status": "deferred",
       "title": "Full ten-rung assembly solve including planet and sol"
+    },
+    {
+      "kind": "gate",
+      "id": "GATE-2",
+      "status": "empirical_pending",
+      "title": "BUILDING",
+      "reason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE2-BUILDING-TOKENS."
     }
   ]
 }

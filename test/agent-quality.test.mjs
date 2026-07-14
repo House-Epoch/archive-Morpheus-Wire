@@ -110,6 +110,8 @@ test('quality requirements stay conservative for simple briefs and recognize exp
   assert.equal(inferAgentQualityRequirements('Make it three stories tall.').minimumStories, 3);
   assert.equal(inferAgentQualityRequirements('Include a security camera on the wall.').minimumCameras, 0);
   assert.equal(inferAgentQualityRequirements('An east-facing house with west windows.').minimumDirectionalSpanM, 0);
+  assert.equal(inferAgentQualityRequirements('two winding rivers and three distinct bridges').minimumWaterways, 2);
+  assert.equal(inferAgentQualityRequirements('two winding rivers and three distinct bridges').minimumBridges, 3);
   assert.equal(
     evaluateAgentSceneQuality('A simple reading room with a chair.', compileSpatialLang(LIGHT_SOURCE, registry)).issues.length,
     0,

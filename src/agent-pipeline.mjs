@@ -98,9 +98,13 @@ function maximumCount(text, expression) {
 }
 
 function mentionedCount(text, pluralPattern) {
-  const explicit = maximumCount(text, new RegExp('\\b(' + COUNT_TOKEN + ')[ -]+(?:' + pluralPattern + ')\\b', 'gu'));
+  // Allow a few adjectives between the count and noun ("two winding rivers").
+  const explicit = maximumCount(
+    text,
+    new RegExp('\\b(' + COUNT_TOKEN + ')[ -]+(?:[a-z][a-z-]*[ -]+){0,3}(?:' + pluralPattern + ')\\b', 'gu'),
+  );
   if (explicit) return explicit;
-  if (new RegExp('\\bboth[ -]+(?:' + pluralPattern + ')\\b', 'u').test(text)) return 2;
+  if (new RegExp('\\bboth[ -]+(?:[a-z][a-z-]*[ -]+){0,3}(?:' + pluralPattern + ')\\b', 'u').test(text)) return 2;
   return new RegExp('\\b(?:' + pluralPattern + ')\\b', 'u').test(text) ? 1 : 0;
 }
 
@@ -320,13 +324,34 @@ function footprintsOverlapXz(left, right, tolerance = 0.1) {
   return overlapX > tolerance && overlapZ > tolerance;
 }
 
+function isPracticeOrTrainingRoom(entity) {
+  return /\b(?:practice|training)\b/u.test(entitySearchText(entity));
+}
+
+/** Exterior boundary gap in XZ (meters). Negative when footprints overlap. */
+function exteriorBoundaryGapXz(left, right) {
+  const overlapX = Math.min(left.maxX, right.maxX) - Math.max(left.minX, right.minX);
+  const overlapZ = Math.min(left.maxZ, right.maxZ) - Math.max(left.minZ, right.minZ);
+  if (overlapX > 0 && overlapZ > 0) return -1;
+  const gapX = Math.max(0, Math.max(left.minX - right.maxX, right.minX - left.maxX));
+  const gapZ = Math.max(0, Math.max(left.minZ - right.maxZ, right.minZ - left.maxZ));
+  if (overlapX > 0) return gapZ;
+  if (overlapZ > 0) return gapX;
+  return Math.hypot(gapX, gapZ);
+}
+
+const COURTYARD_ROOM_MAX_GAP_M = 3;
+
 function courtyardRoomSideCount(courtyard, rooms) {
   const sides = new Set();
   for (const room of rooms) {
+    if (!isPracticeOrTrainingRoom(room)) continue;
+    if (footprintsOverlapXz(room.bounds, courtyard.bounds)) continue;
+    const gap = exteriorBoundaryGapXz(room.bounds, courtyard.bounds);
+    if (gap < 0 || gap > COURTYARD_ROOM_MAX_GAP_M) continue;
     const dx = Number(room.position[0]) - Number(courtyard.position[0]);
     const dz = Number(room.position[2]) - Number(courtyard.position[2]);
-    if (Math.hypot(dx, dz) > 24 || Math.hypot(dx, dz) < 0.5) continue;
-    if (footprintsOverlapXz(room.bounds, courtyard.bounds)) continue;
+    if (Math.hypot(dx, dz) < 0.5) continue;
     sides.add(Math.abs(dx) > Math.abs(dz) ? (dx >= 0 ? 'e' : 'w') : (dz >= 0 ? 's' : 'n'));
   }
   return sides.size;
@@ -367,13 +392,13 @@ function crossingGeometryMatches(bridge, waterway) {
 }
 
 function matchedCrossingCount(bridges, waterways) {
-  const unused = new Set(waterways.map((_, index) => index));
+  // Multiple bridges may cross the same waterway; count each matched bridge.
   let matched = 0;
   for (const bridge of bridges) {
     let chosen = -1;
     let chosenDistance = Infinity;
     waterways.forEach((waterway, index) => {
-      if (!unused.has(index) || !crossingGeometryMatches(bridge, waterway)) return;
+      if (!crossingGeometryMatches(bridge, waterway)) return;
       const distance = Math.hypot(
         bridge.position[0] - waterway.position[0],
         bridge.position[2] - waterway.position[2],
@@ -383,10 +408,7 @@ function matchedCrossingCount(bridges, waterways) {
         chosenDistance = distance;
       }
     });
-    if (chosen >= 0) {
-      unused.delete(chosen);
-      matched += 1;
-    }
+    if (chosen >= 0) matched += 1;
   }
   return matched;
 }
@@ -482,11 +504,16 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
       minimumSizeM: [contract.minimumWidthM, contract.minimumHeightM, contract.minimumDepthM],
     };
   });
+  // East/west polarity is required: east destinations must sit on +X, west on -X.
   const eastCandidates = requirements.directionalDestinations
-    ? [...entities.values()].filter((entity) => requirements.directionalDestinations.east.test(entitySearchText(entity)))
+    ? [...entities.values()].filter((entity) =>
+      requirements.directionalDestinations.east.test(entitySearchText(entity))
+      && Number(entity.position[0]) > 0)
     : [];
   const westCandidates = requirements.directionalDestinations
-    ? [...entities.values()].filter((entity) => requirements.directionalDestinations.west.test(entitySearchText(entity)))
+    ? [...entities.values()].filter((entity) =>
+      requirements.directionalDestinations.west.test(entitySearchText(entity))
+      && Number(entity.position[0]) < 0)
     : [];
   const directionalSpanM = eastCandidates.length && westCandidates.length
     ? Math.min(...eastCandidates.map((entity) => Number(entity.position[0])))
@@ -530,7 +557,8 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
     issues.push({ check: 'waterways', expected: requirements.minimumWaterways, actual: metrics.waterways });
   }
   if (requirements.requiresCrossingTopology) {
-    const expected = Math.min(requirements.minimumBridges, requirements.minimumWaterways);
+    // Every requested bridge must match a crossing-compatible waterway (shared ok).
+    const expected = requirements.minimumBridges;
     if (metrics.matchedCrossings < expected) {
       issues.push({ check: 'crossing-topology', expected, actual: metrics.matchedCrossings });
     }

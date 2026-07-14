@@ -38,6 +38,7 @@ import {
   findDottedParent,
   translateHierarchy,
 } from '../world/parenting.mjs';
+import { rotationMatrix } from '../spatial/measurement.mjs';
 import {
   applyLazyShellLod,
   collectFocusReferences,
@@ -383,6 +384,33 @@ export function compileSpatialLang(source, registry, options = {}) {
   }
 
   /**
+   * Compose a prototype-local offset with the entity's full Ry*Rx*Rz rotation
+   * (renderer convention). composeTransform is yaw-only for placement grammar.
+   */
+  function composePrototypeTransform(entity, localPosition = [0, 0, 0], localRotation = [0, 0, 0]) {
+    const parentPosition = entity?.position ?? [0, 0, 0];
+    const parentRotation = entity?.rotation ?? [0, 0, 0];
+    const matrix = rotationMatrix(parentRotation);
+    const offset = [
+      matrix[0][0] * localPosition[0] + matrix[0][1] * localPosition[1] + matrix[0][2] * localPosition[2],
+      matrix[1][0] * localPosition[0] + matrix[1][1] * localPosition[1] + matrix[1][2] * localPosition[2],
+      matrix[2][0] * localPosition[0] + matrix[2][1] * localPosition[1] + matrix[2][2] * localPosition[2],
+    ];
+    return {
+      position: [
+        parentPosition[0] + offset[0],
+        parentPosition[1] + offset[1],
+        parentPosition[2] + offset[2],
+      ],
+      rotation: [
+        (parentRotation[0] ?? 0) + (localRotation[0] ?? 0),
+        (parentRotation[1] ?? 0) + (localRotation[1] ?? 0),
+        (parentRotation[2] ?? 0) + (localRotation[2] ?? 0),
+      ],
+    };
+  }
+
+  /**
    * Materialize a low-poly recipe while preserving one semantic entity root.
    * Prototype-local parts are composed through the entity transform; fence
    * planner parts already publish world positions and stable primitive IDs.
@@ -391,7 +419,7 @@ export function compileSpatialLang(source, registry, options = {}) {
     for (const part of parts) {
       const worldTransform = part.position
         ? { position: part.position, rotation: part.rotation ?? entity.rotation }
-        : composeTransform(entity, part.localPosition ?? [0, 0, 0], part.rotation ?? [0, 0, 0]);
+        : composePrototypeTransform(entity, part.localPosition ?? [0, 0, 0], part.rotation ?? [0, 0, 0]);
       addPrimitive(entity, ':' + part.id, part.shape, part.size, tintPrototypeColor(color, part.colorFactor), {
         id: part.position ? part.id : entity.id + ':' + part.id,
         position: worldTransform.position,

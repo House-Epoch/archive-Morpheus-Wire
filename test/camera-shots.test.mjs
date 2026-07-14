@@ -147,6 +147,8 @@ test('auto(int) expands to interior close shots', () => {
   assert.ok(result.scene.cameras.every((s) => s.visibility?.hideCeiling === true));
   assert.ok(result.scene.cameras.every((s) => s.visibility?.hideRoof === true));
   assert.ok(result.scene.cameras.every((s) => s.visibility?.hideOccludingNearWalls === true));
+  assert.ok(result.scene.cameras.every((s) => Array.isArray(s.framingEnvelopeM) && s.framingEnvelopeM.length === 3));
+  assert.ok(result.scene.cameras.every((s) => Array.isArray(s.framingEntityIds) && s.framingEntityIds.includes(s.target)));
 });
 
 test('auto(int) prioritizes distinctive functional rooms before generic bedrooms', () => {

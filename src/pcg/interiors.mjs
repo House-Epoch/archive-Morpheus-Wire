@@ -963,10 +963,12 @@ function modulePriority(kind) {
 
 /**
  * Assign modules to grid cells with deterministic adjacency preferences.
+ * When `useHall` is true, column neighbors are separated by a corridor and are
+ * not treated as physically adjacent for wet-wall / kit-liv scoring.
  */
 export function planFloorAssignments(
   modules,
-  { columns, rows, seed = 1, floor = 0, reservedCells = [] } = {},
+  { columns, rows, seed = 1, floor = 0, reservedCells = [], useHall = false } = {},
 ) {
   const count = modules?.length ?? 0;
   const resolvedColumns = columns ?? Math.max(1, Math.ceil(Math.sqrt(Math.max(1, count))));
@@ -980,10 +982,24 @@ export function planFloorAssignments(
       if (!reservedKeys.has(col + ',' + row)) cells.push({ col, row });
     }
   }
+  const physicalDistance = (left, right) => {
+    if (useHall && left.col !== right.col) {
+      return 10 + Math.abs(left.col - right.col) + Math.abs(left.row - right.row);
+    }
+    return gridDistance(left, right);
+  };
+  const priority = (kind) => {
+    if (kind === 'kit') return 0;
+    // With a hall, stack wet plumbing before living so kit/bth can share a wall.
+    if (useHall && kind === 'bth') return 1;
+    if (kind === 'liv') return useHall ? 2 : 1;
+    if (kind === 'bth') return 2;
+    return 3;
+  };
   const ordered = (modules ?? [])
     .map((module, originalIndex) => ({ module, originalIndex }))
     .sort((left, right) =>
-      modulePriority(left.module.kind) - modulePriority(right.module.kind) ||
+      priority(left.module.kind) - priority(right.module.kind) ||
       left.originalIndex - right.originalIndex,
     );
   const selected = [];
@@ -994,21 +1010,24 @@ export function planFloorAssignments(
     const wetPlaced = selected.filter((entry) => entry.module.kind === 'kit' || entry.module.kind === 'bth');
     const kitchens = selected.filter((entry) => entry.module.kind === 'kit');
     const scored = available.map((cell) => {
-      const neighbors = adjacentCells(cell, cells).length;
+      // When a hall is present, only same-column neighbors share a wall.
+      const physicalNeighbors = adjacentCells(cell, cells).filter((neighbor) =>
+        !useHall || neighbor.col === cell.col,
+      ).length;
       const centerPenalty =
         Math.abs(2 * cell.col - (resolvedColumns - 1)) +
         Math.abs(2 * cell.row - (resolvedRows - 1));
-      let score = neighbors * 100 - centerPenalty * 10;
+      let score = physicalNeighbors * 100 - centerPenalty * 10;
       if (item.module.kind === 'liv' && kitchens.length) {
-        const distance = Math.min(...kitchens.map((entry) => gridDistance(cell, entry)));
+        const distance = Math.min(...kitchens.map((entry) => physicalDistance(cell, entry)));
         score += distance === 1 ? 10000 : 2000 - distance * 200;
       }
       if (item.module.kind === 'bth' && wetPlaced.length) {
-        const distance = Math.min(...wetPlaced.map((entry) => gridDistance(cell, entry)));
+        const distance = Math.min(...wetPlaced.map((entry) => physicalDistance(cell, entry)));
         score += distance === 1 ? 9000 : 1800 - distance * 180;
       }
       if (item.module.kind === 'kit' && wetPlaced.length) {
-        const distance = Math.min(...wetPlaced.map((entry) => gridDistance(cell, entry)));
+        const distance = Math.min(...wetPlaced.map((entry) => physicalDistance(cell, entry)));
         score += distance === 1 ? 4000 : 800 - distance * 80;
       }
       return {
@@ -1045,12 +1064,14 @@ export function planFloorAssignments(
     rows: resolvedRows,
     reservedCells: (reservedCells ?? []).map((cell) => ({ col: Number(cell.col), row: Number(cell.row) })),
     seed,
+    useHall: Boolean(useHall),
     assignments: selected,
     metadata: {
       integerGrid: true,
       reservedCellCount: reservedKeys.size,
       selection: 'kit-then-liv-then-wet-cluster-then-stable-source-order',
       tieBreak: 'deriveSeed',
+      hallAware: Boolean(useHall),
     },
   };
 }
@@ -1091,6 +1112,9 @@ export function buildFloorplanGraph(rooms, { floor = 0, hallId = null } = {}) {
       const left = liveRooms[i];
       const right = liveRooms[j];
       if (Math.abs(left.col - right.col) + Math.abs(left.row - right.row) !== 1) continue;
+      // With a useHall corridor, column neighbors are separated by the hallway
+      // and must not be classified as sharing a wall.
+      if (hallId && left.col !== right.col) continue;
       const wet = ['kit', 'bth'].includes(left.kind) && ['kit', 'bth'].includes(right.kind);
       adjacency.push({
         a: left.id,
