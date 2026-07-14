@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 import {
   assertMatrixInvariants,
   buildConformanceMatrix,
+  canonicalEvidenceSha256,
+  canonicalEvidenceText,
   loadRequirements,
   validateCapturedGate4Certificate,
   validateTargetTokenizerCertificate
@@ -16,6 +18,14 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MATRIX_PATH = path.join(ROOT, 'spec', 'v38-conformance-matrix.json');
 const DIGEST = `sha256:${'a'.repeat(64)}`;
+
+test('conformance evidence hashes are stable across checkout line endings', () => {
+  const lf = 'alpha\nbeta\n';
+  const crlf = 'alpha\r\nbeta\r\n';
+  assert.equal(canonicalEvidenceText(crlf), lf);
+  assert.equal(canonicalEvidenceSha256(crlf), canonicalEvidenceSha256(lf));
+  assert.notEqual(canonicalEvidenceSha256(lf), canonicalEvidenceSha256('alpha\nbeta'));
+});
 
 function targetTokenizerCertificate(overrides = {}) {
   return {

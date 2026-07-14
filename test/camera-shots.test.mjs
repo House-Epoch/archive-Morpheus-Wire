@@ -148,10 +148,15 @@ test('cut shots fit the building envelope instead of distant dotted site childre
     'K cut(home,story=1) @t=0',
   ].join('\n'), registry);
   const [shot] = result.scene.cameras;
+  const building = result.worldState.entities.find(({ id }) => id === 'home');
   const distance = Math.hypot(...shot.eye.map((value, axis) => value - shot.look[axis]));
 
   assert.ok(distance < 30, 'cut framing uses the building shell instead of the aggregate descendant extent');
-  assert.deepEqual(shot.visibility.targetEnvelopeM, [11.2, 10]);
+  assert.deepEqual(
+    shot.visibility.targetEnvelopeM,
+    [building.size[0], building.size[2]],
+    'cut framing follows the current generated building envelope',
+  );
 });
 
 test('equal-time K shots retain authored order', () => {
