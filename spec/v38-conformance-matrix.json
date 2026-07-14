@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:4205287210a01ed9c9cc64d188c381f92e556fc08b41fdd0a6a98b69d2214128",
+  "evidenceDigest": "sha256:57b37703adbd4eece21a586be403098b753328954d092bad4a058e2f78e6dc1d",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -462,7 +462,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:43013072ff634f8374626374761c7f845520c0b07c5b714fed57b3baa4a9cc3d",
+          "sha256": "sha256:86c4cd3db87779d17e1b6b8d4a92344fef073682dcd66364d7f3fc8eee3b510d",
           "markers": [
             {
               "marker": "case 'cut'",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:151210e44ecee51176202d18897d69e9c34c99380cefdeff26636a8e1f3588aa",
+          "sha256": "sha256:5fc3cbd7c5e62935837f6631e2d6a0dd37688fe6fc893e1cc84fc358d769c748",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:151210e44ecee51176202d18897d69e9c34c99380cefdeff26636a8e1f3588aa",
+          "sha256": "sha256:5fc3cbd7c5e62935837f6631e2d6a0dd37688fe6fc893e1cc84fc358d769c748",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -927,7 +927,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:43013072ff634f8374626374761c7f845520c0b07c5b714fed57b3baa4a9cc3d",
+          "sha256": "sha256:86c4cd3db87779d17e1b6b8d4a92344fef073682dcd66364d7f3fc8eee3b510d",
           "markers": [
             {
               "marker": "dollhouse",
@@ -1109,7 +1109,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:a686239496f6972a818a389ebdea80ab2b1d3bd567dc4d9555fcfbb11ac7f70e",
+          "sha256": "sha256:d2f739ba8dc94f1e15382c5c1c9de1487a68be9a35d5cf760c7f95506f782c2e",
           "markers": [
             {
               "marker": "POP_TO_STOCK_CURVE",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:151210e44ecee51176202d18897d69e9c34c99380cefdeff26636a8e1f3588aa",
+          "sha256": "sha256:5fc3cbd7c5e62935837f6631e2d6a0dd37688fe6fc893e1cc84fc358d769c748",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -1226,7 +1226,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:a686239496f6972a818a389ebdea80ab2b1d3bd567dc4d9555fcfbb11ac7f70e",
+          "sha256": "sha256:d2f739ba8dc94f1e15382c5c1c9de1487a68be9a35d5cf760c7f95506f782c2e",
           "markers": [
             {
               "marker": "lod",

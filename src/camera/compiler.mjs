@@ -34,13 +34,48 @@ function roomCameraRank(entity) {
   return rank === -1 ? ROOM_CAMERA_KIND_ORDER.length : rank;
 }
 
+// Natural land cover, relief, and vegetation deliberately span the reserved
+// settlement context. They stay out of a rule root's framing envelope so the
+// camera maps to the built fabric rather than a mile of negative space.
+function isNaturalFramingRole(role) {
+  const value = String(role ?? '');
+  return value.startsWith('terrain-') || value === 'vegetation';
+}
+
 function entityAnchor(entities, id) {
   const e = entities.get(id);
   if (!e || e.deleted) return null;
+  // Settlement roots carry an occupied-core focus envelope stamped by the PCG
+  // solve. It already includes readable margin, so it replaces descendant
+  // aggregation entirely.
+  if (Array.isArray(e.focusEnvelopeM) && Array.isArray(e.focusCenterM)) {
+    const size = e.focusEnvelopeM.map((value) => Math.max(0.1, Math.abs(Number(value) || 0.1)));
+    const center = e.focusCenterM.map((value) => Number(value) || 0);
+    const baseY = center[1] - size[1] / 2;
+    return {
+      id,
+      position: [center[0], baseY, center[2]],
+      top: [center[0], baseY + size[1], center[2]],
+      center,
+      size,
+      kind: 'settlement',
+      semanticId: e.semanticId ?? null,
+      role: 'settlement',
+      floor: null,
+      rotation: [0, 0, 0],
+      interiorRoom: null,
+      cutawayCenterM: [center[0], center[2]],
+      cutawayEnvelopeM: [size[0], size[2]],
+      framingEntityIds: [id],
+      focusFraming: true,
+    };
+  }
+  const isRuleRoot = e.role === 'assembly-root';
   const members = [e];
   if (e.role !== 'room') {
     for (const candidate of entities.values()) {
       if (candidate.deleted || candidate.id === id) continue;
+      if (isRuleRoot && isNaturalFramingRole(candidate.role)) continue;
       let parentId = candidate.parentId;
       const visited = new Set();
       while (parentId && !visited.has(parentId)) {
@@ -264,7 +299,15 @@ export function synthesizeSettlementTour(entities) {
   if (!settlement) return [];
 
   const overviewMembers = settlementOverviewMembers(settlement.members);
-  const overview = aggregateExteriorAnchor('settlement:' + settlement.id, overviewMembers);
+  const settlementRoot = entities.get(settlement.id);
+  const focusAnchor = Array.isArray(settlementRoot?.focusEnvelopeM) && Array.isArray(settlementRoot?.focusCenterM)
+    ? entityAnchor(entities, settlement.id)
+    : null;
+  // The synthetic aggregate target keeps its `settlement:` id convention even
+  // when the occupied-core focus envelope supplies the framing.
+  const overview = focusAnchor
+    ? { ...focusAnchor, id: 'settlement:' + settlement.id }
+    : aggregateExteriorAnchor('settlement:' + settlement.id, overviewMembers);
   if (!overview) return [];
   const overviewSpanM = Math.max(overview.size[0], overview.size[2]);
   const focusRadiusM = Math.max(48, Math.min(140, overviewSpanM * 0.08));
@@ -385,9 +428,13 @@ export function compileShot(operation, target, time, args = {}) {
     || ['assembly-root', 'module', 'shell', 'settlement'].includes(target.role)
     || String(target.semanticId ?? '').includes('building')
   );
+  // An occupied-core focus envelope already carries its own readable margin;
+  // re-applying the two-building context multiplier would reopen the frame to
+  // near-mile emptiness the envelope exists to avoid.
+  const wideMargin = target.focusFraming ? 1.35 : exteriorContextTarget ? 2.6 : 1.18;
   const distWide = Math.max(
     exteriorContextTarget ? 16 : 8,
-    fitDistanceForEnvelope(target.size, 55, exteriorContextTarget ? 2.6 : 1.18),
+    fitDistanceForEnvelope(target.size, 55, wideMargin),
   );
   // Retain a generous minimum elevation for compact districts so their
   // overhead composition reads as a plan, while regional shots use the

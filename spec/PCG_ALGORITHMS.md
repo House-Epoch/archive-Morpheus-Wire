@@ -66,6 +66,7 @@ Module: `src/pcg/city.mjs` · contract: `stl`
 9. `fill=0..3` controls a capped set of secondary `district-fill` building shells. Omitted `fill` is density-aware; low-density settlements stay sparse while dense settlements receive readable overview fabric. Fill uses `lod: far`, never replaces primary or disclosed `module` entities, and is capped at `72` entities.
 10. Maintain a road-graph spine between clusters; tag road and plaza modules as `road` / `plaza`.
 11. Derive child seeds with `deriveSeed(worldSeed, 'city', ordinal, kind)`.
+12. Publish an **occupied-core focus envelope** (`context.occupiedCore`): the rotation-safe AABB of every placed primary and district-fill building plus a clamped `24–96 m` block margin. The compiler auto-maps it onto the settlement root as `focusCenterM` / `focusEnvelopeM`, and camera anchors frame that built extent — natural land cover, relief, vegetation, and mile-spanning corridors never inflate a settlement shot back to the reserved context.
 
 ## Path spline — `path()`
 
