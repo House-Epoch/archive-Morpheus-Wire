@@ -321,9 +321,18 @@ for (const entry of entries) {
 
 const serialized = JSON.stringify(registry, null, 2) + '\n';
 if (process.argv.includes('--check')) {
-  const existing = await readFile(outputUrl, 'utf8');
+  let existing = null;
+  try {
+    existing = await readFile(outputUrl, 'utf8');
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
   if (existing !== serialized) {
-    process.stderr.write('Canonical registry is stale; run npm run registry:generate.\n');
+    process.stderr.write(
+      existing == null
+        ? 'Canonical registry is missing; run npm run registry:generate.\n'
+        : 'Canonical registry is stale; run npm run registry:generate.\n',
+    );
     process.exitCode = 1;
   } else {
     process.stdout.write(JSON.stringify({ entries: entries.length, output: outputUrl.pathname, current: true }) + '\n');

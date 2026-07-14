@@ -87,6 +87,18 @@ test('rotation-aware bounds match yaw, pitch, roll order and authoritative full 
     scale: [2, 3, 4],
   });
   assertVectorClose(legacyScaledSphere.size, [4, 6, 8]);
+
+  // Legacy cylinder: scale multiplies radius/height envelope when size is absent.
+  const legacyScaledCylinder = primitiveBounds({
+    id: 'legacy-cylinder',
+    shape: 'cylinder',
+    radius: 0.5,
+    height: 2,
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [2, 1.5, 3],
+  });
+  assertVectorClose(legacyScaledCylinder.size, [2, 3, 3]);
 });
 
 test('explicit full size is authoritative for non-uniform round primitive bounds', () => {

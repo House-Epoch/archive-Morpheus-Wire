@@ -88,3 +88,20 @@ test('fence assembly is byte-deterministic and validates malformed paths', () =>
     /finite meter coordinates/u,
   );
 });
+
+test('fence assemblyId accepts SpatialLang entity IDs with underscores', () => {
+  const plan = planFenceAssembly({
+    assemblyId: 'west_retreat.wall',
+    controls: [[0, 0, 0], [2, 0, 0]],
+  });
+  assert.equal(plan.assemblyId, 'west_retreat.wall');
+  assert.ok(plan.parts.every((part) => part.entityId === 'west_retreat.wall'));
+  assert.throws(
+    () => planFenceAssembly({ assemblyId: '9bad', controls: [[0, 0, 0], [1, 0, 0]] }),
+    /stable lowercase identifier/u,
+  );
+  assert.throws(
+    () => planFenceAssembly({ assemblyId: 'bad..segment', controls: [[0, 0, 0], [1, 0, 0]] }),
+    /stable lowercase identifier/u,
+  );
+});

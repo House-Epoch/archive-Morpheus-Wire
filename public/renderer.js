@@ -75,9 +75,23 @@ function niceScaleLength(value) {
 }
 
 function metricBoundsForPrimitive(primitive) {
-  const width = primitive.size?.[0] ?? (primitive.radius ? primitive.radius * 2 : 1);
-  const height = primitive.size?.[1] ?? primitive.height ?? (primitive.radius ? primitive.radius * 2 : 1);
-  const depth = primitive.size?.[2] ?? (primitive.radius ? primitive.radius * 2 : 1);
+  // Align with src/spatial/measurement.mjs::primitiveBounds:
+  // explicit size is the final meter envelope; scale only applies to legacy
+  // radius/height-only primitives that omit size.
+  const hasAuthoritativeSize =
+    Array.isArray(primitive.size) &&
+    primitive.size.length === 3 &&
+    primitive.size.every((component) => typeof component === 'number' && Number.isFinite(component) && component > 0);
+  let width = hasAuthoritativeSize ? primitive.size[0] : (primitive.radius ? primitive.radius * 2 : 1);
+  let height = hasAuthoritativeSize
+    ? primitive.size[1]
+    : (primitive.height ?? (primitive.radius ? primitive.radius * 2 : 1));
+  let depth = hasAuthoritativeSize ? primitive.size[2] : (primitive.radius ? primitive.radius * 2 : 1);
+  if (!hasAuthoritativeSize && Array.isArray(primitive.scale) && primitive.scale.length === 3) {
+    width *= Math.abs(primitive.scale[0] ?? 1);
+    height *= Math.abs(primitive.scale[1] ?? 1);
+    depth *= Math.abs(primitive.scale[2] ?? 1);
+  }
   const half = new THREE.Vector3(width / 2, height / 2, depth / 2);
   const center = new THREE.Vector3(...primitive.position);
   const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, (primitive.rotation?.[0] ?? 0) * DEG);

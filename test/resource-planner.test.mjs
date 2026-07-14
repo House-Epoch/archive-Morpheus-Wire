@@ -164,6 +164,31 @@ test('draw-call budget fails when unique geometry groups exceed limit', () => {
   assert.ok(plan.violations.some((v) => v.budget === 'drawCallsPerFrame'));
 });
 
+test('vehicle material class splits draw-call groups like the browser renderer', () => {
+  const shared = {
+    shape: 'box',
+    size: [2, 1, 4],
+    color: '#334455',
+    opacity: 1,
+    wireframe: false,
+  };
+  const plan = planResources({
+    sourceBytes: 80,
+    astNodes: 2,
+    entities: 2,
+    labels: 2,
+    people: 0,
+    primitives: [
+      { ...shared, semanticId: 'mesh.prop.crate' },
+      { ...shared, semanticId: 'mesh.vehicle.car' },
+    ],
+    profile: tinyProfile({ drawCallsPerFrame: 1, expandedNodes: 100 }),
+  });
+  assert.equal(plan.estimates.drawCallsPerFrame, 2);
+  assert.equal(plan.ok, false);
+  assert.ok(plan.violations.some((v) => v.budget === 'drawCallsPerFrame'));
+});
+
 test('riggedActors budget boundary for people', () => {
   const people = Array.from({ length: 3 }, (_, i) => ({
     shape: 'box',

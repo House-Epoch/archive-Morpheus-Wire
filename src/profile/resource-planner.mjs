@@ -36,6 +36,11 @@ export function estimatePrimitiveTriangles(primitive) {
   return 12;
 }
 
+/** Match public/renderer.js materialKey so budgeted draw calls match browser groups. */
+export function materialClassForPrimitive(primitive) {
+  return String(primitive?.semanticId || '').includes('vehicle') ? 'vehicle' : 'standard';
+}
+
 export function geometryMaterialKey(primitive) {
   return [
     primitive.shape,
@@ -46,6 +51,7 @@ export function geometryMaterialKey(primitive) {
     primitive.color,
     primitive.opacity,
     primitive.wireframe,
+    materialClassForPrimitive(primitive),
   ].join('|');
 }
 

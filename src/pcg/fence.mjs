@@ -140,7 +140,11 @@ export function planFenceAssembly({
   railHeightM = FENCE_DEFAULT_RAIL_HEIGHT_M,
   thicknessM = FENCE_DEFAULT_THICKNESS_M,
 } = {}) {
-  if (typeof assemblyId !== 'string' || !/^[a-z][a-z0-9_.-]*$/u.test(assemblyId)) {
+  // Match SpatialLang ENTITY_ID (parser.mjs): segments allow underscores/hyphens.
+  if (
+    typeof assemblyId !== 'string' ||
+    !/^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/u.test(assemblyId)
+  ) {
     throw new TypeError('Fence assemblyId must be a stable lowercase identifier');
   }
   const normalized = normalizeControls(controls, closed);
