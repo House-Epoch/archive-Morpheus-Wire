@@ -61,6 +61,11 @@ Module: `src/pcg/city.mjs` · contract: `stl`
 4. Sample a population-sensitive density field and land-cover plan. Barren zones, meadows, greenbelts, relief samples, rocks, and vegetation intentionally leave credible negative space.
 5. Place houses (`hs`), towers (`sy`), and plazas (`pz`) on frontage parcels. Buildings face their roads, respect corridor clearance, and vary footprint, height, spacing, and clustering with population and density.
 6. Add tiered infrastructure from population and road hierarchy while honoring authored overrides and disclosures.
+7. Use district-correlated width, depth, and height profiles for houses (`hs`), towers (`sy`), and plazas (`pz`) so building massing is varied without losing density intent.
+8. `morph=auto|rural|suburban|urban` selects the settlement street character; `auto` derives it from density without changing the requested primary stock.
+9. `fill=0..3` controls a capped set of secondary `district-fill` building shells. Omitted `fill` is density-aware; low-density settlements stay sparse while dense settlements receive readable overview fabric. Fill uses `lod: far`, never replaces primary or disclosed `module` entities, and is capped at `72` entities.
+10. Maintain a road-graph spine between clusters; tag road and plaza modules as `road` / `plaza`.
+11. Derive child seeds with `deriveSeed(worldSeed, 'city', ordinal, kind)`.
 
 ## Path spline — `path()`
 

@@ -37,6 +37,7 @@ test('profile loads with hard budget keys', () => {
   assert.equal(profile.budgets.devicePixelRatio, 1.5);
   assert.equal(profile.render.maxDevicePixelRatio, 1.5);
   assert.equal(profile.render.shadowsDefault, 'single-directional');
+  assert.equal(profile.render.shadowMapDefaultDimension, 512);
   assert.ok(profile.degradationOrder.includes('fail'));
 });
 
@@ -174,9 +175,10 @@ test('differently sized primitives share unit geometry and draw-call groups', ()
   assert.equal(plan.estimates.beautyDrawCallsPerFrame, 4);
   assert.equal(plan.estimates.shadowDrawCallsPerFrame, 1);
   assert.equal(plan.estimates.drawCallsPerFrame, 5);
-  assert.equal(plan.estimates.shadowMapColorBytes, 2048 * 2048 * 4);
-  assert.equal(plan.estimates.shadowMapDepthBytes, 2048 * 2048 * 4);
-  assert.equal(plan.estimates.shadowMapBytes, 2048 * 2048 * 8);
+  const shadowDimension = profile.render.shadowMapDefaultDimension;
+  assert.equal(plan.estimates.shadowMapColorBytes, shadowDimension * shadowDimension * 4);
+  assert.equal(plan.estimates.shadowMapDepthBytes, shadowDimension * shadowDimension * 4);
+  assert.equal(plan.estimates.shadowMapBytes, shadowDimension * shadowDimension * 8);
   assert.equal(plan.ok, true);
 });
 

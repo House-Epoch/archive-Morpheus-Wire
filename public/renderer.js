@@ -709,6 +709,9 @@ export class SpatialLangRenderer {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
+    // Three.js 0.185 maps the old PCFSoft constant to PCF and warns on every
+    // viewer load. Use the supported equivalent to keep the low-RAM preview
+    // quiet while retaining its single inexpensive directional shadow.
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.canvas.dataset.powerPreference = 'high-performance';
     this.canvas.dataset.shadows = 'single-directional';
@@ -724,7 +727,7 @@ export class SpatialLangRenderer {
     this.keyLight = new THREE.DirectionalLight('#fff0c9', 3.15);
     this.keyLight.position.set(12, 22, 8);
     this.keyLight.castShadow = true;
-    const shadowMapSize = this.renderQualityTier === 'high' ? PROFILE_MAX_TEXTURE_DIMENSION : 1024;
+    const shadowMapSize = this.renderQualityTier === 'high' ? PROFILE_MAX_TEXTURE_DIMENSION : 512;
     this.keyLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
     this.keyLight.shadow.bias = 0;
     this.keyLight.shadow.normalBias = 0.035;
@@ -1025,6 +1028,7 @@ export class SpatialLangRenderer {
           const kind = p.kind;
           if (kind === 'person') return true;
           if (role === 'door' || role === 'stair' || role === 'room' || role === 'shell') return true;
+          if (this.degradationLevel >= 1 && p.lod === 'far') return false;
           if (this.degradationLevel >= 1 && cosmetic.has(role)) return false;
           if (this.degradationLevel >= 2 && secondary.has(role)) return false;
           if (this.degradationLevel >= 3 && role === 'module' && String(p.semanticId || '').includes('plaza')) return false;

@@ -108,7 +108,13 @@ export function planResources({
 
   // Accounting aligned with current compiler estimates + profile multipliers.
   const metaMul = profile.memoryAccounting?.metadataObjectMultiplier ?? 2;
-  const shadowMapDimension = Math.min(2048, budgets.textureDimension ?? 2048);
+  // Keep the interactive default deliberately below the profile texture cap.
+  // A quality-mode viewport can opt into its bounded high-resolution map, but
+  // the planning estimate must match the default allocation.
+  const shadowMapDimension = Math.min(
+    profile.render?.shadowMapDefaultDimension ?? 512,
+    budgets.textureDimension ?? 2048,
+  );
   // Three r185 PCF shadows allocate a default RGBA8 render-target
   // texture plus an UnsignedInt depth texture. Budget both 4-byte attachments.
   const shadowMapColorBytes = shadowsEnabled ? shadowMapDimension * shadowMapDimension * 4 : 0;

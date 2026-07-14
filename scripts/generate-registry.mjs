@@ -292,8 +292,8 @@ const registry = {
   ].map(([code, id]) => ({ code, id })),
   rules: [
     { code: 'hs', id: 'rule.building.shared', semantics: 'Generate a deterministic shared building from declared room modules and story count.', version: '1.0.0', kind: 'building', shellCode: 'hs', mandatoryModifier: 'rm' },
-    { code: 'city', id: 'rule.city.settlement', semantics: 'Legacy settlement alias using declared counts or population-derived stock.', version: '1.0.0', kind: 'settlement', shellCode: 'pz', mandatoryModifier: 'pop' },
-    { code: 'stl', id: 'assembly.settlement.population', semantics: 'Generate a deterministic population-derived settlement with disclosure and shell LOD.', version: '1.0.0', kind: 'settlement', shellCode: 'pz', mandatoryModifier: 'pop' },
+    { code: 'city', id: 'rule.city.settlement', semantics: 'Legacy settlement alias using declared counts or population-derived stock, bounded far district fill, and optional morphology.', version: '1.0.0', kind: 'settlement', shellCode: 'pz', mandatoryModifier: 'pop' },
+    { code: 'stl', id: 'assembly.settlement.population', semantics: 'Generate a deterministic population-derived settlement with disclosure, shell LOD, bounded far district fill, and optional morphology.', version: '1.0.0', kind: 'settlement', shellCode: 'pz', mandatoryModifier: 'pop' },
     { code: 'path', id: 'rule.path.spline', semantics: 'Generate a deterministic precedence-aware path or channel.', version: '1.0.0', kind: 'network', shellCode: 'rd', mandatoryModifier: null },
     { code: 'rom', id: 'assembly.room.furnished', semantics: 'Generate one hermetic typed room and its anchor-first interior fill.', version: '1.0.0', kind: 'room', shellCode: 'rm', mandatoryModifier: 'type' },
     { code: 'sty', id: 'assembly.story.rooms', semantics: 'Generate one building story with a deterministic room graph.', version: '1.0.0', kind: 'story', shellCode: 'pad', mandatoryModifier: 'rm' },

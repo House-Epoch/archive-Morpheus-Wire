@@ -94,16 +94,16 @@ test('checked-in matrix distinguishes verified gates from Gate 4 certification',
   assert.equal(gate2.certificate.valid, true);
   assert.equal(gate2.certificate.claims.metrics.spatialLangTokens, 54);
   const gate4 = matrix.gates.find(({ id }) => id === 'GATE-4');
-  assert.equal(gate4.status, 'certified');
-  assert.equal(gate4.certificate.valid, true);
+  assert.equal(gate4.status, 'empirical_pending');
+  assert.equal(gate4.certificate.valid, false);
   assert.equal(gate4.certificate.claims.targetModel, 'grok-4.3');
   assert.equal(gate4.certificate.claims.metrics.spatialLangTokens, 30);
   assert.equal(gate4.certificate.claims.metrics.proseTokens, 3871);
-  assert.equal(gate4.certificationBlockedReason, null);
-  assert.equal(matrix.summary.certifiedGateCount, 1);
+  assert.equal(gate4.certificationBlockedReason, 'A valid real-target-tokenizer Gate 4 certificate is absent.');
+  assert.equal(matrix.summary.certifiedGateCount, 0);
 });
 
-test('native Gate 4 capture certificate is bound to its exact evidence, report, and fixture', async () => {
+test('native Gate 4 capture certificate is rejected when its fixture is superseded', async () => {
   const { manifest } = await loadRequirements({ rootDir: ROOT });
   const specification = manifest.certificates.find(({ id }) => id === 'gate4-compression-target-tokenizer');
   const readJson = async (relativePath) => JSON.parse(await readFile(path.join(ROOT, relativePath), 'utf8'));
@@ -113,7 +113,9 @@ test('native Gate 4 capture certificate is bound to its exact evidence, report, 
     report: await readJson(specification.reportPath),
     fixture: await readJson(specification.fixturePath)
   };
-  assert.deepEqual(validateCapturedGate4Certificate(certificate, specification, artifacts), { valid: true, errors: [] });
+  const superseded = validateCapturedGate4Certificate(certificate, specification, artifacts);
+  assert.equal(superseded.valid, false);
+  assert.ok(superseded.errors.some((error) => /pinned fixture/.test(error)));
 
   const tampered = structuredClone(artifacts);
   tampered.evidence.measurements.find(({ label }) => label === 'spatiallang').tokens += 1;

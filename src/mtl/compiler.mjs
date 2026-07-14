@@ -342,6 +342,43 @@ export function compileSpatialLang(source, registry, options = {}) {
     affordances: [],
     preview: { shape: 'box', size: [0.05, 0.05, 0.05], color: '#000000' },
   });
+  // Catalog preview colors intentionally share a neutral baseline.  Preserve
+  // explicit materials, while giving default world infrastructure enough
+  // semantic contrast to read in the WebGL viewer and server snapshots.
+  const DEFAULT_PRESENTATION_COLORS = Object.freeze({
+    'prefab.building.house': '#b7825c',
+    'prefab.building.shack': '#9e704f',
+    'prefab.building.skyscraper': '#718ca2',
+    'prefab.city.mall': '#a47f68',
+    'prefab.city.gas_station': '#6f8391',
+    'module.city.road': '#4d5a66',
+    'module.city.plaza': '#bea56f',
+    'mesh.urban.sidewalk': '#aaa59a',
+    'mesh.urban.parking_lot': '#59636b',
+    'mesh.urban.crosswalk': '#d7d0bf',
+    'mesh.terrain.hill': '#6f8958',
+    'mesh.terrain.grass_patch': '#6f985b',
+    'mesh.terrain.rock': '#8e8271',
+  });
+  // Small high-contrast details make roads and parking readable in regional
+  // snapshots without changing either authored colors or material semantics.
+  // These are deliberately used only for catalog-default presentation.
+  const DEFAULT_PRESENTATION_DETAIL_COLORS = Object.freeze({
+    'module.city.road': Object.freeze({ marking: '#beb79e' }),
+    'mesh.urban.parking_lot': Object.freeze({ marking: '#aaa48d' }),
+  });
+
+  function presentationColor(entry, color, materialRecord) {
+    if (color || materialRecord?.color) return color ?? materialRecord.color;
+    return DEFAULT_PRESENTATION_COLORS[entry.id] ?? entry.preview.color;
+  }
+
+  function presentationPartColor(entry, color, part, useDefaultDetailPalette) {
+    const detail = useDefaultDetailPalette
+      ? DEFAULT_PRESENTATION_DETAIL_COLORS[entry.id]?.[part.materialRole]
+      : null;
+    return tintPrototypeColor(detail ?? color, part.colorFactor);
+  }
 
   function ensureCapacity(site) {
     if (entities.size >= maxEntities) fail('Expanded entity limit exceeded', 'MCG402', site);
@@ -379,6 +416,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       label: entity.label,
       kind: entity.kind,
       role: entity.role ?? null,
+      lod: entity.lod ?? null,
       partRole: options.partRole ?? null,
       floor: entity.floor ?? null,
       roomId: options.roomId ?? entity.roomId ?? null,
@@ -453,7 +491,12 @@ export function compileSpatialLang(source, registry, options = {}) {
       const worldTransform = part.position
         ? { position: part.position, rotation: part.rotation ?? entity.rotation }
         : composePrototypeTransform(entity, part.localPosition ?? [0, 0, 0], part.rotation ?? [0, 0, 0]);
-      addPrimitive(entity, ':' + part.id, part.shape, part.size, tintPrototypeColor(color, part.colorFactor), {
+      addPrimitive(entity, ':' + part.id, part.shape, part.size, presentationPartColor(
+        entity.entry,
+        color,
+        part,
+        options.useDefaultDetailPalette === true,
+      ), {
         id: part.position ? part.id : entity.id + ':' + part.id,
         position: worldTransform.position,
         rotation: worldTransform.rotation,
@@ -592,17 +635,18 @@ export function compileSpatialLang(source, registry, options = {}) {
       /* world-state scaffold must not block compile; errors re-thrown when fully enforced */
     }
     const materialRecord = material ? registry.materialsByCode.get(material) : null;
-    const resolvedColor = color ?? materialRecord?.color ?? entry.preview.color;
+    const resolvedColor = presentationColor(entry, color, materialRecord);
     if (!renderable) {
       return entity;
     }
+    const useDefaultDetailPalette = !color && !materialRecord?.color;
     if (prototypeParts) {
-      addPrototypeParts(entity, prototypeParts, resolvedColor, { opacity, wireframe });
+      addPrototypeParts(entity, prototypeParts, resolvedColor, { opacity, wireframe, useDefaultDetailPalette });
     } else if (resolvedKind === 'person') {
       addPersonPrototype(entity, resolvedColor, { opacity, wireframe });
     } else if (role !== 'shell' && hasMeshPrototype(entry)) {
       const prototype = buildMeshPrototype(entry, { size: resolvedSize });
-      addPrototypeParts(entity, prototype.parts, resolvedColor, { opacity, wireframe });
+      addPrototypeParts(entity, prototype.parts, resolvedColor, { opacity, wireframe, useDefaultDetailPalette });
     } else if (entry.kind !== 'primitive' && role !== 'shell') {
       fail('Missing procedural mesh prototype for ' + entry.id, 'MCG404', 'P:' + id);
     } else {

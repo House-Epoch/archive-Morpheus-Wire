@@ -23,6 +23,7 @@ export const SOFTPNG_TIME_PALETTES = Object.freeze({
     ambient: 0.48,
     diffuse: 0.5,
     accent: Object.freeze([255, 193, 118]),
+    ground: Object.freeze([159, 111, 82]),
   }),
   day: Object.freeze({
     skyTop: Object.freeze([92, 157, 218]),
@@ -31,6 +32,7 @@ export const SOFTPNG_TIME_PALETTES = Object.freeze({
     ambient: 0.6,
     diffuse: 0.5,
     accent: Object.freeze([246, 183, 74]),
+    ground: Object.freeze([157, 173, 133]),
   }),
   dusk: Object.freeze({
     skyTop: Object.freeze([42, 42, 78]),
@@ -39,6 +41,7 @@ export const SOFTPNG_TIME_PALETTES = Object.freeze({
     ambient: 0.42,
     diffuse: 0.46,
     accent: Object.freeze([255, 166, 91]),
+    ground: Object.freeze([123, 82, 72]),
   }),
   night: Object.freeze({
     skyTop: Object.freeze([5, 9, 22]),
@@ -47,6 +50,7 @@ export const SOFTPNG_TIME_PALETTES = Object.freeze({
     ambient: 0.3,
     diffuse: 0.34,
     accent: Object.freeze([235, 188, 91]),
+    ground: Object.freeze([28, 42, 49]),
   }),
 });
 
@@ -107,7 +111,7 @@ function lookAtBasis(eye, look) {
   return { x, y, z };
 }
 
-function projectPoint(p, eye, basis, fovDeg, aspect, w, h) {
+function cameraSpacePoint(p, eye, basis) {
   const dx = p[0] - eye[0];
   const dy = p[1] - eye[1];
   const dz = p[2] - eye[2];
@@ -116,7 +120,10 @@ function projectPoint(p, eye, basis, fovDeg, aspect, w, h) {
   const cz = dx * basis.z[0] + dy * basis.z[1] + dz * basis.z[2]; // camera forward is -z in lookAt; we used eye-look so +cz is behind look direction from eye toward -look... 
   // With z = normalize(eye-look), points in front of camera have negative view-space z if standard.
   // We want depth positive in front: use -cz as depth.
-  const depth = -cz;
+  return { cx, cy, depth: -cz };
+}
+
+function projectCameraPoint({ cx, cy, depth }, fovDeg, aspect, w, h) {
   if (depth <= 0.05) return null;
   const f = 1 / Math.tan(((fovDeg || 48) * Math.PI) / 360);
   const ndcX = (cx * f) / (aspect * depth);
@@ -124,6 +131,35 @@ function projectPoint(p, eye, basis, fovDeg, aspect, w, h) {
   const sx = (ndcX * 0.5 + 0.5) * w;
   const sy = (-ndcY * 0.5 + 0.5) * h;
   return { x: sx, y: sy, depth };
+}
+
+function projectPoint(p, eye, basis, fovDeg, aspect, w, h) {
+  return projectCameraPoint(cameraSpacePoint(p, eye, basis), fovDeg, aspect, w, h);
+}
+
+/** Clip a face against the camera near plane before perspective projection. */
+function clipPolygonNear(vertices, near = 0.05) {
+  if (!vertices.length) return [];
+  const clipped = [];
+  let previous = vertices.at(-1);
+  let previousInside = previous.depth > near;
+  for (const current of vertices) {
+    const currentInside = current.depth > near;
+    if (currentInside !== previousInside) {
+      const denominator = current.depth - previous.depth;
+      const t = Math.abs(denominator) < 1e-9 ? 0 : (near - previous.depth) / denominator;
+      clipped.push({
+        cx: previous.cx + (current.cx - previous.cx) * t,
+        cy: previous.cy + (current.cy - previous.cy) * t,
+        // Keep the generated vertex just inside the accepted projection range.
+        depth: near + 1e-6,
+      });
+    }
+    if (currentInside) clipped.push(current);
+    previous = current;
+    previousInside = currentInside;
+  }
+  return clipped;
 }
 
 function clampSegments(value, fallback = 10, minimum = 6) {
@@ -222,6 +258,18 @@ function cylinderMesh([hx, hy, hz], segments, cone = false) {
   return { vertices, faces };
 }
 
+// The preview ground deliberately has no thickness. A shallow box exposes
+// its near vertical side in low exterior views, which can visually swallow a
+// close subject even though the actual site is flat.
+function planeMesh([hx, , hz]) {
+  return {
+    vertices: [
+      [-hx, 0, -hz], [hx, 0, -hz], [hx, 0, hz], [-hx, 0, hz],
+    ],
+    faces: [[0, 1, 2, 3]],
+  };
+}
+
 function primitiveMesh(primitive) {
   const half = primitiveHalfSize(primitive);
   const segments = clampSegments(
@@ -232,6 +280,7 @@ function primitiveMesh(primitive) {
   if (primitive.shape === 'sphere') return sphereMesh(half, segments);
   if (primitive.shape === 'cylinder') return cylinderMesh(half, segments, false);
   if (primitive.shape === 'cone') return cylinderMesh(half, segments, true);
+  if (primitive.shape === 'plane') return planeMesh(half);
   return boxMesh(half);
 }
 
@@ -330,27 +379,31 @@ function drawPrimitive(rgba, zbuf, w, h, primitive, eye, basis, fov, palette, st
   const position = Array.isArray(primitive.position) ? primitive.position : [0, 0, 0];
   const matrix = rotationMatrix(primitive.rotation);
   const world = mesh.vertices.map((vertex) => transformPoint(vertex, position, matrix));
-  const projected = world.map((point) => projectPoint(point, eye, basis, fov, w / h, w, h));
+  const viewSpace = world.map((point) => cameraSpacePoint(point, eye, basis));
   const base = parseColor(primitive.color);
   const alpha = Math.max(0, Math.min(1, Number(primitive.opacity ?? 1)));
-  const shape = ['sphere', 'cylinder', 'cone'].includes(primitive.shape) ? primitive.shape : 'box';
+  const shape = ['sphere', 'cylinder', 'cone', 'plane'].includes(primitive.shape) ? primitive.shape : 'box';
   stats.shapes[shape] = (stats.shapes[shape] ?? 0) + 1;
   if (alpha <= 0) return;
 
   for (const face of mesh.faces) {
     if (face.length < 3) continue;
+    const clippedView = clipPolygonNear(face.map((index) => viewSpace[index]));
+    if (clippedView.length < 3) continue;
+    const projected = clippedView.map((point) => projectCameraPoint(point, fov, w / h, w, h));
+    if (projected.some((point) => !point)) continue;
     const normal = faceNormal(world[face[0]], world[face[1]], world[face[2]]);
-    const averageDepth = face.reduce((sum, index) => sum + (projected[index]?.depth ?? 0), 0) / face.length;
+    const averageDepth = projected.reduce((sum, point) => sum + point.depth, 0) / projected.length;
     const color = shadedColor(base, palette, normal, averageDepth);
     if (primitive.wireframe) {
-      for (let index = 0; index < face.length; index += 1) {
+      for (let index = 0; index < projected.length; index += 1) {
         rasterizeLine(
           rgba,
           zbuf,
           w,
           h,
-          projected[face[index]],
-          projected[face[(index + 1) % face.length]],
+          projected[index],
+          projected[(index + 1) % projected.length],
           color,
           Math.max(0.35, alpha),
           stats,
@@ -358,19 +411,62 @@ function drawPrimitive(rgba, zbuf, w, h, primitive, eye, basis, fov, palette, st
       }
       continue;
     }
-    for (let index = 1; index < face.length - 1; index += 1) {
+    for (let index = 1; index < projected.length - 1; index += 1) {
       rasterizeTriangle(
         rgba,
         zbuf,
         w,
         h,
-        [projected[face[0]], projected[face[index]], projected[face[index + 1]]],
+        [projected[0], projected[index], projected[index + 1]],
         color,
         alpha,
         stats,
       );
     }
   }
+}
+
+function previewGround(bounds, palette, eye) {
+  if (bounds.empty || !bounds.center || !bounds.min) return null;
+  const cameraOffsetM = Math.hypot(
+    eye[0] - bounds.center[0],
+    eye[1] - bounds.center[1],
+    eye[2] - bounds.center[2],
+  );
+  // Cover the camera's ground-facing frustum as well as the scene. This
+  // avoids a horizon seam for regional framing without adding box side walls.
+  const span = Math.max(32, bounds.horizontalDiagonalM * 3, bounds.size[1] * 4, cameraOffsetM * 4);
+  const hex = '#' + palette.ground.map((component) => component.toString(16).padStart(2, '0')).join('');
+  return {
+    id: '__soft_preview_ground__',
+    shape: 'plane',
+    size: [span, 0.01, span],
+    position: [bounds.center[0], bounds.min[1] - 0.01, bounds.center[2]],
+    rotation: [0, 0, 0],
+    color: hex,
+    opacity: 1,
+    wireframe: false,
+  };
+}
+
+function snapshotAudit(rasterization, visiblePrimitiveCount, hiddenPrimitiveCount, width, height) {
+  const totalPixels = Math.max(1, width * height);
+  const objectPixelWriteRatio = Math.min(1, rasterization.pixelWrites / totalPixels);
+  const groundPixelWriteRatio = Math.min(1, (rasterization.ground?.pixelWrites ?? 0) / totalPixels);
+  const notices = [];
+  if (!visiblePrimitiveCount) notices.push('no-visible-primitives');
+  if (visiblePrimitiveCount && !rasterization.pixelWrites) notices.push('visible-geometry-did-not-rasterize');
+  if (visiblePrimitiveCount && objectPixelWriteRatio > 0 && objectPixelWriteRatio < 0.002) {
+    notices.push('very-low-object-raster-activity');
+  }
+  return {
+    status: notices.length ? 'attention' : 'rendered',
+    notices,
+    visiblePrimitiveCount,
+    hiddenPrimitiveCount,
+    objectPixelWriteRatio,
+    groundPixelWriteRatio,
+  };
 }
 
 /**
@@ -389,6 +485,7 @@ export function renderShotPng(scene, shot, options = {}) {
   const look = shot.look || [0, 0, 0];
   const fov = shot.fov || 48;
   const basis = lookAtBasis(eye, look);
+  const sceneBounds = summarizePrimitiveBounds(scene.primitives);
   const wallCutaway = buildEnvelopeWallCutaway(shot, scene.anchorPositions);
   let hiddenPrimitiveCount = 0;
   const primitives = [...(scene.primitives || [])].filter((primitive) => {
@@ -414,6 +511,12 @@ export function renderShotPng(scene, shot, options = {}) {
     pixelWrites: 0,
     shapes: {},
   };
+  const ground = previewGround(sceneBounds, palette, eye);
+  if (ground) {
+    const groundRasterization = { triangles: 0, wireEdges: 0, pixelWrites: 0, shapes: {} };
+    drawPrimitive(rgba, zbuf, w, h, ground, eye, basis, fov, palette, groundRasterization);
+    rasterization.ground = groundRasterization;
+  }
   for (const p of primitives) {
     drawPrimitive(rgba, zbuf, w, h, p, eye, basis, fov, palette, rasterization);
   }
@@ -429,6 +532,7 @@ export function renderShotPng(scene, shot, options = {}) {
     rgba[o + 2] = palette.accent[2];
   }
   const png = encodePngRgba(w, h, rgba);
+  const audit = snapshotAudit(rasterization, primitives.length, hiddenPrimitiveCount, w, h);
   return {
     width: w,
     height: h,
@@ -454,6 +558,7 @@ export function renderShotPng(scene, shot, options = {}) {
     hiddenPrimitiveCount,
     visiblePrimitiveCount: primitives.length,
     measurement: summarizeSceneMeasurements(scene),
+    snapshotAudit: audit,
   };
 }
 
@@ -505,6 +610,10 @@ export function buildStoryboard(scene, options = {}) {
       fov: rendered.fov,
       timeOfDay: rendered.timeOfDay,
       rasterization: rendered.rasterization,
+      visiblePrimitiveCount: rendered.visiblePrimitiveCount,
+      hiddenPrimitiveCount: rendered.hiddenPrimitiveCount,
+      measurement: rendered.measurement,
+      snapshotAudit: rendered.snapshotAudit,
       // base64 for API transport (bounded by maxShots * resolution)
       pngBase64: rendered.png.toString('base64'),
     };

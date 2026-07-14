@@ -63,6 +63,10 @@ export function applyDegradationLevel(instances, level = 0) {
 
   return instances.map((inst) => {
     if (isProtectedEntity(inst)) return { ...inst, visible: true };
+    // Implicit district fabric is deliberately optional: it is retained in
+    // the semantic solve but is the first geometry tier to leave a pressured
+    // viewport, ahead of user-authored modules and functional infrastructure.
+    if (level >= 1 && inst.lod === 'far') return { ...inst, visible: false };
     if (level >= 1 && cosmeticRoles.has(inst.role)) return { ...inst, visible: false };
     if (level >= 2 && secondaryRoles.has(inst.role)) return { ...inst, visible: false };
     if (level >= 3 && inst.role === 'module' && inst.code === 'pz') return { ...inst, visible: false };
