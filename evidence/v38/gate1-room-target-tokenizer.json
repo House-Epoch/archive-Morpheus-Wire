@@ -12,7 +12,7 @@
     "implementation": "/v1/tokenize-text",
     "version": "xai-tokenize-text-v1",
     "proxy": false,
-    "requestId": "70b672ee-b9f4-999b-932c-128072a00933"
+    "requestId": "4981d4ec-f145-9857-b444-459a640de836"
   },
   "source": {
     "contextId": "room",
@@ -22,8 +22,8 @@
   },
   "solve": {
     "seed": 4471,
-    "eagerWorldHash": "sha256:686c0ce1e5503e96b3e908feca6bb9f981e09bbeda6b1f0d749f705af5e12ca6",
-    "lazyWorldHash": "sha256:686c0ce1e5503e96b3e908feca6bb9f981e09bbeda6b1f0d749f705af5e12ca6",
+    "eagerWorldHash": "sha256:a913de1417526498c0d78cb3bcbe0d907b124f5043f7868a1d608d7573dfbc44",
+    "lazyWorldHash": "sha256:a913de1417526498c0d78cb3bcbe0d907b124f5043f7868a1d608d7573dfbc44",
     "worldHashIdentical": true,
     "canonicalIdentical": true,
     "assertions": {
@@ -45,5 +45,5 @@
   "blockers": [],
   "watermark": null,
   "headline": "GATE-1 room canonical source used 23 target-model tokens (<150).",
-  "stamp": "sha256:7710dcda5598cb99206812b9000ef6aabc3e45fa8a860680f26abecb3b84437f"
+  "stamp": "sha256:2fbf491947a32abac15759efa7d19443332adbbe82aa4a9a98b6a7f12a4c8867"
 }

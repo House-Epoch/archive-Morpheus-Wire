@@ -18,6 +18,42 @@ test('compileShot produces distinct eye positions per operation', () => {
   assert.equal(orbit.args.a, 45);
 });
 
+test('room close shots expose the furnished volume without changing subject close-ups', () => {
+  const room = {
+    id: 'home.kit',
+    position: [0, 0.1, 0],
+    center: [0, 1.25, 0],
+    top: [0, 2.9, 0],
+    size: [4.1, 2.8, 4.1],
+    kind: 'kit',
+    role: 'room',
+    floor: 1,
+  };
+  const subject = {
+    id: 'ada',
+    position: [0, 0, 0],
+    center: [0, 0.45, 0],
+    top: [0, 1.8, 0],
+    size: [0.6, 1.8, 0.4],
+    kind: 'person',
+    role: null,
+    floor: null,
+  };
+  const roomShot = compileShot('close', room, 0, {});
+  const subjectShot = compileShot('close', subject, 0, {});
+
+  assert.equal(roomShot.fov, 50);
+  assert.deepEqual(roomShot.visibility, {
+    story: 2,
+    hideCeiling: true,
+    hideRoof: true,
+    hideOccludingNearWalls: true,
+    interior: true,
+  });
+  assert.equal(subjectShot.fov, 40);
+  assert.equal(subjectShot.visibility, undefined);
+});
+
 test('K shots compile to eye/look/fov in Scene IR', () => {
   const source = [
     HEADER,
@@ -39,6 +75,25 @@ test('K shots compile to eye/look/fov in Scene IR', () => {
   assert.deepEqual(ops, ['close', 'orbit', 'wide']);
 });
 
+test('equal-time K shots retain authored order', () => {
+  const source = [
+    HEADER,
+    'P hs lab @0,0,0 s=10,8,4 label="Lab"',
+    'C ada @-2,0,-3 label="Ada"',
+    'K @t=0 wide(lab)',
+    'K @t=0 close(ada)',
+    'K @t=0 orbit(lab,a=30)',
+  ].join('\n');
+  const result = compileSpatialLang(source, registry);
+  assert.deepEqual(result.scene.cameras.map((shot) => shot.operation), ['wide', 'close', 'orbit']);
+  assert.deepEqual(
+    result.canonicalSource.split('\n').filter((line) => line.startsWith('K ')),
+    ['K @t=0 wide(lab)', 'K @t=0 close(ada)', 'K @t=0 orbit(lab,a=30)'],
+  );
+  const roundTrip = compileSpatialLang(result.canonicalSource, registry);
+  assert.deepEqual(roundTrip.scene.cameras.map((shot) => shot.operation), ['wide', 'close', 'orbit']);
+});
+
 test('auto(int) expands to interior close shots', () => {
   const source = [
     HEADER,
@@ -46,9 +101,42 @@ test('auto(int) expands to interior close shots', () => {
     'K @t=0 auto(int)',
   ].join('\n');
   const result = compileSpatialLang(source, registry);
+  const roomIds = new Set(result.resolutionManifest.rules[0].rooms);
   assert.ok(result.scene.cameras.length >= 1);
   assert.ok(result.scene.cameras.every((s) => s.macro === 'auto(int)' || s.operation === 'close'));
   assert.ok(result.scene.cameras.every((s) => s.eye && s.look));
+  assert.ok(result.scene.cameras.every((s) => roomIds.has(s.target)), 'auto(int) must target room entities only');
+  assert.ok(result.scene.cameras.every((s) => s.look[1] >= 1), 'room cameras look into the occupied volume');
+  assert.ok(result.scene.cameras.every((s) => s.eye[1] > s.look[1]), 'room cameras look slightly downward');
+  assert.ok(result.scene.cameras.every((s) => s.fov === 50), 'room cameras retain furnishing context');
+  assert.ok(result.scene.cameras.every((s) => s.visibility?.interior === true));
+  assert.ok(result.scene.cameras.every((s) => s.visibility?.hideCeiling === true));
+  assert.ok(result.scene.cameras.every((s) => s.visibility?.hideRoof === true));
+  assert.ok(result.scene.cameras.every((s) => s.visibility?.hideOccludingNearWalls === true));
+});
+
+test('auto(int) prioritizes distinctive functional rooms before generic bedrooms', () => {
+  const source = [
+    HEADER,
+    'R hs(rm=5,kit=1,liv=1,bth=2,off=1)^2 center *',
+    'K @t=0 auto(int)',
+  ].join('\n');
+  const result = compileSpatialLang(source, registry);
+  assert.deepEqual(result.scene.cameras.map((shot) => shot.target), ['center.kit', 'center.liv', 'center.off']);
+  assert.ok(result.scene.cameras.every((shot) => shot.eye[1] > 4), 'functional room cameras use a clear high cutaway angle');
+});
+
+test('auto(int) ignores room-descendant walls and uses a virtual room volume', () => {
+  const entities = new Map([
+    ['home.rm', { id: 'home.rm', role: 'room', position: [0, 0.1, 0], size: [4.1, 0.12, 4.1], deleted: false }],
+    ['home.rm.wln', { id: 'home.rm.wln', role: 'wall', position: [0, 1.4, -2], size: [4, 2.8, 0.15], deleted: false }],
+    ['home.rm.wls', { id: 'home.rm.wls', role: 'wall', position: [0, 1.4, 2], size: [4, 2.8, 0.15], deleted: false }],
+  ]);
+  const shots = expandAutoMacro('int', entities, 0);
+  assert.equal(shots.length, 1);
+  assert.equal(shots[0].target, 'home.rm');
+  assert.ok(shots[0].look[1] >= 1.1);
+  assert.ok(shots[0].eye[1] >= 2);
 });
 
 test('auto(ext) and auto(orb) expand deterministically', () => {

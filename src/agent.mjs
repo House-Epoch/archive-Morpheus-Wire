@@ -2,7 +2,13 @@ import { generatedSystemPrompt } from './prompt/generator.mjs';
 
 export const XAI_MODEL = 'grok-4.3';
 const XAI_RESPONSES_URL = 'https://api.x.ai/v1/responses';
-const XAI_ATTEMPT_TIMEOUT_MS = 60000;
+export const AGENT_REQUEST_LIMITS = Object.freeze({
+  promptCharacters: 8000,
+  sourceCharacters: 16384,
+  maxOutputTokens: 6000,
+  attemptTimeoutMs: 90000,
+  reasoningEffort: 'medium',
+});
 const MODEL_EDGE_ARTIFACTS = /^[\s\u200B\u2060\uFEFF]+|[\s\u200B\u2060\uFEFF]+$/gu;
 const WHOLE_SOURCE_FENCE = /^\x60{3}(?:mcg|spatiallang|mtl)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}$/iu;
 const WHOLE_JSON_FENCE = /^\x60{3}json[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}$/iu;
@@ -106,7 +112,7 @@ const OUTPUT_SCHEMA = {
     source: {
       type: 'string',
       minLength: 1,
-      maxLength: 4096,
+      maxLength: AGENT_REQUEST_LIMITS.sourceCharacters,
       description:
         'SpatialLang document only. Must begin with a W world header (W seed=… u=m tod=…). No markdown, no prose, no NL/END markers.',
     },
@@ -203,14 +209,14 @@ export async function generateSpatialLangWithGrok({
     error.code = 'INVALID_PROMPT';
     throw error;
   }
-  if (prompt.length > 8000) {
+  if (prompt.length > AGENT_REQUEST_LIMITS.promptCharacters) {
     const error = new Error('Scene description exceeds the 8,000-character limit');
     error.code = 'INVALID_PROMPT';
     throw error;
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), XAI_ATTEMPT_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), AGENT_REQUEST_LIMITS.attemptTimeoutMs);
   try {
     const userContent = validationFeedback
       ? [
@@ -234,8 +240,8 @@ export async function generateSpatialLangWithGrok({
       body: JSON.stringify({
         model: XAI_MODEL,
         store: false,
-        reasoning: { effort: 'low' },
-        max_output_tokens: 3000,
+        reasoning: { effort: AGENT_REQUEST_LIMITS.reasoningEffort },
+        max_output_tokens: AGENT_REQUEST_LIMITS.maxOutputTokens,
         input: [
           {
             role: 'system',
@@ -278,7 +284,9 @@ export async function generateSpatialLangWithGrok({
     };
   } catch (error) {
     if (error.name === 'AbortError') {
-      const timeoutError = new Error('Grok request timed out after 60 seconds');
+      const timeoutError = new Error(
+        'Grok request timed out after ' + Math.round(AGENT_REQUEST_LIMITS.attemptTimeoutMs / 1000) + ' seconds',
+      );
       timeoutError.code = 'XAI_TIMEOUT';
       throw timeoutError;
     }

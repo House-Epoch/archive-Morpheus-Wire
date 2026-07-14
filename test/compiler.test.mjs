@@ -50,6 +50,21 @@ test('same source and seed compile to byte-equivalent Scene IR and canonical sou
   assert.deepEqual(first.scene, second.scene);
 });
 
+test('counted placements keep descriptive labels instead of bare numeric suffixes', () => {
+  const result = compileSpatialLang(
+    [HEADER, 'P lp center.lamps @0,0,3 n=3', 'P bc center.bikes @4,0,3 n=2'].join('\n'),
+    registry,
+  );
+  assert.deepEqual(
+    result.scene.labels.filter((label) => label.id.startsWith('center.lamps.')).map((label) => label.text),
+    ['Lamp Post 1', 'Lamp Post 2', 'Lamp Post 3'],
+  );
+  assert.deepEqual(
+    result.scene.labels.filter((label) => label.id.startsWith('center.bikes.')).map((label) => label.text),
+    ['Bicycle 1', 'Bicycle 2'],
+  );
+});
+
 test('building rule creates stable labeled IDs and resolves one-pass selectors', () => {
   const source = [
     HEADER,

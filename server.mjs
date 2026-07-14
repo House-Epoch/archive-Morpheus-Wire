@@ -5,8 +5,8 @@ import { dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { loadPrivateEnv } from './src/env.mjs';
-import { XAI_MODEL } from './src/agent.mjs';
-import { AgentValidationError, generateValidatedScene } from './src/agent-pipeline.mjs';
+import { AGENT_REQUEST_LIMITS, XAI_MODEL } from './src/agent.mjs';
+import { AgentValidationError, generateValidatedScene, MAX_GENERATION_ATTEMPTS } from './src/agent-pipeline.mjs';
 import { loadRegistry } from './src/registry.mjs';
 import { compileSpatialLang, SpatialLangSemanticError } from './src/mtl/compiler.mjs';
 import { SpatialLangSyntaxError } from './src/mtl/parser.mjs';
@@ -29,6 +29,7 @@ const STATIC_FILES = new Map([
   ['/styles.css', resolve(ROOT_DIR, 'public/styles.css')],
   ['/app.js', resolve(ROOT_DIR, 'public/app.js')],
   ['/renderer.js', resolve(ROOT_DIR, 'public/renderer.js')],
+  ['/label-policy.js', resolve(ROOT_DIR, 'public/label-policy.js')],
   ['/vendor/three.module.js', resolve(ROOT_DIR, 'node_modules/three/build/three.module.js')],
   ['/vendor/three.core.js', resolve(ROOT_DIR, 'node_modules/three/build/three.core.js')],
 ]);
@@ -386,7 +387,10 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.requestTimeout = 130000;
+// A validated generation may legitimately consume all bounded model attempts.
+// Keep the HTTP envelope wider than that internal cap so Node does not sever a
+// repair cycle that the agent pipeline still owns.
+server.requestTimeout = AGENT_REQUEST_LIMITS.attemptTimeoutMs * MAX_GENERATION_ATTEMPTS + 30000;
 server.headersTimeout = 10000;
 server.keepAliveTimeout = 5000;
 

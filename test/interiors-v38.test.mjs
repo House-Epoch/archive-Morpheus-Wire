@@ -41,6 +41,41 @@ test('v3.8 room fill is anchor-first, deterministic, and integer-grid safe', () 
   assert.equal(first.assertions.passed, true);
 });
 
+test('autofill recipes provide dense functional room sets without weakening occupancy gates', () => {
+  const expected = {
+    kit: ['cn', 'ks', 'sv', 'fr', 'sc', 'ch'],
+    liv: ['sf', 'tv', 'ct', 'et', 'fl'],
+    bth: ['tl', 'sk', 'mr', 'cb'],
+    off: ['dk', 'mn', 'ch', 'sh', 'fl'],
+    rm: ['bd', 'wr', 'et', 'et', 'fl'],
+  };
+  for (const [roomType, codes] of Object.entries(expected)) {
+    for (const side of ['n', 's', 'e', 'w']) {
+      const input = {
+        roomId: 'density.' + roomType + '.' + side,
+        roomType,
+        center: [0, 0, 0],
+        size: [4.1, 0.12, 4.1],
+        entry: { side },
+        seed: 73,
+        halfBath: roomType === 'bth',
+      };
+      const first = planRoomInterior(input);
+      const second = planRoomInterior(input);
+      assert.deepEqual(first, second, roomType + '/' + side + ' must be deterministic');
+      assert.deepEqual(first.items.map((item) => item.code), codes, roomType + '/' + side + ' inventory');
+      for (const item of first.items) {
+        assert.equal(item.position[1], item.placement.elevationM, roomType + '/' + item.child + ' elevation');
+        assert.equal(Number.isInteger(item.position[1] / INTERIOR_GRID_STEP_M), true, roomType + '/' + item.child + ' Y grid');
+      }
+      assert.equal(first.assertions.integerGrid, true, roomType + '/' + side + ' grid');
+      assert.equal(first.assertions.zeroOverlap, true, roomType + '/' + side + ' overlap');
+      assert.equal(first.assertions.zeroClearanceViolations, true, roomType + '/' + side + ' clearance');
+      assert.equal(first.assertions.passed, true, roomType + '/' + side + ' assertions');
+    }
+  }
+});
+
 test('v3.8 half-bath keeps the toilet wall-mounted and maximizes privacy from its portal', () => {
   const plan = planRoomInterior({
     roomId: 'bld1.bth',
@@ -64,6 +99,7 @@ test('v3.8 half-bath keeps the toilet wall-mounted and maximizes privacy from it
   );
   assert.equal(plan.assertions.halfBathPrivacy, true);
   assert.equal(plan.assertions.passed, true);
+  assert.equal(plan.items.length, 4);
 });
 
 test('v3.8 kitchen solve publishes a bounded sink-stove-fridge work triangle', () => {

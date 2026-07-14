@@ -131,7 +131,18 @@ function renderCatalog(registry, variant) {
 function renderAssemblies(registry, module) {
   const lines = [...(module.policy ?? [])];
   for (const rule of registry.rules) {
-    lines.push('assembly ' + rule.code + ' id=' + rule.id + ' — ' + rule.semantics);
+    lines.push(
+      [
+        'assembly',
+        rule.code,
+        'id=' + rule.id,
+        'kind=' + (rule.kind ?? 'unknown'),
+        'shell=' + (rule.shellCode ?? '-'),
+        'required=' + (rule.mandatoryModifier ?? '-'),
+        '—',
+        rule.semantics,
+      ].join(' '),
+    );
   }
   return lines;
 }
@@ -337,4 +348,3 @@ export async function writePromptArtifacts(registry, outputDirectory) {
   written.push(manifestFile);
   return { output, written, ...artifacts };
 }
-

@@ -54,6 +54,21 @@ const elements = {
 let requestToken = '';
 let busy = false;
 
+function syncNavigationUi(mode = 'orbit') {
+  const walking = mode === 'first-person';
+  const action = walking ? 'orbit' : 'walk';
+  if (!elements.navigationToggle) return;
+  elements.navigationToggle.textContent = walking ? 'Orbit' : 'Walk';
+  elements.navigationToggle.setAttribute('aria-pressed', String(walking));
+  elements.navigationToggle.setAttribute('aria-label', 'Switch to ' + action + ' navigation');
+  elements.navigationToggle.title = 'Switch to ' + action + ' navigation';
+  if (elements.navigationStatus) {
+    elements.navigationStatus.textContent = walking
+      ? 'Walk navigation active. Use W, A, S, and D to move.'
+      : 'Orbit navigation active. Drag to orbit and scroll to zoom.';
+  }
+}
+
 const renderer = new SpatialLangRenderer(
   document.querySelector('#world-canvas'),
   document.querySelector('#label-canvas'),
@@ -100,6 +115,9 @@ const renderer = new SpatialLangRenderer(
       const macro = shot?.macro ? ' · ' + shot.macro : '';
       elements.shotLabel.textContent = `${index + 1}/${count} ${op}${target ? '(' + target + ')' : ''}${macro}`;
     },
+    onNavigationMode(mode) {
+      syncNavigationUi(mode);
+    },
   },
 );
 
@@ -111,18 +129,7 @@ elements.shotFit?.addEventListener('click', () => {
   renderer.render();
 });
 elements.navigationToggle?.addEventListener('click', () => {
-  const mode = renderer.toggleNavigationMode();
-  const walking = mode === 'first-person';
-  const action = walking ? 'orbit' : 'walk';
-  elements.navigationToggle.textContent = walking ? 'Orbit' : 'Walk';
-  elements.navigationToggle.setAttribute('aria-pressed', String(walking));
-  elements.navigationToggle.setAttribute('aria-label', 'Switch to ' + action + ' navigation');
-  elements.navigationToggle.title = 'Switch to ' + action + ' navigation';
-  if (elements.navigationStatus) {
-    elements.navigationStatus.textContent = walking
-      ? 'Walk navigation active. Use W, A, S, and D to move.'
-      : 'Orbit navigation active. Drag to orbit and scroll to zoom.';
-  }
+  syncNavigationUi(renderer.toggleNavigationMode());
 });
 
 function updatePromptCount() {
@@ -157,11 +164,22 @@ function showDiagnostics(items, isError = false) {
 
 function displayScene(payload, title, summary) {
   renderer.loadScene(payload.scene);
+  syncNavigationUi(renderer.getNavigationMode?.() ?? 'orbit');
   elements.resultTitle.textContent = title;
   elements.resultSummary.textContent = summary;
   elements.sceneName.textContent = title;
   showDiagnostics(payload.diagnostics ?? []);
   setResultState('success', 'Validated');
+}
+
+function clearPreview(title, summary) {
+  renderer.clearScene();
+  syncNavigationUi('orbit');
+  elements.sceneName.textContent = title;
+  elements.objectCard.hidden = true;
+  if (elements.shotLabel) elements.shotLabel.textContent = 'No K shots';
+  elements.resultTitle.textContent = title;
+  elements.resultSummary.textContent = summary;
 }
 
 async function api(path, body) {
@@ -204,9 +222,8 @@ async function compileCurrent({ initial = false } = {}) {
     );
     elements.sourceState.textContent = initial ? 'example' : 'canonical';
   } catch (error) {
+    clearPreview('Compilation failed', error.message);
     setResultState('error', 'Rejected');
-    elements.resultTitle.textContent = 'Compilation failed';
-    elements.resultSummary.textContent = error.message;
     showDiagnostics([{ code: error.code, message: errorMessage(error) }], true);
   } finally {
     setBusy(false);
@@ -239,9 +256,8 @@ async function generateWorld() {
       elements.source.value = error.payload.agent.source;
       elements.sourceState.textContent = 'needs repair';
     }
+    clearPreview('Generation failed', error.message);
     setResultState('error', 'Agent error');
-    elements.resultTitle.textContent = 'Generation failed';
-    elements.resultSummary.textContent = error.message;
     showDiagnostics([{ code: error.code, message: errorMessage(error) }], true);
   } finally {
     setBusy(false);

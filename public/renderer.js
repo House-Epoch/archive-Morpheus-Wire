@@ -1,4 +1,5 @@
 import * as THREE from '/vendor/three.module.js';
+import { prioritizeOverlayCandidates } from './label-policy.js';
 
 /**
  * SpatialLang Spatial3D renderer.
@@ -21,6 +22,25 @@ const LABEL_PAD = 6;
 const VIEW_INSET = 10;
 const OVERLAY_DEBOUNCE_MS = 90;
 const MARKER_PALETTE = ['#f0b429', '#5ec8f0', '#e07070', '#7dcea0', '#c39bd3', '#f5b041'];
+const DEFAULT_FOV = 48;
+const ENVIRONMENT_PRESETS = Object.freeze({
+  dawn: Object.freeze({
+    background: '#5b5264', fog: '#86747b', ground: '#34343a', sky: '#ffe0c2', earth: '#514238', hemi: 2.05,
+    key: '#ffd0a0', keyIntensity: 2.8, exposure: 1.24,
+  }),
+  day: Object.freeze({
+    background: '#7895a8', fog: '#aab8bc', ground: '#39433f', sky: '#f0f7ff', earth: '#5c5444', hemi: 2.25,
+    key: '#fff0c9', keyIntensity: 3.15, exposure: 1.22,
+  }),
+  dusk: Object.freeze({
+    background: '#30394b', fog: '#5a5966', ground: '#282d32', sky: '#d6c6e8', earth: '#493a35', hemi: 2.05,
+    key: '#ffbd79', keyIntensity: 3, exposure: 1.28,
+  }),
+  night: Object.freeze({
+    background: '#101722', fog: '#172331', ground: '#171d22', sky: '#a9c9ef', earth: '#302b28', hemi: 1.7,
+    key: '#b9d7ff', keyIntensity: 2.35, exposure: 1.18,
+  }),
+});
 
 const PLACE_OFFSETS = (() => {
   const out = [[0, -18]];
@@ -407,6 +427,8 @@ export class SpatialLangRenderer {
     this.overlayTimer = null;
     this.labelCanvas.dataset.labelCount = '0';
     this.labelCanvas.dataset.visibleLabelCount = '0';
+    this.labelCanvas.dataset.cameraVisibleLabelCount = '0';
+    this.labelCanvas.dataset.suppressedLabelCount = '0';
     this.labelCanvas.dataset.personLabelCount = '0';
     this.labelCanvas.dataset.layoutMode = 'direct';
 
@@ -443,17 +465,28 @@ export class SpatialLangRenderer {
     this.renderer.toneMappingExposure = 1.05;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#0b1016');
-    this.scene.fog = new THREE.Fog('#0b1016', 55, 145);
+    this.scene.background = new THREE.Color('#7895a8');
+    this.scene.fog = new THREE.Fog('#aab8bc', 70, 220);
     this.scene.add(this.world);
 
-    this.camera = new THREE.PerspectiveCamera(48, 1, 0.05, 400);
-    this.scene.add(new THREE.HemisphereLight('#cfdded', '#382f25', 1.55));
-    const keyLight = new THREE.DirectionalLight('#ffd9a3', 2.2);
-    keyLight.position.set(12, 22, 8);
-    this.scene.add(keyLight);
+    this.camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.05, 400);
+    this.hemisphereLight = new THREE.HemisphereLight('#f0f7ff', '#5c5444', 2.25);
+    this.scene.add(this.hemisphereLight);
+    this.keyLight = new THREE.DirectionalLight('#fff0c9', 3.15);
+    this.keyLight.position.set(12, 22, 8);
+    this.scene.add(this.keyLight);
+
+    this.groundMaterial = new THREE.MeshStandardMaterial({
+      color: '#39433f', roughness: 1, metalness: 0, depthWrite: true,
+    });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), this.groundMaterial);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = -0.025;
+    ground.userData.semanticId = 'ground:plane';
+    this.scene.add(ground);
 
     const grid = new THREE.GridHelper(160, 80, '#39434e', '#202832');
+    grid.position.y = 0.005;
     grid.material.transparent = true;
     grid.material.opacity = 0.56;
     grid.material.depthWrite = false;
@@ -478,6 +511,23 @@ export class SpatialLangRenderer {
       }
     });
     callbacks.onCapability?.(true);
+  }
+
+  applyEnvironment(timeOfDay = 'day') {
+    const resolved = Object.hasOwn(ENVIRONMENT_PRESETS, timeOfDay) ? timeOfDay : 'day';
+    const preset = ENVIRONMENT_PRESETS[resolved];
+    this.scene.background.set(preset.background);
+    this.scene.fog.color.set(preset.fog);
+    this.scene.fog.near = resolved === 'night' ? 60 : 70;
+    this.scene.fog.far = resolved === 'night' ? 180 : 220;
+    this.hemisphereLight.color.set(preset.sky);
+    this.hemisphereLight.groundColor.set(preset.earth);
+    this.hemisphereLight.intensity = preset.hemi;
+    this.keyLight.color.set(preset.key);
+    this.keyLight.intensity = preset.keyIntensity;
+    this.groundMaterial.color.set(preset.ground);
+    this.renderer.toneMappingExposure = preset.exposure;
+    this.canvas.dataset.timeOfDay = resolved;
   }
 
   bindContextLoss() {
@@ -751,7 +801,39 @@ export class SpatialLangRenderer {
     this.shotLocked = false;
     this.layoutState = { mode: 'direct', layouts: [], leaders: [], visibleIds: [] };
     this.labelContext.clearRect(0, 0, this.labelCanvas.width, this.labelCanvas.height);
+    this.labelCanvas.dataset.labelCount = '0';
+    this.labelCanvas.dataset.visibleLabelCount = '0';
+    this.labelCanvas.dataset.cameraVisibleLabelCount = '0';
+    this.labelCanvas.dataset.suppressedLabelCount = '0';
+    this.labelCanvas.dataset.personLabelCount = '0';
+    this.labelCanvas.dataset.layoutMode = 'direct';
     this.renderer.info.reset();
+  }
+
+  /** Clear the live preview after a failed compile/generate so UI does not keep a stale world. */
+  clearScene() {
+    if (!this.available || this.contextLost) return;
+    this.lastSceneIr = null;
+    this.degradationLevel = 0;
+    this.compiledGpuEstimate = 0;
+    this.compiledEntityCount = 0;
+    this.clearWorld();
+    if (this.navigationMode === 'first-person') {
+      this.navigationMode = 'orbit';
+      this.canvas.dataset.navigationMode = this.navigationMode;
+    }
+    this.callbacks.onShots?.({ count: 0, index: 0, shot: null });
+    this.callbacks.onStats?.({
+      objects: 0,
+      calls: 0,
+      triangles: 0,
+      memory: '0 KB',
+      visibleLabels: 0,
+      layoutMode: 'direct',
+    });
+    this.callbacks.onSelect?.(null);
+    this.overlayDirty = true;
+    this.render();
   }
 
   deriveLabels(primitives) {
@@ -768,6 +850,7 @@ export class SpatialLangRenderer {
           description: primitive.description || this.fallbackDescription(primitive),
           kind: primitive.kind === 'person' || String(primitive.semanticId).includes('actor.person') ? 'person' : 'object',
           semanticId: primitive.semanticId,
+          role: primitive.role ?? null,
           position,
           priority: primitive.kind === 'person' ? 0 : 2,
         });
@@ -821,6 +904,7 @@ export class SpatialLangRenderer {
         description,
         kind,
         semanticId: label?.semanticId ?? first.semanticId,
+        role: label?.role ?? first.role ?? null,
         anchor: new THREE.Vector3(ax, ay + 0.15, az),
         primitives: prims,
         active: true,
@@ -835,10 +919,17 @@ export class SpatialLangRenderer {
     if (!options.preserveDegradation) {
       this.lastSceneIr = sceneIr;
       this.degradationLevel = 0;
+      // New scenes return to orbit so walk mode does not stick across generate/reset.
+      if (this.navigationMode === 'first-person' && !options.preserveNavigation) {
+        this.navigationMode = 'orbit';
+        this.canvas.dataset.navigationMode = this.navigationMode;
+        this.callbacks.onNavigationMode?.('orbit');
+      }
     } else if (options.degradationLevel != null) {
       this.degradationLevel = options.degradationLevel;
     }
     this.clearWorld();
+    this.applyEnvironment(sceneIr.timeOfDay);
     this.compiledGpuEstimate = sceneIr.stats?.estimatedGpuBytes ?? 0;
     this.compiledEntityCount = sceneIr.stats?.entities ?? sceneIr.labels?.length ?? sceneIr.primitives.length;
     this.labels = [...(sceneIr.labels ?? this.deriveLabels(sceneIr.primitives))]
@@ -917,6 +1008,8 @@ export class SpatialLangRenderer {
   fitCamera() {
     this.shotLocked = false;
     this.applyShotVisibility(null);
+    this.camera.fov = DEFAULT_FOV;
+    this.camera.updateProjectionMatrix();
     const bounds = new THREE.Box3().setFromObject(this.world);
     if (bounds.isEmpty()) {
       this.target.set(0, 0, 0);
@@ -943,10 +1036,14 @@ export class SpatialLangRenderer {
     if (!visibility) return false;
     const code = primitive.entityCode;
     const role = primitive.role;
+    const requestedFloor = Number(visibility.story ?? 1) - 1;
+    if (visibility.interior && Number.isFinite(primitive.floor) && primitive.floor > requestedFloor) return true;
     if (visibility.hideCeiling && (code === 'cov' || code === 'clg' || role === 'ceiling')) return true;
+    // Multi-story buildings use the next floor slab as the physical ceiling of
+    // the requested room. Remove that slab for interior/dollhouse shots too.
+    if (visibility.hideCeiling && role === 'floor' && primitive.floor === requestedFloor + 1) return true;
     if (visibility.hideRoof && (code === 'rf' || role === 'roof')) return true;
     if (visibility.hideOccludingNearWalls && role === 'wall') {
-      const requestedFloor = Number(visibility.story ?? 1) - 1;
       return primitive.floor == null || primitive.floor === requestedFloor;
     }
     return false;
@@ -1308,8 +1405,7 @@ export class SpatialLangRenderer {
     const minY = VIEW_INSET + 36;
     const maxY = h - VIEW_INSET - 70;
 
-    const candidates = [];
-    const visibleIds = [];
+    const cameraVisibleCandidates = [];
     const entries = [...this.semanticEntries.values()].sort(
       (a, b) => (a.priority ?? 2) - (b.priority ?? 2) || a.id.localeCompare(b.id),
     );
@@ -1323,9 +1419,8 @@ export class SpatialLangRenderer {
       // Never clamp offscreen non-owned points as anchors (SpatialLang hard rule).
       const proj = cov.overlayProj;
       if (proj.x < 0 || proj.x > w || proj.y < 0 || proj.y > h) continue;
-      visibleIds.push(entry.id);
       const size = measureLabel(entry.label, entry.description);
-      candidates.push({
+      cameraVisibleCandidates.push({
         id: entry.id,
         label: entry.label,
         desc: entry.description,
@@ -1338,6 +1433,14 @@ export class SpatialLangRenderer {
 
     const freeH = Math.max(1, maxY - minY);
     const freeW = Math.max(1, maxX - minX);
+    const densityPressure =
+      anchorsTightlyClustered(cameraVisibleCandidates) ||
+      cameraVisibleCandidates.length > 6 ||
+      (cameraVisibleCandidates.length >= 4 && freeH < 560) ||
+      (cameraVisibleCandidates.length >= 3 && freeW < 700);
+    const candidates = prioritizeOverlayCandidates(cameraVisibleCandidates, { dense: densityPressure });
+    const visibleIds = candidates.map((candidate) => candidate.id);
+    const cameraVisibleIds = cameraVisibleCandidates.map((candidate) => candidate.id);
     const preferRail =
       anchorsTightlyClustered(candidates) ||
       candidates.length > 6 ||
@@ -1426,12 +1529,16 @@ export class SpatialLangRenderer {
     this.layoutState.layouts = layouts;
     this.layoutState.visibleIds = visibleIds;
     this.labelCanvas.dataset.visibleLabelCount = String(visibleIds.length);
+    this.labelCanvas.dataset.cameraVisibleLabelCount = String(cameraVisibleIds.length);
+    this.labelCanvas.dataset.suppressedLabelCount = String(cameraVisibleIds.length - visibleIds.length);
     this.labelCanvas.dataset.layoutMode = mode;
     this.labelCanvas.dataset.labelCount = String(this.labels.length);
     this.overlayDirty = false;
     this.callbacks.onLabelAudit?.({
       total: this.labels.length,
       visible: visibleIds.length,
+      cameraVisible: cameraVisibleIds.length,
+      suppressed: cameraVisibleIds.length - visibleIds.length,
       mode,
       ids: visibleIds.slice(),
     });
@@ -1479,7 +1586,8 @@ export class SpatialLangRenderer {
       this.labelCanvas.height = targetHeight;
       this.labelContext.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       if (this.world.children.length > 0 && Math.abs(previousAspect - this.camera.aspect) > 0.01) {
-        this.fitCamera();
+        if (this.shotLocked && this.shots[this.shotIndex]) this.applyShot(this.shotIndex);
+        else this.fitCamera();
       }
       this.overlayDirty = true;
     }
