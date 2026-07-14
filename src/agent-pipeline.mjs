@@ -714,6 +714,20 @@ function decorateAgent(agent, usageRecords, retentionRecords, attempts, retryWar
   };
 }
 
+function validationFeedbackFromError(error) {
+  const site = String(error?.site ?? 'DOC').slice(0, 80);
+  const lineMatch = /:(\d+)$/u.exec(site);
+  return {
+    code: String(error?.code ?? 'VALIDATION_FAILED').slice(0, 80),
+    description: String(error?.message ?? 'Deterministic validation failed').slice(0, 500),
+    message: String(error?.message ?? 'Deterministic validation failed').slice(0, 500),
+    site,
+    lineNumber: lineMatch ? Number(lineMatch[1]) : null,
+    suggestion: error?.suggestion ? String(error.suggestion).slice(0, 80) : null,
+    repairLine: error?.repairLine ? String(error.repairLine).slice(0, 500) : null,
+  };
+}
+
 function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
@@ -823,11 +837,7 @@ export async function generateValidatedScene({
           );
         }
         retryWarning = QUALITY_RETRY_WARNING;
-        validationFeedback = {
-          code: error.code,
-          message: String(error.message).slice(0, 500),
-          repairLine: error.repairLine,
-        };
+        validationFeedback = validationFeedbackFromError(error);
         continue;
       }
       if (error instanceof AgentSecurityError) {
@@ -838,11 +848,7 @@ export async function generateValidatedScene({
           );
         }
         retryWarning = VALIDATION_RETRY_WARNING;
-        validationFeedback = {
-          code: error.code,
-          message: String(error.message).slice(0, 500),
-          repairLine: error.repairLine,
-        };
+        validationFeedback = validationFeedbackFromError(error);
         continue;
       }
       if (!(error instanceof SpatialLangSyntaxError) && !(error instanceof SpatialLangSemanticError)) throw error;
@@ -890,11 +896,7 @@ export async function generateValidatedScene({
         );
       }
       retryWarning = VALIDATION_RETRY_WARNING;
-      validationFeedback = {
-        code: error.code,
-        message: String(error.message).slice(0, 500),
-        repairLine: error.repairLine,
-      };
+      validationFeedback = validationFeedbackFromError(error);
     }
   }
 

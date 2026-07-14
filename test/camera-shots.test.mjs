@@ -96,7 +96,7 @@ test('named cast close shots inherit their containing room cutaway', () => {
     story: 1,
     targetFloor: 0,
     targetRoomId: 'home.kit',
-    roomEnvelopeM: [4.5, 4.5],
+    roomEnvelopeM: [5, 5],
     clearHeightM: 2.8,
     occlusionMode: 'target-room',
     hideCeiling: true,
@@ -312,6 +312,34 @@ test('auto(int) ignores room-descendant walls and uses a virtual room volume', (
   assert.equal(shots[0].target, 'home.rm');
   assert.ok(shots[0].look[1] >= 1.1);
   assert.ok(shots[0].eye[1] >= 2);
+});
+
+test('presentation tour adds bounded exterior quadrants, floor cuts, and multi-angle interiors', () => {
+  const source = [
+    HEADER,
+    'R hs(rm=3,kit=1,liv=1,bth=2,off=1)^2 scalehome *',
+    'C ada @scalehome.liv label="Ada"',
+  ].join('\n');
+  const canonical = compileSpatialLang(source, registry);
+  const presented = compileSpatialLang(source, registry, { presentationTour: true, presentationMaxShots: 20 });
+  assert.equal(presented.worldHash, canonical.worldHash, 'presentation cameras do not mutate canonical world state');
+  assert.equal(presented.canonicalSource, canonical.canonicalSource);
+  assert.equal(presented.scene.presentation.cameraCount, 20);
+  assert.equal(presented.scene.presentation.authoredCameraCount, 0);
+  assert.deepEqual(
+    presented.scene.cameras.filter((shot) => shot.operation === 'orbit' && shot.target === 'scalehome')
+      .map((shot) => shot.args.a),
+    [35, 125, 215, 305],
+  );
+  assert.deepEqual(
+    presented.scene.cameras.filter((shot) => shot.operation === 'cut').map((shot) => shot.args.story),
+    [1, 2],
+  );
+  const kitchenAngles = presented.scene.cameras
+    .filter((shot) => shot.operation === 'close' && shot.target === 'scalehome.kit')
+    .map((shot) => shot.args.a);
+  assert.deepEqual(kitchenAngles, [25, 145, 265]);
+  assert.ok(presented.scene.cameras.every((shot) => shot.macro === 'implicit(presentation)'));
 });
 
 test('auto(ext) and auto(orb) expand deterministically', () => {

@@ -213,14 +213,18 @@ const server = createServer(async (request, response) => {
       if (pathname === '/api/compile') {
         const body = await readJson(request, 300000);
         const source = typeof body.source === 'string' ? body.source : typeof body.mtl === 'string' ? body.mtl : '';
-        const compiled = compileSpatialLang(source, registry);
-        const wantStoryboard = body.storyboard === true || body.includeStoryboard === true;
+        const presentationMaxShots = Math.min(24, Number(body.maxShots) || 20);
+        const compiled = compileSpatialLang(source, registry, {
+          presentationTour: true,
+          presentationMaxShots,
+        });
+        const wantStoryboard = body.storyboard !== false && body.includeStoryboard !== false;
         let storyboard = null;
         if (wantStoryboard) {
           storyboard = buildStoryboard(compiled.scene, {
             width: Math.min(640, Number(body.width) || 480),
             height: Math.min(360, Number(body.height) || 270),
-            maxShots: Math.min(12, Number(body.maxShots) || 8),
+            maxShots: presentationMaxShots,
           });
         }
         status = 200;
@@ -244,11 +248,15 @@ const server = createServer(async (request, response) => {
       if (pathname === '/api/storyboard') {
         const body = await readJson(request, 300000);
         const source = typeof body.source === 'string' ? body.source : '';
-        const compiled = compileSpatialLang(source, registry);
+        const presentationMaxShots = Math.min(24, Number(body.maxShots) || 20);
+        const compiled = compileSpatialLang(source, registry, {
+          presentationTour: true,
+          presentationMaxShots,
+        });
         const storyboard = buildStoryboard(compiled.scene, {
           width: Math.min(960, Number(body.width) || 640),
           height: Math.min(540, Number(body.height) || 360),
-          maxShots: Math.min(12, Number(body.maxShots) || compiled.scene.cameras?.length || 4),
+          maxShots: presentationMaxShots,
         });
         status = 200;
         sendJson(
@@ -339,6 +347,15 @@ const server = createServer(async (request, response) => {
           return;
         }
         const { agent, compiled } = generated;
+        const presented = compileSpatialLang(compiled.canonicalSource, registry, {
+          presentationTour: true,
+          presentationMaxShots: 20,
+        });
+        const storyboard = buildStoryboard(presented.scene, {
+          width: 640,
+          height: 360,
+          maxShots: 20,
+        });
         status = 200;
         sendJson(
           response,
@@ -355,10 +372,11 @@ const server = createServer(async (request, response) => {
               generationAttempts: agent.generationAttempts,
               zeroDataRetention: agent.zeroDataRetention,
             },
-            scene: compiled.scene,
+            scene: presented.scene,
             diagnostics: compiled.diagnostics,
             validation: compiled.validation,
             canonicalSource: compiled.canonicalSource,
+            storyboard,
           },
           traceId,
         );

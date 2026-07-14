@@ -59,6 +59,36 @@ test('bath=auto yields at least one bathroom module', () => {
   assert.equal(resolveBathCount({ bth: 2 }), 2);
 });
 
+test('default architectural scale provides generous usable rooms and circulation', () => {
+  const plan = planBuilding({
+    ruleId: 'scale1',
+    args: { rm: 2, kit: 1, liv: 1, bth: 1, off: 1, story: 2 },
+    statement: { args: { rm: 2, kit: 1, liv: 1, bth: 1, off: 1, story: 2 } },
+    autofill: true,
+    basePosition: [0, 0, 0],
+    seed: 73,
+  });
+  assert.ok(ROOM_FOOTPRINT_M >= 5, `room envelope ${ROOM_FOOTPRINT_M}m is too compact`);
+  assert.ok(plan.interiors.metrics.defaultRoom.usableAreaM2 >= 23.5);
+  assert.ok(plan.interiors.metrics.defaultRoom.clearVolumeM3 >= 65);
+  assert.equal(STOREY_HEIGHT_M, 3);
+  assert.ok(HALL_WIDTH_M >= 1.4);
+  assert.ok(DOOR_WIDTH_M >= 1);
+  assert.ok(DOOR_HEIGHT_M >= 2.2);
+  assert.ok(STAIR_WIDTH_M >= 1.3);
+  assert.ok(STAIR_RUN_M >= 3);
+  assert.ok(plan.shellSize[0] >= 12.4);
+  assert.equal(plan.shellSize[1], 6);
+  assert.ok(plan.shellSize[2] >= 11);
+});
+
+test('standalone room rules use the same architectural envelope as buildings', () => {
+  const result = compileSpatialLang([HEADER, 'R rom(type=liv) room1 *'].join('\n'), registry);
+  const room = result.scene.primitives.find((primitive) => primitive.entityId === 'room1');
+  assert.ok(room);
+  assert.deepEqual([room.size[0], room.size[2]], [ROOM_FOOTPRINT_M, ROOM_FOOTPRINT_M]);
+});
+
 test('single furnished room has shell, walls, door, window, furniture', () => {
   const result = compileSpatialLang([HEADER, 'R bld(rm=1) *'].join('\n'), registry);
   const ids = Object.keys(result.scene.anchorPositions);

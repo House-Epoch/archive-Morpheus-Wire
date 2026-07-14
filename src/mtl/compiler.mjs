@@ -5,7 +5,7 @@ import { seeded, hash32, PRNG_ID } from '../pcg/prng.mjs';
 import { planBuildingFromStatement } from '../pcg/building.mjs';
 import { planCityFromStatement } from '../pcg/city.mjs';
 import { planCityFromStatement as planLegacyCityFromStatement } from '../pcg/city-legacy.mjs';
-import { compileCameras } from '../camera/compiler.mjs';
+import { buildPresentationTour, compileCameras } from '../camera/compiler.mjs';
 import { validateRuleStatement, resolveStoryCounts } from './rule-contract.mjs';
 import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
 import {
@@ -50,6 +50,8 @@ import {
 } from '../world/scope.mjs';
 import { editDistance } from '../registry/freeze.mjs';
 import {
+  INTERIOR_ROOM_ENVELOPE_M,
+  INTERIOR_STOREY_HEIGHT_M,
   planBedSet,
   planDiningSet,
   planRoomInterior,
@@ -948,7 +950,7 @@ export function compileSpatialLang(source, registry, options = {}) {
         code: 'hs',
         id: candidate.instanceId,
         position,
-        size: [footprint, stories * 3, Math.max(8, footprint - 2)],
+        size: [footprint, stories * INTERIOR_STOREY_HEIGHT_M, Math.max(8, footprint - 2)],
         label: candidate.instanceId.split('.').at(-1),
       };
     });
@@ -1351,7 +1353,7 @@ export function compileSpatialLang(source, registry, options = {}) {
     ruleCounter += 1;
     const id = explicitRuleId(statement) ?? 'rom' + ruleCounter;
     const basePosition = defaultPosition();
-    const size = [4.1, 0.12, 4.1];
+    const size = [INTERIOR_ROOM_ENVELOPE_M, 0.12, INTERIOR_ROOM_ENVELOPE_M];
     addGenerated('rm', id, basePosition, [id], {
       size,
       label: humanize(statement.args?.type ?? 'room'),
@@ -1994,6 +1996,16 @@ export function compileSpatialLang(source, registry, options = {}) {
       .map((entity) => entity.id)
       .sort(),
   };
+  if (options.presentationTour === true) {
+    scene.cameras = buildPresentationTour(cameras, entities, {
+      maxShots: Math.max(1, Math.min(24, Number(options.presentationMaxShots) || 20)),
+    });
+    scene.presentation = {
+      mode: 'automatic-camera-tour',
+      authoredCameraCount: cameras.length,
+      cameraCount: scene.cameras.length,
+    };
+  }
 
   pipelineCtx.stageLog.push('emit');
   const stages = pipelineCtx.stageLog.slice();

@@ -837,9 +837,9 @@ function buildingSize(code, density, localDensity, seed, massing = null) {
   const index = clamp(Math.floor(normalized * HOUSE_ARCHETYPES.length + rng() * 0.62), 0, HOUSE_ARCHETYPES.length - 1);
   const base = HOUSE_ARCHETYPES[index];
   return [
-    quantize(clamp(base[0] * profile.frontageScale * breadthJitter, 7, 25), 0.25),
-    quantize(clamp(base[1] * profile.heightScale * heightJitter, 3.5, 24), 0.25),
-    quantize(clamp(base[2] * profile.depthScale * depthJitter, 6, 22), 0.25),
+    quantize(clamp(base[0] * profile.frontageScale * breadthJitter, 9, 25), 0.25),
+    quantize(clamp(base[1] * profile.heightScale * heightJitter, 4.25, 24), 0.25),
+    quantize(clamp(base[2] * profile.depthScale * depthJitter, 8, 22), 0.25),
   ];
 }
 
@@ -856,9 +856,9 @@ function districtFillSize(code, density, localDensity, seed, massing) {
   // Secondary fabric reads as blocks and apartment courts in an overview,
   // while retaining the catalog's normal `hs` building semantic.
   return [
-    quantize(clamp(base[0] * (1.05 + rng() * 0.26), 8, 30), 0.25),
-    quantize(clamp(base[1] * (1.1 + rng() * 0.45), 4, 30), 0.25),
-    quantize(clamp(base[2] * (1.05 + rng() * 0.26), 7, 27), 0.25),
+    quantize(clamp(base[0] * (1.05 + rng() * 0.26), 9, 30), 0.25),
+    quantize(clamp(base[1] * (1.1 + rng() * 0.45), 4.25, 30), 0.25),
+    quantize(clamp(base[2] * (1.05 + rng() * 0.26), 8, 27), 0.25),
   ];
 }
 

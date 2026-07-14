@@ -20,17 +20,17 @@ import {
 
 test('room metrics publish wall-center, clear, solver, area, and volume contracts', () => {
   const metrics = roomInteriorMetrics();
-  assert.equal(INTERIOR_ROOM_ENVELOPE_M, 4.5);
+  assert.equal(INTERIOR_ROOM_ENVELOPE_M, 5);
   assert.equal(INTERIOR_WALL_THICKNESS_M, 0.15);
   assert.equal(INTERIOR_CLEAR_HEIGHT_M, 2.8);
-  assert.equal(INTERIOR_SOLVER_ID, 'spatiallang.interior.anchor-first.0.2.0');
-  assert.deepEqual(metrics.wallCenterEnvelopeM, [4.5, 4.5]);
-  assert.deepEqual(metrics.clearEnvelopeM, [4.35, 4.35]);
-  assert.equal(metrics.usableAreaM2, 18.9225);
-  assert.equal(metrics.clearVolumeM3, 52.983);
-  assert.deepEqual(metrics.solverCells, [17, 17]);
-  assert.deepEqual(metrics.solverEnvelopeM, [4.25, 4.25]);
-  assert.equal(metrics.solverAreaM2, 18.0625);
+  assert.equal(INTERIOR_SOLVER_ID, 'spatiallang.interior.anchor-first.0.3.0');
+  assert.deepEqual(metrics.wallCenterEnvelopeM, [5, 5]);
+  assert.deepEqual(metrics.clearEnvelopeM, [4.85, 4.85]);
+  assert.equal(metrics.usableAreaM2, 23.5225);
+  assert.equal(metrics.clearVolumeM3, 65.863);
+  assert.deepEqual(metrics.solverCells, [19, 19]);
+  assert.deepEqual(metrics.solverEnvelopeM, [4.75, 4.75]);
+  assert.equal(metrics.solverAreaM2, 22.5625);
 });
 
 test('v3.8 room fill is anchor-first, deterministic, and integer-grid safe', () => {
@@ -262,8 +262,8 @@ test('building integration preserves legacy furniture IDs and exposes Gate 1/2 e
   ]) assert.ok(ids.has(id), 'missing legacy id ' + id);
 
   assert.equal(plan.interiors.gridStepM, 0.25);
-  assert.deepEqual(plan.interiors.metrics.defaultRoom.wallCenterEnvelopeM, [4.5, 4.5]);
-  assert.equal(plan.interiors.metrics.defaultRoom.usableAreaM2, 18.9225);
+  assert.deepEqual(plan.interiors.metrics.defaultRoom.wallCenterEnvelopeM, [5, 5]);
+  assert.equal(plan.interiors.metrics.defaultRoom.usableAreaM2, 23.5225);
   assert.equal(plan.interiors.rooms.length, 4);
   assert.equal(plan.gateAssertions.gate1.passed, true);
   assert.equal(plan.gateAssertions.gate1.integerGrid, true);
