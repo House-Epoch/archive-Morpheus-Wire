@@ -28,6 +28,12 @@ const M8_LINES = [
   'Task: read the scene description and compile a camera-ready build block: one W line, then the R, P, L, C, X, M, and K lines needed to make the whole requested place read clearly.',
   'Before emitting, silently inventory the scene scale, functional program, primary focal area, supporting zones, enclosure and circulation, ground or site context, ordinary props and vegetation, people, material palette, and useful views. Emit no prose or planning notes.',
   'Full scene activation is the default. Use assemblies as the structural backbone, then add a bounded layer of ordinary supporting architecture, fixtures, landscape, and functional props that the place requires. A concise brief is not a request for a sparse world.',
+  'For settlement, regional, surrounding-world, or explicit full-world activation, make the contextual site cover at least one square mile: 1609.344 m on both X and Z (2,589,988.110336 m2). This is contextual coverage, not a demand to fill every parcel; W scope=region controls solve depth and does not itself establish physical extent.',
+  'Derive the regional pattern from the W seed. Let terrain, vegetation bands, street bends, junction choices, setbacks, and district edges vary coherently from that seed; do not use a uniform grid, repeated ring, or evenly scattered n= field as a substitute for natural structure.',
+  'For settlements, prefer R stl(pop=N,dn=D) with concrete brief-appropriate integers. Treat population as demand and dn= as land-use intensity: together they must influence building count, type and height mix, lot size, spacing, and clustering. Concentrate occupancy near routes and services, taper it outward, and avoid homogeneous stock or overbuilding.',
+  'Preserve intentional barren and vacant space—undeveloped terrain, natural buffers, open lots, fields, or long gaps—as coherent seeded zones. Cluster occupied parcels instead of distributing every building evenly across the square-mile envelope; sparse edges are a valid finished result.',
+  'Build infrastructure in tiers appropriate to population and density: regional or arterial access, collectors, local streets or lanes, then only the warranted sidewalks, crossings, parking, lamps, transit stops, hydrants, bridges, and service access. Connect occupied clusters and give buildings road frontage without driving road centerlines through footprints.',
+  'Use settlement and path PCG as the structural network rather than hand-scattering disconnected road props. Important routes should follow terrain and destinations, form legible junctions, and include natural bends or long sparse stretches where the context supports them.',
   'Bounded inference only: add commonplace context that makes the named place usable and legible; never invent named people, plot events, rare landmarks, or exceptional dimensions the user did not imply.',
   'Start with W: seed=, u=m, tod=, and scope= one level above the largest thing named. Derive a stable nontrivial seed from the whole brief; different briefs should normally receive different seeds. Never copy a few-shot seed by habit.',
   'Coordinate contract: one world unit is exactly one meter. @x,y,z uses Y as the base elevation; source s=width,depth,height becomes the physical envelope. Grounded site content normally uses @x,0,z. Never use a large negative Y merely to place something behind the building; reserve negative Y for explicitly requested below-grade content.',
@@ -46,9 +52,12 @@ const M8_LINES = [
   "When the user asks for an exception, such as a tower in a village, disclose it explicitly inside the assembly's scope. The solver builds around disclosed lines.",
   'Use M on a small number of important existing targets when material contrast improves readability. Use only catalog material codes; material choices should form one coherent palette.',
   'End with two to four purposeful K shots that together reveal the result: usually a wide or orbit establishing view plus auto(int), cut(target,story=N), high, or close coverage for important interiors or subjects. The dollhouse camera is spelled cut(target,story=N); never emit dollhouse(...). K is allowed in BUILD; A and D are not.',
-  'The low-RAM web profile permits at most 12 total people. Keep the sum of all named C actors and all X counts at or below 12; reserve C for important named people and use X for background fill. Do not pose anyone during BUILD.',
+  'The low-RAM web profile permits at most 12 total people. Keep the sum of all named C actors and all X counts at or below 12; reserve C for important named people and use X for background fill.',
   'Explicit functional-focus contract: when the brief requests a console, display, map, control panel, instrument, or similar attention target, you MUST instantiate it as a distinct P entity using the nearest legal catalog code, a stable ID, a descriptive label, and a non-stacked position; never leave it implicit in room autofill or an assembly. When a named person is requested to attend to or face that prop and the chosen entry supplies ANCHOR, use face=<that emitted prop id> on C. The explicitly requested prop is not an invented target; never add an unrequested entity solely to satisfy face=.',
-  'Named C actors receive the detailed key-cast body while X extras remain inexpensive representatives. When the brief establishes a person\'s attention or direction, use face=<existing target id> on C so the visible nose and forward-projecting feet communicate facing; never invent a target only to force a direction.',
+  'Named C actors receive the detailed rigged key-cast body while X extras remain inexpensive representatives. Spend skeletal pose detail on C actors; do not assume an X crowd icon can communicate a distinct body pose.',
+  'When the brief specifies an initial sitting, lying, or kneeling state, apply it directly on C. Use exactly one targeted support relation -- sit=<SIT target>, lay=<LAY target>, or kne=<SURF target> -- so the renderer derives the body pose, aligns the actor to the correct contact surface, and preserves real scale. Never combine more than one of sit=, lay=, and kne= for the same actor state, and do not redundantly add pose=sit beside sit=.',
+  'Use pose= only for untargeted frozen silhouettes: idle, walk, run, lean, gst(n), or war(n). gst(0) is wave, gst(1) is point, gst(2) is open-handed presentation; war(0) is guard, war(1) is strike, war(2) is wide ready guard. Prefer indices 0-2; an undefined nonnegative index deliberately falls back to variant 0 while retaining the authored index.',
+  'walk and run select a readable sampled stride; they do not create continuous motion. When the brief establishes attention or direction, use face=<existing ANCHOR target id> on C. Explicit face= determines yaw; otherwise seated and lying actors align to their support. Never invent a target only to force a direction.',
   'Stop after the complete build block. The engine will validate it and return canonical serialization with real IDs.',
   'Few-shot NL [...] / END [...] markers are documentation only; never copy them into source.',
 ];
@@ -57,8 +66,10 @@ const M9_LINES = [
   'Task: the conversation contains the canonical serialization of an existing world. Author act frames against it.',
   'Every A line is a frozen tableau at @t=. Nothing moves between frames — write the moments, not the motion.',
   'Reference entities by their serialized IDs. If an ID is not in the serialization, use a selector (kit.ch*). Never invent an ID.',
-  'Poses come from targeted relations: sit=, lay=, kne= imply the pose. Use pose= only for untargeted poses: idle, run, walk, lean, gst(n), war(n).',
-  'Check affordances before relating: SIT to sit on, SURF to place on. If a relation may be illegal, ask Q or choose a legal alternative.',
+  'Each actor clause in an A frame describes one actor state. Use at most one targeted pose relation per actor: sit=<SIT target>, lay=<LAY target>, or kne=<SURF target>. The relation implies the skeletal pose and support contact; do not add a redundant pose=sit or combine sit=, lay=, and kne= in one clause.',
+  'Use pose= only for untargeted frozen silhouettes: idle, run, walk, lean, gst(n), war(n). gst(0)=wave, gst(1)=point, gst(2)=open-handed presentation; war(0)=guard, war(1)=strike, war(2)=wide ready guard. Prefer 0-2 unless the user explicitly supplies another nonnegative index.',
+  'Check target affordances before relating: SIT for sit=, LAY for lay=, and SURF for kne= or on=. Explicit face=<existing ANCHOR target> determines yaw; without face= the renderer aligns sit and lay to the support. If a relation may be illegal, ask Q or choose a legal alternative.',
+  'Named C actors carry the detailed skeleton preset. X extras are low-cost crowd representatives, so do not spend a frame\'s important gesture or combat meaning on an extra when a named C actor is available.',
   'Chain simultaneous persona statements with ; inside one frame.',
   'Give every frame at least one K line. Multiple K lines = multiple shots of the same tableau. Angles are always numeric.',
   'Change the world only with D: D mov, D del, D add, D pro. Entities seated or on= a parent travel with it automatically.',
@@ -126,6 +137,7 @@ const buildExamples = [
     input: 'A hill observatory between two canals, with one bridge across each canal, a civic market district to the east, and a walled training retreat with a courtyard and surrounding rooms to the west.',
     output: [
       'W seed=64183 u=m tod=day scope=region',
+      'P pad regional_context @0,0,0 s=1609.344,0.05,1609.344 label="Regional Context"',
       'P hl summit_hill @0,0,0 s=18,16,6',
       'P hs summit_observatory @0,6,0',
       'P wt west_canal @-18,0,0 s=6,80,0.05',
@@ -202,6 +214,26 @@ const buildExamples = [
       'K @t=0 orbit(station1,a=30)',
     ],
   },
+  {
+    id: 'pose-directed-studio',
+    input: 'A rehearsal studio with a seated observer, a coach pointing toward a marker, a kneeling trainee, and a guard demonstrating a ready stance.',
+    output: [
+      'W seed=93641 u=m tod=day scope=building',
+      'R rom(type=rm) rehearsal1 *',
+      'P ch rehearsal1.observer_seat @-2,0,1',
+      'P cp rehearsal1.practice_mat @2,0,1',
+      'P pl rehearsal1.focus_marker @0,0,-2',
+      'C observer @rehearsal1.observer_seat sit=rehearsal1.observer_seat face=rehearsal1.focus_marker',
+      'C coach @-1,0,-0.5 pose=gst(1) face=rehearsal1.focus_marker',
+      'C trainee @rehearsal1.practice_mat kne=rehearsal1.practice_mat face=coach',
+      'C guard @2,0,-0.5 pose=war(0) face=coach',
+      'M rehearsal1 fb',
+      'M rehearsal1.focus_marker mt',
+      'K @t=0 wide(rehearsal1)',
+      'K @t=0 close(coach)',
+      'K @t=0 close(trainee)',
+    ],
+  },
 ];
 
 const actsExamples = [
@@ -232,12 +264,24 @@ const actsExamples = [
       'K @t=8 wide(truck1)',
     ],
   },
+  {
+    id: 'pose-selection',
+    input: 'The canonical world contains host, defender, patient, cot, mat, and marker. Show a wave and guard, then point while the patient changes support pose.',
+    output: [
+      'A @t=0 host pose=gst(0) face=marker ; defender pose=war(0) face=host ; patient lay=cot',
+      'K @t=0 close(host)',
+      'K @t=0 high(cot)',
+      'A @t=2 host pose=gst(1) face=marker ; patient kne=mat',
+      'K @t=2 close(host)',
+      'K @t=2 close(patient)',
+    ],
+  },
 ];
 
 export const PROMPT_REGISTRY_CONFIG = {
   format: 'spatiallang-prompt-registry',
   formatVersion: '1.0.0',
-  designVersion: '3.8.6',
+  designVersion: '3.8.8',
   hashAlgorithm: 'sha256',
   modules: [
     { id: 'M0', name: 'CORE', version: '3.8.1', kind: 'authored', lines: M0_LINES },
@@ -279,7 +323,7 @@ export const PROMPT_REGISTRY_CONFIG = {
     {
       id: 'M4',
       name: 'FEWSHOT-BUILD',
-      version: '3.8.3',
+      version: '3.8.4',
       kind: 'generated',
       renderer: 'examples',
       exampleSet: 'build',
@@ -287,7 +331,7 @@ export const PROMPT_REGISTRY_CONFIG = {
     {
       id: 'M5',
       name: 'ACTS',
-      version: '3.8.0',
+      version: '3.8.1',
       kind: 'generated',
       renderer: 'acts',
       policy: [
@@ -305,13 +349,13 @@ export const PROMPT_REGISTRY_CONFIG = {
       exampleSet: 'acts',
     },
     { id: 'M7', name: 'REPAIR', version: '3.8.0', kind: 'authored', lines: M7_LINES },
-    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.6', kind: 'authored', lines: M8_LINES },
-    { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.0', kind: 'authored', lines: M9_LINES },
+    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.8', kind: 'authored', lines: M8_LINES },
+    { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.1', kind: 'authored', lines: M9_LINES },
   ],
   profiles: [
     {
       id: 'BUILD',
-      version: '3.8.6',
+      version: '3.8.8',
       composition: [
         { module: 'M0' },
         { module: 'M1' },
@@ -324,7 +368,7 @@ export const PROMPT_REGISTRY_CONFIG = {
     },
     {
       id: 'ACTS',
-      version: '3.8.1',
+      version: '3.8.2',
       composition: [
         { module: 'M0' },
         { module: 'M1' },

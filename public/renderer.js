@@ -7,6 +7,14 @@ import {
 } from './cutaway-policy.js';
 import { groupOverlayCandidates, prioritizeOverlayCandidates } from './label-policy.js';
 import {
+  NAMED_CAST_CONTACT_CALIBRATION,
+  NAMED_CAST_SKELETON_PRESET,
+  NAMED_CAST_SKELETON_PRESET_VERSION,
+  namedCastSeatVerticalOffset,
+  resolveNamedCastSkeletonPose,
+  selectNamedCastSupportSurface,
+} from './named-cast-skeleton-preset.js';
+import {
   summarizeWorldGlbSelection,
   WORLD_GLB_FORMAT,
   WORLD_GLB_FORMAT_VERSION,
@@ -34,12 +42,17 @@ const VIEW_INSET = 10;
 const OVERLAY_DEBOUNCE_MS = 90;
 const MARKER_PALETTE = ['#f0b429', '#5ec8f0', '#e07070', '#7dcea0', '#c39bd3', '#f5b041'];
 const DEFAULT_FOV = 48;
+const PROFILE_MAX_DEVICE_PIXEL_RATIO = 1.5;
+const PROFILE_MAX_RENDER_PIXELS = 1920 * 1080;
+const PROFILE_MAX_TEXTURE_DIMENSION = 2048;
+const MIN_GROUND_SPAN_M = 180;
+const MIN_CAMERA_FAR_M = 400;
+const MIN_ORBIT_MAX_RADIUS_M = 160;
+const MAX_GRID_DIVISIONS = 2048;
 const NAMED_CAST_SEMANTIC_ID = 'actor.person.key_cast';
 const NAMED_CAST_ASSET_URL = '/assets/named-cast-mannequin.glb';
 const NAMED_CAST_ASSET_BYTES = 101336;
 const NAMED_CAST_ASSET_INTEGRITY = 'sha256-6xpglwwkNRmwr8IDpLdYu6BEnIgG1tQMk+CGlMgT4n8=';
-const NAMED_CAST_WALK_SAMPLE_S = 0.258;
-const NAMED_CAST_RUN_SAMPLE_S = 0.16;
 const ENVIRONMENT_PRESETS = Object.freeze({
   dawn: Object.freeze({
     background: '#5b5264', fog: '#86747b', ground: '#34343a', sky: '#ffe0c2', earth: '#514238', hemi: 2.05,
@@ -145,19 +158,101 @@ function metricBoundsForPrimitive(primitive) {
   return bounds;
 }
 
-function geometryKey(primitive) {
-  return JSON.stringify({
-    shape: primitive.shape,
-    size: primitive.size ?? null,
-    radius: primitive.radius ?? null,
-    height: primitive.height ?? null,
-    segments: primitive.segments ?? null,
+function namedCastPoseSupport(sceneIr, entityId, poseCode) {
+  if (!['sit', 'lay', 'kne'].includes(poseCode)) return null;
+  const relation = [...(sceneIr.relations ?? [])]
+    .reverse()
+    .find((candidate) => candidate.source === entityId && candidate.code === poseCode);
+  if (!relation) return null;
+  const candidates = (sceneIr.primitives ?? []).filter(
+    (primitive) => primitive.visible !== false && primitive.entityId === relation.target,
+  );
+  if (!candidates.length) return null;
+
+  const entityBounds = new THREE.Box3();
+  const surfaces = candidates.map((primitive) => {
+    const bounds = metricBoundsForPrimitive(primitive);
+    entityBounds.union(bounds);
+    const size = bounds.getSize(new THREE.Vector3());
+    return { primitive, bounds, size };
   });
+  const selected = selectNamedCastSupportSurface(poseCode, surfaces);
+  return selected ? { relation, entityBounds, ...selected } : null;
+}
+
+function geometryKey(primitive) {
+  const shape = primitive.shape || 'box';
+  if (shape === 'sphere') {
+    const widthSegments = primitive.segments ?? 16;
+    const heightSegments = primitive.segments == null ? 12 : Math.max(8, Math.round(widthSegments * 0.75));
+    return `sphere:${widthSegments}:${heightSegments}`;
+  }
+  if (shape === 'cylinder' || shape === 'cone') return `${shape}:${primitive.segments ?? 12}`;
+  return 'box';
 }
 
 function materialKey(primitive) {
   const materialClass = String(primitive.semanticId || '').includes('vehicle') ? 'vehicle' : 'standard';
   return [primitive.color, primitive.opacity, primitive.wireframe, materialClass].join('|');
+}
+
+/** Final meter dimensions applied to a shared unit prototype instance. */
+function primitiveDimensions(primitive) {
+  if (
+    Array.isArray(primitive.size) &&
+    primitive.size.length === 3 &&
+    primitive.size.every((component) => Number.isFinite(component) && component > 0)
+  ) {
+    return primitive.size;
+  }
+  const scale = Array.isArray(primitive.scale) && primitive.scale.length === 3
+    ? primitive.scale.map((component) => Math.abs(Number(component) || 0))
+    : [1, 1, 1];
+  if (primitive.shape === 'sphere') {
+    const radiusValue = Number(primitive.radius);
+    const radius = Number.isFinite(radiusValue) ? Math.abs(radiusValue) : 0.5;
+    const diameter = Math.max(1e-6, radius * 2);
+    return [diameter * scale[0], diameter * scale[1], diameter * scale[2]];
+  }
+  if (primitive.shape === 'cylinder' || primitive.shape === 'cone') {
+    const radiusValue = Number(primitive.radius);
+    const radius = Number.isFinite(radiusValue) ? Math.abs(radiusValue) : 0.5;
+    const heightValue = Number(primitive.height);
+    const height = Number.isFinite(heightValue) ? Math.abs(heightValue) : 1;
+    const diameter = Math.max(1e-6, radius * 2);
+    const clampedHeight = Math.max(1e-6, height);
+    return [diameter * scale[0], clampedHeight * scale[1], diameter * scale[2]];
+  }
+  return scale.map((component) => Math.max(1e-6, component));
+}
+
+function constrainedGraphicsDevice() {
+  const memory = Number(globalThis.navigator?.deviceMemory ?? 8);
+  const cores = Number(globalThis.navigator?.hardwareConcurrency ?? 8);
+  return memory <= 4 || cores <= 4;
+}
+
+/** Keep buffers within the profile's 1080p pixel budget while improving capable displays. */
+function adaptivePixelRatio(width, height) {
+  const cssPixels = Math.max(1, Number(width) || 1) * Math.max(1, Number(height) || 1);
+  const pixelBudgetRatio = Math.sqrt(PROFILE_MAX_RENDER_PIXELS / cssPixels);
+  const deviceCap = constrainedGraphicsDevice()
+    ? Math.min(1.25, PROFILE_MAX_DEVICE_PIXEL_RATIO)
+    : PROFILE_MAX_DEVICE_PIXEL_RATIO;
+  return Math.min(
+    globalThis.devicePixelRatio || 1,
+    deviceCap,
+    pixelBudgetRatio,
+    PROFILE_MAX_DEVICE_PIXEL_RATIO,
+  );
+}
+
+function niceGridStep(spanM) {
+  const raw = Math.max(1, spanM / MAX_GRID_DIVISIONS);
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const normalized = raw / magnitude;
+  const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  return step * magnitude;
 }
 
 // ---------- layout geometry (aligned with SpatialLang viewer_label_layout_harness) ----------
@@ -503,6 +598,11 @@ export class SpatialLangRenderer {
     this.compiledGpuEstimate = 0;
     this.compiledEntityCount = 0;
     this.sceneMeasurement = { units: 'm', metersPerUnit: 1, bounds: null };
+    this.sceneScaleM = 1;
+    this.sceneFarM = MIN_CAMERA_FAR_M;
+    this.maxOrbitRadiusM = MIN_ORBIT_MAX_RADIUS_M;
+    this.renderPixelRatio = adaptivePixelRatio(canvas.clientWidth || 1, canvas.clientHeight || 1);
+    this.renderQualityTier = constrainedGraphicsDevice() ? 'balanced' : 'high';
     this.labels = [];
     this.semanticEntries = new Map(); // entityId -> entry
     this.layoutState = { mode: 'direct', layouts: [], leaders: [], visibleIds: [] };
@@ -528,6 +628,10 @@ export class SpatialLangRenderer {
     this.labelCanvas.dataset.scaleBarM = '1';
     this.canvas.dataset.namedCastAsset = 'unrequested';
     this.canvas.dataset.namedCastRendered = '0';
+    this.canvas.dataset.namedCastPosePreset = NAMED_CAST_SKELETON_PRESET_VERSION;
+    this.canvas.dataset.namedCastPoseCounts = '';
+    this.canvas.dataset.renderQuality = this.renderQualityTier;
+    this.canvas.dataset.renderPixelRatio = String(this.renderPixelRatio);
     this.canvas.dataset.worldGlbExportState = 'unavailable';
     this.canvas.dataset.worldGlbExportBytes = '0';
     this.canvas.dataset.worldGlbExportPrimitives = '0';
@@ -549,7 +653,7 @@ export class SpatialLangRenderer {
       alpha: false,
       antialias: true,
       depth: true,
-      powerPreference: 'low-power',
+      powerPreference: 'high-performance',
       preserveDrawingBuffer: false,
     });
     if (!context) {
@@ -560,49 +664,45 @@ export class SpatialLangRenderer {
 
     this.available = true;
     this.renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.setPixelRatio(this.renderPixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.canvas.dataset.powerPreference = 'high-performance';
+    this.canvas.dataset.shadows = 'single-directional';
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7895a8');
     this.scene.fog = new THREE.Fog('#aab8bc', 70, 220);
     this.scene.add(this.world);
 
-    this.camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.05, 400);
+    this.camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.05, MIN_CAMERA_FAR_M);
     this.hemisphereLight = new THREE.HemisphereLight('#f0f7ff', '#5c5444', 2.25);
     this.scene.add(this.hemisphereLight);
     this.keyLight = new THREE.DirectionalLight('#fff0c9', 3.15);
     this.keyLight.position.set(12, 22, 8);
-    this.scene.add(this.keyLight);
+    this.keyLight.castShadow = true;
+    const shadowMapSize = this.renderQualityTier === 'high' ? PROFILE_MAX_TEXTURE_DIMENSION : 1024;
+    this.keyLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+    this.keyLight.shadow.bias = -0.00012;
+    this.keyLight.shadow.normalBias = 0.035;
+    this.keyLight.shadow.radius = 2;
+    this.scene.add(this.keyLight, this.keyLight.target);
 
     this.groundMaterial = new THREE.MeshStandardMaterial({
       color: '#39433f', roughness: 1, metalness: 0, depthWrite: true,
     });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), this.groundMaterial);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.025;
-    ground.userData.semanticId = 'ground:plane';
-    this.scene.add(ground);
-
-    // Metric drafting grid: one minor division is exactly 1 m; the stronger
-    // overlay marks 5 m. Both use the same world-unit contract as Scene IR.
-    const minorGrid = new THREE.GridHelper(160, 160, '#313b45', '#313b45');
-    minorGrid.position.y = 0.004;
-    minorGrid.material.transparent = true;
-    minorGrid.material.opacity = 0.24;
-    minorGrid.material.depthWrite = false;
-    minorGrid.userData.semanticId = 'ground:grid:1m';
-    const majorGrid = new THREE.GridHelper(160, 32, '#4c5964', '#4c5964');
-    majorGrid.position.y = 0.006;
-    majorGrid.material.transparent = true;
-    majorGrid.material.opacity = 0.58;
-    majorGrid.material.depthWrite = false;
-    majorGrid.userData.semanticId = 'ground:grid:5m';
-    this.scene.add(minorGrid, majorGrid);
-    this.canvas.dataset.gridMinorM = '1';
-    this.canvas.dataset.gridMajorM = '5';
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.groundMaterial);
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.position.y = -0.025;
+    this.ground.receiveShadow = true;
+    this.ground.userData.semanticId = 'ground:plane';
+    this.minorGrid = null;
+    this.majorGrid = null;
+    this.scene.add(this.ground);
+    this.updateMetricGround(MIN_GROUND_SPAN_M, [0, 0, 0]);
 
     this.raycaster = new THREE.Raycaster();
     if (this.raycaster.params) {
@@ -624,13 +724,125 @@ export class SpatialLangRenderer {
     callbacks.onCapability?.(true);
   }
 
+  updateMetricGround(requestedSpanM, center = [0, 0, 0]) {
+    const desiredSpan = Math.max(MIN_GROUND_SPAN_M, Number(requestedSpanM) || MIN_GROUND_SPAN_M);
+    const minorStep = niceGridStep(desiredSpan);
+    const majorStep = minorStep * 5;
+    const gridSpan = Math.max(
+      MIN_GROUND_SPAN_M,
+      Math.ceil(desiredSpan / majorStep) * majorStep,
+    );
+    const minorDivisions = Math.max(1, Math.round(gridSpan / minorStep));
+    const majorDivisions = Math.max(1, Math.round(gridSpan / majorStep));
+
+    for (const helper of [this.minorGrid, this.majorGrid]) {
+      if (!helper) continue;
+      this.scene.remove(helper);
+      helper.geometry?.dispose?.();
+      const materials = Array.isArray(helper.material) ? helper.material : [helper.material];
+      for (const material of materials) material?.dispose?.();
+    }
+
+    this.ground.scale.set(gridSpan, gridSpan, 1);
+    this.ground.position.x = Number(center[0]) || 0;
+    this.ground.position.z = Number(center[2]) || 0;
+
+    this.minorGrid = new THREE.GridHelper(gridSpan, minorDivisions, '#313b45', '#313b45');
+    this.minorGrid.position.set(this.ground.position.x, 0.004, this.ground.position.z);
+    this.minorGrid.material.transparent = true;
+    this.minorGrid.material.opacity = 0.2;
+    this.minorGrid.material.depthWrite = false;
+    this.minorGrid.userData.semanticId = `ground:grid:${minorStep}m`;
+
+    this.majorGrid = new THREE.GridHelper(gridSpan, majorDivisions, '#4c5964', '#4c5964');
+    this.majorGrid.position.set(this.ground.position.x, 0.006, this.ground.position.z);
+    this.majorGrid.material.transparent = true;
+    this.majorGrid.material.opacity = 0.52;
+    this.majorGrid.material.depthWrite = false;
+    this.majorGrid.userData.semanticId = `ground:grid:${majorStep}m`;
+    this.scene.add(this.minorGrid, this.majorGrid);
+
+    this.canvas.dataset.groundSpanM = String(gridSpan);
+    this.canvas.dataset.gridMinorM = String(minorStep);
+    this.canvas.dataset.gridMajorM = String(majorStep);
+  }
+
+  configureWorldScale(measuredBounds, cameras = []) {
+    const size = measuredBounds?.size ?? [0, 0, 0];
+    const center = measuredBounds?.center ?? [0, 0, 0];
+    const horizontalSpan = Math.max(1, Number(size[0]) || 0, Number(size[2]) || 0);
+    const diagonalM = Math.max(1, Number(measuredBounds?.diagonalM) || Math.hypot(...size));
+    const radiusM = diagonalM / 2;
+    this.sceneScaleM = diagonalM;
+    this.updateMetricGround(horizontalSpan * 1.2, center);
+
+    let farthestShotM = 0;
+    for (const shot of cameras || []) {
+      if (!Array.isArray(shot?.eye) || shot.eye.length !== 3) continue;
+      farthestShotM = Math.max(
+        farthestShotM,
+        Math.hypot(
+          shot.eye[0] - center[0],
+          shot.eye[1] - center[1],
+          shot.eye[2] - center[2],
+        ) + radiusM,
+      );
+    }
+    this.sceneFarM = Math.max(MIN_CAMERA_FAR_M, diagonalM * 4, farthestShotM * 1.2);
+    this.maxOrbitRadiusM = Math.max(MIN_ORBIT_MAX_RADIUS_M, diagonalM * 2.5);
+    this.camera.far = this.sceneFarM;
+    this.camera.updateProjectionMatrix();
+
+    const lightRange = Math.max(45, horizontalSpan * 0.9);
+    this.keyLight.position.set(
+      center[0] + lightRange * 0.35,
+      Math.max(24, center[1] + lightRange * 0.72),
+      center[2] + lightRange * 0.25,
+    );
+    this.keyLight.target.position.set(center[0], center[1], center[2]);
+    const shadowHalfSpan = Math.max(90, horizontalSpan * 0.66);
+    const shadowCamera = this.keyLight.shadow.camera;
+    shadowCamera.left = -shadowHalfSpan;
+    shadowCamera.right = shadowHalfSpan;
+    shadowCamera.top = shadowHalfSpan;
+    shadowCamera.bottom = -shadowHalfSpan;
+    shadowCamera.near = 0.5;
+    shadowCamera.far = Math.max(200, lightRange * 2.5);
+    shadowCamera.updateProjectionMatrix();
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.canvas.dataset.sceneDiagonalM = String(roundedMeters(diagonalM, 3));
+    this.canvas.dataset.cameraFarM = String(roundedMeters(this.sceneFarM, 3));
+    this.canvas.dataset.orbitMaxRadiusM = String(roundedMeters(this.maxOrbitRadiusM, 3));
+    this.canvas.dataset.shadowSpanM = String(roundedMeters(shadowHalfSpan * 2, 3));
+  }
+
+  updateCameraClipping() {
+    const bounds = this.sceneMeasurement.bounds;
+    if (!bounds || bounds.empty) return;
+    const center = this._center.set(...bounds.center);
+    const radiusM = Math.max(1, Number(bounds.diagonalM || 0) / 2);
+    const requiredFar = Math.max(
+      this.sceneFarM,
+      this.camera.position.distanceTo(center) + radiusM * 1.35,
+    );
+    if (Math.abs(this.camera.far - requiredFar) > 0.5) {
+      this.camera.far = requiredFar;
+      this.camera.updateProjectionMatrix();
+    }
+    this.canvas.dataset.cameraFarM = String(roundedMeters(this.camera.far, 3));
+  }
+
   applyEnvironment(timeOfDay = 'day') {
     const resolved = Object.hasOwn(ENVIRONMENT_PRESETS, timeOfDay) ? timeOfDay : 'day';
     const preset = ENVIRONMENT_PRESETS[resolved];
     this.scene.background.set(preset.background);
     this.scene.fog.color.set(preset.fog);
-    this.scene.fog.near = resolved === 'night' ? 60 : 70;
-    this.scene.fog.far = resolved === 'night' ? 180 : 220;
+    const baseNear = resolved === 'night' ? 60 : 70;
+    const baseFar = resolved === 'night' ? 180 : 220;
+    const fogFar = Math.max(baseFar, this.sceneScaleM * 3.2);
+    this.scene.fog.near = Math.max(baseNear, fogFar * 0.35);
+    this.scene.fog.far = fogFar;
     this.hemisphereLight.color.set(preset.sky);
     this.hemisphereLight.groundColor.set(preset.earth);
     this.hemisphereLight.intensity = preset.hemi;
@@ -639,6 +851,8 @@ export class SpatialLangRenderer {
     this.groundMaterial.color.set(preset.ground);
     this.renderer.toneMappingExposure = preset.exposure;
     this.canvas.dataset.timeOfDay = resolved;
+    this.canvas.dataset.fogNearM = String(roundedMeters(this.scene.fog.near, 3));
+    this.canvas.dataset.fogFarM = String(roundedMeters(this.scene.fog.far, 3));
   }
 
   bindContextLoss() {
@@ -691,6 +905,13 @@ export class SpatialLangRenderer {
     this.namedCastAsset = null;
     // Clear the in-flight promise so a reused instance can reload the asset.
     this.namedCastAssetPromise = null;
+    this.ground?.geometry?.dispose?.();
+    this.groundMaterial?.dispose?.();
+    for (const helper of [this.minorGrid, this.majorGrid]) {
+      helper?.geometry?.dispose?.();
+      const materials = Array.isArray(helper?.material) ? helper.material : [helper?.material];
+      for (const material of materials) material?.dispose?.();
+    }
     this.renderer?.dispose();
     this.lastSceneIr = null;
     this.callbacks.onContext?.({ state: 'disposed' });
@@ -711,11 +932,17 @@ export class SpatialLangRenderer {
     }
     // Rebuild from last scene with filtered primitives
     if (this.lastSceneIr) {
+      const protectedSupportEntities = new Set(
+        (this.lastSceneIr.relations ?? [])
+          .filter((relation) => ['sit', 'lay', 'kne'].includes(relation.code))
+          .map((relation) => relation.target),
+      );
       const filtered = {
         ...this.lastSceneIr,
         primitives: (this.lastSceneIr.primitives || []).filter((p) => {
           const role = p.role;
           const kind = p.kind;
+          if (protectedSupportEntities.has(p.entityId) || protectedSupportEntities.has(p.id)) return true;
           if (kind === 'person') return true;
           if (role === 'door' || role === 'stair' || role === 'room' || role === 'shell') return true;
           if (this.degradationLevel >= 1 && cosmetic.has(role)) return false;
@@ -798,7 +1025,7 @@ export class SpatialLangRenderer {
         this.spherical.radius = THREE.MathUtils.clamp(
           this.spherical.radius * Math.exp(event.deltaY * 0.001),
           2.5,
-          160,
+          this.maxOrbitRadiusM,
         );
         this.shotLocked = false;
         this.updateCamera();
@@ -821,6 +1048,7 @@ export class SpatialLangRenderer {
     this.target.add(delta);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
+    this.updateCameraClipping();
     this.markOverlayDirty();
     this.render();
   }
@@ -847,6 +1075,7 @@ export class SpatialLangRenderer {
     this.target.set(origin[0] - outward[0] * 3, origin[1] + 1.55, origin[2] - outward[1] * 3);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
+    this.updateCameraClipping();
     this.canvas.dataset.navigationMode = this.navigationMode;
     this.canvas.dataset.portalEntry = portalId ?? 'fallback';
     this.canvas.dataset.portalSide = wallSide ?? 'n';
@@ -868,18 +1097,18 @@ export class SpatialLangRenderer {
 
   createGeometry(primitive) {
     if (primitive.shape === 'box') {
-      return new THREE.BoxGeometry(primitive.size[0], primitive.size[1], primitive.size[2], 1, 1, 1);
+      return new THREE.BoxGeometry(1, 1, 1, 1, 1, 1);
     }
     if (primitive.shape === 'sphere') {
       const widthSegments = primitive.segments ?? 16;
       const heightSegments = primitive.segments == null ? 12 : Math.max(8, Math.round(widthSegments * 0.75));
-      return new THREE.SphereGeometry(primitive.radius, widthSegments, heightSegments);
+      return new THREE.SphereGeometry(0.5, widthSegments, heightSegments);
     }
     if (primitive.shape === 'cone') {
-      return new THREE.ConeGeometry(primitive.radius, primitive.height, primitive.segments ?? 12, 1);
+      return new THREE.ConeGeometry(0.5, 1, primitive.segments ?? 12, 1);
     }
     if (primitive.shape === 'cylinder') {
-      return new THREE.CylinderGeometry(primitive.radius, primitive.radius, primitive.height, primitive.segments ?? 12, 1);
+      return new THREE.CylinderGeometry(0.5, 0.5, 1, primitive.segments ?? 12, 1);
     }
     return new THREE.BoxGeometry(1, 1, 1);
   }
@@ -926,15 +1155,29 @@ export class SpatialLangRenderer {
       })
       .then((gltf) => {
         let triangles = 0;
+        let skinnedMesh = null;
         gltf.scene.traverse((object) => {
           if (!object.isMesh || !object.geometry) return;
+          if (object.isSkinnedMesh && !skinnedMesh) skinnedMesh = object;
           const count = object.geometry.index?.count ?? object.geometry.attributes?.position?.count ?? 0;
           triangles += Math.floor(count / 3);
         });
+        const jointNames = skinnedMesh?.skeleton?.bones?.map((bone) => bone.name) ?? [];
+        if (jointNames.length !== NAMED_CAST_SKELETON_PRESET.jointOrder.length
+          || jointNames.some((joint, index) => joint !== NAMED_CAST_SKELETON_PRESET.jointOrder[index])) {
+          throw new Error('Named cast rig signature mismatch');
+        }
+        const requiredJoints = new Set(Object.values(NAMED_CAST_SKELETON_PRESET.joints));
+        if ([...requiredJoints].some((joint) => !jointNames.includes(joint))) {
+          throw new Error('Named cast rig is missing required joints');
+        }
+        const sourceBounds = new THREE.Box3().setFromObject(gltf.scene, true);
+        const sourceHeight = Math.max(1e-6, sourceBounds.max.y - sourceBounds.min.y);
         this.namedCastAsset = {
           scene: gltf.scene,
           animations: gltf.animations ?? [],
           triangles,
+          sourceHeight,
         };
         this.namedCastMaterial = new THREE.MeshStandardMaterial({
           color: '#e5e8eb',
@@ -943,11 +1186,15 @@ export class SpatialLangRenderer {
         });
         this.canvas.dataset.namedCastAsset = 'ready';
         this.canvas.dataset.namedCastTrianglesEach = String(triangles);
+        this.canvas.dataset.namedCastSourceHeightM = sourceHeight.toFixed(4);
+        this.canvas.dataset.namedCastJointSignature = NAMED_CAST_SKELETON_PRESET.jointSignature;
+        delete this.canvas.dataset.namedCastAssetError;
         this.rebuildForNamedCastAsset();
         return this.namedCastAsset;
       })
-      .catch(() => {
+      .catch((error) => {
         this.canvas.dataset.namedCastAsset = 'procedural-fallback';
+        this.canvas.dataset.namedCastAssetError = String(error?.message ?? 'Named cast asset unavailable');
         return null;
       });
     return this.namedCastAssetPromise;
@@ -972,54 +1219,74 @@ export class SpatialLangRenderer {
     if (this.shots.length) this.applyShot(this.shotIndex);
   }
 
-  poseNamedCast(root, poseCode) {
-    if (poseCode === 'run' || poseCode === 'walk') {
-      const clipName = poseCode === 'run' ? 'Running' : 'Walking';
-      const sampleTime = poseCode === 'run' ? NAMED_CAST_RUN_SAMPLE_S : NAMED_CAST_WALK_SAMPLE_S;
-      const clip = THREE.AnimationClip.findByName(this.namedCastAsset?.animations ?? [], clipName);
+  poseNamedCast(modelRoot, poseValue) {
+    const resolved = resolveNamedCastSkeletonPose(poseValue);
+    let clipApplied = false;
+    if (resolved.kind === 'clip-sample' && resolved.clip) {
+      const clip = THREE.AnimationClip.findByName(
+        this.namedCastAsset?.animations ?? [],
+        resolved.clip.name,
+      );
       if (clip) {
-        const mixer = new THREE.AnimationMixer(root);
+        const hips = modelRoot.getObjectByName('Hips');
+        const bindHipsPosition = hips?.position.clone();
+        const mixer = new THREE.AnimationMixer(modelRoot);
         const action = mixer.clipAction(clip);
         action.play();
-        mixer.setTime(Math.min(sampleTime, clip.duration));
+        mixer.setTime(Math.min(resolved.clip.sampleTimeS, clip.duration));
         action.paused = true;
+        if (resolved.stripRootMotionXZ && hips && bindHipsPosition) {
+          hips.position.x = bindHipsPosition.x;
+          hips.position.z = bindHipsPosition.z;
+        }
         this.namedCastMixers.push(mixer);
+        clipApplied = true;
       }
     }
-    // The supplied bind pose is a wide T/A pose. Rotate only the upper-arm
-    // joints into a relaxed, measurable silhouette while retaining the rig.
-    this.alignNamedCastBone(root, 'LeftArm', 'LeftForeArm', [-0.1, -1, 0.04]);
-    this.alignNamedCastBone(root, 'RightArm', 'RightForeArm', [0.1, -1, 0.04]);
-  }
 
-  alignNamedCastBone(root, boneName, childName, targetDirection) {
-    root.updateMatrixWorld(true);
-    const bone = root.getObjectByName(boneName);
-    const child = root.getObjectByName(childName);
-    if (!bone?.parent || !child) return;
-    const start = bone.getWorldPosition(new THREE.Vector3());
-    const current = child.getWorldPosition(new THREE.Vector3()).sub(start).normalize();
-    const desired = new THREE.Vector3(...targetDirection).normalize();
-    const delta = new THREE.Quaternion().setFromUnitVectors(current, desired);
-    const worldRotation = bone.getWorldQuaternion(new THREE.Quaternion());
-    const parentRotation = bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
-    bone.quaternion.copy(parentRotation.multiply(delta.multiply(worldRotation)));
-    root.updateMatrixWorld(true);
+    const bones = clipApplied ? resolved.bones : resolved.fallbackBones;
+    for (const [boneName, quaternion] of Object.entries(bones)) {
+      const bone = modelRoot.getObjectByName(boneName);
+      if (bone) bone.quaternion.fromArray(quaternion).normalize();
+    }
+    modelRoot.quaternion.fromArray(resolved.rootQuaternion).normalize();
+    modelRoot.userData.poseCode = resolved.code;
+    modelRoot.userData.poseAuthoredIndex = resolved.authoredIndex;
+    modelRoot.userData.poseVariantIndex = resolved.variantIndex;
+    modelRoot.userData.poseVariant = resolved.variant;
+    modelRoot.userData.posePresetVersion = NAMED_CAST_SKELETON_PRESET_VERSION;
+    modelRoot.updateMatrixWorld(true);
+    return resolved;
   }
 
   addNamedCastRoots(sceneIr, namedCastByEntity) {
     const renderedEntityIds = new Set();
     if (!this.namedCastAsset || !this.namedCastMaterial) return renderedEntityIds;
+    const poseCounts = new Map();
     for (const [entityId, primitives] of namedCastByEntity) {
-      const root = cloneSkinnedModel(this.namedCastAsset.scene);
-      root.name = 'named-cast:' + entityId;
-      root.userData.semanticId = entityId;
-      root.userData.primitives = primitives;
-      this.poseNamedCast(root, sceneIr.poses?.[entityId]?.code ?? sceneIr.poses?.[entityId] ?? null);
+      // Placement and skeletal posing stay on separate transforms. This keeps
+      // entity yaw independent from a lying pose's model-space rotation.
+      const placementRoot = new THREE.Group();
+      const modelRoot = cloneSkinnedModel(this.namedCastAsset.scene);
+      placementRoot.add(modelRoot);
+      placementRoot.name = 'named-cast:' + entityId;
+      placementRoot.userData.semanticId = entityId;
+      placementRoot.userData.primitives = primitives;
+      const resolvedPose = this.poseNamedCast(modelRoot, sceneIr.poses?.[entityId] ?? null);
+      const poseKey = resolvedPose.authoredIndex == null
+        ? resolvedPose.code
+        : `${resolvedPose.code}(${resolvedPose.authoredIndex})`;
+      poseCounts.set(poseKey, (poseCounts.get(poseKey) ?? 0) + 1);
+      placementRoot.userData.poseCode = resolvedPose.code;
+      placementRoot.userData.poseAuthoredIndex = resolvedPose.authoredIndex;
+      placementRoot.userData.poseVariant = resolvedPose.variant;
+      placementRoot.userData.posePresetVersion = NAMED_CAST_SKELETON_PRESET_VERSION;
 
-      root.traverse((object) => {
+      modelRoot.traverse((object) => {
         if (!object.isMesh) return;
         object.material = this.namedCastMaterial;
+        object.castShadow = true;
+        object.receiveShadow = true;
         object.userData.semanticId = entityId;
         object.frustumCulled = false;
         this.selectableMeshes.push(object);
@@ -1034,39 +1301,88 @@ export class SpatialLangRenderer {
       ];
       const desiredHeight = Math.max(0.1, authoredBounds.max.y - authoredBounds.min.y);
       const entityRotation = primitives[0]?.entityRotation ?? primitives[0]?.rotation ?? [0, 0, 0];
-      const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, (entityRotation[0] ?? 0) * DEG);
+      const support = namedCastPoseSupport(sceneIr, entityId, resolvedPose.code);
+      const hasAppliedFaceRelation = (sceneIr.relations ?? []).some(
+        (relation) => relation.source === entityId
+          && relation.code === 'face'
+          && relation.facingApplied !== false,
+      );
+      let yawDegrees = entityRotation[0] ?? 0;
+      if (support && !hasAppliedFaceRelation && resolvedPose.code === 'sit') {
+        yawDegrees = support.primitive.rotation?.[0] ?? yawDegrees;
+      } else if (support && !hasAppliedFaceRelation && resolvedPose.code === 'lay') {
+        const targetYaw = support.primitive.rotation?.[0] ?? yawDegrees;
+        const localWidth = support.primitive.size?.[0] ?? support.size.x;
+        const localDepth = support.primitive.size?.[2] ?? support.size.z;
+        yawDegrees = targetYaw + (localWidth >= localDepth ? 90 : 0);
+      }
+      const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yawDegrees * DEG);
       const pitch = new THREE.Quaternion().setFromAxisAngle(X_AXIS, (entityRotation[1] ?? 0) * DEG);
       const roll = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, -(entityRotation[2] ?? 0) * DEG);
-      root.quaternion.copy(yaw.multiply(pitch).multiply(roll));
-      root.updateMatrixWorld(true);
+      placementRoot.quaternion.copy(yaw.multiply(pitch).multiply(roll));
 
-      const sourceBounds = new THREE.Box3().setFromObject(root, true);
-      const sourceHeight = Math.max(1e-6, sourceBounds.max.y - sourceBounds.min.y);
-      root.scale.setScalar(desiredHeight / sourceHeight);
-      root.updateMatrixWorld(true);
-      const placedBounds = new THREE.Box3().setFromObject(root, true);
-      const placedCenter = placedBounds.getCenter(new THREE.Vector3());
-      root.position.set(
-        Number(anchor[0]) - placedCenter.x,
-        Number(anchor[1]) - placedBounds.min.y,
-        Number(anchor[2]) - placedCenter.z,
+      // Scale from the asset's standing/bind height, never from posed bounds;
+      // otherwise sit/kne/lay would be enlarged back to standing height.
+      const sourceHeight = Math.max(
+        1e-6,
+        this.namedCastAsset.sourceHeight ?? NAMED_CAST_SKELETON_PRESET.authoredHeightM,
       );
-      root.updateMatrixWorld(true);
+      const actorScale = desiredHeight / sourceHeight;
+      placementRoot.scale.setScalar(actorScale);
+      placementRoot.updateMatrixWorld(true);
+      const placedBounds = new THREE.Box3().setFromObject(placementRoot, true);
+      const placedCenter = placedBounds.getCenter(new THREE.Vector3());
+      const supportCenter = support?.bounds.getCenter(new THREE.Vector3());
+      const targetX = supportCenter?.x ?? Number(anchor[0]);
+      const targetZ = supportCenter?.z ?? Number(anchor[2]);
+      let positionX = targetX - placedCenter.x;
+      let positionY = Number(anchor[1]) - placedBounds.min.y;
+      let positionZ = targetZ - placedCenter.z;
+      if (resolvedPose.contact === 'seat' && support) {
+        const hips = modelRoot.getObjectByName(NAMED_CAST_SKELETON_PRESET.joints.hips);
+        const hipsPosition = hips?.getWorldPosition(new THREE.Vector3());
+        if (hipsPosition) {
+          positionX = targetX - hipsPosition.x;
+          positionY = namedCastSeatVerticalOffset({
+            actorScale,
+            posedMinY: placedBounds.min.y,
+            hipsY: hipsPosition.y,
+            supportTopY: support.bounds.max.y,
+            supportBaseY: support.entityBounds.min.y,
+          });
+          positionZ = targetZ - hipsPosition.z;
+        }
+      } else if (resolvedPose.contact === 'support' && support) {
+        positionY = support.bounds.max.y
+          + NAMED_CAST_CONTACT_CALIBRATION.support.surfaceGapM
+          - placedBounds.min.y;
+      }
+      placementRoot.position.set(positionX, positionY, positionZ);
+      placementRoot.updateMatrixWorld(true);
+      const finalBounds = new THREE.Box3().setFromObject(placementRoot, true);
+      placementRoot.userData.poseTarget = support?.relation.target ?? null;
+      placementRoot.userData.poseSupportPrimitive = support?.primitive.id ?? null;
+      placementRoot.userData.poseSupportTopY = support?.bounds.max.y ?? null;
+      placementRoot.userData.poseFinalMinY = finalBounds.min.y;
 
-      this.world.add(root);
-      this.namedCastRoots.push(root);
+      this.world.add(placementRoot);
+      this.namedCastRoots.push(placementRoot);
       renderedEntityIds.add(entityId);
     }
     this.canvas.dataset.namedCastRendered = String(this.namedCastRoots.length);
     this.canvas.dataset.namedCastRenderedTriangles = String(
       this.namedCastRoots.length * (this.namedCastAsset.triangles ?? 0),
     );
+    this.canvas.dataset.namedCastPoseCounts = [...poseCounts.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([pose, count]) => `${pose}:${count}`)
+      .join(',');
     return renderedEntityIds;
   }
 
   matrixFor(primitive) {
     const position = new THREE.Vector3(...primitive.position);
-    const scale = new THREE.Vector3(...primitive.scale);
+    const scale = new THREE.Vector3(...primitiveDimensions(primitive));
     const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, primitive.rotation[0] * DEG);
     const pitch = new THREE.Quaternion().setFromAxisAngle(X_AXIS, primitive.rotation[1] * DEG);
     const roll = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, -primitive.rotation[2] * DEG);
@@ -1180,6 +1496,7 @@ export class SpatialLangRenderer {
     this.labelCanvas.dataset.layoutMode = 'direct';
     this.canvas.dataset.namedCastRendered = '0';
     this.canvas.dataset.namedCastRenderedTriangles = '0';
+    this.canvas.dataset.namedCastPoseCounts = '';
     this.canvas.dataset.worldGlbExportState = this.lastSceneIr ? 'ready' : 'unavailable';
     this.canvas.dataset.worldGlbExportBytes = '0';
     this.canvas.dataset.worldGlbExportPrimitives = '0';
@@ -1196,6 +1513,13 @@ export class SpatialLangRenderer {
     this.compiledEntityCount = 0;
     this.sceneMeasurement = { units: 'm', metersPerUnit: 1, bounds: null };
     this.clearWorld();
+    this.configureWorldScale({
+      empty: true,
+      size: [0, 0, 0],
+      center: [0, 0, 0],
+      diagonalM: 0,
+    });
+    this.applyEnvironment('day');
     if (this.navigationMode === 'first-person') {
       this.navigationMode = 'orbit';
       this.canvas.dataset.navigationMode = this.navigationMode;
@@ -1362,12 +1686,22 @@ export class SpatialLangRenderer {
     if (units !== 'm' || metersPerUnit !== 1) {
       throw new TypeError('Scene IR must use one meter per world unit');
     }
-    const measuredBounds = this.measurePrimitives(sceneIr.primitives || []);
+    // A degradation rebuild may hide peripheral/cosmetic meshes. Retain the
+    // complete authored footprint so ground, fog, shadows, and clipping do not
+    // visibly jump inward as quality is reduced.
+    const measurementScene = options.preserveDegradation && this.lastSceneIr
+      ? this.lastSceneIr
+      : sceneIr;
+    const measuredBounds = this.measurePrimitives(measurementScene.primitives || []);
     this.sceneMeasurement = { units, metersPerUnit, bounds: measuredBounds };
     this.canvas.dataset.units = units;
     this.canvas.dataset.metersPerUnit = String(metersPerUnit);
     this.canvas.dataset.sceneWidthM = String(measuredBounds.size[0]);
     this.canvas.dataset.sceneDepthM = String(measuredBounds.size[2]);
+    this.configureWorldScale(
+      measuredBounds,
+      sceneIr.cameras ?? this.lastSceneIr?.cameras ?? [],
+    );
     this.applyEnvironment(sceneIr.timeOfDay);
     this.compiledGpuEstimate = sceneIr.stats?.estimatedGpuBytes ?? 0;
     this.compiledEntityCount = sceneIr.stats?.entities ?? sceneIr.labels?.length ?? sceneIr.primitives.length;
@@ -1416,6 +1750,8 @@ export class SpatialLangRenderer {
       const first = primitives[0];
       const mesh = new THREE.InstancedMesh(this.getGeometry(first), this.getMaterial(first), primitives.length);
       mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      mesh.castShadow = (first.opacity ?? 1) >= 0.99 && !first.wireframe;
+      mesh.receiveShadow = true;
       primitives.forEach((primitive, index) => mesh.setMatrixAt(index, this.matrixFor(primitive)));
       mesh.instanceMatrix.needsUpdate = true;
       mesh.userData.primitives = primitives;
@@ -1478,7 +1814,9 @@ export class SpatialLangRenderer {
       const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * this.camera.aspect);
       const limitingFov = Math.max(0.2, Math.min(verticalFov, horizontalFov));
       const fitDistance = sphere.radius / Math.sin(limitingFov / 2);
-      this.spherical.radius = THREE.MathUtils.clamp(fitDistance * 1.18, 8, 140);
+      this.spherical.radius = Math.max(8, fitDistance * 1.18);
+      this.maxOrbitRadiusM = Math.max(this.maxOrbitRadiusM, this.spherical.radius * 1.5);
+      this.canvas.dataset.orbitMaxRadiusM = String(roundedMeters(this.maxOrbitRadiusM, 3));
     }
     this.spherical.theta = 0.72;
     this.spherical.phi = 1.03;
@@ -1599,6 +1937,7 @@ export class SpatialLangRenderer {
     this.target.set(shot.look[0], shot.look[1], shot.look[2]);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
+    this.updateCameraClipping();
     this.applyShotVisibility(shot);
     // Sync spherical for subsequent orbit drag from this pose
     const offset = this.camera.position.clone().sub(this.target);
@@ -1630,6 +1969,7 @@ export class SpatialLangRenderer {
       this.target.set(shot.look[0], shot.look[1], shot.look[2]);
       this.camera.lookAt(this.target);
       this.camera.updateMatrixWorld(true);
+      this.updateCameraClipping();
       return;
     }
     const { theta, phi, radius } = this.spherical;
@@ -1640,6 +1980,7 @@ export class SpatialLangRenderer {
     );
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
+    this.updateCameraClipping();
   }
 
   // ---------- visibility helpers (SpatialLang sample_raycast path) ----------
@@ -2107,7 +2448,9 @@ export class SpatialLangRenderer {
     if (!this.available) return;
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25);
+    const pixelRatio = adaptivePixelRatio(width, height);
+    this.renderPixelRatio = pixelRatio;
+    this.canvas.dataset.renderPixelRatio = String(roundedMeters(pixelRatio, 3));
     const targetWidth = Math.floor(width * pixelRatio);
     const targetHeight = Math.floor(height * pixelRatio);
     if (this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) {

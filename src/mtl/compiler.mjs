@@ -65,6 +65,7 @@ const MAX_EXPANDED_ENTITIES = PROFILE.budgets?.expandedNodes ?? 12000;
 // triangle/draw/GPU budgets remain enforced by the resource planner.
 const PRIMITIVES_PER_EXPANDED_NODE = 4;
 const ARRANGEMENT_CODES = new Set(['din', 'bed', 'stv']);
+const DERIVED_POSE_RELATIONS = new Set(['sit', 'lay', 'kne']);
 
 function humanize(value) {
   const spaced = String(value).replaceAll('_', ' ').replaceAll('-', ' ').replace(/([a-z])([0-9]+)/gu, '$1 $2');
@@ -73,6 +74,12 @@ function humanize(value) {
 
 function semanticName(entry) {
   return humanize(entry.id.split('.').at(-1));
+}
+
+function assignEntityPose(entity, pose) {
+  entity.pose = { code: pose.code, index: pose.index ?? null };
+  if (entity.labelRecord) entity.labelRecord.pose = entity.pose.code;
+  return entity.pose;
 }
 
 function resolvedLabel(explicit, id, entry, kind) {
@@ -335,8 +342,11 @@ export function compileSpatialLang(source, registry, options = {}) {
     preview: { shape: 'box', size: [0.05, 0.05, 0.05], color: '#000000' },
   });
 
-  function ensureCapacity(site) {
+  function ensureEntityCapacity(site) {
     if (entities.size >= maxEntities) fail('Expanded entity limit exceeded', 'MCG402', site);
+  }
+
+  function ensurePrimitiveCapacity(site) {
     if (primitives.length >= maxPrimitives) fail('Prototype primitive limit exceeded', 'MCG402', site);
   }
 
@@ -354,7 +364,7 @@ export function compileSpatialLang(source, registry, options = {}) {
   }
 
   function addPrimitive(entity, suffix, shape, size, color, options = {}) {
-    ensureCapacity(entity.id);
+    ensurePrimitiveCapacity(entity.id);
     const baseY = entity.position[1];
     const height = size[1];
     const horizontalRadius = Math.max(size[0], size[2]) / 2;
@@ -488,6 +498,7 @@ export function compileSpatialLang(source, registry, options = {}) {
     label = null,
     kind = 'object',
     material = null,
+    color = null,
     opacity,
     wireframe,
     origin = null,
@@ -511,7 +522,7 @@ export function compileSpatialLang(source, registry, options = {}) {
     prototypeParts = null,
   }) {
     if (entities.has(id) || tombstones.has(id)) fail('Duplicate or tombstoned entity ID ' + id, 'MCG305', 'P:' + id);
-    ensureCapacity('P:' + id);
+    ensureEntityCapacity('P:' + id);
     const resolvedSize = size ?? [...entry.preview.size];
     const resolvedKind = kind === 'person' ? 'person' : entry.category === 'actor' ? 'actor-prop' : kind;
     const parentEntity = parentId ? entities.get(parentId) : null;
@@ -527,6 +538,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       label: resolvedLabel(label, id, entry, resolvedKind),
       kind: resolvedKind,
       material,
+      appearanceColor: color,
       affordances: new Set(affordances ?? entry.affordances ?? []),
       primitiveIds: [],
       deleted: false,
@@ -582,21 +594,21 @@ export function compileSpatialLang(source, registry, options = {}) {
       /* world-state scaffold must not block compile; errors re-thrown when fully enforced */
     }
     const materialRecord = material ? registry.materialsByCode.get(material) : null;
-    const color = materialRecord?.color ?? entry.preview.color;
+    const resolvedColor = color ?? materialRecord?.color ?? entry.preview.color;
     if (!renderable) {
       return entity;
     }
     if (prototypeParts) {
-      addPrototypeParts(entity, prototypeParts, color, { opacity, wireframe });
+      addPrototypeParts(entity, prototypeParts, resolvedColor, { opacity, wireframe });
     } else if (resolvedKind === 'person') {
-      addPersonPrototype(entity, color, { opacity, wireframe });
+      addPersonPrototype(entity, resolvedColor, { opacity, wireframe });
     } else if (role !== 'shell' && hasMeshPrototype(entry)) {
       const prototype = buildMeshPrototype(entry, { size: resolvedSize });
-      addPrototypeParts(entity, prototype.parts, color, { opacity, wireframe });
+      addPrototypeParts(entity, prototype.parts, resolvedColor, { opacity, wireframe });
     } else if (entry.kind !== 'primitive' && role !== 'shell') {
       fail('Missing procedural mesh prototype for ' + entry.id, 'MCG404', 'P:' + id);
     } else {
-      addPrimitive(entity, '', entry.preview.shape, resolvedSize, color, { opacity, wireframe });
+      addPrimitive(entity, '', entry.preview.shape, resolvedSize, resolvedColor, { opacity, wireframe });
     }
     const labelHeight = resolvedKind === 'person' ? 2.12 : Math.max(0.25, resolvedSize[1] + 0.22);
     const labelRecord = {
@@ -978,18 +990,27 @@ export function compileSpatialLang(source, registry, options = {}) {
         size: ent.size,
         label: ent.label,
         rotation: ent.rotation ?? [0, 0, 0],
+        material: ent.material ?? null,
+        color: ent.color ?? null,
+        opacity: ent.opacity,
+        wireframe: ent.wireframe,
         ruleId: id,
         role: ent.role ?? null,
         lod: ent.lod ?? null,
       });
       generatedIds.push(entity.id);
       if (ent.connects) entity.connects = ent.connects;
+      for (const field of ['roadClass', 'roadTier', 'zone', 'landCover', 'infrastructureType', 'frontageRoadId']) {
+        if (ent[field] != null) entity[field] = ent[field];
+      }
       if (ent.pathPoints) {
         entity.pathPoints = ent.pathPoints;
         for (const primitive of primitives) {
           if (primitive.entityId !== entity.id) continue;
           primitive.pathPoints = ent.pathPoints;
           primitive.connects = ent.connects;
+          primitive.roadClass = ent.roadClass ?? null;
+          primitive.roadTier = ent.roadTier ?? null;
         }
       }
     }
@@ -1001,7 +1022,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       args: statement.args,
       storiesAbove: 0,
       storiesBelow: 0,
-      rulePackVersion: '1.0.0',
+      rulePackVersion: plan.rulePackVersion ?? '2.0.0',
     });
     ruleManifests.push({
       ordinal: ruleCounter,
@@ -1019,8 +1040,15 @@ export function compileSpatialLang(source, registry, options = {}) {
       stock: plan.stock,
       roadTier: plan.roadTier,
       lotM: plan.lotM,
+      density: plan.density,
+      context: plan.context ?? null,
+      occupancy: plan.occupancy ?? null,
+      barrenZones: plan.barrenZones ?? [],
+      infrastructure: plan.infrastructure ?? null,
+      roadPattern: plan.roadPattern ?? null,
+      seedStreams: plan.seedStreams ?? null,
       disclosures: disclosures.map((item) => item.id),
-      rulePackVersion: '1.0.0',
+      rulePackVersion: plan.rulePackVersion ?? '2.0.0',
     });
   }
 
@@ -1284,7 +1312,9 @@ export function compileSpatialLang(source, registry, options = {}) {
     try {
       validateRuleStatement(statement);
     } catch (error) {
-      if (!supportedV38) fail(error.message, error.code ?? 'MCG310', error.site ?? 'R:' + statement.code);
+      if (!supportedV38 || error.code !== 'MCG204') {
+        fail(error.message, error.code ?? 'MCG310', error.site ?? 'R:' + statement.code);
+      }
     }
     if (statement.code === 'hs' || statement.code === 'sty') expandBuilding(statement);
     else if (statement.code === 'city' || statement.code === 'stl') expandCity(statement);
@@ -1449,10 +1479,14 @@ export function compileSpatialLang(source, registry, options = {}) {
       target: target.id,
       start: time,
       end: time,
+      ...(relationCode === 'face' ? { facingApplied: applyFacing } : {}),
     });
     if (relationCode === 'face' && applyFacing) {
       faceEntityToward(subject, target);
       staticFacePairs.push({ source: subject.id, target: target.id });
+    }
+    if (subject.kind === 'person' && DERIVED_POSE_RELATIONS.has(relationCode)) {
+      assignEntityPose(subject, { code: relationCode, index: null });
     }
     if (['on', 'sit', 'lay', 'kne'].includes(relationCode)) {
       moveEntity(subject, target.position);
@@ -1629,13 +1663,13 @@ export function compileSpatialLang(source, registry, options = {}) {
       const actor = resolveReference(clause.actor, [0, 0, 0], 'A:' + statement.line);
       if (actor.kind !== 'person') fail('Act subject must be a person', 'MCG309', 'A:' + statement.line);
       const compiled = { id: actor.id, pose: null, relations: [], waypoints: [] };
+      let derivedPose = null;
       for (const assignment of clause.assignments) {
         if (assignment.type === 'pose') {
           if (!registry.posesByCode.has(assignment.value.code)) fail('Unknown pose ' + assignment.value.code, 'MCG205', 'A:' + statement.line);
           compiled.pose = assignment.value;
           // Apply pose onto the live actor so Scene IR / labels reflect the latest frame pose.
-          actor.pose = { code: assignment.value.code, index: assignment.value.index ?? null };
-          if (actor.labelRecord) actor.labelRecord.pose = actor.pose.code;
+          assignEntityPose(actor, assignment.value);
         } else if (assignment.type === 'relation') {
           compiled.relations.push(addRelation(
             actor.id,
@@ -1645,7 +1679,16 @@ export function compileSpatialLang(source, registry, options = {}) {
             statement.time,
             { applyFacing: false },
           ));
+          if (DERIVED_POSE_RELATIONS.has(assignment.relation)) {
+            derivedPose = { code: assignment.relation, index: null };
+          }
         } else compiled.waypoints.push(assignment.value);
+      }
+      // A physical targeted relation wins regardless of token order. This is
+      // the catalog contract behind sit=/lay=/kne= deriving a body pose.
+      if (derivedPose) {
+        compiled.pose = derivedPose;
+        assignEntityPose(actor, derivedPose);
       }
       frame.actors.push(compiled);
     }

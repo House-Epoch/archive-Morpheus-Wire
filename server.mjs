@@ -29,6 +29,7 @@ const STATIC_FILES = new Map([
   ['/styles.css', resolve(ROOT_DIR, 'public/styles.css')],
   ['/app.js', resolve(ROOT_DIR, 'public/app.js')],
   ['/renderer.js', resolve(ROOT_DIR, 'public/renderer.js')],
+  ['/named-cast-skeleton-preset.js', resolve(ROOT_DIR, 'public/named-cast-skeleton-preset.js')],
   ['/cutaway-policy.js', resolve(ROOT_DIR, 'public/cutaway-policy.js')],
   ['/label-policy.js', resolve(ROOT_DIR, 'public/label-policy.js')],
   ['/world-glb-export.js', resolve(ROOT_DIR, 'public/world-glb-export.js')],

@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+import { NAMED_CAST_SKELETON_PRESET } from '../public/named-cast-skeleton-preset.js';
+
 const ASSET_URL = new URL('../public/assets/named-cast-mannequin.glb', import.meta.url);
 const EXPECTED_SHA256 = 'eb1a60970c243519b0afc203a4b758bba0449c8806d6d40c93e08694c813e27f';
 
@@ -30,6 +32,7 @@ test('named-cast GLB is pinned, self-contained, rigged, and inside its measured 
   const gltf = parseGlb(buffer);
   assert.equal(buffer.length, 101336);
   assert.equal(createHash('sha256').update(buffer).digest('hex'), EXPECTED_SHA256);
+  assert.equal(NAMED_CAST_SKELETON_PRESET.assetSha256, EXPECTED_SHA256);
   assert.equal(gltf.asset.version, '2.0');
   assert.ok(gltf.buffers.every(({ uri }) => uri == null), 'binary payload must remain embedded');
   assert.ok((gltf.images ?? []).every(({ uri }) => uri == null), 'asset must not fetch external images');
@@ -48,6 +51,10 @@ test('named-cast GLB is pinned, self-contained, rigged, and inside its measured 
   assert.deepEqual(position.max.map((value) => Math.round(value * 1e6) / 1e6), [0.808855, 1.65, 0.138038]);
   assert.equal(gltf.skins.length, 1);
   assert.equal(gltf.skins[0].joints.length, 24);
+  assert.deepEqual(
+    gltf.skins[0].joints.map((index) => gltf.nodes[index].name),
+    NAMED_CAST_SKELETON_PRESET.jointOrder,
+  );
   assert.ok(gltf.nodes.some(({ name }) => name === 'headfront'), 'headfront bone preserves the +Z facing cue');
   assert.deepEqual(gltf.animations.map(({ name }) => name), ['Running', 'Walking']);
   assert.deepEqual(gltf.materials ?? [], []);
@@ -55,18 +62,26 @@ test('named-cast GLB is pinned, self-contained, rigged, and inside its measured 
   assert.deepEqual(gltf.images ?? [], []);
 });
 
-test('browser integration pins integrity, lowers the bind-pose arms, and serves only allowlisted local modules', async () => {
-  const [renderer, server] = await Promise.all([
+test('browser integration pins integrity, applies the skeleton preset, and serves only allowlisted local modules', async () => {
+  const [renderer, preset, server] = await Promise.all([
     readFile(new URL('../public/renderer.js', import.meta.url), 'utf8'),
+    readFile(new URL('../public/named-cast-skeleton-preset.js', import.meta.url), 'utf8'),
     readFile(new URL('../server.mjs', import.meta.url), 'utf8'),
   ]);
   assert.match(renderer, /actor\.person\.key_cast/u);
   assert.match(renderer, /sha256-6xpglwwkNRmwr8IDpLdYu6BEnIgG1tQMk\+CGlMgT4n8=/u);
-  assert.match(renderer, /alignNamedCastBone\(root, 'LeftArm', 'LeftForeArm'/u);
+  assert.match(renderer, /resolveNamedCastSkeletonPose\(poseValue\)/u);
+  assert.match(renderer, /this\.namedCastAsset\.sourceHeight/u);
+  assert.match(renderer, /poseAuthoredIndex/u);
+  assert.match(renderer, /Named cast rig signature mismatch/u);
+  assert.match(preset, /spatiallang-humanoid-skeleton-preset/u);
+  assert.match(preset, /Walking/u);
+  assert.match(preset, /Running/u);
   assert.match(renderer, /namedCastKey = primitive\.entityId \?\? String\(primitive\.id \?\? ''\)\.split\(':'\)\[0\]/u);
   assert.match(renderer, /substitutedNamedCast\.has\(namedCastKey\)/u);
   assert.match(renderer, /this\.namedCastAssetPromise = null/u);
   assert.match(server, /\/assets\/named-cast-mannequin\.glb/u);
+  assert.match(server, /\/named-cast-skeleton-preset\.js/u);
   assert.match(server, /model\/gltf-binary/u);
   assert.match(server, /\/vendor\/examples\/jsm\/loaders\/GLTFLoader\.js/u);
   assert.match(server, /THREE_ADDON_FILES/u);
