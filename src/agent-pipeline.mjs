@@ -2,6 +2,7 @@ import { generateSpatialLangWithGrok } from './agent.mjs';
 import { compileSpatialLang, SpatialLangSemanticError } from './mtl/compiler.mjs';
 import { SpatialLangSyntaxError } from './mtl/parser.mjs';
 import { AgentSecurityError, assertSafeAgentSource, scanUserPrompt } from './agent/adversarial.mjs';
+import { primitiveBounds } from './spatial/measurement.mjs';
 
 export const MAX_GENERATION_ATTEMPTS = 3;
 const VALIDATION_RETRY_WARNING = 'Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft.';
@@ -68,6 +69,12 @@ const STRUCTURAL_STACK_ROLES = new Set([
   'window',
 ]);
 const INTENTIONAL_STACKING = /\b(?:cluster(?:ed|ing)?|heap(?:ed|ing)?|overlap(?:ped|ping)?|pile(?:d|s|up)?|stack(?:ed|ing|s)?|same (?:coordinates?|place|position|spot)|on top of (?:each other|one another))\b/u;
+const DESTINATION_CONTRACTS = Object.freeze([
+  Object.freeze({ id: 'barber', mention: /\b(?:barber(?:shop)?|hair[ -]?cut)\b/u, entity: /(?:barber|salon|hair)/u, minimumAreaM2: 12, minimumWidthM: 3, minimumDepthM: 3, minimumHeightM: 2.4 }),
+  Object.freeze({ id: 'grocery', mention: /\b(?:grocer(?:y|ies)|supermarket|food[ -]+store)\b/u, entity: /(?:grocer|market|supermarket)/u, minimumAreaM2: 25, minimumWidthM: 5, minimumDepthM: 5, minimumHeightM: 2.8 }),
+  Object.freeze({ id: 'dojo', mention: /\b(?:dojo|martial[ -]+arts?[ -]+(?:hall|school|studio))\b/u, entity: /(?:dojo|martial|training)/u, minimumAreaM2: 40, minimumWidthM: 6, minimumDepthM: 6, minimumHeightM: 2.8 }),
+  Object.freeze({ id: 'drive-through', mention: /\bdrive[ -]?(?:through|thru)\b/u, entity: /(?:drive[ -]?(?:through|thru)|restaurant|cafe|station)/u, minimumAreaM2: 45, minimumWidthM: 6, minimumDepthM: 6, minimumHeightM: 2.8 }),
+]);
 
 function normalizedBrief(prompt) {
   return String(prompt ?? '')
@@ -88,6 +95,13 @@ function maximumCount(text, expression) {
     if (value != null) maximum = Math.max(maximum, value);
   }
   return maximum;
+}
+
+function mentionedCount(text, pluralPattern) {
+  const explicit = maximumCount(text, new RegExp('\\b(' + COUNT_TOKEN + ')[ -]+(?:' + pluralPattern + ')\\b', 'gu'));
+  if (explicit) return explicit;
+  if (new RegExp('\\bboth[ -]+(?:' + pluralPattern + ')\\b', 'u').test(text)) return 2;
+  return new RegExp('\\b(?:' + pluralPattern + ')\\b', 'u').test(text) ? 1 : 0;
 }
 
 /**
@@ -143,9 +157,45 @@ export function inferAgentQualityRequirements(prompt) {
     || /\b(?:add|include|provide|use)[ -]+(?:an?[ -]+|one[ -]+|two[ -]+|three[ -]+|\d+[ -]+)?(?:camera[ -]+(?:angles?|shots?|views?)|shots?)\b/u.test(text);
   const fullActivation = /\b(?:activate[ -]+(?:the[ -]+)?full[ -]+world|full[ -]+activation|full[ -]+world[ -]+activation|fully[ -]+activate(?:d)?[ -]+(?:the[ -]+)?world|world[ -]+fully[ -]+activate(?:d)?)\b/u.test(text);
   const allowSubgrade = /\b(?:basements?|below[ -]?grade|buried|caves?|subterranean|underground)\b/u.test(text);
+  const minimumWaterways = mentionedCount(text, '(?:streams?|rivers?|canals?|waterways?)');
+  const statedBridges = mentionedCount(text, 'bridges?');
+  // A plural bridge request tied to two named waterways means one crossing per
+  // waterway even when the prose says "bridges across both rivers" instead of
+  // spelling out "two bridges".
+  const minimumBridges = /\bbridges\b/u.test(text) && minimumWaterways > 1
+    ? Math.max(statedBridges, minimumWaterways)
+    : statedBridges;
+  const requiresCrossingTopology = minimumBridges > 0 && minimumWaterways > 0;
+  const hillOccupant = '(?:lives?|lived|living|dwells?|dwelt|resides?|resided|home|house|building|cabin|observatory|residence)';
+  const requiresHillSupport = new RegExp('\\b' + hillOccupant + '\\b[^.]{0,80}\\b(?:on|at)[ -]+(?:the[ -]+)?top[ -]+of[ -]+(?:a[ -]+|the[ -]+)?(?:tall[ -]+)?hill\\b', 'u').test(text)
+    || new RegExp('\\b(?:on|at)[ -]+(?:the[ -]+)?top[ -]+of[ -]+(?:a[ -]+|the[ -]+)?(?:tall[ -]+)?hill\\b[^.]{0,80}\\b' + hillOccupant + '\\b', 'u').test(text);
+  const namedResident = text.match(/\b([a-z][a-z0-9_-]{1,30})[ -]+(?:dwells|dwelt|lived|lives|resided|resides)\b/u)?.[1] ?? null;
+  const hillResidentName = requiresHillSupport && namedResident && !/^(?:he|it|she|they|we)$/u.test(namedResident)
+    ? namedResident
+    : null;
+  const eastLocated = /\b(?:head|go|lies?|located|sits?|travel|towards?)[ -]+(?:to[ -]+)?(?:the[ -]+)?east\b/u.test(text)
+    || /\beast\b[^.]{0,80}\b(?:district|market|plaza|town|village)\b/u.test(text);
+  const westLocated = /\b(?:head|go|lies?|located|sits?|travel|towards?|to)[ -]+(?:the[ -]+)?west\b/u.test(text)
+    || /\bwest\b[^.]{0,80}\b(?:district|dojo|market|plaza|retreat|town|village)\b/u.test(text);
+  const directionalDestinations = eastLocated && westLocated
+    ? Object.freeze({
+        east: /(?:barber|drive[ -]?(?:through|thru)|grocer|market|plaza|town)/u,
+        west: /(?:dojo|martial|retreat|training)/u,
+      })
+    : null;
+  const minimumDirectionalSpanM = directionalDestinations ? 80 : 0;
+  const destinationContracts = DESTINATION_CONTRACTS.filter((contract) => contract.mention.test(text));
+  const minimumCourtyards = /\bcourtyards?\b/u.test(text) ? 1 : 0;
+  const courtyardRoomRing = text.split(/[.;]/u).some((clause) =>
+    /\bcourtyards?\b/u.test(clause)
+      && /\b(?:practice|training)[ -]+rooms?\b/u.test(clause)
+      && /\bsurround(?:ed|ing|s)?\b/u.test(clause),
+  );
+  const minimumCourtyardRoomSides = courtyardRoomRing ? 3 : 0;
 
   if (interiorCamera) minimumRooms = Math.max(minimumRooms, 1);
   if (fullActivation && buildingContext) minimumRooms = Math.max(minimumRooms, 1);
+  if (courtyardRoomRing) minimumRooms = Math.max(minimumRooms, 3);
   if (minimumStories >= 2 && buildingContext && /\b(?:floor[ -]?plan|inside|interior|rooms?)\b/u.test(text)) {
     minimumRooms = Math.max(minimumRooms, minimumStories);
   }
@@ -157,17 +207,188 @@ export function inferAgentQualityRequirements(prompt) {
     fullActivation,
     allowStacking: INTENTIONAL_STACKING.test(text),
     allowSubgrade,
+    minimumBridges,
+    minimumWaterways,
+    requiresCrossingTopology,
+    requiresHillSupport,
+    hillResidentName,
+    minimumDirectionalSpanM,
+    directionalDestinations,
+    destinationContracts,
+    minimumCourtyards,
+    minimumCourtyardRoomSides,
   });
 }
 
-function representativeEntities(scene) {
+function representativeEntities(scene, worldState = null) {
   const byId = new Map();
+  const roots = new Map((worldState?.entities ?? []).map((entity) => [entity.id, entity]));
   for (const primitive of scene?.primitives ?? []) {
     const id = primitive?.entityId ?? primitive?.id;
-    if (!id || byId.has(id) || !Array.isArray(primitive.position)) continue;
-    byId.set(id, primitive);
+    if (!id || !Array.isArray(primitive.position)) continue;
+    const measured = primitiveBounds(primitive);
+    const bounds = {
+      minX: measured.min[0],
+      maxX: measured.max[0],
+      minY: measured.min[1],
+      maxY: measured.max[1],
+      minZ: measured.min[2],
+      maxZ: measured.max[2],
+    };
+    const current = byId.get(id);
+    if (!current) {
+      const anchor = scene?.anchorPositions?.[id];
+      const root = roots.get(id);
+      byId.set(id, {
+        ...primitive,
+        id,
+        position: Array.isArray(root?.position)
+          ? [...root.position]
+          : Array.isArray(anchor)
+            ? [...anchor]
+            : [...primitive.position],
+        rotation: Array.isArray(root?.rotation) ? [...root.rotation] : [...(primitive.rotation ?? [0, 0, 0])],
+        authoredSize: Array.isArray(root?.size) ? [...root.size] : null,
+        parentId: root?.parentId ?? primitive.parentId ?? null,
+        origin: root?.origin ?? null,
+        ruleId: root?.ruleId ?? null,
+        bounds,
+      });
+      continue;
+    }
+    current.bounds.minX = Math.min(current.bounds.minX, bounds.minX);
+    current.bounds.maxX = Math.max(current.bounds.maxX, bounds.maxX);
+    current.bounds.minY = Math.min(current.bounds.minY, bounds.minY);
+    current.bounds.maxY = Math.max(current.bounds.maxY, bounds.maxY);
+    current.bounds.minZ = Math.min(current.bounds.minZ, bounds.minZ);
+    current.bounds.maxZ = Math.max(current.bounds.maxZ, bounds.maxZ);
+  }
+  for (const entity of byId.values()) {
+    entity.size = [
+      entity.bounds.maxX - entity.bounds.minX,
+      entity.bounds.maxY - entity.bounds.minY,
+      entity.bounds.maxZ - entity.bounds.minZ,
+    ];
+    if (!entity.authoredSize) entity.authoredSize = [...entity.size];
   }
   return byId;
+}
+
+function entityFootprintAreaM2(entity) {
+  const size = entity.authoredSize ?? entity.size;
+  return Math.max(0, Number(size[0])) * Math.max(0, Number(size[2]));
+}
+
+function destinationEnvelopePasses(entity, contract) {
+  const size = entity.authoredSize ?? entity.size;
+  const widthM = Number(size[0] ?? 0);
+  const heightM = Number(size[1] ?? 0);
+  const depthM = Number(size[2] ?? 0);
+  const aspectRatio = Math.max(widthM, depthM) / Math.max(0.01, Math.min(widthM, depthM));
+  return widthM >= contract.minimumWidthM
+    && depthM >= contract.minimumDepthM
+    && heightM >= contract.minimumHeightM
+    && widthM * depthM >= contract.minimumAreaM2
+    && aspectRatio <= 5;
+}
+
+function entitySearchText(entity) {
+  return [entity.id, entity.label, entity.semanticId, entity.entityCode]
+    .filter(Boolean)
+    .join(' ')
+    .normalize('NFKC')
+    .toLowerCase();
+}
+
+function pointInsideXz(point, bounds, tolerance = 0.25) {
+  return point[0] >= bounds.minX - tolerance
+    && point[0] <= bounds.maxX + tolerance
+    && point[2] >= bounds.minZ - tolerance
+    && point[2] <= bounds.maxZ + tolerance;
+}
+
+function footprintInsideXz(inner, outer, tolerance = 0.25) {
+  return inner.minX >= outer.minX - tolerance
+    && inner.maxX <= outer.maxX + tolerance
+    && inner.minZ >= outer.minZ - tolerance
+    && inner.maxZ <= outer.maxZ + tolerance;
+}
+
+function footprintsOverlapXz(left, right, tolerance = 0.1) {
+  const overlapX = Math.min(left.maxX, right.maxX) - Math.max(left.minX, right.minX);
+  const overlapZ = Math.min(left.maxZ, right.maxZ) - Math.max(left.minZ, right.minZ);
+  return overlapX > tolerance && overlapZ > tolerance;
+}
+
+function courtyardRoomSideCount(courtyard, rooms) {
+  const sides = new Set();
+  for (const room of rooms) {
+    const dx = Number(room.position[0]) - Number(courtyard.position[0]);
+    const dz = Number(room.position[2]) - Number(courtyard.position[2]);
+    if (Math.hypot(dx, dz) > 24 || Math.hypot(dx, dz) < 0.5) continue;
+    if (footprintsOverlapXz(room.bounds, courtyard.bounds)) continue;
+    sides.add(Math.abs(dx) > Math.abs(dz) ? (dx >= 0 ? 'e' : 'w') : (dz >= 0 ? 's' : 'n'));
+  }
+  return sides.size;
+}
+
+function localHorizontalPoint(entity, point) {
+  const yaw = Number(entity.rotation?.[0] ?? 0) * Math.PI / 180;
+  const dx = Number(point[0]) - Number(entity.position[0]);
+  const dz = Number(point[2]) - Number(entity.position[2]);
+  return [dx * Math.cos(yaw) - dz * Math.sin(yaw), dx * Math.sin(yaw) + dz * Math.cos(yaw)];
+}
+
+function horizontalPrincipalAxis(entity) {
+  const size = entity.authoredSize ?? entity.size;
+  const yaw = Number(entity.rotation?.[0] ?? 0) * Math.PI / 180;
+  return size[0] >= size[2]
+    ? [Math.cos(yaw), -Math.sin(yaw)]
+    : [Math.sin(yaw), Math.cos(yaw)];
+}
+
+function crossingGeometryMatches(bridge, waterway) {
+  const waterSize = waterway.authoredSize ?? waterway.size;
+  const bridgeSize = bridge.authoredSize ?? bridge.size;
+  const [localX, localZ] = localHorizontalPoint(waterway, bridge.position);
+  if (Math.abs(localX) > waterSize[0] / 2 + 0.25 || Math.abs(localZ) > waterSize[2] / 2 + 0.25) return false;
+
+  const bridgeAxis = horizontalPrincipalAxis(bridge);
+  const waterAxis = horizontalPrincipalAxis(waterway);
+  const parallelDot = Math.abs(bridgeAxis[0] * waterAxis[0] + bridgeAxis[1] * waterAxis[1]);
+  if (parallelDot > Math.sin(20 * Math.PI / 180)) return false;
+
+  const bridgeSpanM = Math.max(bridgeSize[0], bridgeSize[2]);
+  const waterWidthM = Math.min(waterSize[0], waterSize[2]);
+  if (bridgeSpanM + 1e-6 < waterWidthM + 0.5) return false;
+
+  const waterTopY = Number(waterway.position[1]) + Number(waterSize[1] ?? 0);
+  return Math.abs(Number(bridge.position[1]) - waterTopY) <= 1;
+}
+
+function matchedCrossingCount(bridges, waterways) {
+  const unused = new Set(waterways.map((_, index) => index));
+  let matched = 0;
+  for (const bridge of bridges) {
+    let chosen = -1;
+    let chosenDistance = Infinity;
+    waterways.forEach((waterway, index) => {
+      if (!unused.has(index) || !crossingGeometryMatches(bridge, waterway)) return;
+      const distance = Math.hypot(
+        bridge.position[0] - waterway.position[0],
+        bridge.position[2] - waterway.position[2],
+      );
+      if (distance < chosenDistance) {
+        chosen = index;
+        chosenDistance = distance;
+      }
+    });
+    if (chosen >= 0) {
+      unused.delete(chosen);
+      matched += 1;
+    }
+  }
+  return matched;
 }
 
 function excessiveHeterogeneousStack(entities) {
@@ -200,27 +421,97 @@ function excessiveHeterogeneousStack(entities) {
 export function evaluateAgentSceneQuality(prompt, compiled) {
   const requirements = inferAgentQualityRequirements(prompt);
   const scene = compiled?.scene ?? {};
-  const entities = representativeEntities(scene);
+  const entities = representativeEntities(scene, compiled?.worldState);
   const roomIds = new Set();
   const floorLevels = new Set();
   const semanticTypes = new Set();
+  const bridges = [];
+  const waterways = [];
+  const hills = [];
+  const rooms = [];
+  const courtyards = [];
   for (const [id, entity] of entities) {
-    if (entity.role === 'room') roomIds.add(id);
+    const semantic = String(entity.semanticId ?? '');
+    const searchText = entitySearchText(entity);
+    if (entity.role === 'room' || semantic.includes('building.room')) {
+      roomIds.add(id);
+      rooms.push(entity);
+    }
     if ((entity.role === 'floor' || entity.role === 'room') && Number.isFinite(Number(entity.floor))) {
       floorLevels.add(Number(entity.floor));
     }
     if (entity.semanticId || entity.entityCode) semanticTypes.add(entity.semanticId ?? entity.entityCode);
+    if (semantic.includes('bridge')) bridges.push(entity);
+    if (semantic.includes('water_plane')) waterways.push(entity);
+    if (semantic.includes('terrain.hill')) hills.push(entity);
+    if (/\bcourtyard\b/u.test(searchText)) courtyards.push(entity);
   }
   let manifestStories = 0;
   for (const rule of compiled?.resolutionManifest?.rules ?? []) {
     if (Number.isFinite(Number(rule.storiesAbove))) manifestStories = Math.max(manifestStories, Number(rule.storiesAbove));
   }
+  const matchedCrossings = matchedCrossingCount(bridges, waterways);
+  const supportedHillBuildings = hills.reduce((count, hill) => {
+    const topY = hill.bounds.maxY;
+    const supported = [...entities.values()].some((entity) => {
+      if (entity.id === hill.id || !footprintInsideXz(entity.bounds, hill.bounds, 0.25)) return false;
+      const semantic = String(entity.semanticId ?? '');
+      const isBuildingScale = semantic.includes('building.')
+        || semantic.includes('building.room')
+        || /(?:home|house|cabin|observatory|residence)/u.test(entitySearchText(entity));
+      const intendedResident = !requirements.hillResidentName
+        || entitySearchText(entity).includes(requirements.hillResidentName);
+      return isBuildingScale && intendedResident && Math.abs(Number(entity.position[1]) - topY) <= 0.5;
+    });
+    return count + Number(supported);
+  }, 0);
+  const destinationMetrics = requirements.destinationContracts.map((contract) => {
+    const candidates = [...entities.values()].filter((entity) => contract.entity.test(entitySearchText(entity)));
+    const largestAreaM2 = candidates.reduce((largest, entity) => Math.max(largest, entityFootprintAreaM2(entity)), 0);
+    const validCandidates = candidates.filter((entity) => destinationEnvelopePasses(entity, contract));
+    const largestSizeM = candidates
+      .map((entity) => entity.authoredSize ?? entity.size)
+      .sort((left, right) => (right[0] * right[2]) - (left[0] * left[2]))[0] ?? [0, 0, 0];
+    return {
+      id: contract.id,
+      candidates: candidates.length,
+      validCandidates: validCandidates.length,
+      largestAreaM2,
+      largestSizeM,
+      minimumAreaM2: contract.minimumAreaM2,
+      minimumSizeM: [contract.minimumWidthM, contract.minimumHeightM, contract.minimumDepthM],
+    };
+  });
+  const eastCandidates = requirements.directionalDestinations
+    ? [...entities.values()].filter((entity) => requirements.directionalDestinations.east.test(entitySearchText(entity)))
+    : [];
+  const westCandidates = requirements.directionalDestinations
+    ? [...entities.values()].filter((entity) => requirements.directionalDestinations.west.test(entitySearchText(entity)))
+    : [];
+  const directionalSpanM = eastCandidates.length && westCandidates.length
+    ? Math.min(...eastCandidates.map((entity) => Number(entity.position[0])))
+      - Math.max(...westCandidates.map((entity) => Number(entity.position[0])))
+    : 0;
+  const courtyardRoomSides = courtyards.reduce(
+    (largest, courtyard) => Math.max(largest, courtyardRoomSideCount(courtyard, rooms)),
+    0,
+  );
   const metrics = Object.freeze({
     rooms: roomIds.size,
     stories: Math.max(floorLevels.size, manifestStories),
     cameras: Array.isArray(scene.cameras) ? scene.cameras.length : 0,
     entities: entities.size,
     semanticTypes: semanticTypes.size,
+    bridges: bridges.length,
+    waterways: waterways.length,
+    matchedCrossings,
+    supportedHillBuildings,
+    directionalSpanM,
+    directionalEastCandidates: eastCandidates.length,
+    directionalWestCandidates: westCandidates.length,
+    destinations: Object.freeze(destinationMetrics),
+    courtyards: courtyards.length,
+    courtyardRoomSides,
   });
   const issues = [];
   if (requirements.minimumRooms > metrics.rooms) {
@@ -231,6 +522,49 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
   }
   if (requirements.minimumCameras > metrics.cameras) {
     issues.push({ check: 'cameras', expected: requirements.minimumCameras, actual: metrics.cameras });
+  }
+  if (requirements.minimumBridges > metrics.bridges) {
+    issues.push({ check: 'bridges', expected: requirements.minimumBridges, actual: metrics.bridges });
+  }
+  if (requirements.minimumWaterways > metrics.waterways) {
+    issues.push({ check: 'waterways', expected: requirements.minimumWaterways, actual: metrics.waterways });
+  }
+  if (requirements.requiresCrossingTopology) {
+    const expected = Math.min(requirements.minimumBridges, requirements.minimumWaterways);
+    if (metrics.matchedCrossings < expected) {
+      issues.push({ check: 'crossing-topology', expected, actual: metrics.matchedCrossings });
+    }
+  }
+  if (requirements.requiresHillSupport && metrics.supportedHillBuildings < 1) {
+    issues.push({ check: 'hill-support', expected: 1, actual: metrics.supportedHillBuildings });
+  }
+  if (requirements.minimumDirectionalSpanM > metrics.directionalSpanM) {
+    issues.push({ check: 'directional-span-m', expected: requirements.minimumDirectionalSpanM, actual: Math.round(metrics.directionalSpanM * 100) / 100 });
+  }
+  if (requirements.minimumCourtyards > metrics.courtyards) {
+    issues.push({ check: 'courtyard', expected: requirements.minimumCourtyards, actual: metrics.courtyards });
+  }
+  if (requirements.minimumCourtyardRoomSides > metrics.courtyardRoomSides) {
+    issues.push({ check: 'courtyard-room-ring', expected: requirements.minimumCourtyardRoomSides, actual: metrics.courtyardRoomSides });
+  }
+  for (const destination of metrics.destinations) {
+    if (destination.candidates === 0) {
+      issues.push({ check: 'destination-' + destination.id, expected: destination.minimumAreaM2, actual: 0, unit: 'm2' });
+    } else if (destination.largestAreaM2 + 1e-6 < destination.minimumAreaM2) {
+      issues.push({
+        check: 'destination-' + destination.id + '-area-m2',
+        expected: destination.minimumAreaM2,
+        actual: Math.round(destination.largestAreaM2 * 100) / 100,
+        unit: 'm2',
+      });
+    } else if (destination.validCandidates === 0) {
+      issues.push({
+        check: 'destination-' + destination.id + '-envelope',
+        expected: destination.minimumSizeM,
+        actual: destination.largestSizeM,
+        unit: 'm',
+      });
+    }
   }
   if (requirements.fullActivation && metrics.entities < 10) {
     issues.push({ check: 'activation-entities', expected: 10, actual: metrics.entities });
@@ -263,6 +597,14 @@ export class AgentQualityError extends Error {
     if (checks.has('rooms')) actions.push('materialize the requested distinct rooms with room/building assemblies');
     if (checks.has('stories')) actions.push('use a multi-story assembly with the requested realized story count');
     if (checks.has('cameras')) actions.push('author at least one requested K camera line');
+    if (checks.has('bridges')) actions.push('materialize every requested bridge as a bridge-scale mesh');
+    if (checks.has('waterways')) actions.push('materialize every requested river or stream as a distinct measured waterway');
+    if (checks.has('crossing-topology')) actions.push('center one bridge on each distinct waterway and make its span exceed the water width');
+    if (checks.has('hill-support')) actions.push('place the hill at its base elevation and set the supported building base exactly on the calculated hill top');
+    if (checks.has('directional-span-m')) actions.push('preserve east as +X and west as -X with the requested regional separation');
+    if (checks.has('courtyard')) actions.push('materialize the named courtyard as a measured floor or plaza entity');
+    if (checks.has('courtyard-room-ring')) actions.push('place non-overlapping practice rooms on at least three distinct sides of the courtyard');
+    if ([...checks].some((check) => check.startsWith('destination-'))) actions.push('represent each named destination with a building- or room-scale assembly rather than a lone prop');
     if (checks.has('activation-entities') || checks.has('activation-variety')) actions.push('activate more varied renderable world content');
     if (checks.has('xz-stack')) actions.push('spread heterogeneous entities across distinct XZ positions or solver-managed interiors');
     if (checks.has('buried-content')) actions.push('keep ground-level site content at @x,0,z and reserve negative Y for requested below-grade spaces');

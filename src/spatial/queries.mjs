@@ -9,48 +9,14 @@ import {
   candidatePrimitives,
   querySegmentCandidates,
 } from './index.mjs';
+import { primitiveBounds as measurePrimitiveBounds } from './measurement.mjs';
 
 export const FACE_HEIGHT_M = 1.55;
 export const ACTOR_RADIUS_M = 0.35;
 export const CLR_HALF_WIDTH_M = ACTOR_RADIUS_M; // corridor half-width = actor radius
 
 export { buildSpatialIndex, querySegmentCandidates, candidatePrimitives };
-
-/**
- * Axis-aligned bounds in world space from a primitive (center + size/radius).
- */
-export function primitiveBounds(primitive) {
-  const cx = primitive.position[0];
-  const cy = primitive.position[1];
-  const cz = primitive.position[2];
-  let hx;
-  let hy;
-  let hz;
-  if (primitive.shape === 'sphere') {
-    const r = primitive.radius ?? 0.5;
-    hx = hy = hz = r;
-  } else if (primitive.shape === 'cylinder' || primitive.shape === 'cone') {
-    const r = primitive.radius ?? 0.5;
-    const h = primitive.height ?? 1;
-    hx = hz = r;
-    hy = h / 2;
-  } else {
-    // box (and default): size is full extents
-    const sx = primitive.size?.[0] ?? 1;
-    const sy = primitive.size?.[1] ?? 1;
-    const sz = primitive.size?.[2] ?? 1;
-    hx = sx / 2;
-    hy = sy / 2;
-    hz = sz / 2;
-  }
-  return {
-    id: primitive.entityId ?? primitive.id,
-    min: [cx - hx, cy - hy, cz - hz],
-    max: [cx + hx, cy + hy, cz + hz],
-    opacity: primitive.opacity ?? 1,
-    wireframe: Boolean(primitive.wireframe),
-  };
-}
+export const primitiveBounds = measurePrimitiveBounds;
 
 /** Opaque occupancy: non-wireframe and opacity ≥ 0.99 (ND-009). */
 export function isOpaqueOccluder(bounds) {
@@ -104,9 +70,15 @@ export function segmentHitsAabb(ax, ay, az, bx, by, bz, min, max) {
  * Line-of-sight at face height. Endpoints (left/right entity ids) never occlude themselves.
  */
 export function queryVis(left, right, primitives, options = {}) {
-  const faceY = options.faceHeight ?? FACE_HEIGHT_M;
-  const a = [left.position[0], faceY, left.position[2]];
-  const b = [right.position[0], faceY, right.position[2]];
+  const faceHeightM = Number.isFinite(options.faceHeightM)
+    ? options.faceHeightM
+    : Number.isFinite(options.faceHeight)
+      ? options.faceHeight
+      : FACE_HEIGHT_M;
+  const leftEyeHeightM = Number.isFinite(options.leftEyeHeightM) ? options.leftEyeHeightM : faceHeightM;
+  const rightEyeHeightM = Number.isFinite(options.rightEyeHeightM) ? options.rightEyeHeightM : faceHeightM;
+  const a = [left.position[0], left.position[1] + leftEyeHeightM, left.position[2]];
+  const b = [right.position[0], right.position[1] + rightEyeHeightM, right.position[2]];
   const exclude = new Set([left.id, right.id]);
 
   let bestT = Infinity;
@@ -133,9 +105,19 @@ export function queryVis(left, right, primitives, options = {}) {
   }
 
   if (blocker) {
-    return { visible: false, blocker, faceHeightM: faceY };
+    return {
+      visible: false,
+      blocker,
+      faceHeightM,
+      eyePositionsM: { left: a, right: b },
+    };
   }
-  return { visible: true, blocker: null, faceHeightM: faceY };
+  return {
+    visible: true,
+    blocker: null,
+    faceHeightM,
+    eyePositionsM: { left: a, right: b },
+  };
 }
 
 /**

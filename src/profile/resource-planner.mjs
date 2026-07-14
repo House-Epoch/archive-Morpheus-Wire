@@ -26,14 +26,19 @@ export function loadExecutionProfile(path = PROFILE_PATH) {
 export function estimatePrimitiveTriangles(primitive) {
   if (!primitive) return 12;
   if (primitive.shape === 'sphere') {
-    const w = 16;
-    const h = 12;
-    return w * h * 2;
+    const w = primitive.segments ?? 16;
+    const h = primitive.segments == null ? 12 : Math.max(8, Math.round(w * 0.75));
+    return 2 * w * (h - 1);
   }
-  if (primitive.shape === 'cylinder') return 12 * 4; // side + caps approx
-  if (primitive.shape === 'cone') return 12 * 2;
+  if (primitive.shape === 'cylinder') return (primitive.segments ?? 12) * 4; // side + two caps
+  if (primitive.shape === 'cone') return (primitive.segments ?? 12) * 2; // side + base cap
   // box default
   return 12;
+}
+
+/** Match public/renderer.js materialKey so budgeted draw calls match browser groups. */
+export function materialClassForPrimitive(primitive) {
+  return String(primitive?.semanticId || '').includes('vehicle') ? 'vehicle' : 'standard';
 }
 
 export function geometryMaterialKey(primitive) {
@@ -46,6 +51,7 @@ export function geometryMaterialKey(primitive) {
     primitive.color,
     primitive.opacity,
     primitive.wireframe,
+    materialClassForPrimitive(primitive),
   ].join('|');
 }
 

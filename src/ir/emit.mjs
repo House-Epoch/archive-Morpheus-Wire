@@ -3,6 +3,11 @@
  * Keeps wire revision 0.1.1 frozen-frame semantics; motion reserved.
  */
 
+import {
+  sceneMeasurementMetadata,
+  validateSceneMeasurements,
+} from '../spatial/measurement.mjs';
+
 export const SCENE_IR_FORMAT = 'spatiallang-scene-ir';
 export const SCENE_IR_VERSION = 'spatiallang.scene-ir.0.1.1';
 export const TIMELINE_IR_FORMAT = 'spatiallang-timeline-ir';
@@ -64,6 +69,7 @@ export function buildSceneIr({
     formatVersion: '0.1.1',
     version: SCENE_IR_VERSION,
     coordinateSystem: COORDINATE_SYSTEM,
+    ...sceneMeasurementMetadata(),
     seed,
     timeOfDay,
     worldHash: worldHash ?? stats.worldHash ?? null,
@@ -99,5 +105,6 @@ export function validateSceneIrShape(scene) {
   if (!Array.isArray(scene?.labels)) issues.push('labels');
   if (!scene?.timeline || scene.timeline.format !== TIMELINE_IR_FORMAT) issues.push('timeline');
   if (scene?.timeline?.motion?.status !== 'reserved') issues.push('motion-reserved');
+  issues.push(...validateSceneMeasurements(scene).issues);
   return { ok: issues.length === 0, issues };
 }

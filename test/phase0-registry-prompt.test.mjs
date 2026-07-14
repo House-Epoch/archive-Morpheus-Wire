@@ -13,6 +13,7 @@ import {
   renderPromptModule,
   writePromptArtifacts,
 } from '../src/prompt/generator.mjs';
+import { PROMPT_REGISTRY_CONFIG } from '../src/prompt/registry-config.mjs';
 import {
   editDistance,
   fixtureSha256,
@@ -109,7 +110,8 @@ async function candidateWithFixture(stagingDirectory, overrides = {}) {
 }
 
 test('canonical registry publishes the complete v3.8 module inventory and fixed profiles', () => {
-  assert.equal(registry.prompt.designVersion, '3.8.2');
+  assert.equal(registry.prompt.designVersion, PROMPT_REGISTRY_CONFIG.designVersion);
+  assert.deepEqual(registry.prompt, PROMPT_REGISTRY_CONFIG);
   assert.deepEqual(
     registry.prompt.modules.map((module) => module.id),
     ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'],

@@ -61,6 +61,54 @@ function formatBytes(bytes) {
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
+function roundedMeters(value, digits = 2) {
+  const factor = 10 ** digits;
+  return Math.round(Number(value || 0) * factor) / factor;
+}
+
+function niceScaleLength(value) {
+  const safe = Math.max(0.01, Number(value) || 1);
+  const magnitude = 10 ** Math.floor(Math.log10(safe));
+  const normalized = safe / magnitude;
+  const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  return step * magnitude;
+}
+
+function metricBoundsForPrimitive(primitive) {
+  // Align with src/spatial/measurement.mjs::primitiveBounds:
+  // explicit size is the final meter envelope; scale only applies to legacy
+  // radius/height-only primitives that omit size.
+  const hasAuthoritativeSize =
+    Array.isArray(primitive.size) &&
+    primitive.size.length === 3 &&
+    primitive.size.every((component) => typeof component === 'number' && Number.isFinite(component) && component > 0);
+  let width = hasAuthoritativeSize ? primitive.size[0] : (primitive.radius ? primitive.radius * 2 : 1);
+  let height = hasAuthoritativeSize
+    ? primitive.size[1]
+    : (primitive.height ?? (primitive.radius ? primitive.radius * 2 : 1));
+  let depth = hasAuthoritativeSize ? primitive.size[2] : (primitive.radius ? primitive.radius * 2 : 1);
+  if (!hasAuthoritativeSize && Array.isArray(primitive.scale) && primitive.scale.length === 3) {
+    width *= Math.abs(primitive.scale[0] ?? 1);
+    height *= Math.abs(primitive.scale[1] ?? 1);
+    depth *= Math.abs(primitive.scale[2] ?? 1);
+  }
+  const half = new THREE.Vector3(width / 2, height / 2, depth / 2);
+  const center = new THREE.Vector3(...primitive.position);
+  const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, (primitive.rotation?.[0] ?? 0) * DEG);
+  const pitch = new THREE.Quaternion().setFromAxisAngle(X_AXIS, (primitive.rotation?.[1] ?? 0) * DEG);
+  const roll = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, -(primitive.rotation?.[2] ?? 0) * DEG);
+  const rotation = yaw.multiply(pitch).multiply(roll);
+  const bounds = new THREE.Box3();
+  for (const x of [-half.x, half.x]) {
+    for (const y of [-half.y, half.y]) {
+      for (const z of [-half.z, half.z]) {
+        bounds.expandByPoint(new THREE.Vector3(x, y, z).applyQuaternion(rotation).add(center));
+      }
+    }
+  }
+  return bounds;
+}
+
 function geometryKey(primitive) {
   return JSON.stringify({
     shape: primitive.shape,
@@ -72,7 +120,8 @@ function geometryKey(primitive) {
 }
 
 function materialKey(primitive) {
-  return [primitive.color, primitive.opacity, primitive.wireframe].join('|');
+  const materialClass = String(primitive.semanticId || '').includes('vehicle') ? 'vehicle' : 'standard';
+  return [primitive.color, primitive.opacity, primitive.wireframe, materialClass].join('|');
 }
 
 // ---------- layout geometry (aligned with SpatialLang viewer_label_layout_harness) ----------
@@ -411,6 +460,7 @@ export class SpatialLangRenderer {
     this.drag = null;
     this.compiledGpuEstimate = 0;
     this.compiledEntityCount = 0;
+    this.sceneMeasurement = { units: 'm', metersPerUnit: 1, bounds: null };
     this.labels = [];
     this.semanticEntries = new Map(); // entityId -> entry
     this.layoutState = { mode: 'direct', layouts: [], leaders: [], visibleIds: [] };
@@ -418,6 +468,7 @@ export class SpatialLangRenderer {
     this.shotIndex = 0;
     this.shotLocked = false; // when true, orbit drag temporarily overrides until next shot apply
     this.shotHiddenEntityIds = new Set();
+    this.activeWallCutaway = null;
     this.navigationMode = 'orbit';
     this.lastSceneIr = null;
     this.degradationLevel = 0;
@@ -432,6 +483,7 @@ export class SpatialLangRenderer {
     this.labelCanvas.dataset.suppressedLabelCount = '0';
     this.labelCanvas.dataset.personLabelCount = '0';
     this.labelCanvas.dataset.layoutMode = 'direct';
+    this.labelCanvas.dataset.scaleBarM = '1';
 
     // Scratch vectors (avoid per-frame alloc)
     this._v = new THREE.Vector3();
@@ -486,13 +538,23 @@ export class SpatialLangRenderer {
     ground.userData.semanticId = 'ground:plane';
     this.scene.add(ground);
 
-    const grid = new THREE.GridHelper(160, 80, '#39434e', '#202832');
-    grid.position.y = 0.005;
-    grid.material.transparent = true;
-    grid.material.opacity = 0.56;
-    grid.material.depthWrite = false;
-    grid.userData.semanticId = 'ground:grid';
-    this.scene.add(grid);
+    // Metric drafting grid: one minor division is exactly 1 m; the stronger
+    // overlay marks 5 m. Both use the same world-unit contract as Scene IR.
+    const minorGrid = new THREE.GridHelper(160, 160, '#313b45', '#313b45');
+    minorGrid.position.y = 0.004;
+    minorGrid.material.transparent = true;
+    minorGrid.material.opacity = 0.24;
+    minorGrid.material.depthWrite = false;
+    minorGrid.userData.semanticId = 'ground:grid:1m';
+    const majorGrid = new THREE.GridHelper(160, 32, '#4c5964', '#4c5964');
+    majorGrid.position.y = 0.006;
+    majorGrid.material.transparent = true;
+    majorGrid.material.opacity = 0.58;
+    majorGrid.material.depthWrite = false;
+    majorGrid.userData.semanticId = 'ground:grid:5m';
+    this.scene.add(minorGrid, majorGrid);
+    this.canvas.dataset.gridMinorM = '1';
+    this.canvas.dataset.gridMajorM = '5';
 
     this.raycaster = new THREE.Raycaster();
     if (this.raycaster.params) {
@@ -709,15 +771,27 @@ export class SpatialLangRenderer {
     const portal = (this.lastSceneIr?.primitives || []).find(
       (primitive) => primitive.entityCode === 'dr' || primitive.role === 'door' || String(primitive.semanticId || '').includes('door'),
     );
-    const origin = portal?.position ?? [this.target.x, 0, this.target.z];
+    const portalId = portal?.entityId ?? portal?.id;
+    const origin = this.lastSceneIr?.anchorPositions?.[portalId]
+      ?? portal?.position
+      ?? [this.target.x, 0, this.target.z];
+    const wallSide = portal?.wallSide;
+    const outward = wallSide === 'e'
+      ? [1, 0]
+      : wallSide === 'w'
+        ? [-1, 0]
+        : wallSide === 's'
+          ? [0, 1]
+          : [0, -1];
     this.navigationMode = 'first-person';
     this.shotLocked = false;
-    this.camera.position.set(origin[0], origin[1] + 1.65, origin[2] + 0.4);
-    this.target.set(origin[0], origin[1] + 1.55, origin[2] - 3);
+    this.camera.position.set(origin[0] + outward[0] * 0.45, origin[1] + 1.65, origin[2] + outward[1] * 0.45);
+    this.target.set(origin[0] - outward[0] * 3, origin[1] + 1.55, origin[2] - outward[1] * 3);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
     this.canvas.dataset.navigationMode = this.navigationMode;
-    this.canvas.dataset.portalEntry = portal?.entityId ?? portal?.id ?? 'fallback';
+    this.canvas.dataset.portalEntry = portalId ?? 'fallback';
+    this.canvas.dataset.portalSide = wallSide ?? 'n';
     this.canvas.focus({ preventScroll: true });
     this.markOverlayDirty();
     this.render();
@@ -739,13 +813,15 @@ export class SpatialLangRenderer {
       return new THREE.BoxGeometry(primitive.size[0], primitive.size[1], primitive.size[2], 1, 1, 1);
     }
     if (primitive.shape === 'sphere') {
-      return new THREE.SphereGeometry(primitive.radius, 16, 12);
+      const widthSegments = primitive.segments ?? 16;
+      const heightSegments = primitive.segments == null ? 12 : Math.max(8, Math.round(widthSegments * 0.75));
+      return new THREE.SphereGeometry(primitive.radius, widthSegments, heightSegments);
     }
     if (primitive.shape === 'cone') {
       return new THREE.ConeGeometry(primitive.radius, primitive.height, primitive.segments ?? 12, 1);
     }
     if (primitive.shape === 'cylinder') {
-      return new THREE.CylinderGeometry(primitive.radius, primitive.radius, primitive.height, 12, 1);
+      return new THREE.CylinderGeometry(primitive.radius, primitive.radius, primitive.height, primitive.segments ?? 12, 1);
     }
     return new THREE.BoxGeometry(1, 1, 1);
   }
@@ -819,6 +895,7 @@ export class SpatialLangRenderer {
     this.degradationLevel = 0;
     this.compiledGpuEstimate = 0;
     this.compiledEntityCount = 0;
+    this.sceneMeasurement = { units: 'm', metersPerUnit: 1, bounds: null };
     this.clearWorld();
     if (this.navigationMode === 'first-person') {
       this.navigationMode = 'orbit';
@@ -832,6 +909,9 @@ export class SpatialLangRenderer {
       memory: '0 KB',
       visibleLabels: 0,
       layoutMode: 'direct',
+      scale: '1 m grid',
+      sceneWidthM: 0,
+      sceneDepthM: 0,
     });
     this.callbacks.onSelect?.(null);
     this.overlayDirty = true;
@@ -915,6 +995,53 @@ export class SpatialLangRenderer {
     }
   }
 
+  measurePrimitives(primitives = []) {
+    const bounds = new THREE.Box3();
+    for (const primitive of primitives) {
+      if (primitive.visible === false) continue;
+      bounds.union(metricBoundsForPrimitive(primitive));
+    }
+    if (bounds.isEmpty()) {
+      return {
+        empty: true,
+        min: [0, 0, 0],
+        max: [0, 0, 0],
+        size: [0, 0, 0],
+        center: [0, 0, 0],
+        diagonalM: 0,
+      };
+    }
+    const size = bounds.getSize(new THREE.Vector3());
+    const center = bounds.getCenter(new THREE.Vector3());
+    return {
+      empty: false,
+      min: bounds.min.toArray().map((value) => roundedMeters(value, 3)),
+      max: bounds.max.toArray().map((value) => roundedMeters(value, 3)),
+      size: size.toArray().map((value) => roundedMeters(value, 3)),
+      center: center.toArray().map((value) => roundedMeters(value, 3)),
+      diagonalM: roundedMeters(size.length(), 3),
+    };
+  }
+
+  measurementForEntry(entry, fallbackPrimitive) {
+    const primitives = entry?.primitives?.length ? entry.primitives : fallbackPrimitive ? [fallbackPrimitive] : [];
+    const bounds = this.measurePrimitives(primitives);
+    const id = entry?.id ?? fallbackPrimitive?.entityId ?? fallbackPrimitive?.id;
+    const anchor = this.lastSceneIr?.anchorPositions?.[id];
+    const position = Array.isArray(anchor)
+      ? anchor.map((value) => roundedMeters(value, 3))
+      : [bounds.center[0], bounds.min[1], bounds.center[2]];
+    return {
+      units: 'm',
+      position,
+      widthM: bounds.size[0],
+      heightM: bounds.size[1],
+      depthM: bounds.size[2],
+      footprintAreaM2: roundedMeters(bounds.size[0] * bounds.size[2], 2),
+      bounds,
+    };
+  }
+
   loadScene(sceneIr, options = {}) {
     if (!this.available || this.contextLost) return;
     // Keep original IR for context restore / degradation rebuilds.
@@ -931,6 +1058,17 @@ export class SpatialLangRenderer {
       this.degradationLevel = options.degradationLevel;
     }
     this.clearWorld();
+    const units = sceneIr.units ?? 'm';
+    const metersPerUnit = sceneIr.metersPerUnit ?? 1;
+    if (units !== 'm' || metersPerUnit !== 1) {
+      throw new TypeError('Scene IR must use one meter per world unit');
+    }
+    const measuredBounds = this.measurePrimitives(sceneIr.primitives || []);
+    this.sceneMeasurement = { units, metersPerUnit, bounds: measuredBounds };
+    this.canvas.dataset.units = units;
+    this.canvas.dataset.metersPerUnit = String(metersPerUnit);
+    this.canvas.dataset.sceneWidthM = String(measuredBounds.size[0]);
+    this.canvas.dataset.sceneDepthM = String(measuredBounds.size[2]);
     this.applyEnvironment(sceneIr.timeOfDay);
     this.compiledGpuEstimate = sceneIr.stats?.estimatedGpuBytes ?? 0;
     this.compiledEntityCount = sceneIr.stats?.entities ?? sceneIr.labels?.length ?? sceneIr.primitives.length;
@@ -988,13 +1126,15 @@ export class SpatialLangRenderer {
     } else {
       this.fitCamera();
     }
-    // Auto-degrade when compile-time estimates approach GPU/draw pressure.
+    // Auto-degrade only when the published low-RAM profile is genuinely under
+    // pressure. Its budgets are 200 draw calls and 1.5M resident triangles;
+    // the previous 120-call threshold hollowed otherwise-valid interiors.
     if (!options.preserveDegradation && sceneIr.resourcePlan?.estimates) {
       const est = sceneIr.resourcePlan.estimates;
       let level = 0;
-      if ((est.residentTriangles || 0) > 500_000) level = Math.max(level, 1);
-      if ((est.drawCallsPerFrame || 0) > 120) level = Math.max(level, 1);
-      if ((est.residentTriangles || 0) > 900_000) level = Math.max(level, 2);
+      if ((est.residentTriangles || 0) > 1_275_000) level = Math.max(level, 1);
+      if ((est.drawCallsPerFrame || 0) > 170) level = Math.max(level, 1);
+      if ((est.residentTriangles || 0) > 1_500_000) level = Math.max(level, 2);
       if (level > 0) this.setDegradationLevel(level);
     }
     this.overlayDirty = true;
@@ -1033,12 +1173,87 @@ export class SpatialLangRenderer {
   /**
    * Apply a compiled K-shot (eye/look/fov) from Scene IR.
    */
+  wallSideForRoom(primitive, roomId) {
+    return primitive.wallSideByRoom?.[roomId]
+      ?? primitive.wallSides?.[roomId]
+      ?? primitive.wallOwners?.find((owner) => owner.roomId === roomId)?.side
+      ?? primitive.wallSide
+      ?? String(primitive.entityId ?? primitive.id ?? '').match(/\.wl([nsew])(?:\.|$)/u)?.[1]
+      ?? null;
+  }
+
+  wallBelongsToRoom(primitive, roomId) {
+    if (!roomId) return false;
+    if (primitive.roomId === roomId) return true;
+    if (Array.isArray(primitive.roomIds) && primitive.roomIds.includes(roomId)) return true;
+    return String(primitive.entityId ?? primitive.id ?? '').startsWith(roomId + '.wl');
+  }
+
+  prepareTargetRoomCutaway(shot) {
+    const visibility = shot?.visibility ?? shot?.cutaway;
+    const roomId = visibility?.targetRoomId;
+    if (!roomId || !visibility.hideOccludingNearWalls) return null;
+    const roomAnchor = this.lastSceneIr?.anchorPositions?.[roomId] ?? shot.look;
+    const dx = Number(shot.eye?.[0] ?? 0) - Number(roomAnchor?.[0] ?? 0);
+    const dz = Number(shot.eye?.[2] ?? 0) - Number(roomAnchor?.[2] ?? 0);
+    const side = Math.abs(dx) > Math.abs(dz)
+      ? (dx >= 0 ? 'e' : 'w')
+      : (dz >= 0 ? 's' : 'n');
+    const axis = side === 'e' || side === 'w' ? 0 : 2;
+    const tangentAxis = axis === 0 ? 2 : 0;
+    const floor = Number(visibility.targetFloor ?? (Number(visibility.story ?? 1) - 1));
+    const source = this.lastSceneIr?.primitives ?? [];
+    const targetWalls = source.filter((primitive) =>
+      primitive.role === 'wall'
+        && (primitive.floor == null || primitive.floor === floor)
+        && this.wallBelongsToRoom(primitive, roomId)
+        && this.wallSideForRoom(primitive, roomId) === side,
+    );
+
+    if (targetWalls.length) {
+      const bounds = new THREE.Box3();
+      for (const primitive of targetWalls) bounds.union(metricBoundsForPrimitive(primitive));
+      const min = bounds.min.getComponent(axis);
+      const max = bounds.max.getComponent(axis);
+      return {
+        roomId,
+        side,
+        floor,
+        axis,
+        tangentAxis,
+        plane: (min + max) / 2,
+        normalThicknessM: max - min,
+        tangentMin: bounds.min.getComponent(tangentAxis),
+        tangentMax: bounds.max.getComponent(tangentAxis),
+      };
+    }
+
+    // Compatibility fallback for an older Scene IR without room ownership.
+    const envelope = visibility.roomEnvelopeM ?? [4.5, 4.5];
+    const normalSpan = axis === 0 ? Number(envelope[0] ?? 4.5) : Number(envelope[1] ?? 4.5);
+    const tangentSpan = axis === 0 ? Number(envelope[1] ?? 4.5) : Number(envelope[0] ?? 4.5);
+    const sign = side === 'e' || side === 's' ? 1 : -1;
+    const normalCenter = Number(roomAnchor?.[axis] ?? 0);
+    const tangentCenter = Number(roomAnchor?.[tangentAxis] ?? 0);
+    return {
+      roomId,
+      side,
+      floor,
+      axis,
+      tangentAxis,
+      plane: normalCenter + sign * normalSpan / 2,
+      normalThicknessM: 0.15,
+      tangentMin: tangentCenter - tangentSpan / 2 - 0.35,
+      tangentMax: tangentCenter + tangentSpan / 2 + 0.35,
+    };
+  }
+
   primitiveHiddenForShot(primitive, shot) {
     const visibility = shot?.visibility ?? shot?.cutaway;
     if (!visibility) return false;
     const code = primitive.entityCode;
     const role = primitive.role;
-    const requestedFloor = Number(visibility.story ?? 1) - 1;
+    const requestedFloor = Number(visibility.targetFloor ?? (Number(visibility.story ?? 1) - 1));
     if (visibility.interior && Number.isFinite(primitive.floor) && primitive.floor > requestedFloor) return true;
     if (visibility.hideCeiling && (code === 'cov' || code === 'clg' || role === 'ceiling')) return true;
     // Multi-story buildings use the next floor slab as the physical ceiling of
@@ -1046,13 +1261,30 @@ export class SpatialLangRenderer {
     if (visibility.hideCeiling && role === 'floor' && primitive.floor === requestedFloor + 1) return true;
     if (visibility.hideRoof && (code === 'rf' || role === 'roof')) return true;
     if (visibility.hideOccludingNearWalls && role === 'wall') {
-      return primitive.floor == null || primitive.floor === requestedFloor;
+      if (primitive.floor != null && primitive.floor !== requestedFloor) return false;
+      const targetRoomId = visibility.targetRoomId;
+      if (!targetRoomId) return primitive.floor == null || primitive.floor === requestedFloor;
+      const cutaway = this.activeWallCutaway;
+      if (!cutaway) return false;
+      const bounds = metricBoundsForPrimitive(primitive);
+      const normalMin = bounds.min.getComponent(cutaway.axis);
+      const normalMax = bounds.max.getComponent(cutaway.axis);
+      const normalCenter = (normalMin + normalMax) / 2;
+      const normalTolerance = Math.max(0.25, (normalMax - normalMin + cutaway.normalThicknessM) / 2 + 0.05);
+      const tangentMin = bounds.min.getComponent(cutaway.tangentAxis);
+      const tangentMax = bounds.max.getComponent(cutaway.tangentAxis);
+      const tangentOverlap = Math.min(tangentMax, cutaway.tangentMax) - Math.max(tangentMin, cutaway.tangentMin);
+      // This also removes the coincident opposite-room copy in legacy plans,
+      // while retaining every other wall on the target floor.
+      return Math.abs(normalCenter - cutaway.plane) <= normalTolerance && tangentOverlap > 0.02;
     }
     return false;
   }
 
   applyShotVisibility(shot) {
     this.shotHiddenEntityIds.clear();
+    this.activeWallCutaway = null;
+    this.activeWallCutaway = this.prepareTargetRoomCutaway(shot);
     for (const mesh of this.selectableMeshes) {
       const primitives = mesh.userData.primitives || [];
       primitives.forEach((primitive, index) => {
@@ -1380,9 +1612,10 @@ export class SpatialLangRenderer {
     // Match Spatial3d chrome so labels never sit under toolbar/stats/card.
     return [
       { x: 10, y: 10, w: Math.max(120, w - 20), h: 40 }, // top toolbar band
-      { x: Math.max(0, w - 280), y: 56, w: 270, h: 78 }, // object card area
+      { x: Math.max(0, w - 280), y: 56, w: 270, h: 150 }, // object card + metric detail
       { x: 10, y: Math.max(0, h - 78), w: Math.max(120, w - 20), h: 68 }, // stats rail
       { x: w * 0.5 - 140, y: Math.max(0, h - 130), w: 280, h: 28 }, // viewer hint
+      { x: 14, y: Math.max(0, h - 132), w: 150, h: 36 }, // metric scale bar
     ];
   }
 
@@ -1577,6 +1810,7 @@ export class SpatialLangRenderer {
       ...primitive,
       description: entry?.description || primitive.description || this.fallbackDescription(primitive),
       label: entry?.label || primitive.label,
+      measurement: this.measurementForEntry(entry, primitive),
     });
   }
 
@@ -1718,6 +1952,39 @@ export class SpatialLangRenderer {
         textY += chosen.measure?.lhDesc || 11;
       }
     }
+    this.renderMetricScaleBar(ctx, width, height);
+  }
+
+  renderMetricScaleBar(ctx, width, height) {
+    const distanceM = Math.max(0.1, this.camera.position.distanceTo(this.target));
+    const visibleHeightM = 2 * distanceM * Math.tan((this.camera.fov * DEG) / 2);
+    const metersPerPixel = visibleHeightM / Math.max(1, height);
+    const scaleM = niceScaleLength(metersPerPixel * 96);
+    const pixelLength = THREE.MathUtils.clamp(scaleM / Math.max(metersPerPixel, 1e-9), 48, 150);
+    const x = 24;
+    const y = Math.max(28, height - 106);
+    ctx.save();
+    ctx.fillStyle = 'rgba(14, 18, 22, 0.82)';
+    ctx.strokeStyle = 'rgba(238, 191, 93, 0.95)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(x - 10, y - 23, pixelLength + 20, 34, 8);
+    else ctx.rect(x - 10, y - 23, pixelLength + 20, 34);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + pixelLength, y);
+    ctx.moveTo(x, y - 5);
+    ctx.lineTo(x, y + 5);
+    ctx.moveTo(x + pixelLength, y - 5);
+    ctx.lineTo(x + pixelLength, y + 5);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(245, 242, 234, 0.96)';
+    ctx.font = '600 11px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(scaleM.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' m', x + pixelLength / 2, y - 8);
+    ctx.restore();
+    this.labelCanvas.dataset.scaleBarM = String(scaleM);
   }
 
   render() {
@@ -1732,6 +1999,9 @@ export class SpatialLangRenderer {
       memory: formatBytes(this.compiledGpuEstimate),
       visibleLabels: this.layoutState.visibleIds.length,
       layoutMode: this.layoutState.mode,
+      scale: '1 m grid',
+      sceneWidthM: this.sceneMeasurement.bounds?.size?.[0] ?? 0,
+      sceneDepthM: this.sceneMeasurement.bounds?.size?.[2] ?? 0,
     });
   }
 }

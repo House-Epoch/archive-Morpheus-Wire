@@ -9,7 +9,12 @@
 import { deriveSeed } from './prng.mjs';
 
 export const INTERIOR_GRID_STEP_M = 0.25;
-export const INTERIOR_SOLVER_ID = 'spatiallang.interior.anchor-first.0.1.0';
+export const INTERIOR_SOLVER_ID = 'spatiallang.interior.anchor-first.0.2.0';
+export const INTERIOR_STOREY_HEIGHT_M = 3;
+export const INTERIOR_ROOM_ENVELOPE_M = 4.5;
+export const INTERIOR_WALL_THICKNESS_M = 0.15;
+export const INTERIOR_CLEAR_HEIGHT_M = 2.8;
+export const INTERIOR_FLOOR_SLAB_THICKNESS_M = 0.12;
 export const KITCHEN_WORK_TRIANGLE_BAND_M = Object.freeze({
   leg: Object.freeze([1, 4]),
   total: Object.freeze([4, 9]),
@@ -329,6 +334,45 @@ function clamp(value, low, high) {
   return Math.max(low, Math.min(high, value));
 }
 
+function roundedMetric(value) {
+  return Math.round(Number(value) * 10000) / 10000;
+}
+
+/**
+ * Publish the exact relationship between a room's wall-center envelope, its
+ * clear volume, and the conservative 0.25 m solver envelope.
+ */
+export function roomInteriorMetrics(
+  size = [INTERIOR_ROOM_ENVELOPE_M, INTERIOR_FLOOR_SLAB_THICKNESS_M, INTERIOR_ROOM_ENVELOPE_M],
+) {
+  const widthM = Number(size?.[0]) || INTERIOR_ROOM_ENVELOPE_M;
+  const depthM = Number(size?.[2]) || INTERIOR_ROOM_ENVELOPE_M;
+  const halfWidthCells = Math.max(0, Math.floor((widthM / 2 - WALL_MARGIN_M) / INTERIOR_GRID_STEP_M));
+  const halfDepthCells = Math.max(0, Math.floor((depthM / 2 - WALL_MARGIN_M) / INTERIOR_GRID_STEP_M));
+  const solverCells = [halfWidthCells * 2 + 1, halfDepthCells * 2 + 1];
+  const solverEnvelopeM = solverCells.map((cells) => roundedMetric(cells * INTERIOR_GRID_STEP_M));
+  const clearEnvelopeM = [
+    roundedMetric(Math.max(0, widthM - INTERIOR_WALL_THICKNESS_M)),
+    roundedMetric(Math.max(0, depthM - INTERIOR_WALL_THICKNESS_M)),
+  ];
+  const usableAreaM2 = roundedMetric(clearEnvelopeM[0] * clearEnvelopeM[1]);
+  const solverAreaM2 = roundedMetric(solverEnvelopeM[0] * solverEnvelopeM[1]);
+  return {
+    wallCenterEnvelopeM: [roundedMetric(widthM), roundedMetric(depthM)],
+    clearEnvelopeM,
+    clearHeightM: INTERIOR_CLEAR_HEIGHT_M,
+    usableAreaM2,
+    clearVolumeM3: roundedMetric(usableAreaM2 * INTERIOR_CLEAR_HEIGHT_M),
+    solverEnvelopeM,
+    solverAreaM2,
+    solverCells,
+    solverHalfExtentsCells: [halfWidthCells, halfDepthCells],
+    wallThicknessM: INTERIOR_WALL_THICKNESS_M,
+    wallMarginM: WALL_MARGIN_M,
+    gridStepM: INTERIOR_GRID_STEP_M,
+  };
+}
+
 export function snapToInteriorGrid(value) {
   return Math.round(Number(value) / INTERIOR_GRID_STEP_M) * INTERIOR_GRID_STEP_M;
 }
@@ -507,6 +551,30 @@ function candidateScore({ template, ix, iz, footprint, clearance, bounds, entry,
   return { score, components, wallDistance, cornerDistance, doorDistance };
 }
 
+function gridDistanceM(left, right) {
+  return Math.hypot(left[0] - right[0], left[1] - right[1]) * INTERIOR_GRID_STEP_M;
+}
+
+function kitchenWorkflowCandidateValid(template, grid, placed) {
+  if (template.child !== 'sv1' && template.child !== 'fr1') return true;
+  const byChild = new Map(placed.map((item) => [item.child, item.grid]));
+  const sink = byChild.get('ks1');
+  if (!sink) return true;
+  const legBand = KITCHEN_WORK_TRIANGLE_BAND_M.leg;
+  const inLegBand = (value) => value >= legBand[0] && value <= legBand[1];
+  if (template.child === 'sv1') return inLegBand(gridDistanceM(sink, grid));
+  const stove = byChild.get('sv1');
+  if (!stove) return true;
+  const legs = [
+    gridDistanceM(sink, stove),
+    gridDistanceM(stove, grid),
+    gridDistanceM(grid, sink),
+  ];
+  const total = legs.reduce((sum, value) => sum + value, 0);
+  const totalBand = KITCHEN_WORK_TRIANGLE_BAND_M.total;
+  return legs.every(inLegBand) && total >= totalBand[0] && total <= totalBand[1];
+}
+
 function enumerateCandidates({ roomId, template, bounds, entry, placed, seed, maximizePrivacy }) {
   const candidates = [];
   const clearanceDepth = metersToCells(template.frontClearanceM ?? 0.25);
@@ -529,6 +597,7 @@ function enumerateCandidates({ roomId, template, bounds, entry, placed, seed, ma
             rectIntersects(clearance, item.footprint),
           )
         ) continue;
+        if (!kitchenWorkflowCandidateValid(template, [ix, iz], placed)) continue;
         const scored = candidateScore({ template, ix, iz, footprint, clearance, bounds, entry, placed });
         candidates.push({
           grid: [ix, iz],
@@ -692,7 +761,7 @@ export function planRoomInterior({
   roomId,
   roomType = 'rm',
   center = [0, 0, 0],
-  size = [4.1, 0.12, 4.1],
+  size = [INTERIOR_ROOM_ENVELOPE_M, INTERIOR_FLOOR_SLAB_THICKNESS_M, INTERIOR_ROOM_ENVELOPE_M],
   entry = { side: 'w' },
   seed = 1,
   floor = 0,
@@ -700,11 +769,11 @@ export function planRoomInterior({
 } = {}) {
   if (!roomId) throw new TypeError('roomId is required');
   const resolvedType = ROOM_RECIPES[roomType] ? roomType : 'rm';
-  const halfWidth = Math.max(3, Math.floor((size[0] / 2 - WALL_MARGIN_M) / INTERIOR_GRID_STEP_M));
-  const halfDepth = Math.max(3, Math.floor((size[2] / 2 - WALL_MARGIN_M) / INTERIOR_GRID_STEP_M));
+  const geometry = roomInteriorMetrics(size);
+  const [halfWidth, halfDepth] = geometry.solverHalfExtentsCells;
   const bounds = rect(-halfWidth, halfWidth, -halfDepth, halfDepth);
-  const snappedCenter = [snapToInteriorGrid(center[0]), Number(center[1]) || 0, snapToInteriorGrid(center[2])];
-  const resolvedEntry = normalizeEntry(entry, bounds, snappedCenter);
+  const resolvedCenter = [Number(center[0]) || 0, Number(center[1]) || 0, Number(center[2]) || 0];
+  const resolvedEntry = normalizeEntry(entry, bounds, resolvedCenter);
   const aspect = Math.max(size[0], size[2]) / Math.max(INTERIOR_GRID_STEP_M, Math.min(size[0], size[2]));
   const placed = [];
   const recipe = [...roomRecipe(resolvedType)].sort((left, right) => Number(Boolean(right.anchor)) - Number(Boolean(left.anchor)));
@@ -734,9 +803,9 @@ export function planRoomInterior({
       child: template.child,
       id,
       position: [
-        snapToInteriorGrid(snappedCenter[0] + selected.grid[0] * INTERIOR_GRID_STEP_M),
-        snappedCenter[1] + (template.elevationM ?? 0),
-        snapToInteriorGrid(snappedCenter[2] + selected.grid[1] * INTERIOR_GRID_STEP_M),
+        roundedMetric(resolvedCenter[0] + selected.grid[0] * INTERIOR_GRID_STEP_M),
+        resolvedCenter[1] + (template.elevationM ?? 0),
+        roundedMetric(resolvedCenter[2] + selected.grid[1] * INTERIOR_GRID_STEP_M),
       ],
       size: [...template.size],
       rotation: [selected.rotation, 0, 0],
@@ -795,8 +864,9 @@ export function planRoomInterior({
     items: placed,
     metadata: {
       floor,
-      center: snappedCenter,
+      center: resolvedCenter,
       size: [...size],
+      geometry,
       bounds,
       entry: resolvedEntry,
       halfBath: Boolean(halfBath),
@@ -894,13 +964,21 @@ function modulePriority(kind) {
 /**
  * Assign modules to grid cells with deterministic adjacency preferences.
  */
-export function planFloorAssignments(modules, { columns, rows, seed = 1, floor = 0 } = {}) {
+export function planFloorAssignments(
+  modules,
+  { columns, rows, seed = 1, floor = 0, reservedCells = [] } = {},
+) {
   const count = modules?.length ?? 0;
   const resolvedColumns = columns ?? Math.max(1, Math.ceil(Math.sqrt(Math.max(1, count))));
   const resolvedRows = rows ?? Math.max(1, Math.ceil(Math.max(1, count) / resolvedColumns));
+  const reservedKeys = new Set(
+    (reservedCells ?? []).map((cell) => Number(cell.col) + ',' + Number(cell.row)),
+  );
   const cells = [];
   for (let row = 0; row < resolvedRows; row += 1) {
-    for (let col = 0; col < resolvedColumns; col += 1) cells.push({ col, row });
+    for (let col = 0; col < resolvedColumns; col += 1) {
+      if (!reservedKeys.has(col + ',' + row)) cells.push({ col, row });
+    }
   }
   const ordered = (modules ?? [])
     .map((module, originalIndex) => ({ module, originalIndex }))
@@ -965,10 +1043,12 @@ export function planFloorAssignments(modules, { columns, rows, seed = 1, floor =
     floor,
     columns: resolvedColumns,
     rows: resolvedRows,
+    reservedCells: (reservedCells ?? []).map((cell) => ({ col: Number(cell.col), row: Number(cell.row) })),
     seed,
     assignments: selected,
     metadata: {
       integerGrid: true,
+      reservedCellCount: reservedKeys.size,
       selection: 'kit-then-liv-then-wet-cluster-then-stable-source-order',
       tieBreak: 'deriveSeed',
     },

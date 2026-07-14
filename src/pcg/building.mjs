@@ -8,22 +8,33 @@
 import { resolveStoryCounts } from '../mtl/rule-contract.mjs';
 import { deriveSeed, seeded } from './prng.mjs';
 import {
+  INTERIOR_CLEAR_HEIGHT_M,
+  INTERIOR_FLOOR_SLAB_THICKNESS_M,
   INTERIOR_GRID_STEP_M,
+  INTERIOR_ROOM_ENVELOPE_M,
+  INTERIOR_STOREY_HEIGHT_M,
+  INTERIOR_WALL_THICKNESS_M,
   buildFloorplanGraph,
   planFloorAssignments,
   planRoomInterior,
+  roomInteriorMetrics,
   snapToInteriorGrid,
 } from './interiors.mjs';
 
-export const STOREY_HEIGHT_M = 3;
-export const ROOM_FOOTPRINT_M = 4.5;
-export const WALL_THICKNESS_M = 0.15;
+export const STOREY_HEIGHT_M = INTERIOR_STOREY_HEIGHT_M;
+export const ROOM_FOOTPRINT_M = INTERIOR_ROOM_ENVELOPE_M;
+export const WALL_THICKNESS_M = INTERIOR_WALL_THICKNESS_M;
+export const WALL_HEIGHT_M = INTERIOR_CLEAR_HEIGHT_M;
+export const FLOOR_SLAB_THICKNESS_M = INTERIOR_FLOOR_SLAB_THICKNESS_M;
 export const DOOR_WIDTH_M = 0.9;
 export const DOOR_HEIGHT_M = 2.1;
 export const HALL_WIDTH_M = 1.2;
 export const WINDOW_WIDTH_M = 1.2;
 export const WINDOW_HEIGHT_M = 1.1;
 export const WINDOW_SILL_HEIGHT_M = 0.85;
+export const STAIR_WIDTH_M = 1.2;
+export const STAIR_RUN_M = 2.5;
+export const STAIR_LANDING_M = 1.2;
 
 function integerArg(args, key, fallback, maximum = 100) {
   const value = args?.[key];
@@ -77,7 +88,7 @@ function moduleList(args) {
 }
 
 function gridDims(count) {
-  const columns = Math.max(1, Math.ceil(Math.sqrt(count)));
+  const columns = count >= 3 ? 2 : Math.max(1, count);
   const rows = Math.max(1, Math.ceil(count / columns));
   return { columns, rows };
 }
@@ -130,17 +141,193 @@ function cellCenter(base, col, row, columns, rows) {
  * column counts the gap sits beside the middle column instead of through it.
  */
 function corridorLayoutX(baseX, col, columns, useHall) {
-  const unshifted = baseX + (col - (columns - 1) / 2) * ROOM_FOOTPRINT_M;
-  if (!useHall) return { roomX: snapToInteriorGrid(unshifted), corridorX: baseX };
-  const splitColumn = Math.max(1, Math.floor(columns / 2));
-  const corridorX = snapToInteriorGrid(
-    baseX + (splitColumn - 0.5 - (columns - 1) / 2) * ROOM_FOOTPRINT_M,
-  );
-  const direction = col < splitColumn ? -1 : 1;
+  if (!useHall) {
+    const roomX = baseX + (col - (columns - 1) / 2) * ROOM_FOOTPRINT_M;
+    return { roomX: snapToInteriorGrid(roomX), corridorX: baseX };
+  }
+  const corridorX = snapToInteriorGrid(baseX);
+  const direction = col === 0 ? -1 : 1;
   return {
-    roomX: snapToInteriorGrid(unshifted + direction * HALL_WIDTH_M / 2),
+    // The 0.25 m solver grid is room-local. A 1.2 m hall therefore places the
+    // neighboring 4.5 m room center at a valid metric (but non-global-grid)
+    // offset of 2.85 m so the wall and hall edges meet exactly.
+    roomX: baseX + direction * (ROOM_FOOTPRINT_M + HALL_WIDTH_M) / 2,
     corridorX,
   };
+}
+
+function sidePosition(side, center, half, yFloor) {
+  const [x, z] = center;
+  if (side === 'n') return [x, yFloor, z - half];
+  if (side === 's') return [x, yFloor, z + half];
+  if (side === 'w') return [x - half, yFloor, z];
+  return [x + half, yFloor, z];
+}
+
+function openingPosition(side, center, half, yFloor, bottomM = 0) {
+  return sidePosition(side, center, half, yFloor + bottomM);
+}
+
+function openingSize(side, widthM, heightM, thicknessM = WALL_THICKNESS_M + 0.02) {
+  return side === 'n' || side === 's'
+    ? [widthM, heightM, thicknessM]
+    : [thicknessM, heightM, widthM];
+}
+
+/**
+ * Split a wall around one centered opening. The first segment retains the
+ * historical wall ID; deterministic suffixes identify the remaining pieces.
+ */
+function wallSegments({ roomId, side, center, yFloor, opening = null, floor }) {
+  const half = ROOM_FOOTPRINT_M / 2;
+  const baseId = roomId + '.wl' + side;
+  const horizontal = side === 'n' || side === 's';
+  const fixed = sidePosition(side, center, half, yFloor);
+  const create = (id, alongCenter, baseY, alongLength, height, label) => ({
+    code: 'wl',
+    id,
+    position: horizontal
+      ? [center[0] + alongCenter, baseY, fixed[2]]
+      : [fixed[0], baseY, center[1] + alongCenter],
+    size: horizontal
+      ? [alongLength, height, WALL_THICKNESS_M]
+      : [WALL_THICKNESS_M, height, alongLength],
+    label,
+    aliases: [],
+    role: 'wall',
+    floor,
+    opacity: 1,
+    wireframe: false,
+    wallSide: side,
+    roomId,
+  });
+
+  if (!opening) {
+    return [create(baseId, 0, yFloor, ROOM_FOOTPRINT_M, WALL_HEIGHT_M, 'Wall ' + side.toUpperCase())];
+  }
+
+  const width = Math.min(ROOM_FOOTPRINT_M, Number(opening.widthM));
+  const bottom = Math.max(0, Number(opening.bottomM ?? 0));
+  const openingHeight = Math.max(0, Number(opening.heightM));
+  const sideLength = (ROOM_FOOTPRINT_M - width) / 2;
+  const sideOffset = width / 2 + sideLength / 2;
+  const pieces = [];
+  if (sideLength > 0) {
+    pieces.push(create(baseId, -sideOffset, yFloor, sideLength, WALL_HEIGHT_M, 'Wall ' + side.toUpperCase() + ' Left'));
+    pieces.push(create(baseId + '.r', sideOffset, yFloor, sideLength, WALL_HEIGHT_M, 'Wall ' + side.toUpperCase() + ' Right'));
+  }
+  if (bottom > 0) {
+    pieces.push(create(baseId + '.sill', 0, yFloor, width, bottom, 'Wall ' + side.toUpperCase() + ' Sill'));
+  }
+  const headBase = bottom + openingHeight;
+  if (headBase < WALL_HEIGHT_M) {
+    pieces.push(create(
+      baseId + '.head',
+      0,
+      yFloor + headBase,
+      width,
+      WALL_HEIGHT_M - headBase,
+      'Wall ' + side.toUpperCase() + ' Head',
+    ));
+  }
+  return pieces;
+}
+
+function stableBoundaryMetric(value) {
+  return Math.round(Number(value) * 1_000_000) / 1_000_000;
+}
+
+/**
+ * Physical boundary identity is independent of which neighboring room names
+ * the plane. Rooms on opposite sides therefore converge on the same key.
+ */
+function wallBoundaryKey({ side, center, yFloor }) {
+  const half = ROOM_FOOTPRINT_M / 2;
+  const horizontal = side === 'n' || side === 's';
+  const fixed = horizontal
+    ? center[1] + (side === 'n' ? -half : half)
+    : center[0] + (side === 'w' ? -half : half);
+  const along = horizontal ? center[0] : center[1];
+  return [
+    horizontal ? 'z' : 'x',
+    stableBoundaryMetric(fixed),
+    stableBoundaryMetric(along),
+    stableBoundaryMetric(yFloor),
+    ROOM_FOOTPRINT_M,
+  ].join('|');
+}
+
+/** Centered openings on a shared plane merge to their bounding aperture. */
+function mergeBoundaryOpenings(requests) {
+  const openings = requests.map(({ opening }) => opening).filter(Boolean);
+  if (openings.length === 0) return null;
+  const bottomM = Math.min(...openings.map(({ bottomM = 0 }) => Number(bottomM)));
+  const topM = Math.max(...openings.map(({ bottomM = 0, heightM }) => Number(bottomM) + Number(heightM)));
+  return {
+    widthM: Math.max(...openings.map(({ widthM }) => Number(widthM))),
+    bottomM,
+    heightM: topM - bottomM,
+  };
+}
+
+/**
+ * Emit one wall assembly per physical room boundary. The lexically first
+ * legacy room-side ID remains the real entity root; every other historical ID
+ * is retained as an alias. `wallOwners` gives runtime cutaways the side from
+ * each adjacent room's perspective.
+ */
+function materializeWallBoundaries(requests, push) {
+  const boundaries = new Map();
+  for (const request of requests) {
+    const key = wallBoundaryKey(request);
+    if (!boundaries.has(key)) boundaries.set(key, []);
+    boundaries.get(key).push(request);
+  }
+
+  for (const requestsForBoundary of boundaries.values()) {
+    const owners = [...requestsForBoundary].sort(
+      (left, right) => left.roomId.localeCompare(right.roomId) || left.side.localeCompare(right.side),
+    );
+    const primary = owners[0];
+    const primaryBaseId = primary.roomId + '.wl' + primary.side;
+    const segments = wallSegments({
+      ...primary,
+      opening: mergeBoundaryOpenings(owners),
+    });
+    const segmentBySuffix = new Map(
+      segments.map((segment) => [segment.id.slice(primaryBaseId.length), segment]),
+    );
+    const wallOwners = owners.map(({ roomId, side }) => ({ roomId, side }));
+    const roomIds = wallOwners.map(({ roomId }) => roomId);
+
+    for (const segment of segments) {
+      segment.roomId = primary.roomId;
+      segment.wallSide = primary.side;
+      segment.roomIds = [...roomIds];
+      segment.wallOwners = wallOwners.map((owner) => ({ ...owner }));
+      segment.sharedWall = wallOwners.length > 1;
+      segment.boundaryId = primaryBaseId;
+    }
+
+    // Preserve every legacy split ID as an addressable alias. When two sides
+    // request different centered apertures, a missing suffix resolves to the
+    // canonical base segment rather than disappearing from the ID surface.
+    for (const owner of owners) {
+      const ownerBaseId = owner.roomId + '.wl' + owner.side;
+      const legacySegments = wallSegments(owner);
+      for (const legacy of legacySegments) {
+        if (legacy.id === segments[0].id || segments.some(({ id }) => id === legacy.id)) continue;
+        const suffix = legacy.id.slice(ownerBaseId.length);
+        const target = segmentBySuffix.get(suffix) ?? segments[0];
+        target.aliases.push(legacy.id);
+      }
+    }
+
+    for (const segment of segments) {
+      segment.aliases = [...new Set(segment.aliases)].sort();
+      push(segment);
+    }
+  }
 }
 
 /**
@@ -178,18 +365,20 @@ export function planBuilding({
   const apt = args.apt === 'yes' ? 'yes' : 'no';
   const modules = moduleList(args);
   const byFloor = assignFloors(modules, aboveGround, basement, apt);
+  const multiLevel = aboveGround + basement > 1;
+  const hallOnFloor = (count) => count >= 3 || multiLevel;
 
-  // Shell footprint from densest floor plan.
+  // Shell footprint from the densest floor plan and its optional aligned core.
   let maxCols = 1;
   let maxRows = 1;
   for (const list of byFloor.values()) {
-    const g = gridDims(Math.max(1, list.length));
+    const g = gridDims(Math.max(1, list.length + (multiLevel ? 1 : 0)));
     maxCols = Math.max(maxCols, g.columns);
     maxRows = Math.max(maxRows, g.rows);
   }
-  // Hallway column when floor has ≥3 rooms (corridor through middle).
-  const hallOnFloor = (count) => count >= 3;
-  const shellWidth = maxCols * ROOM_FOOTPRINT_M + (hallOnFloor(maxCols * maxRows) ? HALL_WIDTH_M : 0) + 1;
+  // Hallways are double-loaded and multi-level plans always receive one.
+  const hasHall = [...byFloor.values()].some((list) => hallOnFloor(list.length));
+  const shellWidth = maxCols * ROOM_FOOTPRINT_M + (hasHall ? HALL_WIDTH_M : 0) + 1;
   const shellDepth = maxRows * ROOM_FOOTPRINT_M + 1;
   const shellHeight = story.heightM;
   const base = basePosition;
@@ -224,33 +413,33 @@ export function planBuilding({
   const rng = seeded(deriveSeed(seed, 'bld', ruleId));
   void rng; // reserved for future stochastic ornamentation (must stay deterministic)
 
-  // Stair cell: SE corner of ground plan when multi-level.
-  const multiLevel = aboveGround + basement > 1;
-  const stairCol = maxCols - 1;
-  const stairRow = maxRows - 1;
-
   const floors = [...byFloor.keys()].sort((a, b) => a - b);
 
   for (const floor of floors) {
     const list = byFloor.get(floor);
-    const { columns, rows } = gridDims(Math.max(1, list.length));
+    const localGrid = gridDims(Math.max(1, list.length + (multiLevel ? 1 : 0)));
+    const columns = multiLevel ? maxCols : localGrid.columns;
+    const rows = multiLevel ? maxRows : localGrid.rows;
+    const stairCoreCell = multiLevel ? { col: columns - 1, row: rows - 1 } : null;
     const assignments = planFloorAssignments(list, {
       columns,
       rows,
       seed: deriveSeed(seed, 'floorplan', ruleId, floor),
       floor,
+      reservedCells: stairCoreCell ? [stairCoreCell] : [],
     });
     const yFloor = base[1] + floor * STOREY_HEIGHT_M;
     const useHall = hallOnFloor(list.length);
     const hallX = corridorLayoutX(base[0], 0, columns, useHall).corridorX;
     const floorRooms = [];
+    const wallRequests = [];
 
     // Floor slab under this storey footprint.
     push({
       code: 'pad',
       id: ruleId + '.flr' + (floor < 0 ? 'b' + Math.abs(floor) : String(floor)),
       position: [base[0], yFloor, base[2]],
-      size: [shellWidth - 0.4, 0.12, shellDepth - 0.4],
+      size: [shellWidth - 0.4, FLOOR_SLAB_THICKNESS_M, shellDepth - 0.4],
       label: floor < 0 ? 'Basement Slab' : 'Floor ' + (floor + 1) + ' Slab',
       aliases: [],
       role: 'floor',
@@ -265,7 +454,7 @@ export function planBuilding({
         code: 'hw',
         id: hallId,
         position: [hallX, yFloor + 0.02, base[2]],
-        size: [HALL_WIDTH_M, 0.12, Math.max(ROOM_FOOTPRINT_M, rows * ROOM_FOOTPRINT_M - 0.5)],
+        size: [HALL_WIDTH_M, FLOOR_SLAB_THICKNESS_M, Math.max(ROOM_FOOTPRINT_M, rows * ROOM_FOOTPRINT_M)],
         label: 'Hallway',
         aliases: floor === 0 ? ['hw', 'hall'] : [],
         role: 'hallway',
@@ -293,11 +482,12 @@ export function planBuilding({
         kindAliasUsed.add(mod.short);
       }
 
+      const roomSize = [ROOM_FOOTPRINT_M, FLOOR_SLAB_THICKNESS_M, ROOM_FOOTPRINT_M];
       const room = {
         code: 'rm',
         id: finalRoomId,
         position: [x, yFloor + 0.04, z],
-        size: [ROOM_FOOTPRINT_M - 0.4, 0.12, ROOM_FOOTPRINT_M - 0.4],
+        size: roomSize,
         label: humanize(mod.short) + (floor !== 0 ? ' F' + floor : ''),
         aliases,
         role: 'room',
@@ -305,79 +495,76 @@ export function planBuilding({
         floor,
         col,
         row,
+        geometry: roomInteriorMetrics(roomSize),
       };
       push(room);
       rooms.push(room);
       floorRooms.push(room);
 
-      // Four interior wall segments around the room (shared walls OK — explicit for occupancy).
-      const half = (ROOM_FOOTPRINT_M - 0.4) / 2;
-      const wallH = STOREY_HEIGHT_M - 0.2;
-      const sides = [
-        { tag: 'n', pos: [x, yFloor, z - half], size: [ROOM_FOOTPRINT_M - 0.5, wallH, WALL_THICKNESS_M] },
-        { tag: 's', pos: [x, yFloor, z + half], size: [ROOM_FOOTPRINT_M - 0.5, wallH, WALL_THICKNESS_M] },
-        { tag: 'w', pos: [x - half, yFloor, z], size: [WALL_THICKNESS_M, wallH, ROOM_FOOTPRINT_M - 0.5] },
-        { tag: 'e', pos: [x + half, yFloor, z], size: [WALL_THICKNESS_M, wallH, ROOM_FOOTPRINT_M - 0.5] },
-      ];
-      for (const side of sides) {
-        push({
-          code: 'wl',
-          id: finalRoomId + '.wl' + side.tag,
-          position: side.pos,
-          size: side.size,
-          label: 'Wall ' + side.tag.toUpperCase(),
-          aliases: [],
-          role: 'wall',
+      // Split door/window walls around their apertures; solid sides retain one
+      // wall entity and opening sides retain the historical base wall ID.
+      const half = ROOM_FOOTPRINT_M / 2;
+      const doorSide = useHall
+        ? (x >= hallX ? 'w' : 'e')
+        : (columns > 1 && col === columns - 1 ? 'e' : 'w');
+      const windowSide = useHall ? (doorSide === 'w' ? 'e' : 'w') : 'n';
+      const openings = new Map([
+        [doorSide, { widthM: DOOR_WIDTH_M, heightM: DOOR_HEIGHT_M, bottomM: 0 }],
+        [windowSide, {
+          widthM: WINDOW_WIDTH_M,
+          heightM: WINDOW_HEIGHT_M,
+          bottomM: WINDOW_SILL_HEIGHT_M,
+        }],
+      ]);
+      for (const side of ['n', 's', 'w', 'e']) {
+        wallRequests.push({
+          roomId: finalRoomId,
+          side,
+          center: [x, z],
+          yFloor,
+          opening: openings.get(side) ?? null,
           floor,
-          opacity: 1,
-          wireframe: false,
         });
       }
 
-      // Door toward hallway (or toward neighbor to the west for first rooms).
-      const doorFacingHall = useHall;
-      const doorPos = doorFacingHall
-        ? [x + (x >= hallX ? -half : half), yFloor, z]
-        : [x - half, yFloor, z];
-      const doorSize = doorFacingHall
-        ? [WALL_THICKNESS_M + 0.02, DOOR_HEIGHT_M, DOOR_WIDTH_M]
-        : [WALL_THICKNESS_M + 0.02, DOOR_HEIGHT_M, DOOR_WIDTH_M];
+      const doorPos = openingPosition(doorSide, [x, z], half, yFloor, 0);
       push({
         code: 'dr',
         id: finalRoomId + '.dr1',
         position: doorPos,
-        size: doorSize,
+        size: openingSize(doorSide, DOOR_WIDTH_M, DOOR_HEIGHT_M),
         label: 'Door',
         aliases: floor === 0 && mod.index === 1 && mod.kind === modules[0]?.kind ? [mod.short + '.dr1'] : [],
         role: 'door',
         floor,
         opacity: 1,
         wireframe: false,
+        wallSide: doorSide,
       });
 
-      // Exterior window on the north wall for perimeter feel.
+      const windowPos = openingPosition(windowSide, [x, z], half, yFloor, WINDOW_SILL_HEIGHT_M);
       push({
         code: 'wd',
         id: finalRoomId + '.wd1',
-        position: [x, yFloor + WINDOW_SILL_HEIGHT_M, z - half],
-        size: [WINDOW_WIDTH_M, WINDOW_HEIGHT_M, 0.1],
+        position: windowPos,
+        size: openingSize(windowSide, WINDOW_WIDTH_M, WINDOW_HEIGHT_M, 0.1),
         label: 'Window',
         aliases: [],
         role: 'window',
         floor,
         opacity: 0.85,
         wireframe: false,
+        wallSide: windowSide,
       });
 
       // Furnishing
       if (autofill) {
-        const entrySide = doorFacingHall ? (x >= hallX ? 'w' : 'e') : 'w';
         const interior = planRoomInterior({
           roomId: finalRoomId,
           roomType: mod.kind,
           center: [x, yFloor, z],
           size: room.size,
-          entry: { side: entrySide, position: doorPos },
+          entry: { side: doorSide, position: doorPos },
           seed: deriveSeed(seed, 'interior', ruleId, finalRoomId),
           floor,
           halfBath: mod.kind === 'bth',
@@ -400,19 +587,50 @@ export function planBuilding({
       }
     });
 
+    materializeWallBoundaries(wallRequests, push);
+
+    let stairCore = null;
+    if (stairCoreCell) {
+      const [, coreZ] = cellCenter(base, stairCoreCell.col, stairCoreCell.row, columns, rows);
+      const { roomX: coreX } = corridorLayoutX(base[0], stairCoreCell.col, columns, true);
+      const direction = coreX >= hallX ? 1 : -1;
+      const hallEdgeX = hallX + direction * HALL_WIDTH_M / 2;
+      const landingX = hallEdgeX + direction * STAIR_LANDING_M / 2;
+      const stairX = hallEdgeX + direction * (STAIR_LANDING_M + STAIR_RUN_M / 2);
+      const suffix = floor < 0 ? 'b' + Math.abs(floor) : String(floor);
+      const landing = {
+        code: 'pad',
+        id: ruleId + '.srl' + suffix,
+        position: [landingX, yFloor, coreZ],
+        size: [STAIR_LANDING_M, FLOOR_SLAB_THICKNESS_M, STAIR_WIDTH_M],
+        label: 'Stair Landing ' + (floor + 1),
+        aliases: floor === 0 ? ['stair-landing'] : [],
+        role: 'stair-landing',
+        floor,
+      };
+      push(landing);
+      stairCore = {
+        cell: { ...stairCoreCell },
+        center: [coreX, yFloor, coreZ],
+        size: [ROOM_FOOTPRINT_M, STOREY_HEIGHT_M, ROOM_FOOTPRINT_M],
+        landingId: landing.id,
+        stairId: floor < aboveGround - 1 ? ruleId + '.sr' + suffix : null,
+        connectedHallId: hallId,
+        stairPosition: [stairX, yFloor, coreZ],
+      };
+    }
+
     const graph = buildFloorplanGraph(floorRooms, { floor, hallId });
-    floorplanPlans.push({ assignments, graph });
+    floorplanPlans.push({ assignments, graph, stairCore });
 
     // Stairs on multi-level buildings (not on topmost floor upward shaft end).
     if (multiLevel && floor < aboveGround - 1) {
-      const resolvedStairCol = Math.min(stairCol, columns - 1);
-      const [, sz] = cellCenter(base, resolvedStairCol, Math.min(stairRow, rows - 1), columns, rows);
-      const { roomX: sx } = corridorLayoutX(base[0], resolvedStairCol, columns, useHall);
+      const [sx, , sz] = stairCore.stairPosition;
       push({
         code: 'sr',
         id: ruleId + '.sr' + (floor < 0 ? 'b' + Math.abs(floor) : String(floor)),
         position: [sx, yFloor, sz],
-        size: [1.2, STOREY_HEIGHT_M, 2.5],
+        size: [STAIR_RUN_M, STOREY_HEIGHT_M, STAIR_WIDTH_M],
         label: 'Stair ' + floor + '→' + (floor + 1),
         aliases: floor === 0 ? ['stair', 'sr1'] : [],
         role: 'stair',
@@ -473,6 +691,26 @@ export function planBuilding({
     apt,
     interiors: {
       gridStepM: INTERIOR_GRID_STEP_M,
+      metrics: {
+        storeyHeightM: STOREY_HEIGHT_M,
+        roomEnvelopeM: ROOM_FOOTPRINT_M,
+        wallThicknessM: WALL_THICKNESS_M,
+        wallHeightM: WALL_HEIGHT_M,
+        floorSlabThicknessM: FLOOR_SLAB_THICKNESS_M,
+        hallWidthM: HALL_WIDTH_M,
+        door: { widthM: DOOR_WIDTH_M, heightM: DOOR_HEIGHT_M },
+        window: {
+          widthM: WINDOW_WIDTH_M,
+          heightM: WINDOW_HEIGHT_M,
+          sillHeightM: WINDOW_SILL_HEIGHT_M,
+        },
+        stair: {
+          widthM: STAIR_WIDTH_M,
+          runM: STAIR_RUN_M,
+          landingM: STAIR_LANDING_M,
+        },
+        defaultRoom: roomInteriorMetrics(),
+      },
       rooms: interiorPlans,
       floorplans: floorplanPlans,
     },

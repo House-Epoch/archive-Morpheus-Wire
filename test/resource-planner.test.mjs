@@ -38,6 +38,9 @@ test('triangle estimates are positive per shape', () => {
   assert.equal(estimatePrimitiveTriangles({ shape: 'box' }), 12);
   assert.ok(estimatePrimitiveTriangles({ shape: 'sphere' }) > 12);
   assert.ok(estimatePrimitiveTriangles({ shape: 'cylinder' }) > 0);
+  assert.equal(estimatePrimitiveTriangles({ shape: 'sphere', segments: 12 }), 192);
+  assert.equal(estimatePrimitiveTriangles({ shape: 'cylinder', segments: 10 }), 40);
+  assert.equal(estimatePrimitiveTriangles({ shape: 'cone', segments: 6 }), 12);
 });
 
 test('planResources ok for empty/minimal scene under default profile', () => {
@@ -157,6 +160,31 @@ test('draw-call budget fails when unique geometry groups exceed limit', () => {
     primitives: prims,
     profile: tinyProfile({ drawCallsPerFrame: 3, expandedNodes: 100 }),
   });
+  assert.equal(plan.ok, false);
+  assert.ok(plan.violations.some((v) => v.budget === 'drawCallsPerFrame'));
+});
+
+test('vehicle material class splits draw-call groups like the browser renderer', () => {
+  const shared = {
+    shape: 'box',
+    size: [2, 1, 4],
+    color: '#334455',
+    opacity: 1,
+    wireframe: false,
+  };
+  const plan = planResources({
+    sourceBytes: 80,
+    astNodes: 2,
+    entities: 2,
+    labels: 2,
+    people: 0,
+    primitives: [
+      { ...shared, semanticId: 'mesh.prop.crate' },
+      { ...shared, semanticId: 'mesh.vehicle.car' },
+    ],
+    profile: tinyProfile({ drawCallsPerFrame: 1, expandedNodes: 100 }),
+  });
+  assert.equal(plan.estimates.drawCallsPerFrame, 2);
   assert.equal(plan.ok, false);
   assert.ok(plan.violations.some((v) => v.budget === 'drawCallsPerFrame'));
 });

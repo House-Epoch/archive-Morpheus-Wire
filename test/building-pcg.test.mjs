@@ -3,8 +3,15 @@ import assert from 'node:assert/strict';
 import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import {
+  DOOR_HEIGHT_M,
+  DOOR_WIDTH_M,
+  HALL_WIDTH_M,
   planBuilding,
+  ROOM_FOOTPRINT_M,
   resolveBathCount,
+  STAIR_LANDING_M,
+  STAIR_RUN_M,
+  STAIR_WIDTH_M,
   STOREY_HEIGHT_M,
   WINDOW_SILL_HEIGHT_M,
 } from '../src/pcg/building.mjs';
@@ -25,6 +32,25 @@ function roles(result) {
 
 function countByPrefix(result, prefix) {
   return Object.keys(result.scene.anchorPositions).filter((id) => id.includes(prefix)).length;
+}
+
+function overlapAmount(left, right, axis) {
+  const interval = (entity) => axis === 1
+    ? [entity.position[axis], entity.position[axis] + entity.size[axis]]
+    : [entity.position[axis] - entity.size[axis] / 2, entity.position[axis] + entity.size[axis] / 2];
+  const [leftMin, leftMax] = interval(left);
+  const [rightMin, rightMax] = interval(right);
+  return Math.min(
+    leftMax,
+    rightMax,
+  ) - Math.max(
+    leftMin,
+    rightMin,
+  );
+}
+
+function overlapsVolume(left, right) {
+  return [0, 1, 2].every((axis) => overlapAmount(left, right, axis) > 1e-9);
 }
 
 test('bath=auto yields at least one bathroom module', () => {
@@ -68,10 +94,15 @@ test('three-story building emits stairs between levels', () => {
 test('generated vertical primitives use grounded base-Y coordinates', () => {
   const result = compileSpatialLang([HEADER, 'R bld(rm=4,kit=1)^2 *'].join('\n'), registry);
   const checked = { wall: 0, door: 0, window: 0, stair: 0 };
+  const groundedByEntity = new Map();
   for (const primitive of result.scene.primitives.filter((item) => Object.hasOwn(checked, item.role))) {
     const bottom = primitive.position[1] - primitive.size[1] / 2;
-    const floorY = (primitive.floor ?? 0) * STOREY_HEIGHT_M;
-    const expected = primitive.role === 'window' ? floorY + WINDOW_SILL_HEIGHT_M : floorY;
+    const key = primitive.role + ':' + primitive.entityId;
+    const current = groundedByEntity.get(key);
+    if (!current || bottom < current.bottom) groundedByEntity.set(key, { primitive, bottom });
+  }
+  for (const { primitive, bottom } of groundedByEntity.values()) {
+    const expected = result.scene.anchorPositions[primitive.entityId][1];
     assert.ok(
       Math.abs(bottom - expected) < 1e-9,
       primitive.entityId + ' bottom=' + bottom + ' expected=' + expected,
@@ -81,7 +112,7 @@ test('generated vertical primitives use grounded base-Y coordinates', () => {
   for (const [role, count] of Object.entries(checked)) assert.ok(count > 0, role + ' primitive was not checked');
 });
 
-test('odd-column floor allocates a real hallway gap without room overlap', () => {
+test('hall plans use at most two room columns whose wall-center envelopes meet the hall exactly', () => {
   const plan = planBuilding({
     ruleId: 'bld1',
     args: { rm: 5 },
@@ -93,14 +124,117 @@ test('odd-column floor allocates a real hallway gap without room overlap', () =>
   });
   const hall = plan.entities.find((entity) => entity.role === 'hallway');
   assert.ok(hall, 'five-room floor should have a hallway');
-  assert.notEqual(hall.position[0], 0, 'odd-column corridor should occupy the gap beside the center column');
+  assert.equal(plan.interiors.floorplans[0].assignments.columns, 2);
+  assert.equal(hall.size[0], HALL_WIDTH_M);
   const hallMinX = hall.position[0] - hall.size[0] / 2;
   const hallMaxX = hall.position[0] + hall.size[0] / 2;
   for (const room of plan.rooms) {
+    assert.equal(room.size[0], ROOM_FOOTPRINT_M);
+    assert.equal(room.size[2], ROOM_FOOTPRINT_M);
     const roomMinX = room.position[0] - room.size[0] / 2;
     const roomMaxX = room.position[0] + room.size[0] / 2;
-    const overlapX = Math.min(roomMaxX, hallMaxX) - Math.max(roomMinX, hallMinX);
-    assert.ok(overlapX <= 0, room.id + ' overlaps hallway by ' + overlapX + 'm on X');
+    const boundaryDelta = room.position[0] < hall.position[0]
+      ? roomMaxX - hallMinX
+      : roomMinX - hallMaxX;
+    assert.ok(Math.abs(boundaryDelta) < 1e-9, room.id + ' hall boundary delta=' + boundaryDelta);
+  }
+});
+
+test('door and window apertures are split out of room wall meshes', () => {
+  const plan = planBuilding({
+    ruleId: 'bld1',
+    args: { rm: 1 },
+    autofill: true,
+    basePosition: [0, 0, 0],
+    seed: 73,
+  });
+  const door = plan.entities.find((entity) => entity.role === 'door');
+  const window = plan.entities.find((entity) => entity.role === 'window');
+  assert.deepEqual(door.size.slice().sort((a, b) => b - a).slice(0, 2), [DOOR_HEIGHT_M, DOOR_WIDTH_M]);
+  for (const opening of [door, window]) {
+    const wallPieces = plan.entities.filter((entity) =>
+      entity.role === 'wall' && entity.roomId === 'bld1.rm' && entity.wallSide === opening.wallSide,
+    );
+    assert.ok(wallPieces.length >= 3, opening.role + ' wall should be segmented');
+    assert.ok(wallPieces.every((wall) => !overlapsVolume(wall, opening)), wallPieces.map((wall) => wall.id).join(','));
+  }
+  assert.ok(plan.entities.some((entity) => entity.id === 'bld1.rm.wlw'), 'legacy wall root ID retained');
+  assert.ok(plan.entities.some((entity) => entity.id === 'bld1.rm.wlw.head'));
+  assert.ok(plan.entities.some((entity) => entity.id === 'bld1.rm.wln.sill'));
+});
+
+test('adjacent rooms share one deterministic physical partition with two-sided ownership', () => {
+  const plan = planBuilding({
+    ruleId: 'bld1',
+    args: { rm: 6 },
+    autofill: true,
+    basePosition: [0, 0, 0],
+    seed: 73,
+  });
+  const walls = plan.entities.filter((entity) => entity.role === 'wall');
+  const physicalKeys = walls.map((wall) => [
+    ...wall.position,
+    ...wall.size,
+    ...(wall.rotation ?? [0, 0, 0]),
+  ].map((value) => Number(value).toFixed(6)).join(','));
+  assert.equal(new Set(physicalKeys).size, physicalKeys.length, 'no two wall entities may occupy the same volume');
+
+  const shared = walls.filter(({ sharedWall }) => sharedWall);
+  assert.equal(shared.length, 4, 'two three-room columns have four shared N/S partitions');
+  for (const wall of shared) {
+    assert.equal(wall.wallOwners.length, 2);
+    assert.deepEqual(wall.roomIds, wall.wallOwners.map(({ roomId }) => roomId));
+    assert.deepEqual(new Set(wall.wallOwners.map(({ side }) => side)), new Set(['n', 's']));
+    assert.equal(wall.id, wall.wallOwners[0].roomId + '.wl' + wall.wallOwners[0].side);
+    const legacyOtherId = wall.wallOwners[1].roomId + '.wl' + wall.wallOwners[1].side;
+    assert.ok(wall.aliases.includes(legacyOtherId), legacyOtherId + ' remains addressable');
+  }
+
+  const compiled = compileSpatialLang([HEADER, 'R bld(rm=6) *'].join('\n'), registry);
+  for (const wall of shared) {
+    for (const alias of wall.aliases) assert.equal(compiled.resolutionManifest.aliases[alias], wall.id);
+  }
+  const compiledShared = compiled.scene.primitives.find(({ sharedWall }) => sharedWall);
+  assert.ok(compiledShared, 'shared-wall ownership reaches Scene IR');
+  assert.deepEqual(compiledShared.roomIds, compiledShared.wallOwners.map(({ roomId }) => roomId));
+  assert.equal(compiledShared.boundaryId, compiledShared.entityId);
+});
+
+test('multi-level plans reserve an aligned stair core and landing without furnishing overlap', () => {
+  const plan = planBuilding({
+    ruleId: 'bld1',
+    args: { rm: 7, kit: 1, liv: 1, bth: 2 },
+    storiesAbove: 3,
+    storiesBelow: 0,
+    autofill: true,
+    basePosition: [0, 0, 0],
+    seed: 91,
+  });
+  const furnishings = plan.entities.filter((entity) => entity.role === 'furnishing');
+  const circulation = plan.entities.filter((entity) => entity.role === 'stair' || entity.role === 'stair-landing');
+  assert.ok(circulation.some((entity) => entity.role === 'stair'));
+  assert.ok(circulation.some((entity) => entity.role === 'stair-landing'));
+  for (const floorplan of plan.interiors.floorplans) {
+    assert.deepEqual(floorplan.assignments.reservedCells, [floorplan.stairCore.cell]);
+    assert.ok(floorplan.assignments.assignments.every(({ col, row }) =>
+      col !== floorplan.stairCore.cell.col || row !== floorplan.stairCore.cell.row,
+    ));
+  }
+  assert.equal(
+    new Set(plan.interiors.floorplans.map(({ stairCore }) => stairCore.center[0] + ',' + stairCore.center[2])).size,
+    1,
+    'stair cores must align vertically',
+  );
+  for (const entity of circulation) {
+    for (const furnishing of furnishings.filter((item) => item.floor === entity.floor)) {
+      assert.equal(overlapsVolume(entity, furnishing), false, entity.id + ' overlaps ' + furnishing.id);
+    }
+  }
+  for (const stair of circulation.filter((entity) => entity.role === 'stair')) {
+    assert.deepEqual(stair.size, [STAIR_RUN_M, STOREY_HEIGHT_M, STAIR_WIDTH_M]);
+  }
+  for (const landing of circulation.filter((entity) => entity.role === 'stair-landing')) {
+    assert.deepEqual(landing.size, [STAIR_LANDING_M, 0.12, STAIR_WIDTH_M]);
   }
 });
 
