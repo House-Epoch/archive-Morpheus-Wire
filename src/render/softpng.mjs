@@ -3,6 +3,11 @@
  * Produces low-RAM representative PNGs without WebGL (server / CI safe).
  */
 import { encodePngRgba, pngSha256 } from './png.mjs';
+import {
+  primitiveBounds,
+  summarizePrimitiveBounds,
+  summarizeSceneMeasurements,
+} from '../spatial/measurement.mjs';
 
 function parseColor(hex, fallback = [120, 130, 140]) {
   if (typeof hex !== 'string') return fallback;
@@ -12,34 +17,10 @@ function parseColor(hex, fallback = [120, 130, 140]) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
-function primitiveBounds(p) {
-  const cx = p.position[0];
-  const cy = p.position[1];
-  const cz = p.position[2];
-  let hx = 0.5;
-  let hy = 0.5;
-  let hz = 0.5;
-  if (p.shape === 'sphere') {
-    const r = p.radius ?? 0.5;
-    hx = hy = hz = r;
-  } else if (p.shape === 'cylinder' || p.shape === 'cone') {
-    const r = p.radius ?? 0.5;
-    const h = p.height ?? 1;
-    hx = hz = r;
-    hy = h / 2;
-  } else if (p.size) {
-    hx = p.size[0] / 2;
-    hy = p.size[1] / 2;
-    hz = p.size[2] / 2;
-  }
+function drawableBounds(primitive) {
   return {
-    min: [cx - hx, cy - hy, cz - hz],
-    max: [cx + hx, cy + hy, cz + hz],
-    center: [cx, cy, cz],
-    color: parseColor(p.color),
-    opacity: p.opacity ?? 1,
-    wireframe: Boolean(p.wireframe),
-    id: p.entityId ?? p.id,
+    ...primitiveBounds(primitive),
+    color: parseColor(primitive.color),
   };
 }
 
@@ -193,7 +174,7 @@ export function renderShotPng(scene, shot, options = {}) {
     return db - da;
   });
   for (const p of primitives) {
-    drawBox(rgba, zbuf, w, h, primitiveBounds(p), eye, basis, fov);
+    drawBox(rgba, zbuf, w, h, drawableBounds(p), eye, basis, fov);
   }
   // Title strip
   const label = `${shot.operation || 'shot'}${shot.target ? '(' + shot.target + ')' : ''}`;
@@ -220,6 +201,7 @@ export function renderShotPng(scene, shot, options = {}) {
     eye,
     look,
     fov,
+    measurement: summarizeSceneMeasurements(scene),
   };
 }
 
@@ -228,24 +210,26 @@ export function renderShotPng(scene, shot, options = {}) {
  */
 export function buildStoryboard(scene, options = {}) {
   const maxShots = options.maxShots ?? 12;
+  const bounds = summarizePrimitiveBounds(scene.primitives);
   let shots = Array.isArray(scene.cameras) ? scene.cameras.filter((s) => s?.eye && s?.look) : [];
   if (!shots.length) {
-    // Default fit-like orbital
+    // Bounds-scaled default orbit; retain the legacy anchor centroid for empty scenes.
     const anchors = Object.values(scene.anchorPositions || {});
-    let cx = 0;
-    let cy = 1;
-    let cz = 0;
-    if (anchors.length) {
-      cx = anchors.reduce((s, p) => s + p[0], 0) / anchors.length;
-      cy = anchors.reduce((s, p) => s + p[1], 0) / anchors.length;
-      cz = anchors.reduce((s, p) => s + p[2], 0) / anchors.length;
+    let [cx, cy, cz] = bounds.center ?? [0, 1, 0];
+    if (bounds.empty && anchors.length) {
+      cx = anchors.reduce((sum, position) => sum + position[0], 0) / anchors.length;
+      cy = anchors.reduce((sum, position) => sum + position[1], 0) / anchors.length;
+      cz = anchors.reduce((sum, position) => sum + position[2], 0) / anchors.length;
     }
+    const spanM = bounds.empty ? 12 : Math.max(1, bounds.horizontalDiagonalM, bounds.size[1]);
+    const orbitM = Math.max(6, spanM * 1.2);
+    const riseM = Math.max(4, bounds.empty ? 8 : bounds.size[1] * 0.75, orbitM * 0.45);
     shots = [
       {
         operation: 'wide',
         target: 'scene',
         time: 0,
-        eye: [cx + 18, cy + 12, cz + 18],
+        eye: [cx + orbitM * 0.72, cy + riseM, cz + orbitM * 0.72],
         look: [cx, cy, cz],
         fov: 50,
       },
@@ -264,6 +248,9 @@ export function buildStoryboard(scene, options = {}) {
       height: rendered.height,
       bytes: rendered.bytes,
       sha256: rendered.sha256,
+      eye: rendered.eye,
+      look: rendered.look,
+      fov: rendered.fov,
       // base64 for API transport (bounded by maxShots * resolution)
       pngBase64: rendered.png.toString('base64'),
     };
@@ -274,5 +261,6 @@ export function buildStoryboard(scene, options = {}) {
     frameCount: frames.length,
     frames,
     hashes: frames.map((f) => f.sha256),
+    measurement: summarizeSceneMeasurements(scene),
   };
 }

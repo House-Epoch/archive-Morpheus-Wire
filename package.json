@@ -15,10 +15,11 @@
     "test:v38": "node --test test/*v38*.test.mjs",
     "test:phase0": "node --test test/phase0-registry-prompt.test.mjs",
     "registry:validate-staging": "node scripts/validate-registry-staging.mjs",
+    "registry:check": "node scripts/generate-registry.mjs --check",
     "registry:generate": "node scripts/generate-registry.mjs",
     "prompts:generate": "node scripts/generate-prompt-artifacts.mjs",
     "prompts:check": "node scripts/generate-prompt-artifacts.mjs --check",
-    "phase0": "npm run registry:validate-staging && npm run prompts:generate && npm run test:phase0",
+    "phase0": "npm run registry:validate-staging && npm run registry:generate && npm run prompts:generate && npm run test:phase0",
     "conformance:generate": "node scripts/v38-conformance.mjs --write",
     "conformance": "node scripts/v38-conformance.mjs --check",
     "conformance:report": "node scripts/v38-conformance.mjs --check",
@@ -28,7 +29,7 @@
     "bench:gate4:xai": "node scripts/gate4-capture-xai.mjs",
     "bench:mnemonics:xai": "node scripts/xai-mnemonic-inventory.mjs",
     "bench:v38-budgets:xai": "node scripts/v38-capture-xai-budgets.mjs",
-    "verify": "npm run registry:validate-staging && npm run prompts:check && npm run check && npm test && npm run test:gaps && npm run conformance",
+    "verify": "npm run registry:validate-staging && npm run registry:check && npm run prompts:check && npm run check && npm test && npm run test:gaps && npm run conformance",
     "northstar": "npm run verify"
   },
   "dependencies": {

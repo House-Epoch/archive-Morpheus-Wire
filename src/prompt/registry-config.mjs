@@ -14,7 +14,7 @@ const M0_LINES = [
   'Never invent codes. If the catalog lacks something, use the fallback chain: nearest catalog mesh, then shells + primitives composition.',
   'Never invent sizes. Catalog defaults apply. Use s= only for intentional deviation and s!= when outside the sanity range.',
   'Determinism: include seed= in W. The same string must always mean the same world.',
-  'All spatial truth is computed by the engine. Never state or assume a distance, visibility, or clearance — ask with Q.',
+  'Measurement contract: every authored position and dimension is in meters. @ is x,y,z; source s= is width,depth,height. The engine computes query truth; use Q for measured distance, visibility, or clearance results.',
 ];
 
 const M7_LINES = [
@@ -30,7 +30,13 @@ const M8_LINES = [
   'Full scene activation is the default. Use assemblies as the structural backbone, then add a bounded layer of ordinary supporting architecture, fixtures, landscape, and functional props that the place requires. A concise brief is not a request for a sparse world.',
   'Bounded inference only: add commonplace context that makes the named place usable and legible; never invent named people, plot events, rare landmarks, or exceptional dimensions the user did not imply.',
   'Start with W: seed=, u=m, tod=, and scope= one level above the largest thing named. Derive a stable nontrivial seed from the whole brief; different briefs should normally receive different seeds. Never copy a few-shot seed by habit.',
-  'Coordinate contract: @x,y,z uses Y as elevation. Grounded site content normally uses @x,0,z. Never use a large negative Y merely to place something behind the building; reserve negative Y for explicitly requested below-grade content.',
+  'Coordinate contract: one world unit is exactly one meter. @x,y,z uses Y as the base elevation; source s=width,depth,height becomes the physical envelope. Grounded site content normally uses @x,0,z. Never use a large negative Y merely to place something behind the building; reserve negative Y for explicitly requested below-grade content.',
+  'Plan topology before coordinates. Silently identify regions, terrain surfaces, banks, crossings, routes, enclosures, rooms, and parent-child anchors. A bridge must be centered on the river or road it crosses and its span must exceed that obstacle width; a building on a hill uses the calculated summit or terrace elevation, not an arbitrary floating Y.',
+  'Use measured scale bands consistently: furniture clearances about 0.75–1.2 m; rooms about 3.5–6 m across; separate buildings normally at least 8 m apart; campuses and blocks usually 20–80 m; distinct town districts usually 50–250 m. Adjust to the brief, but never collapse different named destinations onto one anchor.',
+  'For every explicit position, silently audit the physical envelopes, not just the centers. Unless containment or contact is intended, keep XZ footprints separate and keep base Y on the supporting surface. Do not place a child at its parent center when that would intersect the parent shell or furnishings.',
+  'Express directional language numerically and preserve it globally: east is +X, west is -X, north is -Z, south is +Z. Keep ordered destinations monotonic along the requested direction and leave navigable space between them.',
+  'Use semantic assemblies at the right scale. A grocery, barber, dojo, restaurant, or practice room is an enclosed building or room composition with its functional props inside; never substitute a lone counter, chair, or appliance for the whole destination.',
+  'Related linear boundaries are one ordered path. Emit one fence with ~(@point ...) through its corners or endpoints; do not use n= to scatter disconnected fence panels. Close a perimeter by repeating its first point once at the end.',
   'Exact building contract: R hs(rm=0..24,kit=0..4,liv=0..4,bth=0..8,bath=auto,off=0..8,story=1..12,apt=yes|no)^N id? *. Ranges document legal values: emit one concrete integer, never range notation; id? means the ID is optional. Include rm= explicitly; ^N is the total above-ground story count, and must not conflict with story=.',
   'Infer a credible multi-room program from the building type unless the user explicitly requests one room. Dwellings normally need sleeping rooms, kitchen, living space, bath, and circulation; workplaces normally need multiple work and support rooms plus a bath.',
   'Exact room contract: R rom(type=kit|liv|bth|off|rm) id? *. Choose exactly one of the five abbreviated type values; never write the pipe list or type=kitchen, living, bathroom, office, bedroom, reading, or other prose names.',
@@ -82,7 +88,7 @@ const buildExamples = [
       'W seed=73129 u=m tod=dusk scope=lot',
       'R hs(rm=3,kit=1,liv=1,bth=2,off=1)^2 home1 *',
       'P tr home1.garden_trees @0,0,9 n=4',
-      'P fn home1.garden_fence @0,0,11 n=4',
+      'P fn home1.garden_fence @0,0,0 ~(@-6,0,5 @6,0,5 @6,0,13 @-6,0,13 @-6,0,5)',
       'P cr home1.car @-6,0,7',
       'C ada @home1.kit',
       'C mark @home1.liv',
@@ -101,7 +107,7 @@ const buildExamples = [
       'R hs(rm=2,kit=1,liv=1,bth=1,off=2) lab1 *',
       'P sy lab1.comms @9,0,4 s!=4,18,4',
       'P tk lab1.truck @-8,0,7',
-      'P fn lab1.yard_fence @0,0,10 n=6',
+      'P fn lab1.yard_fence @0,0,0 ~(@-6,0,6 @6,0,6 @6,0,14 @-6,0,14 @-6,0,6)',
       'P tr lab1.windbreak @0,0,14 n=4',
       'C imani @lab1.off1',
       'C pavel @lab1.kit',
@@ -111,6 +117,33 @@ const buildExamples = [
       'K @t=0 wide(lab1)',
       'K @t=0 auto(int)',
       'K @t=0 orbit(lab1,a=42)',
+    ],
+  },
+  {
+    id: 'measured-regional-network',
+    input: 'A hill observatory between two canals, with one bridge across each canal, a civic market district to the east, and a walled training retreat with a courtyard and surrounding rooms to the west.',
+    output: [
+      'W seed=64183 u=m tod=day scope=region',
+      'P hl summit_hill @0,0,0 s=18,16,6',
+      'P hs summit_observatory @0,6,0',
+      'P wt west_canal @-18,0,0 s=6,80,0.05',
+      'P wt east_canal @18,0,0 s=6,80,0.05',
+      'P bg west_bridge @-18,0.05,0',
+      'P bg east_bridge @18,0.05,0',
+      'P pz east_market @55,0,0',
+      'P hs east_market.grocery @-9,0,-8',
+      'P hs east_market.cafe @9,0,-8',
+      'P hs west_retreat @-55,0,0',
+      'P pad west_retreat.courtyard @0,0,0 s=8,8,0.12',
+      'P rm west_retreat.room_n @0,0,-6',
+      'P rm west_retreat.room_s @0,0,6',
+      'P rm west_retreat.room_w @-6,0,0',
+      'P rm west_retreat.room_e @6,0,0',
+      'P fn west_retreat.wall @0,0,0 ~(@-10,0,-10 @10,0,-10 @10,0,10 @-10,0,10 @-10,0,-10)',
+      'M summit_observatory cc',
+      'K @t=0 wide(summit_hill)',
+      'K @t=0 high(east_market)',
+      'K @t=0 high(west_retreat)',
     ],
   },
   {
@@ -202,10 +235,10 @@ const actsExamples = [
 export const PROMPT_REGISTRY_CONFIG = {
   format: 'spatiallang-prompt-registry',
   formatVersion: '1.0.0',
-  designVersion: '3.8.2',
+  designVersion: '3.8.3',
   hashAlgorithm: 'sha256',
   modules: [
-    { id: 'M0', name: 'CORE', version: '3.8.0', kind: 'authored', lines: M0_LINES },
+    { id: 'M0', name: 'CORE', version: '3.8.1', kind: 'authored', lines: M0_LINES },
     {
       id: 'M1',
       name: 'GRAMMAR',
@@ -244,7 +277,7 @@ export const PROMPT_REGISTRY_CONFIG = {
     {
       id: 'M4',
       name: 'FEWSHOT-BUILD',
-      version: '3.8.2',
+      version: '3.8.3',
       kind: 'generated',
       renderer: 'examples',
       exampleSet: 'build',
@@ -270,13 +303,13 @@ export const PROMPT_REGISTRY_CONFIG = {
       exampleSet: 'acts',
     },
     { id: 'M7', name: 'REPAIR', version: '3.8.0', kind: 'authored', lines: M7_LINES },
-    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.2', kind: 'authored', lines: M8_LINES },
+    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.3', kind: 'authored', lines: M8_LINES },
     { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.0', kind: 'authored', lines: M9_LINES },
   ],
   profiles: [
     {
       id: 'BUILD',
-      version: '3.8.2',
+      version: '3.8.3',
       composition: [
         { module: 'M0' },
         { module: 'M1' },
@@ -289,7 +322,7 @@ export const PROMPT_REGISTRY_CONFIG = {
     },
     {
       id: 'ACTS',
-      version: '3.8.0',
+      version: '3.8.1',
       composition: [
         { module: 'M0' },
         { module: 'M1' },

@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
-import { compileShot, expandAutoMacro } from '../src/camera/compiler.mjs';
+import {
+  INTERIOR_CAMERA_METRICS,
+  compileShot,
+  expandAutoMacro,
+} from '../src/camera/compiler.mjs';
 
 const HEADER = 'W seed=11 u=m tod=day';
 const registry = await loadRegistry();
@@ -42,9 +46,23 @@ test('room close shots expose the furnished volume without changing subject clos
   const roomShot = compileShot('close', room, 0, {});
   const subjectShot = compileShot('close', subject, 0, {});
 
-  assert.equal(roomShot.fov, 50);
+  assert.deepEqual(INTERIOR_CAMERA_METRICS, {
+    clearHeightM: 2.8,
+    storeyHeightM: 3,
+    lookHeightM: 1.15,
+    pitchDeg: 26,
+    fovDeg: 50,
+    minimumDistanceM: 5,
+    distanceScale: 1.2,
+  });
+  assert.equal(roomShot.fov, INTERIOR_CAMERA_METRICS.fovDeg);
   assert.deepEqual(roomShot.visibility, {
     story: 2,
+    targetFloor: 1,
+    targetRoomId: 'home.kit',
+    roomEnvelopeM: [4.1, 4.1],
+    clearHeightM: 2.8,
+    occlusionMode: 'target-room',
     hideCeiling: true,
     hideRoof: true,
     hideOccludingNearWalls: true,
@@ -73,6 +91,20 @@ test('K shots compile to eye/look/fov in Scene IR', () => {
   }
   const ops = result.scene.cameras.map((s) => s.operation).sort();
   assert.deepEqual(ops, ['close', 'orbit', 'wide']);
+});
+
+test('district cameras frame dotted descendants instead of clipping to the parent slab', () => {
+  const result = compileSpatialLang([
+    HEADER,
+    'P pz plaza @0,0,0',
+    'P hs plaza.shop_e @18,0,0',
+    'P hs plaza.shop_w @-18,0,0',
+    'K @t=0 high(plaza)',
+  ].join('\n'), registry);
+  const [shot] = result.scene.cameras;
+  assert.ok(shot.framingEnvelopeM[0] >= 46);
+  assert.deepEqual(shot.framingEntityIds.sort(), ['plaza', 'plaza.shop_e', 'plaza.shop_w']);
+  assert.ok(shot.eye[1] > 90, 'high shot rises enough to frame the whole district');
 });
 
 test('equal-time K shots retain authored order', () => {
@@ -110,6 +142,8 @@ test('auto(int) expands to interior close shots', () => {
   assert.ok(result.scene.cameras.every((s) => s.eye[1] > s.look[1]), 'room cameras look slightly downward');
   assert.ok(result.scene.cameras.every((s) => s.fov === 50), 'room cameras retain furnishing context');
   assert.ok(result.scene.cameras.every((s) => s.visibility?.interior === true));
+  assert.ok(result.scene.cameras.every((s) => s.visibility?.targetRoomId === s.target));
+  assert.ok(result.scene.cameras.every((s) => s.visibility?.occlusionMode === 'target-room'));
   assert.ok(result.scene.cameras.every((s) => s.visibility?.hideCeiling === true));
   assert.ok(result.scene.cameras.every((s) => s.visibility?.hideRoof === true));
   assert.ok(result.scene.cameras.every((s) => s.visibility?.hideOccludingNearWalls === true));

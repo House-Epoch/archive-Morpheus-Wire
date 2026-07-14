@@ -66,6 +66,16 @@ test('quality requirements stay conservative for simple briefs and recognize exp
     fullActivation: false,
     allowStacking: false,
     allowSubgrade: false,
+    minimumBridges: 0,
+    minimumWaterways: 0,
+    requiresCrossingTopology: false,
+    requiresHillSupport: false,
+    hillResidentName: null,
+    minimumDirectionalSpanM: 0,
+    directionalDestinations: null,
+    destinationContracts: [],
+    minimumCourtyards: 0,
+    minimumCourtyardRoomSides: 0,
   });
   assert.deepEqual(
     inferAgentQualityRequirements('A two-story house with four separate rooms and interior camera shots.'),
@@ -76,6 +86,16 @@ test('quality requirements stay conservative for simple briefs and recognize exp
       fullActivation: false,
       allowStacking: false,
       allowSubgrade: false,
+      minimumBridges: 0,
+      minimumWaterways: 0,
+      requiresCrossingTopology: false,
+      requiresHillSupport: false,
+      hillResidentName: null,
+      minimumDirectionalSpanM: 0,
+      directionalDestinations: null,
+      destinationContracts: [],
+      minimumCourtyards: 0,
+      minimumCourtyardRoomSides: 0,
     },
   );
   assert.equal(
@@ -89,10 +109,67 @@ test('quality requirements stay conservative for simple briefs and recognize exp
   assert.equal(inferAgentQualityRequirements('Place two floor lamps and two office chairs.').minimumRooms, 0);
   assert.equal(inferAgentQualityRequirements('Make it three stories tall.').minimumStories, 3);
   assert.equal(inferAgentQualityRequirements('Include a security camera on the wall.').minimumCameras, 0);
+  assert.equal(inferAgentQualityRequirements('An east-facing house with west windows.').minimumDirectionalSpanM, 0);
   assert.equal(
     evaluateAgentSceneQuality('A simple reading room with a chair.', compileSpatialLang(LIGHT_SOURCE, registry)).issues.length,
     0,
   );
+});
+
+test('regional topology gate rejects disconnected crossings, floating hill support, and prop-scale destinations', () => {
+  const prompt = 'Noah lived on top of a tall hill between two streams. He made bridges that go across both rivers so he could head east to the town plaza for a haircut, grocery store, and drive-through. West sat an old-time dojo with a courtyard square and practice rooms surrounding it.';
+  const requirements = inferAgentQualityRequirements(prompt);
+  assert.equal(requirements.minimumBridges, 2);
+  assert.equal(requirements.minimumWaterways, 2);
+  assert.equal(requirements.minimumDirectionalSpanM, 80);
+  assert.equal(requirements.minimumCourtyardRoomSides, 3);
+  const disconnected = compileSpatialLang([
+    'W seed=38472 u=m tod=day scope=region',
+    'P bg east_bridge @6,1,0',
+    'P bg west_bridge @-6,1,0',
+    'P cn grocery @26,0,2',
+    'P gs drive_thru @28,0,0',
+    'P hl central_hill @0,8,0',
+    'P hs dojo_west @-24,0,0',
+    'P pad dojo_courtyard @-24,0,0',
+    'P rm practice_room1 @-22,0,-3',
+    'P rm practice_room2 @-22,0,3',
+    'P rm practice_room3 @-26,0,0',
+    'P hs noahs_house @0,12,0',
+    'P pz town_plaza @24,0,0',
+    'P rm barber_shop @25,0,-3',
+    'P wt east_stream @12,0,0',
+    'P wt west_stream @-12,0,0',
+  ].join('\n'), registry);
+  const rejected = evaluateAgentSceneQuality(prompt, disconnected);
+  assert.deepEqual(
+    rejected.issues.map((issue) => issue.check),
+    ['crossing-topology', 'hill-support', 'directional-span-m', 'courtyard-room-ring', 'destination-barber-envelope', 'destination-grocery-area-m2'],
+  );
+
+  const measured = compileSpatialLang([
+    'W seed=64183 u=m tod=day scope=region',
+    'P hl central_hill @0,0,0 s=18,16,6',
+    'P hs noahs_house @0,6,0',
+    'P wt west_stream @-18,0,0 s=6,80,0.05',
+    'P wt east_stream @18,0,0 s=6,80,0.05',
+    'P bg west_bridge @-18,0.05,0',
+    'P bg east_bridge @18,0.05,0',
+    'P pz town_plaza @55,0,0',
+    'P hs barber_shop @55,0,-10',
+    'P hs grocery_store @55,0,10',
+    'P gs drive_thru @72,0,0',
+    'P hs dojo_west @-55,0,0',
+    'P pad dojo_courtyard @-55,0,0 s=8,8,0.12',
+    'P rm practice_room_n @-55,0,-7',
+    'P rm practice_room_s @-55,0,7',
+    'P rm practice_room_w @-62,0,0',
+    'P rm practice_room_e @-48,0,0',
+  ].join('\n'), registry);
+  const accepted = evaluateAgentSceneQuality(prompt, measured);
+  assert.deepEqual(accepted.issues, []);
+  assert.equal(accepted.metrics.matchedCrossings, 2);
+  assert.ok(accepted.metrics.directionalSpanM >= 100);
 });
 
 test('post-compile quality failure retries with bounded feedback then accepts the activated interior', async () => {

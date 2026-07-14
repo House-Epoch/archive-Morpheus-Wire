@@ -6,7 +6,7 @@ const EXAMPLE_SOURCE = [
   'P pl tower @8,0,1 s=0.5,0.5,9 label="Communications Tower"',
   'P tk truck @-7,0,4 r=-25 label="Utility Truck"',
   'P ya yard @4,0,-6 s=8,6,0.05 label="Equipment Yard"',
-  'P fn fence @-5,0,-6 n=4 label="Yard Fence"',
+  'P fn fence @0,0,0 ~(@-5,0,-10 @7,0,-10 @7,0,-2 @-5,0,-2 @-5,0,-10) label="Yard Fence"',
   'P tr trees @10,0,-4 n=6 label="Desert Tree"',
   'C ada @-1,0,-5 label="Dr Ada Reyes"',
   'C omar @1,0,-5 label="Omar Chen"',
@@ -36,11 +36,13 @@ const elements = {
   objectCard: document.querySelector('#object-card'),
   objectLabel: document.querySelector('#object-label'),
   objectSemantic: document.querySelector('#object-semantic'),
+  objectMeasurement: document.querySelector('#object-measurement'),
   statObjects: document.querySelector('#stat-objects'),
   statCalls: document.querySelector('#stat-calls'),
   statTriangles: document.querySelector('#stat-triangles'),
   statMemory: document.querySelector('#stat-memory'),
   statVisible: document.querySelector('#stat-visible'),
+  statScale: document.querySelector('#stat-scale'),
   layoutMode: document.querySelector('#layout-mode'),
   objectDescription: document.querySelector('#object-description'),
   shotLabel: document.querySelector('#shot-label'),
@@ -81,6 +83,13 @@ const renderer = new SpatialLangRenderer(
       elements.statCalls.textContent = stats.calls.toLocaleString();
       elements.statTriangles.textContent = stats.triangles.toLocaleString();
       elements.statMemory.textContent = stats.memory;
+      if (elements.statScale) {
+        const width = Number(stats.sceneWidthM || 0);
+        const depth = Number(stats.sceneDepthM || 0);
+        elements.statScale.textContent = width > 0 || depth > 0
+          ? `1 m grid · ${width.toFixed(1)} × ${depth.toFixed(1)} m`
+          : stats.scale || '1 m grid';
+      }
       if (elements.statVisible) {
         elements.statVisible.textContent = String(stats.visibleLabels ?? 0);
       }
@@ -97,6 +106,20 @@ const renderer = new SpatialLangRenderer(
         elements.objectDescription.hidden = !primitive.description;
       }
       elements.objectSemantic.textContent = primitive.semanticId;
+      if (elements.objectMeasurement) {
+        const metric = primitive.measurement;
+        if (!metric) {
+          elements.objectMeasurement.textContent = '';
+          elements.objectMeasurement.hidden = true;
+        } else {
+          const [x, y, z] = metric.position;
+          elements.objectMeasurement.textContent =
+            `${metric.widthM.toFixed(2)} W × ${metric.depthM.toFixed(2)} D × ${metric.heightM.toFixed(2)} H m` +
+            ` · base (${x.toFixed(2)}, ${y.toFixed(2)}, ${z.toFixed(2)}) m` +
+            ` · ${metric.footprintAreaM2.toFixed(2)} m²`;
+          elements.objectMeasurement.hidden = false;
+        }
+      }
     },
     onLabelAudit(audit) {
       if (elements.statVisible) elements.statVisible.textContent = String(audit.visible);

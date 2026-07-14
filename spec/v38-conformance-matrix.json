@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:458b94a727d2ca40107e168f2f6b0e80bf5d6e3c38ac788682bf76a6913e2c05"
   },
-  "evidenceDigest": "sha256:bc452eeb519102bfeffe7568edfbc558daa3fb169066722ffcecef74edad07f7",
+  "evidenceDigest": "sha256:91adafb93d05e518f1bd88bfc80f7461b7f9f1b85cde216677d61e52fee795cb",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -278,7 +278,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:312e0d53a382a3aa16cab184f5e06bbcc9e8de4288acb225346ed9bbce34251c",
+          "sha256": "sha256:23324205b77d4a85a850e92029be162978fcc2a65ff104b72e7e35d16c24a77d",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:c7b6415b736a790444280734a30043c226af4031fdeda3986af717804d265b40",
+          "sha256": "sha256:37f8e078905baede95a7e5431e49543bb76b31844eddea2229f3a6383bd5af4a",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -379,7 +379,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:312e0d53a382a3aa16cab184f5e06bbcc9e8de4288acb225346ed9bbce34251c",
+          "sha256": "sha256:23324205b77d4a85a850e92029be162978fcc2a65ff104b72e7e35d16c24a77d",
           "markers": [
             {
               "marker": "canonical registry publishes the complete v3.8 module inventory",
@@ -462,7 +462,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:ae86e0b89ab54dcfc86281ebf9421f52bbc183e68678984fd9ab40d135ae333f",
+          "sha256": "sha256:bebf14b41eecd700fe2daac6e6676066c27b3803b6d4b80a77a251ac4fecf258",
           "markers": [
             {
               "marker": "case 'cut'",
@@ -551,7 +551,7 @@
         {
           "path": "src/pcg/interiors.mjs",
           "exists": true,
-          "sha256": "sha256:4a53afc29151217fa24be4ef4ada62496ff86353d4312b25321be908d42a9b44",
+          "sha256": "sha256:9eee60e2b151f8b1aad0c030f7f3745a7cf266126cf476c18542917db16aa283",
           "markers": [
             {
               "marker": "INTERIOR_GRID_STEP_M",
@@ -575,7 +575,7 @@
         {
           "path": "src/pcg/building.mjs",
           "exists": true,
-          "sha256": "sha256:8280d9ee013c4d44e4ae93f8f8c85d3c4b4dafe2a48b6e3065641c9f3198fae8",
+          "sha256": "sha256:51fbf58f70e436c95666eacf4ff9f61e08047b93186b1149426ca90af1f7fdad",
           "markers": [
             {
               "marker": "gateAssertions",
@@ -593,7 +593,7 @@
         {
           "path": "test/interiors-v38.test.mjs",
           "exists": true,
-          "sha256": "sha256:435610af5f6dc9319027f4931ebe9090150294fd303cee1b27b74b4a62a36493",
+          "sha256": "sha256:066243a2a072e3a7ab8c4fb05b4b4d3d01dd6f08620c6b4f78480a5a1104f6fc",
           "markers": [
             {
               "marker": "room fill is anchor-first",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:b4645399805608c5d51691fe5e2287afba44ee05ebcc2b04d03d83f54832aea9",
+          "sha256": "sha256:ad22a4de68a878dc527a32d51c48b4aea1b7942cb916a76f63a27ae53b056d55",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:b4645399805608c5d51691fe5e2287afba44ee05ebcc2b04d03d83f54832aea9",
+          "sha256": "sha256:ad22a4de68a878dc527a32d51c48b4aea1b7942cb916a76f63a27ae53b056d55",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -927,7 +927,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:ae86e0b89ab54dcfc86281ebf9421f52bbc183e68678984fd9ab40d135ae333f",
+          "sha256": "sha256:bebf14b41eecd700fe2daac6e6676066c27b3803b6d4b80a77a251ac4fecf258",
           "markers": [
             {
               "marker": "dollhouse",
@@ -943,7 +943,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:20bb6c496aeaf32d1ded70475eacb29206114d76016959bdd481a17d09222f10",
+          "sha256": "sha256:8ce3665fb6c1cbea80e5b30e95b14657763e6fa879b98105420772d7766e44be",
           "markers": [
             {
               "marker": "toggleNavigationMode",
@@ -959,7 +959,7 @@
         {
           "path": "public/app.js",
           "exists": true,
-          "sha256": "sha256:e4f1b0a5bfc6204140a199009e104f99f1f97df14f071427ad8ce9a20e2f4594",
+          "sha256": "sha256:109c2710c90b8f731b7ccf0f6d92619eb4405e53a8a36609d097fa9468cbd90c",
           "markers": [
             {
               "marker": "navigation-toggle",
@@ -1066,7 +1066,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:312e0d53a382a3aa16cab184f5e06bbcc9e8de4288acb225346ed9bbce34251c",
+          "sha256": "sha256:23324205b77d4a85a850e92029be162978fcc2a65ff104b72e7e35d16c24a77d",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:b4645399805608c5d51691fe5e2287afba44ee05ebcc2b04d03d83f54832aea9",
+          "sha256": "sha256:ad22a4de68a878dc527a32d51c48b4aea1b7942cb916a76f63a27ae53b056d55",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -1416,7 +1416,7 @@
         {
           "path": "src/bench/gate4-compression.mjs",
           "exists": true,
-          "sha256": "sha256:617f02ae0deb9df115a1d9ef2f472d36a6af7c5d5edbed1500b827c20932c5e0",
+          "sha256": "sha256:6a78705a0b82a24ccc56f66148600c9860d7c11a1936885757b02d665da88326",
           "markers": [
             {
               "marker": "verifyGate4Fixture",
@@ -1603,7 +1603,7 @@
         "gate": "GATE-1",
         "measurement": "room-token-budget",
         "exists": true,
-        "sha256": "sha256:4078856e62bc2d95c99c7f4298081a36204845d79cad2cee0e918ae649d96bf0",
+        "sha256": "sha256:4dd6678ab36ce98c70782e8be19018906f0bea99b402f65ba7ec897efe72e447",
         "valid": true,
         "errors": [],
         "claims": {
@@ -1614,7 +1614,7 @@
             "implementation": "/v1/tokenize-text",
             "version": "xai-tokenize-text-v1",
             "proxy": false,
-            "requestId": "4981d4ec-f145-9857-b444-459a640de836"
+            "requestId": "57446c25-fc7d-90d3-b645-08c5a283335a"
           },
           "inputs": {
             "contextId": "room",
@@ -1769,7 +1769,7 @@
         "gate": "GATE-2",
         "measurement": "building-token-budget",
         "exists": true,
-        "sha256": "sha256:d5cdbc2d20e8b4f82fc8bb9bc4d5b8a87159567440a572e0fc6486b348d4c746",
+        "sha256": "sha256:edc01986674735d693fbc0d7035788d9b60cf200cf13ddc477c1d7b68cf98565",
         "valid": true,
         "errors": [],
         "claims": {
@@ -1780,7 +1780,7 @@
             "implementation": "/v1/tokenize-text",
             "version": "xai-tokenize-text-v1",
             "proxy": false,
-            "requestId": "827a2f38-5555-9a0a-bc79-4eb840589528"
+            "requestId": "e78a801b-6454-90b2-ab46-e4ac8189ef6e"
           },
           "inputs": {
             "contextId": "building",
@@ -1795,8 +1795,8 @@
           },
           "solve": {
             "seed": 7731,
-            "eagerWorldHash": "sha256:c6b4be2f93de51755af1e98cfae6daca8d0fa1039e0881d6c8304d0764f94f04",
-            "lazyWorldHash": "sha256:c6b4be2f93de51755af1e98cfae6daca8d0fa1039e0881d6c8304d0764f94f04",
+            "eagerWorldHash": "sha256:3a3733a9d1135740d23de95d3e07ae2721b59a25f80da87293ab81e45b69f608",
+            "lazyWorldHash": "sha256:3a3733a9d1135740d23de95d3e07ae2721b59a25f80da87293ab81e45b69f608",
             "worldHashIdentical": true,
             "canonicalIdentical": true,
             "assertions": {
@@ -2036,7 +2036,7 @@
         {
           "path": "src/agent-pipeline.mjs",
           "exists": true,
-          "sha256": "sha256:718c0e7d7b87191d85b371f938916a29209419abbadb5b7a4ec299fb16c8869f",
+          "sha256": "sha256:085450163463bb3d38a7337889a5d89de1c705a396987765b66c122b1befe518",
           "markers": [
             {
               "marker": "repairLine",
@@ -2145,7 +2145,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:20bb6c496aeaf32d1ded70475eacb29206114d76016959bdd481a17d09222f10",
+          "sha256": "sha256:8ce3665fb6c1cbea80e5b30e95b14657763e6fa879b98105420772d7766e44be",
           "markers": [
             {
               "marker": "class",
@@ -2314,7 +2314,7 @@
         "gate": "GATE-1",
         "measurement": "room-token-budget",
         "exists": true,
-        "sha256": "sha256:4078856e62bc2d95c99c7f4298081a36204845d79cad2cee0e918ae649d96bf0",
+        "sha256": "sha256:4dd6678ab36ce98c70782e8be19018906f0bea99b402f65ba7ec897efe72e447",
         "valid": true,
         "errors": [],
         "claims": {
@@ -2325,7 +2325,7 @@
             "implementation": "/v1/tokenize-text",
             "version": "xai-tokenize-text-v1",
             "proxy": false,
-            "requestId": "4981d4ec-f145-9857-b444-459a640de836"
+            "requestId": "57446c25-fc7d-90d3-b645-08c5a283335a"
           },
           "inputs": {
             "contextId": "room",
@@ -2395,7 +2395,7 @@
         "gate": "GATE-2",
         "measurement": "building-token-budget",
         "exists": true,
-        "sha256": "sha256:d5cdbc2d20e8b4f82fc8bb9bc4d5b8a87159567440a572e0fc6486b348d4c746",
+        "sha256": "sha256:edc01986674735d693fbc0d7035788d9b60cf200cf13ddc477c1d7b68cf98565",
         "valid": true,
         "errors": [],
         "claims": {
@@ -2406,7 +2406,7 @@
             "implementation": "/v1/tokenize-text",
             "version": "xai-tokenize-text-v1",
             "proxy": false,
-            "requestId": "827a2f38-5555-9a0a-bc79-4eb840589528"
+            "requestId": "e78a801b-6454-90b2-ab46-e4ac8189ef6e"
           },
           "inputs": {
             "contextId": "building",
@@ -2421,8 +2421,8 @@
           },
           "solve": {
             "seed": 7731,
-            "eagerWorldHash": "sha256:c6b4be2f93de51755af1e98cfae6daca8d0fa1039e0881d6c8304d0764f94f04",
-            "lazyWorldHash": "sha256:c6b4be2f93de51755af1e98cfae6daca8d0fa1039e0881d6c8304d0764f94f04",
+            "eagerWorldHash": "sha256:3a3733a9d1135740d23de95d3e07ae2721b59a25f80da87293ab81e45b69f608",
+            "lazyWorldHash": "sha256:3a3733a9d1135740d23de95d3e07ae2721b59a25f80da87293ab81e45b69f608",
             "worldHashIdentical": true,
             "canonicalIdentical": true,
             "assertions": {
@@ -2547,7 +2547,7 @@
       "gate": "GATE-1",
       "measurement": "room-token-budget",
       "exists": true,
-      "sha256": "sha256:4078856e62bc2d95c99c7f4298081a36204845d79cad2cee0e918ae649d96bf0",
+      "sha256": "sha256:4dd6678ab36ce98c70782e8be19018906f0bea99b402f65ba7ec897efe72e447",
       "valid": true,
       "errors": [],
       "claims": {
@@ -2558,7 +2558,7 @@
           "implementation": "/v1/tokenize-text",
           "version": "xai-tokenize-text-v1",
           "proxy": false,
-          "requestId": "4981d4ec-f145-9857-b444-459a640de836"
+          "requestId": "57446c25-fc7d-90d3-b645-08c5a283335a"
         },
         "inputs": {
           "contextId": "room",
@@ -2601,7 +2601,7 @@
       "gate": "GATE-2",
       "measurement": "building-token-budget",
       "exists": true,
-      "sha256": "sha256:d5cdbc2d20e8b4f82fc8bb9bc4d5b8a87159567440a572e0fc6486b348d4c746",
+      "sha256": "sha256:edc01986674735d693fbc0d7035788d9b60cf200cf13ddc477c1d7b68cf98565",
       "valid": true,
       "errors": [],
       "claims": {
@@ -2612,7 +2612,7 @@
           "implementation": "/v1/tokenize-text",
           "version": "xai-tokenize-text-v1",
           "proxy": false,
-          "requestId": "827a2f38-5555-9a0a-bc79-4eb840589528"
+          "requestId": "e78a801b-6454-90b2-ab46-e4ac8189ef6e"
         },
         "inputs": {
           "contextId": "building",
@@ -2627,8 +2627,8 @@
         },
         "solve": {
           "seed": 7731,
-          "eagerWorldHash": "sha256:c6b4be2f93de51755af1e98cfae6daca8d0fa1039e0881d6c8304d0764f94f04",
-          "lazyWorldHash": "sha256:c6b4be2f93de51755af1e98cfae6daca8d0fa1039e0881d6c8304d0764f94f04",
+          "eagerWorldHash": "sha256:3a3733a9d1135740d23de95d3e07ae2721b59a25f80da87293ab81e45b69f608",
+          "lazyWorldHash": "sha256:3a3733a9d1135740d23de95d3e07ae2721b59a25f80da87293ab81e45b69f608",
           "worldHashIdentical": true,
           "canonicalIdentical": true,
           "assertions": {

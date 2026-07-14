@@ -17,6 +17,13 @@ import {
 import { buildSceneIr } from '../ir/emit.mjs';
 import { buildSpatialIndex, runSpatialQuery } from '../spatial/queries.mjs';
 import { planPath } from '../pcg/path.mjs';
+import { planFenceAssembly } from '../pcg/fence.mjs';
+import {
+  buildGroundedHumanoidPrototype,
+  buildMeshPrototype,
+  hasMeshPrototype,
+  tintPrototypeColor,
+} from '../render/mesh-prototypes.mjs';
 import { assertResourcePlan, loadExecutionProfile, planResources } from '../profile/resource-planner.mjs';
 import { applyStructuralRelations } from '../world/structural.mjs';
 import {
@@ -50,7 +57,10 @@ export { SpatialLangSemanticError, MtlSemanticError, PIPELINE_STAGES, stageIds }
 const PROFILE = loadExecutionProfile();
 const MAX_SOURCE_BYTES = PROFILE.budgets?.sourceBytes ?? 65536;
 const MAX_EXPANDED_ENTITIES = PROFILE.budgets?.expandedNodes ?? 12000;
-const MAX_PRIMITIVES = PROFILE.budgets?.expandedNodes ?? 12000;
+// Semantic nodes and representative mesh parts are different resources. A
+// recognizable low-poly entity commonly expands to 2-4 primitives; final
+// triangle/draw/GPU budgets remain enforced by the resource planner.
+const PRIMITIVES_PER_EXPANDED_NODE = 4;
 const ARRANGEMENT_CODES = new Set(['din', 'bed', 'stv']);
 
 function humanize(value) {
@@ -217,7 +227,8 @@ export function compileSpatialLang(source, registry, options = {}) {
   const activeProfile = options.profile ?? PROFILE;
   const maxSourceBytes = activeProfile.budgets?.sourceBytes ?? MAX_SOURCE_BYTES;
   const maxEntities = activeProfile.budgets?.expandedNodes ?? MAX_EXPANDED_ENTITIES;
-  const maxPrimitives = activeProfile.budgets?.expandedNodes ?? MAX_PRIMITIVES;
+  const maxPrimitives = activeProfile.budgets?.primitives ??
+    (activeProfile.budgets?.expandedNodes ?? MAX_EXPANDED_ENTITIES) * PRIMITIVES_PER_EXPANDED_NODE;
   const sourceBytes = Buffer.byteLength(source, 'utf8');
   if (sourceBytes > maxSourceBytes) {
     fail('Source exceeds the ' + maxSourceBytes + '-byte low-RAM limit', 'MCG401');
@@ -327,24 +338,41 @@ export function compileSpatialLang(source, registry, options = {}) {
     ensureCapacity(entity.id);
     const baseY = entity.position[1];
     const height = size[1];
+    const horizontalRadius = Math.max(size[0], size[2]) / 2;
+    const shapeScale = shape === 'sphere'
+      ? [size[0] / Math.max(horizontalRadius * 2, 1e-9), size[1] / Math.max(horizontalRadius * 2, 1e-9), size[2] / Math.max(horizontalRadius * 2, 1e-9)]
+      : shape === 'cylinder' || shape === 'cone'
+        ? [size[0] / Math.max(horizontalRadius * 2, 1e-9), 1, size[2] / Math.max(horizontalRadius * 2, 1e-9)]
+        : [1, 1, 1];
     const primitive = {
-      id: entity.id + suffix,
+      id: options.id ?? entity.id + suffix,
       entityId: entity.id,
       semanticId: entity.semanticId,
       entityCode: entity.entry?.code ?? null,
       label: entity.label,
       kind: entity.kind,
       role: entity.role ?? null,
+      partRole: options.partRole ?? null,
       floor: entity.floor ?? null,
+      roomId: options.roomId ?? entity.roomId ?? null,
+      roomIds: options.roomIds ?? entity.roomIds ?? null,
+      wallSide: options.wallSide ?? entity.wallSide ?? null,
+      wallOwners: options.wallOwners ?? entity.wallOwners ?? null,
+      sharedWall: options.sharedWall ?? entity.sharedWall ?? false,
+      boundaryId: options.boundaryId ?? entity.boundaryId ?? null,
+      parentId: options.parentId ?? entity.parentId ?? null,
       shape,
-      size: shape === 'box' ? size : undefined,
-      radius: shape === 'sphere' || shape === 'cylinder' || shape === 'cone' ? Math.max(size[0], size[2]) / 2 : undefined,
+      // Full meter extents are authoritative for bounds and measurement.  The
+      // legacy radius/height fields remain for geometry compatibility.
+      size: [...size],
+      radius: shape === 'sphere' || shape === 'cylinder' || shape === 'cone' ? horizontalRadius : undefined,
       height: shape === 'cylinder' || shape === 'cone' ? height : undefined,
-      segments: shape === 'cone' ? 4 : undefined,
+      segments: options.segments ?? (shape === 'cone' ? 4 : undefined),
       position: options.position ?? [entity.position[0], baseY + height / 2, entity.position[2]],
-      rotation: [...entity.rotation],
-      scale: [1, 1, 1],
+      rotation: options.rotation ? [...options.rotation] : [...entity.rotation],
+      scale: options.scale ? [...options.scale] : shapeScale,
       color,
+      colorFactor: options.colorFactor ?? 1,
       opacity: options.opacity ?? 1,
       wireframe: options.wireframe ?? false,
       visible: true,
@@ -352,6 +380,29 @@ export function compileSpatialLang(source, registry, options = {}) {
     primitives.push(primitive);
     entity.primitiveIds.push(primitive.id);
     return primitive;
+  }
+
+  /**
+   * Materialize a low-poly recipe while preserving one semantic entity root.
+   * Prototype-local parts are composed through the entity transform; fence
+   * planner parts already publish world positions and stable primitive IDs.
+   */
+  function addPrototypeParts(entity, parts, color, options = {}) {
+    for (const part of parts) {
+      const worldTransform = part.position
+        ? { position: part.position, rotation: part.rotation ?? entity.rotation }
+        : composeTransform(entity, part.localPosition ?? [0, 0, 0], part.rotation ?? [0, 0, 0]);
+      addPrimitive(entity, ':' + part.id, part.shape, part.size, tintPrototypeColor(color, part.colorFactor), {
+        id: part.position ? part.id : entity.id + ':' + part.id,
+        position: worldTransform.position,
+        rotation: worldTransform.rotation,
+        opacity: (options.opacity ?? 1) * (part.opacity ?? 1),
+        wireframe: options.wireframe ?? false,
+        segments: part.segments,
+        partRole: part.role ?? part.materialRole ?? null,
+        colorFactor: part.colorFactor ?? 1,
+      });
+    }
   }
 
   function addEntity({
@@ -377,11 +428,20 @@ export function compileSpatialLang(source, registry, options = {}) {
     placement = null,
     lod = null,
     variant = null,
+    roomId = null,
+    roomIds = null,
+    wallSide = null,
+    wallOwners = null,
+    sharedWall = false,
+    boundaryId = null,
+    prototypeParts = null,
   }) {
     if (entities.has(id) || tombstones.has(id)) fail('Duplicate or tombstoned entity ID ' + id, 'MCG305', 'P:' + id);
     ensureCapacity('P:' + id);
     const resolvedSize = size ?? [...entry.preview.size];
     const resolvedKind = kind === 'person' ? 'person' : entry.category === 'actor' ? 'actor-prop' : kind;
+    const parentEntity = parentId ? entities.get(parentId) : null;
+    const resolvedRoomId = roomId ?? (parentEntity?.role === 'room' ? parentEntity.id : parentEntity?.roomId ?? null);
     const entity = {
       id,
       semanticId: entry.id,
@@ -405,6 +465,12 @@ export function compileSpatialLang(source, registry, options = {}) {
       placement,
       lod,
       variant,
+      roomId: resolvedRoomId,
+      roomIds: roomIds ? [...roomIds] : resolvedRoomId ? [resolvedRoomId] : [],
+      wallSide,
+      wallOwners: wallOwners ? wallOwners.map((owner) => ({ ...owner })) : [],
+      sharedWall: Boolean(sharedWall),
+      boundaryId,
     };
     entities.set(id, entity);
     stableOrdinal += 1;
@@ -427,6 +493,12 @@ export function compileSpatialLang(source, registry, options = {}) {
         localPosition: entity.localPosition,
         immutable: entity.immutable,
         variant: entity.variant,
+        roomId: entity.roomId,
+        roomIds: entity.roomIds,
+        wallSide: entity.wallSide,
+        wallOwners: entity.wallOwners,
+        sharedWall: entity.sharedWall,
+        boundaryId: entity.boundaryId,
       });
     } catch {
       /* world-state scaffold must not block compile; errors re-thrown when fully enforced */
@@ -436,15 +508,20 @@ export function compileSpatialLang(source, registry, options = {}) {
     if (!renderable) {
       return entity;
     }
-    if (resolvedKind === 'person') {
-      addPrimitive(entity, ':body', 'box', [0.55, 1.35, 0.36], color, { position: [position[0], position[1] + 0.82, position[2]] });
-      addPrimitive(entity, ':head', 'sphere', [0.56, 0.56, 0.56], '#e6aa86', { position: [position[0], position[1] + 1.72, position[2]] });
-    } else if (entry.preview.shape === 'tree') {
-      addPrimitive(entity, ':trunk', 'cylinder', [0.3, Math.max(1.8, resolvedSize[1] * 0.45), 0.3], '#79553d');
-      const crownRadius = Math.max(resolvedSize[0], resolvedSize[2]) / 2;
-      addPrimitive(entity, ':crown', 'sphere', [crownRadius * 2, crownRadius * 2, crownRadius * 2], color, {
-        position: [position[0], position[1] + resolvedSize[1] * 0.72, position[2]],
+    if (prototypeParts) {
+      addPrototypeParts(entity, prototypeParts, color, { opacity, wireframe });
+    } else if (resolvedKind === 'person') {
+      const prototype = buildGroundedHumanoidPrototype(resolvedSize, {
+        semanticId: entry.id,
+        code: entry.code,
+        variant: kind,
       });
+      addPrototypeParts(entity, prototype.parts, color, { opacity, wireframe });
+    } else if (role !== 'shell' && hasMeshPrototype(entry)) {
+      const prototype = buildMeshPrototype(entry, { size: resolvedSize });
+      addPrototypeParts(entity, prototype.parts, color, { opacity, wireframe });
+    } else if (entry.kind !== 'primitive' && role !== 'shell') {
+      fail('Missing procedural mesh prototype for ' + entry.id, 'MCG404', 'P:' + id);
     } else {
       addPrimitive(entity, '', entry.preview.shape, resolvedSize, color, { opacity, wireframe });
     }
@@ -455,6 +532,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       description: resolvedDescription(entity, entry),
       kind: resolvedKind,
       semanticId: entry.id,
+      role: entity.role ?? null,
       position: [position[0], position[1] + labelHeight, position[2]],
       priority: resolvedKind === 'person' ? 0 : 2,
     };
@@ -524,6 +602,93 @@ export function compileSpatialLang(source, registry, options = {}) {
     return entity;
   }
 
+  function recordPlacementSizeWarning(statement, entry, id) {
+    if (!statement.size) return;
+    const defaults = entry.preview?.size ?? previewSize(entry, statement.size);
+    const internalSize = previewSize(entry, statement.size);
+    const exceptional = internalSize.some((value, axis) => value < defaults[axis] * 0.67 || value > defaults[axis] * 1.5);
+    if (!exceptional) return;
+    const intentional = Boolean(statement.sizeIntentional ?? statement.intentionalSize);
+    warnings.push({
+      code: intentional ? 'MCG-SIZE-INTENTIONAL' : 'MCG-SIZE-WARN',
+      severity: 'warning',
+      message: intentional
+        ? id + ' intentionally exceeds the catalog sanity band; s!= confirmation retained.'
+        : id + ' size is outside the catalog sanity band; use s!= to confirm intent.',
+      repairLine: intentional
+        ? 'E? P:' + id + ' size-intentional confirmed=yes'
+        : 'E? P:' + id + ' size-out-of-range sugg=s!=',
+    });
+  }
+
+  function placeFenceAssembly(statement, entry, base) {
+    const dottedParentId = findDottedParent(statement.id, entities);
+    const explicitParent = statement._parentId ? entities.get(statement._parentId) : null;
+    const dottedParent = dottedParentId ? entities.get(dottedParentId) : null;
+    const parent = explicitParent ?? dottedParent;
+    const localBase = statement._localPosition ?? statement.position ?? [0, 0, 0];
+    const centerTransform = parent
+      ? composeTransform(parent, localBase, statement.rotation)
+      : { position: [...base], rotation: [...statement.rotation] };
+    const resolvedSize = previewSize(entry, statement.size);
+
+    let controls;
+    if (statement.spline?.length >= 2) {
+      controls = statement.spline.map((point) => parent
+        ? composeTransform(parent, point, statement.rotation).position
+        : [...point]);
+    } else {
+      const lengthM = resolvedSize[0] * statement.count;
+      const assemblyTransform = {
+        position: centerTransform.position,
+        rotation: centerTransform.rotation,
+      };
+      controls = [
+        composeTransform(assemblyTransform, [-lengthM / 2, 0, 0]).position,
+        composeTransform(assemblyTransform, [lengthM / 2, 0, 0]).position,
+      ];
+    }
+
+    let plan;
+    try {
+      plan = planFenceAssembly({
+        assemblyId: statement.id,
+        controls,
+        heightM: resolvedSize[1],
+        thicknessM: resolvedSize[2],
+        postSizeM: Math.max(resolvedSize[2], Math.min(0.12, resolvedSize[0] * 0.05)),
+        railHeightM: Math.min(resolvedSize[1] / 3, Math.max(0.04, resolvedSize[1] * 0.07)),
+      });
+    } catch (error) {
+      fail(error.message, 'MCG310', 'P:' + statement.id);
+    }
+
+    const entity = addEntity({
+      id: statement.id,
+      entry,
+      position: [plan.bounds.center[0], plan.bounds.min[1], plan.bounds.center[2]],
+      rotation: [0, 0, 0],
+      size: plan.bounds.size,
+      label: statement.label,
+      material: statement.material,
+      role: 'fence-assembly',
+      parentId: parent?.id ?? null,
+      localPosition: parent ? localBase : null,
+      variant: statement.variant ?? null,
+      prototypeParts: plan.parts,
+    });
+    entity.fencePlan = plan;
+    entity.spline = plan.controls;
+    for (const primitive of primitives) {
+      if (primitive.entityId !== entity.id) continue;
+      primitive.spline = plan.controls;
+      primitive.fenceAssembly = true;
+    }
+    recordPlacementSizeWarning(statement, entry, statement.id);
+    registerAlias(statement.id, entity.id);
+    return [entity];
+  }
+
   function placementBase(statement, position) {
     const entry = registry.byCode.get(statement.code);
     if (!entry) {
@@ -533,7 +698,10 @@ export function compileSpatialLang(source, registry, options = {}) {
       fail('Unknown object code ' + statement.code, 'MCG201', 'P:' + statement.id, suggestion);
     }
     if (statement.material && !registry.materialsByCode.has(statement.material)) fail('Unknown material ' + statement.material, 'MCG202', 'P:' + statement.id);
-    const base = position ?? statement.position ?? defaultPosition();
+    const base = position ?? statement.position ?? (statement.spline?.length ? [0, 0, 0] : defaultPosition());
+    if (entry.code === 'fn' && (statement.count > 1 || statement.spline?.length >= 2)) {
+      return placeFenceAssembly(statement, entry, base);
+    }
     const expanded = [];
     for (let index = 0; index < statement.count; index += 1) {
       const id = statement.count === 1 ? statement.id : statement.id + '.' + (index + 1);
@@ -561,23 +729,7 @@ export function compileSpatialLang(source, registry, options = {}) {
         localPosition: parent ? localPosition : null,
         variant: statement.variant ?? null,
       });
-      if (statement.size) {
-        const defaults = entry.preview?.size ?? statement.size;
-        const exceptional = statement.size.some((value, axis) => value < defaults[axis] * 0.67 || value > defaults[axis] * 1.5);
-        if (exceptional) {
-          const intentional = Boolean(statement.sizeIntentional ?? statement.intentionalSize);
-          warnings.push({
-            code: intentional ? 'MCG-SIZE-INTENTIONAL' : 'MCG-SIZE-WARN',
-            severity: 'warning',
-            message: intentional
-              ? id + ' intentionally exceeds the catalog sanity band; s!= confirmation retained.'
-              : id + ' size is outside the catalog sanity band; use s!= to confirm intent.',
-            repairLine: intentional
-              ? 'E? P:' + id + ' size-intentional confirmed=yes'
-              : 'E? P:' + id + ' size-out-of-range sugg=s!=',
-          });
-        }
-      }
+      recordPlacementSizeWarning(statement, entry, id);
       if (Object.hasOwn(SMALL_VEHICLE_ANCHORS, entry.code)) addVehicleAnchors(entity);
       expanded.push(entity);
       if (statement.count > 1) registerAlias(statement.id + (index + 1), id);
@@ -600,7 +752,15 @@ export function compileSpatialLang(source, registry, options = {}) {
     if (!entity.parentId) {
       const dottedParentId = findDottedParent(id, entities);
       const dottedParent = dottedParentId ? entities.get(dottedParentId) : null;
-      if (dottedParent) attachToParent(entity, dottedParent);
+      if (dottedParent) {
+        attachToParent(entity, dottedParent);
+        entity.roomId = entity.roomId ?? (dottedParent.role === 'room' ? dottedParent.id : dottedParent.roomId ?? null);
+        for (const primitive of primitives) {
+          if (primitive.entityId !== entity.id) continue;
+          primitive.parentId = dottedParent.id;
+          primitive.roomId = primitive.roomId ?? entity.roomId;
+        }
+      }
     }
     for (const alias of aliasesToAdd) registerAlias(alias, id);
     if (Object.hasOwn(SMALL_VEHICLE_ANCHORS, code)) addVehicleAnchors(entity);
@@ -657,11 +817,20 @@ export function compileSpatialLang(source, registry, options = {}) {
         label: ent.label,
         opacity: ent.opacity,
         wireframe: ent.wireframe,
+        rotation: ent.rotation ?? [0, 0, 0],
         ruleId: id,
         role: ent.role ?? null,
         floor: ent.floor ?? null,
         placement: ent.placement ?? null,
         lod: ent.lod ?? null,
+        parentId: ent.parentId ?? null,
+        localPosition: ent.localPosition ?? null,
+        roomId: ent.roomId ?? null,
+        roomIds: ent.roomIds ?? null,
+        wallSide: ent.wallSide ?? null,
+        wallOwners: ent.wallOwners ?? null,
+        sharedWall: ent.sharedWall ?? false,
+        boundaryId: ent.boundaryId ?? null,
       });
       generatedIds.push(entity.id);
       if (ent.floor != null) entity.floor = ent.floor;
@@ -827,11 +996,13 @@ export function compileSpatialLang(source, registry, options = {}) {
     entity.pathPoints = pathPoints;
     entity.anchor = anchor;
     entity.spline = pathPoints;
-    for (const primitive of primitives) {
-      if (primitive.entityId !== id) continue;
-      primitive.pathPoints = pathPoints;
-      primitive.anchor = anchor;
-      primitive.spline = pathPoints;
+    // Route metadata is semantic, so publish it once per entity even when the
+    // representative road prototype contains multiple visual parts.
+    const pathPrimitive = primitives.find((primitive) => primitive.entityId === id);
+    if (pathPrimitive) {
+      pathPrimitive.pathPoints = pathPoints;
+      pathPrimitive.anchor = anchor;
+      pathPrimitive.spline = pathPoints;
     }
     worldState.ruleActivations.push({
       ordinal: ruleCounter,
@@ -1193,7 +1364,9 @@ export function compileSpatialLang(source, registry, options = {}) {
     if (!material) fail('Unknown material ' + materialCode, 'MCG202', site);
     const target = resolveReference(targetRef, [0, 0, 0], site);
     target.material = materialCode;
-    for (const primitive of primitives) if (primitive.entityId === target.id) primitive.color = material.color;
+    for (const primitive of primitives) {
+      if (primitive.entityId === target.id) primitive.color = tintPrototypeColor(material.color, primitive.colorFactor);
+    }
   }
   for (const statement of materialStatements) materialize(statement.target, statement.material, 'M:' + statement.line);
 

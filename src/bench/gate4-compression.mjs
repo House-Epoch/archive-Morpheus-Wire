@@ -33,22 +33,61 @@ function vector(values) {
   return values.map(rounded);
 }
 
-export function buildSemanticSnapshot(scene) {
-  return scene.primitives
-    .map((item) => ({
-      id: item.entityId ?? item.id,
-      semanticId: item.semanticId,
-      code: item.entityCode,
-      role: item.role,
-      shape: item.shape,
-      size: vector(item.size),
-      position: vector(item.position),
-      rotation: vector(item.rotation),
-      scale: vector(item.scale),
-      color: item.color,
-      opacity: rounded(item.opacity),
-      wireframe: Boolean(item.wireframe),
-    }))
+export function buildSemanticSnapshot(scene, options = {}) {
+  const primitivesByEntity = new Map();
+  for (const primitive of scene.primitives) {
+    const id = primitive.entityId ?? primitive.id;
+    if (!primitivesByEntity.has(id)) primitivesByEntity.set(id, []);
+    primitivesByEntity.get(id).push(primitive);
+  }
+  const entriesById = new Map((options.registry?.entries ?? []).map((entry) => [entry.id, entry]));
+  const semanticEntities = options.entities ?? [];
+  if (semanticEntities.length) {
+    return semanticEntities
+      .filter((entity) => primitivesByEntity.has(entity.id))
+      .map((entity) => {
+        const item = primitivesByEntity.get(entity.id)[0];
+        const entry = entriesById.get(entity.semanticId);
+        const size = entity.size ?? item.size;
+        return {
+          id: entity.id,
+          semanticId: entity.semanticId,
+          code: entry?.code ?? item.entityCode,
+          role: item.role,
+          shape: entry?.preview?.shape ?? item.shape,
+          size: vector(size),
+          // World-state positions use grounded base anchors; the historical
+          // Gate 4 snapshot stores the representative envelope center.
+          position: vector([entity.position[0], entity.position[1] + size[1] / 2, entity.position[2]]),
+          rotation: vector(entity.rotation ?? [0, 0, 0]),
+          scale: [1, 1, 1],
+          color: entry?.preview?.color ?? item.color,
+          opacity: rounded(item.opacity),
+          wireframe: Boolean(item.wireframe),
+        };
+      })
+      .sort((left, right) => left.id.localeCompare(right.id));
+  }
+  // Compatibility fallback for callers that only have Scene IR: still count
+  // one semantic root rather than treating low-poly visual parts as objects.
+  return [...primitivesByEntity.entries()]
+    .map(([id, parts]) => {
+      const item = parts[0];
+      return {
+        id,
+        semanticId: item.semanticId,
+        code: item.entityCode,
+        role: item.role,
+        shape: item.shape,
+        size: vector(item.size),
+        position: vector(item.position),
+        rotation: vector(item.rotation),
+        scale: vector(item.scale),
+        color: item.color,
+        opacity: rounded(item.opacity),
+        wireframe: Boolean(item.wireframe),
+      };
+    })
     .sort((left, right) => left.id.localeCompare(right.id));
 }
 
@@ -131,7 +170,10 @@ function assertFixtureShape(fixture) {
 export function verifyGate4Fixture(fixture, registry) {
   assertFixtureShape(fixture);
   const compiled = compileSpatialLang(fixture.spatialLangSource, registry);
-  const snapshot = buildSemanticSnapshot(compiled.scene);
+  const snapshot = buildSemanticSnapshot(compiled.scene, {
+    entities: compiled.worldState.entities,
+    registry,
+  });
   const counts = semanticCounts(snapshot);
   const semanticDigest = gate4Sha256(snapshot);
   const failures = [];
@@ -248,4 +290,3 @@ export async function runGate4CompressionBenchmark({ fixture, registry, tokenize
   };
   return Object.freeze({ ...report, stamp: gate4Sha256(report) });
 }
-

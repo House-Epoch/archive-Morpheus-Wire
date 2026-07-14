@@ -23,6 +23,23 @@ Module: `src/pcg/building.mjs` · contract: `spec/rule-contracts.json` → `bld`
 4. `*` autofill places furniture with affordances on room anchors.
 5. Generated IDs: stable ordinals under rule root (`ruleId` + `stableOrdinal`); independent of JS object key order.
 
+### Interior metric contract — `spatiallang.interior.anchor-first.0.2.0`
+
+- One world/runtime unit is exactly one meter. Entity positions are base centers; primitive positions are geometric centers.
+- Default room wall-center envelope: `4.5 m × 4.5 m`; 150 mm walls yield a `4.35 m × 4.35 m` clear envelope (`18.9225 m²`).
+- The 250 mm placement grid exposes a `4.25 m × 4.25 m` solver envelope, distinct from the architectural clear envelope.
+- Hallways are `1.2 m` wide and use at most two room columns. Multi-level plans reserve aligned stair cores, `1.2 m` landings, and `2.5 m` stair runs before furnishing.
+- Adjacent rooms share one physical partition with two-sided ownership metadata; door/window apertures split the wall into non-overlapping frame pieces.
+
+## Fence path solver
+
+Module: `src/pcg/fence.mjs`
+
+1. One related fence is one ordered open or closed path and one semantic/legend root.
+2. Posts are deduplicated at joins and spaced no more than `2 m` apart.
+3. Two rails follow each full 3D segment tangent; closed paths repeat no terminal post.
+4. Explicit `~(@point ...)` controls preserve authored turns. Counted legacy fences resolve to one continuous run instead of scattered panels.
+
 ## City solver — `city()`
 
 Module: `src/pcg/city.mjs` · contract: `city`

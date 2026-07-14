@@ -538,11 +538,19 @@ textarea:focus {
   line-height: 1.35;
 }
 
-.object-card > span:last-child {
+.object-card #object-semantic {
   margin-top: 4px;
   color: var(--muted);
   font-family: "Cascadia Code", Consolas, monospace;
   font-size: 9px;
+}
+
+.object-card .object-measurement {
+  margin-top: 7px;
+  color: #f0bf5d;
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: 9px;
+  line-height: 1.45;
 }
 
 .stats-rail {
@@ -550,7 +558,7 @@ textarea:focus {
   right: 18px;
   bottom: 17px;
   display: grid;
-  grid-template-columns: repeat(5, minmax(78px, 1fr));
+  grid-template-columns: repeat(6, minmax(78px, 1fr));
   border: 1px solid var(--line);
   border-radius: 13px;
   background: rgba(10, 14, 19, 0.78);

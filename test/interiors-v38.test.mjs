@@ -2,16 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planBuilding } from '../src/pcg/building.mjs';
 import {
+  INTERIOR_CLEAR_HEIGHT_M,
   INTERIOR_GRID_STEP_M,
+  INTERIOR_ROOM_ENVELOPE_M,
+  INTERIOR_SOLVER_ID,
+  INTERIOR_WALL_THICKNESS_M,
   buildFloorplanGraph,
   planBedSet,
   planDiningSet,
   planFloorAssignments,
   planRoomInterior,
   planSofaTv,
+  roomInteriorMetrics,
   validateRoomInteriorPlan,
   validateKitchenWorkTriangle,
 } from '../src/pcg/interiors.mjs';
+
+test('room metrics publish wall-center, clear, solver, area, and volume contracts', () => {
+  const metrics = roomInteriorMetrics();
+  assert.equal(INTERIOR_ROOM_ENVELOPE_M, 4.5);
+  assert.equal(INTERIOR_WALL_THICKNESS_M, 0.15);
+  assert.equal(INTERIOR_CLEAR_HEIGHT_M, 2.8);
+  assert.equal(INTERIOR_SOLVER_ID, 'spatiallang.interior.anchor-first.0.2.0');
+  assert.deepEqual(metrics.wallCenterEnvelopeM, [4.5, 4.5]);
+  assert.deepEqual(metrics.clearEnvelopeM, [4.35, 4.35]);
+  assert.equal(metrics.usableAreaM2, 18.9225);
+  assert.equal(metrics.clearVolumeM3, 52.983);
+  assert.deepEqual(metrics.solverCells, [17, 17]);
+  assert.deepEqual(metrics.solverEnvelopeM, [4.25, 4.25]);
+  assert.equal(metrics.solverAreaM2, 18.0625);
+});
 
 test('v3.8 room fill is anchor-first, deterministic, and integer-grid safe', () => {
   const input = {
@@ -118,6 +138,22 @@ test('v3.8 kitchen solve publishes a bounded sink-stove-fridge work triangle', (
   assert.equal(plan.assertions.kitchenWorkTriangle, true);
 });
 
+test('expanded 4.5m kitchens retain the work-triangle band across seeds and entry sides', () => {
+  for (const side of ['n', 's', 'e', 'w']) {
+    for (let seed = 1; seed <= 25; seed += 1) {
+      const plan = planRoomInterior({
+        roomId: 'kitchen-sweep.' + side + '.' + seed,
+        roomType: 'kit',
+        size: [4.5, 0.12, 4.5],
+        entry: { side },
+        seed,
+      });
+      assert.equal(plan.assertions.kitchenWorkTriangle, true, side + '/' + seed);
+      assert.equal(plan.assertions.passed, true, side + '/' + seed);
+    }
+  }
+});
+
 test('v3.8 arrangement planners publish dining, bed, and sofa-TV sets without overlap', () => {
   const dining = planDiningSet({ arrangementId: 'arr.din' });
   const bed = planBedSet({ arrangementId: 'arr.bed' });
@@ -168,6 +204,27 @@ test('v3.8 floor graph prefers kit-liv adjacency and clusters plumbing without a
   });
 });
 
+test('floor assignment excludes a declared stair core cell deterministically', () => {
+  const modules = Array.from({ length: 5 }, (_, index) => ({
+    kind: 'rm',
+    short: 'rm' + (index + 1),
+    index: index + 1,
+  }));
+  const options = {
+    columns: 2,
+    rows: 3,
+    seed: 91,
+    floor: 0,
+    reservedCells: [{ col: 1, row: 2 }],
+  };
+  const first = planFloorAssignments(modules, options);
+  const second = planFloorAssignments(modules, options);
+  assert.deepEqual(first, second);
+  assert.deepEqual(first.reservedCells, [{ col: 1, row: 2 }]);
+  assert.equal(first.metadata.reservedCellCount, 1);
+  assert.ok(first.assignments.every(({ col, row }) => col !== 1 || row !== 2));
+});
+
 test('building integration preserves legacy furniture IDs and exposes Gate 1/2 evidence', () => {
   const plan = planBuilding({
     ruleId: 'bld1',
@@ -189,6 +246,8 @@ test('building integration preserves legacy furniture IDs and exposes Gate 1/2 e
   ]) assert.ok(ids.has(id), 'missing legacy id ' + id);
 
   assert.equal(plan.interiors.gridStepM, 0.25);
+  assert.deepEqual(plan.interiors.metrics.defaultRoom.wallCenterEnvelopeM, [4.5, 4.5]);
+  assert.equal(plan.interiors.metrics.defaultRoom.usableAreaM2, 18.9225);
   assert.equal(plan.interiors.rooms.length, 4);
   assert.equal(plan.gateAssertions.gate1.passed, true);
   assert.equal(plan.gateAssertions.gate1.integerGrid, true);

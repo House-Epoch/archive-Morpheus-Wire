@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { PROMPT_REGISTRY_CONFIG } from '../src/prompt/registry-config.mjs';
 
 const outputUrl = new URL('../spec/spatiallang-core.registry.json', import.meta.url);
@@ -319,5 +319,16 @@ for (const entry of entries) {
   idSet.add(entry.id);
 }
 
-await writeFile(outputUrl, JSON.stringify(registry, null, 2) + '\n', 'utf8');
-process.stdout.write(JSON.stringify({ entries: entries.length, output: outputUrl.pathname }) + '\n');
+const serialized = JSON.stringify(registry, null, 2) + '\n';
+if (process.argv.includes('--check')) {
+  const existing = await readFile(outputUrl, 'utf8');
+  if (existing !== serialized) {
+    process.stderr.write('Canonical registry is stale; run npm run registry:generate.\n');
+    process.exitCode = 1;
+  } else {
+    process.stdout.write(JSON.stringify({ entries: entries.length, output: outputUrl.pathname, current: true }) + '\n');
+  }
+} else {
+  await writeFile(outputUrl, serialized, 'utf8');
+  process.stdout.write(JSON.stringify({ entries: entries.length, output: outputUrl.pathname }) + '\n');
+}
