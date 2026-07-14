@@ -254,6 +254,11 @@ textarea:focus {
   transition: transform 120ms ease, background 120ms ease, opacity 120ms ease;
 }
 
+.export-button {
+  width: 100%;
+  margin-top: 9px;
+}
+
 .primary-button {
   width: 100%;
   display: flex;

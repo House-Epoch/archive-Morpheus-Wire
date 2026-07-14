@@ -29,18 +29,22 @@ const STATIC_FILES = new Map([
   ['/styles.css', resolve(ROOT_DIR, 'public/styles.css')],
   ['/app.js', resolve(ROOT_DIR, 'public/app.js')],
   ['/renderer.js', resolve(ROOT_DIR, 'public/renderer.js')],
+  ['/named-cast-skeleton-preset.js', resolve(ROOT_DIR, 'public/named-cast-skeleton-preset.js')],
   ['/cutaway-policy.js', resolve(ROOT_DIR, 'public/cutaway-policy.js')],
   ['/label-policy.js', resolve(ROOT_DIR, 'public/label-policy.js')],
+  ['/world-glb-export.js', resolve(ROOT_DIR, 'public/world-glb-export.js')],
   ['/assets/named-cast-mannequin.glb', resolve(ROOT_DIR, 'public/assets/named-cast-mannequin.glb')],
   ['/vendor/three.module.js', resolve(ROOT_DIR, 'node_modules/three/build/three.module.js')],
   ['/vendor/three.core.js', resolve(ROOT_DIR, 'node_modules/three/build/three.core.js')],
   ['/vendor/examples/jsm/loaders/GLTFLoader.js', resolve(ROOT_DIR, 'node_modules/three/examples/jsm/loaders/GLTFLoader.js')],
+  ['/vendor/examples/jsm/exporters/GLTFExporter.js', resolve(ROOT_DIR, 'node_modules/three/examples/jsm/exporters/GLTFExporter.js')],
   ['/vendor/examples/jsm/utils/BufferGeometryUtils.js', resolve(ROOT_DIR, 'node_modules/three/examples/jsm/utils/BufferGeometryUtils.js')],
   ['/vendor/examples/jsm/utils/SkeletonUtils.js', resolve(ROOT_DIR, 'node_modules/three/examples/jsm/utils/SkeletonUtils.js')],
 ]);
 
 const THREE_ADDON_FILES = new Set([
   '/vendor/examples/jsm/loaders/GLTFLoader.js',
+  '/vendor/examples/jsm/exporters/GLTFExporter.js',
   '/vendor/examples/jsm/utils/BufferGeometryUtils.js',
   '/vendor/examples/jsm/utils/SkeletonUtils.js',
 ]);

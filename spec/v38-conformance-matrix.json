@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:0bbcecd598f95de1bc85093e097800262af3c1adf3c39f8cdc3e483a72e54b8f",
+  "evidenceDigest": "sha256:0a7bc3db68f0fc884c08270dacaaaa5a11939c897a7e1c91cfcfe3a87b704df7",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:c6a9f5d106b3fcf012f7114a11cb79ae80b9d1697f9919395c7d9798eacc85e8",
+          "sha256": "sha256:043fc4a38657d5e90ae9a3bcbc25c338cf752cebac0d610bf4172dbd8bd92bb9",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:c6a9f5d106b3fcf012f7114a11cb79ae80b9d1697f9919395c7d9798eacc85e8",
+          "sha256": "sha256:043fc4a38657d5e90ae9a3bcbc25c338cf752cebac0d610bf4172dbd8bd92bb9",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -943,7 +943,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:508590e0c0f4f248e06d3114515486e1aec11b844afb72b6f92d3d7230c34ff9",
+          "sha256": "sha256:1f29e5e779d7dfaf0cf201d317181d608fd136927cc4075e21aadbade6ff891a",
           "markers": [
             {
               "marker": "toggleNavigationMode",
@@ -959,7 +959,7 @@
         {
           "path": "public/app.js",
           "exists": true,
-          "sha256": "sha256:109c2710c90b8f731b7ccf0f6d92619eb4405e53a8a36609d097fa9468cbd90c",
+          "sha256": "sha256:479f8e8c8785f71a4b4a2aaf9f2167702c83a063430dea9e2f083b8c971a07c2",
           "markers": [
             {
               "marker": "navigation-toggle",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:c6a9f5d106b3fcf012f7114a11cb79ae80b9d1697f9919395c7d9798eacc85e8",
+          "sha256": "sha256:043fc4a38657d5e90ae9a3bcbc25c338cf752cebac0d610bf4172dbd8bd92bb9",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -2145,7 +2145,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:508590e0c0f4f248e06d3114515486e1aec11b844afb72b6f92d3d7230c34ff9",
+          "sha256": "sha256:1f29e5e779d7dfaf0cf201d317181d608fd136927cc4075e21aadbade6ff891a",
           "markers": [
             {
               "marker": "class",
