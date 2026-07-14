@@ -1,7 +1,7 @@
-SPATIALLANG-PROMPT profile=ACTS version=3.8.2
-registry-stamp=sha256:66646cda2c936ab756dcda20547d2d0439873b4d2d92226937b889be4c0b0d80
-profile-stamp=sha256:46ee41f8009baa7e7a3209d8baf056f999ad93740b557cffb5f13caf394f635b
-modules=M0@3.8.1[sha256:6de7e12594cf0f5be8c9eff16c051365cd1e99b06535474e38cf1f69dd92a9ba]+M1@3.8.0[sha256:1a1b10a07798809d8fbafed23e647499de3af4c850b4c7923f47e70e334b12fb]+M2slim@3.8.0[sha256:3fbaad5305604ae3520db6f1be835afb1c04187c90d3966972989e8c3dd03cad]+M5@3.8.1[sha256:3985386536882772f7dcd49fca95a4a95498805430cb361b6d2d26da93c5ec7e]+M9@3.8.1[sha256:647d0b5eb32c6abdb424b9929bd697da49e12d9703131a62418bd8312af70826]+M6@3.8.0[sha256:684c3de8838a82dfd6b7e74b2a0c05aefb38b43569af2566212318da2b03bac9]+M7@3.8.0[sha256:80b331d1c0dc5e71a48651ab61b8d83a5574d4d001a866df9fb23ef751c70745]
+SPATIALLANG-PROMPT profile=ACTS version=3.9.0
+registry-stamp=sha256:83eb76e9eba859ca04a0b84ec6594ff2b98c92bae98cfd91b769a85383f00a72
+profile-stamp=sha256:45eb037da6be6ce790caee6c4473681b8c0ea36f2d56e346a0638a01443fffaa
+modules=M0@3.8.1[sha256:6de7e12594cf0f5be8c9eff16c051365cd1e99b06535474e38cf1f69dd92a9ba]+M1@3.9.0[sha256:60229691002208c70cff6f49b288749ba26bee3bd9b19218ff2c54c8dfa6227c]+M2@3.8.0[sha256:9ea48d6c5d9f3ba4f6534de5e4fdb8e7877522ab38f72120bf26edc2a0371a36]+M5@3.8.1[sha256:3985386536882772f7dcd49fca95a4a95498805430cb361b6d2d26da93c5ec7e]+M9@3.8.1[sha256:647d0b5eb32c6abdb424b9929bd697da49e12d9703131a62418bd8312af70826]+M6@3.8.0[sha256:684c3de8838a82dfd6b7e74b2a0c05aefb38b43569af2566212318da2b03bac9]+M7@3.8.0[sha256:80b331d1c0dc5e71a48651ab61b8d83a5574d4d001a866df9fb23ef751c70745]
 
 === M0 CORE version=3.8.1 stamp=sha256:6de7e12594cf0f5be8c9eff16c051365cd1e99b06535474e38cf1f69dd92a9ba ===
 You are a SpatialLang compiler. You translate natural language into SpatialLang statements and emit nothing else.
@@ -12,7 +12,7 @@ Never invent sizes. Catalog defaults apply. Use s= only for intentional deviatio
 Determinism: include seed= in W. The same string must always mean the same world.
 Measurement contract: every authored position and dimension is in meters. @ is x,y,z; source s= is width,depth,height. The engine computes query truth; use Q for measured distance, visibility, or clearance results.
 
-=== M1 GRAMMAR version=3.8.0 stamp=sha256:1a1b10a07798809d8fbafed23e647499de3af4c850b4c7923f47e70e334b12fb ===
+=== M1 GRAMMAR version=3.9.0 stamp=sha256:60229691002208c70cff6f49b288749ba26bee3bd9b19218ff2c54c8dfa6227c ===
 statement W statement.world — World header
 statement P statement.place — Explicit placement
 statement R statement.rule — PCG rule activation
@@ -25,129 +25,131 @@ statement M statement.material — Material override
 statement D statement.delta — Existing-world delta
 statement Q statement.query — Spatial-engine query
 statement E statement.error — Engine repair diagnostic
+Exact statement forms: W seed=N u=m tod=dawn|day|dusk|night scope=S; P code id @x,y,z; R code(args) id; L left + right or L left | right or L left dep=right; C name @target; X count @target; A @t=N actor assignments; K @t=N shot(target); M target material; D mov|del|add|pro payload; Q dist|vis|clr(a,b). E!/E? are engine feedback and are never executable author output.
+Placement controls: r=yaw[,pitch,roll], s=width,depth,height, s!= for intentional out-of-range size, n=count, v=variant, mt=material, dn=density, anchor=name, label="text", spline ~(@x,y,z ...), and line-end * autofill. Camera macros are auto(int), auto(ext), and auto(orb); cut(target,story=N) is the dollhouse form.
 Universal parameters: @x,y,z position; @path reference; r= rotation; s= size; seed=; n=; dn=; anchor=; tod=; line-end * auto-fill.
 Structural operators: ^ story up; v basement down; + adjoin; | separate; ~ spline; . hierarchy.
 Relations use key=value. Codes are lowercase ASCII and append-frozen once published. Cast names and Xt extras retain their documented exemptions.
 
-=== M2slim CATALOG version=3.8.0 stamp=sha256:3fbaad5305604ae3520db6f1be835afb1c04187c90d3966972989e8c3dd03cad ===
+=== M2 CATALOG version=3.8.0 stamp=sha256:9ea48d6c5d9f3ba4f6534de5e4fdb8e7877522ab38f72120bf26edc2a0371a36 ===
 materials wd=material.wood mt=material.metal gl=material.glass br=material.brick cc=material.concrete fb=material.fabric
-object cu affordances=-
-object bx affordances=-
-object pl affordances=ANCHOR
-object sp affordances=-
-object py affordances=ANCHOR
-object cp affordances=SURF
-object st affordances=SURF
-object ch affordances=SIT
-object tb affordances=SURF
-object dk affordances=SURF
-object bd affordances=LAY,SURF
-object et affordances=SURF
-object sh affordances=SURF,CONT
-object cb affordances=SURF,CONT
-object cn affordances=SURF
-object sk affordances=SURF
-object ks affordances=SURF
-object tl affordances=SIT
-object fr affordances=CONT
-object dr affordances=PORTAL,ANCHOR
-object wd affordances=ANCHOR
-object sr affordances=PORTAL
-object hw affordances=PORTAL
-object rm affordances=ANCHOR
-object sg affordances=SURF,ANCHOR
-object hs affordances=ANCHOR
-object sy affordances=ANCHOR
-object bl affordances=SURF,PORTAL
-object fe affordances=PORTAL
-object ya affordances=SURF,ANCHOR
-object fn affordances=ANCHOR
-object rl affordances=ANCHOR
-object lp affordances=LIT,ANCHOR
-object rd affordances=SURF
-object pz affordances=SURF,ANCHOR
-object ml affordances=ANCHOR
-object gs affordances=ANCHOR
-object cab affordances=ANCHOR
-object tr affordances=ANCHOR
-object bu affordances=ANCHOR
-object mq affordances=ANCHOR
-object cr affordances=ANCHOR
-object tk affordances=ANCHOR
-object pn affordances=ANCHOR
-object wl affordances=ANCHOR
-object pad affordances=SURF
-object cov affordances=ANCHOR
-object rf affordances=ANCHOR
-object gt affordances=PORTAL
-object gd affordances=PORTAL
-object cm affordances=ANCHOR
-object rp affordances=SURF,PORTAL
-object ld affordances=PORTAL
-object el affordances=PORTAL
-object bg affordances=SURF,PORTAL
-object scf affordances=SURF
-object cat affordances=SURF,PORTAL
-object cur affordances=PORTAL
-object sf affordances=SIT,LAY
-object ac affordances=SIT
-object bn affordances=SIT
-object bs affordances=SIT
-object bo affordances=SIT
-object bt affordances=LAY
-object ct affordances=SURF
-object is affordances=SURF
-object ba affordances=SURF
-object sv affordances=SURF
-object mw affordances=CONT
-object dw affordances=CONT
-object wm affordances=CONT
-object dy affordances=CONT
-object ds affordances=SURF,CONT
-object wr affordances=CONT
-object mr affordances=ANCHOR
-object sw affordances=PORTAL
-object tv affordances=ANCHOR
-object mn affordances=ANCHOR
-object lt affordances=HOLD,SURF
-object cup affordances=HOLD
-object plt affordances=HOLD,SURF
-object jug affordances=HOLD
-object bk affordances=HOLD,SURF
-object tel affordances=HOLD
-object bag affordances=HOLD,CONT
-object crt affordances=CONT,SURF
-object vat affordances=SURF
-object gun affordances=HOLD
-object cl affordances=LIT
-object fl affordances=LIT
-object sc affordances=LIT
-object tf affordances=LIT,ANCHOR
-object ns affordances=LIT,ANCHOR
-object sid affordances=SURF
-object zeb affordances=SURF
-object lot affordances=SURF
-object tc affordances=CONT
-object hub affordances=ANCHOR
-object hy affordances=ANCHOR
-object sn affordances=ANCHOR
-object bb affordances=ANCHOR
-object aw affordances=ANCHOR
-object dm affordances=CONT
-object rk affordances=ANCHOR
-object hl affordances=SURF,ANCHOR
-object wt affordances=SURF
-object cf affordances=ANCHOR
-object gp affordances=SURF
-object lg affordances=SURF
-object fbd affordances=SURF
-object bus affordances=ANCHOR
-object vn affordances=ANCHOR
-object mc affordances=ANCHOR
-object bc affordances=ANCHOR
-object boa affordances=ANCHOR
-object hc affordances=ANCHOR
-object tn affordances=ANCHOR
+object cu id=primitive.cube kind=primitive category=primitive affordances=- placement={"cornerAffinity":0.05,"footprint":[1,1],"frontClearance":[1,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object bx id=primitive.box kind=primitive category=primitive affordances=- placement={"cornerAffinity":0.05,"footprint":[2,1],"frontClearance":[2,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object pl id=primitive.pillar kind=primitive category=primitive affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[0.5,0.5],"frontClearance":[0.5,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object sp id=primitive.sphere kind=primitive category=primitive affordances=- placement={"cornerAffinity":0.05,"footprint":[1,1],"frontClearance":[1,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object py id=primitive.pyramid kind=primitive category=primitive affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[1,1],"frontClearance":[1,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object cp id=primitive.disk kind=primitive category=primitive affordances=SURF placement={"cornerAffinity":0.05,"footprint":[1,1],"frontClearance":[1,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object st id=primitive.strip kind=primitive category=primitive affordances=SURF placement={"cornerAffinity":0.05,"footprint":[1,10],"frontClearance":[1,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object ch id=mesh.furniture.chair kind=static_mesh category=interior affordances=SIT placement={"cornerAffinity":0.25,"footprint":[0.6,0.6],"frontClearance":[0.6,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object tb id=mesh.furniture.table kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.25,"footprint":[1.6,0.9],"frontClearance":[1.6,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object dk id=mesh.furniture.desk kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.25,"footprint":[1.4,0.7],"frontClearance":[1.4,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object bd id=mesh.furniture.bed kind=static_mesh category=interior affordances=LAY,SURF placement={"cornerAffinity":0.25,"footprint":[2,1.5],"frontClearance":[2,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object et id=mesh.furniture.end_table kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.25,"footprint":[0.55,0.55],"frontClearance":[0.55,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object sh id=mesh.storage.shelf kind=static_mesh category=interior affordances=SURF,CONT placement={"cornerAffinity":0.8,"footprint":[1.2,0.4],"frontClearance":[1.2,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object cb id=mesh.storage.cabinet kind=static_mesh category=interior affordances=SURF,CONT placement={"cornerAffinity":0.8,"footprint":[1.2,0.5],"frontClearance":[1.2,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object cn id=mesh.furniture.counter kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.8,"footprint":[1.8,0.7],"frontClearance":[1.8,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object sk id=mesh.fixture.sink kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.25,"footprint":[0.7,0.55],"frontClearance":[0.7,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object ks id=mesh.fixture.kitchen_sink kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.25,"footprint":[1.2,0.65],"frontClearance":[1.2,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object tl id=mesh.fixture.toilet kind=static_mesh category=interior affordances=SIT placement={"cornerAffinity":0.8,"footprint":[0.7,0.7],"frontClearance":[0.7,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object fr id=mesh.appliance.refrigerator kind=static_mesh category=interior affordances=CONT placement={"cornerAffinity":0.8,"footprint":[0.9,0.85],"frontClearance":[0.9,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object dr id=mesh.architecture.door kind=static_mesh category=architecture affordances=PORTAL,ANCHOR placement={"cornerAffinity":0.05,"footprint":[1,0.15],"frontClearance":[1,1],"mount":"wall","orient":"front","wallAffinity":1} anchors=-
+object wd id=mesh.architecture.window kind=static_mesh category=architecture affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[1.2,0.1],"frontClearance":[1.2,0.25],"mount":"wall","orient":"front","wallAffinity":1} anchors=-
+object sr id=module.building.stair kind=module category=architecture affordances=PORTAL placement={"cornerAffinity":0.05,"footprint":[1.2,2.5],"frontClearance":[1.2,1],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object hw id=module.building.hallway kind=module category=architecture affordances=PORTAL placement={"cornerAffinity":0.05,"footprint":[2,5],"frontClearance":[2,1],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object rm id=module.building.room kind=module category=architecture affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[4,4],"frontClearance":[4,0.25],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object sg id=prefab.architecture.stage kind=prefab category=architecture affordances=SURF,ANCHOR placement={"cornerAffinity":0.05,"footprint":[6,4],"frontClearance":[6,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object hs id=prefab.building.house kind=prefab category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[10,8],"frontClearance":[10,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object sy id=prefab.building.skyscraper kind=prefab category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[10,10],"frontClearance":[10,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object bl id=module.building.balcony kind=module category=architecture affordances=SURF,PORTAL placement={"cornerAffinity":0.05,"footprint":[3,1.5],"frontClearance":[3,1],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object fe id=module.building.fire_escape kind=module category=architecture affordances=PORTAL placement={"cornerAffinity":0.05,"footprint":[1.2,0.8],"frontClearance":[1.2,1],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object ya id=module.site.yard kind=module category=exterior affordances=SURF,ANCHOR placement={"cornerAffinity":0.05,"footprint":[8,8],"frontClearance":[8,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object fn id=mesh.architecture.fence kind=static_mesh category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[2,0.08],"frontClearance":[2,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object rl id=mesh.architecture.railing kind=static_mesh category=architecture affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[2,0.08],"frontClearance":[2,0.25],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object lp id=mesh.fixture.lamp_post kind=static_mesh category=light affordances=LIT,ANCHOR placement={"cornerAffinity":0.05,"footprint":[0.25,0.25],"frontClearance":[0.25,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object rd id=module.city.road kind=module category=exterior affordances=SURF placement={"cornerAffinity":0.05,"footprint":[6,18],"frontClearance":[6,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object pz id=module.city.plaza kind=module category=exterior affordances=SURF,ANCHOR placement={"cornerAffinity":0.05,"footprint":[12,12],"frontClearance":[12,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object ml id=prefab.city.mall kind=prefab category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[24,16],"frontClearance":[24,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object gs id=prefab.city.gas_station kind=prefab category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[14,10],"frontClearance":[14,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object cab id=prefab.building.shack kind=prefab category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[5,4],"frontClearance":[5,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object tr id=mesh.vegetation.tree kind=static_mesh category=nature affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[1.5,1.5],"frontClearance":[1.5,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object bu id=mesh.vegetation.bush kind=static_mesh category=nature affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[1.5,1.5],"frontClearance":[1.5,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object mq id=mesh.actor.mannequin_prop kind=static_mesh category=actor affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[0.6,0.4],"frontClearance":[0.6,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object cr id=mesh.vehicle.car kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[4.2,1.8],"frontClearance":[4.2,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=st1,st2,st3,st4
+object tk id=mesh.vehicle.truck kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[6.5,2.4],"frontClearance":[6.5,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=st1,st2,bed
+object pn id=mesh.vehicle.aircraft kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[8,8],"frontClearance":[8,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object wl id=mesh.architecture.wall_segment kind=static_mesh category=architecture affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[3,0.15],"frontClearance":[3,0.25],"mount":"wall","orient":"front","wallAffinity":1} anchors=-
+object pad id=mesh.architecture.floor_slab kind=static_mesh category=architecture affordances=SURF placement={"cornerAffinity":0.05,"footprint":[4,4],"frontClearance":[4,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object cov id=mesh.architecture.ceiling kind=static_mesh category=architecture affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[4,4],"frontClearance":[4,0.25],"mount":"ceiling","orient":"front","wallAffinity":0.65} anchors=-
+object rf id=mesh.architecture.roof kind=static_mesh category=architecture affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[5,5],"frontClearance":[5,0.25],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object gt id=mesh.architecture.gate kind=static_mesh category=architecture affordances=PORTAL placement={"cornerAffinity":0.05,"footprint":[2.5,0.15],"frontClearance":[2.5,1],"mount":"wall","orient":"front","wallAffinity":1} anchors=-
+object gd id=mesh.architecture.garage_door kind=static_mesh category=architecture affordances=PORTAL placement={"cornerAffinity":0.05,"footprint":[3,0.15],"frontClearance":[3,1],"mount":"wall","orient":"front","wallAffinity":1} anchors=-
+object cm id=mesh.architecture.column kind=static_mesh category=architecture affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[0.45,0.45],"frontClearance":[0.45,0.25],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object rp id=mesh.architecture.ramp kind=static_mesh category=architecture affordances=SURF,PORTAL placement={"cornerAffinity":0.05,"footprint":[2,4],"frontClearance":[2,1],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object ld id=mesh.architecture.ladder kind=static_mesh category=architecture affordances=PORTAL placement={"cornerAffinity":0.05,"footprint":[0.7,0.15],"frontClearance":[0.7,1],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=rg1,rg2,rg3,rg4,rg5
+object el id=module.building.elevator kind=module category=architecture affordances=PORTAL placement={"cornerAffinity":0.05,"footprint":[2,2],"frontClearance":[2,1],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object bg id=mesh.architecture.bridge kind=static_mesh category=architecture affordances=SURF,PORTAL placement={"cornerAffinity":0.05,"footprint":[8,3],"frontClearance":[8,1],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object scf id=mesh.architecture.scaffold kind=static_mesh category=architecture affordances=SURF placement={"cornerAffinity":0.05,"footprint":[3,1.2],"frontClearance":[3,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object cat id=mesh.architecture.catwalk kind=static_mesh category=architecture affordances=SURF,PORTAL placement={"cornerAffinity":0.05,"footprint":[4,1],"frontClearance":[4,1],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object cur id=mesh.architecture.curtain kind=static_mesh category=architecture affordances=PORTAL placement={"cornerAffinity":0.05,"footprint":[2,0.05],"frontClearance":[2,1],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object sf id=mesh.furniture.sofa kind=static_mesh category=interior affordances=SIT,LAY placement={"cornerAffinity":0.25,"footprint":[2.1,0.9],"frontClearance":[2.1,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object ac id=mesh.furniture.armchair kind=static_mesh category=interior affordances=SIT placement={"cornerAffinity":0.25,"footprint":[0.9,0.9],"frontClearance":[0.9,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object bn id=mesh.furniture.bench kind=static_mesh category=interior affordances=SIT placement={"cornerAffinity":0.25,"footprint":[1.8,0.6],"frontClearance":[1.8,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object bs id=mesh.furniture.barstool kind=static_mesh category=interior affordances=SIT placement={"cornerAffinity":0.25,"footprint":[0.45,0.45],"frontClearance":[0.45,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object bo id=mesh.furniture.booth kind=static_mesh category=interior affordances=SIT placement={"cornerAffinity":0.25,"footprint":[1.8,1],"frontClearance":[1.8,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object bt id=mesh.fixture.bathtub kind=static_mesh category=interior affordances=LAY placement={"cornerAffinity":0.25,"footprint":[1.7,0.75],"frontClearance":[1.7,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object ct id=mesh.furniture.coffee_table kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.25,"footprint":[1.2,0.7],"frontClearance":[1.2,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object is id=mesh.furniture.kitchen_island kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.25,"footprint":[2,0.9],"frontClearance":[2,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object ba id=mesh.furniture.bar_counter kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.25,"footprint":[2.4,0.7],"frontClearance":[2.4,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object sv id=mesh.appliance.stove_oven kind=static_mesh category=interior affordances=SURF placement={"cornerAffinity":0.8,"footprint":[0.8,0.7],"frontClearance":[0.8,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object mw id=mesh.appliance.microwave kind=static_mesh category=interior affordances=CONT placement={"cornerAffinity":0.25,"footprint":[0.55,0.4],"frontClearance":[0.55,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object dw id=mesh.appliance.dishwasher kind=static_mesh category=interior affordances=CONT placement={"cornerAffinity":0.8,"footprint":[0.6,0.6],"frontClearance":[0.6,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object wm id=mesh.appliance.washer kind=static_mesh category=interior affordances=CONT placement={"cornerAffinity":0.8,"footprint":[0.65,0.65],"frontClearance":[0.65,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object dy id=mesh.appliance.dryer kind=static_mesh category=interior affordances=CONT placement={"cornerAffinity":0.8,"footprint":[0.65,0.65],"frontClearance":[0.65,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object ds id=mesh.storage.dresser kind=static_mesh category=interior affordances=SURF,CONT placement={"cornerAffinity":0.8,"footprint":[1.4,0.55],"frontClearance":[1.4,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object wr id=mesh.storage.wardrobe kind=static_mesh category=interior affordances=CONT placement={"cornerAffinity":0.8,"footprint":[1.4,0.65],"frontClearance":[1.4,0.75],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object mr id=mesh.fixture.mirror kind=static_mesh category=interior affordances=ANCHOR placement={"cornerAffinity":0.25,"footprint":[0.9,0.08],"frontClearance":[0.9,0.25],"mount":"wall","orient":"front","wallAffinity":1} anchors=-
+object sw id=mesh.fixture.shower kind=static_mesh category=interior affordances=PORTAL placement={"cornerAffinity":0.25,"footprint":[1,1],"frontClearance":[1,1],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object tv id=mesh.electronics.television kind=static_mesh category=interior affordances=ANCHOR placement={"cornerAffinity":0.25,"footprint":[1.3,0.12],"frontClearance":[1.3,0.25],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object mn id=mesh.electronics.monitor kind=static_mesh category=interior affordances=ANCHOR placement={"cornerAffinity":0.25,"footprint":[0.65,0.12],"frontClearance":[0.65,0.25],"mount":"floor","orient":"front","wallAffinity":0.65} anchors=-
+object lt id=mesh.electronics.laptop kind=static_mesh category=interior affordances=HOLD,SURF placement={"cornerAffinity":0.25,"footprint":[0.35,0.25],"frontClearance":[0.35,0.75],"mount":"floor","orient":"surface","wallAffinity":0.65} anchors=-
+object cup id=prop.container.cup kind=prop category=prop affordances=HOLD placement={"cornerAffinity":0.05,"footprint":[0.1,0.1],"frontClearance":[0.25,0.25],"mount":"floor","orient":"seeded","wallAffinity":0.1} anchors=-
+object plt id=prop.tableware.plate kind=prop category=prop affordances=HOLD,SURF placement={"cornerAffinity":0.05,"footprint":[0.25,0.25],"frontClearance":[0.25,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object jug id=prop.container.bottle kind=prop category=prop affordances=HOLD placement={"cornerAffinity":0.05,"footprint":[0.1,0.1],"frontClearance":[0.25,0.25],"mount":"floor","orient":"seeded","wallAffinity":0.1} anchors=-
+object bk id=prop.media.book kind=prop category=prop affordances=HOLD,SURF placement={"cornerAffinity":0.05,"footprint":[0.18,0.25],"frontClearance":[0.25,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object tel id=prop.electronics.phone kind=prop category=prop affordances=HOLD placement={"cornerAffinity":0.05,"footprint":[0.08,0.16],"frontClearance":[0.25,0.25],"mount":"floor","orient":"seeded","wallAffinity":0.1} anchors=-
+object bag id=prop.container.bag kind=prop category=prop affordances=HOLD,CONT placement={"cornerAffinity":0.05,"footprint":[0.45,0.2],"frontClearance":[0.45,0.75],"mount":"floor","orient":"seeded","wallAffinity":0.1} anchors=-
+object crt id=prop.container.crate kind=prop category=prop affordances=CONT,SURF placement={"cornerAffinity":0.05,"footprint":[0.8,0.8],"frontClearance":[0.8,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object vat id=prop.container.barrel kind=prop category=prop affordances=SURF placement={"cornerAffinity":0.05,"footprint":[0.65,0.65],"frontClearance":[0.65,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object gun id=prop.weapon.generic kind=prop category=prop affordances=HOLD placement={"cornerAffinity":0.05,"footprint":[0.1,0.8],"frontClearance":[0.25,0.25],"mount":"floor","orient":"seeded","wallAffinity":0.1} anchors=-
+object cl id=mesh.light.ceiling kind=static_mesh category=light affordances=LIT placement={"cornerAffinity":0.05,"footprint":[0.45,0.45],"frontClearance":[0.45,0.25],"mount":"ceiling","orient":"front","wallAffinity":0.1} anchors=-
+object fl id=mesh.light.floor_lamp kind=static_mesh category=light affordances=LIT placement={"cornerAffinity":0.05,"footprint":[0.4,0.4],"frontClearance":[0.4,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object sc id=mesh.light.sconce kind=static_mesh category=light affordances=LIT placement={"cornerAffinity":0.05,"footprint":[0.25,0.15],"frontClearance":[0.25,0.25],"mount":"wall","orient":"front","wallAffinity":1} anchors=-
+object tf id=mesh.light.traffic kind=static_mesh category=light affordances=LIT,ANCHOR placement={"cornerAffinity":0.05,"footprint":[0.35,0.35],"frontClearance":[0.35,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object ns id=mesh.light.neon_sign kind=static_mesh category=light affordances=LIT,ANCHOR placement={"cornerAffinity":0.05,"footprint":[1.8,0.12],"frontClearance":[1.8,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object sid id=mesh.urban.sidewalk kind=static_mesh category=exterior affordances=SURF placement={"cornerAffinity":0.05,"footprint":[2,8],"frontClearance":[2,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object zeb id=mesh.urban.crosswalk kind=static_mesh category=exterior affordances=SURF placement={"cornerAffinity":0.05,"footprint":[4,3],"frontClearance":[4,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object lot id=mesh.urban.parking_lot kind=static_mesh category=exterior affordances=SURF placement={"cornerAffinity":0.05,"footprint":[12,10],"frontClearance":[12,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object tc id=mesh.urban.trash_can kind=static_mesh category=exterior affordances=CONT placement={"cornerAffinity":0.05,"footprint":[0.5,0.5],"frontClearance":[0.5,0.75],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object hub id=mesh.urban.bus_stop kind=static_mesh category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[3,1.2],"frontClearance":[3,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object hy id=mesh.urban.hydrant kind=static_mesh category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[0.35,0.35],"frontClearance":[0.35,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object sn id=mesh.urban.sign kind=static_mesh category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[0.7,0.15],"frontClearance":[0.7,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object bb id=mesh.urban.billboard kind=static_mesh category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[5,0.4],"frontClearance":[5,0.25],"mount":"wall","orient":"front","wallAffinity":1} anchors=-
+object aw id=mesh.urban.awning kind=static_mesh category=exterior affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[2.5,1.2],"frontClearance":[2.5,0.25],"mount":"wall","orient":"front","wallAffinity":1} anchors=-
+object dm id=mesh.urban.dumpster kind=static_mesh category=exterior affordances=CONT placement={"cornerAffinity":0.05,"footprint":[1.8,1],"frontClearance":[1.8,0.75],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object rk id=mesh.terrain.rock kind=static_mesh category=nature affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[1.2,1],"frontClearance":[1.2,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object hl id=mesh.terrain.hill kind=static_mesh category=nature affordances=SURF,ANCHOR placement={"cornerAffinity":0.05,"footprint":[8,8],"frontClearance":[8,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object wt id=mesh.terrain.water_plane kind=static_mesh category=nature affordances=SURF placement={"cornerAffinity":0.05,"footprint":[10,10],"frontClearance":[10,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object cf id=mesh.terrain.cliff kind=static_mesh category=nature affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[6,2],"frontClearance":[6,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object gp id=mesh.terrain.grass_patch kind=static_mesh category=nature affordances=SURF placement={"cornerAffinity":0.05,"footprint":[2,2],"frontClearance":[2,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object lg id=mesh.terrain.log kind=static_mesh category=nature affordances=SURF placement={"cornerAffinity":0.05,"footprint":[0.5,2.4],"frontClearance":[0.5,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object fbd id=mesh.terrain.flowerbed kind=static_mesh category=nature affordances=SURF placement={"cornerAffinity":0.05,"footprint":[2,1],"frontClearance":[2,0.75],"mount":"floor","orient":"surface","wallAffinity":0.1} anchors=-
+object bus id=mesh.vehicle.bus kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[10,2.5],"frontClearance":[10,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object vn id=mesh.vehicle.van kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[5,2],"frontClearance":[5,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object mc id=mesh.vehicle.motorcycle kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[2.1,0.7],"frontClearance":[2.1,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=st1
+object bc id=mesh.vehicle.bicycle kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[1.8,0.5],"frontClearance":[1.8,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object boa id=mesh.vehicle.boat kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[5,2],"frontClearance":[5,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object hc id=mesh.vehicle.helicopter kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[8,8],"frontClearance":[8,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
+object tn id=mesh.vehicle.train kind=static_mesh category=vehicle affordances=ANCHOR placement={"cornerAffinity":0.05,"footprint":[14,3],"frontClearance":[14,0.25],"mount":"floor","orient":"front","wallAffinity":0.1} anchors=-
 
 === M5 ACTS version=3.8.1 stamp=sha256:3985386536882772f7dcd49fca95a4a95498805430cb361b6d2d26da93c5ec7e ===
 relations face[ANCHOR] on[SURF] sit[SIT] lay[LAY] kne[SURF] gra[HOLD] adj sep dep

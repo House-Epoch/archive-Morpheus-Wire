@@ -17,6 +17,7 @@ const LIGHT_SOURCE = [
 ].join('\n');
 const ACTIVATED_INTERIOR_SOURCE = [
   'W seed=73 u=m tod=dusk scope=lot',
+  'R stl(pop=900,dn=3,fill=0,morph=rural) context1',
   'R bld(rm=2,kit=1,liv=1)^2 home1 *',
   'K @t=0 auto(int)',
 ].join('\n');
@@ -63,6 +64,8 @@ test('quality requirements stay conservative for simple briefs and recognize exp
     minimumRooms: 0,
     minimumStories: 0,
     minimumCameras: 0,
+    minimumPcgContextSpanM: 0,
+    minimumFocalCameras: 0,
     fullActivation: false,
     allowStacking: false,
     allowSubgrade: false,
@@ -83,6 +86,8 @@ test('quality requirements stay conservative for simple briefs and recognize exp
       minimumRooms: 4,
       minimumStories: 2,
       minimumCameras: 1,
+      minimumPcgContextSpanM: 402.336,
+      minimumFocalCameras: 1,
       fullActivation: false,
       allowStacking: false,
       allowSubgrade: false,
@@ -105,6 +110,7 @@ test('quality requirements stay conservative for simple briefs and recognize exp
   assert.equal(inferAgentQualityRequirements('A building with multiple separate rooms.').minimumRooms, 2);
   assert.equal(inferAgentQualityRequirements('Use interior cameras throughout.').minimumCameras, 1);
   assert.equal(inferAgentQualityRequirements('Give the market full activation.').fullActivation, true);
+  assert.equal(inferAgentQualityRequirements('An isolated subject with no surroundings.').minimumPcgContextSpanM, 0);
   assert.equal(inferAgentQualityRequirements('Place two floor lamps and two office chairs.').minimumStories, 0);
   assert.equal(inferAgentQualityRequirements('Place two floor lamps and two office chairs.').minimumRooms, 0);
   assert.equal(inferAgentQualityRequirements('Make it three stories tall.').minimumStories, 3);
@@ -127,6 +133,7 @@ test('regional topology gate rejects disconnected crossings, floating hill suppo
   assert.equal(requirements.minimumCourtyardRoomSides, 3);
   const disconnected = compileSpatialLang([
     'W seed=38472 u=m tod=day scope=region',
+    'R stl(pop=420,dn=2,fill=0,morph=rural) context1',
     'P bg east_bridge @6,1,0',
     'P bg west_bridge @-6,1,0',
     'P cn grocery @26,0,2',
@@ -142,6 +149,7 @@ test('regional topology gate rejects disconnected crossings, floating hill suppo
     'P rm barber_shop @25,0,-3',
     'P wt east_stream @12,0,0',
     'P wt west_stream @-12,0,0',
+    'K @t=0 wide(town_plaza)',
   ].join('\n'), registry);
   const rejected = evaluateAgentSceneQuality(prompt, disconnected);
   assert.deepEqual(
@@ -151,6 +159,7 @@ test('regional topology gate rejects disconnected crossings, floating hill suppo
 
   const measured = compileSpatialLang([
     'W seed=64183 u=m tod=day scope=region',
+    'R stl(pop=420,dn=2,fill=0,morph=rural) context1',
     'P hl central_hill @0,0,0 s=18,16,6',
     'P hs noahs_house @0,6,0',
     'P wt west_stream @-18,0,0 s=6,80,0.05',
@@ -167,11 +176,12 @@ test('regional topology gate rejects disconnected crossings, floating hill suppo
     'P rm practice_room_s @-55,0,7',
     'P rm practice_room_w @-62,0,0',
     'P rm practice_room_e @-48,0,0',
+    'K @t=0 wide(town_plaza)',
   ].join('\n'), registry);
   const accepted = evaluateAgentSceneQuality(prompt, measured);
   assert.deepEqual(accepted.issues, []);
   assert.equal(accepted.metrics.matchedCrossings, 2);
-  assert.ok(accepted.metrics.directionalSpanM >= 100);
+  assert.ok(accepted.metrics.directionalSpanM >= accepted.requirements.minimumDirectionalSpanM);
 });
 
 test('post-compile quality failure retries with bounded feedback then accepts the activated interior', async () => {
@@ -195,6 +205,8 @@ test('post-compile quality failure retries with bounded feedback then accepts th
   assert.match(calls[1].validationFeedback.repairLine, /rooms=0\/4/u);
   assert.match(calls[1].validationFeedback.repairLine, /stories=0\/2/u);
   assert.match(calls[1].validationFeedback.repairLine, /cameras=0\/1/u);
+  assert.match(calls[1].validationFeedback.repairLine, /pcg-context-span-m=0\/402\.336/u);
+  assert.match(calls[1].validationFeedback.repairLine, /focal-cameras=0\/1/u);
   assert.equal(JSON.stringify(calls[1].validationFeedback).includes(LIGHT_SOURCE), false);
   assert.equal(result.agent.generationAttempts, 2);
   assert.match(result.agent.warnings[0], /scene-quality gate/u);
@@ -258,7 +270,7 @@ test('explicit full-world activation enforces a minimum renderable population an
   assert.equal(light.requirements.fullActivation, true);
   assert.deepEqual(
     light.issues.map((issue) => issue.check),
-    ['rooms', 'stories', 'activation-entities', 'activation-variety'],
+    ['rooms', 'stories', 'pcg-context-span-m', 'focal-cameras', 'activation-entities', 'activation-variety'],
   );
 
   const rich = evaluateAgentSceneQuality(prompt, compileSpatialLang(ACTIVATED_INTERIOR_SOURCE, registry));
@@ -268,6 +280,7 @@ test('explicit full-world activation enforces a minimum renderable population an
 test('full activation rejects accidentally buried site content but permits explicit subgrade worlds', () => {
   const source = [
     'W seed=73 u=m tod=dusk scope=lot',
+    'R stl(pop=900,dn=3,fill=0,morph=rural) context1',
     'R bld(rm=2,kit=1,liv=1)^2 home1 *',
     'P wt canal @0,-12,0 n=2',
     'K @t=0 auto(int)',

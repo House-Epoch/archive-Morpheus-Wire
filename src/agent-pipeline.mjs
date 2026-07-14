@@ -5,12 +5,14 @@ import { AgentSecurityError, assertSafeAgentSource, scanUserPrompt } from './age
 import { primitiveBounds } from './spatial/measurement.mjs';
 
 export const MAX_GENERATION_ATTEMPTS = 3;
+export const MINIMUM_EXTERIOR_PCG_SPAN_M = 402.336;
 const VALIDATION_RETRY_WARNING = 'Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft.';
 const PROVIDER_RETRY_WARNING = 'Grok retried after an incomplete or unreadable structured response.';
 const RETRYABLE_PROVIDER_ERRORS = new Set([
   'XAI_INVALID_OUTPUT',
   'XAI_INCOMPLETE',
   'XAI_TIMEOUT',
+  'XAI_429',
   'XAI_500',
   'XAI_502',
   'XAI_503',
@@ -160,6 +162,11 @@ export function inferAgentQualityRequirements(prompt) {
     || /\b(?:aerial|close[ -]?up|orbit|wide)[ -]+(?:cameras?|camera[ -]+(?:angles?|shots?|views?)|shots?|views?)\b/u.test(text)
     || /\b(?:add|include|provide|use)[ -]+(?:an?[ -]+|one[ -]+|two[ -]+|three[ -]+|\d+[ -]+)?(?:camera[ -]+(?:angles?|shots?|views?)|shots?)\b/u.test(text);
   const fullActivation = /\b(?:activate[ -]+(?:the[ -]+)?full[ -]+world|full[ -]+activation|full[ -]+world[ -]+activation|fully[ -]+activate(?:d)?[ -]+(?:the[ -]+)?world|world[ -]+fully[ -]+activate(?:d)?)\b/u.test(text);
+  const explicitlyIsolated = /\b(?:empty[ -]+void|isolated[ -]+subject|no[ -]+(?:exterior|environment|surroundings)|without[ -]+(?:an?[ -]+)?(?:exterior|environment|surroundings)|(?:object|room|subject)[ -]+only)\b/u.test(text);
+  const exteriorContext = /\b(?:building|cabin|campus|city|cottage|estate|exterior|farm|home|house|lot|outdoor|outpost|park|property|region|settlement|site|town|village|world)\b/u.test(text);
+  const minimumPcgContextSpanM = !explicitlyIsolated && (fullActivation || exteriorContext)
+    ? MINIMUM_EXTERIOR_PCG_SPAN_M
+    : 0;
   const allowSubgrade = /\b(?:basements?|below[ -]?grade|buried|caves?|subterranean|underground)\b/u.test(text);
   const minimumWaterways = mentionedCount(text, '(?:streams?|rivers?|canals?|waterways?)');
   const statedBridges = mentionedCount(text, 'bridges?');
@@ -208,6 +215,8 @@ export function inferAgentQualityRequirements(prompt) {
     minimumRooms,
     minimumStories,
     minimumCameras: explicitCamera ? 1 : 0,
+    minimumPcgContextSpanM,
+    minimumFocalCameras: minimumPcgContextSpanM > 0 ? 1 : 0,
     fullActivation,
     allowStacking: INTENTIONAL_STACKING.test(text),
     allowSubgrade,
@@ -469,9 +478,21 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
     if (/\bcourtyard\b/u.test(searchText)) courtyards.push(entity);
   }
   let manifestStories = 0;
+  let pcgContextSpanM = 0;
+  let pcgContextRules = 0;
+  const pcgContextRootIds = new Set();
   for (const rule of compiled?.resolutionManifest?.rules ?? []) {
     if (Number.isFinite(Number(rule.storiesAbove))) manifestStories = Math.max(manifestStories, Number(rule.storiesAbove));
+    const widthM = Number(rule.context?.widthM ?? rule.context?.bounds?.widthM ?? 0);
+    const depthM = Number(rule.context?.depthM ?? rule.context?.bounds?.depthM ?? 0);
+    if (widthM > 0 && depthM > 0) {
+      pcgContextRules += 1;
+      pcgContextSpanM = Math.max(pcgContextSpanM, Math.min(widthM, depthM));
+      if (rule.rootId) pcgContextRootIds.add(rule.rootId);
+    }
   }
+  const focalCameras = (scene.cameras ?? []).filter((camera) =>
+    camera?.target && !pcgContextRootIds.has(camera.target)).length;
   const matchedCrossings = matchedCrossingCount(bridges, waterways);
   const supportedHillBuildings = hills.reduce((count, hill) => {
     const topY = hill.bounds.maxY;
@@ -527,6 +548,9 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
     rooms: roomIds.size,
     stories: Math.max(floorLevels.size, manifestStories),
     cameras: Array.isArray(scene.cameras) ? scene.cameras.length : 0,
+    pcgContextRules,
+    pcgContextSpanM,
+    focalCameras,
     entities: entities.size,
     semanticTypes: semanticTypes.size,
     bridges: bridges.length,
@@ -549,6 +573,17 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
   }
   if (requirements.minimumCameras > metrics.cameras) {
     issues.push({ check: 'cameras', expected: requirements.minimumCameras, actual: metrics.cameras });
+  }
+  if (requirements.minimumPcgContextSpanM > metrics.pcgContextSpanM) {
+    issues.push({
+      check: 'pcg-context-span-m',
+      expected: requirements.minimumPcgContextSpanM,
+      actual: Math.round(metrics.pcgContextSpanM * 1000) / 1000,
+      unit: 'm',
+    });
+  }
+  if (requirements.minimumFocalCameras > metrics.focalCameras) {
+    issues.push({ check: 'focal-cameras', expected: requirements.minimumFocalCameras, actual: metrics.focalCameras });
   }
   if (requirements.minimumBridges > metrics.bridges) {
     issues.push({ check: 'bridges', expected: requirements.minimumBridges, actual: metrics.bridges });
@@ -625,6 +660,8 @@ export class AgentQualityError extends Error {
     if (checks.has('rooms')) actions.push('materialize the requested distinct rooms with room/building assemblies');
     if (checks.has('stories')) actions.push('use a multi-story assembly with the requested realized story count');
     if (checks.has('cameras')) actions.push('author at least one requested K camera line');
+    if (checks.has('pcg-context-span-m')) actions.push('surround the explicit keyed details with seeded PCG spanning at least 402.336 m on both X and Z');
+    if (checks.has('focal-cameras')) actions.push('target at least one K shot on a keyed focal entity instead of the PCG context root');
     if (checks.has('bridges')) actions.push('materialize every requested bridge as a bridge-scale mesh');
     if (checks.has('waterways')) actions.push('materialize every requested river or stream as a distinct measured waterway');
     if (checks.has('crossing-topology')) actions.push('center one bridge on each distinct waterway and make its span exceed the water width');

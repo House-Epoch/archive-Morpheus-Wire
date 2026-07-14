@@ -44,13 +44,13 @@ export const SOFTPNG_TIME_PALETTES = Object.freeze({
     ground: Object.freeze([123, 82, 72]),
   }),
   night: Object.freeze({
-    skyTop: Object.freeze([5, 9, 22]),
-    skyBottom: Object.freeze([20, 31, 54]),
-    tint: Object.freeze([142, 169, 226]),
-    ambient: 0.3,
-    diffuse: 0.34,
+    skyTop: Object.freeze([10, 17, 34]),
+    skyBottom: Object.freeze([29, 43, 68]),
+    tint: Object.freeze([190, 207, 242]),
+    ambient: 0.48,
+    diffuse: 0.4,
     accent: Object.freeze([235, 188, 91]),
-    ground: Object.freeze([28, 42, 49]),
+    ground: Object.freeze([38, 51, 60]),
   }),
 });
 
