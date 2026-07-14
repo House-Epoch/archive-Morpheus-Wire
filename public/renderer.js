@@ -6,6 +6,11 @@ import {
   primitiveHiddenForShotPolicy,
 } from './cutaway-policy.js';
 import { groupOverlayCandidates, prioritizeOverlayCandidates } from './label-policy.js';
+import {
+  summarizeWorldGlbSelection,
+  WORLD_GLB_FORMAT,
+  WORLD_GLB_FORMAT_VERSION,
+} from './world-glb-export.js';
 
 /**
  * SpatialLang Spatial3D renderer.
@@ -523,6 +528,10 @@ export class SpatialLangRenderer {
     this.labelCanvas.dataset.scaleBarM = '1';
     this.canvas.dataset.namedCastAsset = 'unrequested';
     this.canvas.dataset.namedCastRendered = '0';
+    this.canvas.dataset.worldGlbExportState = 'unavailable';
+    this.canvas.dataset.worldGlbExportBytes = '0';
+    this.canvas.dataset.worldGlbExportPrimitives = '0';
+    this.canvas.dataset.worldGlbExportCastPrimitives = '0';
 
     // Scratch vectors (avoid per-frame alloc)
     this._v = new THREE.Vector3();
@@ -1065,6 +1074,83 @@ export class SpatialLangRenderer {
     return new THREE.Matrix4().compose(position, rotation, scale);
   }
 
+  canExportWorldGlb() {
+    return Boolean(this.available && !this.contextLost && this.lastSceneIr);
+  }
+
+  /**
+   * Build a fresh full-world scene from canonical IR. Never export the live
+   * world: an active cutaway may have zero-scaled wall instances and the live
+   * tree may contain named-cast skeletons, camera helpers, or bulky metadata.
+   */
+  async exportWorldGlb() {
+    if (!this.canExportWorldGlb()) {
+      const error = new Error('Compile a world before exporting GLB.');
+      error.code = 'WORLD_GLB_UNAVAILABLE';
+      throw error;
+    }
+
+    this.canvas.dataset.worldGlbExportState = 'exporting';
+    const selection = summarizeWorldGlbSelection(this.lastSceneIr.primitives ?? []);
+    const exportScene = new THREE.Scene();
+    exportScene.name = 'SpatialLang World';
+    exportScene.userData = {
+      format: WORLD_GLB_FORMAT,
+      formatVersion: WORLD_GLB_FORMAT_VERSION,
+      units: 'm',
+      metersPerUnit: 1,
+      castExcluded: true,
+      exportedPrimitiveCount: selection.exportedPrimitiveCount,
+      exportedEntityCount: selection.exportedEntityCount,
+    };
+
+    const groups = new Map();
+    for (const primitive of selection.primitives) {
+      const key = geometryKey(primitive) + '::' + materialKey(primitive);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(primitive);
+    }
+
+    let groupIndex = 0;
+    for (const primitives of groups.values()) {
+      const first = primitives[0];
+      const mesh = new THREE.InstancedMesh(this.getGeometry(first), this.getMaterial(first), primitives.length);
+      mesh.name = `world-geometry-${String(++groupIndex).padStart(3, '0')}`;
+      primitives.forEach((primitive, index) => mesh.setMatrixAt(index, this.matrixFor(primitive)));
+      mesh.instanceMatrix.needsUpdate = true;
+      exportScene.add(mesh);
+    }
+    exportScene.updateMatrixWorld(true);
+
+    try {
+      const { GLTFExporter } = await import('/vendor/examples/jsm/exporters/GLTFExporter.js');
+      const arrayBuffer = await new GLTFExporter().parseAsync(exportScene, {
+        binary: true,
+        onlyVisible: true,
+        animations: [],
+        includeCustomExtensions: false,
+      });
+      if (!(arrayBuffer instanceof ArrayBuffer) || arrayBuffer.byteLength < 20) {
+        throw new TypeError('GLTFExporter did not return a valid binary payload.');
+      }
+      this.canvas.dataset.worldGlbExportState = 'ready';
+      this.canvas.dataset.worldGlbExportBytes = String(arrayBuffer.byteLength);
+      this.canvas.dataset.worldGlbExportPrimitives = String(selection.exportedPrimitiveCount);
+      this.canvas.dataset.worldGlbExportCastPrimitives = String(selection.excludedCastPrimitiveCount);
+      return {
+        arrayBuffer,
+        byteLength: arrayBuffer.byteLength,
+        sourcePrimitiveCount: selection.sourcePrimitiveCount,
+        exportedPrimitiveCount: selection.exportedPrimitiveCount,
+        excludedCastPrimitiveCount: selection.excludedCastPrimitiveCount,
+        exportedEntityCount: selection.exportedEntityCount,
+      };
+    } catch (error) {
+      this.canvas.dataset.worldGlbExportState = 'error';
+      throw error;
+    }
+  }
+
   clearWorld() {
     this.scene.remove(this.world);
     for (const geometry of this.geometryCache.values()) geometry.dispose();
@@ -1094,6 +1180,10 @@ export class SpatialLangRenderer {
     this.labelCanvas.dataset.layoutMode = 'direct';
     this.canvas.dataset.namedCastRendered = '0';
     this.canvas.dataset.namedCastRenderedTriangles = '0';
+    this.canvas.dataset.worldGlbExportState = this.lastSceneIr ? 'ready' : 'unavailable';
+    this.canvas.dataset.worldGlbExportBytes = '0';
+    this.canvas.dataset.worldGlbExportPrimitives = '0';
+    this.canvas.dataset.worldGlbExportCastPrimitives = '0';
     this.renderer.info.reset();
   }
 
@@ -1288,6 +1378,7 @@ export class SpatialLangRenderer {
       }))
       .sort((left, right) => (left.priority ?? 2) - (right.priority ?? 2) || left.id.localeCompare(right.id));
     this.buildSemanticRegistry(sceneIr.primitives, this.labels);
+    this.canvas.dataset.worldGlbExportState = 'ready';
 
     const people = this.labels.filter((label) => label.kind === 'person');
     this.labelCanvas.dataset.labelCount = String(this.labels.length);
