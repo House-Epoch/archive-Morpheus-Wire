@@ -342,8 +342,11 @@ export function compileSpatialLang(source, registry, options = {}) {
     preview: { shape: 'box', size: [0.05, 0.05, 0.05], color: '#000000' },
   });
 
-  function ensureCapacity(site) {
+  function ensureEntityCapacity(site) {
     if (entities.size >= maxEntities) fail('Expanded entity limit exceeded', 'MCG402', site);
+  }
+
+  function ensurePrimitiveCapacity(site) {
     if (primitives.length >= maxPrimitives) fail('Prototype primitive limit exceeded', 'MCG402', site);
   }
 
@@ -361,7 +364,7 @@ export function compileSpatialLang(source, registry, options = {}) {
   }
 
   function addPrimitive(entity, suffix, shape, size, color, options = {}) {
-    ensureCapacity(entity.id);
+    ensurePrimitiveCapacity(entity.id);
     const baseY = entity.position[1];
     const height = size[1];
     const horizontalRadius = Math.max(size[0], size[2]) / 2;
@@ -519,7 +522,7 @@ export function compileSpatialLang(source, registry, options = {}) {
     prototypeParts = null,
   }) {
     if (entities.has(id) || tombstones.has(id)) fail('Duplicate or tombstoned entity ID ' + id, 'MCG305', 'P:' + id);
-    ensureCapacity('P:' + id);
+    ensureEntityCapacity('P:' + id);
     const resolvedSize = size ?? [...entry.preview.size];
     const resolvedKind = kind === 'person' ? 'person' : entry.category === 'actor' ? 'actor-prop' : kind;
     const parentEntity = parentId ? entities.get(parentId) : null;

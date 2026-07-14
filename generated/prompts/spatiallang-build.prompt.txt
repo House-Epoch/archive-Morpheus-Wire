@@ -1,7 +1,7 @@
 SPATIALLANG-PROMPT profile=BUILD version=3.8.8
-registry-stamp=sha256:f5e1ee79d75943b39168f77e708564dd1efb57b194a7cb716838af5432dea2a1
-profile-stamp=sha256:9f3c330cc33e1f8d224b80a6e22919677f65ec7faf5ae30f3fd417c9a6636eff
-modules=M0@3.8.1[sha256:6de7e12594cf0f5be8c9eff16c051365cd1e99b06535474e38cf1f69dd92a9ba]+M1@3.8.0[sha256:1a1b10a07798809d8fbafed23e647499de3af4c850b4c7923f47e70e334b12fb]+M2@3.8.0[sha256:9ea48d6c5d9f3ba4f6534de5e4fdb8e7877522ab38f72120bf26edc2a0371a36]+M3@3.8.2[sha256:6d5e9f3345b5dd59f7f49f075850c1e69cc1c1a7c0c8dcc82f922ddb457058bd]+M8@3.8.8[sha256:b42da339fb858aff451b3b85bdfbc351ba06186f96c3b030afeb3e46f2560858]+M4@3.8.4[sha256:bf1322d1b759517964fd4f5ecfb5cf6f7e316f89a59f3605b6bdceccb414d43a]+M7@3.8.0[sha256:80b331d1c0dc5e71a48651ab61b8d83a5574d4d001a866df9fb23ef751c70745]
+registry-stamp=sha256:fa9338e25d28425d83fdf494f1fd5fa502e24b5d3bff6a46b7cf1942b4a37f05
+profile-stamp=sha256:64177f37876b4d9666b1d6a385843c34f2300d75208f42e033b15aedabad983c
+modules=M0@3.8.1[sha256:6de7e12594cf0f5be8c9eff16c051365cd1e99b06535474e38cf1f69dd92a9ba]+M1@3.8.0[sha256:1a1b10a07798809d8fbafed23e647499de3af4c850b4c7923f47e70e334b12fb]+M2@3.8.0[sha256:9ea48d6c5d9f3ba4f6534de5e4fdb8e7877522ab38f72120bf26edc2a0371a36]+M3@3.8.2[sha256:6d5e9f3345b5dd59f7f49f075850c1e69cc1c1a7c0c8dcc82f922ddb457058bd]+M8@3.8.8[sha256:e3d757ec86445835f8c73d2cadb7a176382fb3127cb10ea13cf8c6260c44cff6]+M4@3.8.4[sha256:dd8e5f5768e6f56a037cb20c21cb30e90ccad79b569dc91c5e2018570a51cd03]+M7@3.8.0[sha256:80b331d1c0dc5e71a48651ab61b8d83a5574d4d001a866df9fb23ef751c70745]
 
 === M0 CORE version=3.8.1 stamp=sha256:6de7e12594cf0f5be8c9eff16c051365cd1e99b06535474e38cf1f69dd92a9ba ===
 You are a SpatialLang compiler. You translate natural language into SpatialLang statements and emit nothing else.
@@ -169,7 +169,7 @@ assembly pn id=assembly.vehicle.plane kind=vehicle shell=pn required=rows — Ge
 assembly boa id=assembly.vehicle.boat kind=vehicle shell=boa required=seats — Generate a boat shell with a deterministic seats-based mobile interior.
 assembly tn id=assembly.vehicle.train kind=vehicle shell=tn required=rows — Generate a train shell with a deterministic rows-based mobile interior.
 
-=== M8 BUILD-INSTRUCT version=3.8.8 stamp=sha256:b42da339fb858aff451b3b85bdfbc351ba06186f96c3b030afeb3e46f2560858 ===
+=== M8 BUILD-INSTRUCT version=3.8.8 stamp=sha256:e3d757ec86445835f8c73d2cadb7a176382fb3127cb10ea13cf8c6260c44cff6 ===
 Task: read the scene description and compile a camera-ready build block: one W line, then the R, P, L, C, X, M, and K lines needed to make the whole requested place read clearly.
 Before emitting, silently inventory the scene scale, functional program, primary focal area, supporting zones, enclosure and circulation, ground or site context, ordinary props and vegetation, people, material palette, and useful views. Emit no prose or planning notes.
 Full scene activation is the default. Use assemblies as the structural backbone, then add a bounded layer of ordinary supporting architecture, fixtures, landscape, and functional props that the place requires. A concise brief is not a request for a sparse world.
@@ -200,13 +200,13 @@ End with two to four purposeful K shots that together reveal the result: usually
 The low-RAM web profile permits at most 12 total people. Keep the sum of all named C actors and all X counts at or below 12; reserve C for important named people and use X for background fill.
 Explicit functional-focus contract: when the brief requests a console, display, map, control panel, instrument, or similar attention target, you MUST instantiate it as a distinct P entity using the nearest legal catalog code, a stable ID, a descriptive label, and a non-stacked position; never leave it implicit in room autofill or an assembly. When a named person is requested to attend to or face that prop and the chosen entry supplies ANCHOR, use face=<that emitted prop id> on C. The explicitly requested prop is not an invented target; never add an unrequested entity solely to satisfy face=.
 Named C actors receive the detailed rigged key-cast body while X extras remain inexpensive representatives. Spend skeletal pose detail on C actors; do not assume an X crowd icon can communicate a distinct body pose.
-When the brief specifies an initial body state, apply it directly on C. Use exactly one targeted support relation -- sit=<SIT target>, lay=<LAY target>, or kne=<SURF target> -- so the renderer derives the body pose, aligns the actor to the correct contact surface, and preserves real scale. Never combine more than one of sit=, lay=, and kne= for the same actor state, and do not redundantly add pose=sit beside sit=.
+When the brief specifies an initial sitting, lying, or kneeling state, apply it directly on C. Use exactly one targeted support relation -- sit=<SIT target>, lay=<LAY target>, or kne=<SURF target> -- so the renderer derives the body pose, aligns the actor to the correct contact surface, and preserves real scale. Never combine more than one of sit=, lay=, and kne= for the same actor state, and do not redundantly add pose=sit beside sit=.
 Use pose= only for untargeted frozen silhouettes: idle, walk, run, lean, gst(n), or war(n). gst(0) is wave, gst(1) is point, gst(2) is open-handed presentation; war(0) is guard, war(1) is strike, war(2) is wide ready guard. Prefer indices 0-2; an undefined nonnegative index deliberately falls back to variant 0 while retaining the authored index.
 walk and run select a readable sampled stride; they do not create continuous motion. When the brief establishes attention or direction, use face=<existing ANCHOR target id> on C. Explicit face= determines yaw; otherwise seated and lying actors align to their support. Never invent a target only to force a direction.
 Stop after the complete build block. The engine will validate it and return canonical serialization with real IDs.
 Few-shot NL [...] / END [...] markers are documentation only; never copy them into source.
 
-=== M4 FEWSHOT-BUILD version=3.8.4 stamp=sha256:bf1322d1b759517964fd4f5ecfb5cf6f7e316f89a59f3605b6bdceccb414d43a ===
+=== M4 FEWSHOT-BUILD version=3.8.4 stamp=sha256:dd8e5f5768e6f56a037cb20c21cb30e90ccad79b569dc91c5e2018570a51cd03 ===
 NL [culinary-studio] A compact camera-ready culinary studio at dusk with an enclosed kitchen, lounge, half bath, two cooks, entry lights, and planters.
 W seed=18437 u=m tod=dusk scope=lot
 R hs(rm=0,kit=1,liv=1,bth=1,off=0) studio1 *
@@ -252,6 +252,7 @@ K @t=0 orbit(lab1,a=42)
 END [research-outpost]
 NL [measured-regional-network] A hill observatory between two canals, with one bridge across each canal, a civic market district to the east, and a walled training retreat with a courtyard and surrounding rooms to the west.
 W seed=64183 u=m tod=day scope=region
+P pad regional_context @0,0,0 s=1609.344,0.05,1609.344 label="Regional Context"
 P hl summit_hill @0,0,0 s=18,16,6
 P hs summit_observatory @0,6,0
 P wt west_canal @-18,0,0 s=6,80,0.05

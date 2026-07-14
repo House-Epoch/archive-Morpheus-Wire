@@ -239,9 +239,11 @@ function adaptivePixelRatio(width, height) {
   const deviceCap = constrainedGraphicsDevice()
     ? Math.min(1.25, PROFILE_MAX_DEVICE_PIXEL_RATIO)
     : PROFILE_MAX_DEVICE_PIXEL_RATIO;
-  return Math.max(
-    0.5,
-    Math.min(globalThis.devicePixelRatio || 1, deviceCap, pixelBudgetRatio, PROFILE_MAX_DEVICE_PIXEL_RATIO),
+  return Math.min(
+    globalThis.devicePixelRatio || 1,
+    deviceCap,
+    pixelBudgetRatio,
+    PROFILE_MAX_DEVICE_PIXEL_RATIO,
   );
 }
 
@@ -930,11 +932,17 @@ export class SpatialLangRenderer {
     }
     // Rebuild from last scene with filtered primitives
     if (this.lastSceneIr) {
+      const protectedSupportEntities = new Set(
+        (this.lastSceneIr.relations ?? [])
+          .filter((relation) => ['sit', 'lay', 'kne'].includes(relation.code))
+          .map((relation) => relation.target),
+      );
       const filtered = {
         ...this.lastSceneIr,
         primitives: (this.lastSceneIr.primitives || []).filter((p) => {
           const role = p.role;
           const kind = p.kind;
+          if (protectedSupportEntities.has(p.entityId) || protectedSupportEntities.has(p.id)) return true;
           if (kind === 'person') return true;
           if (role === 'door' || role === 'stair' || role === 'room' || role === 'shell') return true;
           if (this.degradationLevel >= 1 && cosmetic.has(role)) return false;
