@@ -13,6 +13,8 @@ export const FENCE_DEFAULT_HEIGHT_M = 1.2;
 export const FENCE_DEFAULT_POST_SIZE_M = 0.1;
 export const FENCE_DEFAULT_RAIL_HEIGHT_M = 0.08;
 export const FENCE_DEFAULT_THICKNESS_M = 0.08;
+/** Hard cap on sampled posts so pathological control lengths cannot explode. */
+export const FENCE_MAX_POSTS = 4096;
 
 const EPSILON = 1e-9;
 
@@ -158,16 +160,28 @@ export function planFenceAssembly({
   const controlSegments = [];
   const segmentCount = normalized.closed ? normalized.points.length : normalized.points.length - 1;
   let totalLengthM = 0;
+  let totalSubdivisions = 0;
   for (let index = 0; index < segmentCount; index += 1) {
     const from = normalized.points[index];
     const to = normalized.points[(index + 1) % normalized.points.length];
     const lengthM = distance(from, to);
+    if (!Number.isFinite(lengthM)) {
+      throw new RangeError('Fence segment length must be finite');
+    }
     if (lengthM <= EPSILON) continue;
     const subdivisions = Math.max(1, Math.ceil(lengthM / spacingLimit));
+    if (!Number.isFinite(subdivisions) || subdivisions > FENCE_MAX_POSTS) {
+      throw new RangeError('Fence segment requires too many posts; reduce path length or increase spacing');
+    }
+    totalSubdivisions += subdivisions;
+    if (totalSubdivisions > FENCE_MAX_POSTS) {
+      throw new RangeError('Fence assembly exceeds maximum post budget of ' + FENCE_MAX_POSTS);
+    }
     controlSegments.push({ index, from, to, lengthM, subdivisions });
     totalLengthM += lengthM;
   }
   if (!controlSegments.length) throw new RangeError('Fence controls do not describe a nonzero path');
+  if (!Number.isFinite(totalLengthM)) throw new RangeError('Fence total length must be finite');
 
   // Each control join is produced exactly once.  The repeated closing endpoint
   // is intentionally omitted and rails close back to post zero.
@@ -179,7 +193,12 @@ export function planFenceAssembly({
         normalized.closed &&
         segmentIndex === controlSegments.length - 1 &&
         step === segment.subdivisions;
-      if (!isClosingEndpoint) sampled.push(interpolate(segment.from, segment.to, step / segment.subdivisions));
+      if (!isClosingEndpoint) {
+        if (sampled.length >= FENCE_MAX_POSTS) {
+          throw new RangeError('Fence assembly exceeds maximum post budget of ' + FENCE_MAX_POSTS);
+        }
+        sampled.push(interpolate(segment.from, segment.to, step / segment.subdivisions));
+      }
     }
   }
 

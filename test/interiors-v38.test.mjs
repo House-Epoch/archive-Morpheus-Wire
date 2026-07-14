@@ -179,18 +179,19 @@ test('v3.8 floor graph prefers kit-liv adjacency and clusters plumbing without a
     { kind: 'bth', short: 'bth', index: 1 },
     { kind: 'rm', short: 'rm', index: 1 },
   ];
-  const assignment = planFloorAssignments(modules, { columns: 2, rows: 2, seed: 73, floor: 0 });
+  // Compact 2x2 floors do not insert a hall, so every Manhattan edge is a real wall.
+  const assignment = planFloorAssignments(modules, { columns: 2, rows: 2, seed: 73, floor: 0, useHall: false });
   const rooms = assignment.assignments.map((item) => ({
     id: 'bld1.' + item.module.short,
     kind: item.module.kind,
     col: item.col,
     row: item.row,
   }));
-  const graph = buildFloorplanGraph(rooms, { floor: 0, hallId: 'bld1.hw0' });
+  const graph = buildFloorplanGraph(rooms, { floor: 0, hallId: null });
   assert.ok(graph.adjacency.some((edge) => edge.preferred && edge.kinds.includes('kit') && edge.kinds.includes('liv')));
   assert.ok(graph.wetWalls.some((edge) => edge.kinds.includes('kit') && edge.kinds.includes('bth')));
   assert.ok(graph.openings.some((edge) => edge.reason === 'kit-liv-preference'));
-  assert.ok(graph.openings.some((edge) => edge.reason === 'bath-to-hall'));
+  assert.ok(graph.openings.some((edge) => edge.reason === 'bath-to-bedroom' || edge.reason === 'bath-to-exterior'));
   assert.ok(!graph.openings.some((edge) => {
     const endpoints = new Set([edge.from, edge.to]);
     return endpoints.has('bld1.kit') && endpoints.has('bld1.bth');
@@ -202,6 +203,21 @@ test('v3.8 floor graph prefers kit-liv adjacency and clusters plumbing without a
     wetWallClustered: true,
     violations: [],
   });
+
+  // Hall-aware graph must never invent shared walls across the corridor.
+  const hallAssignment = planFloorAssignments(modules, { columns: 2, rows: 2, seed: 73, floor: 0, useHall: true });
+  const hallRooms = hallAssignment.assignments.map((item) => ({
+    id: 'bld1.' + item.module.short,
+    kind: item.module.kind,
+    col: item.col,
+    row: item.row,
+  }));
+  const hallGraph = buildFloorplanGraph(hallRooms, { floor: 0, hallId: 'bld1.hw0' });
+  assert.ok(hallGraph.adjacency.every((edge) => {
+    const left = hallRooms.find((room) => room.id === edge.a);
+    const right = hallRooms.find((room) => room.id === edge.b);
+    return left.col === right.col;
+  }), 'hall graph must not claim shared walls across the corridor');
 });
 
 test('floor assignment excludes a declared stair core cell deterministically', () => {

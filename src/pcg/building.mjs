@@ -366,7 +366,9 @@ export function planBuilding({
   const modules = moduleList(args);
   const byFloor = assignFloors(modules, aboveGround, basement, apt);
   const multiLevel = aboveGround + basement > 1;
-  const hallOnFloor = (count) => count >= 3 || multiLevel;
+  // Hallways need enough rooms per side for wet/kit-liv clustering; 3–4 room
+  // floors keep a compact grid so Gate 2 adjacency is physically real.
+  const hallOnFloor = (count) => count >= 5 || multiLevel;
 
   // Shell footprint from the densest floor plan and its optional aligned core.
   let maxCols = 1;
@@ -421,15 +423,16 @@ export function planBuilding({
     const columns = multiLevel ? maxCols : localGrid.columns;
     const rows = multiLevel ? maxRows : localGrid.rows;
     const stairCoreCell = multiLevel ? { col: columns - 1, row: rows - 1 } : null;
+    const yFloor = base[1] + floor * STOREY_HEIGHT_M;
+    const useHall = hallOnFloor(list.length);
     const assignments = planFloorAssignments(list, {
       columns,
       rows,
       seed: deriveSeed(seed, 'floorplan', ruleId, floor),
       floor,
       reservedCells: stairCoreCell ? [stairCoreCell] : [],
+      useHall,
     });
-    const yFloor = base[1] + floor * STOREY_HEIGHT_M;
-    const useHall = hallOnFloor(list.length);
     const hallX = corridorLayoutX(base[0], 0, columns, useHall).corridorX;
     const floorRooms = [];
     const wallRequests = [];

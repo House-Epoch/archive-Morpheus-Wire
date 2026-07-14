@@ -105,3 +105,13 @@ test('fence assemblyId accepts SpatialLang entity IDs with underscores', () => {
     /stable lowercase identifier/u,
   );
 });
+
+test('fence assembly rejects unbounded subdivision budgets', () => {
+  assert.throws(
+    () => planFenceAssembly({
+      assemblyId: 'huge.fence',
+      controls: [[0, 0, 0], [1e9, 0, 0]],
+    }),
+    /maximum post budget|too many posts/u,
+  );
+});

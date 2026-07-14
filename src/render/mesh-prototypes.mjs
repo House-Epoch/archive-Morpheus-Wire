@@ -670,12 +670,18 @@ function grass([w, h, d]) {
 }
 
 function log([w, h, d]) {
+  // Fill the full meter envelope exactly (including nonuniform [w,h,d]).
+  // Axis-aligned parts avoid pitch/roll float drift at 90° that breaks
+  // envelopeMatches on rotated cylinders.
   const alongZ = d >= w;
-  const diameter = alongZ ? Math.min(w, h) : Math.min(d, h);
-  const length = alongZ ? d : w;
   return [
-    cylinder('trunk', [diameter, length, diameter], [0, diameter / 2, 0], { rotation: alongZ ? [0, 90, 0] : [0, 0, 90], materialRole: 'bark', colorFactor: 0.74 }),
-    sphere('knot', [alongZ ? w * 0.35 : w * 0.12, h * 0.35, alongZ ? d * 0.12 : d * 0.35], [alongZ ? w * 0.22 : 0, h * 0.68, alongZ ? 0 : d * 0.22], { materialRole: 'bark', colorFactor: 0.92 }),
+    box('trunk', [w, h, d], [0, h / 2, 0], { materialRole: 'bark', colorFactor: 0.74 }),
+    sphere(
+      'knot',
+      alongZ ? [w * 0.35, h * 0.35, d * 0.12] : [w * 0.12, h * 0.35, d * 0.35],
+      [0, h * 0.68, 0],
+      { materialRole: 'bark', colorFactor: 0.92 },
+    ),
   ];
 }
 
