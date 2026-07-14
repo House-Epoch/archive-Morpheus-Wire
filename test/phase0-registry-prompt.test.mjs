@@ -225,6 +225,10 @@ test('the live agent consumes only generated fixed-profile prompt text', () => {
   assert.equal(buildSystemPrompt(registry), build);
   assert.equal(buildSystemPrompt(registry, 'ACTS'), acts);
   assert.match(build, /=== M8 BUILD-INSTRUCT/u);
+  assert.match(build, /Explicit functional-focus contract/u);
+  assert.match(build, /MUST instantiate it as a distinct P entity/u);
+  assert.match(build, /supplies ANCHOR, use face=<that emitted prop id> on C/u);
+  assert.match(build, /never add an unrequested entity solely to satisfy face=/u);
   assert.doesNotMatch(build, /=== M9 ACTS-INSTRUCT/u);
   assert.match(acts, /=== M2slim CATALOG/u);
   assert.match(acts, /=== M9 ACTS-INSTRUCT/u);

@@ -1,12 +1,12 @@
 {
   "format": "spatiallang-prompt-artifacts",
   "formatVersion": "1.0.0",
-  "designVersion": "3.8.5",
+  "designVersion": "3.8.6",
   "hashAlgorithm": "sha256",
   "registry": {
     "id": "spatiallang.core",
     "version": "3.8.0",
-    "stamp": "sha256:b42a604b6e91ea2d475e5a0d37cd2a67e3fbf272b924ebfe0e1c6f9ea4e3c082"
+    "stamp": "sha256:b06a96603bcdaf5e69bad29bc21f634e51e43f220b0d775e538d114a3108a909"
   },
   "modules": {
     "M0": {
@@ -68,9 +68,9 @@
     },
     "M8": {
       "name": "BUILD-INSTRUCT",
-      "version": "3.8.5",
+      "version": "3.8.6",
       "variants": {
-        "default": "sha256:c74d8dabd283af4df89f7344a05c9edbac4914d42c8adf0e5b78abf653998ce2"
+        "default": "sha256:8b2c65787c159e35772d51e4a0c1d4d433220d86793ba05c47c99c492c18f3a4"
       }
     },
     "M9": {
@@ -83,8 +83,8 @@
   },
   "profiles": {
     "BUILD": {
-      "version": "3.8.5",
-      "stamp": "sha256:f28f2b9e8b7205aac33af8352b05526ff77cc424fccce14089d5b7163252def5",
+      "version": "3.8.6",
+      "stamp": "sha256:dc174e6c347be7c01eb8b236604ef39d6e844828782f66bfeb570216c8977aa3",
       "file": "spatiallang-build.prompt.txt",
       "composition": [
         "M0",
@@ -127,9 +127,9 @@
         {
           "slot": "M8",
           "id": "M8",
-          "version": "3.8.5",
+          "version": "3.8.6",
           "variant": "default",
-          "stamp": "sha256:c74d8dabd283af4df89f7344a05c9edbac4914d42c8adf0e5b78abf653998ce2"
+          "stamp": "sha256:8b2c65787c159e35772d51e4a0c1d4d433220d86793ba05c47c99c492c18f3a4"
         },
         {
           "slot": "M4",
@@ -149,7 +149,7 @@
     },
     "ACTS": {
       "version": "3.8.1",
-      "stamp": "sha256:16db58bb353d92a9decb1d35f2a98b46aa5671578fc85ae4aa75a41410f2852e",
+      "stamp": "sha256:41c57fdc4b973eb7b50fcd507d921e850a80ba1f72f65a960eb53c33afd6d38e",
       "file": "spatiallang-acts.prompt.txt",
       "composition": [
         "M0",
