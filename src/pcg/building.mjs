@@ -484,6 +484,11 @@ export function planBuilding({
         aliases.push(mod.short);
         kindAliasUsed.add(mod.short);
       }
+      // A plural room request emits numbered IDs (for example liv1/liv2), but
+      // keep the first room addressable through the familiar root-qualified
+      // singular name. This lets generated cast anchors such as
+      // @pavilion1.liv remain valid as density changes the room count.
+      if (mod.index === 1 && mod.short !== mod.kind) aliases.push(ruleId + '.' + mod.kind);
 
       const roomSize = [ROOM_FOOTPRINT_M, FLOOR_SLAB_THICKNESS_M, ROOM_FOOTPRINT_M];
       const room = {

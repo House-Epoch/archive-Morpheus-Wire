@@ -146,3 +146,17 @@ test('rejects unknown codes and executable E lines with repair diagnostics', () 
     },
   );
 });
+
+test('first numbered room remains addressable through its root-qualified singular alias', () => {
+  const source = [
+    'W seed=58321 u=m tod=dawn scope=lot',
+    'R hs(rm=2,kit=1,liv=2,bth=1,off=0)^2 pavilion1 *',
+    'R hs(rm=0,kit=0,liv=1,bth=0,off=0) shop1 *',
+    'C meiling @pavilion1.liv face=shop1',
+    'C xiaoyu @pavilion1.liv',
+    'C chenwei @shop1.liv',
+  ].join('\n');
+  const result = compileSpatialLang(source, registry);
+  assert.ok(result.worldState.entities.some((entity) => entity.id === 'pavilion1.liv1'));
+  assert.equal(result.scene.anchorPositions.meiling[0], result.scene.anchorPositions['pavilion1.liv1'][0]);
+});

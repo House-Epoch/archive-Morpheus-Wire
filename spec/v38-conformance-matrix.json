@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:bdec7f9e7deca71b80318bbbc248c2b1f92c92f24bede0b8204631e0f787c254",
+  "evidenceDigest": "sha256:3151dfefb4a161924232b10216d8e746dac9bc55ebab5b544e6361e4b3e22dc1",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -575,7 +575,7 @@
         {
           "path": "src/pcg/building.mjs",
           "exists": true,
-          "sha256": "sha256:abc46f829cccd5e6bf85e9e6e42d22b84cb5f5eb82a0ca097cbaadb7e3605572",
+          "sha256": "sha256:ab4ad747c50b751d4460d47060d5bbb23d4afc0e4af10f2fa9e4aee76650cdb3",
           "markers": [
             {
               "marker": "gateAssertions",
@@ -2054,7 +2054,7 @@
         {
           "path": "test/agent-pipeline.test.mjs",
           "exists": true,
-          "sha256": "sha256:697f863b949b2533d786af5e08780fb96b638e57af9abba8ad132ea3a863800f",
+          "sha256": "sha256:798686b04a6e7f3f451000992d0b9414425e609ab1d9f1e2b20d3536bc6e08a2",
           "markers": [
             {
               "marker": "caps hard failures",
