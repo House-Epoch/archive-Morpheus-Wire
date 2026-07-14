@@ -21,7 +21,7 @@ export const PERSON_CLOSE_CAMERA_METRICS = Object.freeze({
   fovDeg: 42,
   fitMargin: 1.35,
   minimumDistanceM: 3.25,
-  yawOffsetDeg: 55,
+  yawOffsetDeg: 35,
   pitchDeg: 6,
 });
 const ROOM_CAMERA_KIND_ORDER = Object.freeze(['kit', 'liv', 'off', 'bth', 'rm']);
@@ -117,6 +117,10 @@ function offsetFrom(target, yawDeg, pitchDeg, distance) {
   ];
 }
 
+function nearestWallNormalYaw(yawDeg) {
+  return Math.round(yawDeg / 90) * 90;
+}
+
 function shotBase({ operation, targetId, time, args, eye, look, fov, macro }) {
   return {
     semanticId: 'camera.shot.' + operation,
@@ -158,6 +162,10 @@ export function compileShot(operation, target, time, args = {}) {
   const personFitDistance = isPerson
     ? (target.size[1] / (2 * Math.tan((PERSON_CLOSE_CAMERA_METRICS.fovDeg * DEG) / 2))) * PERSON_CLOSE_CAMERA_METRICS.fitMargin
     : 0;
+  const preferredPersonYaw = (target.rotation?.[0] ?? 0) + PERSON_CLOSE_CAMERA_METRICS.yawOffsetDeg;
+  const personCameraYaw = isPerson && interiorRoom
+    ? nearestWallNormalYaw(preferredPersonYaw)
+    : preferredPersonYaw;
   const distClose = target.role === 'room'
     ? Math.max(
         INTERIOR_CAMERA_METRICS.minimumDistanceM,
@@ -171,6 +179,8 @@ export function compileShot(operation, target, time, args = {}) {
         )
       : Math.max(2.5, Math.max(target.size[0], target.size[2]) * 1.2);
   const distWide = Math.max(8, Math.max(target.size[0], target.size[1], target.size[2]) * 2.4);
+  const cutawayEnvelope = target.cutawayEnvelopeM ?? [target.size[0], target.size[2]];
+  const distCut = Math.max(10, Math.hypot(cutawayEnvelope[0], cutawayEnvelope[1]) * 1.35);
 
   switch (operation) {
     case 'close':
@@ -182,7 +192,7 @@ export function compileShot(operation, target, time, args = {}) {
         args,
         eye: offsetFrom(
           look,
-          isPerson ? (target.rotation?.[0] ?? 0) + PERSON_CLOSE_CAMERA_METRICS.yawOffsetDeg : 20,
+          isPerson ? personCameraYaw : 20,
           target.role === 'room'
             ? INTERIOR_CAMERA_METRICS.pitchDeg
             : isPerson ? PERSON_CLOSE_CAMERA_METRICS.pitchDeg : 8,
@@ -277,7 +287,7 @@ export function compileShot(operation, target, time, args = {}) {
           targetId: target.id,
           time,
           args: { ...args, story },
-          eye: offsetFrom(storyLook, 42, 28, distWide * 0.9),
+          eye: offsetFrom(storyLook, 42, 28, distCut),
           look: storyLook,
           fov: 50,
         }),

@@ -87,6 +87,10 @@ test('named cast close shots inherit their containing room cutaway', () => {
 
   assert.equal(shot.target, 'ada');
   assert.equal(shot.fov, PERSON_CLOSE_CAMERA_METRICS.fovDeg, 'cast stays the close-up subject with head-to-toe margin');
+  assert.ok(
+    Math.min(Math.abs(shot.eye[0] - shot.look[0]), Math.abs(shot.eye[2] - shot.look[2])) < 1e-8,
+    'interior cast camera aligns to one wall normal so only that plane needs removal',
+  );
   assert.deepEqual(shot.visibility, {
     story: 1,
     targetFloor: 0,
@@ -134,6 +138,20 @@ test('district cameras frame dotted descendants instead of clipping to the paren
   assert.ok(shot.framingEnvelopeM[0] >= 46);
   assert.deepEqual(shot.framingEntityIds.sort(), ['plaza', 'plaza.shop_e', 'plaza.shop_w']);
   assert.ok(shot.eye[1] > 90, 'high shot rises enough to frame the whole district');
+});
+
+test('cut shots fit the building envelope instead of distant dotted site children', () => {
+  const result = compileSpatialLang([
+    HEADER,
+    'R hs(kit=1,liv=1) home *',
+    'P tr home.site_tree @100,0,0',
+    'K cut(home,story=1) @t=0',
+  ].join('\n'), registry);
+  const [shot] = result.scene.cameras;
+  const distance = Math.hypot(...shot.eye.map((value, axis) => value - shot.look[axis]));
+
+  assert.ok(distance < 30, 'cut framing uses the building shell instead of the aggregate descendant extent');
+  assert.deepEqual(shot.visibility.targetEnvelopeM, [11.2, 10]);
 });
 
 test('equal-time K shots retain authored order', () => {
