@@ -4,6 +4,7 @@ import { PIPELINE_STAGES, stageIds } from './pipeline.mjs';
 import { seeded, hash32, PRNG_ID } from '../pcg/prng.mjs';
 import { planBuildingFromStatement } from '../pcg/building.mjs';
 import { planCityFromStatement } from '../pcg/city.mjs';
+import { planCityFromStatement as planLegacyCityFromStatement } from '../pcg/city-legacy.mjs';
 import { compileCameras } from '../camera/compiler.mjs';
 import { validateRuleStatement, resolveStoryCounts } from './rule-contract.mjs';
 import { buildResolutionManifest } from '../world/resolution-manifest.mjs';
@@ -488,6 +489,7 @@ export function compileSpatialLang(source, registry, options = {}) {
     label = null,
     kind = 'object',
     material = null,
+    color = null,
     opacity,
     wireframe,
     origin = null,
@@ -527,6 +529,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       label: resolvedLabel(label, id, entry, resolvedKind),
       kind: resolvedKind,
       material,
+      appearanceColor: color,
       affordances: new Set(affordances ?? entry.affordances ?? []),
       primitiveIds: [],
       deleted: false,
@@ -582,21 +585,21 @@ export function compileSpatialLang(source, registry, options = {}) {
       /* world-state scaffold must not block compile; errors re-thrown when fully enforced */
     }
     const materialRecord = material ? registry.materialsByCode.get(material) : null;
-    const color = materialRecord?.color ?? entry.preview.color;
+    const resolvedColor = color ?? materialRecord?.color ?? entry.preview.color;
     if (!renderable) {
       return entity;
     }
     if (prototypeParts) {
-      addPrototypeParts(entity, prototypeParts, color, { opacity, wireframe });
+      addPrototypeParts(entity, prototypeParts, resolvedColor, { opacity, wireframe });
     } else if (resolvedKind === 'person') {
-      addPersonPrototype(entity, color, { opacity, wireframe });
+      addPersonPrototype(entity, resolvedColor, { opacity, wireframe });
     } else if (role !== 'shell' && hasMeshPrototype(entry)) {
       const prototype = buildMeshPrototype(entry, { size: resolvedSize });
-      addPrototypeParts(entity, prototype.parts, color, { opacity, wireframe });
+      addPrototypeParts(entity, prototype.parts, resolvedColor, { opacity, wireframe });
     } else if (entry.kind !== 'primitive' && role !== 'shell') {
       fail('Missing procedural mesh prototype for ' + entry.id, 'MCG404', 'P:' + id);
     } else {
-      addPrimitive(entity, '', entry.preview.shape, resolvedSize, color, { opacity, wireframe });
+      addPrimitive(entity, '', entry.preview.shape, resolvedSize, resolvedColor, { opacity, wireframe });
     }
     const labelHeight = resolvedKind === 'person' ? 2.12 : Math.max(0.25, resolvedSize[1] + 0.22);
     const labelRecord = {
@@ -962,7 +965,8 @@ export function compileSpatialLang(source, registry, options = {}) {
     }
     let plan;
     try {
-      plan = planCityFromStatement(statement, {
+      const planStatement = statement.code === 'city' ? planLegacyCityFromStatement : planCityFromStatement;
+      plan = planStatement(statement, {
         ruleId: id,
         basePosition,
         seed: statement.seed ?? statement.args?.seed ?? ast.header.s,
@@ -972,24 +976,35 @@ export function compileSpatialLang(source, registry, options = {}) {
       fail(error.message, error.code ?? 'MCG310', 'R:' + (statement.line ?? id));
     }
     const generatedIds = [];
+    const naturalSettlement = statement.code === 'stl';
+    const rulePackVersion = naturalSettlement ? (plan.rulePackVersion ?? '2.0.0') : '1.0.0';
     for (const ent of plan.entities) {
       if (ent.disclosed || disclosedPlacementIds.has(ent.id)) continue;
       const entity = addGenerated(ent.code, ent.id, ent.position, ent.aliases ?? [], {
         size: ent.size,
         label: ent.label,
         rotation: ent.rotation ?? [0, 0, 0],
+        material: ent.material ?? null,
+        color: ent.color ?? null,
+        opacity: ent.opacity,
+        wireframe: ent.wireframe,
         ruleId: id,
         role: ent.role ?? null,
         lod: ent.lod ?? null,
       });
       generatedIds.push(entity.id);
-      if (ent.connects) entity.connects = ent.connects;
+      if (naturalSettlement && ent.connects) entity.connects = ent.connects;
+      for (const field of ['roadClass', 'roadTier', 'zone', 'landCover', 'infrastructureType', 'frontageRoadId']) {
+        if (naturalSettlement && ent[field] != null) entity[field] = ent[field];
+      }
       if (ent.pathPoints) {
-        entity.pathPoints = ent.pathPoints;
+        if (naturalSettlement) entity.pathPoints = ent.pathPoints;
         for (const primitive of primitives) {
           if (primitive.entityId !== entity.id) continue;
           primitive.pathPoints = ent.pathPoints;
           primitive.connects = ent.connects;
+          primitive.roadClass = ent.roadClass ?? null;
+          primitive.roadTier = ent.roadTier ?? null;
         }
       }
     }
@@ -1001,7 +1016,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       args: statement.args,
       storiesAbove: 0,
       storiesBelow: 0,
-      rulePackVersion: '1.0.0',
+      rulePackVersion,
     });
     ruleManifests.push({
       ordinal: ruleCounter,
@@ -1019,8 +1034,15 @@ export function compileSpatialLang(source, registry, options = {}) {
       stock: plan.stock,
       roadTier: plan.roadTier,
       lotM: plan.lotM,
+      density: plan.density,
+      context: plan.context ?? null,
+      occupancy: plan.occupancy ?? null,
+      barrenZones: plan.barrenZones ?? [],
+      infrastructure: plan.infrastructure ?? null,
+      roadPattern: plan.roadPattern ?? null,
+      seedStreams: plan.seedStreams ?? null,
       disclosures: disclosures.map((item) => item.id),
-      rulePackVersion: '1.0.0',
+      rulePackVersion,
     });
   }
 
@@ -1284,7 +1306,9 @@ export function compileSpatialLang(source, registry, options = {}) {
     try {
       validateRuleStatement(statement);
     } catch (error) {
-      if (!supportedV38) fail(error.message, error.code ?? 'MCG310', error.site ?? 'R:' + statement.code);
+      if (!supportedV38 || error.code !== 'MCG204') {
+        fail(error.message, error.code ?? 'MCG310', error.site ?? 'R:' + statement.code);
+      }
     }
     if (statement.code === 'hs' || statement.code === 'sty') expandBuilding(statement);
     else if (statement.code === 'city' || statement.code === 'stl') expandCity(statement);

@@ -28,6 +28,12 @@ const M8_LINES = [
   'Task: read the scene description and compile a camera-ready build block: one W line, then the R, P, L, C, X, M, and K lines needed to make the whole requested place read clearly.',
   'Before emitting, silently inventory the scene scale, functional program, primary focal area, supporting zones, enclosure and circulation, ground or site context, ordinary props and vegetation, people, material palette, and useful views. Emit no prose or planning notes.',
   'Full scene activation is the default. Use assemblies as the structural backbone, then add a bounded layer of ordinary supporting architecture, fixtures, landscape, and functional props that the place requires. A concise brief is not a request for a sparse world.',
+  'For settlement, regional, surrounding-world, or explicit full-world activation, make the contextual site cover at least one square mile: 1609.344 m on both X and Z (2,589,988.110336 m2). This is contextual coverage, not a demand to fill every parcel; W scope=region controls solve depth and does not itself establish physical extent.',
+  'Derive the regional pattern from the W seed. Let terrain, vegetation bands, street bends, junction choices, setbacks, and district edges vary coherently from that seed; do not use a uniform grid, repeated ring, or evenly scattered n= field as a substitute for natural structure.',
+  'For settlements, prefer R stl(pop=N,dn=D) with concrete brief-appropriate integers. Treat population as demand and dn= as land-use intensity: together they must influence building count, type and height mix, lot size, spacing, and clustering. Concentrate occupancy near routes and services, taper it outward, and avoid homogeneous stock or overbuilding.',
+  'Preserve intentional barren and vacant space—undeveloped terrain, natural buffers, open lots, fields, or long gaps—as coherent seeded zones. Cluster occupied parcels instead of distributing every building evenly across the square-mile envelope; sparse edges are a valid finished result.',
+  'Build infrastructure in tiers appropriate to population and density: regional or arterial access, collectors, local streets or lanes, then only the warranted sidewalks, crossings, parking, lamps, transit stops, hydrants, bridges, and service access. Connect occupied clusters and give buildings road frontage without driving road centerlines through footprints.',
+  'Use settlement and path PCG as the structural network rather than hand-scattering disconnected road props. Important routes should follow terrain and destinations, form legible junctions, and include natural bends or long sparse stretches where the context supports them.',
   'Bounded inference only: add commonplace context that makes the named place usable and legible; never invent named people, plot events, rare landmarks, or exceptional dimensions the user did not imply.',
   'Start with W: seed=, u=m, tod=, and scope= one level above the largest thing named. Derive a stable nontrivial seed from the whole brief; different briefs should normally receive different seeds. Never copy a few-shot seed by habit.',
   'Coordinate contract: one world unit is exactly one meter. @x,y,z uses Y as the base elevation; source s=width,depth,height becomes the physical envelope. Grounded site content normally uses @x,0,z. Never use a large negative Y merely to place something behind the building; reserve negative Y for explicitly requested below-grade content.',
@@ -153,7 +159,7 @@ const buildExamples = [
     input: 'A country town for about four hundred people with a lively central square, benches, planters, lamps, one named guide, and background visitors.',
     output: [
       'W seed=42617 u=m tod=day scope=region',
-      'R stl(pop=420) town1',
+      'R stl(pop=420,dn=3) town1',
       'P lp town1.square_lights @0,0,3 n=6',
       'P bn town1.seating @0,0,5 n=4',
       'P fbd town1.planters @0,0,7 n=4',
@@ -237,7 +243,7 @@ const actsExamples = [
 export const PROMPT_REGISTRY_CONFIG = {
   format: 'spatiallang-prompt-registry',
   formatVersion: '1.0.0',
-  designVersion: '3.8.6',
+  designVersion: '3.8.7',
   hashAlgorithm: 'sha256',
   modules: [
     { id: 'M0', name: 'CORE', version: '3.8.1', kind: 'authored', lines: M0_LINES },
@@ -305,13 +311,13 @@ export const PROMPT_REGISTRY_CONFIG = {
       exampleSet: 'acts',
     },
     { id: 'M7', name: 'REPAIR', version: '3.8.0', kind: 'authored', lines: M7_LINES },
-    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.6', kind: 'authored', lines: M8_LINES },
+    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.7', kind: 'authored', lines: M8_LINES },
     { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.0', kind: 'authored', lines: M9_LINES },
   ],
   profiles: [
     {
       id: 'BUILD',
-      version: '3.8.6',
+      version: '3.8.7',
       composition: [
         { module: 'M0' },
         { module: 'M1' },

@@ -34,6 +34,15 @@ const VIEW_INSET = 10;
 const OVERLAY_DEBOUNCE_MS = 90;
 const MARKER_PALETTE = ['#f0b429', '#5ec8f0', '#e07070', '#7dcea0', '#c39bd3', '#f5b041'];
 const DEFAULT_FOV = 48;
+const PROFILE_MAX_DEVICE_PIXEL_RATIO = 1.5;
+const PROFILE_MAX_RENDER_PIXELS = 1920 * 1080;
+const PROFILE_MAX_TEXTURE_DIMENSION = 2048;
+const MIN_GROUND_SPAN_M = 180;
+const MIN_CAMERA_FAR_M = 400;
+const MIN_ORBIT_MAX_RADIUS_M = 160;
+const MAX_GRID_DIVISIONS = 2048;
+const FIRST_PERSON_NEAR_M = 0.05;
+const SHADOW_DEPTH_BIAS_M = 0.01;
 const NAMED_CAST_SEMANTIC_ID = 'actor.person.key_cast';
 const NAMED_CAST_ASSET_URL = '/assets/named-cast-mannequin.glb';
 const NAMED_CAST_ASSET_BYTES = 101336;
@@ -146,18 +155,115 @@ function metricBoundsForPrimitive(primitive) {
 }
 
 function geometryKey(primitive) {
-  return JSON.stringify({
-    shape: primitive.shape,
-    size: primitive.size ?? null,
-    radius: primitive.radius ?? null,
-    height: primitive.height ?? null,
-    segments: primitive.segments ?? null,
-  });
+  const shape = primitive.shape || 'box';
+  if (shape === 'sphere') {
+    const widthSegments = primitive.segments ?? 16;
+    const heightSegments = primitive.segments == null ? 12 : Math.max(8, Math.round(widthSegments * 0.75));
+    return `sphere:${widthSegments}:${heightSegments}`;
+  }
+  if (shape === 'cylinder' || shape === 'cone') return `${shape}:${primitive.segments ?? 12}`;
+  return 'box';
 }
 
 function materialKey(primitive) {
   const materialClass = String(primitive.semanticId || '').includes('vehicle') ? 'vehicle' : 'standard';
   return [primitive.color, primitive.opacity, primitive.wireframe, materialClass].join('|');
+}
+
+/** Final meter dimensions applied to a shared unit prototype instance. */
+function primitiveDimensions(primitive) {
+  if (
+    Array.isArray(primitive.size) &&
+    primitive.size.length === 3 &&
+    primitive.size.every((component) => Number.isFinite(component) && component > 0)
+  ) {
+    return primitive.size;
+  }
+  const scale = Array.isArray(primitive.scale) && primitive.scale.length === 3
+    ? primitive.scale.map((component) => Math.abs(Number(component) || 0))
+    : [1, 1, 1];
+  if (primitive.shape === 'sphere') {
+    const diameter = Math.max(1e-6, Number(primitive.radius || 0.5) * 2);
+    return [diameter * scale[0], diameter * scale[1], diameter * scale[2]];
+  }
+  if (primitive.shape === 'cylinder' || primitive.shape === 'cone') {
+    const diameter = Math.max(1e-6, Number(primitive.radius || 0.5) * 2);
+    const height = Math.max(1e-6, Number(primitive.height || 1));
+    return [diameter * scale[0], height * scale[1], diameter * scale[2]];
+  }
+  return scale.map((component) => Math.max(1e-6, component));
+}
+
+function constrainedGraphicsDevice() {
+  const memory = Number(globalThis.navigator?.deviceMemory ?? 8);
+  const cores = Number(globalThis.navigator?.hardwareConcurrency ?? 8);
+  return memory <= 4 || cores <= 4;
+}
+
+/** Keep buffers within the profile's 1080p pixel budget while improving capable displays. */
+function adaptivePixelRatio(width, height) {
+  const cssPixels = Math.max(1, Number(width) || 1) * Math.max(1, Number(height) || 1);
+  const pixelBudgetRatio = Math.sqrt(PROFILE_MAX_RENDER_PIXELS / cssPixels);
+  const deviceCap = constrainedGraphicsDevice()
+    ? Math.min(1.25, PROFILE_MAX_DEVICE_PIXEL_RATIO)
+    : PROFILE_MAX_DEVICE_PIXEL_RATIO;
+  return Math.min(
+    globalThis.devicePixelRatio || 1,
+    deviceCap,
+    pixelBudgetRatio,
+    PROFILE_MAX_DEVICE_PIXEL_RATIO,
+  );
+}
+
+function niceGridStep(spanM) {
+  const raw = Math.max(1, spanM / MAX_GRID_DIVISIONS);
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const normalized = raw / magnitude;
+  const step = normalized <= 1 ? 1 : normalized <= 2 ? 2 : normalized <= 5 ? 5 : 10;
+  return step * magnitude;
+}
+
+function adaptiveCameraNear(cameraDistanceM, sceneRadiusM, navigationMode) {
+  if (navigationMode === 'first-person') return FIRST_PERSON_NEAR_M;
+  const nearestSceneM = Math.max(0, cameraDistanceM - sceneRadiusM);
+  return Math.max(FIRST_PERSON_NEAR_M, nearestSceneM * 0.5);
+}
+
+/** Fit an authored world AABB in a shadow camera's current light-space basis. */
+function projectedShadowBounds(bounds, camera, marginM = 0) {
+  const min = bounds?.min ?? [0, 0, 0];
+  const max = bounds?.max ?? [0, 0, 0];
+  let left = Infinity;
+  let right = -Infinity;
+  let bottom = Infinity;
+  let top = -Infinity;
+  let near = Infinity;
+  let far = -Infinity;
+  const point = new THREE.Vector3();
+  for (const x of [min[0], max[0]]) {
+    for (const y of [min[1], max[1]]) {
+      for (const z of [min[2], max[2]]) {
+        point.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+        const depth = -point.z;
+        left = Math.min(left, point.x);
+        right = Math.max(right, point.x);
+        bottom = Math.min(bottom, point.y);
+        top = Math.max(top, point.y);
+        near = Math.min(near, depth);
+        far = Math.max(far, depth);
+      }
+    }
+  }
+  const margin = Math.max(0, Number(marginM) || 0);
+  const nearPlane = Math.max(0.1, near - margin);
+  return {
+    left: left - margin,
+    right: right + margin,
+    bottom: bottom - margin,
+    top: top + margin,
+    near: nearPlane,
+    far: Math.max(nearPlane + 1, far + margin),
+  };
 }
 
 // ---------- layout geometry (aligned with SpatialLang viewer_label_layout_harness) ----------
@@ -503,6 +609,13 @@ export class SpatialLangRenderer {
     this.compiledGpuEstimate = 0;
     this.compiledEntityCount = 0;
     this.sceneMeasurement = { units: 'm', metersPerUnit: 1, bounds: null };
+    this.sceneScaleM = 1;
+    this.sceneFarM = MIN_CAMERA_FAR_M;
+    this.farthestShotM = 0;
+    this.maxOrbitRadiusM = MIN_ORBIT_MAX_RADIUS_M;
+    this.currentTimeOfDay = 'day';
+    this.renderPixelRatio = adaptivePixelRatio(canvas.clientWidth || 1, canvas.clientHeight || 1);
+    this.renderQualityTier = constrainedGraphicsDevice() ? 'balanced' : 'high';
     this.labels = [];
     this.semanticEntries = new Map(); // entityId -> entry
     this.layoutState = { mode: 'direct', layouts: [], leaders: [], visibleIds: [] };
@@ -528,6 +641,8 @@ export class SpatialLangRenderer {
     this.labelCanvas.dataset.scaleBarM = '1';
     this.canvas.dataset.namedCastAsset = 'unrequested';
     this.canvas.dataset.namedCastRendered = '0';
+    this.canvas.dataset.renderQuality = this.renderQualityTier;
+    this.canvas.dataset.renderPixelRatio = String(this.renderPixelRatio);
     this.canvas.dataset.worldGlbExportState = 'unavailable';
     this.canvas.dataset.worldGlbExportBytes = '0';
     this.canvas.dataset.worldGlbExportPrimitives = '0';
@@ -549,7 +664,7 @@ export class SpatialLangRenderer {
       alpha: false,
       antialias: true,
       depth: true,
-      powerPreference: 'low-power',
+      powerPreference: 'high-performance',
       preserveDrawingBuffer: false,
     });
     if (!context) {
@@ -560,49 +675,45 @@ export class SpatialLangRenderer {
 
     this.available = true;
     this.renderer = new THREE.WebGLRenderer({ canvas, context, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+    this.renderer.setPixelRatio(this.renderPixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.canvas.dataset.powerPreference = 'high-performance';
+    this.canvas.dataset.shadows = 'single-directional';
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#7895a8');
     this.scene.fog = new THREE.Fog('#aab8bc', 70, 220);
     this.scene.add(this.world);
 
-    this.camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.05, 400);
+    this.camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, FIRST_PERSON_NEAR_M, MIN_CAMERA_FAR_M);
     this.hemisphereLight = new THREE.HemisphereLight('#f0f7ff', '#5c5444', 2.25);
     this.scene.add(this.hemisphereLight);
     this.keyLight = new THREE.DirectionalLight('#fff0c9', 3.15);
     this.keyLight.position.set(12, 22, 8);
-    this.scene.add(this.keyLight);
+    this.keyLight.castShadow = true;
+    const shadowMapSize = this.renderQualityTier === 'high' ? PROFILE_MAX_TEXTURE_DIMENSION : 1024;
+    this.keyLight.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+    this.keyLight.shadow.bias = 0;
+    this.keyLight.shadow.normalBias = 0.035;
+    this.keyLight.shadow.radius = 2;
+    this.scene.add(this.keyLight, this.keyLight.target);
 
     this.groundMaterial = new THREE.MeshStandardMaterial({
       color: '#39433f', roughness: 1, metalness: 0, depthWrite: true,
     });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), this.groundMaterial);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.025;
-    ground.userData.semanticId = 'ground:plane';
-    this.scene.add(ground);
-
-    // Metric drafting grid: one minor division is exactly 1 m; the stronger
-    // overlay marks 5 m. Both use the same world-unit contract as Scene IR.
-    const minorGrid = new THREE.GridHelper(160, 160, '#313b45', '#313b45');
-    minorGrid.position.y = 0.004;
-    minorGrid.material.transparent = true;
-    minorGrid.material.opacity = 0.24;
-    minorGrid.material.depthWrite = false;
-    minorGrid.userData.semanticId = 'ground:grid:1m';
-    const majorGrid = new THREE.GridHelper(160, 32, '#4c5964', '#4c5964');
-    majorGrid.position.y = 0.006;
-    majorGrid.material.transparent = true;
-    majorGrid.material.opacity = 0.58;
-    majorGrid.material.depthWrite = false;
-    majorGrid.userData.semanticId = 'ground:grid:5m';
-    this.scene.add(minorGrid, majorGrid);
-    this.canvas.dataset.gridMinorM = '1';
-    this.canvas.dataset.gridMajorM = '5';
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.groundMaterial);
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.position.y = -0.025;
+    this.ground.receiveShadow = true;
+    this.ground.userData.semanticId = 'ground:plane';
+    this.minorGrid = null;
+    this.majorGrid = null;
+    this.scene.add(this.ground);
+    this.updateMetricGround(MIN_GROUND_SPAN_M, [0, 0, 0]);
 
     this.raycaster = new THREE.Raycaster();
     if (this.raycaster.params) {
@@ -624,13 +735,172 @@ export class SpatialLangRenderer {
     callbacks.onCapability?.(true);
   }
 
+  updateMetricGround(requestedSpanM, center = [0, 0, 0]) {
+    const desiredSpan = Math.max(MIN_GROUND_SPAN_M, Number(requestedSpanM) || MIN_GROUND_SPAN_M);
+    const minorStep = niceGridStep(desiredSpan);
+    const majorStep = minorStep * 5;
+    const gridSpan = Math.max(
+      MIN_GROUND_SPAN_M,
+      Math.ceil(desiredSpan / majorStep) * majorStep,
+    );
+    const minorDivisions = Math.max(1, Math.round(gridSpan / minorStep));
+    const majorDivisions = Math.max(1, Math.round(gridSpan / majorStep));
+
+    for (const helper of [this.minorGrid, this.majorGrid]) {
+      if (!helper) continue;
+      this.scene.remove(helper);
+      helper.geometry?.dispose?.();
+      const materials = Array.isArray(helper.material) ? helper.material : [helper.material];
+      for (const material of materials) material?.dispose?.();
+    }
+
+    this.ground.scale.set(gridSpan, gridSpan, 1);
+    this.ground.position.x = Number(center[0]) || 0;
+    this.ground.position.z = Number(center[2]) || 0;
+
+    this.minorGrid = new THREE.GridHelper(gridSpan, minorDivisions, '#313b45', '#313b45');
+    this.minorGrid.position.set(this.ground.position.x, 0.004, this.ground.position.z);
+    this.minorGrid.material.transparent = true;
+    this.minorGrid.material.opacity = 0.2;
+    this.minorGrid.material.depthWrite = false;
+    this.minorGrid.userData.semanticId = `ground:grid:${minorStep}m`;
+
+    this.majorGrid = new THREE.GridHelper(gridSpan, majorDivisions, '#4c5964', '#4c5964');
+    this.majorGrid.position.set(this.ground.position.x, 0.006, this.ground.position.z);
+    this.majorGrid.material.transparent = true;
+    this.majorGrid.material.opacity = 0.52;
+    this.majorGrid.material.depthWrite = false;
+    this.majorGrid.userData.semanticId = `ground:grid:${majorStep}m`;
+    this.scene.add(this.minorGrid, this.majorGrid);
+
+    this.canvas.dataset.groundSpanM = String(gridSpan);
+    this.canvas.dataset.gridMinorM = String(minorStep);
+    this.canvas.dataset.gridMajorM = String(majorStep);
+  }
+
+  configureWorldScale(measuredBounds, cameras = []) {
+    const size = measuredBounds?.size ?? [0, 0, 0];
+    const center = measuredBounds?.center ?? [0, 0, 0];
+    const worldBounds = {
+      min: measuredBounds?.min ?? center.map((value, index) => value - (Number(size[index]) || 0) / 2),
+      max: measuredBounds?.max ?? center.map((value, index) => value + (Number(size[index]) || 0) / 2),
+    };
+    const horizontalSpan = Math.max(1, Number(size[0]) || 0, Number(size[2]) || 0);
+    const diagonalM = Math.max(1, Number(measuredBounds?.diagonalM) || Math.hypot(...size));
+    const radiusM = diagonalM / 2;
+    this.sceneScaleM = diagonalM;
+    this.updateMetricGround(horizontalSpan * 1.2, center);
+
+    let farthestShotM = 0;
+    for (const shot of cameras || []) {
+      if (!Array.isArray(shot?.eye) || shot.eye.length !== 3) continue;
+      farthestShotM = Math.max(
+        farthestShotM,
+        Math.hypot(
+          shot.eye[0] - center[0],
+          shot.eye[1] - center[1],
+          shot.eye[2] - center[2],
+        ) + radiusM,
+      );
+    }
+    this.farthestShotM = farthestShotM;
+    this.sceneFarM = Math.max(MIN_CAMERA_FAR_M, diagonalM * 4, farthestShotM * 1.2);
+    this.maxOrbitRadiusM = Math.max(
+      MIN_ORBIT_MAX_RADIUS_M,
+      diagonalM * 2.5,
+      farthestShotM * 1.25,
+    );
+    this.camera.far = this.sceneFarM;
+    this.camera.updateProjectionMatrix();
+
+    const lightRange = Math.max(45, horizontalSpan * 0.9, radiusM * 1.5);
+    this.keyLight.position.set(
+      center[0] + lightRange * 0.35,
+      Math.max(24, center[1] + lightRange * 0.72),
+      center[2] + lightRange * 0.25,
+    );
+    this.keyLight.target.position.set(center[0], center[1], center[2]);
+    this.keyLight.updateMatrixWorld(true);
+    this.keyLight.target.updateMatrixWorld(true);
+    const shadowCamera = this.keyLight.shadow.camera;
+    this.keyLight.shadow.updateMatrices(this.keyLight);
+    const shadowMarginM = Math.max(5, diagonalM * 0.05);
+    const shadowBounds = projectedShadowBounds(worldBounds, shadowCamera, shadowMarginM);
+    shadowCamera.left = shadowBounds.left;
+    shadowCamera.right = shadowBounds.right;
+    shadowCamera.top = shadowBounds.top;
+    shadowCamera.bottom = shadowBounds.bottom;
+    shadowCamera.near = shadowBounds.near;
+    shadowCamera.far = shadowBounds.far;
+    shadowCamera.updateProjectionMatrix();
+    const shadowDepthM = Math.max(1, shadowCamera.far - shadowCamera.near);
+    this.keyLight.shadow.bias = -SHADOW_DEPTH_BIAS_M / shadowDepthM;
+    this.renderer.shadowMap.needsUpdate = true;
+
+    this.canvas.dataset.sceneDiagonalM = String(roundedMeters(diagonalM, 3));
+    this.canvas.dataset.cameraFarM = String(roundedMeters(this.sceneFarM, 3));
+    this.canvas.dataset.orbitMaxRadiusM = String(roundedMeters(this.maxOrbitRadiusM, 3));
+    this.canvas.dataset.shadowSpanM = String(roundedMeters(Math.max(
+      shadowCamera.right - shadowCamera.left,
+      shadowCamera.top - shadowCamera.bottom,
+    ), 3));
+    this.canvas.dataset.shadowBiasM = String(SHADOW_DEPTH_BIAS_M);
+  }
+
+  updateCameraClipping() {
+    const bounds = this.sceneMeasurement.bounds;
+    if (!bounds || bounds.empty) return;
+    const center = this._center.set(...bounds.center);
+    const radiusM = Math.max(1, Number(bounds.diagonalM || 0) / 2);
+    const cameraDistanceM = this.camera.position.distanceTo(center);
+    const requiredFar = Math.max(
+      this.sceneFarM,
+      cameraDistanceM + radiusM * 1.35,
+    );
+    const requiredNear = adaptiveCameraNear(cameraDistanceM, radiusM, this.navigationMode);
+    if (
+      Math.abs(this.camera.far - requiredFar) > 0.5 ||
+      Math.abs(this.camera.near - requiredNear) > 0.01
+    ) {
+      this.camera.far = requiredFar;
+      this.camera.near = requiredNear;
+      this.camera.updateProjectionMatrix();
+    }
+    this.updateFogRange();
+    this.canvas.dataset.cameraNearM = String(roundedMeters(this.camera.near, 3));
+    this.canvas.dataset.cameraFarM = String(roundedMeters(this.camera.far, 3));
+  }
+
+  updateFogRange(timeOfDay = this.currentTimeOfDay) {
+    const resolved = Object.hasOwn(ENVIRONMENT_PRESETS, timeOfDay) ? timeOfDay : 'day';
+    const baseNear = resolved === 'night' ? 60 : 70;
+    const baseFar = resolved === 'night' ? 180 : 220;
+    const bounds = this.sceneMeasurement.bounds;
+    let currentCameraRangeM = 0;
+    if (bounds && !bounds.empty) {
+      const center = this._center.set(...bounds.center);
+      const radiusM = Math.max(1, Number(bounds.diagonalM || 0) / 2);
+      currentCameraRangeM = this.camera.position.distanceTo(center) + radiusM;
+    }
+    const fogFar = Math.max(
+      baseFar,
+      this.sceneScaleM * 3.2,
+      this.farthestShotM * 1.35,
+      currentCameraRangeM * 1.25,
+    );
+    this.scene.fog.near = Math.max(baseNear, fogFar * 0.35);
+    this.scene.fog.far = fogFar;
+    this.canvas.dataset.fogNearM = String(roundedMeters(this.scene.fog.near, 3));
+    this.canvas.dataset.fogFarM = String(roundedMeters(this.scene.fog.far, 3));
+  }
+
   applyEnvironment(timeOfDay = 'day') {
     const resolved = Object.hasOwn(ENVIRONMENT_PRESETS, timeOfDay) ? timeOfDay : 'day';
     const preset = ENVIRONMENT_PRESETS[resolved];
+    this.currentTimeOfDay = resolved;
     this.scene.background.set(preset.background);
     this.scene.fog.color.set(preset.fog);
-    this.scene.fog.near = resolved === 'night' ? 60 : 70;
-    this.scene.fog.far = resolved === 'night' ? 180 : 220;
+    this.updateFogRange(resolved);
     this.hemisphereLight.color.set(preset.sky);
     this.hemisphereLight.groundColor.set(preset.earth);
     this.hemisphereLight.intensity = preset.hemi;
@@ -691,6 +961,14 @@ export class SpatialLangRenderer {
     this.namedCastAsset = null;
     // Clear the in-flight promise so a reused instance can reload the asset.
     this.namedCastAssetPromise = null;
+    this.ground?.geometry?.dispose?.();
+    this.groundMaterial?.dispose?.();
+    for (const helper of [this.minorGrid, this.majorGrid]) {
+      helper?.geometry?.dispose?.();
+      const materials = Array.isArray(helper?.material) ? helper.material : [helper?.material];
+      for (const material of materials) material?.dispose?.();
+    }
+    this.keyLight?.shadow?.dispose?.();
     this.renderer?.dispose();
     this.lastSceneIr = null;
     this.callbacks.onContext?.({ state: 'disposed' });
@@ -798,7 +1076,7 @@ export class SpatialLangRenderer {
         this.spherical.radius = THREE.MathUtils.clamp(
           this.spherical.radius * Math.exp(event.deltaY * 0.001),
           2.5,
-          160,
+          this.maxOrbitRadiusM,
         );
         this.shotLocked = false;
         this.updateCamera();
@@ -821,6 +1099,7 @@ export class SpatialLangRenderer {
     this.target.add(delta);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
+    this.updateCameraClipping();
     this.markOverlayDirty();
     this.render();
   }
@@ -847,6 +1126,7 @@ export class SpatialLangRenderer {
     this.target.set(origin[0] - outward[0] * 3, origin[1] + 1.55, origin[2] - outward[1] * 3);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
+    this.updateCameraClipping();
     this.canvas.dataset.navigationMode = this.navigationMode;
     this.canvas.dataset.portalEntry = portalId ?? 'fallback';
     this.canvas.dataset.portalSide = wallSide ?? 'n';
@@ -868,18 +1148,18 @@ export class SpatialLangRenderer {
 
   createGeometry(primitive) {
     if (primitive.shape === 'box') {
-      return new THREE.BoxGeometry(primitive.size[0], primitive.size[1], primitive.size[2], 1, 1, 1);
+      return new THREE.BoxGeometry(1, 1, 1, 1, 1, 1);
     }
     if (primitive.shape === 'sphere') {
       const widthSegments = primitive.segments ?? 16;
       const heightSegments = primitive.segments == null ? 12 : Math.max(8, Math.round(widthSegments * 0.75));
-      return new THREE.SphereGeometry(primitive.radius, widthSegments, heightSegments);
+      return new THREE.SphereGeometry(0.5, widthSegments, heightSegments);
     }
     if (primitive.shape === 'cone') {
-      return new THREE.ConeGeometry(primitive.radius, primitive.height, primitive.segments ?? 12, 1);
+      return new THREE.ConeGeometry(0.5, 1, primitive.segments ?? 12, 1);
     }
     if (primitive.shape === 'cylinder') {
-      return new THREE.CylinderGeometry(primitive.radius, primitive.radius, primitive.height, primitive.segments ?? 12, 1);
+      return new THREE.CylinderGeometry(0.5, 0.5, 1, primitive.segments ?? 12, 1);
     }
     return new THREE.BoxGeometry(1, 1, 1);
   }
@@ -1020,6 +1300,8 @@ export class SpatialLangRenderer {
       root.traverse((object) => {
         if (!object.isMesh) return;
         object.material = this.namedCastMaterial;
+        object.castShadow = true;
+        object.receiveShadow = true;
         object.userData.semanticId = entityId;
         object.frustumCulled = false;
         this.selectableMeshes.push(object);
@@ -1066,7 +1348,7 @@ export class SpatialLangRenderer {
 
   matrixFor(primitive) {
     const position = new THREE.Vector3(...primitive.position);
-    const scale = new THREE.Vector3(...primitive.scale);
+    const scale = new THREE.Vector3(...primitiveDimensions(primitive));
     const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, primitive.rotation[0] * DEG);
     const pitch = new THREE.Quaternion().setFromAxisAngle(X_AXIS, primitive.rotation[1] * DEG);
     const roll = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, -primitive.rotation[2] * DEG);
@@ -1196,6 +1478,13 @@ export class SpatialLangRenderer {
     this.compiledEntityCount = 0;
     this.sceneMeasurement = { units: 'm', metersPerUnit: 1, bounds: null };
     this.clearWorld();
+    this.configureWorldScale({
+      empty: true,
+      size: [0, 0, 0],
+      center: [0, 0, 0],
+      diagonalM: 0,
+    });
+    this.applyEnvironment('day');
     if (this.navigationMode === 'first-person') {
       this.navigationMode = 'orbit';
       this.canvas.dataset.navigationMode = this.navigationMode;
@@ -1362,12 +1651,22 @@ export class SpatialLangRenderer {
     if (units !== 'm' || metersPerUnit !== 1) {
       throw new TypeError('Scene IR must use one meter per world unit');
     }
-    const measuredBounds = this.measurePrimitives(sceneIr.primitives || []);
+    // A degradation rebuild may hide peripheral/cosmetic meshes. Retain the
+    // complete authored footprint so ground, fog, shadows, and clipping do not
+    // visibly jump inward as quality is reduced.
+    const measurementScene = options.preserveDegradation && this.lastSceneIr
+      ? this.lastSceneIr
+      : sceneIr;
+    const measuredBounds = this.measurePrimitives(measurementScene.primitives || []);
     this.sceneMeasurement = { units, metersPerUnit, bounds: measuredBounds };
     this.canvas.dataset.units = units;
     this.canvas.dataset.metersPerUnit = String(metersPerUnit);
     this.canvas.dataset.sceneWidthM = String(measuredBounds.size[0]);
     this.canvas.dataset.sceneDepthM = String(measuredBounds.size[2]);
+    this.configureWorldScale(
+      measuredBounds,
+      sceneIr.cameras ?? this.lastSceneIr?.cameras ?? [],
+    );
     this.applyEnvironment(sceneIr.timeOfDay);
     this.compiledGpuEstimate = sceneIr.stats?.estimatedGpuBytes ?? 0;
     this.compiledEntityCount = sceneIr.stats?.entities ?? sceneIr.labels?.length ?? sceneIr.primitives.length;
@@ -1416,6 +1715,8 @@ export class SpatialLangRenderer {
       const first = primitives[0];
       const mesh = new THREE.InstancedMesh(this.getGeometry(first), this.getMaterial(first), primitives.length);
       mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      mesh.castShadow = (first.opacity ?? 1) >= 0.99 && !first.wireframe;
+      mesh.receiveShadow = true;
       primitives.forEach((primitive, index) => mesh.setMatrixAt(index, this.matrixFor(primitive)));
       mesh.instanceMatrix.needsUpdate = true;
       mesh.userData.primitives = primitives;
@@ -1478,7 +1779,9 @@ export class SpatialLangRenderer {
       const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * this.camera.aspect);
       const limitingFov = Math.max(0.2, Math.min(verticalFov, horizontalFov));
       const fitDistance = sphere.radius / Math.sin(limitingFov / 2);
-      this.spherical.radius = THREE.MathUtils.clamp(fitDistance * 1.18, 8, 140);
+      this.spherical.radius = Math.max(8, fitDistance * 1.18);
+      this.maxOrbitRadiusM = Math.max(this.maxOrbitRadiusM, this.spherical.radius * 1.5);
+      this.canvas.dataset.orbitMaxRadiusM = String(roundedMeters(this.maxOrbitRadiusM, 3));
     }
     this.spherical.theta = 0.72;
     this.spherical.phi = 1.03;
@@ -1599,6 +1902,7 @@ export class SpatialLangRenderer {
     this.target.set(shot.look[0], shot.look[1], shot.look[2]);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
+    this.updateCameraClipping();
     this.applyShotVisibility(shot);
     // Sync spherical for subsequent orbit drag from this pose
     const offset = this.camera.position.clone().sub(this.target);
@@ -1630,6 +1934,7 @@ export class SpatialLangRenderer {
       this.target.set(shot.look[0], shot.look[1], shot.look[2]);
       this.camera.lookAt(this.target);
       this.camera.updateMatrixWorld(true);
+      this.updateCameraClipping();
       return;
     }
     const { theta, phi, radius } = this.spherical;
@@ -1640,6 +1945,7 @@ export class SpatialLangRenderer {
     );
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld(true);
+    this.updateCameraClipping();
   }
 
   // ---------- visibility helpers (SpatialLang sample_raycast path) ----------
@@ -2107,7 +2413,9 @@ export class SpatialLangRenderer {
     if (!this.available) return;
     const width = Math.max(1, this.canvas.clientWidth);
     const height = Math.max(1, this.canvas.clientHeight);
-    const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.25);
+    const pixelRatio = adaptivePixelRatio(width, height);
+    this.renderPixelRatio = pixelRatio;
+    this.canvas.dataset.renderPixelRatio = String(roundedMeters(pixelRatio, 3));
     const targetWidth = Math.floor(width * pixelRatio);
     const targetHeight = Math.floor(height * pixelRatio);
     if (this.canvas.width !== targetWidth || this.canvas.height !== targetHeight) {

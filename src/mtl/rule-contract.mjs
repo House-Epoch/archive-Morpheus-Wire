@@ -38,6 +38,60 @@ export function validateRuleStatement(statement, contracts = loadRuleContracts()
     }
   }
 
+  for (const [key, contract] of Object.entries(rule.callParameters ?? {})) {
+    const value = args[key];
+    if (value === undefined || value === null) {
+      if (contract.required === true) {
+        throw Object.assign(new Error('Missing required rule parameter ' + key + ' for ' + statement.code), {
+          code: 'MCG310',
+          site: 'R:' + (statement.line ?? statement.code),
+        });
+      }
+      continue;
+    }
+    const invalidInteger = contract.type === 'integer' && !Number.isSafeInteger(value);
+    const invalidNumber = contract.type === 'number' && (typeof value !== 'number' || !Number.isFinite(value));
+    const belowMinimum = typeof value === 'number' && contract.min != null && value < contract.min;
+    const aboveMaximum = typeof value === 'number' && contract.max != null && value > contract.max;
+    const invalidEnum = contract.type === 'enum' && !contract.values?.includes(String(value));
+    if (invalidInteger || invalidNumber || belowMinimum || aboveMaximum || invalidEnum) {
+      throw Object.assign(new Error('Rule parameter ' + key + ' is out of range for ' + statement.code), {
+        code: 'MCG310',
+        site: 'R:' + (statement.line ?? statement.code),
+      });
+    }
+  }
+
+  for (const [field, contract] of Object.entries(rule.suffixOperators ?? {})) {
+    const value = statement[field] ?? 0;
+    if (!value) continue;
+    if (!Number.isSafeInteger(value) || value < contract.min || value > contract.max) {
+      throw Object.assign(new Error('Rule suffix ' + field + ' is out of range for ' + statement.code), {
+        code: 'MCG310',
+        site: 'R:' + (statement.line ?? statement.code),
+      });
+    }
+  }
+
+  const density = statement.density;
+  const densityContract = contracts.globalModifiers?.dn;
+  if (density != null && (
+    !Number.isSafeInteger(density) ||
+    density < (densityContract?.min ?? 0) ||
+    density > (densityContract?.max ?? Number.MAX_SAFE_INTEGER)
+  )) {
+    throw Object.assign(new Error('Rule density modifier is out of range for ' + statement.code), {
+      code: 'MCG310',
+      site: 'R:' + (statement.line ?? statement.code),
+    });
+  }
+  if (args.dn != null && density != null && Number(args.dn) !== Number(density)) {
+    throw Object.assign(new Error('Conflicting call and rule density for ' + statement.code), {
+      code: 'MCG310',
+      site: 'R:' + (statement.line ?? statement.code),
+    });
+  }
+
   // story= and ^N conflict (ND-001)
   if (statement.code === 'hs' && rule.conflict?.storyAndCaret === 'reject-unless-equal') {
     const storyArg = args.story;

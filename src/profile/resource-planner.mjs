@@ -41,18 +41,37 @@ export function materialClassForPrimitive(primitive) {
   return String(primitive?.semanticId || '').includes('vehicle') ? 'vehicle' : 'standard';
 }
 
+/**
+ * Unit prototype geometry is shared across differently-sized instances. Size,
+ * radius, and height are applied by the browser instance matrix, so they must
+ * not split geometry/draw-call groups here.
+ */
+export function geometryClassForPrimitive(primitive = {}) {
+  const shape = primitive.shape || 'box';
+  if (shape === 'sphere') {
+    const widthSegments = primitive.segments ?? 16;
+    const heightSegments = primitive.segments == null ? 12 : Math.max(8, Math.round(widthSegments * 0.75));
+    return `sphere:${widthSegments}:${heightSegments}`;
+  }
+  if (shape === 'cylinder' || shape === 'cone') {
+    return `${shape}:${primitive.segments ?? 12}`;
+  }
+  return 'box';
+}
+
 export function geometryMaterialKey(primitive) {
   return [
-    primitive.shape,
-    primitive.size?.join(',') ?? '',
-    primitive.radius ?? '',
-    primitive.height ?? '',
-    primitive.segments ?? '',
+    geometryClassForPrimitive(primitive),
     primitive.color,
     primitive.opacity,
     primitive.wireframe,
     materialClassForPrimitive(primitive),
   ].join('|');
+}
+
+/** Opaque representative geometry participates in the one-light shadow pass. */
+export function primitiveCastsShadow(primitive = {}) {
+  return (primitive.opacity ?? 1) >= 0.99 && !primitive.wireframe;
 }
 
 /**
@@ -73,12 +92,29 @@ export function planResources({
 } = {}) {
   const budgets = profile.budgets || {};
   const uniqueKeys = new Set(primitives.map(geometryMaterialKey));
-  const drawCalls = uniqueKeys.size; // instanced groups
+  // The browser always renders three uninstanced beauty-pass helpers in
+  // addition to primitive groups: ground, minor grid, and major grid.
+  const fixedBeautyDrawCalls = 3;
+  const beautyDrawCalls = uniqueKeys.size + fixedBeautyDrawCalls;
+  const shadowsEnabled =
+    profile.render?.shadowsDefault === 'single-directional' &&
+    (budgets.shadowCastingLights ?? 0) > 0;
+  const shadowKeys = shadowsEnabled
+    ? new Set(primitives.filter(primitiveCastsShadow).map(geometryMaterialKey))
+    : new Set();
+  const shadowDrawCalls = shadowKeys.size;
+  const drawCalls = beautyDrawCalls + shadowDrawCalls;
   const residentTriangles = primitives.reduce((sum, p) => sum + estimatePrimitiveTriangles(p), 0);
 
   // Accounting aligned with current compiler estimates + profile multipliers.
   const metaMul = profile.memoryAccounting?.metadataObjectMultiplier ?? 2;
-  const estimatedGpuBytes = uniqueKeys.size * 32768 + primitives.length * 96;
+  const shadowMapDimension = Math.min(2048, budgets.textureDimension ?? 2048);
+  // Three r185 PCF shadows allocate a default RGBA8 render-target
+  // texture plus an UnsignedInt depth texture. Budget both 4-byte attachments.
+  const shadowMapColorBytes = shadowsEnabled ? shadowMapDimension * shadowMapDimension * 4 : 0;
+  const shadowMapDepthBytes = shadowsEnabled ? shadowMapDimension * shadowMapDimension * 4 : 0;
+  const shadowMapBytes = shadowMapColorBytes + shadowMapDepthBytes;
+  const estimatedGpuBytes = uniqueKeys.size * 32768 + primitives.length * 96 + shadowMapBytes;
   const estimatedCpuBytes =
     (primitives.length * 256 + labels * 160 + entities * 384 + relations.length * 96) * metaMul;
   const combinedManagedBytes = estimatedCpuBytes + estimatedGpuBytes;
@@ -107,11 +143,17 @@ export function planResources({
     people,
     primitives: primitives.length,
     uniqueGeometryKeys: uniqueKeys.size,
+    fixedBeautyDrawCalls,
+    beautyDrawCallsPerFrame: beautyDrawCalls,
+    shadowDrawCallsPerFrame: shadowDrawCalls,
     drawCallsPerFrame: drawCalls,
     residentTriangles,
     visibleTrianglesPerFrame: Math.min(residentTriangles, Math.ceil(residentTriangles * 0.65)),
     managedCpuBytes: estimatedCpuBytes,
     managedGpuBytes: estimatedGpuBytes,
+    shadowMapColorBytes,
+    shadowMapDepthBytes,
+    shadowMapBytes,
     combinedManagedBytes,
     initialTransferBytes,
     bundleBytes,

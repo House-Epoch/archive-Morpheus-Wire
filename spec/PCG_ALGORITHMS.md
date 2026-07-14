@@ -51,13 +51,16 @@ Module: `src/render/mesh-prototypes.mjs`
 5. `D pro` replaces the representative extra geometry with the key-cast body when an extra becomes named and rewrites references to the promoted ID.
 6. Both fidelity levels preserve the authored meter envelope and one semantic label per person.
 
-## City solver — `city()`
+## Settlement solver — `stl()`
 
-Module: `src/pcg/city.mjs` · contract: `city`
+Module: `src/pcg/city.mjs` · contract: `stl`
 
-1. Place houses (`hs`), towers (`sy`), plazas (`pz`) with density (`dn`).
-2. Road graph spine between clusters; modules tagged `road` / `plaza`.
-3. Child seeds: `deriveSeed(worldSeed, 'city', ordinal, kind)`.
+1. Reserve a deterministic context at least `1609.344 m × 1609.344 m` (one square mile) even when generated occupancy is sparse.
+2. Derive independent seed streams for roads, density, parcels, buildings, infrastructure, terrain, and vegetation so one layer can evolve without reshuffling every other layer.
+3. Select a rural branching, suburban organic, or warped urban-grid street grammar from `dn`; classify arterial, collector, and local corridors before placing parcels.
+4. Sample a population-sensitive density field and land-cover plan. Barren zones, meadows, greenbelts, relief samples, rocks, and vegetation intentionally leave credible negative space.
+5. Place houses (`hs`), towers (`sy`), and plazas (`pz`) on frontage parcels. Buildings face their roads, respect corridor clearance, and vary footprint, height, spacing, and clustering with population and density.
+6. Add tiered infrastructure from population and road hierarchy while honoring authored overrides and disclosures.
 
 ## Path spline — `path()`
 
@@ -68,10 +71,14 @@ Module: `src/pcg/path.mjs`
 3. `anchor=rd` vs `anchor=geo` shifts corridor origin (lattice vs geo offset).
 4. Geometry is deterministic for the same controls + seed + anchor.
 
-## City road graph extras
+## Settlement road graph extras
 
-- Prim MST between modules (guarantees reachability).
-- Centroid **arterial cross** (E–W + N–S) when ≥4 modules.
+- Every generated road has a stable class, tier, width, path, and junction identity.
+- Arterials establish the regional frame; collectors connect occupied bands; local roads branch only where the seeded density field warrants them.
+- Frontage parcels are derived after corridors, preventing buildings from occupying road clearances.
+- Identical world seed, statement ordinal, population, density, and authored counts produce identical geometry and metadata.
+
+The legacy `city()` contract is materialized by `src/pcg/city-legacy.mjs`. Its expansion is deliberately frozen so existing canonical worlds and the independently certified Gate 4 fixture retain their exact solve; new population-led generation should use `stl(pop=N,dn=D)`.
 
 ## Precedence (default)
 

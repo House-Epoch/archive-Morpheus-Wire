@@ -35,7 +35,15 @@ test('compiles a labeled low-RAM scene with person names over every person', () 
   assert.ok(result.scene.labels.every((label) => label.text && label.description));
   assert.ok(result.scene.labels.find((label) => label.text === 'Dr Ada Reyes').description.includes('person'));
   assert.equal(result.validation.personLabels, 2);
-  assert.ok(result.scene.stats.estimatedGpuBytes < 2 * 1024 * 1024);
+  const gpu = result.scene.resourcePlan.estimates;
+  assert.ok(gpu.managedGpuBytes - gpu.shadowMapBytes < 2 * 1024 * 1024);
+  assert.ok(gpu.managedGpuBytes < 36 * 1024 * 1024);
+  assert.equal(gpu.fixedBeautyDrawCalls, 3);
+  assert.equal(gpu.beautyDrawCallsPerFrame, gpu.uniqueGeometryKeys + 3);
+  assert.equal(gpu.beautyDrawCallsPerFrame + gpu.shadowDrawCallsPerFrame, gpu.drawCallsPerFrame);
+  assert.equal(gpu.shadowMapColorBytes, 2048 * 2048 * 4);
+  assert.equal(gpu.shadowMapDepthBytes, 2048 * 2048 * 4);
+  assert.equal(gpu.shadowMapBytes, 2048 * 2048 * 8);
 });
 
 test('same source and seed compile to byte-equivalent Scene IR and canonical source', () => {

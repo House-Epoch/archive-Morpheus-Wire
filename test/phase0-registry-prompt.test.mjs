@@ -187,7 +187,22 @@ test('M2 full/slim rendering is distinct and append-stable', async () => {
 test('BUILD prompt publishes visual-completeness policy and machine-readable assembly metadata', () => {
   const build = generatedSystemPrompt(registry, 'BUILD');
   const assemblies = renderPromptModule(registry, 'M3').text;
+  const m8 = PROMPT_REGISTRY_CONFIG.modules.find((module) => module.id === 'M8');
+  const buildProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'BUILD');
+  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.8.7');
+  assert.equal(m8.version, '3.8.7');
+  assert.equal(buildProfile.version, '3.8.7');
   assert.match(build, /Full scene activation is the default/u);
+  assert.match(build, /at least one square mile/u);
+  assert.match(build, /1609\.344 m on both X and Z/u);
+  assert.match(build, /scope=region controls solve depth and does not itself establish physical extent/u);
+  assert.match(build, /terrain, vegetation bands, street bends, junction choices/u);
+  assert.match(build, /population as demand and dn= as land-use intensity/u);
+  assert.match(build, /barren and vacant space/u);
+  assert.match(build, /Cluster occupied parcels/u);
+  assert.match(build, /regional or arterial access, collectors, local streets or lanes/u);
+  assert.match(build, /uniform grid, repeated ring, or evenly scattered n= field/u);
+  assert.match(build, /without driving road centerlines through footprints/u);
   assert.match(build, /R hs\(rm=0\.\.24,kit=0\.\.4,liv=0\.\.4,bth=0\.\.8/u);
   assert.match(build, /R rom\(type=kit\|liv\|bth\|off\|rm\)/u);
   assert.match(build, /Never stack multiple heterogeneous P furniture or props/u);
@@ -233,6 +248,7 @@ test('the live agent consumes only generated fixed-profile prompt text', () => {
   assert.match(acts, /=== M2slim CATALOG/u);
   assert.match(acts, /=== M9 ACTS-INSTRUCT/u);
   assert.doesNotMatch(acts, /=== M8 BUILD-INSTRUCT/u);
+  assert.doesNotMatch(acts, /at least one square mile/u);
 });
 
 test('artifact writer emits deterministic stamped BUILD, ACTS, and manifest files', async () => {

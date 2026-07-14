@@ -57,8 +57,10 @@ The catalog-growth lane is open and staging-bounded. Candidate meshes, rule pack
 
 ### Phase 3 — settlement population and LOD
 
-- A concrete deterministic population-to-stock curve drives settlement inventory.
-- Authored overrides and disclosed landmarks are honored before generated stock.
+- A concrete deterministic population-to-stock curve drives settlement inventory inside a minimum one-square-mile solved context.
+- Independent seed streams produce density-sensitive street hierarchy, frontage parcels, buildings, infrastructure, land cover, terrain samples, and vegetation without uniform scatter.
+- Rural, suburban, and urban densities intentionally vary occupancy, including barren and widely spaced areas; population controls clustering and massing instead of merely multiplying objects.
+- Authored overrides and disclosed landmarks are honored before generated stock, and buildings preserve road clearance and frontage orientation.
 - Building and settlement shells support deterministic degradation and focus expansion without changing semantic identity.
 
 ### Phase 4 — round trip and compression
