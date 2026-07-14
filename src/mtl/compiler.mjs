@@ -1431,6 +1431,9 @@ export function compileSpatialLang(source, registry, options = {}) {
     subject.rotation = [yaw, subject.rotation?.[1] ?? 0, subject.rotation?.[2] ?? 0];
   }
 
+  // Static C/L face pairs re-applied after structural placement (adjoin/sep).
+  const staticFacePairs = [];
+
   function addRelation(subjectRef, relationCode, targetRef, site, time = 0, { applyFacing = true } = {}) {
     const relation = registry.relationsByCode.get(relationCode);
     if (!relation) fail('Unknown relation ' + relationCode, 'MCG203', site);
@@ -1447,7 +1450,10 @@ export function compileSpatialLang(source, registry, options = {}) {
       start: time,
       end: time,
     });
-    if (relationCode === 'face' && applyFacing) faceEntityToward(subject, target);
+    if (relationCode === 'face' && applyFacing) {
+      faceEntityToward(subject, target);
+      staticFacePairs.push({ source: subject.id, target: target.id });
+    }
     if (['on', 'sit', 'lay', 'kne'].includes(relationCode)) {
       moveEntity(subject, target.position);
       attachToParent(subject, target);
@@ -1504,7 +1510,11 @@ export function compileSpatialLang(source, registry, options = {}) {
         if (entities.has(payload.name) || aliases.has(payload.name)) fail('Cast name collides with entity ID ' + payload.name, 'MCG305', 'D:' + statement.line);
         const parent = payload.atRef ? resolveReference(payload.atRef, [0, 0, 0], 'D:' + statement.line) : null;
         let localPosition = parent ? [0, 0, 0] : null;
-        if (parent?.role === 'room') {
+        // Room occupancy staging only applies when no explicit world position was
+        // authored. An explicit position must not leave a mismatched localPosition.
+        if (payload.position) {
+          localPosition = null;
+        } else if (parent?.role === 'room') {
           const index = roomCastOccupancy.get(parent.id) ?? 0;
           localPosition = roomCastLocalPosition(parent, index);
           roomCastOccupancy.set(parent.id, index + 1);
@@ -1582,6 +1592,10 @@ export function compileSpatialLang(source, registry, options = {}) {
       if (relation.source === formerId) relation.source = statement.name;
       if (relation.target === formerId) relation.target = statement.name;
     }
+    for (const pair of staticFacePairs) {
+      if (pair.source === formerId) pair.source = statement.name;
+      if (pair.target === formerId) pair.target = statement.name;
+    }
     for (const dependency of dependencies) {
       if (dependency.source === formerId) dependency.source = statement.name;
       if (dependency.target === formerId) dependency.target = statement.name;
@@ -1601,6 +1615,13 @@ export function compileSpatialLang(source, registry, options = {}) {
 
   // Structural + / | adjust geometry after placements and deltas (ND-005).
   const structuralApplied = applyStructuralRelations(relations, entities, primitives);
+
+  // Recompute static face after structural placement may have moved subjects or targets.
+  for (const pair of staticFacePairs) {
+    const subject = entities.get(pair.source);
+    const target = entities.get(pair.target);
+    if (subject && target && !subject.deleted && !target.deleted) faceEntityToward(subject, target);
+  }
 
   for (const statement of actStatements) {
     const frame = { time: statement.time, actors: [] };

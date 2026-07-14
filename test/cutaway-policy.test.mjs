@@ -54,3 +54,75 @@ test('dollhouse policy removes one camera-facing wall plane and retains the othe
     false,
   );
 });
+
+test('target-room cutaway keeps coplanar walls owned only by a neighboring room', () => {
+  const shot = {
+    ...SHOT,
+    target: 'ops.rm',
+    visibility: {
+      ...SHOT.visibility,
+      targetId: 'ops.rm',
+      targetRoomId: 'ops.rm',
+      roomEnvelopeM: [5, 4],
+      cutawayCenterM: [0, 0],
+    },
+  };
+  const cutaway = buildEnvelopeWallCutaway(shot, { 'ops.rm': [0, 0, 0] });
+  const targetEast = {
+    primitive: {
+      id: 'ops.rm.wle',
+      entityId: 'ops.rm.wle',
+      role: 'wall',
+      floor: 0,
+      roomId: 'ops.rm',
+      roomIds: ['ops.rm'],
+      wallOwners: [{ roomId: 'ops.rm', side: 'e' }],
+    },
+    bounds: { min: [2.4, 0, -2], max: [2.6, 2.8, 2] },
+  };
+  const neighborAligned = {
+    primitive: {
+      id: 'hall.rm.wlw',
+      entityId: 'hall.rm.wlw',
+      role: 'wall',
+      floor: 0,
+      roomId: 'hall.rm',
+      roomIds: ['hall.rm'],
+      wallOwners: [{ roomId: 'hall.rm', side: 'w' }],
+    },
+    // Coplanar with the target-room east wall, but owned by the neighbor.
+    bounds: { min: [2.4, 0, 2], max: [2.6, 2.8, 6] },
+  };
+  const sharedPartition = {
+    primitive: {
+      id: 'ops.rm.wln',
+      entityId: 'ops.rm.wln',
+      role: 'wall',
+      floor: 0,
+      roomIds: ['ops.rm', 'hall.rm'],
+      wallOwners: [
+        { roomId: 'ops.rm', side: 'n' },
+        { roomId: 'hall.rm', side: 's' },
+      ],
+    },
+    bounds: { min: [-2.5, 0, 1.9], max: [2.5, 2.8, 2.1] },
+  };
+
+  assert.equal(cutaway.side, 'e');
+  assert.equal(cutaway.roomId, 'ops.rm');
+  assert.equal(
+    primitiveHiddenForShotPolicy(targetEast.primitive, shot, { cutaway, bounds: targetEast.bounds }),
+    true,
+    'target-room east wall remains cutaway-eligible',
+  );
+  assert.equal(
+    primitiveHiddenForShotPolicy(neighborAligned.primitive, shot, { cutaway, bounds: neighborAligned.bounds }),
+    false,
+    'neighbor-owned coplanar wall must stay visible',
+  );
+  assert.equal(
+    primitiveHiddenForShotPolicy(sharedPartition.primitive, shot, { cutaway, bounds: sharedPartition.bounds }),
+    false,
+    'shared north wall is not on the camera-facing plane',
+  );
+});

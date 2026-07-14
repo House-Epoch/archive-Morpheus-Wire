@@ -680,6 +680,8 @@ export class SpatialLangRenderer {
     });
     this.namedCastMaterial = null;
     this.namedCastAsset = null;
+    // Clear the in-flight promise so a reused instance can reload the asset.
+    this.namedCastAssetPromise = null;
     this.renderer?.dispose();
     this.lastSceneIr = null;
     this.callbacks.onContext?.({ state: 'disposed' });
@@ -1310,7 +1312,10 @@ export class SpatialLangRenderer {
     const groups = new Map();
     for (const primitive of sceneIr.primitives) {
       if (primitive.visible === false) continue;
-      if (substitutedNamedCast.has(primitive.entityId)) continue;
+      // Use the same entity key as named-cast substitution so procedural parts
+      // without entityId are not double-rendered alongside the GLB root.
+      const namedCastKey = primitive.entityId ?? String(primitive.id ?? '').split(':')[0];
+      if (substitutedNamedCast.has(namedCastKey)) continue;
       const key = geometryKey(primitive) + '::' + materialKey(primitive);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(primitive);

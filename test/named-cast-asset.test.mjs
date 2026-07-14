@@ -63,7 +63,9 @@ test('browser integration pins integrity, lowers the bind-pose arms, and serves 
   assert.match(renderer, /actor\.person\.key_cast/u);
   assert.match(renderer, /sha256-6xpglwwkNRmwr8IDpLdYu6BEnIgG1tQMk\+CGlMgT4n8=/u);
   assert.match(renderer, /alignNamedCastBone\(root, 'LeftArm', 'LeftForeArm'/u);
-  assert.match(renderer, /substitutedNamedCast\.has\(primitive\.entityId\)/u);
+  assert.match(renderer, /namedCastKey = primitive\.entityId \?\? String\(primitive\.id \?\? ''\)\.split\(':'\)\[0\]/u);
+  assert.match(renderer, /substitutedNamedCast\.has\(namedCastKey\)/u);
+  assert.match(renderer, /this\.namedCastAssetPromise = null/u);
   assert.match(server, /\/assets\/named-cast-mannequin\.glb/u);
   assert.match(server, /model\/gltf-binary/u);
   assert.match(server, /\/vendor\/examples\/jsm\/loaders\/GLTFLoader\.js/u);

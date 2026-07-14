@@ -93,6 +93,40 @@ test('static C and L face relations rotate named-cast nose and feet from local +
   }
 });
 
+test('static face yaw recomputes after structural adjoin moves the target', () => {
+  // Face is applied before structural placement. Adjoin then slides the target
+  // east; the actor must re-aim so the visible nose tracks the final bearing.
+  const result = compile(
+    'C target @1,0,0 label="Target"',
+    'C ava @0,0,0 label="Ava"',
+    'L ava face=target',
+    'L ava + target',
+  );
+  const ava = result.scene.anchorPositions.ava;
+  const target = result.scene.anchorPositions.target;
+  const nose = entityParts(result, 'ava').find(({ id }) => id === 'ava:nose');
+  const toward = [target[0] - ava[0], target[2] - ava[2]];
+  const noseForward = [nose.position[0] - ava[0], nose.position[2] - ava[2]];
+  const expectedYaw = Math.atan2(toward[0], toward[1]) * 180 / Math.PI;
+
+  assert.ok(Math.hypot(toward[0], toward[1]) > 0.5, 'adjoin must leave a measurable offset');
+  assert.ok(
+    noseForward[0] * toward[0] + noseForward[1] * toward[1] > 0,
+    'nose must still point toward the post-adjoin target',
+  );
+  assert.ok(
+    Math.abs(result.worldState.entities.find(({ id }) => id === 'ava').rotation[0] - expectedYaw) < 1e-6,
+  );
+});
+
+test('D add C with explicit world position leaves localPosition unset', () => {
+  const result = compile('D add C cy @3,0,1 label="Cy"');
+  const cy = result.worldState.entities.find(({ id }) => id === 'cy');
+  assert.deepEqual(cy.position, [3, 0, 1]);
+  assert.equal(cy.localPosition, null);
+  assert.equal(cy.parentId, null);
+});
+
 test('A face relations remain frame metadata without making the last frame globally rotate the actor', () => {
   const result = compile(
     'C east @6,0,0 label="East"',

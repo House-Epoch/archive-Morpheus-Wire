@@ -88,6 +88,20 @@ export function primitiveHiddenForShotPolicy(primitive, shot, { cutaway = null, 
   if (visibility.hideRoof && (code === 'rf' || role === 'roof')) return true;
   if (visibility.hideOccludingNearWalls && role === 'wall') {
     if (primitive.floor != null && primitive.floor !== requestedFloor) return false;
+    // When the shot targets a specific room, only remove walls owned by that
+    // room (or walls without ownership metadata). Adjacent-room coplanar walls
+    // must stay so neighboring geometry remains readable.
+    if (cutaway?.roomId) {
+      const hasOwnership =
+        primitive.roomId != null
+        || Array.isArray(primitive.roomIds)
+        || Array.isArray(primitive.wallOwners);
+      const belongs =
+        primitive.roomId === cutaway.roomId
+        || primitive.roomIds?.includes(cutaway.roomId)
+        || primitive.wallOwners?.some(({ roomId }) => roomId === cutaway.roomId);
+      if (hasOwnership && !belongs) return false;
+    }
     return wallBoundsMatchCutaway(bounds, cutaway);
   }
   return false;
