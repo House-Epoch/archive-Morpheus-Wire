@@ -209,13 +209,19 @@ function primitiveDimensions(primitive) {
     ? primitive.scale.map((component) => Math.abs(Number(component) || 0))
     : [1, 1, 1];
   if (primitive.shape === 'sphere') {
-    const diameter = Math.max(1e-6, Number(primitive.radius || 0.5) * 2);
+    const radiusValue = Number(primitive.radius);
+    const radius = Number.isFinite(radiusValue) ? Math.abs(radiusValue) : 0.5;
+    const diameter = Math.max(1e-6, radius * 2);
     return [diameter * scale[0], diameter * scale[1], diameter * scale[2]];
   }
   if (primitive.shape === 'cylinder' || primitive.shape === 'cone') {
-    const diameter = Math.max(1e-6, Number(primitive.radius || 0.5) * 2);
-    const height = Math.max(1e-6, Number(primitive.height || 1));
-    return [diameter * scale[0], height * scale[1], diameter * scale[2]];
+    const radiusValue = Number(primitive.radius);
+    const radius = Number.isFinite(radiusValue) ? Math.abs(radiusValue) : 0.5;
+    const heightValue = Number(primitive.height);
+    const height = Number.isFinite(heightValue) ? Math.abs(heightValue) : 1;
+    const diameter = Math.max(1e-6, radius * 2);
+    const clampedHeight = Math.max(1e-6, height);
+    return [diameter * scale[0], clampedHeight * scale[1], diameter * scale[2]];
   }
   return scale.map((component) => Math.max(1e-6, component));
 }

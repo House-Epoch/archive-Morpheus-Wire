@@ -289,7 +289,9 @@ export function selectNamedCastSupportSurface(poseCode, candidates = []) {
       for (let index = 0; index < rank.length && comparison === 0; index += 1) {
         comparison = rank[index] - selectedRank[index];
       }
-      if (comparison === 0) comparison = selectedId.localeCompare(id);
+      // Compare UTF-16 code units directly so selection is independent of the
+      // host locale and remains stable across browsers and Node runtimes.
+      if (comparison === 0) comparison = selectedId < id ? -1 : selectedId > id ? 1 : 0;
     }
     if (!selected || comparison > 0) {
       selected = candidate;
