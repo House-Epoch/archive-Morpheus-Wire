@@ -22,6 +22,7 @@ import {
 } from '../src/registry/staging-validator.mjs';
 
 const registry = await loadRegistry();
+const promptSourceRegistry = { ...registry, prompt: PROMPT_REGISTRY_CONFIG };
 const rawRegistry = JSON.parse(
   await readFile(new URL('../spec/spatiallang-core.registry.json', import.meta.url), 'utf8'),
 );
@@ -185,14 +186,38 @@ test('M2 full/slim rendering is distinct and append-stable', async () => {
 });
 
 test('BUILD prompt publishes visual-completeness policy and machine-readable assembly metadata', () => {
-  const build = generatedSystemPrompt(registry, 'BUILD');
-  const assemblies = renderPromptModule(registry, 'M3').text;
+  const build = generatedSystemPrompt(promptSourceRegistry, 'BUILD');
+  const assemblies = renderPromptModule(promptSourceRegistry, 'M3').text;
+  const m8 = PROMPT_REGISTRY_CONFIG.modules.find((module) => module.id === 'M8');
+  const m9 = PROMPT_REGISTRY_CONFIG.modules.find((module) => module.id === 'M9');
+  const buildProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'BUILD');
+  const actsProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'ACTS');
+  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.8.8');
+  assert.equal(m8.version, '3.8.8');
+  assert.equal(m9.version, '3.8.1');
+  assert.equal(buildProfile.version, '3.8.8');
+  assert.equal(actsProfile.version, '3.8.2');
   assert.match(build, /Full scene activation is the default/u);
+  assert.match(build, /at least one square mile/u);
+  assert.match(build, /1609\.344 m on both X and Z/u);
+  assert.match(build, /scope=region controls solve depth and does not itself establish physical extent/u);
+  assert.match(build, /terrain, vegetation bands, street bends, junction choices/u);
+  assert.match(build, /population as demand and dn= as land-use intensity/u);
+  assert.match(build, /barren and vacant space/u);
+  assert.match(build, /Cluster occupied parcels/u);
+  assert.match(build, /regional or arterial access, collectors, local streets or lanes/u);
+  assert.match(build, /uniform grid, repeated ring, or evenly scattered n= field/u);
+  assert.match(build, /without driving road centerlines through footprints/u);
   assert.match(build, /R hs\(rm=0\.\.24,kit=0\.\.4,liv=0\.\.4,bth=0\.\.8/u);
   assert.match(build, /R rom\(type=kit\|liv\|bth\|off\|rm\)/u);
   assert.match(build, /Never stack multiple heterogeneous P furniture or props/u);
   assert.match(build, /two to four purposeful K shots/u);
   assert.match(build, /at most 12 total people/u);
+  assert.match(build, /sit=<SIT target>, lay=<LAY target>, or kne=<SURF target>/u);
+  assert.match(build, /gst\(0\) is wave, gst\(1\) is point, gst\(2\) is open-handed presentation/u);
+  assert.match(build, /war\(0\) is guard, war\(1\) is strike, war\(2\) is wide ready guard/u);
+  assert.match(build, /walk and run select a readable sampled stride/u);
+  assert.match(build, /X extras remain inexpensive representatives/u);
   assert.match(build, /Never copy a few-shot seed by habit/u);
   assert.doesNotMatch(build, /Do not write A, K, or D lines during build/u);
   assert.match(assemblies, /assembly hs id=rule\.building\.shared kind=building shell=hs required=rm/u);
@@ -202,7 +227,7 @@ test('BUILD prompt publishes visual-completeness policy and machine-readable ass
 test('BUILD few-shots are legal, varied, camera-covered, and use supported room types', () => {
   const examples = registry.prompt.examples.build;
   const seeds = new Set();
-  assert.ok(examples.length >= 6);
+  assert.ok(examples.length >= 8);
   for (const example of examples) {
     const source = example.output.join('\n');
     assert.doesNotMatch(source, /type=(?:kitchen|living|bathroom|office|bedroom|reading)\b/u, example.id);
@@ -220,19 +245,24 @@ test('BUILD few-shots are legal, varied, camera-covered, and use supported room 
 });
 
 test('the live agent consumes only generated fixed-profile prompt text', () => {
-  const build = generatedSystemPrompt(registry, 'BUILD');
-  const acts = generatedSystemPrompt(registry, 'ACTS');
-  assert.equal(buildSystemPrompt(registry), build);
-  assert.equal(buildSystemPrompt(registry, 'ACTS'), acts);
+  const build = generatedSystemPrompt(promptSourceRegistry, 'BUILD');
+  const acts = generatedSystemPrompt(promptSourceRegistry, 'ACTS');
+  assert.equal(buildSystemPrompt(promptSourceRegistry), build);
+  assert.equal(buildSystemPrompt(promptSourceRegistry, 'ACTS'), acts);
   assert.match(build, /=== M8 BUILD-INSTRUCT/u);
   assert.match(build, /Explicit functional-focus contract/u);
   assert.match(build, /MUST instantiate it as a distinct P entity/u);
   assert.match(build, /supplies ANCHOR, use face=<that emitted prop id> on C/u);
   assert.match(build, /never add an unrequested entity solely to satisfy face=/u);
+  assert.match(build, /pose=gst\(1\)/u);
   assert.doesNotMatch(build, /=== M9 ACTS-INSTRUCT/u);
   assert.match(acts, /=== M2slim CATALOG/u);
   assert.match(acts, /=== M9 ACTS-INSTRUCT/u);
+  assert.match(acts, /gst\(0\)=wave, gst\(1\)=point, gst\(2\)=open-handed presentation/u);
+  assert.match(acts, /SIT for sit=, LAY for lay=, and SURF for kne=/u);
+  assert.match(acts, /X extras are low-cost crowd representatives/u);
   assert.doesNotMatch(acts, /=== M8 BUILD-INSTRUCT/u);
+  assert.doesNotMatch(acts, /at least one square mile/u);
 });
 
 test('artifact writer emits deterministic stamped BUILD, ACTS, and manifest files', async () => {
