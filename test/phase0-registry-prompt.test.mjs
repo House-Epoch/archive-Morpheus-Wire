@@ -189,9 +189,9 @@ test('BUILD prompt publishes visual-completeness policy and machine-readable ass
   const assemblies = renderPromptModule(registry, 'M3').text;
   const m8 = PROMPT_REGISTRY_CONFIG.modules.find((module) => module.id === 'M8');
   const buildProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'BUILD');
-  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.8.7');
-  assert.equal(m8.version, '3.8.7');
-  assert.equal(buildProfile.version, '3.8.7');
+  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.8.8');
+  assert.equal(m8.version, '3.8.8');
+  assert.equal(buildProfile.version, '3.8.8');
   assert.match(build, /Full scene activation is the default/u);
   assert.match(build, /at least one square mile/u);
   assert.match(build, /1609\.344 m on both X and Z/u);

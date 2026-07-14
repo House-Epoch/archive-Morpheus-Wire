@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:f44473fd929c0ea341f292bc2ebbd221ba3941aaae9c13f7bea7a1b569344aaf",
+  "evidenceDigest": "sha256:bdec7f9e7deca71b80318bbbc248c2b1f92c92f24bede0b8204631e0f787c254",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -278,7 +278,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:1b113a2536788bd336772656f08daaa27f0bb5ad6e11af30735e5fc228d4a5c9",
+          "sha256": "sha256:2f84ddd8823790e8fe203f02f027ef841ac9341933578eb96f1ffa55717a4820",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:a284c12029cffc5e348640dc2a4910d3da5aae34461e755ceeea02fd213ea073",
+          "sha256": "sha256:586f31de7376a3c3db76250c760aa4bb69588cfc211449c0b322d52da242287c",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -379,7 +379,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:1b113a2536788bd336772656f08daaa27f0bb5ad6e11af30735e5fc228d4a5c9",
+          "sha256": "sha256:2f84ddd8823790e8fe203f02f027ef841ac9341933578eb96f1ffa55717a4820",
           "markers": [
             {
               "marker": "canonical registry publishes the complete v3.8 module inventory",
@@ -426,7 +426,7 @@
         {
           "path": "src/mtl/parser.mjs",
           "exists": true,
-          "sha256": "sha256:493f183d70bcadf138a243482526263e321126ef9c7127064863277962ef7ef4",
+          "sha256": "sha256:1e9ad52dd3ffb3edf633f4f6863d9025edb6b4f8a162313a63e940d790446602",
           "markers": [
             {
               "marker": "sizeIntentional",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:d228500db0d413f961e82d437ea080ccaf5b47758475d9f1b5dba9a64b4c2187",
+          "sha256": "sha256:2e2384ecb14bb70017bf8bcf7d9efd0665f6a793ac4677c4ac9782a1127d67ba",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:d228500db0d413f961e82d437ea080ccaf5b47758475d9f1b5dba9a64b4c2187",
+          "sha256": "sha256:2e2384ecb14bb70017bf8bcf7d9efd0665f6a793ac4677c4ac9782a1127d67ba",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -943,7 +943,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:3b85a090069444ec52f0ec3336a8ed8959c5f814cd57b61216de9b4369cedd93",
+          "sha256": "sha256:8d03b98244b01d8f49cf1e34f19c856a295342c57e18aee3707aafc02b95509d",
           "markers": [
             {
               "marker": "toggleNavigationMode",
@@ -1066,7 +1066,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:1b113a2536788bd336772656f08daaa27f0bb5ad6e11af30735e5fc228d4a5c9",
+          "sha256": "sha256:2f84ddd8823790e8fe203f02f027ef841ac9341933578eb96f1ffa55717a4820",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:d228500db0d413f961e82d437ea080ccaf5b47758475d9f1b5dba9a64b4c2187",
+          "sha256": "sha256:2e2384ecb14bb70017bf8bcf7d9efd0665f6a793ac4677c4ac9782a1127d67ba",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -2145,7 +2145,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:3b85a090069444ec52f0ec3336a8ed8959c5f814cd57b61216de9b4369cedd93",
+          "sha256": "sha256:8d03b98244b01d8f49cf1e34f19c856a295342c57e18aee3707aafc02b95509d",
           "markers": [
             {
               "marker": "class",

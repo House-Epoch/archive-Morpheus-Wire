@@ -7,6 +7,14 @@ import {
 } from './cutaway-policy.js';
 import { groupOverlayCandidates, prioritizeOverlayCandidates } from './label-policy.js';
 import {
+  NAMED_CAST_CONTACT_CALIBRATION,
+  NAMED_CAST_SKELETON_PRESET,
+  NAMED_CAST_SKELETON_PRESET_VERSION,
+  namedCastSeatVerticalOffset,
+  resolveNamedCastSkeletonPose,
+  selectNamedCastSupportSurface,
+} from './named-cast-skeleton-preset.js';
+import {
   summarizeWorldGlbSelection,
   WORLD_GLB_FORMAT,
   WORLD_GLB_FORMAT_VERSION,
@@ -152,6 +160,25 @@ function metricBoundsForPrimitive(primitive) {
     }
   }
   return bounds;
+}
+
+function namedCastPoseSupport(sceneIr, entityId, poseCode) {
+  if (!['sit', 'lay', 'kne'].includes(poseCode)) return null;
+  const relation = [...(sceneIr.relations ?? [])].reverse()
+    .find((candidate) => candidate.source === entityId && candidate.code === poseCode);
+  if (!relation) return null;
+  const candidates = (sceneIr.primitives ?? []).filter(
+    (primitive) => primitive.visible !== false && primitive.entityId === relation.target,
+  );
+  if (!candidates.length) return null;
+  const entityBounds = new THREE.Box3();
+  const surfaces = candidates.map((primitive) => {
+    const bounds = metricBoundsForPrimitive(primitive);
+    entityBounds.union(bounds);
+    return { primitive, bounds, size: bounds.getSize(new THREE.Vector3()) };
+  });
+  const selected = selectNamedCastSupportSurface(poseCode, surfaces);
+  return selected ? { relation, entityBounds, ...selected } : null;
 }
 
 function geometryKey(primitive) {
@@ -641,6 +668,8 @@ export class SpatialLangRenderer {
     this.labelCanvas.dataset.scaleBarM = '1';
     this.canvas.dataset.namedCastAsset = 'unrequested';
     this.canvas.dataset.namedCastRendered = '0';
+    this.canvas.dataset.namedCastPosePreset = NAMED_CAST_SKELETON_PRESET_VERSION;
+    this.canvas.dataset.namedCastPoseCounts = '';
     this.canvas.dataset.renderQuality = this.renderQualityTier;
     this.canvas.dataset.renderPixelRatio = String(this.renderPixelRatio);
     this.canvas.dataset.worldGlbExportState = 'unavailable';
@@ -1206,15 +1235,25 @@ export class SpatialLangRenderer {
       })
       .then((gltf) => {
         let triangles = 0;
+        let skinnedMesh = null;
         gltf.scene.traverse((object) => {
           if (!object.isMesh || !object.geometry) return;
+          if (object.isSkinnedMesh && !skinnedMesh) skinnedMesh = object;
           const count = object.geometry.index?.count ?? object.geometry.attributes?.position?.count ?? 0;
           triangles += Math.floor(count / 3);
         });
+        const jointNames = skinnedMesh?.skeleton?.bones?.map((bone) => bone.name) ?? [];
+        if (jointNames.length !== NAMED_CAST_SKELETON_PRESET.jointOrder.length
+          || jointNames.some((joint, index) => joint !== NAMED_CAST_SKELETON_PRESET.jointOrder[index])) {
+          throw new Error('Named cast rig signature mismatch');
+        }
+        const sourceBounds = new THREE.Box3().setFromObject(gltf.scene, true);
+        const sourceHeight = Math.max(1e-6, sourceBounds.max.y - sourceBounds.min.y);
         this.namedCastAsset = {
           scene: gltf.scene,
           animations: gltf.animations ?? [],
           triangles,
+          sourceHeight,
         };
         this.namedCastMaterial = new THREE.MeshStandardMaterial({
           color: '#e5e8eb',
@@ -1223,11 +1262,14 @@ export class SpatialLangRenderer {
         });
         this.canvas.dataset.namedCastAsset = 'ready';
         this.canvas.dataset.namedCastTrianglesEach = String(triangles);
+        this.canvas.dataset.namedCastSourceHeightM = sourceHeight.toFixed(4);
+        this.canvas.dataset.namedCastJointSignature = NAMED_CAST_SKELETON_PRESET.jointSignature;
         this.rebuildForNamedCastAsset();
         return this.namedCastAsset;
       })
-      .catch(() => {
+      .catch((error) => {
         this.canvas.dataset.namedCastAsset = 'procedural-fallback';
+        this.canvas.dataset.namedCastAssetError = String(error?.message ?? 'Named cast asset unavailable');
         return null;
       });
     return this.namedCastAssetPromise;
@@ -1252,24 +1294,32 @@ export class SpatialLangRenderer {
     if (this.shots.length) this.applyShot(this.shotIndex);
   }
 
-  poseNamedCast(root, poseCode) {
-    if (poseCode === 'run' || poseCode === 'walk') {
-      const clipName = poseCode === 'run' ? 'Running' : 'Walking';
-      const sampleTime = poseCode === 'run' ? NAMED_CAST_RUN_SAMPLE_S : NAMED_CAST_WALK_SAMPLE_S;
-      const clip = THREE.AnimationClip.findByName(this.namedCastAsset?.animations ?? [], clipName);
+  poseNamedCast(root, poseValue) {
+    const resolved = resolveNamedCastSkeletonPose(poseValue);
+    if (resolved.kind === 'clip-sample' && resolved.clip) {
+      const clip = THREE.AnimationClip.findByName(this.namedCastAsset?.animations ?? [], resolved.clip.name);
       if (clip) {
         const mixer = new THREE.AnimationMixer(root);
         const action = mixer.clipAction(clip);
         action.play();
-        mixer.setTime(Math.min(sampleTime, clip.duration));
+        mixer.setTime(Math.min(resolved.clip.sampleTimeS, clip.duration));
         action.paused = true;
         this.namedCastMixers.push(mixer);
       }
     }
-    // The supplied bind pose is a wide T/A pose. Rotate only the upper-arm
-    // joints into a relaxed, measurable silhouette while retaining the rig.
-    this.alignNamedCastBone(root, 'LeftArm', 'LeftForeArm', [-0.1, -1, 0.04]);
-    this.alignNamedCastBone(root, 'RightArm', 'RightForeArm', [0.1, -1, 0.04]);
+    const bones = resolved.bones ?? resolved.fallbackBones ?? {};
+    for (const [boneName, quaternion] of Object.entries(bones)) {
+      const bone = root.getObjectByName(boneName);
+      if (bone) bone.quaternion.fromArray(quaternion).normalize();
+    }
+    root.quaternion.fromArray(resolved.rootQuaternion).normalize();
+    root.userData.poseCode = resolved.code;
+    root.userData.poseAuthoredIndex = resolved.authoredIndex;
+    root.userData.poseVariantIndex = resolved.variantIndex;
+    root.userData.poseVariant = resolved.variant;
+    root.userData.posePresetVersion = NAMED_CAST_SKELETON_PRESET_VERSION;
+    root.updateMatrixWorld(true);
+    return resolved;
   }
 
   alignNamedCastBone(root, boneName, childName, targetDirection) {
@@ -1290,12 +1340,18 @@ export class SpatialLangRenderer {
   addNamedCastRoots(sceneIr, namedCastByEntity) {
     const renderedEntityIds = new Set();
     if (!this.namedCastAsset || !this.namedCastMaterial) return renderedEntityIds;
+    const poseCounts = new Map();
     for (const [entityId, primitives] of namedCastByEntity) {
       const root = cloneSkinnedModel(this.namedCastAsset.scene);
       root.name = 'named-cast:' + entityId;
       root.userData.semanticId = entityId;
       root.userData.primitives = primitives;
-      this.poseNamedCast(root, sceneIr.poses?.[entityId]?.code ?? sceneIr.poses?.[entityId] ?? null);
+      const resolvedPose = this.poseNamedCast(root, sceneIr.poses?.[entityId] ?? null);
+      poseCounts.set(resolvedPose.code, (poseCounts.get(resolvedPose.code) ?? 0) + 1);
+      root.userData.poseCode = resolvedPose.code;
+      root.userData.poseAuthoredIndex = resolvedPose.authoredIndex;
+      root.userData.poseVariant = resolvedPose.variant;
+      root.userData.posePresetVersion = NAMED_CAST_SKELETON_PRESET_VERSION;
 
       root.traverse((object) => {
         if (!object.isMesh) return;
@@ -1316,23 +1372,25 @@ export class SpatialLangRenderer {
       ];
       const desiredHeight = Math.max(0.1, authoredBounds.max.y - authoredBounds.min.y);
       const entityRotation = primitives[0]?.entityRotation ?? primitives[0]?.rotation ?? [0, 0, 0];
-      const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, (entityRotation[0] ?? 0) * DEG);
+      const support = namedCastPoseSupport(sceneIr, entityId, resolvedPose.code);
+      let yawDegrees = entityRotation[0] ?? 0;
+      if (support && resolvedPose.code === 'sit') yawDegrees = support.primitive.rotation?.[0] ?? yawDegrees;
+      const yaw = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yawDegrees * DEG);
       const pitch = new THREE.Quaternion().setFromAxisAngle(X_AXIS, (entityRotation[1] ?? 0) * DEG);
       const roll = new THREE.Quaternion().setFromAxisAngle(Z_AXIS, -(entityRotation[2] ?? 0) * DEG);
       root.quaternion.copy(yaw.multiply(pitch).multiply(roll));
       root.updateMatrixWorld(true);
 
-      const sourceBounds = new THREE.Box3().setFromObject(root, true);
-      const sourceHeight = Math.max(1e-6, sourceBounds.max.y - sourceBounds.min.y);
+      const sourceHeight = Math.max(1e-6, this.namedCastAsset.sourceHeight ?? NAMED_CAST_SKELETON_PRESET.authoredHeightM);
       root.scale.setScalar(desiredHeight / sourceHeight);
       root.updateMatrixWorld(true);
       const placedBounds = new THREE.Box3().setFromObject(root, true);
       const placedCenter = placedBounds.getCenter(new THREE.Vector3());
-      root.position.set(
-        Number(anchor[0]) - placedCenter.x,
-        Number(anchor[1]) - placedBounds.min.y,
-        Number(anchor[2]) - placedCenter.z,
-      );
+      let positionY = Number(anchor[1]) - placedBounds.min.y;
+      if (resolvedPose.contact === 'support' && support) {
+        positionY = support.bounds.max.y + NAMED_CAST_CONTACT_CALIBRATION.support.surfaceGapM - placedBounds.min.y;
+      }
+      root.position.set(Number(anchor[0]) - placedCenter.x, positionY, Number(anchor[2]) - placedCenter.z);
       root.updateMatrixWorld(true);
 
       this.world.add(root);
@@ -1343,6 +1401,10 @@ export class SpatialLangRenderer {
     this.canvas.dataset.namedCastRenderedTriangles = String(
       this.namedCastRoots.length * (this.namedCastAsset.triangles ?? 0),
     );
+    this.canvas.dataset.namedCastPoseCounts = [...poseCounts.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([pose, count]) => `${pose}:${count}`)
+      .join(',');
     return renderedEntityIds;
   }
 

@@ -394,6 +394,7 @@ function parseRelation(parts, line) {
     if (!RELATIONS.has(relation) && relation !== 'dep') fail('Unknown relation ' + assignment.key, line, 1, 'L');
     relations.push({ relation, target: assertReference(String(assignment.value), line, 'L') });
   }
+  assertSingleTargetedPoseRelation(relations, line, 'L');
   return { type: 'relationGroup', prefix: 'L', subject, relations, line };
 }
 
@@ -416,6 +417,13 @@ function withoutRedundantTargetPose(pose, relations) {
   return relations.some((relation) => relation.relation === pose.code) ? null : pose;
 }
 
+function assertSingleTargetedPoseRelation(relations, line, prefix) {
+  const targeted = relations.filter((item) => TARGETED_POSES.has(item.relation));
+  if (targeted.length > 1) {
+    fail('Use at most one of sit=, lay=, or kne= for one actor state', line, 1, prefix);
+  }
+}
+
 function parseCastAssignments(values, line, prefix) {
   const result = { position: null, atRef: null, pose: null, relations: [], variant: null, label: null, extensions: {} };
   for (const token of values) {
@@ -433,6 +441,7 @@ function parseCastAssignments(values, line, prefix) {
     } else if (assignment.key.startsWith('x-')) result.extensions[assignment.key] = assignment.value;
     else fail('Unknown cast modifier ' + assignment.key, line, 1, prefix);
   }
+  assertSingleTargetedPoseRelation(result.relations, line, prefix);
   result.pose = withoutRedundantTargetPose(result.pose, result.relations);
   return result;
 }
@@ -474,6 +483,11 @@ function parseAct(text, line) {
       else if (RELATIONS.has(canonicalRelationCode(assignment.key))) assignments.push({ type: 'relation', relation: canonicalRelationCode(assignment.key), target: assertReference(String(assignment.value), line, 'A') });
       else fail('Unknown act assignment ' + assignment.key, line, 1, 'A');
     }
+    assertSingleTargetedPoseRelation(
+      assignments.filter((assignment) => assignment.type === 'relation'),
+      line,
+      'A',
+    );
     const targeted = new Set(
       assignments
         .filter((assignment) => assignment.type === 'relation' && TARGETED_POSES.has(assignment.relation))

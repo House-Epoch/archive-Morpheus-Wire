@@ -243,7 +243,7 @@ const actsExamples = [
 export const PROMPT_REGISTRY_CONFIG = {
   format: 'spatiallang-prompt-registry',
   formatVersion: '1.0.0',
-  designVersion: '3.8.7',
+  designVersion: '3.8.8',
   hashAlgorithm: 'sha256',
   modules: [
     { id: 'M0', name: 'CORE', version: '3.8.1', kind: 'authored', lines: M0_LINES },
@@ -285,7 +285,7 @@ export const PROMPT_REGISTRY_CONFIG = {
     {
       id: 'M4',
       name: 'FEWSHOT-BUILD',
-      version: '3.8.3',
+      version: '3.8.4',
       kind: 'generated',
       renderer: 'examples',
       exampleSet: 'build',
@@ -293,7 +293,7 @@ export const PROMPT_REGISTRY_CONFIG = {
     {
       id: 'M5',
       name: 'ACTS',
-      version: '3.8.0',
+      version: '3.8.1',
       kind: 'generated',
       renderer: 'acts',
       policy: [
@@ -311,13 +311,13 @@ export const PROMPT_REGISTRY_CONFIG = {
       exampleSet: 'acts',
     },
     { id: 'M7', name: 'REPAIR', version: '3.8.0', kind: 'authored', lines: M7_LINES },
-    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.7', kind: 'authored', lines: M8_LINES },
-    { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.0', kind: 'authored', lines: M9_LINES },
+    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.8', kind: 'authored', lines: M8_LINES },
+    { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.1', kind: 'authored', lines: M9_LINES },
   ],
   profiles: [
     {
       id: 'BUILD',
-      version: '3.8.7',
+      version: '3.8.8',
       composition: [
         { module: 'M0' },
         { module: 'M1' },
@@ -330,7 +330,7 @@ export const PROMPT_REGISTRY_CONFIG = {
     },
     {
       id: 'ACTS',
-      version: '3.8.1',
+      version: '3.8.2',
       composition: [
         { module: 'M0' },
         { module: 'M1' },

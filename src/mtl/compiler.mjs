@@ -66,6 +66,13 @@ const MAX_EXPANDED_ENTITIES = PROFILE.budgets?.expandedNodes ?? 12000;
 // triangle/draw/GPU budgets remain enforced by the resource planner.
 const PRIMITIVES_PER_EXPANDED_NODE = 4;
 const ARRANGEMENT_CODES = new Set(['din', 'bed', 'stv']);
+const DERIVED_POSE_RELATIONS = new Set(['sit', 'lay', 'kne']);
+
+function assignEntityPose(entity, pose) {
+  entity.pose = { code: pose.code, index: pose.index ?? null };
+  if (entity.labelRecord) entity.labelRecord.pose = entity.pose.code;
+  return entity.pose;
+}
 
 function humanize(value) {
   const spaced = String(value).replaceAll('_', ' ').replaceAll('-', ' ').replace(/([a-z])([0-9]+)/gu, '$1 $2');
@@ -1473,10 +1480,14 @@ export function compileSpatialLang(source, registry, options = {}) {
       target: target.id,
       start: time,
       end: time,
+      ...(relationCode === 'face' ? { facingApplied: applyFacing } : {}),
     });
     if (relationCode === 'face' && applyFacing) {
       faceEntityToward(subject, target);
       staticFacePairs.push({ source: subject.id, target: target.id });
+    }
+    if (subject.kind === 'person' && DERIVED_POSE_RELATIONS.has(relationCode)) {
+      assignEntityPose(subject, { code: relationCode, index: null });
     }
     if (['on', 'sit', 'lay', 'kne'].includes(relationCode)) {
       moveEntity(subject, target.position);
@@ -1653,13 +1664,13 @@ export function compileSpatialLang(source, registry, options = {}) {
       const actor = resolveReference(clause.actor, [0, 0, 0], 'A:' + statement.line);
       if (actor.kind !== 'person') fail('Act subject must be a person', 'MCG309', 'A:' + statement.line);
       const compiled = { id: actor.id, pose: null, relations: [], waypoints: [] };
+      let derivedPose = null;
       for (const assignment of clause.assignments) {
         if (assignment.type === 'pose') {
           if (!registry.posesByCode.has(assignment.value.code)) fail('Unknown pose ' + assignment.value.code, 'MCG205', 'A:' + statement.line);
           compiled.pose = assignment.value;
           // Apply pose onto the live actor so Scene IR / labels reflect the latest frame pose.
-          actor.pose = { code: assignment.value.code, index: assignment.value.index ?? null };
-          if (actor.labelRecord) actor.labelRecord.pose = actor.pose.code;
+          assignEntityPose(actor, assignment.value);
         } else if (assignment.type === 'relation') {
           compiled.relations.push(addRelation(
             actor.id,
@@ -1669,7 +1680,12 @@ export function compileSpatialLang(source, registry, options = {}) {
             statement.time,
             { applyFacing: false },
           ));
+          if (DERIVED_POSE_RELATIONS.has(assignment.relation)) derivedPose = { code: assignment.relation, index: null };
         } else compiled.waypoints.push(assignment.value);
+      }
+      if (derivedPose) {
+        compiled.pose = derivedPose;
+        assignEntityPose(actor, derivedPose);
       }
       frame.actors.push(compiled);
     }

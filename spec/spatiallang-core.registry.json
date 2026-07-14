@@ -4944,7 +4944,7 @@
   "prompt": {
     "format": "spatiallang-prompt-registry",
     "formatVersion": "1.0.0",
-    "designVersion": "3.8.7",
+    "designVersion": "3.8.8",
     "hashAlgorithm": "sha256",
     "modules": [
       {
@@ -5003,7 +5003,7 @@
       {
         "id": "M4",
         "name": "FEWSHOT-BUILD",
-        "version": "3.8.3",
+        "version": "3.8.4",
         "kind": "generated",
         "renderer": "examples",
         "exampleSet": "build"
@@ -5011,7 +5011,7 @@
       {
         "id": "M5",
         "name": "ACTS",
-        "version": "3.8.0",
+        "version": "3.8.1",
         "kind": "generated",
         "renderer": "acts",
         "policy": [
@@ -5043,7 +5043,7 @@
       {
         "id": "M8",
         "name": "BUILD-INSTRUCT",
-        "version": "3.8.7",
+        "version": "3.8.8",
         "kind": "authored",
         "lines": [
           "Task: read the scene description and compile a camera-ready build block: one W line, then the R, P, L, C, X, M, and K lines needed to make the whole requested place read clearly.",
@@ -5083,7 +5083,7 @@
       {
         "id": "M9",
         "name": "ACTS-INSTRUCT",
-        "version": "3.8.0",
+        "version": "3.8.1",
         "kind": "authored",
         "lines": [
           "Task: the conversation contains the canonical serialization of an existing world. Author act frames against it.",
@@ -5101,7 +5101,7 @@
     "profiles": [
       {
         "id": "BUILD",
-        "version": "3.8.7",
+        "version": "3.8.8",
         "composition": [
           {
             "module": "M0"
@@ -5130,7 +5130,7 @@
       },
       {
         "id": "ACTS",
-        "version": "3.8.1",
+        "version": "3.8.2",
         "composition": [
           {
             "module": "M0"
