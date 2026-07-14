@@ -69,6 +69,10 @@ test('cut compiles to a concrete dollhouse shot with visibility metadata', () =>
   assert.equal(shot.visibility.hideCeiling, true);
   assert.equal(shot.visibility.hideRoof, true);
   assert.equal(shot.visibility.hideOccludingNearWalls, true);
+  assert.equal(shot.visibility.targetId, 'hs2');
+  assert.deepEqual(shot.visibility.targetEnvelopeM, [10, 8]);
+  assert.deepEqual(shot.visibility.cutawayCenterM, [0, 0]);
+  assert.equal(shot.visibility.occlusionMode, 'target-envelope');
   assert.ok(Array.isArray(shot.eye) && Array.isArray(shot.look));
   assert.throws(() => parseSpatialLang(HEADER + '\nK cut(hs2)'), /requires story=N/);
 });

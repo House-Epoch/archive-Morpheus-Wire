@@ -1,4 +1,8 @@
 import * as THREE from '/vendor/three.module.js';
+import {
+  buildEnvelopeWallCutaway,
+  primitiveHiddenForShotPolicy,
+} from './cutaway-policy.js';
 import { groupOverlayCandidates, prioritizeOverlayCandidates } from './label-policy.js';
 
 /**
@@ -1211,7 +1215,9 @@ export class SpatialLangRenderer {
   prepareTargetRoomCutaway(shot) {
     const visibility = shot?.visibility ?? shot?.cutaway;
     const roomId = visibility?.targetRoomId;
-    if (!roomId || !visibility.hideOccludingNearWalls) return null;
+    if (!visibility?.hideOccludingNearWalls) return null;
+    const envelopeCutaway = buildEnvelopeWallCutaway(shot, this.lastSceneIr?.anchorPositions);
+    if (!roomId) return envelopeCutaway;
     const roomAnchor = this.lastSceneIr?.anchorPositions?.[roomId] ?? shot.look;
     const dx = Number(shot.eye?.[0] ?? 0) - Number(roomAnchor?.[0] ?? 0);
     const dz = Number(shot.eye?.[2] ?? 0) - Number(roomAnchor?.[2] ?? 0);
@@ -1247,57 +1253,20 @@ export class SpatialLangRenderer {
       };
     }
 
-    // Compatibility fallback for an older Scene IR without room ownership.
-    const envelope = visibility.roomEnvelopeM ?? [4.5, 4.5];
-    const normalSpan = axis === 0 ? Number(envelope[0] ?? 4.5) : Number(envelope[1] ?? 4.5);
-    const tangentSpan = axis === 0 ? Number(envelope[1] ?? 4.5) : Number(envelope[0] ?? 4.5);
-    const sign = side === 'e' || side === 's' ? 1 : -1;
-    const normalCenter = Number(roomAnchor?.[axis] ?? 0);
-    const tangentCenter = Number(roomAnchor?.[tangentAxis] ?? 0);
-    return {
-      roomId,
-      side,
-      floor,
-      axis,
-      tangentAxis,
-      plane: normalCenter + sign * normalSpan / 2,
-      normalThicknessM: 0.15,
-      tangentMin: tangentCenter - tangentSpan / 2 - 0.35,
-      tangentMax: tangentCenter + tangentSpan / 2 + 0.35,
-    };
+    // Compatibility fallback for Scene IR without room wall ownership.
+    return envelopeCutaway;
   }
 
   primitiveHiddenForShot(primitive, shot) {
-    const visibility = shot?.visibility ?? shot?.cutaway;
-    if (!visibility) return false;
-    const code = primitive.entityCode;
-    const role = primitive.role;
-    const requestedFloor = Number(visibility.targetFloor ?? (Number(visibility.story ?? 1) - 1));
-    if (visibility.interior && Number.isFinite(primitive.floor) && primitive.floor > requestedFloor) return true;
-    if (visibility.hideCeiling && (code === 'cov' || code === 'clg' || role === 'ceiling')) return true;
-    // Multi-story buildings use the next floor slab as the physical ceiling of
-    // the requested room. Remove that slab for interior/dollhouse shots too.
-    if (visibility.hideCeiling && role === 'floor' && primitive.floor === requestedFloor + 1) return true;
-    if (visibility.hideRoof && (code === 'rf' || role === 'roof')) return true;
-    if (visibility.hideOccludingNearWalls && role === 'wall') {
-      if (primitive.floor != null && primitive.floor !== requestedFloor) return false;
-      const targetRoomId = visibility.targetRoomId;
-      if (!targetRoomId) return primitive.floor == null || primitive.floor === requestedFloor;
-      const cutaway = this.activeWallCutaway;
-      if (!cutaway) return false;
-      const bounds = metricBoundsForPrimitive(primitive);
-      const normalMin = bounds.min.getComponent(cutaway.axis);
-      const normalMax = bounds.max.getComponent(cutaway.axis);
-      const normalCenter = (normalMin + normalMax) / 2;
-      const normalTolerance = Math.max(0.25, (normalMax - normalMin + cutaway.normalThicknessM) / 2 + 0.05);
-      const tangentMin = bounds.min.getComponent(cutaway.tangentAxis);
-      const tangentMax = bounds.max.getComponent(cutaway.tangentAxis);
-      const tangentOverlap = Math.min(tangentMax, cutaway.tangentMax) - Math.max(tangentMin, cutaway.tangentMin);
-      // This also removes the coincident opposite-room copy in legacy plans,
-      // while retaining every other wall on the target floor.
-      return Math.abs(normalCenter - cutaway.plane) <= normalTolerance && tangentOverlap > 0.02;
-    }
-    return false;
+    const metricBounds = primitive.role === 'wall' && this.activeWallCutaway
+      ? metricBoundsForPrimitive(primitive)
+      : null;
+    return primitiveHiddenForShotPolicy(primitive, shot, {
+      cutaway: this.activeWallCutaway,
+      bounds: metricBounds
+        ? { min: metricBounds.min.toArray(), max: metricBounds.max.toArray() }
+        : null,
+    });
   }
 
   applyShotVisibility(shot) {

@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:458b94a727d2ca40107e168f2f6b0e80bf5d6e3c38ac788682bf76a6913e2c05"
   },
-  "evidenceDigest": "sha256:0f9d08cacb40fb1ef520dedea0803383b96cae35fd83b3c1f16bde2f64b7c764",
+  "evidenceDigest": "sha256:8abae6f59a8c64f66d9465695ea6851c7a3adeaa0c4f402d3df515a9d35d655d",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -278,7 +278,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:23324205b77d4a85a850e92029be162978fcc2a65ff104b72e7e35d16c24a77d",
+          "sha256": "sha256:b0c3912de545f8e5977e65f9185394aa048bb8ee3eed4afb1989c69e22322980",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:edf10778625d0fb4a11a430f2144b951777d131a44eb0a6b8a434829320b5c77",
+          "sha256": "sha256:131e0be496175050a23aed71513ec7f6dd644cb3680ee45b7371043d4cd4733e",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -345,7 +345,7 @@
         {
           "path": "src/prompt/generator.mjs",
           "exists": true,
-          "sha256": "sha256:af263e38df7c448bb363320f1f6bae6ab9dc5f38382cc2c8bd1707f9843a712d",
+          "sha256": "sha256:cd416388674cd9e283641220c220d798543646358033e89781f80af036d3f776",
           "markers": [
             {
               "marker": "generatePromptArtifacts",
@@ -379,7 +379,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:23324205b77d4a85a850e92029be162978fcc2a65ff104b72e7e35d16c24a77d",
+          "sha256": "sha256:b0c3912de545f8e5977e65f9185394aa048bb8ee3eed4afb1989c69e22322980",
           "markers": [
             {
               "marker": "canonical registry publishes the complete v3.8 module inventory",
@@ -426,7 +426,7 @@
         {
           "path": "src/mtl/parser.mjs",
           "exists": true,
-          "sha256": "sha256:493f183d70bcadf138a243482526263e321126ef9c7127064863277962ef7ef4",
+          "sha256": "sha256:af3224f775c78f07b5154f34bd2046e8687d4dfc36c992193d97786d9b942ce1",
           "markers": [
             {
               "marker": "sizeIntentional",
@@ -462,7 +462,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:9f8948a3013484d0d2e8fd15a977693e31a08b03d8700651b8b50c9348f5d70b",
+          "sha256": "sha256:91b28207c5c61463fb48c7b1d001847237172e272cd0f4b1ba027c69b2aa9863",
           "markers": [
             {
               "marker": "case 'cut'",
@@ -500,7 +500,7 @@
         {
           "path": "test/v38-language-surface.test.mjs",
           "exists": true,
-          "sha256": "sha256:dc18a19f39c52c6dcc5e900e40a3ff55117ee37f315b9932a0a0733e9d81f828",
+          "sha256": "sha256:c04c72a174477cb0cdc8dd1939a986b985499da17b76bebd31eeb4b26380603d",
           "markers": [
             {
               "marker": "v3.8 W fields parse",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:13070c1450f63221b98428909a8cc8d5740391b12d119016d2ea4fb42d228d26",
+          "sha256": "sha256:9e8b6b91ea1deb59b0c92ba6984571daaa1de1ccb5049effdd50412f51c95c69",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:13070c1450f63221b98428909a8cc8d5740391b12d119016d2ea4fb42d228d26",
+          "sha256": "sha256:9e8b6b91ea1deb59b0c92ba6984571daaa1de1ccb5049effdd50412f51c95c69",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -927,7 +927,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:9f8948a3013484d0d2e8fd15a977693e31a08b03d8700651b8b50c9348f5d70b",
+          "sha256": "sha256:91b28207c5c61463fb48c7b1d001847237172e272cd0f4b1ba027c69b2aa9863",
           "markers": [
             {
               "marker": "dollhouse",
@@ -943,7 +943,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:39b1834f6a75fb0f9e7a07e475959bda4375aaa1e5c020cb8d0ce656a4e3532e",
+          "sha256": "sha256:3e2c25c296a4adceafef605e9f6efa1c13ec5d6d5e6159cef6049c3e53b7ab11",
           "markers": [
             {
               "marker": "toggleNavigationMode",
@@ -959,7 +959,7 @@
         {
           "path": "public/app.js",
           "exists": true,
-          "sha256": "sha256:109c2710c90b8f731b7ccf0f6d92619eb4405e53a8a36609d097fa9468cbd90c",
+          "sha256": "sha256:a5a6fe9b60f67eb01c2bc44b3673de506971c99d32210f892b082224e90599cc",
           "markers": [
             {
               "marker": "navigation-toggle",
@@ -977,7 +977,7 @@
         {
           "path": "test/v38-language-surface.test.mjs",
           "exists": true,
-          "sha256": "sha256:dc18a19f39c52c6dcc5e900e40a3ff55117ee37f315b9932a0a0733e9d81f828",
+          "sha256": "sha256:c04c72a174477cb0cdc8dd1939a986b985499da17b76bebd31eeb4b26380603d",
           "markers": [
             {
               "marker": "cut compiles to a concrete dollhouse shot",
@@ -1066,7 +1066,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:23324205b77d4a85a850e92029be162978fcc2a65ff104b72e7e35d16c24a77d",
+          "sha256": "sha256:b0c3912de545f8e5977e65f9185394aa048bb8ee3eed4afb1989c69e22322980",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:13070c1450f63221b98428909a8cc8d5740391b12d119016d2ea4fb42d228d26",
+          "sha256": "sha256:9e8b6b91ea1deb59b0c92ba6984571daaa1de1ccb5049effdd50412f51c95c69",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -1416,7 +1416,7 @@
         {
           "path": "src/bench/gate4-compression.mjs",
           "exists": true,
-          "sha256": "sha256:6a78705a0b82a24ccc56f66148600c9860d7c11a1936885757b02d665da88326",
+          "sha256": "sha256:9acaf5b8a1c58fcec8468b895ab9a1f348e109f6c1f7cf60461719a06fa1a1dc",
           "markers": [
             {
               "marker": "verifyGate4Fixture",
@@ -1603,7 +1603,7 @@
         "gate": "GATE-1",
         "measurement": "room-token-budget",
         "exists": true,
-        "sha256": "sha256:4dd6678ab36ce98c70782e8be19018906f0bea99b402f65ba7ec897efe72e447",
+        "sha256": "sha256:111865f0b9f21a7cd91b34e9519afd4df8480f3c038179e77b28dcb15855abfb",
         "valid": true,
         "errors": [],
         "claims": {
@@ -1769,7 +1769,7 @@
         "gate": "GATE-2",
         "measurement": "building-token-budget",
         "exists": true,
-        "sha256": "sha256:edc01986674735d693fbc0d7035788d9b60cf200cf13ddc477c1d7b68cf98565",
+        "sha256": "sha256:16934ebc390ca577b8cf17bbaf39ab1d3cf230b8e889459323f9620d6f8a7cb5",
         "valid": false,
         "errors": [
           "certificate solver evidence does not match the current eager/lazy solve"
@@ -2056,7 +2056,7 @@
         {
           "path": "test/agent-pipeline.test.mjs",
           "exists": true,
-          "sha256": "sha256:697f863b949b2533d786af5e08780fb96b638e57af9abba8ad132ea3a863800f",
+          "sha256": "sha256:3a181173cc4df50d4c123d40423bd019260b7d3b79738b1f53a7721ea351eb36",
           "markers": [
             {
               "marker": "caps hard failures",
@@ -2147,7 +2147,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:39b1834f6a75fb0f9e7a07e475959bda4375aaa1e5c020cb8d0ce656a4e3532e",
+          "sha256": "sha256:3e2c25c296a4adceafef605e9f6efa1c13ec5d6d5e6159cef6049c3e53b7ab11",
           "markers": [
             {
               "marker": "class",
@@ -2165,7 +2165,7 @@
         {
           "path": "test/storyboard-agent.test.mjs",
           "exists": true,
-          "sha256": "sha256:3e67a2971e2a1986475cca7eb078b01bc7c008f8992122503fba54953353deab",
+          "sha256": "sha256:ed5852ac6a699189fafdfa4dd8efe7127b98d219ad9c8477ab02ab058c06ace4",
           "markers": [
             {
               "marker": "renderShotPng is deterministic",
@@ -2316,7 +2316,7 @@
         "gate": "GATE-1",
         "measurement": "room-token-budget",
         "exists": true,
-        "sha256": "sha256:4dd6678ab36ce98c70782e8be19018906f0bea99b402f65ba7ec897efe72e447",
+        "sha256": "sha256:111865f0b9f21a7cd91b34e9519afd4df8480f3c038179e77b28dcb15855abfb",
         "valid": true,
         "errors": [],
         "claims": {
@@ -2397,7 +2397,7 @@
         "gate": "GATE-2",
         "measurement": "building-token-budget",
         "exists": true,
-        "sha256": "sha256:edc01986674735d693fbc0d7035788d9b60cf200cf13ddc477c1d7b68cf98565",
+        "sha256": "sha256:16934ebc390ca577b8cf17bbaf39ab1d3cf230b8e889459323f9620d6f8a7cb5",
         "valid": false,
         "errors": [
           "certificate solver evidence does not match the current eager/lazy solve"
@@ -2551,7 +2551,7 @@
       "gate": "GATE-1",
       "measurement": "room-token-budget",
       "exists": true,
-      "sha256": "sha256:4dd6678ab36ce98c70782e8be19018906f0bea99b402f65ba7ec897efe72e447",
+      "sha256": "sha256:111865f0b9f21a7cd91b34e9519afd4df8480f3c038179e77b28dcb15855abfb",
       "valid": true,
       "errors": [],
       "claims": {
@@ -2605,7 +2605,7 @@
       "gate": "GATE-2",
       "measurement": "building-token-budget",
       "exists": true,
-      "sha256": "sha256:edc01986674735d693fbc0d7035788d9b60cf200cf13ddc477c1d7b68cf98565",
+      "sha256": "sha256:16934ebc390ca577b8cf17bbaf39ab1d3cf230b8e889459323f9620d6f8a7cb5",
       "valid": false,
       "errors": [
         "certificate solver evidence does not match the current eager/lazy solve"

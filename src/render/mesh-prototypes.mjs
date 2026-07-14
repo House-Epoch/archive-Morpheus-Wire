@@ -10,6 +10,9 @@
 
 export const MESH_PROTOTYPE_FORMAT = 'spatiallang-mesh-prototype';
 
+/** Named actors face local +Z before their entity yaw is applied. */
+export const ACTOR_LOCAL_FORWARD_AXIS = Object.freeze([0, 0, 1]);
+
 const EPSILON = 1e-7;
 
 function frozenProfile(id, code, kind, category, size, family, variant = 'default') {
@@ -442,6 +445,55 @@ function humanoid([w, h, d]) {
   ];
 }
 
+/**
+ * Higher-fidelity key-cast silhouette.  Feet and the face project toward local
+ * +Z, while asymmetric eyes/nose keep facing readable from elevated cameras.
+ * Extras intentionally retain the four-part `humanoid` recipe above.
+ */
+function namedCastHumanoid([w, h, d]) {
+  const footH = h * 0.055;
+  const footD = d * 0.72;
+  const lowerLegH = h * 0.245;
+  const upperLegH = h * 0.255;
+  const upperArmH = h * 0.2;
+  const forearmH = h * 0.2;
+  const armW = w * 0.16;
+  const forearmW = w * 0.14;
+  const eye = Math.min(w * 0.055, h * 0.022, d * 0.09);
+  const noseW = Math.min(w * 0.1, h * 0.035, d * 0.18);
+  const noseLength = d * 0.32;
+  const side = (suffix, x) => [
+    box('foot-' + suffix, [w * 0.27, footH, footD], [x, footH / 2, (d - footD) / 2], { materialRole: 'shoe', colorFactor: 0.28 }),
+    cylinder('lower-leg-' + suffix, [w * 0.22, lowerLegH, d * 0.3], [x, h * 0.17, 0], { materialRole: 'trouser', colorFactor: 0.62, segments: 10 }),
+    cylinder('upper-leg-' + suffix, [w * 0.25, upperLegH, d * 0.34], [x, h * 0.415, 0], { materialRole: 'trouser', colorFactor: 0.68, segments: 10 }),
+  ];
+  const arm = (suffix, x) => [
+    cylinder('upper-arm-' + suffix, [armW, upperArmH, d * 0.18], [x, h * 0.755, 0], { materialRole: 'sleeve', colorFactor: 0.94, segments: 10 }),
+    cylinder('forearm-' + suffix, [forearmW, forearmH, d * 0.16], [x, h * 0.575, d * 0.015], { materialRole: 'skin', colorFactor: 1.14, segments: 10 }),
+    sphere('hand-' + suffix, [w * 0.16, h * 0.07, d * 0.18], [x, h * 0.46, d * 0.025], { materialRole: 'skin', colorFactor: 1.16, segments: 10 }),
+  ];
+  const eyeZ = d * 0.345;
+  return [
+    ...side('l', -w * 0.17),
+    ...side('r', w * 0.17),
+    box('pelvis', [w * 0.72, h * 0.12, d], [0, h * 0.56, 0], { materialRole: 'trouser', colorFactor: 0.66 }),
+    sphere('abdomen', [w * 0.62, h * 0.15, d * 0.58], [0, h * 0.675, 0], { materialRole: 'shirt', colorFactor: 0.88, segments: 12 }),
+    sphere('chest', [w * 0.74, h * 0.22, d * 0.68], [0, h * 0.79, 0], { materialRole: 'shirt', colorFactor: 1.02, segments: 12 }),
+    ...arm('l', -w / 2 + armW / 2),
+    ...arm('r', w / 2 - armW / 2),
+    cylinder('neck', [w * 0.18, h * 0.07, d * 0.22], [0, h * 0.875, 0], { materialRole: 'skin', colorFactor: 1.13, segments: 10 }),
+    sphere('head', [w * 0.48, h * 0.18, d * 0.64], [0, h * 0.91, d * 0.01], { materialRole: 'skin', colorFactor: 1.17, segments: 16 }),
+    sphere('eye-l', [eye, eye, eye], [-w * 0.095, h * 0.93, eyeZ], { materialRole: 'eye', colorFactor: 0.18, segments: 8 }),
+    sphere('eye-r', [eye, eye, eye], [w * 0.095, h * 0.93, eyeZ], { materialRole: 'eye', colorFactor: 0.18, segments: 8 }),
+    cone('nose', [noseW, noseLength, noseW], [0, h * 0.9, d / 2 - noseLength / 2], {
+      rotation: [0, 90, 0],
+      materialRole: 'skin',
+      colorFactor: 1.2,
+      segments: 8,
+    }),
+  ];
+}
+
 function wall([w, h, d]) {
   return [
     box('panel-l', [w * 0.49, h, d], [-w * 0.255, h / 2, 0], { materialRole: 'wall', colorFactor: 0.9 }),
@@ -785,7 +837,9 @@ export function hasMeshPrototype(entryOrId) {
 /** Procedural actor fallback for internal cast/extra semantics not in the registry. */
 export function buildGroundedHumanoidPrototype(size = [0.6, 1.9, 0.4], options = {}) {
   const resolvedSize = validateSize(size);
-  const parts = humanoid(resolvedSize, options.variant ?? 'person').map((value, index) => ({ ...value, ordinal: index + 1 }));
+  const fidelity = options.fidelity === 'key-cast' ? 'key-cast' : 'representative';
+  const builder = fidelity === 'key-cast' ? namedCastHumanoid : humanoid;
+  const parts = builder(resolvedSize).map((value, index) => ({ ...value, ordinal: index + 1 }));
   const bounds = prototypeBounds(parts);
   if (!envelopeMatches(bounds, resolvedSize)) {
     const error = new Error('Grounded humanoid does not preserve its meter envelope');
@@ -799,6 +853,8 @@ export function buildGroundedHumanoidPrototype(size = [0.6, 1.9, 0.4], options =
     code: options.code ?? 'person',
     family: 'humanoid',
     variant: options.variant ?? 'person',
+    fidelity,
+    localForwardAxis: [...ACTOR_LOCAL_FORWARD_AXIS],
     size: resolvedSize,
     parts,
     bounds,

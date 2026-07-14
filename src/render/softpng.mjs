@@ -4,6 +4,10 @@
  */
 import { encodePngRgba, pngSha256 } from './png.mjs';
 import {
+  buildEnvelopeWallCutaway,
+  primitiveHiddenForShotPolicy,
+} from '../../public/cutaway-policy.js';
+import {
   primitiveBounds,
   summarizePrimitiveBounds,
   summarizeSceneMeasurements,
@@ -164,7 +168,17 @@ export function renderShotPng(scene, shot, options = {}) {
   const look = shot.look || [0, 0, 0];
   const fov = shot.fov || 48;
   const basis = lookAtBasis(eye, look);
-  const primitives = [...(scene.primitives || [])].filter((p) => p.visible !== false);
+  const wallCutaway = buildEnvelopeWallCutaway(shot, scene.anchorPositions);
+  let hiddenPrimitiveCount = 0;
+  const primitives = [...(scene.primitives || [])].filter((primitive) => {
+    if (primitive.visible === false) return false;
+    const hidden = primitiveHiddenForShotPolicy(primitive, shot, {
+      cutaway: wallCutaway,
+      bounds: primitive.role === 'wall' ? primitiveBounds(primitive) : null,
+    });
+    if (hidden) hiddenPrimitiveCount += 1;
+    return !hidden;
+  });
   // Painter-ish: sort by distance of center
   primitives.sort((a, b) => {
     const ac = a.position;
@@ -201,6 +215,8 @@ export function renderShotPng(scene, shot, options = {}) {
     eye,
     look,
     fov,
+    hiddenPrimitiveCount,
+    visiblePrimitiveCount: primitives.length,
     measurement: summarizeSceneMeasurements(scene),
   };
 }

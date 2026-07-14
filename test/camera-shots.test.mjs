@@ -4,6 +4,7 @@ import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import {
   INTERIOR_CAMERA_METRICS,
+  PERSON_CLOSE_CAMERA_METRICS,
   compileShot,
   expandAutoMacro,
 } from '../src/camera/compiler.mjs';
@@ -42,6 +43,7 @@ test('room close shots expose the furnished volume without changing subject clos
     kind: 'person',
     role: null,
     floor: null,
+    rotation: [90, 0, 0],
   };
   const roomShot = compileShot('close', room, 0, {});
   const subjectShot = compileShot('close', subject, 0, {});
@@ -68,8 +70,35 @@ test('room close shots expose the furnished volume without changing subject clos
     hideOccludingNearWalls: true,
     interior: true,
   });
-  assert.equal(subjectShot.fov, 40);
+  assert.equal(subjectShot.fov, PERSON_CLOSE_CAMERA_METRICS.fovDeg);
+  assert.ok(Math.hypot(...subjectShot.eye.map((value, axis) => value - subjectShot.look[axis])) >= 3.25);
+  assert.ok(subjectShot.eye[0] > subjectShot.look[0] && subjectShot.eye[2] < subjectShot.look[2], 'camera uses a three-quarter view relative to actor facing');
   assert.equal(subjectShot.visibility, undefined);
+});
+
+test('named cast close shots inherit their containing room cutaway', () => {
+  const result = compileSpatialLang([
+    HEADER,
+    'R hs(kit=1,liv=1) home *',
+    'C ada @home.kit.ch1 label="Ada"',
+    'K @t=0 close(ada)',
+  ].join('\n'), registry);
+  const [shot] = result.scene.cameras;
+
+  assert.equal(shot.target, 'ada');
+  assert.equal(shot.fov, PERSON_CLOSE_CAMERA_METRICS.fovDeg, 'cast stays the close-up subject with head-to-toe margin');
+  assert.deepEqual(shot.visibility, {
+    story: 1,
+    targetFloor: 0,
+    targetRoomId: 'home.kit',
+    roomEnvelopeM: [4.5, 4.5],
+    clearHeightM: 2.8,
+    occlusionMode: 'target-room',
+    hideCeiling: true,
+    hideRoof: true,
+    hideOccludingNearWalls: true,
+    interior: true,
+  });
 });
 
 test('K shots compile to eye/look/fov in Scene IR', () => {

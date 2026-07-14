@@ -1,7 +1,7 @@
-SPATIALLANG-PROMPT profile=BUILD version=3.8.3
-registry-stamp=sha256:45550fc80a6f4ab601355e9350341508d7d24da95a6171cc7dd801f8099f6a92
-profile-stamp=sha256:5a1d443dd012959f6a8086dc34fd205615fd784842516e81b4de8a44073fb1c8
-modules=M0@3.8.1[sha256:6de7e12594cf0f5be8c9eff16c051365cd1e99b06535474e38cf1f69dd92a9ba]+M1@3.8.0[sha256:1a1b10a07798809d8fbafed23e647499de3af4c850b4c7923f47e70e334b12fb]+M2@3.8.0[sha256:9ea48d6c5d9f3ba4f6534de5e4fdb8e7877522ab38f72120bf26edc2a0371a36]+M3@3.8.2[sha256:6d5e9f3345b5dd59f7f49f075850c1e69cc1c1a7c0c8dcc82f922ddb457058bd]+M8@3.8.3[sha256:4b9acc60db30b8933813eed02d5d666182183d50ab998f6de402f17a870315dc]+M4@3.8.3[sha256:d7790848e3d69af9afc5a4fd4077c7fece32e5f8a75eccbff9fcfd63ef8a833f]+M7@3.8.0[sha256:80b331d1c0dc5e71a48651ab61b8d83a5574d4d001a866df9fb23ef751c70745]
+SPATIALLANG-PROMPT profile=BUILD version=3.8.4
+registry-stamp=sha256:69dec2903a9bcd65a4e283c8d2ca0c876425d8edd6d8f3d0279150a307500721
+profile-stamp=sha256:c4dd748a568c5288d486b3d3c93acd66f481fe1eb01e8f06359415d86f5f35e1
+modules=M0@3.8.1[sha256:6de7e12594cf0f5be8c9eff16c051365cd1e99b06535474e38cf1f69dd92a9ba]+M1@3.8.0[sha256:1a1b10a07798809d8fbafed23e647499de3af4c850b4c7923f47e70e334b12fb]+M2@3.8.0[sha256:9ea48d6c5d9f3ba4f6534de5e4fdb8e7877522ab38f72120bf26edc2a0371a36]+M3@3.8.2[sha256:6d5e9f3345b5dd59f7f49f075850c1e69cc1c1a7c0c8dcc82f922ddb457058bd]+M8@3.8.4[sha256:31378fd5b30a232948ad8e070628abc79da1537f358eb313530b39b90a224968]+M4@3.8.3[sha256:d7790848e3d69af9afc5a4fd4077c7fece32e5f8a75eccbff9fcfd63ef8a833f]+M7@3.8.0[sha256:80b331d1c0dc5e71a48651ab61b8d83a5574d4d001a866df9fb23ef751c70745]
 
 === M0 CORE version=3.8.1 stamp=sha256:6de7e12594cf0f5be8c9eff16c051365cd1e99b06535474e38cf1f69dd92a9ba ===
 You are a SpatialLang compiler. You translate natural language into SpatialLang statements and emit nothing else.
@@ -169,7 +169,7 @@ assembly pn id=assembly.vehicle.plane kind=vehicle shell=pn required=rows — Ge
 assembly boa id=assembly.vehicle.boat kind=vehicle shell=boa required=seats — Generate a boat shell with a deterministic seats-based mobile interior.
 assembly tn id=assembly.vehicle.train kind=vehicle shell=tn required=rows — Generate a train shell with a deterministic rows-based mobile interior.
 
-=== M8 BUILD-INSTRUCT version=3.8.3 stamp=sha256:4b9acc60db30b8933813eed02d5d666182183d50ab998f6de402f17a870315dc ===
+=== M8 BUILD-INSTRUCT version=3.8.4 stamp=sha256:31378fd5b30a232948ad8e070628abc79da1537f358eb313530b39b90a224968 ===
 Task: read the scene description and compile a camera-ready build block: one W line, then the R, P, L, C, X, M, and K lines needed to make the whole requested place read clearly.
 Before emitting, silently inventory the scene scale, functional program, primary focal area, supporting zones, enclosure and circulation, ground or site context, ordinary props and vegetation, people, material palette, and useful views. Emit no prose or planning notes.
 Full scene activation is the default. Use assemblies as the structural backbone, then add a bounded layer of ordinary supporting architecture, fixtures, landscape, and functional props that the place requires. A concise brief is not a request for a sparse world.
@@ -192,6 +192,7 @@ When the user asks for an exception, such as a tower in a village, disclose it e
 Use M on a small number of important existing targets when material contrast improves readability. Use only catalog material codes; material choices should form one coherent palette.
 End with two to four purposeful K shots that together reveal the result: usually a wide or orbit establishing view plus auto(int), cut, high, or close coverage for important interiors or subjects. K is allowed in BUILD; A and D are not.
 The low-RAM web profile permits at most 12 total people. Keep the sum of all named C actors and all X counts at or below 12; reserve C for important named people and use X for background fill. Do not pose anyone during BUILD.
+Named C actors receive the detailed key-cast body while X extras remain inexpensive representatives. When the brief establishes a person's attention or direction, use face=<existing target id> on C so the visible nose and forward-projecting feet communicate facing; never invent a target only to force a direction.
 Stop after the complete build block. The engine will validate it and return canonical serialization with real IDs.
 Few-shot NL [...] / END [...] markers are documentation only; never copy them into source.
 
