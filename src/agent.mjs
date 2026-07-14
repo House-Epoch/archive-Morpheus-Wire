@@ -2,12 +2,14 @@ import { generatedSystemPrompt } from './prompt/generator.mjs';
 
 export const XAI_MODEL = 'grok-4.3';
 const XAI_RESPONSES_URL = 'https://api.x.ai/v1/responses';
+// Rich granular authoring is the product goal: these ceilings exist to catch
+// runaway responses, not to shape output. Never lower them to save tokens.
 export const AGENT_REQUEST_LIMITS = Object.freeze({
   promptCharacters: 8000,
-  sourceCharacters: 16384,
-  maxOutputTokens: 6000,
-  attemptTimeoutMs: 90000,
-  reasoningEffort: 'medium',
+  sourceCharacters: 65536,
+  maxOutputTokens: 24000,
+  attemptTimeoutMs: 240000,
+  reasoningEffort: 'high',
 });
 const MODEL_EDGE_ARTIFACTS = /^[\s\u200B\u2060\uFEFF]+|[\s\u200B\u2060\uFEFF]+$/gu;
 const WHOLE_SOURCE_FENCE = /^\x60{3}(?:mcg|spatiallang|mtl)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}$/iu;

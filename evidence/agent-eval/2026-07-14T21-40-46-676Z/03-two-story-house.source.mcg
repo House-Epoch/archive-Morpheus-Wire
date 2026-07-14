@@ -1,0 +1,10 @@
+W seed=45678 u=m tod=day scope=lot
+R stl(pop=400,dn=2,fill=0,morph=suburban) house_context
+R hs(rm=1,kit=1,liv=1,bth=1)^2 house_context.house1 *
+C ada @house_context.house1.kit
+C mark @house_context.house1.liv
+M house_context.house1 wd
+K @t=0 wide(house_context)
+K @t=0 auto(int)
+K @t=0 orbit(house_context.house1,a=38)
+K @t=0 high(house_context.house1)
