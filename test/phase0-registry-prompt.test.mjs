@@ -131,6 +131,7 @@ test('canonical registry publishes the complete v3.8 module inventory and fixed 
     'M1',
     'M2',
     'M3',
+    'M5',
     'M8',
     'M4',
     'M7',
@@ -138,7 +139,7 @@ test('canonical registry publishes the complete v3.8 module inventory and fixed 
   assert.deepEqual(profiles.ACTS.composition.map((part) => part.slot ?? part.module), [
     'M0',
     'M1',
-    'M2slim',
+    'M2',
     'M5',
     'M9',
     'M6',
@@ -191,12 +192,18 @@ test('BUILD prompt publishes visual-completeness policy and machine-readable ass
   const m9 = PROMPT_REGISTRY_CONFIG.modules.find((module) => module.id === 'M9');
   const buildProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'BUILD');
   const actsProfile = PROMPT_REGISTRY_CONFIG.profiles.find((profile) => profile.id === 'ACTS');
-  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.8.9');
-  assert.equal(m8.version, '3.8.9');
+  assert.equal(PROMPT_REGISTRY_CONFIG.designVersion, '3.9.1');
+  assert.equal(m8.version, '3.9.1');
   assert.equal(m9.version, '3.8.1');
-  assert.equal(buildProfile.version, '3.8.9');
-  assert.equal(actsProfile.version, '3.8.2');
+  assert.equal(buildProfile.version, '3.9.1');
+  assert.equal(actsProfile.version, '3.9.0');
   assert.match(build, /Full scene activation is the default/u);
+  assert.match(build, /at least 402\.336 m \(one quarter mile\)/u);
+  assert.match(build, /keyed details as explicit stable-ID entities/u);
+  assert.match(build, /PCG is supporting context, never a substitute/u);
+  assert.match(build, /nested hs\/sty assemblies are protected disclosures/u);
+  assert.match(build, /Never point every camera at the settlement root/u);
+  assert.match(build, /relations face\[ANCHOR\]/u);
   assert.match(build, /at least one square mile/u);
   assert.match(build, /1609\.344 m on both X and Z/u);
   assert.match(build, /scope=region controls solve depth and does not itself establish physical extent/u);
@@ -251,7 +258,8 @@ test('the live agent consumes only generated fixed-profile prompt text', () => {
   assert.match(build, /supplies ANCHOR, use face=<that emitted prop id> on C/u);
   assert.match(build, /never add an unrequested entity solely to satisfy face=/u);
   assert.doesNotMatch(build, /=== M9 ACTS-INSTRUCT/u);
-  assert.match(acts, /=== M2slim CATALOG/u);
+  assert.match(acts, /=== M2 CATALOG/u);
+  assert.match(acts, / id=primitive\.cube /u);
   assert.match(acts, /=== M9 ACTS-INSTRUCT/u);
   assert.doesNotMatch(acts, /=== M8 BUILD-INSTRUCT/u);
   assert.doesNotMatch(acts, /at least one square mile/u);

@@ -68,6 +68,20 @@ const CASES = [
   },
 ];
 
+function selectedCases(argv) {
+  const ids = argv
+    .filter((argument) => argument.startsWith('--case='))
+    .flatMap((argument) => argument.slice('--case='.length).split(','))
+    .map((id) => id.trim())
+    .filter(Boolean);
+  if (!ids.length) return CASES;
+  const requested = new Set(ids);
+  const selected = CASES.filter((testCase) => requested.has(testCase.id));
+  const missing = ids.filter((id) => !selected.some((testCase) => testCase.id === id));
+  if (missing.length) throw new Error('Unknown agent eval case: ' + missing.join(', '));
+  return selected;
+}
+
 function sourceCodes(source) {
   const codes = new Set();
   for (const line of String(source).split(/\r?\n/)) {
@@ -197,12 +211,13 @@ async function main() {
     process.exit(2);
   }
   const registry = await loadRegistry();
+  const cases = selectedCases(process.argv.slice(2));
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const outDir = resolve(ROOT, 'evidence/agent-eval', stamp);
   await mkdir(outDir, { recursive: true });
 
   const rows = [];
-  for (const c of CASES) {
+  for (const c of cases) {
     const started = Date.now();
     const row = {
       id: c.id,
@@ -213,6 +228,7 @@ async function main() {
       agent: null,
       evaluation: null,
       png: null,
+      pngs: [],
     };
     try {
       const generated = await generateValidatedScene({
@@ -224,14 +240,18 @@ async function main() {
       // Prefer compiled scene; recompile canonical for storyboard safety.
       const compiled = compileSpatialLang(generated.agent.source, registry);
       const board = buildStoryboard(compiled.scene, { width: 480, height: 270, maxShots: 4 });
-      const pngName = c.id + '.png';
-      const pngPath = resolve(outDir, pngName);
-      const frame = board.frames[0];
-      const pngBuffer = frame.png
-        ? frame.png
-        : Buffer.from(String(frame.pngBase64 ?? ''), 'base64');
-      if (!pngBuffer.length) throw new Error('Storyboard frame PNG missing');
-      await writeFile(pngPath, pngBuffer);
+      const pngNames = [];
+      for (const [index, frame] of board.frames.entries()) {
+        const suffix = `${String(index + 1).padStart(2, '0')}-${frame.operation}-${frame.target ?? 'world'}`
+          .replace(/[^a-zA-Z0-9._-]/gu, '_');
+        const pngName = c.id + '-' + suffix + '.png';
+        const pngBuffer = frame.png
+          ? frame.png
+          : Buffer.from(String(frame.pngBase64 ?? ''), 'base64');
+        if (!pngBuffer.length) throw new Error('Storyboard frame PNG missing');
+        await writeFile(resolve(outDir, pngName), pngBuffer);
+        pngNames.push(pngName);
+      }
       await writeFile(
         resolve(outDir, c.id + '.source.mcg'),
         generated.agent.source + '\n',
@@ -268,7 +288,8 @@ async function main() {
         usage: generated.agent.usage,
       };
       row.evaluation = evaluateCase(c, { agent: generated.agent, compiled });
-      row.png = pngName;
+      row.png = pngNames[0] ?? null;
+      row.pngs = pngNames;
       row.durationMs = Date.now() - started;
       console.log(
         JSON.stringify({
@@ -348,7 +369,7 @@ async function main() {
     md.push(row.agent.source);
     md.push('```');
     md.push('');
-    md.push('**PNG:** `' + row.png + '`');
+    md.push('**PNGs:** ' + row.pngs.map((name) => '`' + name + '`').join(', '));
     md.push('');
   }
   await writeFile(resolve(outDir, 'REPORT.md'), md.join('\n'), 'utf8');

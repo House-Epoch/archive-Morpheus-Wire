@@ -427,7 +427,19 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, morp
   const rng = seeded(seed);
   const segments = [];
   const dedupe = new Set();
-  const center = [quantize(basePosition[0]), quantize(basePosition[2])];
+  const authoredCenterClearance = disclosures.reduce((largest, disclosure) => {
+    const position = disclosure?.position;
+    if (!Array.isArray(position)) return largest;
+    const distance = Math.hypot(position[0] - basePosition[0], position[2] - basePosition[2]);
+    const clearance = disclosureRadius(disclosure) + ROAD_WIDTH_M.local / 2 + 6;
+    return distance <= clearance ? Math.max(largest, clearance) : largest;
+  }, 0);
+  const centerAngle = ((Number(seed) >>> 0) % 360) * Math.PI / 180;
+  const centerShift = authoredCenterClearance > 0 ? authoredCenterClearance + 28 : 0;
+  const center = [
+    quantize(basePosition[0] + Math.cos(centerAngle) * centerShift),
+    quantize(basePosition[2] + Math.sin(centerAngle) * centerShift),
+  ];
   const half = extentM / 2;
   const bounds = {
     minX: quantize(center[0] - half),
@@ -581,6 +593,53 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, morp
       const tier = Math.abs(xi - middleX) <= 1 ? roadTier : lowerTier(roadTier);
       for (let zi = 1; zi < zs.length; zi += 1) add([xs[xi], zs[zi - 1]], [xs[xi], zs[zi]], tier, Math.abs(xi - middleX) <= 1 ? 'arterial' : 'urban-street');
     }
+  }
+
+  // Core topology is generated before disclosure access. Route any core
+  // segment around fixed authored footprints so a keyed landmark never lands
+  // under a road merely because it occupies the settlement origin.
+  for (const disclosure of [...disclosures].sort((left, right) => String(left.id).localeCompare(String(right.id)))) {
+    const position = disclosure?.position;
+    if (!Array.isArray(position) || position.length < 3) continue;
+    const rerouted = [];
+    for (const segment of segments) {
+      const width = ROAD_WIDTH_M[segment.tier] ?? ROAD_WIDTH_M.local;
+      const clearance = disclosureRadius(disclosure) + width / 2 + 3;
+      const projection = segmentProjection(position[0], position[2], segment);
+      if (projection.distance + 1e-6 >= clearance) {
+        rerouted.push(segment);
+        continue;
+      }
+      const dx = segment.b[0] - segment.a[0];
+      const dz = segment.b[1] - segment.a[1];
+      const length = Math.hypot(dx, dz);
+      if (length < clearance * 3) {
+        // Very short local links are safer to omit; the access pass below
+        // reconnects the disclosure to the remaining network.
+        continue;
+      }
+      const ux = dx / length;
+      const uz = dz / length;
+      const side = String(disclosure.id).split('').reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 ? 1 : -1;
+      const nx = -uz * side;
+      const nz = ux * side;
+      const along = Math.min(length * 0.22, clearance * 1.5);
+      const offset = clearance * 1.5;
+      const before = [
+        quantize(projection.point[0] - ux * along + nx * offset),
+        quantize(projection.point[1] - uz * along + nz * offset),
+      ];
+      const after = [
+        quantize(projection.point[0] + ux * along + nx * offset),
+        quantize(projection.point[1] + uz * along + nz * offset),
+      ];
+      rerouted.push(
+        { ...segment, b: before, kind: segment.kind + '-detour' },
+        { ...segment, a: before, b: after, kind: segment.kind + '-detour' },
+        { ...segment, a: after, kind: segment.kind + '-detour' },
+      );
+    }
+    segments.splice(0, segments.length, ...rerouted);
   }
 
   // Fixed authored landmarks must have physical as well as semantic access.

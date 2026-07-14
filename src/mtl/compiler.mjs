@@ -264,6 +264,18 @@ export function compileSpatialLang(source, registry, options = {}) {
 
   // --- parse ---
   const ast = parseSpatialLang(source);
+  const ruleOrdinalByStatement = new Map(
+    ast.statements
+      .filter((statement) => statement.type === 'rule')
+      .map((statement, index) => ({
+        statement,
+        index,
+        canonical: serializeSpatialLang({ statements: [statement] }),
+      }))
+      .sort((left, right) => left.canonical.localeCompare(right.canonical) || left.index - right.index)
+      .map((item, index) => [item.statement, index + 1]),
+  );
+  const canonicalRuleOrdinal = (statement) => ruleOrdinalByStatement.get(statement) ?? 0;
   const effectiveScope = ast.header.scope ?? inferDefaultScope(ast.statements.filter((statement) => statement.type === 'rule'));
   pipelineCtx.stageLog.push('parse');
   const entities = new Map();
@@ -307,6 +319,7 @@ export function compileSpatialLang(source, registry, options = {}) {
   const disclosedPlacementIds = new Set(
     ast.statements.filter((statement) => statement.type === 'place').map((statement) => statement.id),
   );
+  const nestedRuleDisclosurePositions = new Map();
   const worldState = createEmptyWorldState({
     seed: ast.header.s,
     unit: ast.header.u ?? 'm',
@@ -906,7 +919,7 @@ export function compileSpatialLang(source, registry, options = {}) {
   }
 
   function placementDisclosures(rootId, rootPosition = [0, 0, 0]) {
-    return ast.statements
+    const placements = ast.statements
       .filter((candidate) => candidate.type === 'place' && candidate.id.startsWith(rootId + '.'))
       .map((candidate) => ({
         code: candidate.code,
@@ -916,15 +929,40 @@ export function compileSpatialLang(source, registry, options = {}) {
           : addVector(rootPosition, candidate._referenceLocalPosition ?? [0, 0, 0]),
         size: candidate.size ? previewSize(registry.byCode.get(candidate.code), candidate.size) : undefined,
         label: candidate.label,
-      }))
-      .sort((left, right) => left.id.localeCompare(right.id));
+      }));
+    const nestedRules = ast.statements
+      .filter((candidate) =>
+        candidate.type === 'rule'
+        && candidate.instanceId?.startsWith(rootId + '.')
+        && (candidate.code === 'hs' || candidate.code === 'sty'))
+      .sort((left, right) => left.instanceId.localeCompare(right.instanceId));
+    const ruleDisclosures = nestedRules.map((candidate, index) => {
+      const localPosition = plannedReferenceOffset(index, nestedRules.length, 'region');
+      const position = addVector(rootPosition, localPosition);
+      nestedRuleDisclosurePositions.set(candidate.instanceId, position);
+      const roomCount = ['rm', 'kit', 'liv', 'bth', 'off']
+        .reduce((sum, key) => sum + Number(candidate.args?.[key] ?? 0), 0);
+      const footprint = Math.max(10, Math.min(32, Math.ceil(Math.sqrt(Math.max(1, roomCount))) * 6));
+      const stories = Math.max(1, Number(candidate.storiesUp ?? candidate.args?.story ?? 1));
+      return {
+        code: 'hs',
+        id: candidate.instanceId,
+        position,
+        size: [footprint, stories * 3, Math.max(8, footprint - 2)],
+        label: candidate.instanceId.split('.').at(-1),
+      };
+    });
+    return [...placements, ...ruleDisclosures].sort((left, right) => left.id.localeCompare(right.id));
   }
 
   function expandBuilding(statement) {
     ruleCounter += 1;
     const id = explicitRuleId(statement) ?? (statement.code === 'sty' ? 'sty' : 'bld') + ruleCounter;
     const story = resolveStoryCounts(statement);
-    const basePosition = defaultPosition();
+    const fallbackPosition = defaultPosition();
+    const basePosition = nestedRuleDisclosurePositions.has(id)
+      ? [...nestedRuleDisclosurePositions.get(id)]
+      : fallbackPosition;
     let plan;
     try {
       plan = planBuildingFromStatement(statement, {
@@ -968,7 +1006,7 @@ export function compileSpatialLang(source, registry, options = {}) {
 
     registerAlias('building', id);
     worldState.ruleActivations.push({
-      ordinal: ruleCounter,
+      ordinal: canonicalRuleOrdinal(statement),
       code: statement.code,
       rootId: id,
       sourceLine: statement.line,
@@ -999,7 +1037,13 @@ export function compileSpatialLang(source, registry, options = {}) {
   function expandCity(statement) {
     ruleCounter += 1;
     const id = explicitRuleId(statement) ?? (statement.code === 'stl' ? 'stl' : 'city') + ruleCounter;
-    const basePosition = defaultPosition();
+    const fallbackPosition = defaultPosition();
+    const existingNestedDisclosures = [...entities.values()]
+      .filter((entity) => entity.id.startsWith(id + '.') && entity.ruleId === entity.id)
+      .sort((left, right) => left.id.localeCompare(right.id));
+    const basePosition = existingNestedDisclosures.length
+      ? [...existingNestedDisclosures[0].position]
+      : fallbackPosition;
     const disclosures = placementDisclosures(id, basePosition);
     if (explicitRuleId(statement) && !entities.has(id)) {
       addEntity({
@@ -1013,6 +1057,16 @@ export function compileSpatialLang(source, registry, options = {}) {
         role: 'assembly-root',
         renderable: false,
       });
+    }
+    const settlementRoot = entities.get(id);
+    for (const disclosure of existingNestedDisclosures) {
+      if (!settlementRoot || disclosure.parentId) continue;
+      attachToParent(disclosure, settlementRoot);
+      for (const primitive of primitives) {
+        if (primitive.entityId !== disclosure.id || primitive.parentId) continue;
+        primitive.parentId = settlementRoot.id;
+        primitive.localPosition = [...disclosure.localPosition];
+      }
     }
     let plan;
     try {
@@ -1060,7 +1114,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       }
     }
     worldState.ruleActivations.push({
-      ordinal: ruleCounter,
+      ordinal: canonicalRuleOrdinal(statement),
       code: statement.code,
       rootId: id,
       sourceLine: statement.line,
@@ -1151,7 +1205,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       pathPrimitive.spline = pathPoints;
     }
     worldState.ruleActivations.push({
-      ordinal: ruleCounter,
+      ordinal: canonicalRuleOrdinal(statement),
       code: 'path',
       rootId: id,
       sourceLine: statement.line,
@@ -1210,7 +1264,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       generatedIds.push(anchor.id);
     }
     worldState.ruleActivations.push({
-      ordinal: ruleCounter,
+      ordinal: canonicalRuleOrdinal(statement),
       code: statement.code,
       rootId: id,
       sourceLine: statement.line,
@@ -1272,7 +1326,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       generatedIds.push(entity.id);
     }
     worldState.ruleActivations.push({
-      ordinal: ruleCounter,
+      ordinal: canonicalRuleOrdinal(statement),
       code: statement.code,
       rootId: id,
       sourceLine: statement.line,
@@ -1330,7 +1384,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       generatedIds.push(entity.id);
     }
     worldState.ruleActivations.push({
-      ordinal: ruleCounter,
+      ordinal: canonicalRuleOrdinal(statement),
       code: statement.code,
       rootId: id,
       sourceLine: statement.line,

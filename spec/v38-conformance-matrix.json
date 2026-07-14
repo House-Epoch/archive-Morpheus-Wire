@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:9f9d7bc424fb25f565e6ffb144b01b78ed7f429c37f184c6a5bafbef5b01cc1e",
+  "evidenceDigest": "sha256:9f3e9533867707d2c15a78022a63126abbfbbff031a0ab93f30167e2bf68df74",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -278,7 +278,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:3af03183dd0f54f7b89ec41c25f1ff0a4ed79a9887c35ce454e867a90533c2c5",
+          "sha256": "sha256:c1efd6d24a7582b791391779cf02fe508680319ab06989a0701e28ecde00f4d4",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:19f0281bc77e1f7b0c3902ee50e55c22efa6c49c502fedf1bdbd81e17b9763f2",
+          "sha256": "sha256:41e0f12b3595cf9fbc51fe7ffb76a82908da3b91d32dd69128a33e2771c15c16",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -379,7 +379,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:3af03183dd0f54f7b89ec41c25f1ff0a4ed79a9887c35ce454e867a90533c2c5",
+          "sha256": "sha256:c1efd6d24a7582b791391779cf02fe508680319ab06989a0701e28ecde00f4d4",
           "markers": [
             {
               "marker": "canonical registry publishes the complete v3.8 module inventory",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:0c8809c65a4a49ab3260116a883836d03a2fb142428348d7a39226bcef0b2a16",
+          "sha256": "sha256:46fb6d7065535c5c85c54e3282869b3d128a4926d21f9404c119b382876095bf",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:0c8809c65a4a49ab3260116a883836d03a2fb142428348d7a39226bcef0b2a16",
+          "sha256": "sha256:46fb6d7065535c5c85c54e3282869b3d128a4926d21f9404c119b382876095bf",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -1066,7 +1066,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:3af03183dd0f54f7b89ec41c25f1ff0a4ed79a9887c35ce454e867a90533c2c5",
+          "sha256": "sha256:c1efd6d24a7582b791391779cf02fe508680319ab06989a0701e28ecde00f4d4",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -1109,7 +1109,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:3568118c66daae18ba2be26c7a4f4170f24a1579c425fa979436092bc457921d",
+          "sha256": "sha256:33881b2ccaf6920fa72f0c4e80ce7f72b7fe4d40f8d0a6d165116b1eb3b0c3d3",
           "markers": [
             {
               "marker": "POP_TO_STOCK_CURVE",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:0c8809c65a4a49ab3260116a883836d03a2fb142428348d7a39226bcef0b2a16",
+          "sha256": "sha256:46fb6d7065535c5c85c54e3282869b3d128a4926d21f9404c119b382876095bf",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -1226,7 +1226,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:3568118c66daae18ba2be26c7a4f4170f24a1579c425fa979436092bc457921d",
+          "sha256": "sha256:33881b2ccaf6920fa72f0c4e80ce7f72b7fe4d40f8d0a6d165116b1eb3b0c3d3",
           "markers": [
             {
               "marker": "lod",
@@ -2040,7 +2040,7 @@
         {
           "path": "src/agent-pipeline.mjs",
           "exists": true,
-          "sha256": "sha256:6e7e903b7286e4a8123dde12a37c353b7f74d0f71dd351bcb5b6ba0a6191417c",
+          "sha256": "sha256:64ed5f0c500f5cbd6712e35f82a5a88abc67a595c269114fed1c9ac20e49cbe1",
           "markers": [
             {
               "marker": "repairLine",
@@ -2058,7 +2058,7 @@
         {
           "path": "test/agent-pipeline.test.mjs",
           "exists": true,
-          "sha256": "sha256:798686b04a6e7f3f451000992d0b9414425e609ab1d9f1e2b20d3536bc6e08a2",
+          "sha256": "sha256:80c4b45e40e419c2dc17c21073b8fdaec8f55ebb15fe92cd80b8e51cfc538a33",
           "markers": [
             {
               "marker": "caps hard failures",
@@ -2167,7 +2167,7 @@
         {
           "path": "test/storyboard-agent.test.mjs",
           "exists": true,
-          "sha256": "sha256:93e3e7f42434c02b74a4c7914bd5d80628f008228f8d2807557ecb7d0e2a314b",
+          "sha256": "sha256:97ef279eaa65e1e228338403840f4c5db92f50ab3fc23be74c47047d9ef34465",
           "markers": [
             {
               "marker": "renderShotPng is deterministic",

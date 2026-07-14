@@ -224,3 +224,25 @@ test('retries one incomplete provider response within the three-attempt cap', as
   assert.equal(result.agent.usage.totalTokens, 19);
   assert.match(result.agent.warnings[0], /incomplete or unreadable/);
 });
+
+test('retries a throttled provider response within the same bounded cap', async () => {
+  const registry = await loadRegistry();
+  let calls = 0;
+  const throttled = new Error('provider throttled');
+  throttled.code = 'XAI_429';
+  const result = await generateValidatedScene({
+    apiKey: 'test-key-not-sent',
+    prompt: 'A tiny labeled test scene',
+    registry,
+    traceId: 'test-trace',
+    generate: async () => {
+      calls += 1;
+      if (calls === 1) throw throttled;
+      return agentResult(VALID_SOURCE, 10);
+    },
+  });
+  assert.equal(calls, 2);
+  assert.equal(result.agent.generationAttempts, 2);
+  assert.equal(result.agent.usage, null);
+  assert.match(result.agent.warnings[0], /incomplete or unreadable/);
+});
