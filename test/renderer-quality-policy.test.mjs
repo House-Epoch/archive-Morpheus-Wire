@@ -116,6 +116,7 @@ test('quality policy uses adaptive profile-bounded pixels and one filtered shado
   assert.match(rendererSource, /this\.keyLight\.castShadow = true/u);
   assert.match(rendererSource, /mesh\.castShadow = \(first\.opacity \?\? 1\) >= 0\.99 && !first\.wireframe/u);
   assert.match(rendererSource, /this\.ground\.receiveShadow = true/u);
+  assert.match(rendererSource, /this\.degradationLevel >= 1 && p\.lod === 'far'/u);
 
   const adaptiveRatio = new Function(
     'PROFILE_MAX_RENDER_PIXELS',

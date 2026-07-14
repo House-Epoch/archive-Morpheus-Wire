@@ -133,6 +133,15 @@ test('soft PNG background and object palette honor scene time of day', () => {
   assert.ok(board.frames[0].rasterization.triangles > 0);
 });
 
+test('soft PNG uses a clipped, side-free ground plane for oblique exterior context', () => {
+  const rendered = renderShotPng(fidelityScene('box'), FIDELITY_SHOT, { width: 160, height: 100 });
+
+  assert.equal(rendered.rasterization.ground.shapes.plane, 1);
+  assert.ok(rendered.rasterization.ground.pixelWrites > 0, 'ground covers the oblique camera frustum');
+  assert.equal(rendered.rasterization.ground.shapes.box, undefined, 'ground has no visible box sides');
+  assert.ok(rendered.snapshotAudit.groundPixelWriteRatio > 0);
+});
+
 test('soft PNG interior cuts match the wall-plane policy instead of hiding every wall', () => {
   const compiled = compileSpatialLang(
     [HEADER, 'R hs(kit=1,liv=1) home *', 'K cut(home,story=1) @t=0'].join('\n'),

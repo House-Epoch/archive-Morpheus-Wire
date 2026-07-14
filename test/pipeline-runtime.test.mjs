@@ -79,10 +79,12 @@ test('applyDegradationLevel drops cosmetics before protected classes', () => {
     { id: 'c', role: 'door', kind: 'object' },
     { id: 'd', kind: 'person' },
     { id: 'e', role: 'furnishing', kind: 'object' },
+    { id: 'f', role: 'district-fill', lod: 'far', kind: 'object' },
   ];
   const L1 = applyDegradationLevel(instances, 1);
   assert.equal(L1.find((i) => i.id === 'a').visible, false);
   assert.equal(L1.find((i) => i.id === 'e').visible, false);
+  assert.equal(L1.find((i) => i.id === 'f').visible, false, 'far LOD drops before authored structure');
   assert.equal(L1.find((i) => i.id === 'c').visible, true);
   assert.equal(L1.find((i) => i.id === 'd').visible, true);
 

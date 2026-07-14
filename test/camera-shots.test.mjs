@@ -7,6 +7,7 @@ import {
   PERSON_CLOSE_CAMERA_METRICS,
   compileShot,
   expandAutoMacro,
+  synthesizeSettlementTour,
 } from '../src/camera/compiler.mjs';
 
 const HEADER = 'W seed=11 u=m tod=day';
@@ -138,6 +139,92 @@ test('district cameras frame dotted descendants instead of clipping to the paren
   assert.ok(shot.framingEnvelopeM[0] >= 46);
   assert.deepEqual(shot.framingEntityIds.sort(), ['plaza', 'plaza.shop_e', 'plaza.shop_w']);
   assert.ok(shot.eye[1] > 90, 'high shot rises enough to frame the whole district');
+});
+
+test('exterior landmark wide and orbit shots retain neighborhood context', () => {
+  const landmark = {
+    id: 'station',
+    position: [0, 0, 0],
+    center: [0, 7, 0],
+    top: [0, 14, 0],
+    size: [28, 14, 16],
+    kind: 'object',
+    role: null,
+    semanticId: 'prefab.building.house',
+  };
+  const wide = compileShot('wide', landmark, 0, {});
+  const orbit = compileShot('orbit', landmark, 0, { a: 42 });
+  const distance = (shot) => Math.hypot(...shot.eye.map((value, axis) => value - shot.look[axis]));
+
+  assert.ok(distance(wide) >= 35, 'wide framing leaves room for streets and neighboring massing');
+  assert.ok(distance(orbit) >= 34, 'orbit framing remains a contextual district view');
+});
+
+test('high exterior views retain roofs while high interior views keep a target-room cutaway', () => {
+  const exterior = compileShot('high', {
+    id: 'plaza',
+    position: [0, 0, 0],
+    center: [0, 0.5, 0],
+    top: [0, 1, 0],
+    size: [24, 1, 24],
+    kind: 'object',
+    role: 'module',
+  }, 0, {});
+  const interior = compileShot('high', {
+    id: 'home.kit',
+    position: [0, 0.1, 0],
+    center: [0, 1.25, 0],
+    top: [0, 2.9, 0],
+    size: [4.5, 2.8, 4.5],
+    kind: 'kit',
+    role: 'room',
+    floor: 0,
+  }, 0, {});
+
+  assert.deepEqual(exterior.visibility, { overhead: true });
+  assert.equal(interior.visibility.overhead, true);
+  assert.equal(interior.visibility.interior, true);
+  assert.equal(interior.visibility.hideCeiling, true);
+  assert.equal(interior.visibility.hideRoof, true);
+  assert.equal(interior.visibility.targetRoomId, 'home.kit');
+});
+
+test('camera-free regional settlements receive a deterministic overview-and-focus tour', () => {
+  const source = [
+    'W seed=31415 u=m tod=day scope=region',
+    'R stl(pop=15000,dn=9) harbor',
+  ].join('\n');
+  const first = compileSpatialLang(source, registry);
+  const second = compileSpatialLang(source, registry);
+
+  assert.deepEqual(first.scene.cameras, second.scene.cameras);
+  assert.deepEqual(first.scene.cameras.map((shot) => shot.operation), ['high', 'wide', 'orbit']);
+  assert.deepEqual(first.scene.cameras.map((shot) => shot.time), [0, 1, 2]);
+  assert.ok(first.scene.cameras.every((shot) => shot.macro === 'implicit(settlement)'));
+  assert.equal(first.scene.cameras[0].target, 'settlement:harbor');
+  assert.equal(first.scene.cameras[0].visibility.hideRoof, undefined);
+  assert.ok(first.scene.cameras.slice(1).every((shot) => shot.target.startsWith('harbor.')));
+  assert.ok(first.scene.cameras.every((shot) => shot.framingEntityIds.length >= 1));
+});
+
+test('an authored K statement suppresses the implicit settlement tour', () => {
+  const result = compileSpatialLang([
+    'W seed=27182 u=m tod=day scope=region',
+    'R stl(pop=15000,dn=9) harbor',
+    'K @t=0 wide(harbor.pz1)',
+  ].join('\n'), registry);
+
+  assert.equal(result.scene.cameras.length, 1);
+  assert.equal(result.scene.cameras[0].operation, 'wide');
+  assert.equal(result.scene.cameras[0].target, 'harbor.pz1');
+  assert.equal(result.scene.cameras[0].macro, null);
+});
+
+test('settlement synthesis leaves camera-free non-settlement scenes to the renderer fallback', () => {
+  const entities = new Map([
+    ['solo', { id: 'solo', position: [0, 0, 0], size: [2, 2, 2], deleted: false, semanticId: 'prefab.building.house' }],
+  ]);
+  assert.deepEqual(synthesizeSettlementTour(entities), []);
 });
 
 test('cut shots fit the building envelope instead of distant dotted site children', () => {

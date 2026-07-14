@@ -30,7 +30,7 @@ const M8_LINES = [
   'Full scene activation is the default. Use assemblies as the structural backbone, then add a bounded layer of ordinary supporting architecture, fixtures, landscape, and functional props that the place requires. A concise brief is not a request for a sparse world.',
   'For settlement, regional, surrounding-world, or explicit full-world activation, make the contextual site cover at least one square mile: 1609.344 m on both X and Z (2,589,988.110336 m2). This is contextual coverage, not a demand to fill every parcel; W scope=region controls solve depth and does not itself establish physical extent.',
   'Derive the regional pattern from the W seed. Let terrain, vegetation bands, street bends, junction choices, setbacks, and district edges vary coherently from that seed; do not use a uniform grid, repeated ring, or evenly scattered n= field as a substitute for natural structure.',
-  'For settlements, prefer R stl(pop=N,dn=D) with concrete brief-appropriate integers. Treat population as demand and dn= as land-use intensity: together they must influence building count, type and height mix, lot size, spacing, and clustering. Concentrate occupancy near routes and services, taper it outward, and avoid homogeneous stock or overbuilding.',
+  'For settlements, prefer R stl(pop=N,dn=D) with concrete brief-appropriate integers. Treat population as demand and dn= as land-use intensity: together they must influence building count, type and height mix, lot size, spacing, and clustering. Concentrate occupancy near routes and services, taper it outward, and avoid homogeneous stock or overbuilding. fill=0..3 is an optional bounded background-fabric control; omit it for the density-aware default. morph=auto|rural|suburban|urban chooses street character only when the brief requires a specific pattern.',
   'Preserve intentional barren and vacant space—undeveloped terrain, natural buffers, open lots, fields, or long gaps—as coherent seeded zones. Cluster occupied parcels instead of distributing every building evenly across the square-mile envelope; sparse edges are a valid finished result.',
   'Build infrastructure in tiers appropriate to population and density: regional or arterial access, collectors, local streets or lanes, then only the warranted sidewalks, crossings, parking, lamps, transit stops, hydrants, bridges, and service access. Connect occupied clusters and give buildings road frontage without driving road centerlines through footprints.',
   'Use settlement and path PCG as the structural network rather than hand-scattering disconnected road props. Important routes should follow terrain and destinations, form legible junctions, and include natural bends or long sparse stretches where the context supports them.',
@@ -243,7 +243,7 @@ const actsExamples = [
 export const PROMPT_REGISTRY_CONFIG = {
   format: 'spatiallang-prompt-registry',
   formatVersion: '1.0.0',
-  designVersion: '3.8.8',
+  designVersion: '3.8.9',
   hashAlgorithm: 'sha256',
   modules: [
     { id: 'M0', name: 'CORE', version: '3.8.1', kind: 'authored', lines: M0_LINES },
@@ -311,13 +311,13 @@ export const PROMPT_REGISTRY_CONFIG = {
       exampleSet: 'acts',
     },
     { id: 'M7', name: 'REPAIR', version: '3.8.0', kind: 'authored', lines: M7_LINES },
-    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.8', kind: 'authored', lines: M8_LINES },
+    { id: 'M8', name: 'BUILD-INSTRUCT', version: '3.8.9', kind: 'authored', lines: M8_LINES },
     { id: 'M9', name: 'ACTS-INSTRUCT', version: '3.8.1', kind: 'authored', lines: M9_LINES },
   ],
   profiles: [
     {
       id: 'BUILD',
-      version: '3.8.8',
+      version: '3.8.9',
       composition: [
         { module: 'M0' },
         { module: 'M1' },

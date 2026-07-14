@@ -29,6 +29,7 @@
     "bench:gate4:xai": "node scripts/gate4-capture-xai.mjs",
     "bench:mnemonics:xai": "node scripts/xai-mnemonic-inventory.mjs",
     "bench:v38-budgets:xai": "node scripts/v38-capture-xai-budgets.mjs",
+    "visual:regression": "node scripts/visual-regression.mjs",
     "verify": "npm run registry:validate-staging && npm run registry:check && npm run prompts:check && npm run check && npm test && npm run test:gaps && npm run conformance",
     "northstar": "npm run verify"
   },

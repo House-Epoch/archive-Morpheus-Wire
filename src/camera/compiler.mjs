@@ -8,6 +8,7 @@ import {
 } from '../pcg/interiors.mjs';
 
 const DEG = Math.PI / 180;
+const CAMERA_VIEWPORT_ASPECT = 16 / 9;
 export const INTERIOR_CAMERA_METRICS = Object.freeze({
   clearHeightM: INTERIOR_CLEAR_HEIGHT_M,
   storeyHeightM: INTERIOR_STOREY_HEIGHT_M,
@@ -96,6 +97,7 @@ function entityAnchor(entities, id) {
       ? [e.size?.[0] ?? 1, h, e.size?.[2] ?? 1]
       : aggregateSize,
     kind: e.kind,
+    semanticId: e.semanticId ?? null,
     role: e.role ?? null,
     floor: e.floor ?? null,
     rotation: [...(e.rotation ?? [0, 0, 0])],
@@ -115,6 +117,201 @@ function offsetFrom(target, yawDeg, pitchDeg, distance) {
     target[1] + Math.sin(pitch) * distance,
     target[2] + Math.cos(yaw) * cy * distance,
   ];
+}
+
+function exteriorCameraRank(entity) {
+  const semanticId = String(entity?.semanticId ?? '');
+  if (entity?.role === 'assembly-root') return 140;
+  if (semanticId.includes('plaza')) return 130;
+  if (semanticId.includes('skyscraper')) return 120;
+  if (entity?.origin === 'explicit') return 110;
+  if (entity?.role === 'module') return 90;
+  if (entity?.role === 'shell' || semanticId.includes('building')) return 70;
+  if (entity?.role === 'road' || semanticId.includes('road')) return 60;
+  return 20;
+}
+
+/** Pick meaningful targets that are also separated in world space. */
+function spatiallyDistinctTargets(candidates, count) {
+  const unique = [...new Map(candidates.map((entity) => [entity.id, entity])).values()]
+    .sort((left, right) => exteriorCameraRank(right) - exteriorCameraRank(left) || left.id.localeCompare(right.id));
+  const selected = [];
+  while (selected.length < count && unique.length) {
+    const next = unique
+      .filter((candidate) => !selected.includes(candidate))
+      .map((candidate) => {
+        const minimumDistance = selected.length
+          ? Math.min(...selected.map((other) => Math.hypot(
+            candidate.position[0] - other.position[0],
+            candidate.position[2] - other.position[2],
+          )))
+          : 0;
+        return { candidate, score: exteriorCameraRank(candidate) * 16 + Math.min(800, minimumDistance) };
+      })
+      .sort((left, right) => right.score - left.score || left.candidate.id.localeCompare(right.candidate.id))[0]?.candidate;
+    if (!next) break;
+    selected.push(next);
+  }
+  return selected;
+}
+
+function entityHorizontalBounds(entity) {
+  const position = entity.position ?? [0, 0, 0];
+  const size = entity.size ?? [1, 1, 1];
+  const width = Math.max(0.1, Math.abs(Number(size[0]) || 1));
+  const depth = Math.max(0.1, Math.abs(Number(size[2]) || 1));
+  const hasPath = Array.isArray(entity.pathPoints) && entity.pathPoints.length;
+  const pathPoints = hasPath ? entity.pathPoints : [position];
+  // Path points already describe the road's full longitudinal extent.  Only
+  // add half its carriageway width; using the full path length here turns a
+  // one-mile context into a needless two-mile camera envelope.
+  const margin = hasPath ? width / 2 : Math.hypot(width, depth) / 2;
+  return {
+    minX: Math.min(...pathPoints.map((point) => point[0])) - margin,
+    maxX: Math.max(...pathPoints.map((point) => point[0])) + margin,
+    minZ: Math.min(...pathPoints.map((point) => point[2])) - margin,
+    maxZ: Math.max(...pathPoints.map((point) => point[2])) + margin,
+  };
+}
+
+/**
+ * Make an exterior framing target from a group of city entities.  The scene
+ * still keeps the normal target id, while the envelope tells renderers how
+ * much local context the shot needs to retain.
+ */
+function aggregateExteriorAnchor(id, members, { center = null, horizontalSize = null, role = 'settlement' } = {}) {
+  const liveMembers = members.filter((member) => member && !member.deleted);
+  if (!liveMembers.length) return null;
+  const horizontalBounds = liveMembers.map(entityHorizontalBounds);
+  const minX = Math.min(...horizontalBounds.map((bounds) => bounds.minX));
+  const maxX = Math.max(...horizontalBounds.map((bounds) => bounds.maxX));
+  const minZ = Math.min(...horizontalBounds.map((bounds) => bounds.minZ));
+  const maxZ = Math.max(...horizontalBounds.map((bounds) => bounds.maxZ));
+  const minY = Math.min(...liveMembers.map((member) => member.position?.[1] ?? 0));
+  const maxY = Math.max(...liveMembers.map((member) =>
+    (member.position?.[1] ?? 0) + Math.max(0.1, Math.abs(Number(member.size?.[1]) || 1))));
+  const aggregateCenter = center ?? [(minX + maxX) / 2, (minY + maxY) / 2, (minZ + maxZ) / 2];
+  const size = horizontalSize
+    ? [horizontalSize[0], Math.max(0.1, maxY - minY), horizontalSize[1]]
+    : [Math.max(0.1, maxX - minX), Math.max(0.1, maxY - minY), Math.max(0.1, maxZ - minZ)];
+  return {
+    id,
+    position: [aggregateCenter[0], minY, aggregateCenter[2]],
+    center: aggregateCenter,
+    top: [aggregateCenter[0], maxY, aggregateCenter[2]],
+    size,
+    kind: 'settlement',
+    role,
+    floor: null,
+    rotation: [0, 0, 0],
+    framingEntityIds: liveMembers.map((member) => member.id).sort(),
+  };
+}
+
+function citySettlementGroups(entities) {
+  const groups = new Map();
+  const live = [...entities.values()].filter((entity) => !entity.deleted);
+  for (const road of live) {
+    if (road.semanticId !== 'module.city.road' || !road.ruleId) continue;
+    const group = groups.get(road.ruleId) ?? { id: road.ruleId, roads: [], members: [] };
+    group.roads.push(road);
+    groups.set(road.ruleId, group);
+  }
+  for (const group of groups.values()) {
+    group.members = live.filter((entity) => entity.ruleId === group.id);
+  }
+  // A regular road or an isolated manually placed city component is not a
+  // regional settlement.  City PCG always produces a connected road network
+  // with more than this minimum, keeping camera-free small scenes unchanged.
+  return [...groups.values()]
+    .filter((group) => group.roads.length >= 4 && group.members.length >= 8)
+    .sort((left, right) =>
+      right.members.length - left.members.length || left.id.localeCompare(right.id));
+}
+
+function settlementFocusCandidates(members) {
+  return members.filter((entity) => {
+    const semanticId = String(entity.semanticId ?? '');
+    return entity.role === 'module'
+      || semanticId.includes('plaza')
+      || semanticId.includes('skyscraper')
+      || semanticId.includes('building');
+  });
+}
+
+function settlementOverviewMembers(members) {
+  const urbanMembers = members.filter((entity) => {
+    const semanticId = String(entity.semanticId ?? '');
+    return entity.role === 'assembly-root'
+      || entity.role === 'road'
+      || entity.role === 'module'
+      || semanticId.startsWith('module.city.')
+      || semanticId.startsWith('prefab.building.');
+  });
+  // Preserve a usable overview for unusual catalog variants, but do not let
+  // distant hills and vegetation expand the urban tour's framing envelope.
+  return urbanMembers.length ? urbanMembers : members;
+}
+
+/**
+ * Synthesize a bounded, deterministic regional tour only when the source did
+ * not author any K statement.  One overview plus two spatially distinct local
+ * views gives the static renderer something meaningful to show without
+ * claiming that the source authored a camera plan.
+ */
+export function synthesizeSettlementTour(entities) {
+  const settlement = citySettlementGroups(entities)[0];
+  if (!settlement) return [];
+
+  const overviewMembers = settlementOverviewMembers(settlement.members);
+  const overview = aggregateExteriorAnchor('settlement:' + settlement.id, overviewMembers);
+  if (!overview) return [];
+  const overviewSpanM = Math.max(overview.size[0], overview.size[2]);
+  const focusRadiusM = Math.max(48, Math.min(140, overviewSpanM * 0.08));
+  const focusCandidates = settlementFocusCandidates(settlement.members);
+  const focusTargets = spatiallyDistinctTargets(
+    focusCandidates.length ? focusCandidates : settlement.roads,
+    2,
+  );
+  const shots = [withFramingMetadata({
+    ...compileShot('high', overview, 0, {}),
+    macro: 'implicit(settlement)',
+  }, overview)];
+
+  focusTargets.forEach((target, index) => {
+    const nearby = settlement.members.filter((candidate) => Math.hypot(
+      candidate.position[0] - target.position[0],
+      candidate.position[2] - target.position[2],
+    ) <= focusRadiusM);
+    const focus = aggregateExteriorAnchor(target.id, nearby.length ? nearby : [target], {
+      center: [target.position[0], target.position[1] + Math.max(1, (target.size?.[1] ?? 2) / 2), target.position[2]],
+      horizontalSize: [focusRadiusM * 2, focusRadiusM * 2],
+      role: target.role ?? 'module',
+    });
+    if (!focus) return;
+    const operation = index === 0 ? 'wide' : 'orbit';
+    const args = operation === 'orbit' ? { a: 58 } : {};
+    shots.push(withFramingMetadata({
+      ...compileShot(operation, focus, index + 1, args),
+      macro: 'implicit(settlement)',
+    }, focus));
+  });
+  return shots;
+}
+
+/**
+ * Fit an XZ envelope to a representative 16:9 camera without treating a
+ * one-mile context as if it needed several miles of empty foreground.  The
+ * diagonal is intentionally conservative for rotated footprints.
+ */
+function fitDistanceForEnvelope(size = [1, 1, 1], fovDeg = 50, margin = 1.18) {
+  const width = Math.max(0.01, Math.abs(Number(size[0]) || 1));
+  const height = Math.max(0.01, Math.abs(Number(size[1]) || 1));
+  const depth = Math.max(0.01, Math.abs(Number(size[2]) || 1));
+  const verticalTan = Math.tan((fovDeg * DEG) / 2);
+  const horizontalFit = Math.hypot(width, depth) / (2 * verticalTan * CAMERA_VIEWPORT_ASPECT);
+  const verticalFit = height / (2 * verticalTan);
+  return Math.max(2.5, (Math.max(horizontalFit, verticalFit) * margin));
 }
 
 function nearestWallNormalYaw(yawDeg) {
@@ -178,7 +375,23 @@ export function compileShot(operation, target, time, args = {}) {
           Math.max(target.size[0], target.size[2]) * 1.5,
         )
       : Math.max(2.5, Math.max(target.size[0], target.size[2]) * 1.2);
-  const distWide = Math.max(8, Math.max(target.size[0], target.size[1], target.size[2]) * 2.4);
+  // A landmark-wide or orbit shot is meant to establish the place around the
+  // subject, not behave like a slightly looser architectural close-up.  Give
+  // exterior shells/modules a measured two-building margin while preserving
+  // the more intimate default for generic props and interiors.
+  const exteriorContextTarget = !interiorRoom && !isPerson && (
+    target.kind === 'settlement'
+    || ['assembly-root', 'module', 'shell', 'settlement'].includes(target.role)
+    || String(target.semanticId ?? '').includes('building')
+  );
+  const distWide = Math.max(
+    exteriorContextTarget ? 16 : 8,
+    fitDistanceForEnvelope(target.size, 55, exteriorContextTarget ? 2.6 : 1.18),
+  );
+  // Retain a generous minimum elevation for compact districts so their
+  // overhead composition reads as a plan, while regional shots use the
+  // measured fit rather than the historic multi-mile distance.
+  const distHigh = Math.max(110, fitDistanceForEnvelope(target.size, 62, 1.1));
   const cutawayEnvelope = target.cutawayEnvelopeM ?? [target.size[0], target.size[2]];
   const distCut = Math.max(10, Math.hypot(cutawayEnvelope[0], cutawayEnvelope[1]) * 1.35);
 
@@ -250,17 +463,30 @@ export function compileShot(operation, target, time, args = {}) {
         targetId: target.id,
         time,
         args,
-        eye: [look[0] + distWide * 0.3, look[1] + distWide * 0.85, look[2] + distWide * 0.3],
+        eye: offsetFrom(look, 42, 62, distHigh),
         look,
-        fov: 50,
+        fov: 62,
         }),
-        visibility: {
-          story: (target.floor ?? 0) + 1,
-          hideCeiling: true,
-          hideRoof: true,
-          hideOccludingNearWalls: false,
-          overhead: true,
-        },
+        // High exterior views should retain roofs: they establish building
+        // mass and neighborhood rhythm.  Only an actually interior target
+        // receives the same cutaway policy as a close room shot.
+        ...(interiorRoom
+          ? {
+              visibility: {
+                story: (interiorRoom.floor ?? 0) + 1,
+                targetFloor: interiorRoom.floor ?? 0,
+                targetRoomId: interiorRoom.id,
+                roomEnvelopeM: [interiorRoom.size[0], interiorRoom.size[2]],
+                clearHeightM: interiorRoom.size[1],
+                occlusionMode: 'target-room',
+                hideCeiling: true,
+                hideRoof: true,
+                hideOccludingNearWalls: true,
+                interior: true,
+                overhead: true,
+              },
+            }
+          : { visibility: { overhead: true } }),
       };
     case 'orbit':
       return shotBase({
@@ -268,7 +494,7 @@ export function compileShot(operation, target, time, args = {}) {
         targetId: target.id,
         time,
         args: { ...args, a: orbitAngle },
-        eye: offsetFrom(look, orbitAngle, 22, distWide * 0.85),
+        eye: offsetFrom(look, orbitAngle, 22, distWide * (exteriorContextTarget ? 0.98 : 0.85)),
         look,
         fov: 48,
       });
@@ -339,6 +565,7 @@ export function expandAutoMacro(kind, entities, time) {
     .sort((left, right) => roomCameraRank(left) - roomCameraRank(right) || left.id.localeCompare(right.id));
   const shells = live.filter((e) => e.role === 'shell' || /^bld\d+$/.test(e.id) || e.semanticId?.includes('building'));
   const landmarks = live.filter((e) => e.role === 'module' || String(e.id).startsWith('city.'));
+  const assemblyRoots = live.filter((e) => e.role === 'assembly-root');
   const people = live.filter((e) => e.kind === 'person');
 
   const pick = (list, n) => list.slice(0, n);
@@ -352,10 +579,16 @@ export function expandAutoMacro(kind, entities, time) {
     const targets = pick(rooms.length ? rooms : people, 3);
     for (const t of targets) pushShot('close', entityAnchor(entities, t.id), {}, 'auto(int)');
   } else if (kind === 'ext') {
-    const targets = pick(shells.length ? shells : landmarks, 3);
+    const targets = spatiallyDistinctTargets(
+      [...assemblyRoots, ...(landmarks.length ? landmarks : []), ...shells],
+      3,
+    );
     for (const t of targets) pushShot('wide', entityAnchor(entities, t.id), {}, 'auto(ext)');
   } else if (kind === 'orb') {
-    const targets = pick(landmarks.length ? landmarks : shells.length ? shells : live, 3);
+    const targets = spatiallyDistinctTargets(
+      landmarks.length ? landmarks : shells.length ? shells : live,
+      3,
+    );
     targets.forEach((t, i) => {
       pushShot('orbit', entityAnchor(entities, t.id), { a: 20 + i * 40 }, 'auto(orb)');
     });
@@ -371,6 +604,7 @@ export function expandAutoMacro(kind, entities, time) {
  * Compile all camera statements into concrete shots (auto macros expanded).
  */
 export function compileCameras(cameraStatements, entities, fail) {
+  if (!cameraStatements.length) return synthesizeSettlementTour(entities);
   const shots = [];
   for (const statement of cameraStatements) {
     if (statement.camera === 'auto') {

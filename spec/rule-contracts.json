@@ -36,6 +36,24 @@
         "sy": { "type": "integer", "min": 0, "max": 40, "default": 0 },
         "pz": { "type": "integer", "min": 0, "max": 12, "default": 1 },
         "dn": { "type": "integer", "min": 0, "max": 20, "default": 6 },
+        "fill": { "type": "integer", "min": 0, "max": 3, "optional": true },
+        "morph": { "type": "enum", "values": ["auto", "rural", "suburban", "urban"], "default": "auto" },
+        "seed": { "type": "integer", "min": 0, "max": 9007199254740991, "optional": true }
+      },
+      "suffixOperators": {},
+      "modifiers": ["*", "anchor", "seed", "dn"],
+      "rejectUnknownCallParameters": true
+    },
+    "stl": {
+      "id": "assembly.settlement.population",
+      "callParameters": {
+        "pop": { "type": "integer", "min": 1, "max": 100000000, "required": true },
+        "hs": { "type": "integer", "min": 0, "max": 80, "optional": true },
+        "sy": { "type": "integer", "min": 0, "max": 40, "optional": true },
+        "pz": { "type": "integer", "min": 0, "max": 12, "optional": true },
+        "dn": { "type": "integer", "min": 0, "max": 20, "optional": true },
+        "fill": { "type": "integer", "min": 0, "max": 3, "optional": true },
+        "morph": { "type": "enum", "values": ["auto", "rural", "suburban", "urban"], "default": "auto" },
         "seed": { "type": "integer", "min": 0, "max": 9007199254740991, "optional": true }
       },
       "suffixOperators": {},

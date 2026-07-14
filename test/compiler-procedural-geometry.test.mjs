@@ -43,6 +43,29 @@ test('explicit nonprimitive objects compile as recognizable shared-root prototyp
   assert.ok(entityParts(result, 'tree').find(({ id }) => id.endsWith(':trunk')).segments > 4);
 });
 
+test('default infrastructure markings remain legible without overriding authored materials', () => {
+  const automatic = compile(
+    'P rd avenue @0,0,0 s=8,0.08,24',
+    'P lot parking @12,0,0 s=12,0.05,10',
+  );
+  const roadBase = entityParts(automatic, 'avenue').find(({ id }) => id.endsWith(':base'));
+  const roadGuide = entityParts(automatic, 'avenue').find(({ id }) => id.endsWith(':guide'));
+  const parkingStripes = entityParts(automatic, 'parking').filter(({ id }) => id.includes(':stripe-'));
+
+  assert.equal(roadBase.color, '#3f4a54');
+  assert.equal(roadGuide.color, '#eee5c6');
+  assert.notEqual(roadGuide.color, roadBase.color, 'default centerline must contrast with asphalt');
+  assert.equal(parkingStripes.length, 4);
+  assert.ok(parkingStripes.every(({ color }) => color === '#e6ddbe'));
+
+  const authored = compile(
+    'P rd avenue @0,0,0 s=8,0.08,24',
+    'M avenue wd',
+  );
+  const authoredGuide = entityParts(authored, 'avenue').find(({ id }) => id.endsWith(':guide'));
+  assert.equal(authoredGuide.color, '#c28c5e', 'an authored material still controls the marking tint');
+});
+
 test('named cast use a grounded high-fidelity body while extras retain the cheap icon', () => {
   const result = compile('C ava @0,0,0 label="Ava"', 'X 1 @3,0,0');
   const castParts = entityParts(result, 'ava');

@@ -88,6 +88,7 @@
     "maxDevicePixelRatio": 1.5,
     "postProcessingDefault": false,
     "shadowsDefault": "single-directional",
+    "shadowMapDefaultDimension": 512,
     "labelRenderer": "single-overlay-canvas",
     "entityLabelsRequired": true,
     "personLabelsRequired": true

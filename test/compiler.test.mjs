@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compileSpatialLang, SpatialLangSemanticError } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
+import { loadExecutionProfile } from '../src/profile/resource-planner.mjs';
 
 const HEADER = 'W seed=73 u=m tod=dusk';
 const registry = await loadRegistry();
+const profile = loadExecutionProfile();
 
 test('registry reflects every enumerated corrected-map catalog code', () => {
   assert.equal(registry.version, '3.8.0');
@@ -41,9 +43,10 @@ test('compiles a labeled low-RAM scene with person names over every person', () 
   assert.equal(gpu.fixedBeautyDrawCalls, 3);
   assert.equal(gpu.beautyDrawCallsPerFrame, gpu.uniqueGeometryKeys + 3);
   assert.equal(gpu.beautyDrawCallsPerFrame + gpu.shadowDrawCallsPerFrame, gpu.drawCallsPerFrame);
-  assert.equal(gpu.shadowMapColorBytes, 2048 * 2048 * 4);
-  assert.equal(gpu.shadowMapDepthBytes, 2048 * 2048 * 4);
-  assert.equal(gpu.shadowMapBytes, 2048 * 2048 * 8);
+  const shadowDimension = profile.render.shadowMapDefaultDimension;
+  assert.equal(gpu.shadowMapColorBytes, shadowDimension * shadowDimension * 4);
+  assert.equal(gpu.shadowMapDepthBytes, shadowDimension * shadowDimension * 4);
+  assert.equal(gpu.shadowMapBytes, shadowDimension * shadowDimension * 8);
 });
 
 test('same source and seed compile to byte-equivalent Scene IR and canonical source', () => {

@@ -4,6 +4,7 @@ import { compileSpatialLang } from '../src/mtl/compiler.mjs';
 import { loadRegistry } from '../src/registry.mjs';
 import {
   CITY_CONTEXT_EXTENT_M,
+  CITY_MAX_DISTRICT_FILL,
   planCity,
   planCityFromStatement,
 } from '../src/pcg/city.mjs';
@@ -276,6 +277,20 @@ test('explicit settlement density jointly changes population stock, lot size, an
   assert.equal(explicit.modules.filter((id) => id.includes('.hs')).length, 3);
   assert.equal(explicit.modules.filter((id) => id.includes('.sy')).length, 1);
   assert.equal(explicit.modules.filter((id) => id.includes('.pz')).length, 0);
+});
+
+test('district fill and morphology add bounded, independently degradable regional fabric', () => {
+  const dense = planCity({ ruleId: 'fabric1', args: { pop: 5_000_000, dn: 18, fill: 3, morph: 'urban' }, seed: 7001 });
+  const sparse = planCity({ ruleId: 'fabric1', args: { pop: 5_000_000, dn: 18, fill: 0, morph: 'rural' }, seed: 7001 });
+
+  assert.equal(dense.morphology, 'urban');
+  assert.equal(sparse.morphology, 'rural');
+  assert.equal(dense.streetPattern, 'urban-warped-grid');
+  assert.equal(sparse.streetPattern, 'rural-branching');
+  assert.ok(dense.districtFill.length > 0);
+  assert.ok(dense.districtFill.length <= CITY_MAX_DISTRICT_FILL);
+  assert.ok(dense.districtFill.every((entity) => entity.role === 'district-fill' && entity.lod === 'far'));
+  assert.equal(sparse.districtFill.length, 0);
 });
 
 test('natural solve reserves barren zones and emits seeded terrain and vegetation', () => {

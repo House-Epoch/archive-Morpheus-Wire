@@ -24,6 +24,12 @@ const ROAD_WIDTH_M = Object.freeze({
   metro: 14,
 });
 
+// Secondary district massing is deliberately capped.  It makes a dense
+// regional overview read as a city without turning the bounded preview stock
+// into a literal census or consuming the low-RAM scene budget.
+export const CITY_MAX_DISTRICT_FILL = 72;
+const MORPHOLOGIES = Object.freeze(['rural', 'suburban', 'urban']);
+
 /**
  * Normative v3.8 settlement population curve.
  *
@@ -125,6 +131,10 @@ function inferredRoadTier(density) {
   return 'lane';
 }
 
+// Population gives the settlement its baseline stock; an explicit density
+// modifier must also change its land-use intensity, lot size, and capacity.
+// Keep this adjustment bounded so an authored density remains a control, not a
+// request for an unbounded census preview.
 function densityAdjustedRoadTier(populationTier, densityDelta) {
   const shift = clamp(Math.trunc(densityDelta / 4), -2, 2);
   return ROAD_TIER_ORDER[clamp(tierIndex(populationTier) + shift, 0, ROAD_TIER_ORDER.length - 1)];
@@ -148,6 +158,52 @@ function densityAdjustedStock(populationStock, args, density) {
     roadTier: densityAdjustedRoadTier(populationStock.roadTier, densityDelta),
     lotM: quantize(clamp(populationStock.lotM - densityDelta * 1.25, 8, 42), 1),
   };
+}
+
+function inferredMorphology(density) {
+  if (density <= 3) return 'rural';
+  if (density <= 8) return 'suburban';
+  return 'urban';
+}
+
+function morphologyArg(args, density) {
+  const value = args?.morph;
+  if (value === undefined || value === null || value === 'auto') return inferredMorphology(density);
+  const morphology = String(value);
+  if (MORPHOLOGIES.includes(morphology)) return morphology;
+  const error = new Error('R city argument morph is out of range');
+  error.code = 'MCG310';
+  throw error;
+}
+
+function defaultFillLevel(density) {
+  // Rural and ordinary suburban settlements stay deliberately sparse.  A
+  // high-density default gets enough broad, low-detail fabric for the skyline
+  // and street hierarchy to remain legible in overview snapshots.
+  if (density >= 15) return 2;
+  if (density >= 9) return 1;
+  return 0;
+}
+
+function districtFillTarget(fillLevel, density, morphology) {
+  if (fillLevel <= 0) return 0;
+  const densityBase = density <= 3
+    ? 4
+    : density <= 8
+      ? 10
+      : density <= 12
+        ? 18
+        : density <= 16
+          ? 28
+          : 36;
+  const morphologyMultiplier = morphology === 'rural' ? 0.62 : morphology === 'suburban' ? 0.82 : 1;
+  const levelMultiplier = fillLevel === 1 ? 1 : fillLevel === 2 ? 1.55 : 2.05;
+  const levelAllowance = fillLevel === 1 ? 0 : fillLevel === 2 ? 4 : 8;
+  return clamp(
+    Math.round(densityBase * morphologyMultiplier * levelMultiplier + levelAllowance),
+    0,
+    CITY_MAX_DISTRICT_FILL,
+  );
 }
 
 function pointKey(point) {
@@ -183,13 +239,15 @@ function createSeedStreams(seed, ruleId) {
     density: deriveSeed(seed, 'settlement', ruleId, 'density'),
     parcels: deriveSeed(seed, 'settlement', ruleId, 'parcels'),
     buildings: deriveSeed(seed, 'settlement', ruleId, 'buildings'),
+    massing: deriveSeed(seed, 'settlement', ruleId, 'massing'),
+    districtFill: deriveSeed(seed, 'settlement', ruleId, 'district-fill'),
     infrastructure: deriveSeed(seed, 'settlement', ruleId, 'infrastructure'),
     terrain: deriveSeed(seed, 'settlement', ruleId, 'terrain'),
     vegetation: deriveSeed(seed, 'settlement', ruleId, 'vegetation'),
   });
 }
 
-function buildDensityField({ basePosition, density, extentM, seed }) {
+function buildDensityField({ basePosition, density, extentM, seed, massingSeed }) {
   const rng = seeded(seed);
   const count = clamp(2 + Math.floor(density / 5), 2, 6);
   const centers = [{
@@ -210,6 +268,34 @@ function buildDensityField({ basePosition, density, extentM, seed }) {
       strength: rounded(0.42 + rng() * 0.34),
     });
   }
+  // A district owns a small set of coherent massing biases.  Individual lots
+  // still receive independent jitter below, but nearby structures share a
+  // recognizable width/depth/height family rather than reading as cloned
+  // random boxes.
+  const massingByCore = new Map(centers.map((center) => {
+    const profileRng = seeded(deriveSeed(massingSeed ?? seed, 'core-massing', center.id));
+    const profile = Object.freeze({
+      id: center.id,
+      frontageScale: rounded(0.84 + profileRng() * 0.38),
+      depthScale: rounded(0.84 + profileRng() * 0.36),
+      heightScale: rounded(0.82 + profileRng() * 0.46),
+      heightBias: rounded(-0.18 + profileRng() * 0.36),
+      towerBias: rounded(0.82 + profileRng() * 0.42),
+    });
+    return [center.id, profile];
+  }));
+  const nearestCenter = (x, z) => {
+    let best = centers[0];
+    let bestDistance = Infinity;
+    for (const center of centers) {
+      const distanceSquared = (x - center.x) ** 2 + (z - center.z) ** 2;
+      if (distanceSquared < bestDistance || (distanceSquared === bestDistance && center.id < best.id)) {
+        best = center;
+        bestDistance = distanceSquared;
+      }
+    }
+    return best;
+  };
   const sample = (x, z) => {
     let value = 0.035 + density / 100;
     for (const center of centers) {
@@ -218,9 +304,17 @@ function buildDensityField({ basePosition, density, extentM, seed }) {
     }
     return clamp(value, 0, 1);
   };
-  const nearestCore = (x, z) => [...centers]
-    .sort((left, right) => Math.hypot(x - left.x, z - left.z) - Math.hypot(x - right.x, z - right.z))[0].id;
-  return { centers: Object.freeze(centers.map((center) => Object.freeze(center))), sample, nearestCore };
+  const nearestCore = (x, z) => nearestCenter(x, z).id;
+  const profileFor = (x, z) => massingByCore.get(nearestCore(x, z));
+  return {
+    centers: Object.freeze(centers.map((center) => Object.freeze({
+      ...center,
+      massing: massingByCore.get(center.id),
+    }))),
+    sample,
+    nearestCore,
+    profileFor,
+  };
 }
 
 function disclosureRadius(disclosure) {
@@ -228,33 +322,84 @@ function disclosureRadius(disclosure) {
   return Math.hypot(Number(size[0] ?? 10), Number(size[2] ?? 10)) / 2;
 }
 
-function buildNaturalZones({ root, basePosition, extentM, density, seed, disclosures }) {
+const PROTECTED_ZONE_ROAD_CLEARANCE_M = 3;
+const MIN_PROTECTED_ZONE_RADIUS_M = 24;
+
+function zoneCandidateIsClear(zone, disclosures, roads) {
+  const disclosureConflict = disclosures.some((item) => {
+    const position = item.position ?? zone.center;
+    return Math.hypot(position[0] - zone.center[0], position[2] - zone.center[2])
+      < Math.max(zone.radiusM[0], zone.radiusM[1]) + disclosureRadius(item) + 20;
+  });
+  return !disclosureConflict && !roads.some((road) => roadCrossesZone(zone, road));
+}
+
+function buildNaturalZones({ root, basePosition, extentM, density, seed, disclosures, roads = [] }) {
   const rng = seeded(seed);
   const zoneCount = density <= 3 ? 6 : density <= 8 ? 5 : 4;
   const zones = [];
   for (let index = 0; index < zoneCount; index += 1) {
     const type = index === 0 || (index > 1 && index % 3 === 0) ? 'barren' : index % 2 === 0 ? 'meadow' : 'greenbelt';
-    let angle = (index / zoneCount) * Math.PI * 2 + (rng() - 0.5) * 0.5;
+    const initialAngle = (index / zoneCount) * Math.PI * 2 + (rng() - 0.5) * 0.5;
     const radial = extentM * (0.29 + rng() * 0.12);
-    let x = quantize(basePosition[0] + Math.cos(angle) * radial);
-    let z = quantize(basePosition[2] + Math.sin(angle) * radial);
-    const radiusX = quantize(75 + rng() * 115 + (density <= 3 ? 45 : 0), 1);
-    const radiusZ = quantize(65 + rng() * 105 + (density <= 3 ? 35 : 0), 1);
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const conflicts = disclosures.some((item) => {
-        const position = item.position ?? basePosition;
-        return Math.hypot(position[0] - x, position[2] - z) < Math.max(radiusX, radiusZ) + disclosureRadius(item) + 20;
-      });
-      if (!conflicts) break;
+    const initialRadiusX = quantize(75 + rng() * 115 + (density <= 3 ? 45 : 0), 1);
+    const initialRadiusZ = quantize(65 + rng() * 105 + (density <= 3 ? 35 : 0), 1);
+    let angle = initialAngle;
+    let radiusX = initialRadiusX;
+    let radiusZ = initialRadiusZ;
+    let accepted = null;
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      const x = quantize(basePosition[0] + Math.cos(angle) * radial);
+      const z = quantize(basePosition[2] + Math.sin(angle) * radial);
+      const candidate = { center: [x, basePosition[1], z], radiusM: [radiusX, radiusZ] };
+      if (zoneCandidateIsClear(candidate, disclosures, roads)) {
+        accepted = candidate;
+        break;
+      }
       angle += 0.43;
-      x = quantize(basePosition[0] + Math.cos(angle) * radial);
-      z = quantize(basePosition[2] + Math.sin(angle) * radial);
+      // Dense blocks can only preserve a protected pocket between streets.
+      // Shrink deterministically rather than allowing a road to cut through it.
+      if (attempt > 0 && attempt % 4 === 3) {
+        radiusX = quantize(Math.max(density >= 9 ? 42 : 58, radiusX * 0.78), 1);
+        radiusZ = quantize(Math.max(density >= 9 ? 42 : 52, radiusZ * 0.78), 1);
+      }
     }
+
+    // Do not trade a protected natural area for a road clash. A compact,
+    // deterministic reserve search preserves coverage where a broad zone cannot
+    // fit; if the network genuinely leaves no corridor-clear pocket, omit the
+    // zone rather than emitting invalid protected geometry.
+    if (!accepted) {
+      const reserveScales = [0.68, 0.52, 0.38, 0.28];
+      const reserveRadials = [0.18, 0.28, 0.38, 0.48];
+      for (const scale of reserveScales) {
+        if (accepted) break;
+        const compactRadiusX = quantize(Math.max(MIN_PROTECTED_ZONE_RADIUS_M, initialRadiusX * scale), 1);
+        const compactRadiusZ = quantize(Math.max(MIN_PROTECTED_ZONE_RADIUS_M, initialRadiusZ * scale), 1);
+        for (let slot = 0; slot < 24; slot += 1) {
+          const reserveAngle = initialAngle + (slot * 2.399963229728653) + index * 0.31;
+          const reserveRadial = extentM * reserveRadials[(slot + index) % reserveRadials.length];
+          const candidate = {
+            center: [
+              quantize(basePosition[0] + Math.cos(reserveAngle) * reserveRadial),
+              basePosition[1],
+              quantize(basePosition[2] + Math.sin(reserveAngle) * reserveRadial),
+            ],
+            radiusM: [compactRadiusX, compactRadiusZ],
+          };
+          if (!zoneCandidateIsClear(candidate, disclosures, roads)) continue;
+          accepted = candidate;
+          break;
+        }
+      }
+    }
+
+    if (!accepted) continue;
     zones.push(Object.freeze({
       id: root + '.zone' + (index + 1),
       type,
-      center: Object.freeze([x, basePosition[1], z]),
-      radiusM: Object.freeze([radiusX, radiusZ]),
+      center: Object.freeze([...accepted.center]),
+      radiusM: Object.freeze([...accepted.radiusM]),
       occupied: false,
       vegetationDensity: type === 'barren' ? 0.02 : type === 'meadow' ? 0.32 : 0.68,
       protected: true,
@@ -269,7 +414,16 @@ function zoneContains(zone, x, z, margin = 0) {
   return ((x - zone.center[0]) / rx) ** 2 + ((z - zone.center[2]) / rz) ** 2 <= 1;
 }
 
-function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, seed }) {
+function roadCrossesZone(zone, road) {
+  // The zone is elliptical, but its enclosing circle gives a conservative
+  // corridor test: no road that could intersect the ellipse can pass this
+  // check. Unlike segment sampling it cannot miss a narrow diagonal crossing.
+  const zoneRadius = Math.max(zone.radiusM[0], zone.radiusM[1]);
+  const corridorRadius = (road.width ?? ROAD_WIDTH_M.local) / 2 + PROTECTED_ZONE_ROAD_CLEARANCE_M;
+  return pointToSegmentDistance(zone.center[0], zone.center[2], road.a, road.b) < zoneRadius + corridorRadius;
+}
+
+function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, morphology, seed, disclosures = [] }) {
   const rng = seeded(seed);
   const segments = [];
   const dedupe = new Set();
@@ -291,9 +445,23 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, seed
     dedupe.add(key);
     segments.push({ a, b, tier, kind });
   };
+  const splitAt = (segment, point) => {
+    const index = segments.indexOf(segment);
+    if (index < 0) return point;
+    const t = segmentProjection(point[0], point[1], segment).t;
+    if (t <= 0.015) return segment.a;
+    if (t >= 0.985) return segment.b;
+    const attachment = [quantize(point[0]), quantize(point[1])];
+    const first = { a: segment.a, b: attachment, tier: segment.tier, kind: segment.kind };
+    const second = { a: attachment, b: segment.b, tier: segment.tier, kind: segment.kind };
+    segments.splice(index, 1, first, second);
+    dedupe.add([pointKey(first.a), pointKey(first.b)].sort().join('|'));
+    dedupe.add([pointKey(second.a), pointKey(second.b)].sort().join('|'));
+    return attachment;
+  };
 
   let pattern;
-  if (density <= 3) {
+  if (morphology === 'rural') {
     pattern = 'rural-branching';
     const points = [-1, -0.56, 0, 0.56, 1].map((factor, index) => [
       center[0] + factor * half,
@@ -307,7 +475,7 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, seed
     }
     add(points[2], [points[2][0] + (rng() - 0.5) * 70, bounds.minZ], lowerTier(roadTier), 'cross-route');
     add(points[2], [points[2][0] + (rng() - 0.5) * 70, bounds.maxZ], lowerTier(roadTier), 'cross-route');
-  } else if (density <= 8) {
+  } else if (morphology === 'suburban') {
     pattern = 'suburban-organic';
     const topology = rng() < 0.5 ? 'branching' : 'loop';
     if (topology === 'loop') {
@@ -350,9 +518,8 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, seed
         add(center, ring[index], lowerTier(roadTier), 'local-connector');
       }
     } else {
-      // Four independently distorted arms form a connected tree whose arterial
-      // leaves reach the one-mile boundary. Side branches create irregular
-      // cul-de-sac occupancy without silently reintroducing a fixed ring.
+      // Distorted arms retain naturally sparse branching without silently
+      // reverting every suburban seed to a looped cul-de-sac pattern.
       const phase = (rng() - 0.5) * 0.22;
       for (let arm = 0; arm < 4; arm += 1) {
         const angle = phase + arm * (Math.PI / 2) + (rng() - 0.5) * 0.12;
@@ -416,6 +583,32 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, seed
     }
   }
 
+  // Fixed authored landmarks must have physical as well as semantic access.
+  // The regional network is solved before parcels, so a small local spur joins
+  // each remote disclosure to its nearest backbone without moving the authored
+  // building or imposing a uniform street grid around it.
+  for (const disclosure of [...disclosures].sort((left, right) => String(left.id).localeCompare(String(right.id)))) {
+    const position = disclosure?.position ?? basePosition;
+    if (!Array.isArray(position) || position.length < 3 || !segments.length) continue;
+    let nearest = null;
+    for (const segment of segments) {
+      const projection = segmentProjection(position[0], position[2], segment);
+      if (!nearest || projection.distance < nearest.distance) nearest = { segment, ...projection };
+    }
+    if (!nearest) continue;
+    const clearance = disclosureRadius(disclosure) + (ROAD_WIDTH_M.local / 2) + 3;
+    if (nearest.distance <= clearance + 2) continue;
+    const dx = position[0] - nearest.point[0];
+    const dz = position[2] - nearest.point[1];
+    const distance = Math.hypot(dx, dz) || 1;
+    const attachment = splitAt(nearest.segment, nearest.point);
+    const endpoint = [
+      attachment[0] + (dx / distance) * Math.max(6, distance - clearance),
+      attachment[1] + (dz / distance) * Math.max(6, distance - clearance),
+    ];
+    add(attachment, endpoint, lowerTier(roadTier), 'disclosure-access');
+  }
+
   const nodesByKey = new Map();
   const nodeFor = (point) => {
     const key = pointKey(point);
@@ -446,7 +639,13 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, seed
       Object.freeze([segment.a[0], basePosition[1], segment.a[1]]),
       Object.freeze([segment.b[0], basePosition[1], segment.b[1]]),
     ]);
-    const labelPrefix = segment.kind === 'arterial' || segment.kind === 'spine' ? 'Arterial Road' : segment.kind === 'collector-spoke' ? 'Collector Road' : 'Street';
+    const labelPrefix = segment.kind === 'arterial' || segment.kind === 'spine'
+      ? 'Arterial Road'
+      : segment.kind === 'collector-spoke'
+        ? 'Collector Road'
+        : segment.kind === 'disclosure-access'
+          ? 'Access Street'
+          : 'Street';
     return {
       id,
       a: segment.a,
@@ -482,7 +681,7 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, seed
     roadIds: Object.freeze([...node.roadIds].sort()),
     degree: node.roadIds.length,
   }));
-  return { pattern, bounds, roads, nodes };
+  return { pattern, morphology, bounds, roads, nodes };
 }
 
 function buildParcelCandidates({ roads, densityField, zones, density, lotM, seed }) {
@@ -513,6 +712,7 @@ function buildParcelCandidates({ roads, densityField, zones, density, lotM, seed
           t: rounded(t),
           localDensity: rounded(localDensity),
           clusterId: densityField.nearestCore(x, z),
+          massing: densityField.profileFor(x, z),
           score: rounded(score),
           tie: localRng(),
         });
@@ -544,19 +744,63 @@ const PLAZA_ARCHETYPES = Object.freeze([
   Object.freeze([34, 0.08, 34]),
 ]);
 
-function buildingSize(code, density, localDensity, seed) {
+function buildingSize(code, density, localDensity, seed, massing = null) {
   const rng = seeded(seed);
-  const normalized = clamp(density / 20 * 0.68 + localDensity * 0.32, 0, 1);
+  const profile = massing ?? {
+    frontageScale: 1,
+    depthScale: 1,
+    heightScale: 1,
+    heightBias: 0,
+    towerBias: 1,
+  };
+  const normalized = clamp(density / 20 * 0.68 + localDensity * 0.32 + profile.heightBias * 0.2, 0, 1);
+  const breadthJitter = 0.9 + rng() * 0.22;
+  const depthJitter = 0.9 + rng() * 0.22;
+  const heightJitter = 0.86 + rng() * 0.3;
   if (code === 'sy') {
-    const index = clamp(Math.floor(normalized * TOWER_ARCHETYPES.length + rng() * 0.45), 0, TOWER_ARCHETYPES.length - 1);
-    return [...TOWER_ARCHETYPES[index]];
+    const index = clamp(Math.floor(normalized * TOWER_ARCHETYPES.length + rng() * 0.62), 0, TOWER_ARCHETYPES.length - 1);
+    const base = TOWER_ARCHETYPES[index];
+    return [
+      quantize(clamp(base[0] * profile.frontageScale * breadthJitter, 9, 27), 0.25),
+      quantize(clamp(base[1] * profile.heightScale * profile.towerBias * heightJitter, 22, 142), 0.25),
+      quantize(clamp(base[2] * profile.depthScale * depthJitter, 9, 27), 0.25),
+    ];
   }
   if (code === 'pz') {
-    const index = clamp(Math.floor((1 - normalized) * PLAZA_ARCHETYPES.length + rng() * 0.35), 0, PLAZA_ARCHETYPES.length - 1);
-    return [...PLAZA_ARCHETYPES[index]];
+    const index = clamp(Math.floor((1 - normalized) * PLAZA_ARCHETYPES.length + rng() * 0.45), 0, PLAZA_ARCHETYPES.length - 1);
+    const base = PLAZA_ARCHETYPES[index];
+    return [
+      quantize(clamp(base[0] * profile.frontageScale * breadthJitter, 16, 44), 0.25),
+      base[1],
+      quantize(clamp(base[2] * profile.depthScale * depthJitter, 16, 44), 0.25),
+    ];
   }
-  const index = clamp(Math.floor(normalized * HOUSE_ARCHETYPES.length + rng() * 0.45), 0, HOUSE_ARCHETYPES.length - 1);
-  return [...HOUSE_ARCHETYPES[index]];
+  const index = clamp(Math.floor(normalized * HOUSE_ARCHETYPES.length + rng() * 0.62), 0, HOUSE_ARCHETYPES.length - 1);
+  const base = HOUSE_ARCHETYPES[index];
+  return [
+    quantize(clamp(base[0] * profile.frontageScale * breadthJitter, 7, 25), 0.25),
+    quantize(clamp(base[1] * profile.heightScale * heightJitter, 3.5, 24), 0.25),
+    quantize(clamp(base[2] * profile.depthScale * depthJitter, 6, 22), 0.25),
+  ];
+}
+
+function districtFillSize(code, density, localDensity, seed, massing) {
+  const base = buildingSize(code, density, localDensity, seed, massing);
+  const rng = seeded(deriveSeed(seed, 'district-envelope'));
+  if (code === 'sy') {
+    return [
+      quantize(clamp(base[0] * (0.95 + rng() * 0.15), 9, 28), 0.25),
+      quantize(clamp(base[1] * (0.9 + rng() * 0.2), 22, 150), 0.25),
+      quantize(clamp(base[2] * (0.95 + rng() * 0.15), 9, 28), 0.25),
+    ];
+  }
+  // Secondary fabric reads as blocks and apartment courts in an overview,
+  // while retaining the catalog's normal `hs` building semantic.
+  return [
+    quantize(clamp(base[0] * (1.05 + rng() * 0.26), 8, 30), 0.25),
+    quantize(clamp(base[1] * (1.1 + rng() * 0.45), 4, 30), 0.25),
+    quantize(clamp(base[2] * (1.05 + rng() * 0.26), 7, 27), 0.25),
+  ];
 }
 
 function modulesOverlap(position, size, modules) {
@@ -567,190 +811,16 @@ function modulesOverlap(position, size, modules) {
 }
 
 function collidesOtherRoad(position, size, assignedRoad, roads) {
-  const footprintHalf = Math.min(size[0], size[2]) / 2;
+  // A circumscribed footprint is conservative across every yaw. The former
+  // minor-axis shortcut let rotated rectangular buildings cut through a
+  // neighboring corridor in ring and warped-grid plans.
+  const footprintRadius = Math.hypot(size[0], size[2]) / 2;
   for (const road of roads) {
     if (road.id === assignedRoad.id) continue;
-    const clearance = footprintHalf + road.width / 2 + 1.5;
+    const clearance = footprintRadius + road.width / 2 + 1.5;
     if (pointToSegmentDistance(position[0], position[2], road.a, road.b) < clearance) return true;
   }
   return false;
-}
-
-function nearestRoad(position, roads) {
-  let best = null;
-  for (const road of roads) {
-    const projection = segmentProjection(position[0], position[2], road);
-    if (!best || projection.distance < best.distance) best = { road, ...projection };
-  }
-  return best;
-}
-
-function createDisclosureModule(disclosure, root, basePosition) {
-  if (!disclosure?.id || !String(disclosure.id).startsWith(root + '.')) return null;
-  const code = disclosure.code === 'sy' || disclosure.code === 'pz' ? disclosure.code : 'hs';
-  const fallback = code === 'sy' ? [14, 42, 14] : code === 'pz' ? [24, 0.08, 24] : [14, 6, 11];
-  const size = [...(disclosure.size ?? fallback)];
-  return {
-    code,
-    id: disclosure.id,
-    position: [...(disclosure.position ?? basePosition)],
-    size,
-    label: disclosure.label ?? 'Disclosed ' + disclosure.id,
-    aliases: [],
-    role: 'module',
-    disclosed: true,
-    lod: 'shell',
-    footprintM2: rounded(size[0] * size[2]),
-  };
-}
-
-function placeModules({ root, basePosition, counts, density, candidates, roads, zones, buildingSeed, disclosures }) {
-  const modules = disclosures.map((item) => createDisclosureModule(item, root, basePosition)).filter(Boolean);
-  const lots = [];
-  const usedCandidates = new Set();
-  const generatedSpecs = [];
-  // High-impact uses claim the strongest frontage first; IDs remain stable by type.
-  for (let index = 1; index <= counts.sy; index += 1) generatedSpecs.push({ code: 'sy', index, id: root + '.sy' + index, priority: 0 });
-  for (let index = 1; index <= counts.pz; index += 1) generatedSpecs.push({ code: 'pz', index, id: root + '.pz' + index, priority: 1 });
-  for (let index = 1; index <= counts.hs; index += 1) generatedSpecs.push({ code: 'hs', index, id: root + '.hs' + index, priority: 2 });
-
-  const disclosedIds = new Set(modules.map((module) => module.id));
-  for (const spec of generatedSpecs) {
-    if (disclosedIds.has(spec.id)) continue;
-    const ordered = spec.code === 'sy'
-      ? candidates
-      : spec.code === 'pz'
-        ? [...candidates].sort((left, right) => (right.road.width - left.road.width) || right.score - left.score || left.id.localeCompare(right.id))
-        : candidates;
-    let chosen = null;
-    let chosenSize = null;
-    let chosenPosition = null;
-    let chosenSetback = null;
-    for (const candidate of ordered) {
-      if (usedCandidates.has(candidate.id)) continue;
-      const size = buildingSize(spec.code, density, candidate.localDensity, deriveSeed(buildingSeed, spec.code, spec.index));
-      const setback = quantize((density <= 3 ? 8 : density <= 8 ? 5 : 3) + (spec.code === 'pz' ? 3 : 0), 0.5);
-      const offset = candidate.road.width / 2 + setback + size[2] / 2;
-      const position = [
-        quantize(candidate.point[0] + candidate.normal[0] * candidate.side * offset),
-        basePosition[1],
-        quantize(candidate.point[1] + candidate.normal[1] * candidate.side * offset),
-      ];
-      if (zones.some((zone) => zoneContains(zone, position[0], position[2], Math.max(size[0], size[2]) / 2))) continue;
-      if (modulesOverlap(position, size, modules)) continue;
-      if (collidesOtherRoad(position, size, candidate.road, roads)) continue;
-      chosen = candidate;
-      chosenSize = size;
-      chosenPosition = position;
-      chosenSetback = setback;
-      break;
-    }
-    if (!chosen) {
-      // Extremely unusual authored stock/density combinations may exhaust the
-      // collision-clean pool. Preserve bounded stock by selecting the first
-      // non-overlapping frontage while still never placing on its serving road.
-      for (const candidate of candidates) {
-        if (usedCandidates.has(candidate.id)) continue;
-        const size = buildingSize(spec.code, density, candidate.localDensity, deriveSeed(buildingSeed, spec.code, spec.index));
-        const setback = quantize((density <= 3 ? 8 : density <= 8 ? 5 : 3) + (spec.code === 'pz' ? 3 : 0), 0.5);
-        const offset = candidate.road.width / 2 + setback + size[2] / 2;
-        const position = [
-          quantize(candidate.point[0] + candidate.normal[0] * candidate.side * offset),
-          basePosition[1],
-          quantize(candidate.point[1] + candidate.normal[1] * candidate.side * offset),
-        ];
-        if (modulesOverlap(position, size, modules)) continue;
-        chosen = candidate;
-        chosenSize = size;
-        chosenPosition = position;
-        chosenSetback = setback;
-        break;
-      }
-    }
-    if (!chosen) continue;
-    usedCandidates.add(chosen.id);
-    const faceDx = chosen.point[0] - chosenPosition[0];
-    const faceDz = chosen.point[1] - chosenPosition[2];
-    const yaw = rounded((Math.atan2(faceDx, faceDz) * 180) / Math.PI);
-    const label = spec.code === 'hs' ? 'House ' + spec.index : spec.code === 'sy' ? 'Tower ' + spec.index : 'Plaza ' + spec.index;
-    const module = {
-      code: spec.code,
-      id: spec.id,
-      position: chosenPosition,
-      size: chosenSize,
-      rotation: [yaw, 0, 0],
-      label,
-      aliases: spec.index === 1 ? [spec.code === 'hs' ? 'house' : spec.code === 'sy' ? 'tower' : 'plaza'] : [],
-      role: 'module',
-      lod: 'shell',
-      frontageRoadId: chosen.road.id,
-      localDensity: chosen.localDensity,
-      clusterId: chosen.clusterId,
-      footprintM2: rounded(chosenSize[0] * chosenSize[2]),
-    };
-    modules.push(module);
-    lots.push(Object.freeze({
-      id: root + '.lot.' + spec.code + spec.index,
-      buildingId: module.id,
-      roadId: chosen.road.id,
-      position: Object.freeze([...chosenPosition]),
-      size: Object.freeze([chosenSize[0] + chosenSetback * 2, chosenSize[2] + chosenSetback * 2]),
-      frontagePoint: Object.freeze([chosen.point[0], basePosition[1], chosen.point[1]]),
-      frontageDistanceM: rounded(chosen.road.width / 2 + chosenSetback + chosenSize[2] / 2),
-      setbackM: chosenSetback,
-      yaw,
-      localDensity: chosen.localDensity,
-      clusterId: chosen.clusterId,
-      occupied: true,
-    }));
-  }
-
-  for (const module of modules) {
-    if (!module.disclosed) {
-      const frontageRoad = roads.find((road) => road.id === module.frontageRoadId);
-      if (frontageRoad && !frontageRoad.connects.includes(module.id)) frontageRoad.connects.push(module.id);
-      if (frontageRoad) frontageRoad.entity.connects = frontageRoad.connects;
-      continue;
-    }
-    const nearest = nearestRoad(module.position, roads);
-    if (!nearest) continue;
-    if (!nearest.road.connects.includes(module.id)) nearest.road.connects.push(module.id);
-    nearest.road.entity.connects = nearest.road.connects;
-    module.frontageRoadId = nearest.road.id;
-    module.localDensity = null;
-    module.clusterId = null;
-    lots.push(Object.freeze({
-      id: root + '.lot.disclosed.' + module.id.split('.').at(-1),
-      buildingId: module.id,
-      roadId: nearest.road.id,
-      position: Object.freeze([...module.position]),
-      size: Object.freeze([module.size[0], module.size[2]]),
-      frontagePoint: Object.freeze([nearest.point[0], basePosition[1], nearest.point[1]]),
-      frontageDistanceM: rounded(nearest.distance),
-      setbackM: null,
-      yaw: module.rotation?.[0] ?? 0,
-      localDensity: null,
-      clusterId: null,
-      occupied: true,
-      disclosed: true,
-    }));
-  }
-
-  const vacantLots = candidates
-    .filter((candidate) => !usedCandidates.has(candidate.id))
-    .slice(0, 256)
-    .map((candidate, index) => Object.freeze({
-      id: root + '.vacant' + (index + 1),
-      roadId: candidate.road.id,
-      frontagePoint: Object.freeze([candidate.point[0], basePosition[1], candidate.point[1]]),
-      normal: Object.freeze([...candidate.normal]),
-      side: candidate.side,
-      t: candidate.t,
-      localDensity: candidate.localDensity,
-      clusterId: candidate.clusterId,
-      occupied: false,
-    }));
-  return { modules, lots: Object.freeze(lots), vacantLots: Object.freeze(vacantLots), candidateCount: candidates.length };
 }
 
 function footprintSupportForRoad(size, yawDegrees, road) {
@@ -846,9 +916,285 @@ function roadsidePosition({
       }
     }
   }
-  // Callers omit this item or try another frontage candidate. Never preserve
-  // a requested count by falling back into a road, module, or prior fixture.
   return null;
+}
+
+function nearestRoad(position, roads) {
+  let best = null;
+  for (const road of roads) {
+    const projection = segmentProjection(position[0], position[2], road);
+    if (!best || projection.distance < best.distance) best = { road, ...projection };
+  }
+  return best;
+}
+
+function createDisclosureModule(disclosure, root, basePosition) {
+  if (!disclosure?.id || !String(disclosure.id).startsWith(root + '.')) return null;
+  const code = disclosure.code === 'sy' || disclosure.code === 'pz' ? disclosure.code : 'hs';
+  const fallback = code === 'sy' ? [14, 42, 14] : code === 'pz' ? [24, 0.08, 24] : [14, 6, 11];
+  const size = [...(disclosure.size ?? fallback)];
+  return {
+    code,
+    id: disclosure.id,
+    position: [...(disclosure.position ?? basePosition)],
+    size,
+    label: disclosure.label ?? 'Disclosed ' + disclosure.id,
+    aliases: [],
+    role: 'module',
+    disclosed: true,
+    lod: 'shell',
+    footprintM2: rounded(size[0] * size[2]),
+  };
+}
+
+function placeModules({
+  root,
+  basePosition,
+  counts,
+  density,
+  morphology,
+  fillLevel,
+  candidates,
+  roads,
+  zones,
+  buildingSeed,
+  districtFillSeed,
+  disclosures,
+}) {
+  const modules = disclosures.map((item) => createDisclosureModule(item, root, basePosition)).filter(Boolean);
+  const districtFill = [];
+  const lots = [];
+  const usedCandidates = new Set();
+  const generatedSpecs = [];
+  // High-impact uses claim the strongest frontage first; IDs remain stable by type.
+  for (let index = 1; index <= counts.sy; index += 1) generatedSpecs.push({ code: 'sy', index, id: root + '.sy' + index, priority: 0 });
+  for (let index = 1; index <= counts.pz; index += 1) generatedSpecs.push({ code: 'pz', index, id: root + '.pz' + index, priority: 1 });
+  for (let index = 1; index <= counts.hs; index += 1) generatedSpecs.push({ code: 'hs', index, id: root + '.hs' + index, priority: 2 });
+
+  const disclosedIds = new Set(modules.map((module) => module.id));
+  for (const spec of generatedSpecs) {
+    if (disclosedIds.has(spec.id)) continue;
+    const ordered = spec.code === 'sy'
+      ? candidates
+      : spec.code === 'pz'
+        ? [...candidates].sort((left, right) => (right.road.width - left.road.width) || right.score - left.score || left.id.localeCompare(right.id))
+        : candidates;
+    let chosen = null;
+    let chosenSize = null;
+    let chosenPosition = null;
+    let chosenSetback = null;
+    for (const candidate of ordered) {
+      if (usedCandidates.has(candidate.id)) continue;
+      const size = buildingSize(spec.code, density, candidate.localDensity, deriveSeed(buildingSeed, spec.code, spec.index), candidate.massing);
+      const setback = quantize((density <= 3 ? 8 : density <= 8 ? 5 : 3) + (spec.code === 'pz' ? 3 : 0), 0.5);
+      const offset = candidate.road.width / 2 + setback + size[2] / 2;
+      const position = [
+        quantize(candidate.point[0] + candidate.normal[0] * candidate.side * offset),
+        basePosition[1],
+        quantize(candidate.point[1] + candidate.normal[1] * candidate.side * offset),
+      ];
+      if (zones.some((zone) => zoneContains(zone, position[0], position[2], Math.max(size[0], size[2]) / 2))) continue;
+      if (modulesOverlap(position, size, modules)) continue;
+      if (collidesOtherRoad(position, size, candidate.road, roads)) continue;
+      chosen = candidate;
+      chosenSize = size;
+      chosenPosition = position;
+      chosenSetback = setback;
+      break;
+    }
+    if (!chosen) {
+      // Extremely unusual authored stock/density combinations may exhaust the
+      // collision-clean pool. Preserve bounded stock by selecting the first
+      // non-overlapping frontage while still never placing on its serving road.
+      for (const candidate of candidates) {
+        if (usedCandidates.has(candidate.id)) continue;
+        const size = buildingSize(spec.code, density, candidate.localDensity, deriveSeed(buildingSeed, spec.code, spec.index), candidate.massing);
+        const setback = quantize((density <= 3 ? 8 : density <= 8 ? 5 : 3) + (spec.code === 'pz' ? 3 : 0), 0.5);
+        const offset = candidate.road.width / 2 + setback + size[2] / 2;
+        const position = [
+          quantize(candidate.point[0] + candidate.normal[0] * candidate.side * offset),
+          basePosition[1],
+          quantize(candidate.point[1] + candidate.normal[1] * candidate.side * offset),
+        ];
+        if (modulesOverlap(position, size, modules)) continue;
+        if (collidesOtherRoad(position, size, candidate.road, roads)) continue;
+        chosen = candidate;
+        chosenSize = size;
+        chosenPosition = position;
+        chosenSetback = setback;
+        break;
+      }
+    }
+    if (!chosen) continue;
+    usedCandidates.add(chosen.id);
+    const faceDx = chosen.point[0] - chosenPosition[0];
+    const faceDz = chosen.point[1] - chosenPosition[2];
+    const yaw = rounded((Math.atan2(faceDx, faceDz) * 180) / Math.PI);
+    const label = spec.code === 'hs' ? 'House ' + spec.index : spec.code === 'sy' ? 'Tower ' + spec.index : 'Plaza ' + spec.index;
+    const module = {
+      code: spec.code,
+      id: spec.id,
+      position: chosenPosition,
+      size: chosenSize,
+      rotation: [yaw, 0, 0],
+      label,
+      aliases: spec.index === 1 ? [spec.code === 'hs' ? 'house' : spec.code === 'sy' ? 'tower' : 'plaza'] : [],
+      role: 'module',
+      lod: 'shell',
+      frontageRoadId: chosen.road.id,
+      localDensity: chosen.localDensity,
+      clusterId: chosen.clusterId,
+      footprintM2: rounded(chosenSize[0] * chosenSize[2]),
+    };
+    modules.push(module);
+    lots.push(Object.freeze({
+      id: root + '.lot.' + spec.code + spec.index,
+      buildingId: module.id,
+      roadId: chosen.road.id,
+      position: Object.freeze([...chosenPosition]),
+      size: Object.freeze([chosenSize[0] + chosenSetback * 2, chosenSize[2] + chosenSetback * 2]),
+      frontagePoint: Object.freeze([chosen.point[0], basePosition[1], chosen.point[1]]),
+      frontageDistanceM: rounded(chosen.road.width / 2 + chosenSetback + chosenSize[2] / 2),
+      setbackM: chosenSetback,
+      yaw,
+      localDensity: chosen.localDensity,
+      clusterId: chosen.clusterId,
+      occupied: true,
+    }));
+  }
+
+  const fillTarget = districtFillTarget(fillLevel, density, morphology);
+  const fillCandidates = candidates
+    .filter((candidate) => !usedCandidates.has(candidate.id))
+    .map((candidate) => {
+      const fillRng = seeded(deriveSeed(districtFillSeed, candidate.id));
+      // Stronger centers get more fabric, but a deterministic local component
+      // breaks the visually artificial "every parcel is occupied" pattern.
+      const priority = candidate.localDensity * (0.8 + density / 80) + fillRng() * 0.38;
+      return { candidate, priority, tie: fillRng() };
+    })
+    .sort((left, right) => right.priority - left.priority || left.tie - right.tie || left.candidate.id.localeCompare(right.candidate.id));
+  const fillCounts = { hs: 0, sy: 0 };
+  for (const item of fillCandidates) {
+    if (districtFill.length >= fillTarget) break;
+    const candidate = item.candidate;
+    if (usedCandidates.has(candidate.id)) continue;
+    const fillSeed = deriveSeed(districtFillSeed, candidate.id, districtFill.length + 1);
+    const typeRng = seeded(deriveSeed(fillSeed, 'type'));
+    const towerChance = density >= 15 ? 0.24 : density >= 11 ? 0.13 : 0;
+    const code = candidate.localDensity >= 0.32 && typeRng() < towerChance ? 'sy' : 'hs';
+    const size = districtFillSize(code, density, candidate.localDensity, fillSeed, candidate.massing);
+    const setback = quantize((density <= 3 ? 8 : density <= 8 ? 5 : 3) + (code === 'sy' ? 2 : 1.5), 0.5);
+    const offset = candidate.road.width / 2 + setback + size[2] / 2;
+    const position = [
+      quantize(candidate.point[0] + candidate.normal[0] * candidate.side * offset),
+      basePosition[1],
+      quantize(candidate.point[1] + candidate.normal[1] * candidate.side * offset),
+    ];
+    if (zones.some((zone) => zoneContains(zone, position[0], position[2], Math.max(size[0], size[2]) / 2))) continue;
+    if (modulesOverlap(position, size, [...modules, ...districtFill])) continue;
+    if (collidesOtherRoad(position, size, candidate.road, roads)) continue;
+
+    fillCounts[code] += 1;
+    const index = fillCounts[code];
+    const faceDx = candidate.point[0] - position[0];
+    const faceDz = candidate.point[1] - position[2];
+    const yaw = rounded((Math.atan2(faceDx, faceDz) * 180) / Math.PI);
+    const entity = {
+      code,
+      id: root + '.fill.' + code + index,
+      position,
+      size,
+      rotation: [yaw, 0, 0],
+      label: code === 'sy' ? 'District Tower ' + index : 'District Building ' + index,
+      aliases: [],
+      role: 'district-fill',
+      // The runtime can cull/degrade this fabric independently while primary
+      // named and generated modules stay addressable shell targets.
+      lod: 'far',
+      frontageRoadId: candidate.road.id,
+      localDensity: candidate.localDensity,
+      clusterId: candidate.clusterId,
+      massingProfile: candidate.massing?.id ?? candidate.clusterId,
+      footprintM2: rounded(size[0] * size[2]),
+      fillLevel,
+    };
+    districtFill.push(entity);
+    usedCandidates.add(candidate.id);
+    lots.push(Object.freeze({
+      id: root + '.lot.fill.' + code + index,
+      buildingId: entity.id,
+      roadId: candidate.road.id,
+      position: Object.freeze([...position]),
+      size: Object.freeze([size[0] + setback * 2, size[2] + setback * 2]),
+      frontagePoint: Object.freeze([candidate.point[0], basePosition[1], candidate.point[1]]),
+      frontageDistanceM: rounded(candidate.road.width / 2 + setback + size[2] / 2),
+      setbackM: setback,
+      yaw,
+      localDensity: candidate.localDensity,
+      clusterId: candidate.clusterId,
+      occupied: true,
+      background: true,
+      lod: 'far',
+    }));
+  }
+
+  for (const module of [...modules, ...districtFill]) {
+    // Generated parcel modules already have an intentionally selected frontage
+    // road.  Re-selecting by center distance can choose a crossing street in a
+    // dense grid, leaving `frontageRoadId` and the semantic road graph in
+    // disagreement.  Fixed disclosures have no parcel assignment, so they
+    // still resolve to their nearest physical access road here.
+    const assignedRoad = !module.disclosed && module.frontageRoadId
+      ? roads.find((road) => road.id === module.frontageRoadId)
+      : null;
+    const serving = assignedRoad ? { road: assignedRoad } : nearestRoad(module.position, roads);
+    if (!serving) continue;
+    if (!serving.road.connects.includes(module.id)) serving.road.connects.push(module.id);
+    serving.road.entity.connects = serving.road.connects;
+    if (module.disclosed) {
+      module.frontageRoadId = serving.road.id;
+      module.localDensity = null;
+      module.clusterId = null;
+      lots.push(Object.freeze({
+        id: root + '.lot.disclosed.' + module.id.split('.').at(-1),
+        buildingId: module.id,
+        roadId: serving.road.id,
+        position: Object.freeze([...module.position]),
+        size: Object.freeze([module.size[0], module.size[2]]),
+        frontagePoint: Object.freeze([serving.point[0], basePosition[1], serving.point[1]]),
+        frontageDistanceM: rounded(serving.distance),
+        setbackM: null,
+        yaw: module.rotation?.[0] ?? 0,
+        localDensity: null,
+        clusterId: null,
+        occupied: true,
+        disclosed: true,
+      }));
+    }
+  }
+
+  const vacantLots = candidates
+    .filter((candidate) => !usedCandidates.has(candidate.id))
+    .slice(0, 256)
+    .map((candidate, index) => Object.freeze({
+      id: root + '.vacant' + (index + 1),
+      roadId: candidate.road.id,
+      frontagePoint: Object.freeze([candidate.point[0], basePosition[1], candidate.point[1]]),
+      localDensity: candidate.localDensity,
+      clusterId: candidate.clusterId,
+      normal: Object.freeze([...candidate.road.normal]),
+      side: candidate.side,
+      occupied: false,
+    }));
+  return {
+    modules,
+    districtFill: Object.freeze(districtFill),
+    lots: Object.freeze(lots),
+    vacantLots: Object.freeze(vacantLots),
+    candidateCount: candidates.length,
+    fillTarget,
+  };
 }
 
 function buildInfrastructure({ root, basePosition, density, roadTier, roads, nodes, vacantLots, modules, seed }) {
@@ -1010,12 +1356,15 @@ function buildInfrastructure({ root, basePosition, density, roadTier, roads, nod
     for (const lot of parkingCandidates) {
       if (counts.parkingLots >= parkingTarget) break;
       const road = roads.find((candidate) => candidate.id === lot.roadId) ?? roads[0];
+      if (!road) continue;
       const size = [12, 0.05, 16];
+      const frontage = lot.frontagePoint ?? [road.entity.position[0], basePosition[1], road.entity.position[2]];
+      const t = segmentProjection(frontage[0], frontage[2], road).t;
       const position = roadsidePosition({
         road,
         roads,
         baseY: basePosition[1],
-        t: clamp(lot.t + (rng() - 0.5) * 0.02, 0.04, 0.96),
+        t: clamp(t + (rng() - 0.5) * 0.02, 0.04, 0.96),
         side: lot.side,
         size,
         yaw: road.yaw,
@@ -1023,7 +1372,15 @@ function buildInfrastructure({ root, basePosition, density, roadTier, roads, nod
       });
       if (!position) continue;
       counts.parkingLots += 1;
-      push('lot', root + '.parking' + counts.parkingLots, position, size, 'Parking Lot ' + counts.parkingLots, 'infrastructure-parking', [road.yaw, 0, 0]);
+      push(
+        'lot',
+        root + '.parking' + counts.parkingLots,
+        position,
+        size,
+        'Parking Lot ' + counts.parkingLots,
+        'infrastructure-parking',
+        [road.yaw, 0, 0],
+      );
       entities.at(-1).frontageRoadId = road.id;
     }
   }
@@ -1197,6 +1554,8 @@ export function planCity({
   const hs = adjustedStock?.hs ?? integerArg(args, 'hs', 8, 80);
   const sy = adjustedStock?.sy ?? integerArg(args, 'sy', 0, 40);
   const pz = adjustedStock?.pz ?? integerArg(args, 'pz', 1, 12);
+  const fillLevel = integerArg(args, 'fill', defaultFillLevel(density), 3);
+  const morphology = morphologyArg(args, density);
   const roadTier = adjustedStock?.roadTier ?? inferredRoadTier(density);
   const lotM = adjustedStock?.lotM ?? quantize(clamp(38 - density * 1.45, 10, 38), 1);
   const stock = populationStock
@@ -1206,9 +1565,32 @@ export function planCity({
   const root = /^city[0-9]+$/u.test(ruleId) ? 'city' : ruleId;
   const streams = createSeedStreams(seed, ruleId);
   const sortedDisclosures = [...disclosures].sort((left, right) => String(left.id).localeCompare(String(right.id)));
-  const densityField = buildDensityField({ basePosition, density, extentM, seed: streams.density });
-  const zones = buildNaturalZones({ root, basePosition, extentM, density, seed: streams.terrain, disclosures: sortedDisclosures });
-  const roadNetwork = buildRoadNetwork({ root, basePosition, extentM, density, roadTier, seed: streams.roads });
+  const densityField = buildDensityField({
+    basePosition,
+    density,
+    extentM,
+    seed: streams.density,
+    massingSeed: streams.massing,
+  });
+  const roadNetwork = buildRoadNetwork({
+    root,
+    basePosition,
+    extentM,
+    density,
+    roadTier,
+    morphology,
+    seed: streams.roads,
+    disclosures: sortedDisclosures,
+  });
+  const zones = buildNaturalZones({
+    root,
+    basePosition,
+    extentM,
+    density,
+    seed: streams.terrain,
+    disclosures: sortedDisclosures,
+    roads: roadNetwork.roads,
+  });
   const parcelPlan = buildParcelCandidates({
     roads: roadNetwork.roads,
     densityField,
@@ -1222,10 +1604,13 @@ export function planCity({
     basePosition,
     counts: { hs, sy, pz },
     density,
+    morphology,
+    fillLevel,
     candidates: parcelPlan.candidates,
     roads: roadNetwork.roads,
     zones,
     buildingSeed: streams.buildings,
+    districtFillSeed: streams.districtFill,
     disclosures: sortedDisclosures,
   });
   const infrastructure = buildInfrastructure({
@@ -1236,7 +1621,7 @@ export function planCity({
     roads: roadNetwork.roads,
     nodes: roadNetwork.nodes,
     vacantLots: placement.vacantLots,
-    modules: placement.modules,
+    modules: [...placement.modules, ...placement.districtFill],
     seed: streams.infrastructure,
   });
   const natural = buildTerrainAndVegetation({
@@ -1246,7 +1631,7 @@ export function planCity({
     density,
     zones,
     roads: roadNetwork.roads,
-    modules: placement.modules,
+    modules: [...placement.modules, ...placement.districtFill],
     terrainSeed: streams.terrain,
     vegetationSeed: streams.vegetation,
   });
@@ -1255,6 +1640,7 @@ export function planCity({
   const entities = [
     ...roadNetwork.roads.map((road) => road.entity),
     ...placement.modules,
+    ...placement.districtFill,
     ...infrastructure.entities,
     ...natural.entities,
   ];
@@ -1269,7 +1655,8 @@ export function planCity({
     kind: road.kind,
     pathPoints: road.pathPoints,
   }));
-  const occupiedAreaM2 = placement.modules.reduce((total, module) => total + module.size[0] * module.size[2], 0);
+  const occupiedAreaM2 = [...placement.modules, ...placement.districtFill]
+    .reduce((total, module) => total + module.size[0] * module.size[2], 0);
   const contextBounds = Object.freeze({
     minX: rounded(basePosition[0] - extentM / 2),
     maxX: rounded(basePosition[0] + extentM / 2),
@@ -1283,6 +1670,8 @@ export function planCity({
   const occupancy = Object.freeze({
     candidateLots: placement.candidateCount,
     occupiedLots: placement.lots.length,
+    districtFillLots: placement.districtFill.length,
+    districtFillTarget: placement.fillTarget,
     vacantLotsReported: placement.vacantLots.length,
     occupiedAreaM2: rounded(occupiedAreaM2),
     occupiedLandFraction: rounded(occupiedAreaM2 / contextBounds.areaM2),
@@ -1298,6 +1687,8 @@ export function planCity({
     roadTier,
     lotM,
     density,
+    fillLevel,
+    morphology,
     spacing: parcelPlan.spacing,
     context: Object.freeze({
       extentM: Object.freeze([extentM, extentM]),
@@ -1324,6 +1715,7 @@ export function planCity({
     lots: placement.lots,
     vacantLots: placement.vacantLots,
     modules: moduleIds,
+    districtFill: placement.districtFill,
     roads: roadRecords,
     network: Object.freeze({
       pattern: roadNetwork.pattern,

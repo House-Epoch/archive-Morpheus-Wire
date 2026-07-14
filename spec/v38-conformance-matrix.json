@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:3151dfefb4a161924232b10216d8e746dac9bc55ebab5b544e6361e4b3e22dc1",
+  "evidenceDigest": "sha256:9f9d7bc424fb25f565e6ffb144b01b78ed7f429c37f184c6a5bafbef5b01cc1e",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -32,14 +32,14 @@
     "statusCounts": {
       "missing": 0,
       "implemented": 0,
-      "verified": 18,
-      "empirical_pending": 0,
+      "verified": 17,
+      "empirical_pending": 1,
       "deferred": 3,
       "certified": 0
     },
-    "verifiedGateCount": 4,
-    "certifiedGateCount": 1,
-    "residualGapCount": 3
+    "verifiedGateCount": 3,
+    "certifiedGateCount": 0,
+    "residualGapCount": 5
   },
   "phases": [
     {
@@ -151,7 +151,7 @@
       "title": "Round-trip demo and measured compression headline",
       "mapPath": "15.4.5",
       "mapOId": "9PQj4lihEeVsBBG0HeVZiEmK",
-      "status": "verified",
+      "status": "empirical_pending",
       "ongoing": false,
       "requirements": [
         {
@@ -164,7 +164,7 @@
         },
         {
           "id": "SL38-EMP-GATE4-COMPRESSION",
-          "status": "verified"
+          "status": "empirical_pending"
         }
       ],
       "exitGates": [
@@ -278,7 +278,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:2f84ddd8823790e8fe203f02f027ef841ac9341933578eb96f1ffa55717a4820",
+          "sha256": "sha256:3af03183dd0f54f7b89ec41c25f1ff0a4ed79a9887c35ce454e867a90533c2c5",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:586f31de7376a3c3db76250c760aa4bb69588cfc211449c0b322d52da242287c",
+          "sha256": "sha256:19f0281bc77e1f7b0c3902ee50e55c22efa6c49c502fedf1bdbd81e17b9763f2",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -379,7 +379,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:2f84ddd8823790e8fe203f02f027ef841ac9341933578eb96f1ffa55717a4820",
+          "sha256": "sha256:3af03183dd0f54f7b89ec41c25f1ff0a4ed79a9887c35ce454e867a90533c2c5",
           "markers": [
             {
               "marker": "canonical registry publishes the complete v3.8 module inventory",
@@ -462,7 +462,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:6a17b836bcbcdfc759628ae7ab8c96abf81a79ad0ffe4bc95755bd41f7b831a3",
+          "sha256": "sha256:082944e19697682185610571bf05d9f1b257ab2ba3661f67d653ccf93db25b90",
           "markers": [
             {
               "marker": "case 'cut'",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:2e2384ecb14bb70017bf8bcf7d9efd0665f6a793ac4677c4ac9782a1127d67ba",
+          "sha256": "sha256:0c8809c65a4a49ab3260116a883836d03a2fb142428348d7a39226bcef0b2a16",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:2e2384ecb14bb70017bf8bcf7d9efd0665f6a793ac4677c4ac9782a1127d67ba",
+          "sha256": "sha256:0c8809c65a4a49ab3260116a883836d03a2fb142428348d7a39226bcef0b2a16",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -927,7 +927,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:6a17b836bcbcdfc759628ae7ab8c96abf81a79ad0ffe4bc95755bd41f7b831a3",
+          "sha256": "sha256:082944e19697682185610571bf05d9f1b257ab2ba3661f67d653ccf93db25b90",
           "markers": [
             {
               "marker": "dollhouse",
@@ -943,7 +943,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:8d03b98244b01d8f49cf1e34f19c856a295342c57e18aee3707aafc02b95509d",
+          "sha256": "sha256:4cb4149ec880759a3a01d70327fa104e1d3ec599b17b9ab30ac1430112f3bc11",
           "markers": [
             {
               "marker": "toggleNavigationMode",
@@ -1066,7 +1066,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:2f84ddd8823790e8fe203f02f027ef841ac9341933578eb96f1ffa55717a4820",
+          "sha256": "sha256:3af03183dd0f54f7b89ec41c25f1ff0a4ed79a9887c35ce454e867a90533c2c5",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -1109,7 +1109,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:6019c11689fe9576c0e084ad5b5ebcbb396538cf72f97813286dbbf76b75a4a3",
+          "sha256": "sha256:3568118c66daae18ba2be26c7a4f4170f24a1579c425fa979436092bc457921d",
           "markers": [
             {
               "marker": "POP_TO_STOCK_CURVE",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:2e2384ecb14bb70017bf8bcf7d9efd0665f6a793ac4677c4ac9782a1127d67ba",
+          "sha256": "sha256:0c8809c65a4a49ab3260116a883836d03a2fb142428348d7a39226bcef0b2a16",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -1226,7 +1226,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:6019c11689fe9576c0e084ad5b5ebcbb396538cf72f97813286dbbf76b75a4a3",
+          "sha256": "sha256:3568118c66daae18ba2be26c7a4f4170f24a1579c425fa979436092bc457921d",
           "markers": [
             {
               "marker": "lod",
@@ -1396,7 +1396,7 @@
         {
           "path": "bench/fixtures/gate4-settlement-40.fixture.json",
           "exists": true,
-          "sha256": "sha256:0f38a22dc9cfcf4ff4c9419245254036f37a27412b8e99a10859f372ed458a3f",
+          "sha256": "sha256:7e175c88b01f76bfae36f146cce8bf51533cf6f720e1799e89e4c62d06b4e69a",
           "markers": [
             {
               "marker": "gate4.settlement.40",
@@ -1834,13 +1834,13 @@
         }
       ],
       "assessment": {
-        "status": "verified",
+        "status": "empirical_pending",
         "implemented": true,
         "verificationDeclared": true,
         "testsPassed": true,
-        "verified": true,
+        "verified": false,
         "empiricalRequired": true,
-        "empiricalValid": true,
+        "empiricalValid": false,
         "deferred": false
       },
       "implementationEvidence": [
@@ -1946,8 +1946,12 @@
         "measurement": "forty-object-compression",
         "exists": true,
         "sha256": "sha256:38b735e6ade3089cd9bb4e6cb825060db6b7796e9dad429518447ad9fff4c1b6",
-        "valid": true,
-        "errors": [],
+        "valid": false,
+        "errors": [
+          "certificate semantic digest does not match the pinned fixture",
+          "certificate world hash does not match the pinned fixture",
+          "certificate SpatialLang text hash does not match the pinned fixture source"
+        ],
         "claims": {
           "targetModel": "grok-4.3",
           "tokenizer": {
@@ -1987,7 +1991,7 @@
           "fixture": {
             "path": "bench/fixtures/gate4-settlement-40.fixture.json",
             "exists": true,
-            "sha256": "sha256:0f38a22dc9cfcf4ff4c9419245254036f37a27412b8e99a10859f372ed458a3f",
+            "sha256": "sha256:7e175c88b01f76bfae36f146cce8bf51533cf6f720e1799e89e4c62d06b4e69a",
             "parseError": null
           }
         }
@@ -2145,7 +2149,7 @@
         {
           "path": "public/renderer.js",
           "exists": true,
-          "sha256": "sha256:8d03b98244b01d8f49cf1e34f19c856a295342c57e18aee3707aafc02b95509d",
+          "sha256": "sha256:4cb4149ec880759a3a01d70327fa104e1d3ec599b17b9ab30ac1430112f3bc11",
           "markers": [
             {
               "marker": "class",
@@ -2163,7 +2167,7 @@
         {
           "path": "test/storyboard-agent.test.mjs",
           "exists": true,
-          "sha256": "sha256:06f15aff9e54a4abf0a34da15e28319c1f8a590fdc5dcd964ff3f55ecf1a3c64",
+          "sha256": "sha256:93e3e7f42434c02b74a4c7914bd5d80628f008228f8d2807557ecb7d0e2a314b",
           "markers": [
             {
               "marker": "renderShotPng is deterministic",
@@ -2473,7 +2477,7 @@
       "mapPath": "15.3.4",
       "mapOId": "SAZCwgTw6KcZeZtohnOeYKUZ",
       "evidencePolicy": "real-target-tokenizer-certificate-required",
-      "status": "certified",
+      "status": "empirical_pending",
       "requirements": [
         {
           "id": "SL38-P4-COMPRESSION-HARNESS",
@@ -2481,7 +2485,7 @@
         },
         {
           "id": "SL38-EMP-GATE4-COMPRESSION",
-          "status": "verified"
+          "status": "empirical_pending"
         }
       ],
       "certificate": {
@@ -2491,8 +2495,12 @@
         "measurement": "forty-object-compression",
         "exists": true,
         "sha256": "sha256:38b735e6ade3089cd9bb4e6cb825060db6b7796e9dad429518447ad9fff4c1b6",
-        "valid": true,
-        "errors": [],
+        "valid": false,
+        "errors": [
+          "certificate semantic digest does not match the pinned fixture",
+          "certificate world hash does not match the pinned fixture",
+          "certificate SpatialLang text hash does not match the pinned fixture source"
+        ],
         "claims": {
           "targetModel": "grok-4.3",
           "tokenizer": {
@@ -2532,12 +2540,12 @@
           "fixture": {
             "path": "bench/fixtures/gate4-settlement-40.fixture.json",
             "exists": true,
-            "sha256": "sha256:0f38a22dc9cfcf4ff4c9419245254036f37a27412b8e99a10859f372ed458a3f",
+            "sha256": "sha256:7e175c88b01f76bfae36f146cce8bf51533cf6f720e1799e89e4c62d06b4e69a",
             "parseError": null
           }
         }
       },
-      "certificationBlockedReason": null
+      "certificationBlockedReason": "A valid real-target-tokenizer Gate 4 certificate is absent."
     }
   ],
   "certificates": [
@@ -2658,8 +2666,12 @@
       "measurement": "forty-object-compression",
       "exists": true,
       "sha256": "sha256:38b735e6ade3089cd9bb4e6cb825060db6b7796e9dad429518447ad9fff4c1b6",
-      "valid": true,
-      "errors": [],
+      "valid": false,
+      "errors": [
+        "certificate semantic digest does not match the pinned fixture",
+        "certificate world hash does not match the pinned fixture",
+        "certificate SpatialLang text hash does not match the pinned fixture source"
+      ],
       "claims": {
         "targetModel": "grok-4.3",
         "tokenizer": {
@@ -2699,7 +2711,7 @@
         "fixture": {
           "path": "bench/fixtures/gate4-settlement-40.fixture.json",
           "exists": true,
-          "sha256": "sha256:0f38a22dc9cfcf4ff4c9419245254036f37a27412b8e99a10859f372ed458a3f",
+          "sha256": "sha256:7e175c88b01f76bfae36f146cce8bf51533cf6f720e1799e89e4c62d06b4e69a",
           "parseError": null
         }
       }
@@ -2854,6 +2866,13 @@
   "residualGaps": [
     {
       "kind": "requirement",
+      "id": "SL38-EMP-GATE4-COMPRESSION",
+      "phase": "phase-4",
+      "status": "empirical_pending",
+      "title": "Forty-object SpatialLang versus prose compression measured by the real target tokenizer"
+    },
+    {
+      "kind": "requirement",
       "id": "SL38-H-AUTOPATH",
       "phase": "horizon",
       "status": "deferred",
@@ -2872,6 +2891,13 @@
       "phase": "horizon",
       "status": "deferred",
       "title": "Full ten-rung assembly solve including planet and sol"
+    },
+    {
+      "kind": "gate",
+      "id": "GATE-4",
+      "status": "empirical_pending",
+      "title": "HEADLINE",
+      "reason": "A valid real-target-tokenizer Gate 4 certificate is absent."
     }
   ]
 }
