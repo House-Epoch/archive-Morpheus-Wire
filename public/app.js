@@ -1,4 +1,5 @@
 import { SpatialLangRenderer } from '/renderer.js';
+import { worldGlbFilename } from '/world-glb-export.js';
 
 const EXAMPLE_SOURCE = [
   'W seed=73 u=m tod=dusk',
@@ -23,6 +24,8 @@ const elements = {
   generate: document.querySelector('#generate-button'),
   compile: document.querySelector('#compile-button'),
   reset: document.querySelector('#reset-button'),
+  exportGlb: document.querySelector('#export-glb-button'),
+  exportGlbStatus: document.querySelector('#export-glb-status'),
   agentChip: document.querySelector('#agent-chip'),
   agentLabel: document.querySelector('#agent-label'),
   sourceState: document.querySelector('#source-state'),
@@ -55,6 +58,7 @@ const elements = {
 
 let requestToken = '';
 let busy = false;
+let hasCompiledScene = false;
 
 function syncNavigationUi(mode = 'orbit') {
   const walking = mode === 'first-person';
@@ -164,6 +168,7 @@ function setBusy(active, label) {
   elements.generate.disabled = active;
   elements.compile.disabled = active;
   elements.reset.disabled = active;
+  elements.exportGlb.disabled = active || !hasCompiledScene;
   if (active) {
     elements.compileState.dataset.state = 'working';
     elements.compileState.textContent = label;
@@ -187,6 +192,12 @@ function showDiagnostics(items, isError = false) {
 
 function displayScene(payload, title, summary) {
   renderer.loadScene(payload.scene);
+  hasCompiledScene = renderer.canExportWorldGlb();
+  elements.exportGlb.disabled = busy || !hasCompiledScene;
+  elements.exportGlb.dataset.state = hasCompiledScene ? 'ready' : 'unavailable';
+  elements.exportGlbStatus.textContent = hasCompiledScene
+    ? 'Exports the complete world at 1 unit = 1 meter; named cast and extras are omitted.'
+    : 'WebGL is unavailable, so this world cannot be exported here.';
   syncNavigationUi(renderer.getNavigationMode?.() ?? 'orbit');
   elements.resultTitle.textContent = title;
   elements.resultSummary.textContent = summary;
@@ -197,12 +208,63 @@ function displayScene(payload, title, summary) {
 
 function clearPreview(title, summary) {
   renderer.clearScene();
+  hasCompiledScene = false;
+  elements.exportGlb.disabled = true;
+  elements.exportGlb.dataset.state = 'unavailable';
+  elements.exportGlbStatus.textContent = 'Compile a world to export its complete non-cast geometry.';
   syncNavigationUi('orbit');
   elements.sceneName.textContent = title;
   elements.objectCard.hidden = true;
   if (elements.shotLabel) elements.shotLabel.textContent = 'No K shots';
   elements.resultTitle.textContent = title;
   elements.resultSummary.textContent = summary;
+}
+
+function formatExportBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function downloadArrayBuffer(arrayBuffer, filename) {
+  const blob = new Blob([arrayBuffer], { type: 'model/gltf-binary' });
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = href;
+  link.download = filename;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+async function exportWorldGlb() {
+  if (busy || !hasCompiledScene) return;
+  const previousState = elements.compileState.dataset.state;
+  const previousLabel = elements.compileState.textContent;
+  const defaultButtonLabel = 'Export World GLB (No Cast)';
+  setBusy(true, 'Exporting GLB');
+  elements.exportGlb.dataset.state = 'working';
+  elements.exportGlb.textContent = 'Building GLB…';
+  elements.exportGlbStatus.textContent = 'Rebuilding the complete world without cast or viewport-only helpers…';
+  try {
+    const result = await renderer.exportWorldGlb();
+    const filename = worldGlbFilename(elements.sceneName.textContent);
+    downloadArrayBuffer(result.arrayBuffer, filename);
+    elements.exportGlb.dataset.state = 'success';
+    elements.exportGlbStatus.textContent =
+      `Exported ${filename} · ${formatExportBytes(result.byteLength)} · ` +
+      `${result.exportedPrimitiveCount.toLocaleString()} world primitives · ` +
+      `${result.excludedCastPrimitiveCount.toLocaleString()} cast primitives omitted.`;
+  } catch (error) {
+    elements.exportGlb.dataset.state = 'error';
+    elements.exportGlbStatus.textContent = error?.message || 'World GLB export failed.';
+  } finally {
+    elements.exportGlb.textContent = defaultButtonLabel;
+    setBusy(false);
+    setResultState(previousState, previousLabel);
+  }
 }
 
 async function api(path, body) {
@@ -307,6 +369,7 @@ async function initialize() {
 elements.prompt.addEventListener('input', updatePromptCount);
 elements.generate.addEventListener('click', generateWorld);
 elements.compile.addEventListener('click', () => compileCurrent());
+elements.exportGlb.addEventListener('click', exportWorldGlb);
 elements.reset.addEventListener('click', () => {
   if (busy) return;
   elements.source.value = EXAMPLE_SOURCE;
