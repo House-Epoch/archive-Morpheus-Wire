@@ -29,9 +29,20 @@ const STATIC_FILES = new Map([
   ['/styles.css', resolve(ROOT_DIR, 'public/styles.css')],
   ['/app.js', resolve(ROOT_DIR, 'public/app.js')],
   ['/renderer.js', resolve(ROOT_DIR, 'public/renderer.js')],
+  ['/cutaway-policy.js', resolve(ROOT_DIR, 'public/cutaway-policy.js')],
   ['/label-policy.js', resolve(ROOT_DIR, 'public/label-policy.js')],
+  ['/assets/named-cast-mannequin.glb', resolve(ROOT_DIR, 'public/assets/named-cast-mannequin.glb')],
   ['/vendor/three.module.js', resolve(ROOT_DIR, 'node_modules/three/build/three.module.js')],
   ['/vendor/three.core.js', resolve(ROOT_DIR, 'node_modules/three/build/three.core.js')],
+  ['/vendor/examples/jsm/loaders/GLTFLoader.js', resolve(ROOT_DIR, 'node_modules/three/examples/jsm/loaders/GLTFLoader.js')],
+  ['/vendor/examples/jsm/utils/BufferGeometryUtils.js', resolve(ROOT_DIR, 'node_modules/three/examples/jsm/utils/BufferGeometryUtils.js')],
+  ['/vendor/examples/jsm/utils/SkeletonUtils.js', resolve(ROOT_DIR, 'node_modules/three/examples/jsm/utils/SkeletonUtils.js')],
+]);
+
+const THREE_ADDON_FILES = new Set([
+  '/vendor/examples/jsm/loaders/GLTFLoader.js',
+  '/vendor/examples/jsm/utils/BufferGeometryUtils.js',
+  '/vendor/examples/jsm/utils/SkeletonUtils.js',
 ]);
 
 const CONTENT_TYPES = {
@@ -39,6 +50,7 @@ const CONTENT_TYPES = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.glb': 'model/gltf-binary',
 };
 
 function setSecurityHeaders(response) {
@@ -105,7 +117,16 @@ async function serveStatic(pathname, response, traceId) {
   const filePath = STATIC_FILES.get(pathname);
   if (!filePath) return false;
   try {
-    const content = await readFile(filePath);
+    let content = await readFile(filePath);
+    // Three's example modules use the package-only bare specifier `three`.
+    // The browser build has no import map, so rewrite that one dependency to
+    // the already-published, same-origin core module as the addon is served.
+    if (THREE_ADDON_FILES.has(pathname)) {
+      content = Buffer.from(
+        content.toString('utf8').replace("from 'three';", "from '/vendor/three.module.js';"),
+        'utf8',
+      );
+    }
     response.statusCode = 200;
     response.setHeader('Content-Type', CONTENT_TYPES[extname(filePath)] ?? 'application/octet-stream');
     response.setHeader('Content-Length', content.length);

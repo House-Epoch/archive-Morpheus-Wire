@@ -395,6 +395,7 @@ export function compileSpatialLang(source, registry, options = {}) {
       segments: options.segments ?? (shape === 'cone' ? 4 : undefined),
       position: options.position ?? [entity.position[0], baseY + height / 2, entity.position[2]],
       rotation: options.rotation ? [...options.rotation] : [...entity.rotation],
+      entityRotation: entity.kind === 'person' ? [...entity.rotation] : undefined,
       scale: options.scale ? [...options.scale] : shapeScale,
       color,
       colorFactor: options.colorFactor ?? 1,
@@ -1425,6 +1426,7 @@ export function compileSpatialLang(source, registry, options = {}) {
         subject.position[2] + rotatedOffset[2],
       ];
       primitive.rotation[0] = (primitive.rotation?.[0] ?? 0) + deltaYaw;
+      primitive.entityRotation = [yaw, subject.rotation?.[1] ?? 0, subject.rotation?.[2] ?? 0];
     }
     subject.rotation = [yaw, subject.rotation?.[1] ?? 0, subject.rotation?.[2] ?? 0];
   }

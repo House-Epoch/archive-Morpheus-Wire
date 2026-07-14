@@ -88,6 +88,7 @@ test('static C and L face relations rotate named-cast nose and feet from local +
     assert.ok(feet.every(({ position }) => position[0] > 0), 'feet project in the same facing direction');
     assert.ok(parts.every(({ rotation, actorForwardAxis }) =>
       Math.abs(rotation[0] - 90) < 1e-8 && actorForwardAxis.join(',') === '0,0,1'));
+    assert.ok(parts.every(({ entityRotation }) => Math.abs(entityRotation[0] - 90) < 1e-8));
     assert.equal(result.worldState.entities.find(({ id }) => id === 'ava').rotation[0], 90);
   }
 });
