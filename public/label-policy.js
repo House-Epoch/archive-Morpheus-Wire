@@ -66,12 +66,108 @@ function semanticGroupKey(candidate) {
   ).replace(/\.[0-9]+$/u, '');
 }
 
+function isPersonCandidate(candidate) {
+  return candidate?.kind === 'person' || candidate?.entry?.kind === 'person';
+}
+
+function repeatedLabelBase(label) {
+  const value = String(label ?? '').trim();
+  if (!value) return 'Item';
+  // Counted placements are emitted as labels such as `Pine 1`, `Pine 2`.
+  // Only remove a terminal instance suffix; meaningful authored numerals in
+  // the middle of a name (for example `Floor 2 Slab`) remain untouched.
+  return value.replace(/\s+(?:#\s*)?\d+$/u, '').trim() || value;
+}
+
+function sharedGroupLabel(labels, candidate) {
+  const unique = [...new Set(labels.filter(Boolean))];
+  if (unique.length <= 1) return unique[0] || repeatedLabelBase(candidate?.label ?? candidate?.id);
+
+  const tokenLists = unique.map((label) => label.split(/\s+/u));
+  const shared = [];
+  const shortest = Math.min(...tokenLists.map((tokens) => tokens.length));
+  for (let index = 0; index < shortest; index += 1) {
+    const token = tokenLists[0][index];
+    if (!tokenLists.every((tokens) => tokens[index].toLocaleLowerCase() === token.toLocaleLowerCase())) break;
+    shared.push(token);
+  }
+  if (shared.length) return shared.join(' ');
+
+  // When authored instance names have no useful common prefix, the registry
+  // semantic remains the honest shared descriptor.
+  const semantic = String(candidate?.entry?.semanticId ?? candidate?.semanticId ?? '').split('.').at(-1);
+  if (semantic) {
+    return semantic
+      .replace(/[_-]+/gu, ' ')
+      .replace(/\b\w/gu, (letter) => letter.toLocaleUpperCase());
+  }
+  return repeatedLabelBase(candidate?.label ?? candidate?.id);
+}
+
+/**
+ * Collapse repeated, camera-visible semantic instances into one legend item.
+ *
+ * The returned candidate retains every projected anchor in `markerPoints`, so
+ * the renderer can paint the same legend number on each owned mesh. People are
+ * deliberately emitted as singleton groups: their names remain individually
+ * useful even when they share the same actor semantic ID.
+ */
+export function groupOverlayCandidates(candidates = []) {
+  const groups = [];
+  const groupBySemantic = new Map();
+
+  for (const candidate of candidates) {
+    if (isPersonCandidate(candidate)) {
+      groups.push({
+        ...candidate,
+        groupCount: 1,
+        memberIds: [candidate.id],
+        markerPoints: candidate.proj ? [{ id: candidate.id, proj: candidate.proj }] : [],
+      });
+      continue;
+    }
+
+    const key = semanticGroupKey(candidate);
+    let group = groupBySemantic.get(key);
+    if (!group) {
+      group = {
+        first: candidate,
+        members: [],
+        labels: [],
+      };
+      groupBySemantic.set(key, group);
+      groups.push(group);
+    }
+    group.members.push(candidate);
+    group.labels.push(repeatedLabelBase(candidate.label ?? candidate.entry?.label ?? candidate.id));
+  }
+
+  return groups.map((group) => {
+    // Person candidates and any future pre-expanded singleton groups already
+    // have their complete presentation shape.
+    if (!group.first) return group;
+
+    const { first, members, labels } = group;
+    const groupCount = members.length;
+    const baseLabel = sharedGroupLabel(labels, first);
+    return {
+      ...first,
+      label: groupCount > 1 ? `${baseLabel} ×${groupCount}` : first.label,
+      groupCount,
+      memberIds: members.map(({ id }) => id),
+      markerPoints: members
+        .filter(({ proj }) => !!proj)
+        .map(({ id, proj }) => ({ id, proj })),
+    };
+  });
+}
+
 function keepSemanticDiversity(candidates, maxPerSemantic = 2) {
   const selected = [];
   const counts = new Map();
   for (const candidate of candidates) {
     // Visible people remain individually useful even when several are extras.
-    if (candidate?.kind === 'person' || candidate?.entry?.kind === 'person') {
+    if (isPersonCandidate(candidate)) {
       selected.push(candidate);
       continue;
     }

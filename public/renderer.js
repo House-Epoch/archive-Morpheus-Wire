@@ -1,5 +1,5 @@
 import * as THREE from '/vendor/three.module.js';
-import { prioritizeOverlayCandidates } from './label-policy.js';
+import { groupOverlayCandidates, prioritizeOverlayCandidates } from './label-policy.js';
 
 /**
  * SpatialLang Spatial3D renderer.
@@ -427,6 +427,7 @@ export class SpatialLangRenderer {
     this.overlayTimer = null;
     this.labelCanvas.dataset.labelCount = '0';
     this.labelCanvas.dataset.visibleLabelCount = '0';
+    this.labelCanvas.dataset.legendEntryCount = '0';
     this.labelCanvas.dataset.cameraVisibleLabelCount = '0';
     this.labelCanvas.dataset.suppressedLabelCount = '0';
     this.labelCanvas.dataset.personLabelCount = '0';
@@ -803,6 +804,7 @@ export class SpatialLangRenderer {
     this.labelContext.clearRect(0, 0, this.labelCanvas.width, this.labelCanvas.height);
     this.labelCanvas.dataset.labelCount = '0';
     this.labelCanvas.dataset.visibleLabelCount = '0';
+    this.labelCanvas.dataset.legendEntryCount = '0';
     this.labelCanvas.dataset.cameraVisibleLabelCount = '0';
     this.labelCanvas.dataset.suppressedLabelCount = '0';
     this.labelCanvas.dataset.personLabelCount = '0';
@@ -1438,10 +1440,17 @@ export class SpatialLangRenderer {
       cameraVisibleCandidates.length > 6 ||
       (cameraVisibleCandidates.length >= 4 && freeH < 560) ||
       (cameraVisibleCandidates.length >= 3 && freeW < 700);
-    const candidates = prioritizeOverlayCandidates(cameraVisibleCandidates, { dense: densityPressure });
-    const visibleIds = candidates.map((candidate) => candidate.id);
+    // Dense views use one legend entry per semantic kind while retaining one
+    // numbered marker per visible instance. Sparse direct labels stay fully
+    // individual because they do not use a numbered legend.
+    const legendCandidates = densityPressure
+      ? groupOverlayCandidates(cameraVisibleCandidates)
+      : cameraVisibleCandidates;
+    const candidates = prioritizeOverlayCandidates(legendCandidates, { dense: densityPressure });
+    const visibleIds = candidates.flatMap((candidate) => candidate.memberIds ?? [candidate.id]);
     const cameraVisibleIds = cameraVisibleCandidates.map((candidate) => candidate.id);
     const preferRail =
+      densityPressure ||
       anchorsTightlyClustered(candidates) ||
       candidates.length > 6 ||
       (candidates.length >= 4 && freeH < 560) ||
@@ -1529,6 +1538,7 @@ export class SpatialLangRenderer {
     this.layoutState.layouts = layouts;
     this.layoutState.visibleIds = visibleIds;
     this.labelCanvas.dataset.visibleLabelCount = String(visibleIds.length);
+    this.labelCanvas.dataset.legendEntryCount = String(layouts.length);
     this.labelCanvas.dataset.cameraVisibleLabelCount = String(cameraVisibleIds.length);
     this.labelCanvas.dataset.suppressedLabelCount = String(cameraVisibleIds.length - visibleIds.length);
     this.labelCanvas.dataset.layoutMode = mode;
@@ -1537,6 +1547,7 @@ export class SpatialLangRenderer {
     this.callbacks.onLabelAudit?.({
       total: this.labels.length,
       visible: visibleIds.length,
+      legendEntries: layouts.length,
       cameraVisible: cameraVisibleIds.length,
       suppressed: cameraVisibleIds.length - visibleIds.length,
       mode,
@@ -1628,21 +1639,24 @@ export class SpatialLangRenderer {
       for (const L of layouts) {
         const { c, chosen } = L;
         if (chosen.markerIndex == null) continue;
-        const bx = c.proj.x;
-        const by = c.proj.y;
-        const r = 8;
-        ctx.fillStyle = chosen.markerColor || MARKER_PALETTE[0];
-        ctx.strokeStyle = 'rgba(20, 16, 10, 0.85)';
-        ctx.lineWidth = 1.25;
-        ctx.beginPath();
-        ctx.arc(bx, by, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#1a1208';
-        ctx.font = '700 10px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(chosen.markerIndex), bx, by + 0.5);
+        const markerPoints = c.markerPoints?.length ? c.markerPoints : [{ id: c.id, proj: c.proj }];
+        for (const marker of markerPoints) {
+          const bx = marker.proj.x;
+          const by = marker.proj.y;
+          const r = 8;
+          ctx.fillStyle = chosen.markerColor || MARKER_PALETTE[0];
+          ctx.strokeStyle = 'rgba(20, 16, 10, 0.85)';
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.arc(bx, by, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#1a1208';
+          ctx.font = '700 10px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(chosen.markerIndex), bx, by + 0.5);
+        }
       }
     }
 
