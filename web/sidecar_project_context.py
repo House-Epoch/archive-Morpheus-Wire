@@ -47,10 +47,18 @@ def current_project_dir(
     project_dir_var: contextvars.ContextVar[Path | None],
     default_project_dir_func: Callable[[], Path | None],
 ) -> Path:
-    project_dir = project_dir_var.get() or default_project_dir_func()
+    project_dir = optional_current_project_dir(project_dir_var, default_project_dir_func)
     if project_dir is None:
         raise HTTPException(status_code=503, detail="No active project is available for this backend session")
-    return project_dir.resolve()
+    return project_dir
+
+
+def optional_current_project_dir(
+    project_dir_var: contextvars.ContextVar[Path | None],
+    default_project_dir_func: Callable[[], Path | None],
+) -> Path | None:
+    project_dir = project_dir_var.get() or default_project_dir_func()
+    return project_dir.resolve() if project_dir is not None else None
 
 
 def set_project_context(

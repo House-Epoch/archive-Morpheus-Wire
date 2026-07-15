@@ -78,6 +78,7 @@ def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(tmp_path
 
 def test_reference_build_command_runs_resume_through_phase_4(monkeypatch) -> None:
     monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
+    monkeypatch.setattr(server, "_optional_current_project_dir", lambda: None)
 
     command = server._build_pipeline_job_command(4)
 
@@ -90,6 +91,7 @@ def test_reference_build_command_runs_resume_through_phase_4(monkeypatch) -> Non
 
 def test_preproduction_build_command_runs_resume_through_phase_3(monkeypatch) -> None:
     monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
+    monkeypatch.setattr(server, "_optional_current_project_dir", lambda: None)
 
     command = server._build_pipeline_job_command(3)
 
@@ -102,6 +104,7 @@ def test_preproduction_build_command_runs_resume_through_phase_3(monkeypatch) ->
 
 def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:
     monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
+    monkeypatch.setattr(server, "_optional_current_project_dir", lambda: None)
 
     command = server._build_pipeline_job_command(1, skeleton_only=True)
 
