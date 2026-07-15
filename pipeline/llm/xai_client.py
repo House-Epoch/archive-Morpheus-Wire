@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import logging
+import math
 import mimetypes
 import os
 import re
@@ -80,6 +82,124 @@ def validate_response_schema(
         ) from exc
 
 
+def _bounds_coercion_enabled() -> bool:
+    raw = str(os.getenv("MORPHEUSWIRE_STRUCTURED_OUTPUT_COERCE", "1")).strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def _first_non_finite_number_path(value: Any, *, path: str = "$") -> str | None:
+    """Return the first NaN/Infinity path, which JSON must never contain."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return path
+    if isinstance(value, dict):
+        for key, item in value.items():
+            found = _first_non_finite_number_path(item, path=f"{path}.{key}")
+            if found:
+                return found
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            found = _first_non_finite_number_path(item, path=f"{path}[{index}]")
+            if found:
+                return found
+    return None
+
+
+def _coerce_payload_bounds(
+    payload: Any,
+    schema: dict[str, Any],
+    *,
+    path: str = "$",
+    notes: list[str],
+) -> None:
+    """Mechanically repair BOUNDED drift in a parsed payload, in place.
+
+    Grok's strict json_schema mode enforces structure (types/required/enums)
+    but not numeric minimum/maximum or string maxLength, so models routinely
+    overshoot those by small margins and burn whole authoring rounds on
+    otherwise-usable output (93.8% of phase2_frame_contract calls failed on
+    the 2026-07-14 stability run). Two repairs only, both loss-minimal and
+    logged loudly:
+      * numbers clamp into [minimum, maximum]
+      * strings over maxLength truncate at a word boundary
+    Everything else — wrong types, missing required fields, enum violations,
+    minLength (content cannot be invented) — still fails closed.
+    """
+    if not isinstance(schema, dict):
+        return
+    if isinstance(payload, dict) and isinstance(schema.get("properties"), dict):
+        for key, sub_schema in schema["properties"].items():
+            if key in payload:
+                _coerce_payload_bounds(
+                    payload[key], sub_schema, path=f"{path}.{key}", notes=notes,
+                )
+                payload[key] = _coerce_scalar_bounds(
+                    payload[key], sub_schema, path=f"{path}.{key}", notes=notes,
+                )
+        return
+    if isinstance(payload, list) and isinstance(schema.get("items"), dict):
+        item_schema = schema["items"]
+        for index, item in enumerate(payload):
+            _coerce_payload_bounds(
+                item, item_schema, path=f"{path}[{index}]", notes=notes,
+            )
+            payload[index] = _coerce_scalar_bounds(
+                item, item_schema, path=f"{path}[{index}]", notes=notes,
+            )
+
+
+def _coerce_scalar_bounds(
+    value: Any,
+    schema: dict[str, Any],
+    *,
+    path: str,
+    notes: list[str],
+) -> Any:
+    if isinstance(value, bool) or not isinstance(schema, dict):
+        return value
+    # Coercion must never rescue a value that already violates the declared
+    # JSON type, enum, or const.  In particular, clamping ``-1.2`` to the
+    # integer bound ``0`` or truncating ``approvedx`` to enum ``approved``
+    # would silently turn a fail-closed contract error into valid output.
+    # Only values that already satisfy those non-boundary constraints are
+    # eligible for the two bounded repairs below.
+    if "enum" in schema or "const" in schema:
+        return value
+    declared_type = schema.get("type")
+    if isinstance(declared_type, str):
+        declared_types = (declared_type,)
+    elif isinstance(declared_type, list):
+        declared_types = tuple(
+            item for item in declared_type if isinstance(item, str)
+        )
+    else:
+        declared_types = ()
+    if declared_types and not any(
+        Draft202012Validator.TYPE_CHECKER.is_type(value, item)
+        for item in declared_types
+    ):
+        return value
+    if isinstance(value, (int, float)):
+        minimum = schema.get("minimum")
+        maximum = schema.get("maximum")
+        clamped = value
+        if isinstance(minimum, (int, float)) and clamped < minimum:
+            clamped = minimum
+        if isinstance(maximum, (int, float)) and clamped > maximum:
+            clamped = maximum
+        if clamped != value:
+            notes.append(f"{path}: {value} clamped to {clamped}")
+        return clamped
+    if isinstance(value, str):
+        max_length = schema.get("maxLength")
+        if isinstance(max_length, int) and len(value) > max_length:
+            cut = value[:max_length]
+            trimmed = cut.rsplit(" ", 1)[0].rstrip() if " " in cut else cut
+            trimmed = trimmed or cut
+            notes.append(f"{path}: string len {len(value)} truncated to {len(trimmed)}")
+            return trimmed
+    return value
+
+
 def validate_response_payload(
     payload: Any,
     *,
@@ -88,6 +208,39 @@ def validate_response_payload(
 ) -> dict[str, Any]:
     """Fail closed when a provider (or weak-provider fallback) drifts shape."""
     validator = validate_response_schema(schema, schema_name=schema_name)
+    non_finite_path = _first_non_finite_number_path(payload)
+    if non_finite_path:
+        raise StructuredOutputValidationError(
+            f"{schema_name} response contains a non-finite number at {non_finite_path}"
+        )
+
+    # Inspect the original payload first. Coercion is eligible only when every
+    # violation is one of the three explicitly repairable boundary keywords.
+    # This catches constraints composed through allOf/anyOf/not as well as
+    # ordinary sibling enum/type/pattern rules, so truncation or clamping can
+    # never turn a different contract violation into a valid value.
+    original_errors = sorted(
+        validator.iter_errors(payload),
+        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    )
+    repairable_validators = {"minimum", "maximum", "maxLength"}
+    if (
+        _bounds_coercion_enabled()
+        and isinstance(payload, (dict, list))
+        and original_errors
+        and all(error.validator in repairable_validators for error in original_errors)
+    ):
+        candidate = copy.deepcopy(payload)
+        coercion_notes: list[str] = []
+        _coerce_payload_bounds(candidate, schema, notes=coercion_notes)
+        if coercion_notes:
+            logger.warning(
+                "%s: mechanically repaired %d bounded field(s): %s",
+                schema_name,
+                len(coercion_notes),
+                "; ".join(coercion_notes[:12]),
+            )
+        payload = candidate
     errors = sorted(
         validator.iter_errors(payload),
         key=lambda error: tuple(str(part) for part in error.absolute_path),

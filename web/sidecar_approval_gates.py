@@ -60,6 +60,7 @@ TARGET_PHASE_THRESHOLD_BY_GATE_REVOKE = {
     "reference": 5,
     "references": 5,
     "timeline": 6,
+    "video": 6,
 }
 
 
@@ -73,6 +74,14 @@ def approval_key(gate: str) -> str | None:
 
 def implied_approval_keys(gate: str) -> tuple[str, ...]:
     return tuple(IMPLIED_APPROVAL_KEYS_BY_GATE.get(normalize_gate(gate)) or ())
+
+
+def approval_keys_to_revoke(gate: str) -> tuple[str, ...]:
+    """Return the selected approval rung and every dependent rung above it."""
+    key = approval_key(gate)
+    if key is None:
+        return ()
+    return APPROVAL_LADDER[APPROVAL_LADDER.index(key) :]
 
 
 def current_gate_for_approval_gate(gate: str) -> str | None:

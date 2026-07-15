@@ -22,14 +22,31 @@ import type {
   WorkflowObservabilityArtifact,
   WorkflowObservabilityReport,
   WorkflowObservabilityStage,
+  WorkerStatus,
 } from '../types';
 import { errorMessageFromUnknown } from '../lib/errorToast';
+import { useMorpheusStore } from '../store';
+import { WorkerRetryButton } from './WorkerActivity';
+import { getWorkerDisplayState } from './workerActivityState';
 
 interface WorkflowDiagnosticsButtonProps {
   projectId: string;
 }
 
 const LIVE_REFRESH_MS = 4_000;
+
+function retryFailureGenerationKey(worker: WorkerStatus): string | null {
+  const statusAsOf = worker.statusAsOf?.trim() || null;
+  const phaseStartedAt = worker.phaseStartedAt?.trim() || null;
+  // A default zero is not an attempt marker. Older/local payloads commonly
+  // emit failedCount=0 for every attempt, which would otherwise suppress a
+  // same-id re-failure indefinitely when timestamps are unavailable.
+  const failedCount = Number.isFinite(worker.failedCount) && Number(worker.failedCount) > 0
+    ? Number(worker.failedCount)
+    : null;
+  if (statusAsOf === null && phaseStartedAt === null && failedCount === null) return null;
+  return JSON.stringify([worker.id, statusAsOf, phaseStartedAt, failedCount]);
+}
 
 function formatDuration(value?: number | null): string {
   const seconds = Number(value ?? 0);
@@ -173,18 +190,22 @@ function WorkflowDiagnosticsModal({
   loading,
   scanning,
   error,
+  failedWorker,
   onClose,
   onRefresh,
   onScan,
+  onRetrySuccess,
 }: {
   projectId: string;
   report: WorkflowObservabilityReport | null;
   loading: boolean;
   scanning: boolean;
   error: string | null;
+  failedWorker: { id: string; message: string | null } | null;
   onClose(): void;
   onRefresh(): void;
   onScan(): void;
+  onRetrySuccess(): void;
 }) {
   const native = report?.native3d;
   const frames = native?.frames;
@@ -224,6 +245,18 @@ function WorkflowDiagnosticsModal({
             {running ? <span className="workflow-diag-live"><Loader2 size={12} /> Live</span> : null}
           </div>
           <div className="workflow-diag-toolbar-actions">
+            {/* Recovery affordance in-context: the nav strip's Retry sits
+                behind this modal, so a failed run must be retryable from the
+                surface the user is actually reading (2026-07-14 drive found
+                the occluded-Retry dead end). */}
+            {failedWorker ? (
+              <WorkerRetryButton
+                workerId={failedWorker.id}
+                failureMessage={failedWorker.message}
+                onRetrySuccess={onRetrySuccess}
+                testId="workflow-diag-retry-btn"
+              />
+            ) : null}
             <button type="button" onClick={onRefresh} disabled={loading || scanning}><RefreshCw size={14} className={loading ? 'btn-spinner' : ''} /> Refresh</button>
             <button type="button" className="is-primary" onClick={onScan} disabled={loading || scanning} data-testid="workflow-diag-scan">
               {scanning ? <Loader2 size={14} className="btn-spinner" /> : <ScanSearch size={14} />}
@@ -292,12 +325,67 @@ function WorkflowDiagnosticsModal({
 }
 
 export function WorkflowDiagnosticsButton({ projectId }: WorkflowDiagnosticsButtonProps) {
+  const { currentProject, workers, pipelineBlocked } = useMorpheusStore();
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState<WorkflowObservabilityReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [suppressedRetryFailureKey, setSuppressedRetryFailureKey] = useState<string | null>(null);
   const generationRef = useRef(0);
+  const reportHasTerminalFailure = useMemo(() => {
+    if (report?.run?.status?.toLowerCase() === 'failed') return true;
+    return Boolean(
+      report?.stages.some((stage) =>
+        ['failed', 'blocked', 'cancelled'].includes(stage.status.toLowerCase()),
+      ),
+    );
+  }, [report]);
+
+  // Inventory reports may have no failed run row even though a stage is
+  // terminally blocked. Use the same derived state as the visible worker
+  // strip: the durable queue row can still say "running" while ledger and
+  // pipeline-block evidence correctly expose a retryable failure.
+  const retryableFailure = useMemo(() => {
+    if (!open || !reportHasTerminalFailure || currentProject?.id !== projectId) return null;
+    const { primaryWorker } = getWorkerDisplayState(currentProject, workers, pipelineBlocked);
+    if (
+      primaryWorker?.status !== 'error'
+      || primaryWorker.subProgress?.retryable === false
+    ) {
+      return null;
+    }
+    return {
+      id: primaryWorker.id,
+      message: primaryWorker.subProgress?.lastFailureMessage ?? primaryWorker.message ?? null,
+      generationKey: retryFailureGenerationKey(primaryWorker),
+    };
+  }, [
+    open,
+    reportHasTerminalFailure,
+    currentProject,
+    workers,
+    pipelineBlocked,
+    projectId,
+  ]);
+
+  // Suppress only the exact failure generation that the user retried. The
+  // backend can reuse a worker id across attempts, so id-only suppression can
+  // hide an immediate re-failure forever. Untimestamped failures fail open:
+  // keeping Retry visible is safer than masking a new operator action.
+  const failedWorker = retryableFailure !== null
+    && retryableFailure.generationKey !== null
+    && retryableFailure.generationKey === suppressedRetryFailureKey
+    ? null
+    : retryableFailure;
+
+  useEffect(() => {
+    setSuppressedRetryFailureKey(null);
+  }, [projectId, open]);
+
+  useEffect(() => {
+    if (retryableFailure === null) setSuppressedRetryFailureKey(null);
+  }, [retryableFailure]);
 
   const load = useCallback(async (scan = false) => {
     const generation = ++generationRef.current;
@@ -366,9 +454,14 @@ export function WorkflowDiagnosticsButton({ projectId }: WorkflowDiagnosticsButt
           loading={loading}
           scanning={scanning}
           error={error}
+          failedWorker={failedWorker}
           onClose={() => setOpen(false)}
           onRefresh={() => void load(false)}
           onScan={() => void load(true)}
+          onRetrySuccess={() => {
+            setSuppressedRetryFailureKey(failedWorker?.generationKey ?? null);
+            void load(false);
+          }}
         />
       ) : null}
     </>

@@ -228,6 +228,15 @@ def local_project_workers_payload(
     for job in ui_pipeline_jobs.values():
         if str(job.get("projectId") or current_project_id) != current_project_id:
             continue
+        attempt_started_at = str(
+            job.get("phaseStartedAt") or job.get("startedAt") or ""
+        ).strip() or None
+        status_as_of = str(
+            job.get("updatedAt")
+            or job.get("finishedAt")
+            or attempt_started_at
+            or ""
+        ).strip() or None
         workers.append(
             {
                 "id": job["id"],
@@ -245,7 +254,11 @@ def local_project_workers_payload(
                 "lastCompleted": None,
                 "completedCount": 0,
                 "failedCount": 0,
-                "phaseStartedAt": None,
+                # Local job ids are reused on retry. The attempt start is the
+                # stable generation marker that lets the Studio distinguish a
+                # freshly failed retry from the failure it just acknowledged.
+                "phaseStartedAt": attempt_started_at,
+                "statusAsOf": status_as_of,
             }
         )
     return workers

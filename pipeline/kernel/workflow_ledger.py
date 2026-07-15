@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import platform
+import re
 import socket
 import sqlite3
 import sys
@@ -39,6 +40,22 @@ LEDGER_SCHEMA_VERSION = 4
 LEDGER_REL_PATH = Path("observability/workflow_ledger.sqlite3")
 REPORT_JSON_REL_PATH = Path("observability/workflow_report.json")
 REPORT_MD_REL_PATH = Path("observability/workflow_report.md")
+MAX_APPROVAL_IDEMPOTENCY_KEY_CHARS = 200
+
+_APPROVAL_STAGE_BY_GATE = {
+    "skeleton": 1,
+    "entity": 3,
+    "references": 4,
+    "timeline": 5,
+    "video": 6,
+}
+_PRIOR_APPROVAL_GATES = {
+    "skeleton": (),
+    "entity": ("skeleton",),
+    "references": ("skeleton", "entity"),
+    "timeline": ("skeleton", "entity", "references"),
+    "video": ("skeleton", "entity", "references", "timeline"),
+}
 
 
 STAGE_DEFINITIONS: dict[int, StageDefinition] = dict(STAGES_BY_PHASE)
@@ -404,12 +421,10 @@ def _graph_identity(project_dir: Path) -> tuple[str, str]:
         or (payload.get("graph_revision") if isinstance(payload, Mapping) else "")
         or ""
     )
-    content_hash = str(
-        (payload.get("content_hash") if isinstance(payload, Mapping) else "")
-        or digest
-        or ""
-    )
-    return revision, content_hash
+    # The live v3 graph has no semantic content-hash contract. Hash the exact
+    # committed file bytes instead of trusting an optional embedded value,
+    # which may be stale while still looking like a valid SHA-256 digest.
+    return revision, str(digest or "")
 
 
 def _runtime_config() -> dict[str, Any]:
@@ -773,6 +788,21 @@ class LocalWorkflowLedger:
             f"{self.run_id}\0{handle.stage_key}\0{contract_hash}\0{manifest_sha256}"
         )[:32]
         artifact_ids: list[str] = []
+        approval_revision = ""
+        approval_hash = ""
+        if handle.phase_number >= 3:
+            approval_revision, approval_hash = _graph_identity(self.project_dir)
+        if not approval_hash:
+            fingerprints = [
+                "\0".join(
+                    (str(artifact["logical_path"]), str(artifact["sha256"]))
+                )
+                for artifact in sorted(
+                    artifacts, key=lambda value: str(value["logical_path"])
+                )
+            ]
+            if fingerprints:
+                approval_hash = _hash_text("\n".join(fingerprints))
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             current = connection.execute(
@@ -885,6 +915,20 @@ class LocalWorkflowLedger:
                                 "commitId": commit_id,
                             }
                         ),
+                    ),
+                )
+            if approval_hash:
+                connection.execute(
+                    """
+                    UPDATE pipeline_runs
+                    SET graph_revision=?, graph_content_hash=?
+                    WHERE run_id=? AND project_id=?
+                    """,
+                    (
+                        approval_revision or None,
+                        approval_hash,
+                        self.run_id,
+                        self.project_id,
                     ),
                 )
             connection.execute(
@@ -1257,6 +1301,52 @@ class LocalWorkflowLedger:
             LOGGER.debug("workflow_ledger_refresh_outputs_failed: %s", exc, exc_info=True)
             return []
 
+    def _committed_stage_approval_identity(
+        self,
+        handle: StageHandle,
+    ) -> tuple[str, str]:
+        """Return the content identity produced by a committed stage.
+
+        Stages 0-2 can complete before a graph exists (and can rerun while an
+        older graph is still on disk), so their approval identity is derived
+        from the output artifacts captured for this exact stage run. From
+        Stage 3 onward the canonical graph is the approval surface; it is read
+        only after stage completion so a graph created or revised during the
+        stage replaces the run-start observation.
+        """
+        if handle.phase_number >= 3:
+            graph_revision, graph_hash = _graph_identity(self.project_dir)
+            if re.fullmatch(r"[a-f0-9]{64}", graph_hash):
+                return graph_revision, graph_hash
+
+        with self._connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT rel_path, content_sha256, hash_state, size_bytes, modified_at
+                FROM artifacts
+                WHERE run_id=? AND stage_run_id=? AND role='output' AND exists_now=1
+                ORDER BY rel_path
+                """,
+                (self.run_id, handle.stage_run_id),
+            ).fetchall()
+        fingerprints: list[str] = []
+        for row in rows:
+            content_proof = str(row["content_sha256"] or "")
+            if not content_proof:
+                content_proof = "\0".join(
+                    (
+                        str(row["hash_state"] or ""),
+                        str(row["size_bytes"] or 0),
+                        str(row["modified_at"] or ""),
+                    )
+                )
+            fingerprints.append(
+                "\0".join((str(row["rel_path"] or ""), content_proof))
+            )
+        if not fingerprints:
+            return "", ""
+        return "", _hash_text("\n".join(fingerprints))
+
     def finish_stage(
         self,
         handle: StageHandle,
@@ -1297,6 +1387,10 @@ class LocalWorkflowLedger:
         error_type = type(error).__name__ if error is not None else None
         error_message = str(error)[:2000] if error is not None else None
         issue_list = [str(item)[:1000] for item in (issues or []) if str(item).strip()]
+        approval_revision = ""
+        approval_hash = ""
+        if stage_status in {"completed", "skipped"}:
+            approval_revision, approval_hash = self._committed_stage_approval_identity(handle)
         with self._connect() as connection:
             connection.execute(
                 """
@@ -1317,6 +1411,20 @@ class LocalWorkflowLedger:
                     handle.stage_run_id,
                 ),
             )
+            if approval_hash:
+                connection.execute(
+                    """
+                    UPDATE pipeline_runs
+                    SET graph_revision=?, graph_content_hash=?
+                    WHERE run_id=? AND project_id=?
+                    """,
+                    (
+                        approval_revision or None,
+                        approval_hash,
+                        self.run_id,
+                        self.project_id,
+                    ),
+                )
             connection.execute(
                 """
                 UPDATE work_items SET
@@ -1466,17 +1574,18 @@ class LocalWorkflowLedger:
             )
 
     def approval_by_idempotency(self, gate: str, idempotency_key: str) -> dict[str, Any] | None:
+        normalized_key = str(idempotency_key).strip()
         with self._connect() as connection:
             row = connection.execute(
                 """
                 SELECT * FROM approval_events
                 WHERE project_id=? AND run_id=? AND gate=? AND idempotency_key=?
                 """,
-                (self.project_id, self.run_id, str(gate), str(idempotency_key)),
+                (self.project_id, self.run_id, str(gate), normalized_key),
             ).fetchone()
         return dict(row) if row is not None else None
 
-    def assert_graph_pin(self, graph_content_hash: str = "") -> str:
+    def assert_graph_pin(self, graph_content_hash: str = "", *, gate: str = "") -> str:
         with self._connect() as connection:
             run = connection.execute(
                 "SELECT graph_content_hash FROM pipeline_runs WHERE run_id=? AND project_id=?",
@@ -1486,9 +1595,77 @@ class LocalWorkflowLedger:
             raise KeyError(f"workflow run not found: {self.run_id}")
         pinned_hash = str(run["graph_content_hash"] or "")
         supplied_hash = str(graph_content_hash or "")
-        if supplied_hash and pinned_hash and supplied_hash != pinned_hash:
+        if not re.fullmatch(r"[a-f0-9]{64}", pinned_hash):
+            raise ValueError(
+                "workflow run does not have an authoritative 64-character graph content hash"
+            )
+        if not re.fullmatch(r"[a-f0-9]{64}", supplied_hash):
+            raise ValueError(
+                "graph content hash must be the committed lowercase 64-character SHA-256 pin"
+            )
+        if supplied_hash != pinned_hash:
             raise ValueError("graph content hash no longer matches the workflow run")
+        normalized_gate = str(gate).strip().lower()
+        phase_number = _APPROVAL_STAGE_BY_GATE.get(normalized_gate)
+        if phase_number is not None and phase_number >= 3:
+            _revision, current_graph_hash = _graph_identity(self.project_dir)
+            if current_graph_hash != pinned_hash:
+                raise ValueError(
+                    "graph content hash no longer matches the committed stage output"
+                )
         return pinned_hash
+
+    def assert_approval_gate_ready(self, gate: str) -> None:
+        """Fail closed unless this run completed the gate's producing stage.
+
+        Transactional approvals are a strict ladder: a caller may not skip
+        prior human approvals, and a stage's latest attempt must have reached
+        ``completed`` before its output can be approved.
+        """
+        normalized_gate = str(gate).strip().lower()
+        phase_number = _APPROVAL_STAGE_BY_GATE.get(normalized_gate)
+        if phase_number is None:
+            raise ValueError(f"unknown approval gate: {gate}")
+        with self._connect() as connection:
+            stage = connection.execute(
+                """
+                SELECT status FROM stage_runs
+                WHERE run_id=? AND phase_number=?
+                ORDER BY started_at DESC, rowid DESC LIMIT 1
+                """,
+                (self.run_id, phase_number),
+            ).fetchone()
+            decision_rows = connection.execute(
+                """
+                SELECT gate, decision FROM approval_events
+                WHERE project_id=?
+                ORDER BY created_at ASC, rowid ASC
+                """,
+                (self.project_id,),
+            ).fetchall()
+        if stage is None or str(stage["status"] or "").lower() not in {
+            "completed",
+            "skipped",
+        }:
+            raise ValueError(
+                f"{normalized_gate} approval is not ready: phase {phase_number} is not completed"
+            )
+        latest_decisions: dict[str, str] = {}
+        for row in decision_rows:
+            latest_decisions[str(row["gate"] or "")] = str(row["decision"] or "")
+        approved = {
+            gate_name
+            for gate_name, latest_decision in latest_decisions.items()
+            if latest_decision == "approved"
+        }
+        missing = [
+            prior for prior in _PRIOR_APPROVAL_GATES[normalized_gate] if prior not in approved
+        ]
+        if missing:
+            raise ValueError(
+                f"{normalized_gate} approval is not ready: prior gate(s) not approved: "
+                + ", ".join(missing)
+            )
 
     def record_approval(
         self,
@@ -1503,12 +1680,20 @@ class LocalWorkflowLedger:
     ) -> dict[str, Any]:
         normalized_gate = str(gate).strip().lower()
         normalized_decision = str(decision).strip().lower()
-        if not normalized_gate or normalized_decision not in {"approved", "changes_requested"}:
+        if (
+            normalized_gate not in _APPROVAL_STAGE_BY_GATE
+            or normalized_decision not in {"approved", "changes_requested", "revoked"}
+        ):
             raise ValueError("invalid approval gate or decision")
-        if not str(idempotency_key).strip():
+        normalized_idempotency_key = str(idempotency_key).strip()
+        if not normalized_idempotency_key:
             raise ValueError("idempotency_key is required")
+        if len(normalized_idempotency_key) > MAX_APPROVAL_IDEMPOTENCY_KEY_CHARS:
+            raise ValueError(
+                f"idempotency_key must be at most {MAX_APPROVAL_IDEMPOTENCY_KEY_CHARS} characters"
+            )
         approval_id = "approval_" + _hash_text(
-            f"{self.project_id}\0{self.run_id}\0{normalized_gate}\0{idempotency_key}"
+            f"{self.project_id}\0{self.run_id}\0{normalized_gate}\0{normalized_idempotency_key}"
         )[:32]
         now = _utc_now()
         with self._connect() as connection:
@@ -1523,12 +1708,29 @@ class LocalWorkflowLedger:
             supplied_hash = str(graph_content_hash or "")
             if supplied_hash and pinned_hash and supplied_hash != pinned_hash:
                 raise ValueError("graph content hash no longer matches the workflow run")
+            if (
+                normalized_decision == "approved"
+                and _APPROVAL_STAGE_BY_GATE[normalized_gate] >= 3
+            ):
+                _revision, current_graph_hash = _graph_identity(self.project_dir)
+                if (
+                    not re.fullmatch(r"[a-f0-9]{64}", pinned_hash)
+                    or current_graph_hash != pinned_hash
+                ):
+                    raise ValueError(
+                        "graph content hash no longer matches the committed stage output"
+                    )
             existing = connection.execute(
                 """
                 SELECT * FROM approval_events
                 WHERE project_id=? AND run_id=? AND gate=? AND idempotency_key=?
                 """,
-                (self.project_id, self.run_id, normalized_gate, str(idempotency_key)),
+                (
+                    self.project_id,
+                    self.run_id,
+                    normalized_gate,
+                    normalized_idempotency_key,
+                ),
             ).fetchone()
             if existing is not None:
                 if (
@@ -1555,7 +1757,7 @@ class LocalWorkflowLedger:
                     supplied_hash or pinned_hash or None,
                     str(feedback or "")[:8000] or None,
                     str(actor_id or "")[:200] or None,
-                    str(idempotency_key)[:240],
+                    normalized_idempotency_key,
                     now,
                     _json(dict(metadata or {})),
                 ),
@@ -1564,7 +1766,7 @@ class LocalWorkflowLedger:
                 "SELECT * FROM approval_events WHERE approval_id=?", (approval_id,)
             ).fetchone()
         self.record_event(
-            "approval_recorded",
+            "approval_revoked" if normalized_decision == "revoked" else "approval_recorded",
             details={"gate": normalized_gate, "decision": normalized_decision, "approvalId": approval_id},
         )
         return dict(row) if row is not None else {"approval_id": approval_id}
@@ -1743,6 +1945,86 @@ def record_latest_timeline_selection(
         return False
 
 
+def record_latest_approval_revocations(
+    project_dir: str | Path,
+    *,
+    project_id: str,
+    gates: Sequence[str],
+    feedback: str = "",
+    source_gate: str = "",
+) -> bool:
+    """Append revocation decisions to the latest project ledger run.
+
+    These immutable events are the readiness authority across run boundaries;
+    workspace approval timestamps are the UI projection updated afterward.
+    """
+    normalized_gates = tuple(
+        dict.fromkeys(str(gate).strip().lower() for gate in gates if str(gate).strip())
+    )
+    if not normalized_gates:
+        return False
+    if any(gate not in _APPROVAL_STAGE_BY_GATE for gate in normalized_gates):
+        raise ValueError("invalid approval gate in revocation batch")
+    db_path = ledger_database_path(project_dir)
+    if not db_path.is_file():
+        return False
+    batch_id = uuid.uuid4().hex
+    now = _utc_now()
+    metadata_json = _json(
+        {
+            "source": "checkpoint_change_request",
+            "sourceGate": str(source_gate or "").strip().lower(),
+            "revocationBatchId": batch_id,
+        }
+    )
+    # The cascade is one local transaction: either every selected/downstream
+    # rung is revoked, or none is. Once a ledger exists, failures propagate so
+    # callers cannot silently continue with historical approvals still live.
+    with sqlite3.connect(str(db_path), timeout=10.0) as connection:
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA busy_timeout=10000")
+        connection.execute("BEGIN IMMEDIATE")
+        run = connection.execute(
+            """
+            SELECT run_id, graph_content_hash FROM pipeline_runs
+            WHERE project_id=?
+            ORDER BY started_at DESC, rowid DESC LIMIT 1
+            """,
+            (str(project_id),),
+        ).fetchone()
+        if run is None:
+            raise KeyError(f"workflow run not found for project: {project_id}")
+        run_id = str(run["run_id"])
+        pinned_hash = str(run["graph_content_hash"] or "") or None
+        for gate in normalized_gates:
+            idempotency_key = f"revoke-{batch_id}-{gate}"
+            approval_id = "approval_" + _hash_text(
+                f"{project_id}\0{run_id}\0{gate}\0{idempotency_key}"
+            )[:32]
+            connection.execute(
+                """
+                INSERT INTO approval_events(
+                    approval_id, project_id, run_id, gate, decision,
+                    graph_content_hash, feedback, actor_id, idempotency_key,
+                    created_at, metadata_json
+                ) VALUES(?, ?, ?, ?, 'revoked', ?, ?, NULL, ?, ?, ?)
+                """,
+                (
+                    approval_id,
+                    str(project_id),
+                    run_id,
+                    gate,
+                    pinned_hash,
+                    str(feedback or "")[:8000] or None,
+                    idempotency_key,
+                    now,
+                    metadata_json,
+                ),
+            )
+    return True
+
+
 __all__ = [
     "LEDGER_REL_PATH",
     "LEDGER_SCHEMA_VERSION",
@@ -1757,5 +2039,6 @@ __all__ = [
     "StageLeaseBusyError",
     "create_local_workflow_ledger",
     "ledger_database_path",
+    "record_latest_approval_revocations",
     "record_latest_timeline_selection",
 ]

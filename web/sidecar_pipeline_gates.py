@@ -27,6 +27,22 @@ def phase_ready_for_downstream(
     return manifest_phase_complete(manifest, phase_number)
 
 
+def video_approval_readiness_error(
+    manifest: dict[str, Any],
+    approvals: dict[str, Any],
+    *,
+    phase_complete: PhaseComplete,
+) -> str | None:
+    """Return why final video review cannot be approved yet, if anything."""
+    if not approvals.get("timelineApprovedAt"):
+        return "Timeline approval is required before video approval"
+    if not manifest_phase_complete(manifest, 6):
+        return "Video approval is not ready because Phase 6 is not complete"
+    if not phase_complete(manifest, 6):
+        return "Video approval is not ready because rendered clip evidence is incomplete"
+    return None
+
+
 def phases_complete_through(
     manifest: dict[str, Any],
     target_phase: int,

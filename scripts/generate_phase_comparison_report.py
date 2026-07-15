@@ -553,15 +553,48 @@ def audit_dialogue_preservation(phase2: dict, graph: NarrativeGraph) -> list[dic
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-# Unicode-safe font paths
-_DEJAVU_SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-_DEJAVU_SANS_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-_DEJAVU_SANS_OBLIQUE = (
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf"
-    if Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf").exists()
-    else _DEJAVU_SANS
-)
-_DEJAVU_SANS_MONO = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+# Unicode-safe font paths, resolved per-platform. Hosted workers run Debian
+# (DejaVu present); local runs are frequently Windows/macOS where the old
+# hardcoded Linux path raised FileNotFoundError and failed every report.
+def _resolve_font(candidates: tuple[str, ...]) -> str:
+    for candidate in candidates:
+        if Path(candidate).exists():
+            return candidate
+    raise FileNotFoundError(
+        "No usable TTF font found; tried: " + ", ".join(candidates)
+    )
+
+
+_WIN_FONTS = str(Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts")
+
+_DEJAVU_SANS = _resolve_font((
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    f"{_WIN_FONTS}\\arial.ttf",
+    f"{_WIN_FONTS}\\segoeui.ttf",
+    "/System/Library/Fonts/Supplemental/Arial.ttf",
+    "/Library/Fonts/Arial.ttf",
+))
+_DEJAVU_SANS_BOLD = _resolve_font((
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    f"{_WIN_FONTS}\\arialbd.ttf",
+    f"{_WIN_FONTS}\\segoeuib.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    _DEJAVU_SANS,
+))
+_DEJAVU_SANS_OBLIQUE = _resolve_font((
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
+    f"{_WIN_FONTS}\\ariali.ttf",
+    f"{_WIN_FONTS}\\segoeuii.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Italic.ttf",
+    _DEJAVU_SANS,
+))
+_DEJAVU_SANS_MONO = _resolve_font((
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    f"{_WIN_FONTS}\\consola.ttf",
+    f"{_WIN_FONTS}\\cour.ttf",
+    "/System/Library/Fonts/Supplemental/Courier New.ttf",
+    _DEJAVU_SANS,
+))
 
 
 class AuditPDF(FPDF):

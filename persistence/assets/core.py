@@ -5,6 +5,7 @@ import hashlib
 import logging
 import os
 import re
+import stat
 import tempfile
 import time
 import unicodedata
@@ -77,6 +78,45 @@ def _positive_int_env(*names: str, default: int) -> int:
         if value > 0:
             return value
     return default
+
+
+def _write_bytes_atomic(target: Path, content: bytes) -> None:
+    """Publish bytes beside ``target`` without lengthening its basename.
+
+    Hydration previously used ``.{target.name}.{pid}.tmp``.  On Windows a
+    valid 249-character final path therefore became a 260-character temp
+    path and failed before ``os.replace`` when long paths were disabled.
+    ``mkstemp`` supplies uniqueness with a short fixed basename in the same
+    directory, preserving atomic same-volume replacement without echoing the
+    (potentially very long) final filename.
+    """
+    target_mode: int | None = None
+    if os.name != "nt":
+        try:
+            target_mode = stat.S_IMODE(target.stat().st_mode)
+        except FileNotFoundError:
+            # Keep mkstemp's secure creation mode for a new target.  Applying
+            # a hard-coded 0644 here would bypass a restrictive process umask
+            # and make hydrated user assets more broadly readable than the
+            # write path this helper replaced.
+            target_mode = None
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(target.parent),
+        prefix=".mw-",
+        suffix=".tmp",
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            fd = -1
+            handle.write(content)
+        if os.name != "nt" and target_mode is not None:
+            os.chmod(tmp_path, target_mode)
+        os.replace(tmp_path, target)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        tmp_path.unlink(missing_ok=True)
 
 
 def _utc_now() -> str:
@@ -1297,7 +1337,10 @@ class Assets(Economy):
             async with semaphore:
                 try:
                     asset_row = await self.ensure_asset_synced(
-                        project_dir, rel, local_path=path
+                        project_dir,
+                        rel,
+                        local_path=path,
+                        _skip_ensure_project=True,
                     )
                 except FileNotFoundError:
                     # Race: the file existed when `rglob` enumerated the
@@ -1644,13 +1687,7 @@ class Assets(Economy):
                         # a truncated project_manifest.json would pass the
                         # exists() fast path forever. Mirrors the atomic
                         # pattern in handlers/base.py:download_output.
-                        tmp_path = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-                        try:
-                            tmp_path.write_bytes(content)
-                            os.replace(tmp_path, target)
-                        finally:
-                            if tmp_path.exists():
-                                tmp_path.unlink()
+                        _write_bytes_atomic(target, content)
                         # Stamp the local mtime to match the DB row so the
                         # next TTL tick can short-circuit via the mtime
                         # comparison above without re-reading the file.
@@ -1799,7 +1836,7 @@ class Assets(Economy):
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
             content = await self.download_storage_object(bucket, object_path)
-            target.write_bytes(content)
+            _write_bytes_atomic(target, content)
             return True
         except Exception as exc:
             log_event(
@@ -1828,4 +1865,5 @@ __all__ = [
     "should_persist_rel_path",
     "_normalize_rel_path",
     "_parse_iso_timestamp_seconds",
+    "_write_bytes_atomic",
 ]

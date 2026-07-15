@@ -10,13 +10,17 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from pipeline.kernel.workflow_ledger import LEDGER_REL_PATH, LocalWorkflowLedger
+from pipeline.kernel.workflow_ledger import (
+    LEDGER_REL_PATH,
+    MAX_APPROVAL_IDEMPOTENCY_KEY_CHARS,
+    LocalWorkflowLedger,
+)
 
 
 class TransactionalApprovalRequest(BaseModel):
     decision: str = "approved"
     graphContentHash: str = ""
-    feedback: str = ""
+    feedback: str = Field(default="", max_length=8000)
 
 
 class TransactionalRestartRequest(BaseModel):
@@ -41,6 +45,7 @@ _GATE_ALIASES = {
     "references": "references",
     "frames": "timeline",
     "timeline": "timeline",
+    "video": "video",
 }
 
 
@@ -94,22 +99,54 @@ def create_transactional_run_router(deps: TransactionalRunRouteDependencies) -> 
         decision = str(req.decision).strip().lower()
         if decision not in {"approved", "changes_requested"}:
             raise HTTPException(status_code=422, detail="Unsupported approval decision")
-        ledger = _ledger(project_dir, project_id, run_id)
-        existing = ledger.approval_by_idempotency(normalized_gate, idempotency_key)
-        if existing is not None:
-            return {"approval": _public_row(existing), "idempotentReplay": True}
-        if decision == "changes_requested":
+        normalized_idempotency_key = str(idempotency_key).strip()
+        if not normalized_idempotency_key:
+            raise HTTPException(status_code=422, detail="Idempotency-Key must not be empty")
+        if len(normalized_idempotency_key) > MAX_APPROVAL_IDEMPOTENCY_KEY_CHARS:
             raise HTTPException(
                 status_code=422,
-                detail="Use the project change-request endpoint when feedback must mutate the graph",
+                detail=(
+                    "Idempotency-Key must be at most "
+                    f"{MAX_APPROVAL_IDEMPOTENCY_KEY_CHARS} characters"
+                ),
             )
+        ledger = _ledger(project_dir, project_id, run_id)
         try:
-            ledger.assert_graph_pin(req.graphContentHash)
+            existing = ledger.approval_by_idempotency(
+                normalized_gate, normalized_idempotency_key
+            )
+            if existing is not None:
+                # Idempotency replays describe the already committed command,
+                # not the workflow's current head. A later stage may advance
+                # the run pin; re-validating that newer pin first would turn a
+                # byte-identical retry into a false conflict.
+                expected_hash = str(req.graphContentHash or "")
+                if (
+                    str(existing.get("decision") or "") != decision
+                    or str(existing.get("graph_content_hash") or "") != expected_hash
+                    or str(existing.get("feedback") or "") != str(req.feedback or "")
+                ):
+                    raise ValueError(
+                        "idempotency key was already used for different approval data"
+                    )
+                return {"approval": _public_row(existing), "idempotentReplay": True}
+            pinned_hash = ledger.assert_graph_pin(
+                req.graphContentHash, gate=normalized_gate
+            )
+            if decision == "changes_requested":
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "Use the project change-request endpoint when feedback "
+                        "must mutate the graph"
+                    ),
+                )
+            ledger.assert_approval_gate_ready(normalized_gate)
             workspace = await deps.continue_workflow_gate(project_id, normalized_gate)
             approval = ledger.record_approval(
                 gate=normalized_gate,
                 decision=decision,
-                idempotency_key=idempotency_key,
+                idempotency_key=normalized_idempotency_key,
                 graph_content_hash=req.graphContentHash,
                 feedback=req.feedback,
                 actor_id=deps.current_actor_id(),

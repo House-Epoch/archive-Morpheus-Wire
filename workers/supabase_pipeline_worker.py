@@ -1148,6 +1148,11 @@ def _utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _utc_file_stamp() -> str:
+    # Filename-safe UTC stamp: ISO's colons are illegal in Windows paths.
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+
+
 def _exception_chain(exc: BaseException) -> list[BaseException]:
     chain: list[BaseException] = []
     current: BaseException | None = exc
@@ -1680,6 +1685,13 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
         stripped = re.sub(r"\b(?:PID|pid)[=:\s]+\d+\b", "<pid>", stripped)
         stripped = re.sub(r"0x[0-9a-fA-F]{6,}", "<hex>", stripped)
         stripped = re.sub(r"[A-Za-z]:\\[^\s]+|/[^\s]+/", "<path>/", stripped)
+        # Schema-validation errors quote the model's generated text and the
+        # offending float ('<prose…> is too long', '-1.2 is less than…'), so
+        # the same failure hashed differently every attempt and
+        # same_failure_count never advanced past 1 (2026-07-14 drive).
+        # Long quoted literals and float values are content, not shape.
+        stripped = re.sub(r"'[^']{12,}'", "'<str>'", stripped)
+        stripped = re.sub(r"-?\b\d+\.\d+\b", "<num>", stripped)
         stripped = stripped.strip()
         if stripped:
             normalised.append(stripped)
@@ -4470,7 +4482,7 @@ async def _run_claimed_job_body(
             # still lands so the Reports hub reflects "this job
             # completed" with `pdf_status`. Pre-fix the upsert was
             # gated on returncode==0 → silent zero rows in production.
-            report_filename = f"phase_translation_audit_{job_key}_{_utc_iso()}.pdf"
+            report_filename = f"phase_translation_audit_{job_key}_{_utc_file_stamp()}.pdf"
             report_dir = project_dir / "reports"
             report_dir.mkdir(parents=True, exist_ok=True)
             report_path = report_dir / report_filename
@@ -4573,7 +4585,7 @@ async def _run_claimed_job_body(
                     improvement_capture_decision or {},
                 )
             ):
-                full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_iso()}.pdf"
+                full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_file_stamp()}.pdf"
                 full_report_path = report_dir / full_report_filename
                 full_findings_summary: dict[str, Any] = {
                     "beta_observability_enabled": bool(full_observability_enabled),
@@ -4722,7 +4734,7 @@ async def _run_claimed_job_body(
                 else:
                     _tr_dir = APP_DIR / "docs" / "tests"
                 _tr_dir.mkdir(parents=True, exist_ok=True)
-                test_report_path = _tr_dir / f"Test_report_{job_key}_{_utc_iso()}.pdf"
+                test_report_path = _tr_dir / f"Test_report_{job_key}_{_utc_file_stamp()}.pdf"
                 test_report_cmd = [
                     sys.executable,
                     str(APP_DIR / "scripts" / "generate_test_report.py"),

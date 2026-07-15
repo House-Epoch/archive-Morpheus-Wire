@@ -54,7 +54,10 @@ from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
 from pipeline.orchestrator import ORCHESTRATOR_PATH
-from pipeline.kernel.workflow_ledger import record_latest_timeline_selection
+from pipeline.kernel.workflow_ledger import (
+    record_latest_approval_revocations,
+    record_latest_timeline_selection,
+)
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media.paths import (
     cast_id_from_composite_path,
@@ -2041,9 +2044,39 @@ _approval_runtime = _sidecar_approval_runtime.SidecarApprovalRuntime(
 _approval_key = _approval_runtime.approval_key
 _current_gate_for_approval_gate = _approval_runtime.current_gate_for_approval_gate
 _implied_approval_keys = _approval_runtime.implied_approval_keys
+_approval_keys_to_revoke = _approval_runtime.approval_keys_to_revoke
 _target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
 _apply_gate_approval = _approval_runtime.apply_gate_approval
 _sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
+
+_CANONICAL_APPROVAL_GATE_BY_KEY = {
+    "skeletonApprovedAt": "skeleton",
+    "preAssetsApprovedAt": "entity",
+    "referencesApprovedAt": "references",
+    "timelineApprovedAt": "timeline",
+    "videoApprovedAt": "video",
+}
+
+
+def _record_checkpoint_approval_revocations(
+    project_id: str,
+    source_gate: str,
+    approval_keys: tuple[str, ...],
+    feedback: str,
+) -> bool:
+    project_dir = _assert_project(project_id)
+    gates = tuple(
+        _CANONICAL_APPROVAL_GATE_BY_KEY[key]
+        for key in approval_keys
+        if key in _CANONICAL_APPROVAL_GATE_BY_KEY
+    )
+    return record_latest_approval_revocations(
+        project_dir,
+        project_id=project_id,
+        gates=gates,
+        feedback=feedback,
+        source_gate=source_gate,
+    )
 
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
@@ -2153,6 +2186,17 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 display_name="Spatial Camera Frames",
                 **_pipeline_spawn_kwargs("frame_generation", 5),
             )
+    elif normalized_gate == "video":
+        manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+        readiness_error = _sidecar_pipeline_gates.video_approval_readiness_error(
+            manifest,
+            dict(state.get("approvals") or {}),
+            phase_complete=_phase_complete,
+        )
+        if readiness_error:
+            raise HTTPException(status_code=409, detail=readiness_error)
+        approvals = _apply_gate_approval(state, gate)
+        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
     else:
         _approval_key(gate)
 
@@ -3011,8 +3055,11 @@ app.include_router(
             save_workspace_state_file=_save_workspace_state_file,
             sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
             approval_key=_approval_key,
+            approval_keys_to_revoke=_approval_keys_to_revoke,
             current_gate_for_approval_gate=_current_gate_for_approval_gate,
             target_phase_threshold_for_gate_revoke=_target_phase_threshold_for_gate_revoke,
+            mark_pipeline_invalidation=mark_pipeline_invalidation,
+            record_approval_revocations=_record_checkpoint_approval_revocations,
             active_queue_jobs=_active_queue_jobs,
             cancel_queue_job=_cancel_queue_job,
             log_exception=log_exception_with_context,
