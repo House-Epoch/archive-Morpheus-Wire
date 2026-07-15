@@ -331,6 +331,25 @@ test('high-tier infrastructure uses the existing urban catalog within resource b
   assert.ok(plan.entities.length < 500, 'one-mile semantic context stays bounded for the low-RAM profile');
 });
 
+test('settlement amenities span multiple keyed locations with bounded collision-free prop families', () => {
+  const plan = planCity({ ruleId: 'amenities1', args: { pop: 50_000, dn: 10, pz: 3 }, seed: 4281 });
+  const amenities = plan.entities.filter((entity) => String(entity.role).startsWith('location-prop-'));
+  const locations = new Set(amenities.map((entity) => entity.locationId));
+  const families = new Set(amenities.map((entity) => entity.propFamily));
+  assert.equal(plan.amenities.counts.locations, locations.size);
+  assert.ok(locations.size >= 6);
+  assert.ok(families.size >= 4);
+  assert.ok(amenities.every((entity) => entity.id.startsWith(entity.locationId + '.amenity_')));
+  assert.ok(amenities.every((entity) => ['wd', 'mt', 'cc'].includes(entity.material)));
+  for (const amenity of amenities) {
+    for (const road of plan.roads) {
+      const required = road.width / 2 + footprintSupportForRoad(amenity, road) + 0.7;
+      const actual = distanceToSegmentXZ(amenity.position, road.pathPoints);
+      assert.ok(actual + 1e-6 >= required, `${amenity.id} intrudes into ${road.id}`);
+    }
+  }
+});
+
 test('roadside infrastructure clears every road while crosswalks use connected-road dimensions', () => {
   const plan = planCity({ ruleId: 'clearinfra1', args: { pop: 5_000_000, dn: 18 }, seed: 9001 });
   const roadsideRoles = new Set([
