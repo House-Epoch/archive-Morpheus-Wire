@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -126,6 +127,27 @@ def test_generate_json_uses_strict_xai_json_schema() -> None:
     }
     assert "schema named 'unit_schema'" in request["messages"][0]["content"]
     assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
+
+
+def test_generate_json_succeeds_when_agent_telemetry_is_unavailable(monkeypatch) -> None:
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+    }
+    client = SyncXAIClient(api_key="test")
+    client.client = _FakeSDK(chat_content=json.dumps({"ok": True}))  # type: ignore[assignment]
+    monkeypatch.setitem(sys.modules, "observability.agent_telemetry", None)
+
+    result = client.generate_json(
+        prompt="Return ok.",
+        schema=schema,
+        schema_name="unit_schema",
+        model="grok-4.3",
+    )
+
+    assert result == {"ok": True}
 
 
 def test_generate_json_rejects_invalid_schema_before_provider_contact() -> None:

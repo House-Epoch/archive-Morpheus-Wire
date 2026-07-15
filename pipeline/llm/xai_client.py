@@ -1905,9 +1905,6 @@ class SyncXAIClient(_BaseXAIClient):
                 metadata=usage_metadata,
                 provider=self.profile.name,
             )
-            agent_run.set_token_usage(completed_usage)
-            agent_run.set_token_usage(completed_usage)
-            agent_run.set_token_usage(completed_usage)
             _notify_usage_callback(usage_callback, completed_usage)
             return validate_response_payload(
                 _parse_json_response(_extract_chat_text(response), context=schema_name),

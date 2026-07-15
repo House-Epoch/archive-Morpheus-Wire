@@ -978,6 +978,8 @@ def _build_pipeline_command(
         ]
         if skeleton_only:
             command.append("--skeleton-only")
+        if target_phase == 6:
+            command.append("--compat-through-export")
         return command
     cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
     if skeleton_only:

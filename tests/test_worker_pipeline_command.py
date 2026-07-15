@@ -49,6 +49,20 @@ def test_worker_routes_v31_projects_through_ensemble_bridge(tmp_path: Path) -> N
     assert command[command.index("--target-phase") + 1] == "3"
 
 
+def test_worker_video_command_requests_export_compatibility(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": "ensemble_v3_1"}),
+        encoding="utf-8",
+    )
+
+    command = worker._build_pipeline_command("project-test", 6, project_dir=project)
+
+    assert "--compat-through-export" in command
+
+
 def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     state = worker.JobProgressState(target_phase=5)
 
