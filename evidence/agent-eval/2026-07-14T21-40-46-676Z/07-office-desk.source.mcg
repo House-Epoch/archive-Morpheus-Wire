@@ -1,0 +1,12 @@
+W seed=31416 u=m tod=day scope=building
+R rom(type=off) office1 *
+P dk office1.desk @0,0,0
+P ch office1.chair @0.8,0,-0.7
+P mn office1.monitor @-0.3,0.8,0.2
+P lt office1.laptop @0.4,0.8,0.6
+C sam @office1.chair face=office1.monitor
+M office1 wd
+K @t=0 high(office1)
+K @t=0 orbit(office1,a=28)
+K @t=0 close(sam)
+K @t=0 auto(int)

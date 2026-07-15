@@ -1,0 +1,10 @@
+W seed=31572 u=m tod=day scope=region
+R stl(pop=150,dn=3) town_plaza
+P lp town_plaza.square_lights @0,0,3 n=6
+P bn town_plaza.seating @0,0,5 n=4
+P fbd town_plaza.planters @0,0,7 n=4
+X 8 @town_plaza
+M town_plaza.square_lights mt
+K @t=0 wide(town_plaza)
+K @t=0 high(town_plaza)
+K @t=0 orbit(town_plaza.square_lights,a=36)

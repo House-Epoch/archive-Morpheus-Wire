@@ -1,0 +1,15 @@
+W seed=88231 u=m tod=night scope=lot
+R stl(pop=1200,dn=4,fill=0,morph=suburban) service_context
+P gs service_context.station1 @0,0,0
+P lot service_context.parking1 @0,0,9
+P aw service_context.station1.awning @0,2,2
+P lp service_context.forecourt_lights @0,0,5 n=4
+P tc service_context.waste_bins @5,0,3 n=2
+C kai @-2,0,2
+X 8 @service_context.station1
+M service_context.station1 cc
+M service_context.station1.awning mt
+K @t=0 wide(service_context)
+K @t=0 high(service_context.station1)
+K @t=0 orbit(service_context.station1,a=30)
+K @t=0 close(kai)

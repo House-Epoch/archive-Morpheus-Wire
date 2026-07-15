@@ -1,0 +1,9 @@
+W seed=44192 u=m tod=night scope=lot
+R stl(pop=1200,dn=4,fill=0,morph=suburban) station_context
+P gs station_context.station1 @0,0,0
+C kai @station_context.station1
+X 8 @station_context.station1
+M station_context.station1 cc
+K @t=0 wide(station_context)
+K @t=0 high(station_context.station1)
+K @t=0 orbit(station_context.station1,a=30)

@@ -1651,6 +1651,54 @@ function buildTerrainAndVegetation({ root, basePosition, extentM, density, zones
   };
 }
 
+/**
+ * Occupied-core focus envelope: the AABB of every placed building and plaza
+ * plus one readable block of margin, clamped to the reserved context. Cameras
+ * consume this to frame the built settlement instead of the full mile
+ * context, which is intentionally dominated by negative space.
+ */
+function buildOccupiedCore({ members, basePosition, bounds }) {
+  const placed = members.filter((member) => Array.isArray(member?.position));
+  if (!placed.length) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let maxHeightM = 0;
+  for (const member of placed) {
+    // Modules rotate toward their frontage road, so use the rotation-safe
+    // footprint radius rather than the axis-aligned half sizes.
+    const reach = Math.hypot(
+      Math.abs(Number(member.size?.[0]) || 1) / 2,
+      Math.abs(Number(member.size?.[2]) || 1) / 2,
+    );
+    minX = Math.min(minX, member.position[0] - reach);
+    maxX = Math.max(maxX, member.position[0] + reach);
+    minZ = Math.min(minZ, member.position[2] - reach);
+    maxZ = Math.max(maxZ, member.position[2] + reach);
+    maxHeightM = Math.max(maxHeightM, Math.abs(Number(member.size?.[1]) || 1));
+  }
+  const marginM = clamp(Math.max(maxX - minX, maxZ - minZ) * 0.08, 24, 96);
+  minX = Math.max(bounds.minX, minX - marginM);
+  maxX = Math.min(bounds.maxX, maxX + marginM);
+  minZ = Math.max(bounds.minZ, minZ - marginM);
+  maxZ = Math.min(bounds.maxZ, maxZ + marginM);
+  return Object.freeze({
+    minX: rounded(minX),
+    maxX: rounded(maxX),
+    minZ: rounded(minZ),
+    maxZ: rounded(maxZ),
+    widthM: rounded(maxX - minX),
+    depthM: rounded(maxZ - minZ),
+    centerX: rounded((minX + maxX) / 2),
+    centerZ: rounded((minZ + maxZ) / 2),
+    baseY: rounded(basePosition[1]),
+    maxHeightM: rounded(maxHeightM),
+    marginM: rounded(marginM),
+    memberCount: placed.length,
+  });
+}
+
 function networkReachable(roads) {
   if (roads.length <= 1) return true;
   const nodeToRoads = new Map();
@@ -1816,6 +1864,11 @@ export function planCity({
     areaM2: rounded(extentM * extentM),
     areaMi2: rounded((extentM * extentM) / (1609.344 ** 2)),
   });
+  const occupiedCore = buildOccupiedCore({
+    members: [...placement.modules, ...placement.districtFill],
+    basePosition,
+    bounds: contextBounds,
+  });
   const occupancy = Object.freeze({
     candidateLots: placement.candidateCount,
     occupiedLots: placement.lots.length,
@@ -1850,8 +1903,10 @@ export function planCity({
       bounds: contextBounds,
       coordinateGridM: CITY_COORDINATE_GRID_M,
       occupancy,
+      occupiedCore,
     }),
     occupancy,
+    occupiedCore,
     seedStreams: streams,
     streetPattern: roadNetwork.pattern,
     roadPattern: roadNetwork.pattern,

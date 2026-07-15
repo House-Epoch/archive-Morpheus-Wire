@@ -19,12 +19,12 @@ const CASES = [
   {
     id: '01-kitchen-dusk',
     prompt: 'A compact kitchen at dusk with a sink, stove, fridge, a table, and two chairs. Named cook: Mira.',
-    expect: { codes: ['sk', 'sv', 'fr', 'tb', 'ch'], cast: ['mira'], tod: 'dusk', minPrimitives: 4 },
+    expect: { codes: ['sk', 'sv', 'fr', 'tb', 'ch'], cast: ['mira'], tod: 'dusk', minPrimitives: 4, materialsMin: 2 },
   },
   {
     id: '02-reading-nook',
     prompt: 'A quiet reading room with a chair, table, bookshelf, floor lamp, and a named reader called Beth.',
-    expect: { codes: ['ch', 'tb', 'sh'], cast: ['beth'], minPrimitives: 3 },
+    expect: { codes: ['ch', 'tb', 'sh'], cast: ['beth'], minPrimitives: 3, materialsMin: 1 },
   },
   {
     id: '03-two-story-house',
@@ -34,22 +34,22 @@ const CASES = [
   {
     id: '04-gas-station-night',
     prompt: 'A gas station at night with a named attendant Kai and eight background travelers.',
-    expect: { codes: ['gs'], cast: ['kai'], extras: true, tod: 'night' },
+    expect: { codes: ['gs'], cast: ['kai'], extras: true, tod: 'night', extrasMin: 8 },
   },
   {
     id: '05-bedroom-set',
     prompt: 'A bedroom with a bed, two end tables, a wardrobe, and a window. Resident: Nora.',
-    expect: { codes: ['bd', 'et', 'wr', 'wd'], cast: ['nora'], minPrimitives: 4 },
+    expect: { codes: ['bd', 'et', 'wr', 'wd'], cast: ['nora'], minPrimitives: 4, materialsMin: 1 },
   },
   {
     id: '06-city-plaza',
     prompt: 'A small town plaza for about 150 people with a central plaza and some crowd extras.',
-    expect: { assemblies: ['stl', 'city'], codes: ['pz'], extras: true, minPrimitives: 3 },
+    expect: { assemblies: ['stl', 'city'], codes: ['pz'], extras: true, minPrimitives: 3, extrasMin: 2 },
   },
   {
     id: '07-office-desk',
     prompt: 'A simple office with a desk, office chair, monitor, and laptop. Worker named Sam.',
-    expect: { codes: ['dk', 'ch', 'mn', 'lt'], cast: ['sam'], minPrimitives: 3 },
+    expect: { codes: ['dk', 'ch', 'mn', 'lt'], cast: ['sam'], minPrimitives: 3, materialsMin: 1 },
   },
   {
     id: '08-park-trees',
@@ -59,7 +59,7 @@ const CASES = [
   {
     id: '09-dining-scene',
     prompt: 'A dining arrangement with a table and four chairs. Host named Leo sits at the table.',
-    expect: { codes: ['tb', 'ch'], cast: ['leo'], minPrimitives: 3 },
+    expect: { codes: ['tb', 'ch'], cast: ['leo'], minPrimitives: 3, materialsMin: 1 },
   },
   {
     id: '10-village-tower',
@@ -110,6 +110,19 @@ function worldTod(source) {
   const m = /^\s*W\b[^\n]*\btod=([a-z]+)/mu.exec(source);
   return m?.[1] ?? null;
 }
+
+// Object pixel coverage floors per shot type: below these, the frame reads as
+// empty and the case loses render-quality score even if the source is valid.
+const FRAME_COVERAGE_FLOORS = Object.freeze({
+  high: 0.03,
+  wide: 0.03,
+  orbit: 0.05,
+  close: 0.15,
+  cut: 0.1,
+  low: 0.05,
+});
+// Render-quality diagnostics cost 8 points; brief-fidelity failures cost 15.
+const SOFT_CHECK_IDS = new Set(['render-coverage', 'render-notices', 'camera-variety', 'materials']);
 
 function evaluateCase(c, result) {
   const source = result.agent?.source ?? '';
@@ -189,12 +202,71 @@ function evaluateCase(c, result) {
     detail: 'ratio=' + keywordRatio.toFixed(2) + ' hits=' + keywordHits.slice(0, 12).join(','),
   });
 
+  // --- render-quality benchmarks, measured on the storyboard raster ---
+  const frames = result.frames ?? [];
+  if (frames.length) {
+    const weak = frames.filter((frame) => {
+      const floor = FRAME_COVERAGE_FLOORS[frame.operation] ?? 0.03;
+      return frame.snapshotAudit.objectPixelWriteRatio < floor;
+    });
+    checks.push({
+      id: 'render-coverage',
+      pass: weak.length === 0,
+      detail: weak.length
+        ? weak.map((frame) => frame.operation + '@' + frame.snapshotAudit.objectPixelWriteRatio.toFixed(3)).join(',')
+        : 'ok',
+    });
+    const notices = [...new Set(frames.flatMap((frame) => frame.snapshotAudit.notices))];
+    checks.push({ id: 'render-notices', pass: notices.length === 0, detail: notices.length ? notices.join(',') : 'ok' });
+    const operations = new Set(frames.map((frame) => frame.operation));
+    const hasEstablishing = ['wide', 'high', 'orbit'].some((operation) => operations.has(operation));
+    // Focal coverage per the M59 camera readability contract: an interior or
+    // person close/cut, or any shot aimed at a keyed descendant rather than
+    // the context root.
+    const hasFocal = ['close', 'cut'].some((operation) => operations.has(operation))
+      || frames.some((frame) => String(frame.target ?? '').includes('.'));
+    checks.push({
+      id: 'camera-variety',
+      pass: hasEstablishing && hasFocal,
+      detail: 'ops=' + [...operations].join('+'),
+    });
+  }
+  if (worldTod(source) === 'night') {
+    const lightEntityIds = new Set(primitives
+      .filter((p) => p.entityCode === 'lp' || /(?:lamp|lantern|light)/u.test(String(p.semanticId ?? '')))
+      .map((p) => p.entityId ?? p.id));
+    checks.push({ id: 'night-lighting', pass: lightEntityIds.size >= 1, detail: 'lights=' + lightEntityIds.size });
+  }
+  if (c.expect.extrasMin) {
+    const extrasCount = new Set(primitives
+      .filter((p) => /^Xt\d+$/u.test(String(p.entityId ?? '')) || String(p.semanticId ?? '') === 'actor.person.extra')
+      .map((p) => p.entityId)).size;
+    checks.push({
+      id: 'extras-count',
+      pass: extrasCount >= c.expect.extrasMin,
+      detail: 'extras=' + extrasCount + '/' + c.expect.extrasMin,
+    });
+  }
+  if (c.expect.materialsMin) {
+    const materialLines = String(source).split(/\r?\n/).filter((line) => /^\s*M\s+\S+/u.test(line)).length;
+    checks.push({
+      id: 'materials',
+      pass: materialLines >= c.expect.materialsMin,
+      detail: 'M-lines=' + materialLines + '/' + c.expect.materialsMin,
+    });
+  }
+
   const failed = checks.filter((x) => !x.pass);
+  const score = Math.max(0, 100 - failed.reduce(
+    (penalty, check) => penalty + (SOFT_CHECK_IDS.has(check.id) ? 8 : 15),
+    0,
+  ));
   return {
     match: failed.length === 0 ? 'pass' : failed.length <= 1 ? 'partial' : 'fail',
     checks,
     failed: failed.map((f) => f.id),
     stats: {
+      score,
       primitives: primitives.length,
       labels: labels.length,
       sourceLines: source.split(/\r?\n/).filter(Boolean).length,
@@ -239,7 +311,7 @@ async function main() {
       });
       // Prefer compiled scene; recompile canonical for storyboard safety.
       const compiled = compileSpatialLang(generated.agent.source, registry);
-      const board = buildStoryboard(compiled.scene, { width: 480, height: 270, maxShots: 4 });
+      const board = buildStoryboard(compiled.scene, { width: 480, height: 270, maxShots: 8 });
       const pngNames = [];
       for (const [index, frame] of board.frames.entries()) {
         const suffix = `${String(index + 1).padStart(2, '0')}-${frame.operation}-${frame.target ?? 'world'}`
@@ -287,7 +359,7 @@ async function main() {
         generationAttempts: generated.agent.generationAttempts,
         usage: generated.agent.usage,
       };
-      row.evaluation = evaluateCase(c, { agent: generated.agent, compiled });
+      row.evaluation = evaluateCase(c, { agent: generated.agent, compiled, frames: board.frames });
       row.png = pngNames[0] ?? null;
       row.pngs = pngNames;
       row.durationMs = Date.now() - started;
@@ -296,6 +368,7 @@ async function main() {
           id: c.id,
           ok: true,
           match: row.evaluation.match,
+          score: row.evaluation.stats.score,
           failed: row.evaluation.failed,
           durationMs: row.durationMs,
           primitives: row.evaluation.stats.primitives,
@@ -326,6 +399,8 @@ async function main() {
     matchPass: rows.filter((r) => r.evaluation?.match === 'pass').length,
     matchPartial: rows.filter((r) => r.evaluation?.match === 'partial').length,
     matchFail: rows.filter((r) => r.evaluation?.match === 'fail').length,
+    scoreAvg: rows.length ? Math.round(rows.reduce((sum, r) => sum + (r.evaluation?.stats.score ?? 0), 0) / rows.length * 10) / 10 : 0,
+    scoreMin: rows.length ? Math.min(...rows.map((r) => r.evaluation?.stats.score ?? 0)) : 0,
     cases: rows,
   };
   await writeFile(resolve(outDir, 'report.json'), JSON.stringify(summary, null, 2), 'utf8');
@@ -336,7 +411,7 @@ async function main() {
   md.push('Generated: ' + summary.generatedAt);
   md.push('');
   md.push(
-    `Results: ${summary.succeeded}/${summary.total} generated · match pass ${summary.matchPass} · partial ${summary.matchPartial} · fail ${summary.matchFail}`,
+    `Results: ${summary.succeeded}/${summary.total} generated · match pass ${summary.matchPass} · partial ${summary.matchPartial} · fail ${summary.matchFail} · score avg ${summary.scoreAvg} min ${summary.scoreMin}`,
   );
   md.push('');
   for (const row of rows) {
@@ -356,7 +431,7 @@ async function main() {
     md.push('**Summary:** ' + row.agent.summary);
     md.push('');
     md.push(
-      `**Match:** ${row.evaluation.match} · primitives ${row.evaluation.stats.primitives} · labels ${row.evaluation.stats.labels} · attempts ${row.evaluation.stats.generationAttempts} · ${row.durationMs}ms`,
+      `**Match:** ${row.evaluation.match} · score ${row.evaluation.stats.score} · primitives ${row.evaluation.stats.primitives} · labels ${row.evaluation.stats.labels} · attempts ${row.evaluation.stats.generationAttempts} · ${row.durationMs}ms`,
     );
     md.push('');
     md.push('**Checks:**');

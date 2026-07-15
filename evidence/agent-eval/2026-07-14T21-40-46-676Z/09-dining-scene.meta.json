@@ -1,0 +1,30 @@
+{
+  "title": "Dining Arrangement with Leo",
+  "summary": "A dining table with four chairs and host Leo seated at the table.",
+  "warnings": [],
+  "usage": {
+    "inputTokens": 14990,
+    "outputTokens": 3249,
+    "totalTokens": 18239,
+    "cachedTokens": 14912,
+    "costUsdTicks": 112024000,
+    "attempts": 1
+  },
+  "generationAttempts": 1,
+  "worldHash": "4117f56b0285e08c9c1015d9c9bd117d4c9ba2d36a846ff5949ca9ed67dde4ff",
+  "primitiveCount": 35,
+  "labelCount": 6,
+  "entityCodes": [
+    "tb",
+    "ch",
+    "person"
+  ],
+  "labels": [
+    "Tb 1",
+    "Ch 1",
+    "Ch 2",
+    "Ch 3",
+    "Ch 4",
+    "Leo"
+  ]
+}

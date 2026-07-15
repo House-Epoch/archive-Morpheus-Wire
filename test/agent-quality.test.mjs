@@ -80,6 +80,10 @@ test('quality requirements stay conservative for simple briefs and recognize exp
     destinationContracts: [],
     minimumCourtyards: 0,
     minimumCourtyardRoomSides: 0,
+    nightScene: false,
+    minimumLightFixtures: 0,
+    minimumExtras: 0,
+    minimumPersonShots: 0,
   });
   assert.equal(simpleFidelity.minimumPropFamilies, 0);
   const { worldFidelity: houseFidelity, ...houseRequirements } = inferAgentQualityRequirements(
@@ -106,6 +110,10 @@ test('quality requirements stay conservative for simple briefs and recognize exp
       destinationContracts: [],
       minimumCourtyards: 0,
       minimumCourtyardRoomSides: 0,
+      nightScene: false,
+      minimumLightFixtures: 0,
+      minimumExtras: 0,
+      minimumPersonShots: 0,
     },
   );
   assert.deepEqual(houseFidelity.locationPrograms.map((program) => program.id), ['residential']);
@@ -116,6 +124,16 @@ test('quality requirements stay conservative for simple briefs and recognize exp
   assert.equal(inferAgentQualityRequirements('A building with multiple separate rooms.').minimumRooms, 2);
   assert.equal(inferAgentQualityRequirements('Use interior cameras throughout.').minimumCameras, 1);
   assert.equal(inferAgentQualityRequirements('Give the market full activation.').fullActivation, true);
+  const nightBrief = inferAgentQualityRequirements(
+    'A gas station at night with a named attendant Kai and eight background travelers.',
+  );
+  assert.equal(nightBrief.nightScene, true);
+  assert.equal(nightBrief.minimumLightFixtures, 1);
+  assert.equal(nightBrief.minimumExtras, 8);
+  assert.equal(nightBrief.minimumPersonShots, 1);
+  assert.equal(inferAgentQualityRequirements('Named cook: Mira stirs the pot.').minimumPersonShots, 1);
+  assert.equal(inferAgentQualityRequirements('Cook the meal in a rustic kitchen.').minimumPersonShots, 0);
+  assert.equal(inferAgentQualityRequirements('A plaza with some crowd extras.').minimumExtras, 1);
   assert.equal(inferAgentQualityRequirements('An isolated subject with no surroundings.').minimumPcgContextSpanM, 0);
   assert.equal(inferAgentQualityRequirements('Place two floor lamps and two office chairs.').minimumStories, 0);
   assert.equal(inferAgentQualityRequirements('Place two floor lamps and two office chairs.').minimumRooms, 0);

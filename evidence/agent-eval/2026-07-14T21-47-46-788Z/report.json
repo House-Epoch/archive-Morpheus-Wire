@@ -1,0 +1,313 @@
+{
+  "generatedAt": "2026-07-14T21:48:37.056Z",
+  "model": "grok-4.3",
+  "outDir": "C:\\Users\\Nikoles\\Documents\\0.Blackbox\\0.creation_engine\\SpatialLang\\.claude\\worktrees\\pcg-render-quality-rules\\evidence\\agent-eval\\2026-07-14T21-47-46-788Z",
+  "total": 3,
+  "succeeded": 3,
+  "failed": 0,
+  "matchPass": 1,
+  "matchPartial": 2,
+  "matchFail": 0,
+  "scoreAvg": 94.7,
+  "scoreMin": 92,
+  "cases": [
+    {
+      "id": "01-kitchen-dusk",
+      "prompt": "A compact kitchen at dusk with a sink, stove, fridge, a table, and two chairs. Named cook: Mira.",
+      "ok": true,
+      "error": null,
+      "durationMs": 13867,
+      "agent": {
+        "title": "Compact Kitchen at Dusk",
+        "summary": "A compact kitchen at dusk with sink, stove, fridge, table, two chairs, and cook Mira.",
+        "source": "W seed=29184 u=m tod=dusk scope=building\nR rom(type=kit) kitchen1 *\nP sk kitchen1.sink @-1.5,0,1.5\nP sv kitchen1.stove @1.5,0,1.5\nP fr kitchen1.fridge @-1.5,0,-1.5\nP tb kitchen1.table @0,0,0\nP ch kitchen1.chair1 @-0.7,0,-0.6\nP ch kitchen1.chair2 @0.7,0,-0.6\nC mira @kitchen1\nM kitchen1 wd\nM kitchen1.sink mt\nM kitchen1.table cc\nK @t=0 wide(kitchen1)\nK @t=0 auto(int)\nK @t=0 orbit(kitchen1,a=32)\nK @t=0 close(mira)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 15031,
+          "outputTokens": 2365,
+          "totalTokens": 17396,
+          "cachedTokens": 128,
+          "costUsdTicks": 245668500,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "pass",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "rom",
+              "sk",
+              "sv",
+              "fr",
+              "tb",
+              "ch"
+            ]
+          },
+          {
+            "id": "cast",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "mira"
+            ]
+          },
+          {
+            "id": "tod",
+            "pass": true,
+            "detail": "tod=dusk"
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=63"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.92 hits=compact,kitchen,dusk,with,sink,stove,fridge,table,chairs,cook,mira"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": true,
+            "detail": "ops=wide+close+orbit"
+          },
+          {
+            "id": "materials",
+            "pass": true,
+            "detail": "M-lines=3/2"
+          }
+        ],
+        "failed": [],
+        "stats": {
+          "score": 100,
+          "primitives": 63,
+          "labels": 14,
+          "sourceLines": 16,
+          "worldHash": "e6d93449a7c9eb10c77bb4e164e1ae5c4f930d6ad0f1b4f2e591c8ed18104fc1",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "01-kitchen-dusk-01-wide-kitchen1.png",
+      "pngs": [
+        "01-kitchen-dusk-01-wide-kitchen1.png",
+        "01-kitchen-dusk-02-close-kitchen1.png",
+        "01-kitchen-dusk-03-orbit-kitchen1.png",
+        "01-kitchen-dusk-04-close-mira.png"
+      ]
+    },
+    {
+      "id": "06-city-plaza",
+      "prompt": "A small town plaza for about 150 people with a central plaza and some crowd extras.",
+      "ok": true,
+      "error": null,
+      "durationMs": 18214,
+      "agent": {
+        "title": "Small Town Plaza",
+        "summary": "A small town plaza for about 150 people with a central plaza and crowd extras.",
+        "source": "W seed=28491 u=m tod=day scope=region\nR stl(pop=150,dn=3) town_plaza\nP pz town_plaza.central_plaza @0,0,0\nP bn town_plaza.central_plaza.benches @0,0,5 n=4\nP lp town_plaza.central_plaza.lights @0,0,3 n=6\nP fbd town_plaza.central_plaza.planters @0,0,7 n=4\nX 8 @town_plaza.central_plaza\nM town_plaza.central_plaza cc\nM town_plaza.central_plaza.lights mt\nK @t=0 wide(town_plaza)\nK @t=0 high(town_plaza.central_plaza)\nK @t=0 orbit(town_plaza.central_plaza,a=36)\nK @t=0 orbit(town_plaza,a=42)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 15024,
+          "outputTokens": 2857,
+          "totalTokens": 17881,
+          "cachedTokens": 128,
+          "costUsdTicks": 257881000,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "partial",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "stl",
+              "pz",
+              "bn",
+              "lp",
+              "fbd"
+            ]
+          },
+          {
+            "id": "assembly",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "extras",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=281"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.91 hits=small,town,plaza,about,people,with,central,plaza,crowd,extras"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": false,
+            "detail": "ops=wide+high+orbit"
+          },
+          {
+            "id": "extras-count",
+            "pass": true,
+            "detail": "extras=8/2"
+          }
+        ],
+        "failed": [
+          "camera-variety"
+        ],
+        "stats": {
+          "score": 92,
+          "primitives": 281,
+          "labels": 116,
+          "sourceLines": 13,
+          "worldHash": "cbd68be24b7562271465f0e4598d552aaa99bcc5f3e17a2aa8c7fb270107b6c1",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "06-city-plaza-01-wide-town_plaza.png",
+      "pngs": [
+        "06-city-plaza-01-wide-town_plaza.png",
+        "06-city-plaza-02-high-town_plaza.central_plaza.png",
+        "06-city-plaza-03-orbit-town_plaza.central_plaza.png",
+        "06-city-plaza-04-orbit-town_plaza.png"
+      ]
+    },
+    {
+      "id": "10-village-tower",
+      "prompt": "A small village for 200 people with one unusually tall tower that must stay where it is placed.",
+      "ok": true,
+      "error": null,
+      "durationMs": 18187,
+      "agent": {
+        "title": "Small Village with Tall Tower",
+        "summary": "A rural settlement of 200 people with an unusually tall tower disclosed at the origin for stability.",
+        "source": "W seed=54231 u=m tod=day scope=region\nR stl(pop=200,dn=2,fill=0,morph=rural) village1\nP sy village1.tower @0,0,0 s!=10,10,40\nM village1 cc\nM village1.tower mt\nK @t=0 wide(village1)\nK @t=0 high(village1.tower)\nK @t=0 orbit(village1.tower,a=36)\nK @t=0 orbit(village1,a=45)",
+        "warnings": [],
+        "generationAttempts": 1,
+        "usage": {
+          "inputTokens": 15026,
+          "outputTokens": 2226,
+          "totalTokens": 17252,
+          "cachedTokens": 128,
+          "costUsdTicks": 242131000,
+          "attempts": 1
+        }
+      },
+      "evaluation": {
+        "match": "partial",
+        "checks": [
+          {
+            "id": "starts-with-W",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "expected-codes",
+            "pass": true,
+            "detail": "ok",
+            "observed": [
+              "stl",
+              "sy"
+            ]
+          },
+          {
+            "id": "assembly",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "min-primitives",
+            "pass": true,
+            "detail": "count=187"
+          },
+          {
+            "id": "description-overlap",
+            "pass": true,
+            "detail": "ratio=0.58 hits=small,village,people,with,unusually,tall,tower"
+          },
+          {
+            "id": "render-coverage",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "render-notices",
+            "pass": true,
+            "detail": "ok"
+          },
+          {
+            "id": "camera-variety",
+            "pass": false,
+            "detail": "ops=wide+high+orbit"
+          }
+        ],
+        "failed": [
+          "camera-variety"
+        ],
+        "stats": {
+          "score": 92,
+          "primitives": 187,
+          "labels": 87,
+          "sourceLines": 9,
+          "worldHash": "3bf75a35bd13d792d766d66574c033a1cd2999e334c2fcb009238f110eab66dd",
+          "generationAttempts": 1,
+          "warnings": []
+        }
+      },
+      "png": "10-village-tower-01-wide-village1.png",
+      "pngs": [
+        "10-village-tower-01-wide-village1.png",
+        "10-village-tower-02-high-village1.tower.png",
+        "10-village-tower-03-orbit-village1.tower.png",
+        "10-village-tower-04-orbit-village1.png"
+      ]
+    }
+  ]
+}
