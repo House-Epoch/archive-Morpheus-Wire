@@ -8,6 +8,46 @@ import pytest
 from workers import supabase_pipeline_worker as worker
 
 
+def test_utc_file_stamp_is_safe_for_windows_filenames() -> None:
+    stamp = worker._utc_file_stamp()
+
+    assert not set('<>:"/\\|?*').intersection(stamp)
+    datetime.strptime(stamp, "%Y%m%dT%H%M%S%fZ")
+
+
+def test_stderr_signature_normalizes_model_values_but_preserves_error_shape() -> None:
+    first_attempt = [
+        "phase2_frame_contract response violates JSON Schema at "
+        "$.composition.blocking: 'Courier braces against the door while Mara "
+        "crosses behind him into the deep plane' is too long",
+        "phase2_scene_construct response violates JSON Schema at "
+        "$.levels[0].topology.barriers[0].x1: -1.273 is less than the minimum "
+        "of -1.0",
+    ]
+    second_attempt = [
+        "phase2_frame_contract response violates JSON Schema at "
+        "$.composition.blocking: 'Mara reaches the console while the courier "
+        "turns toward a warning light in the foreground' is too long",
+        "phase2_scene_construct response violates JSON Schema at "
+        "$.levels[0].topology.barriers[0].x1: -1.846 is less than the minimum "
+        "of -1.0",
+    ]
+
+    signature = worker._compute_stderr_signature(first_attempt)
+
+    assert signature
+    assert signature == worker._compute_stderr_signature(second_attempt)
+    assert signature != worker._compute_stderr_signature(
+        [
+            first_attempt[0].replace("$.composition.blocking", "$.composition.grouping"),
+            first_attempt[1],
+        ]
+    )
+    assert signature != worker._compute_stderr_signature(
+        [first_attempt[0].replace("is too long", "is too short"), first_attempt[1]]
+    )
+
+
 def test_queue_heartbeat_stats_counts_slots_backoff_and_wait() -> None:
     now = datetime(2026, 5, 27, 12, 0, tzinfo=timezone.utc)
 

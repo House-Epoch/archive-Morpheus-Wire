@@ -34,8 +34,11 @@ class SkeletonRouteDependencies:
     save_workspace_state_file: Callable[[dict[str, Any]], None]
     sync_checkpoint_state_to_supabase: Callable[..., Awaitable[None]]
     approval_key: Callable[[str], str]
+    approval_keys_to_revoke: Callable[[str], tuple[str, ...]]
     current_gate_for_approval_gate: Callable[[str], str | None]
     target_phase_threshold_for_gate_revoke: Callable[[str], int | None]
+    mark_pipeline_invalidation: Callable[..., Any]
+    record_approval_revocations: Callable[..., Any]
     active_queue_jobs: Callable[[str], Awaitable[list[dict[str, Any]] | None]]
     cancel_queue_job: Callable[..., Awaitable[None]]
     log_exception: Callable[..., None]
@@ -117,28 +120,60 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
         req: UIChangeRequest,
         request: Request,
     ) -> dict[str, Any]:
-        deps.assert_project(project_id)
+        project_dir = deps.assert_project(project_id)
+        normalized_gate = str(req.gate).strip().lower()
+        approval_keys_to_revoke = deps.approval_keys_to_revoke(req.gate)
+        # The immutable ledger is the readiness authority. Persist the whole
+        # cascade before changing workspace state or queue jobs; a real ledger
+        # write failure must abort this request.
+        deps.record_approval_revocations(
+            project_id,
+            normalized_gate,
+            approval_keys_to_revoke,
+            str(req.feedback).strip(),
+        )
         state = deps.workspace_state()
         requests = list(state.get("changeRequests") or [])
+        request_timestamp = datetime.now(timezone.utc).isoformat()
         requests.append(
             {
-                "gate": str(req.gate).strip().lower(),
+                "gate": normalized_gate,
                 "feedback": str(req.feedback).strip(),
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": request_timestamp,
             }
         )
         state["changeRequests"] = requests
         approvals = dict(state.get("approvals") or {})
-        approvals.pop(deps.approval_key(req.gate), None)
+        for approval_key in approval_keys_to_revoke:
+            approvals.pop(approval_key, None)
         state["approvals"] = approvals
         deps.save_workspace_state_file(state)
+        threshold = deps.target_phase_threshold_for_gate_revoke(req.gate)
+        if threshold is not None:
+            deps.mark_pipeline_invalidation(
+                project_dir,
+                threshold,
+                f"Approval revoked: {normalized_gate}",
+                source="checkpoint_change_request",
+                subject_type="approval_gate",
+                subject_id=normalized_gate,
+                clear_approvals=approval_keys_to_revoke,
+            )
+            deps.log_event(
+                logging.getLogger("PipelineApproval"),
+                logging.WARNING,
+                "approval_ladder_revoked",
+                project_id=project_id,
+                gate=normalized_gate,
+                dirty_from_phase=threshold,
+                cleared_approval_keys=list(approval_keys_to_revoke),
+            )
         await deps.sync_checkpoint_state_to_supabase(
             project_id,
             approvals,
             current_gate=deps.current_gate_for_approval_gate(req.gate),
         )
 
-        threshold = deps.target_phase_threshold_for_gate_revoke(req.gate)
         if threshold is not None:
             try:
                 active_jobs = await deps.active_queue_jobs(project_id) or []
@@ -160,7 +195,7 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
                 try:
                     await deps.cancel_queue_job(
                         job,
-                        reason=f"Approval revoked: {str(req.gate).strip().lower()}",
+                        reason=f"Approval revoked: {normalized_gate}",
                         request=request,
                     )
                     cancelled_keys.append(str(job.get("job_key") or ""))
@@ -181,7 +216,7 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
                     logging.WARNING,
                     "request_changes_jobs_cancelled",
                     project_id=project_id,
-                    gate=str(req.gate).strip().lower(),
+                    gate=normalized_gate,
                     threshold_target_phase=threshold,
                     cancelled_job_keys=cancelled_keys,
                 )

@@ -10,6 +10,7 @@ from web.sidecar_pipeline_gates import (
     phase_blocked,
     phase_ready_for_downstream,
     phases_complete_through,
+    video_approval_readiness_error,
 )
 
 
@@ -131,4 +132,29 @@ def test_next_pipeline_target_routes_frame_and_video_by_manifest(tmp_path: Path)
         all_complete,
         {"timelineApprovedAt": "now"},
         phase_complete=_phase_complete({0, 1, 2, 3, 4, 5, 6}),
+    ) is None
+
+
+def test_video_approval_requires_timeline_manifest_and_clip_evidence() -> None:
+    complete_manifest = _manifest_with_complete_phases(6)
+
+    assert video_approval_readiness_error(
+        complete_manifest,
+        {},
+        phase_complete=_phase_complete({6}),
+    ) == "Timeline approval is required before video approval"
+    assert video_approval_readiness_error(
+        _manifest_with_complete_phases(5),
+        {"timelineApprovedAt": "now"},
+        phase_complete=_phase_complete({6}),
+    ) == "Video approval is not ready because Phase 6 is not complete"
+    assert video_approval_readiness_error(
+        complete_manifest,
+        {"timelineApprovedAt": "now"},
+        phase_complete=_phase_complete(set()),
+    ) == "Video approval is not ready because rendered clip evidence is incomplete"
+    assert video_approval_readiness_error(
+        complete_manifest,
+        {"timelineApprovedAt": "now"},
+        phase_complete=_phase_complete({6}),
     ) is None

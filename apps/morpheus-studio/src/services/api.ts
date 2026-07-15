@@ -22,7 +22,13 @@ import type {
 // API Configuration
 function isViteDevSurface(): boolean {
   if (typeof window === 'undefined') return false;
-  return window.location.port === '5173' || window.location.port === '4173';
+  // Development ports are intentionally configurable (the REP-Box stack
+  // currently runs Studio on :5273).  Vite already exposes the authoritative
+  // mode flag, so do not let a non-default port bypass the same-origin HTTP/
+  // WebSocket proxy and leak a host-side 127.0.0.1 into a Docker browser.
+  return import.meta.env.DEV
+    || window.location.port === '5173'
+    || window.location.port === '4173';
 }
 
 function resolveDefaultApiBaseUrl() {

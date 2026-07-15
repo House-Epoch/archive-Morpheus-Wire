@@ -7,6 +7,7 @@ import pytest
 from web.sidecar_approval_gates import (
     apply_gate_approval,
     approval_key,
+    approval_keys_to_revoke,
     current_gate_for_approval_gate,
     implied_approval_keys,
     normalize_gate,
@@ -37,12 +38,21 @@ def test_current_gate_for_approval_gate_maps_aliases() -> None:
     assert current_gate_for_approval_gate("missing") is None
 
 
+def test_approval_keys_to_revoke_clears_selected_and_downstream_rungs() -> None:
+    assert approval_keys_to_revoke("references") == (
+        "referencesApprovedAt",
+        "timelineApprovedAt",
+        "videoApprovedAt",
+    )
+    assert approval_keys_to_revoke("missing") == ()
+
+
 def test_target_phase_threshold_for_gate_revoke_maps_downstream_work() -> None:
     assert target_phase_threshold_for_gate_revoke("skeleton") == 2
     assert target_phase_threshold_for_gate_revoke("pre_asset") == 4
     assert target_phase_threshold_for_gate_revoke("references") == 5
     assert target_phase_threshold_for_gate_revoke("timeline") == 6
-    assert target_phase_threshold_for_gate_revoke("video") is None
+    assert target_phase_threshold_for_gate_revoke("video") == 6
 
 
 def test_apply_gate_approval_updates_state_and_persists() -> None:

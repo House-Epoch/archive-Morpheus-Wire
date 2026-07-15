@@ -471,9 +471,13 @@ function WorkerResumeButton({
 export function WorkerRetryButton({
   workerId,
   failureMessage,
+  onRetrySuccess,
+  testId = 'nav-worker-retry-btn',
 }: {
   workerId: string | null;
   failureMessage: string | null;
+  onRetrySuccess?: () => void | Promise<void>;
+  testId?: string;
 }) {
   const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
   const [isRetrying, setIsRetrying] = useState(false);
@@ -485,8 +489,10 @@ export function WorkerRetryButton({
   const handleRetry = async () => {
     setIsRetrying(true);
     const projectId = currentProject.id;
+    let retrySucceeded = false;
     try {
       await API.workers.retry(projectId, workerId);
+      retrySucceeded = true;
     } catch (error) {
       console.error('Worker retry failed:', error);
       showFullErrorToast('Could not retry project', error, {
@@ -509,6 +515,13 @@ export function WorkerRetryButton({
         });
       } finally {
         setIsRetrying(false);
+        if (retrySucceeded && onRetrySuccess) {
+          try {
+            await onRetrySuccess();
+          } catch (callbackError) {
+            console.error('Post-retry success callback failed:', callbackError);
+          }
+        }
       }
     }
   };
@@ -519,7 +532,7 @@ export function WorkerRetryButton({
       className="worker-stop-btn is-compact"
       onClick={() => void handleRetry()}
       disabled={isRetrying}
-      data-testid="nav-worker-retry-btn"
+      data-testid={testId}
       data-worker-id={workerId}
       aria-label={failureMessage ? `Retry failed project: ${failureMessage}` : 'Retry failed project'}
       title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed project'}

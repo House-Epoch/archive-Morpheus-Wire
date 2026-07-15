@@ -73,6 +73,7 @@ def test_worker_runtime_projects_local_jobs_for_current_project(tmp_path: Path) 
                 "projectId": "project_1",
                 "targetPhase": 5,
                 "activePhase": 5,
+                "startedAt": "2026-07-15T01:00:00+00:00",
             }
         },
     )
@@ -91,7 +92,8 @@ def test_worker_runtime_projects_local_jobs_for_current_project(tmp_path: Path) 
         "lastCompleted": None,
         "completedCount": 0,
         "failedCount": 0,
-        "phaseStartedAt": None,
+        "phaseStartedAt": "2026-07-15T01:00:00+00:00",
+        "statusAsOf": "2026-07-15T01:00:00+00:00",
     }
 
 

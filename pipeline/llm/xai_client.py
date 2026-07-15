@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import logging
+import math
 import mimetypes
 import os
 import re
@@ -85,6 +87,23 @@ def _bounds_coercion_enabled() -> bool:
     return raw not in {"0", "false", "no", "off"}
 
 
+def _first_non_finite_number_path(value: Any, *, path: str = "$") -> str | None:
+    """Return the first NaN/Infinity path, which JSON must never contain."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return path
+    if isinstance(value, dict):
+        for key, item in value.items():
+            found = _first_non_finite_number_path(item, path=f"{path}.{key}")
+            if found:
+                return found
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            found = _first_non_finite_number_path(item, path=f"{path}[{index}]")
+            if found:
+                return found
+    return None
+
+
 def _coerce_payload_bounds(
     payload: Any,
     schema: dict[str, Any],
@@ -137,6 +156,28 @@ def _coerce_scalar_bounds(
 ) -> Any:
     if isinstance(value, bool) or not isinstance(schema, dict):
         return value
+    # Coercion must never rescue a value that already violates the declared
+    # JSON type, enum, or const.  In particular, clamping ``-1.2`` to the
+    # integer bound ``0`` or truncating ``approvedx`` to enum ``approved``
+    # would silently turn a fail-closed contract error into valid output.
+    # Only values that already satisfy those non-boundary constraints are
+    # eligible for the two bounded repairs below.
+    if "enum" in schema or "const" in schema:
+        return value
+    declared_type = schema.get("type")
+    if isinstance(declared_type, str):
+        declared_types = (declared_type,)
+    elif isinstance(declared_type, list):
+        declared_types = tuple(
+            item for item in declared_type if isinstance(item, str)
+        )
+    else:
+        declared_types = ()
+    if declared_types and not any(
+        Draft202012Validator.TYPE_CHECKER.is_type(value, item)
+        for item in declared_types
+    ):
+        return value
     if isinstance(value, (int, float)):
         minimum = schema.get("minimum")
         maximum = schema.get("maximum")
@@ -167,9 +208,31 @@ def validate_response_payload(
 ) -> dict[str, Any]:
     """Fail closed when a provider (or weak-provider fallback) drifts shape."""
     validator = validate_response_schema(schema, schema_name=schema_name)
-    if _bounds_coercion_enabled() and isinstance(payload, (dict, list)):
+    non_finite_path = _first_non_finite_number_path(payload)
+    if non_finite_path:
+        raise StructuredOutputValidationError(
+            f"{schema_name} response contains a non-finite number at {non_finite_path}"
+        )
+
+    # Inspect the original payload first. Coercion is eligible only when every
+    # violation is one of the three explicitly repairable boundary keywords.
+    # This catches constraints composed through allOf/anyOf/not as well as
+    # ordinary sibling enum/type/pattern rules, so truncation or clamping can
+    # never turn a different contract violation into a valid value.
+    original_errors = sorted(
+        validator.iter_errors(payload),
+        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    )
+    repairable_validators = {"minimum", "maximum", "maxLength"}
+    if (
+        _bounds_coercion_enabled()
+        and isinstance(payload, (dict, list))
+        and original_errors
+        and all(error.validator in repairable_validators for error in original_errors)
+    ):
+        candidate = copy.deepcopy(payload)
         coercion_notes: list[str] = []
-        _coerce_payload_bounds(payload, schema, notes=coercion_notes)
+        _coerce_payload_bounds(candidate, schema, notes=coercion_notes)
         if coercion_notes:
             logger.warning(
                 "%s: mechanically repaired %d bounded field(s): %s",
@@ -177,6 +240,7 @@ def validate_response_payload(
                 len(coercion_notes),
                 "; ".join(coercion_notes[:12]),
             )
+        payload = candidate
     errors = sorted(
         validator.iter_errors(payload),
         key=lambda error: tuple(str(part) for part in error.absolute_path),

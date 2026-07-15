@@ -29,6 +29,12 @@ class SidecarApprovalRuntime:
     def implied_approval_keys(self, gate: str) -> tuple[str, ...]:
         return _approval_gates.implied_approval_keys(gate)
 
+    def approval_keys_to_revoke(self, gate: str) -> tuple[str, ...]:
+        keys = _approval_gates.approval_keys_to_revoke(gate)
+        if not keys:
+            raise HTTPException(status_code=400, detail=f"Unknown approval gate: {gate}")
+        return keys
+
     def target_phase_threshold_for_gate_revoke(self, gate: str) -> int | None:
         return _approval_gates.target_phase_threshold_for_gate_revoke(gate)
 

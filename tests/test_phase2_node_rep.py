@@ -5,6 +5,8 @@ import shutil
 import threading
 from pathlib import Path
 
+from jsonschema import Draft202012Validator
+
 import pipeline.graph.phase2_node_rep as phase2_node_rep
 
 from pipeline.graph.parser import (
@@ -402,6 +404,18 @@ def test_frame_contract_writer_schema_accepts_manifest_state_contract_fields() -
     assert "state" in prop_fields["required"]
     assert "condition_or_action" in prop_fields["required"]
     assert "spatial_position" in prop_fields["required"]
+
+
+def test_frame_contract_writer_schema_allows_depth_blocking_and_empty_reaction() -> None:
+    schema = _frame_contract_schema()
+    composition = schema["properties"]["composition"]["properties"]
+    reaction_target = schema["properties"]["directing"]["properties"][
+        "reaction_target"
+    ]
+
+    assert composition["blocking"]["maxLength"] == 240
+    assert "minLength" not in reaction_target
+    assert list(Draft202012Validator(reaction_target).iter_errors("")) == []
 
 
 def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path: Path) -> None:
