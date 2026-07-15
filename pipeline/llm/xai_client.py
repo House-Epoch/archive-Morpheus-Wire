@@ -80,6 +80,85 @@ def validate_response_schema(
         ) from exc
 
 
+def _bounds_coercion_enabled() -> bool:
+    raw = str(os.getenv("MORPHEUSWIRE_STRUCTURED_OUTPUT_COERCE", "1")).strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def _coerce_payload_bounds(
+    payload: Any,
+    schema: dict[str, Any],
+    *,
+    path: str = "$",
+    notes: list[str],
+) -> None:
+    """Mechanically repair BOUNDED drift in a parsed payload, in place.
+
+    Grok's strict json_schema mode enforces structure (types/required/enums)
+    but not numeric minimum/maximum or string maxLength, so models routinely
+    overshoot those by small margins and burn whole authoring rounds on
+    otherwise-usable output (93.8% of phase2_frame_contract calls failed on
+    the 2026-07-14 stability run). Two repairs only, both loss-minimal and
+    logged loudly:
+      * numbers clamp into [minimum, maximum]
+      * strings over maxLength truncate at a word boundary
+    Everything else — wrong types, missing required fields, enum violations,
+    minLength (content cannot be invented) — still fails closed.
+    """
+    if not isinstance(schema, dict):
+        return
+    if isinstance(payload, dict) and isinstance(schema.get("properties"), dict):
+        for key, sub_schema in schema["properties"].items():
+            if key in payload:
+                _coerce_payload_bounds(
+                    payload[key], sub_schema, path=f"{path}.{key}", notes=notes,
+                )
+                payload[key] = _coerce_scalar_bounds(
+                    payload[key], sub_schema, path=f"{path}.{key}", notes=notes,
+                )
+        return
+    if isinstance(payload, list) and isinstance(schema.get("items"), dict):
+        item_schema = schema["items"]
+        for index, item in enumerate(payload):
+            _coerce_payload_bounds(
+                item, item_schema, path=f"{path}[{index}]", notes=notes,
+            )
+            payload[index] = _coerce_scalar_bounds(
+                item, item_schema, path=f"{path}[{index}]", notes=notes,
+            )
+
+
+def _coerce_scalar_bounds(
+    value: Any,
+    schema: dict[str, Any],
+    *,
+    path: str,
+    notes: list[str],
+) -> Any:
+    if isinstance(value, bool) or not isinstance(schema, dict):
+        return value
+    if isinstance(value, (int, float)):
+        minimum = schema.get("minimum")
+        maximum = schema.get("maximum")
+        clamped = value
+        if isinstance(minimum, (int, float)) and clamped < minimum:
+            clamped = minimum
+        if isinstance(maximum, (int, float)) and clamped > maximum:
+            clamped = maximum
+        if clamped != value:
+            notes.append(f"{path}: {value} clamped to {clamped}")
+        return clamped
+    if isinstance(value, str):
+        max_length = schema.get("maxLength")
+        if isinstance(max_length, int) and len(value) > max_length:
+            cut = value[:max_length]
+            trimmed = cut.rsplit(" ", 1)[0].rstrip() if " " in cut else cut
+            trimmed = trimmed or cut
+            notes.append(f"{path}: string len {len(value)} truncated to {len(trimmed)}")
+            return trimmed
+    return value
+
+
 def validate_response_payload(
     payload: Any,
     *,
@@ -88,6 +167,16 @@ def validate_response_payload(
 ) -> dict[str, Any]:
     """Fail closed when a provider (or weak-provider fallback) drifts shape."""
     validator = validate_response_schema(schema, schema_name=schema_name)
+    if _bounds_coercion_enabled() and isinstance(payload, (dict, list)):
+        coercion_notes: list[str] = []
+        _coerce_payload_bounds(payload, schema, notes=coercion_notes)
+        if coercion_notes:
+            logger.warning(
+                "%s: mechanically repaired %d bounded field(s): %s",
+                schema_name,
+                len(coercion_notes),
+                "; ".join(coercion_notes[:12]),
+            )
     errors = sorted(
         validator.iter_errors(payload),
         key=lambda error: tuple(str(part) for part in error.absolute_path),

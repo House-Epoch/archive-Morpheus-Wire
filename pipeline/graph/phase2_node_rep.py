@@ -4190,7 +4190,11 @@ def _frame_contract_schema(*, shell_only: bool = False) -> dict[str, Any]:
                     "focus": {"type": "string", "enum": FOCUS_VOCAB},
                     "placement": {"type": "string", "minLength": 1, "maxLength": 60},
                     "grouping": {"type": "string", "minLength": 1, "maxLength": 80},
-                    "blocking": {"type": "string", "minLength": 1, "maxLength": 80},
+                    # The Depth-axis directive asks for every visible cast's
+                    # distance plane FUSED with their action here — 80 chars is
+                    # unfillable for multi-cast frames and rejected 93.8% of
+                    # authoring calls (2026-07-14 stability run).
+                    "blocking": {"type": "string", "minLength": 1, "maxLength": 240},
                     "depth_of_field": {"type": "string", "enum": ["shallow", "medium", "deep"]},
                     # Lens language (ripple-corpus restoration, prose-first):
                     # optional free text like "long-lens compression",
@@ -4269,7 +4273,9 @@ def _frame_contract_schema(*, shell_only: bool = False) -> dict[str, Any]:
                     "movement_motivation": {"type": "string", "minLength": 1, "maxLength": 200},
                     "background_life": {"type": "string", "minLength": 1, "maxLength": 200},
                     "movement_path": {"type": "string", "minLength": 1, "maxLength": 200},
-                    "reaction_target": {"type": "string", "minLength": 1, "maxLength": 80},
+                    # Empty string is legal: frames without a reaction beat have
+                    # no target, and _join_contract_parts drops empties.
+                    "reaction_target": {"type": "string", "maxLength": 80},
                 },
             },
             "dialogue": {

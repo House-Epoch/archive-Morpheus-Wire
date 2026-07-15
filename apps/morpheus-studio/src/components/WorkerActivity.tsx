@@ -468,7 +468,7 @@ function WorkerResumeButton({
  * failed queue row is explicitly re-queued instead of relying on
  * polling-side auto-catchup to silently revive the job.
  */
-function WorkerRetryButton({
+export function WorkerRetryButton({
   workerId,
   failureMessage,
 }: {

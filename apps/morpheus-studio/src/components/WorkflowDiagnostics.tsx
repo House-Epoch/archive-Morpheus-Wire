@@ -24,6 +24,7 @@ import type {
   WorkflowObservabilityStage,
 } from '../types';
 import { errorMessageFromUnknown } from '../lib/errorToast';
+import { WorkerRetryButton } from './WorkerActivity';
 
 interface WorkflowDiagnosticsButtonProps {
   projectId: string;
@@ -173,6 +174,7 @@ function WorkflowDiagnosticsModal({
   loading,
   scanning,
   error,
+  failedWorker,
   onClose,
   onRefresh,
   onScan,
@@ -182,6 +184,7 @@ function WorkflowDiagnosticsModal({
   loading: boolean;
   scanning: boolean;
   error: string | null;
+  failedWorker: { id: string; message: string | null } | null;
   onClose(): void;
   onRefresh(): void;
   onScan(): void;
@@ -224,6 +227,13 @@ function WorkflowDiagnosticsModal({
             {running ? <span className="workflow-diag-live"><Loader2 size={12} /> Live</span> : null}
           </div>
           <div className="workflow-diag-toolbar-actions">
+            {/* Recovery affordance in-context: the nav strip's Retry sits
+                behind this modal, so a failed run must be retryable from the
+                surface the user is actually reading (2026-07-14 drive found
+                the occluded-Retry dead end). */}
+            {failedWorker ? (
+              <WorkerRetryButton workerId={failedWorker.id} failureMessage={failedWorker.message} />
+            ) : null}
             <button type="button" onClick={onRefresh} disabled={loading || scanning}><RefreshCw size={14} className={loading ? 'btn-spinner' : ''} /> Refresh</button>
             <button type="button" className="is-primary" onClick={onScan} disabled={loading || scanning} data-testid="workflow-diag-scan">
               {scanning ? <Loader2 size={14} className="btn-spinner" /> : <ScanSearch size={14} />}
@@ -297,7 +307,32 @@ export function WorkflowDiagnosticsButton({ projectId }: WorkflowDiagnosticsButt
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedWorker, setFailedWorker] = useState<{ id: string; message: string | null } | null>(null);
   const generationRef = useRef(0);
+
+  // When the ledger shows a failed run, resolve the failed worker so the
+  // modal can offer Retry in-context (the nav strip's Retry is occluded
+  // while this modal is open).
+  useEffect(() => {
+    if (!open || report?.run?.status !== 'failed') {
+      setFailedWorker(null);
+      return;
+    }
+    let cancelled = false;
+    API.workers
+      .getStatus(projectId)
+      .then((workers) => {
+        if (cancelled) return;
+        const failed = (workers ?? []).find((worker) => worker.status === 'error') ?? null;
+        setFailedWorker(failed ? { id: failed.id, message: failed.message ?? null } : null);
+      })
+      .catch(() => {
+        if (!cancelled) setFailedWorker(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, report?.run?.status, projectId]);
 
   const load = useCallback(async (scan = false) => {
     const generation = ++generationRef.current;
@@ -366,6 +401,7 @@ export function WorkflowDiagnosticsButton({ projectId }: WorkflowDiagnosticsButt
           loading={loading}
           scanning={scanning}
           error={error}
+          failedWorker={failedWorker}
           onClose={() => setOpen(false)}
           onRefresh={() => void load(false)}
           onScan={() => void load(true)}
