@@ -318,11 +318,13 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 # creds (core.usage_tracking.get_usage_tracker() returns None in that case).
 try:  # pragma: no cover - exercised via integration
     from core.usage_tracking import (
+        estimate_token_cost,
         extract_usage_from_response,
         get_current_context,
         get_usage_tracker,
     )
 except Exception:  # noqa: BLE001 — tracking is advisory
+    estimate_token_cost = None  # type: ignore[assignment]
     extract_usage_from_response = None  # type: ignore[assignment]
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
@@ -492,7 +494,7 @@ def _track_xai_usage(
     cache_key: str = "",
     metadata: dict[str, Any] | None = None,
     provider: str = "xai",
-) -> None:
+) -> dict[str, Any]:
     """Record token usage for a completed chat call (xAI or DeepSeek).
 
     Thin shim around :meth:`core.cost_tracking.CostTracker.record_xai` —
@@ -500,16 +502,128 @@ def _track_xai_usage(
     scheduling boilerplate into ``core/cost_tracking.py``. This function
     stays so existing call sites don't have to change.
     """
+    completed = _completed_usage_metadata(
+        response,
+        provider=provider,
+        model=model,
+        metadata=metadata,
+    )
     context = get_current_context() if get_current_context is not None else None
     _COST_TRACKER.record_xai(
         response=response,
         model=model,
         request_kind=request_kind,
         cache_key=cache_key,
-        metadata=metadata,
+        metadata=completed,
         context=context,
         provider=provider,
     )
+    return completed
+
+
+def _numeric_field(value: Any, key: str) -> float | None:
+    raw = value.get(key) if isinstance(value, dict) else getattr(value, key, None)
+    try:
+        parsed = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _provider_reported_cost_usd(response: Any) -> float | None:
+    """Return a provider-supplied charged amount without guessing one."""
+    containers = [response]
+    for key in ("usage", "billing", "cost_details"):
+        nested = response.get(key) if isinstance(response, dict) else getattr(response, key, None)
+        if nested is not None:
+            containers.append(nested)
+    for container in containers:
+        for key in (
+            "charged_amount_usd",
+            "charged_amount",
+            "total_cost_usd",
+            "total_cost",
+            "cost_usd",
+            "cost",
+        ):
+            value = _numeric_field(container, key)
+            if value is not None:
+                return round(value, 6)
+    return None
+
+
+def _completed_usage_metadata(
+    response: Any,
+    *,
+    provider: str,
+    model: str,
+    metadata: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Build the content-free per-call metering record used by DB and reports."""
+    completed = dict(metadata or {})
+    usage = (
+        extract_usage_from_response(response)
+        if extract_usage_from_response is not None
+        else {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "reasoning_tokens": 0,
+            "cached_input_tokens": 0,
+        }
+    )
+    completed.update(usage)
+    usage_container = (
+        response.get("usage") if isinstance(response, dict) else getattr(response, "usage", None)
+    )
+    provider_total = _numeric_field(usage_container, "total_tokens")
+    completed["total_tokens"] = int(
+        provider_total
+        if provider_total is not None
+        else usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
+    )
+    response_model = (
+        response.get("model") if isinstance(response, dict) else getattr(response, "model", None)
+    )
+    response_id = response.get("id") if isinstance(response, dict) else getattr(response, "id", None)
+    completed["provider"] = provider
+    completed["model"] = str(response_model or model)
+    completed["response_id"] = str(response_id or "")
+    reported_cost = _provider_reported_cost_usd(response)
+    estimated = 0.0
+    if estimate_token_cost is not None:
+        estimated = estimate_token_cost(provider=provider, model=model, **usage)
+    completed["estimated_cost_usd"] = float(estimated)
+    completed["provider_reported_cost_usd"] = reported_cost
+    completed["cost_source"] = (
+        "provider_reported" if reported_cost is not None else "rate_card_estimate"
+    )
+    return completed
+
+
+def _notify_usage_callback(
+    callback: Callable[[dict[str, Any]], None] | None,
+    usage: dict[str, Any],
+) -> None:
+    if callback is None:
+        return
+    try:
+        callback(dict(usage))
+    except Exception as exc:  # noqa: BLE001 — observability cannot fail a model call
+        logger.debug("usage_callback_failed: %s", exc)
+
+
+def _agent_usage_context_kwargs() -> dict[str, Any]:
+    if get_current_context is None:
+        return {}
+    context = get_current_context()
+    return {
+        "project_id": context.project_id,
+        "team_id": context.team_id,
+        "user_id": context.user_id,
+        "run_id": context.run_id,
+        "phase": context.phase,
+        "creative_freedom_tier": context.tier,
+    }
 
 
 def _request_usage_metadata(
@@ -1346,11 +1460,10 @@ class XAIClient(_BaseXAIClient):
                 structured_output=structured_text,
             ),
             metadata=usage_metadata,
+            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = await self._chat_create(**request)
-            if extract_usage_from_response is not None:
-                agent_run.set_token_usage(extract_usage_from_response(response))
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
@@ -1450,11 +1563,10 @@ class XAIClient(_BaseXAIClient):
                 structured_output=True,
             ),
             metadata=usage_metadata,
+            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = await self._chat_create(**request)
-            if extract_usage_from_response is not None:
-                agent_run.set_token_usage(extract_usage_from_response(response))
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
@@ -1708,11 +1820,10 @@ class SyncXAIClient(_BaseXAIClient):
                 structured_output=structured_text,
             ),
             metadata=usage_metadata,
+            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = self._chat_create(**request)
-            if extract_usage_from_response is not None:
-                agent_run.set_token_usage(extract_usage_from_response(response))
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
@@ -1741,6 +1852,7 @@ class SyncXAIClient(_BaseXAIClient):
         max_tokens: int | None = 4096,
         cache_key: str = "",
         schema_name: str = "morpheuswire_output",
+        usage_callback: Callable[[dict[str, Any]], None] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
         validate_response_schema(schema, schema_name=schema_name)
@@ -1749,14 +1861,14 @@ class SyncXAIClient(_BaseXAIClient):
                 schema=schema, prompt=prompt, system_prompt=system_prompt,
                 messages=messages, model=model, task_hint=task_hint,
                 temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
-                schema_name=schema_name, **kwargs,
+                schema_name=schema_name, usage_callback=usage_callback, **kwargs,
             )
         if self._should_reroute_to_xai(model=model, task_hint=task_hint):
             return _get_vision_client_sync().generate_json(
                 schema=schema, prompt=prompt, system_prompt=system_prompt,
                 messages=messages, model=model, task_hint=task_hint,
                 temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
-                schema_name=schema_name, **kwargs,
+                schema_name=schema_name, usage_callback=usage_callback, **kwargs,
             )
         resolved_model = self._resolve_call_model(model)
 
@@ -1785,7 +1897,7 @@ class SyncXAIClient(_BaseXAIClient):
             from observability.agent_telemetry import record_agent_run
         except Exception:
             response = self._chat_create(**request)
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
@@ -1793,6 +1905,7 @@ class SyncXAIClient(_BaseXAIClient):
                 metadata=usage_metadata,
                 provider=self.profile.name,
             )
+            _notify_usage_callback(usage_callback, completed_usage)
             return validate_response_payload(
                 _parse_json_response(_extract_chat_text(response), context=schema_name),
                 schema=schema,
@@ -1810,11 +1923,10 @@ class SyncXAIClient(_BaseXAIClient):
                 structured_output=True,
             ),
             metadata=usage_metadata,
+            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = self._chat_create(**request)
-            if extract_usage_from_response is not None:
-                agent_run.set_token_usage(extract_usage_from_response(response))
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
@@ -1822,6 +1934,8 @@ class SyncXAIClient(_BaseXAIClient):
                 metadata=usage_metadata,
                 provider=self.profile.name,
             )
+            agent_run.set_token_usage(completed_usage)
+            _notify_usage_callback(usage_callback, completed_usage)
             raw_text = _extract_chat_text(response)
             agent_run.set_response(raw_text)
             try:

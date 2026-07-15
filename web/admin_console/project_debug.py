@@ -95,6 +95,25 @@ def _asset_stage(logical_path: str) -> int | None:
         return 1
     if path.startswith(("onboarding", "source", "reports/onboard", "source_files/")):
         return 0
+    if path.startswith("reports/agent_outputs/"):
+        role_phase = {
+            "world": 1,
+            "story": 1,
+            "scene": 1,
+            "cast": 1,
+            "prop": 2,
+            "spatial": 2,
+            "beat": 3,
+            "act": 3,
+            "frame_validator": 4,
+            "trailer_cut": 5,
+            "page_batch": 5,
+        }
+        for role, phase in role_phase.items():
+            if re.search(rf"_({re.escape(role)})_attempt-", path):
+                return phase
+    if path in {"reports/ensemble_run.json", "reports/ensemble_artifacts.json"}:
+        return 0
     return None
 
 
@@ -541,7 +560,9 @@ async def _fetch_project_bundle(
                 "select": (
                     "id,job_key,run_id,agent_name,agent_role,provider,model,phase,"
                     "beat_id,frame_id,status,error_type,error_message,latency_ms,"
-                    "prompt_chars,response_chars,parse_success,created_at,completed_at"
+                    "prompt_version_hash,prompt_chars,response_chars,parse_success,"
+                    "parse_success_rate,self_check_score,token_usage,metadata,"
+                    "created_at,completed_at"
                 ),
                 "order": "created_at.asc",
                 "limit": "2000",
@@ -578,12 +599,9 @@ def _token_totals(row: dict[str, Any]) -> int:
             return max(0, int(total))
         except (TypeError, ValueError):
             pass
-    parts = (
-        row.get("input_tokens"),
-        row.get("output_tokens"),
-        row.get("reasoning_tokens"),
-        row.get("cached_input_tokens"),
-    )
+    # Reasoning is normally included in output and cached input in input.
+    # Summing those detail buckets again inflates actual token volume.
+    parts = (row.get("input_tokens"), row.get("output_tokens"))
     acc = 0
     for part in parts:
         try:
@@ -591,6 +609,21 @@ def _token_totals(row: dict[str, Any]) -> int:
         except (TypeError, ValueError):
             continue
     return acc
+
+
+def _token_cost(row: dict[str, Any]) -> tuple[float, str]:
+    """Prefer a provider-reported charge; otherwise disclose an estimate."""
+    metadata = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+    reported = metadata.get("provider_reported_cost_usd")
+    if reported is not None:
+        try:
+            return max(0.0, float(reported)), "provider_reported"
+        except (TypeError, ValueError):
+            pass
+    try:
+        return max(0.0, float(row.get("estimated_cost_usd") or 0)), "rate_card_estimate"
+    except (TypeError, ValueError):
+        return 0.0, "unavailable"
 
 
 def _cost_by_phase(
@@ -612,7 +645,7 @@ def _cost_by_phase(
     total_tokens = 0
     unattributed = 0.0
     for row in token_usage:
-        cost = float(row.get("estimated_cost_usd") or 0)
+        cost, _cost_source = _token_cost(row)
         tokens = _token_totals(row)
         total += cost
         total_tokens += tokens
@@ -1052,6 +1085,7 @@ async def project_debug_overview(team_id: str, project_id: str, request: Request
     _cost_map, total_cost, _tok_map, total_tokens, unattributed_cost = _cost_by_phase(
         bundle["usage_jobs"], bundle["token_usage"]
     )
+    cost_sources = [_token_cost(row)[1] for row in bundle["token_usage"]]
 
     unresolved_errors = [
         r
@@ -1089,6 +1123,9 @@ async def project_debug_overview(team_id: str, project_id: str, request: Request
             "token_count": int(total_tokens),
             "token_calls": len(bundle["token_usage"]),
             "unattributed_cost_usd": round(unattributed_cost, 4),
+            "provider_reported_cost_calls": cost_sources.count("provider_reported"),
+            "estimated_cost_calls": cost_sources.count("rate_card_estimate"),
+            "unpriced_cost_calls": cost_sources.count("unavailable"),
             "api_calls": len(bundle["api_logs"]),
             "failed_api_calls": sum(1 for r in bundle["api_logs"] if not r.get("success")),
             "generations": sum(1 for r in bundle["api_logs"] if _is_generation_row(r)),
@@ -1210,7 +1247,12 @@ async def project_debug_stage(
                     "latency_ms": r.get("latency_ms"),
                     "prompt_chars": r.get("prompt_chars"),
                     "response_chars": r.get("response_chars"),
+                    "prompt_version_hash": r.get("prompt_version_hash"),
                     "parse_success": r.get("parse_success"),
+                    "parse_success_rate": r.get("parse_success_rate"),
+                    "self_check_score": r.get("self_check_score"),
+                    "token_usage": r.get("token_usage"),
+                    "metadata": r.get("metadata"),
                     "created_at": r.get("created_at"),
                 }
                 for r in bundle["agent_runs"]
@@ -1226,8 +1268,18 @@ async def project_debug_stage(
                     "request_kind": r.get("request_kind"),
                     "input_tokens": r.get("input_tokens"),
                     "output_tokens": r.get("output_tokens"),
+                    "reasoning_tokens": r.get("reasoning_tokens"),
+                    "cached_input_tokens": r.get("cached_input_tokens"),
                     "total_tokens": _token_totals(r),
+                    "cost_usd": _token_cost(r)[0],
+                    "cost_source": _token_cost(r)[1],
+                    "provider_reported_cost_usd": (
+                        r.get("metadata", {}).get("provider_reported_cost_usd")
+                        if isinstance(r.get("metadata"), dict)
+                        else None
+                    ),
                     "estimated_cost_usd": r.get("estimated_cost_usd"),
+                    "metadata": r.get("metadata"),
                     "status": "recorded",
                     "created_at": r.get("created_at"),
                 }

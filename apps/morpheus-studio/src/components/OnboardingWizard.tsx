@@ -98,15 +98,15 @@ const projectScopes: Array<{
   {
     id: 'comic',
     name: 'Comic',
-    description: 'Panel and page-layout production.',
-    enabled: false,
+    description: 'Frames become designed 2–4 page scene batches and PDF/PNG exports.',
+    enabled: true,
     icon: BookOpen,
   },
   {
     id: 'trailer',
     name: 'Trailer',
-    description: 'Short-form trailer construction.',
-    enabled: false,
+    description: 'A standalone short-form cut with narration-ready beat slots.',
+    enabled: true,
     icon: Clapperboard,
   },
 ];

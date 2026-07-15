@@ -205,6 +205,7 @@ from web.sidecar_project_context import (
     default_project_dir as _context_default_project_dir,
     extract_project_id_from_path as _context_extract_project_id_from_path,
     iter_local_project_dirs as _context_iter_local_project_dirs,
+    optional_current_project_dir as _context_optional_current_project_dir,
     sanitize_project_id as _context_sanitize_project_id,
     set_project_context as _context_set_project_context,
 )
@@ -270,6 +271,10 @@ def _default_project_dir() -> Path | None:
 
 def _current_project_dir() -> Path:
     return _context_current_project_dir(_project_dir_var, _default_project_dir)
+
+
+def _optional_current_project_dir() -> Path | None:
+    return _context_optional_current_project_dir(_project_dir_var, _default_project_dir)
 
 
 def _current_project_id() -> str:
@@ -1275,6 +1280,7 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
         project_id=_current_project_id(),
         target_phase=target_phase,
         skeleton_only=skeleton_only,
+        project_dir=_optional_current_project_dir(),
     )
 
 

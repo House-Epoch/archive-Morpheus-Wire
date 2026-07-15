@@ -5,17 +5,22 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 ## Read Order
 
-1. `CANONICAL_REBUILD_ARCHITECTURE.md`
-2. `PIPELINE_STAGE_CONTRACTS.md`
-3. `../Architecture/NATIVE_3D_ENGINE.md`
-4. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
-5. `../Architecture/PRODUCTION_OPERATIONS.md`
-6. `REP_COORDINATION_PROTOCOL.md`
-7. `AGENT_OPERATING_RULES.md`
+1. `../morpheus_wire_v3.1.md` — controlling product/pipeline truth
+2. `../Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented runtime map
+3. `PIPELINE_STAGE_CONTRACTS.md` — retained queue/transaction constraints
+4. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
+5. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
+6. `../Architecture/PRODUCTION_OPERATIONS.md`
+7. `REP_COORDINATION_PROTOCOL.md`
+8. `AGENT_OPERATING_RULES.md`
+
+`CANONICAL_REBUILD_ARCHITECTURE.md` is historical. Do not use its legacy
+manifest/node-REP orchestration where it conflicts with v3.1.
 
 ## Source Of Truth
 
-- Rebuild design: `$MORPHEUS_DOCS_ROOT/morpheus_redesign.md`
+- Product and pipeline: `docs/morpheus_wire_v3.1.md`
+- Implemented direct runtime: `docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md`
 - Native spatial runtime: `docs/Architecture/NATIVE_3D_ENGINE.md`
 - Workflow ledger and integrity runtime:
   `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
@@ -55,28 +60,15 @@ the live run instead of falling back to local-only behavior.
 
 ## Active Rebuild Principle
 
-Phase 1 LLM authoring uses xAI `grok-latest` structured outputs and JSON
-construction blocks as the authored contract. Any delimiter-style
-`creative_output/manifest.md` text is a deterministic compatibility projection
-for the current parser, not model-authored DSL. Phase 2 is mandatory Stage 2
-node-REP frame-contract authoring; the retired prose REP fallback, graph
-healers, schema auto-coercion, entity enricher, guiding agents, QA tidy agent,
-and prose counterwave stack are removed. Phase 3 graph data must be stored
-directly in canonical nodes and used directly for prompts. Do not add
-intermediate adapter objects, renamed field layers, legacy prompt packets, or
-fallback construction paths. Phase 3 project-cover generation, Phase 3 late
-graph enrichment, and Phase 5 previous-frame continuity lookback are retired
-from the core pipeline. Cover art belongs to Phase 4 reference-pack generation.
-
-Native spatial construction is the required product path. Phase 2 authors an
-explicit location floorplan plus exact camera and visible entity coordinates;
-Phase 3 compiles and persists the location construct and per-frame ActFrame
-before prompt materialization. Phase 4 location references retain construct
-lineage and Phase 5 attaches the verified clean camera POV first. The engine is
-packaged in-process under `pipeline/spatial/native3d/`; do not introduce an
-HTTP service, browser/Node sidecar, sibling checkout, or heuristic coordinate
-fallback. `bypass` and `mock` are explicit degraded/test selections, never the
-unset default.
+The named-agent ensemble is the pipeline. It writes graph v5 directly: source
+freeze → World/Story → Scene/Cast → Prop/Spatial BUILD → Beat/ACTS → mechanical
+six-camera frames → scope media. Stage2 node-REP and v3/v4 adapters are retained
+for existing-project migration. During pre-release, the Studio worker bridge
+runs the direct graph-v5 phase first and then invokes the retained renderer only
+for the existing reference/media/export surfaces; reports must disclose that
+compatibility boundary. SpatialLang is vendored in-process; no sibling checkout
+or HTTP service is allowed. ACTS never emits cameras. State continuity and frame
+construction are mechanical validators, not additional authors.
 
 ## Admin Console Reporting
 
@@ -88,3 +80,10 @@ New xAI text calls stamp non-content request metrics such as input character
 count, schema size, message count, and image count. Replicate and xAI image /
 video generation rows stamp media kind, prompt size, reference-image counts,
 resolution, duration, and output asset path metadata.
+
+For v3.1, `reports/ensemble_run.json` and
+`reports/ensemble_artifacts.json` add per-call prompt hashes, validation,
+artifact hashes/sizes, token buckets, and cost provenance. Prefer an exact
+provider-reported charge when supplied; otherwise label the rate-card amount
+`estimated`, and label calls without a price `unpriced`. Raw model I/O is
+staff-visible only through a current `Share project data` consent sample.

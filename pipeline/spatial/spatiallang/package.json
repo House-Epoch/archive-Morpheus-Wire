@@ -1,0 +1,23 @@
+{
+  "name": "spatiallang",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "SpatialLang — low-RAM SpatialLang spatial language compiler, Grok agent, and camera-visible labeled 3D viewer.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node --check src/mtl/parser.mjs && node --check src/mtl/compiler.mjs && node --check src/registry.mjs && node --check scripts/generate-registry.mjs && node --check scripts/generate-prompt-artifacts.mjs && node --check scripts/validate-registry-staging.mjs",
+    "registry:validate-staging": "node scripts/validate-registry-staging.mjs",
+    "registry:check": "node scripts/generate-registry.mjs --check",
+    "registry:generate": "node scripts/generate-registry.mjs",
+    "prompts:generate": "node scripts/generate-prompt-artifacts.mjs",
+    "prompts:check": "node scripts/generate-prompt-artifacts.mjs --check",
+    "verify": "npm run registry:validate-staging && npm run registry:check && npm run prompts:check && npm run check",
+    "northstar": "npm run verify"
+  },
+  "dependencies": {
+    "three": "0.185.1"
+  }
+}

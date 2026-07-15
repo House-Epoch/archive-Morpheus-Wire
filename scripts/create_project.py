@@ -81,6 +81,7 @@ def create_project(
     project_scope: str = "film",
     media_style: str = "live_clear",
     pipeline_type: str = "story_upload",
+    pipeline_engine: str = "ensemble_v3_1",
 ) -> Path:
     project_dir = PROJECTS_DIR / project_id
 
@@ -102,10 +103,6 @@ def create_project(
     if project_scope not in PROJECT_SCOPES:
         print(f"ERROR: project scope must be one of {PROJECT_SCOPES}, got '{project_scope}'")
         sys.exit(1)
-    if project_scope != "film":
-        print(f"ERROR: project scope '{project_scope}' is coming soon; only film is currently available")
-        sys.exit(1)
-
     raw_beat_budget = beat_budget
     if raw_beat_budget in (None, "", "auto"):
         normalized_beat_budget = None
@@ -167,6 +164,7 @@ def create_project(
         "mediaStyle": media_style,
         "mediaStylePrefix": MEDIA_STYLE_PREFIX[media_style],
         "pipeline": pipeline_type,
+        "pipelineEngine": pipeline_engine,
         "aspectRatio": "16:9",
         "style": [],
         "genre": [],
@@ -214,7 +212,10 @@ def create_project(
     print(f"  Style:      {MEDIA_STYLE_DISPLAY.get(media_style, media_style)}")
     print(f"\nNext steps:")
     print(f"  1. Add your source material to {project_dir}/source_files/")
-    print(f"  2. Run: python3 -m pipeline.orchestrator --project {project_id}")
+    print(
+        "  2. Run: python3 -m pipeline.ensemble.cli "
+        f"--project-dir \"{project_dir}\" --through-phase 1"
+    )
 
     try:
         from persistence import get_assets_persistence
@@ -222,8 +223,8 @@ def create_project(
         persistence = get_assets_persistence()
         if persistence is not None:
             asyncio.run(persistence.sync_project_tree(project_dir))
-    except Exception as exc:
-        print(f"  Supabase sync skipped: {exc}")
+    except Exception:  # noqa: bare-except-ok - optional CLI sync must not abort project creation
+        print("  Supabase sync skipped; the local project was created successfully.")
 
     return project_dir
 
@@ -251,6 +252,12 @@ def main():
     parser.add_argument("--pipeline-type", default="story_upload",
                         choices=["story_upload", "pitch_idea", "music_video"],
                         help="Pipeline entry type")
+    parser.add_argument(
+        "--pipeline-engine",
+        default="ensemble_v3_1",
+        choices=["ensemble_v3_1", "legacy_v2"],
+        help="Execution engine; v3.1 direct graph ensemble is the default",
+    )
     args = parser.parse_args()
 
     create_project(
@@ -262,6 +269,7 @@ def main():
         project_scope=args.project_scope,
         media_style=args.media_style,
         pipeline_type=args.pipeline_type,
+        pipeline_engine=args.pipeline_engine,
     )
 
 

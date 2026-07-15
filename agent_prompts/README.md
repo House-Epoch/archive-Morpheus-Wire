@@ -1,12 +1,44 @@
 # Agent Prompts — Index
 
-This directory holds the system-prompt and craft-rule files pipeline
-agents load at runtime. The active Phase 1 runtime is the hermetic
-manifest writer: a skeleton pass plus per-beat frame passes that produce
-only `creative_output/manifest.md`. Prompt iteration is decoupled from
-code deploys because those active prompts live in markdown files.
+This directory holds the system-prompt and craft-rule files pipeline agents
+load at runtime. The default engine for newly created projects is the v3.1
+named-agent ensemble in `pipeline/ensemble/`: World + Story, then Scene +
+Cast; Prop + SpatialLang BUILD; Beat per scene + SpatialLang ACTS; mechanical
+cameras/annotations; then scope-aware media planning. Its active prompt stack
+is `shared/A_scope` + `shared/B_fidelity` + `shared/C_rationality` + the strict
+schema + the phase role directive + `shared/E_style`. BUILD and ACTS prepend
+the generated, registry-hash-pinned profiles in `spatial3d/`.
+
+**Manual-edit location:** all human-authored v3.1 model instructions, repair
+directives, and render templates live under this single `agent_prompts/` root.
+Runtime reports list every loaded module and SHA-256 so an output can be tied
+back to the exact prompt files used. Files in `spatial3d/` are generated from
+the SpatialLang registry; change the registry/profile generator and regenerate
+them instead of hand-editing generated copies. Response JSON Schemas remain in
+Python because they are executable contracts, not model instruction prose.
+
+The root manifest prompts and `stage2/phase2/` corpus remain as the legacy-v2
+compatibility engine for existing projects and migration tests. They are not
+the orchestration path selected by `pipelineEngine: ensemble_v3_1`.
 
 ## Layout
+
+The v3.1 active tree is:
+
+```
+agent_prompts/
+├── phase1/ … phase5/                  named-agent role directives
+├── shared/A_scope/                    film/comic/trailer scope modules
+├── shared/B_fidelity/                 strict/balanced/creative modules
+├── shared/C_rationality.md            IDs, evidence, and repair discipline
+├── shared/E_style.md                  authoritative onboarding style token
+├── shared/G_directives/               validation and retry instructions
+├── shared/R_templates/                mechanical render templates
+├── spatial3d/                         generated BUILD/ACTS profiles + manifest
+└── morpheus/m_core.md                 always-on graph/tool/cost contract
+```
+
+The following tree documents the retained legacy-v2 prompt surface:
 
 ```
 agent_prompts/
@@ -149,10 +181,11 @@ configuration, not a prompt. Move it to the project's
 | prompt nodes used by asset/frame generation | `pipeline/graph/prompt_assembler/core.py` and prompt-node materialization in `pipeline/graph/parser/core.py` |
 | Stage 2 node-REP frame-contract behavior | `stage2/phase2/<name>.md` + `pipeline/graph/phase2_node_rep.py` |
 
-## Prompt text also lives in code (edit BOTH layers)
+## Legacy-v2 prompt text also lives in code (edit BOTH layers)
 
-The `.md` corpus is NOT the whole prompt surface. Instruction text is also
-assembled per call in Python, and the strict JSON schemas in
+The note below applies to the retained legacy-v2 compatibility engine, not the
+v3.1 ensemble. Legacy instruction text is also assembled per call in Python,
+and the strict JSON schemas in
 `pipeline/graph/phase2_node_rep.py` are the enforcement layer the transport
 actually applies. When changing agent behavior, check all three:
 

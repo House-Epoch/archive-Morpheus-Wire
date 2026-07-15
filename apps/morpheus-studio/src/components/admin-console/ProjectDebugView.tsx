@@ -191,11 +191,6 @@ function MediaBrowser({
     stageIndex === 4 && counts.build_up > 0 ? 'build_up' : 'all';
   const [filter, setFilter] = useState<MediaFilterId>(defaultFilter);
 
-  useEffect(() => {
-    // When stage data reloads, prefer build-up on References if present.
-    setFilter(stageIndex === 4 && counts.build_up > 0 ? 'build_up' : 'all');
-  }, [stageIndex, counts.build_up, assets]);
-
   const visibleFilters = MEDIA_FILTERS.filter((f) => {
     if (f.id === 'all') return true;
     return (counts[f.id as keyof typeof counts] ?? 0) > 0;
@@ -290,7 +285,7 @@ function LedgerTable({ rows }: { rows: LedgerRow[] }) {
           <tr>
             <th>Inputs (request order)</th>
             <th />
-            <th>Assembled prompt (as sent)</th>
+            <th>Assembled prompt (shared opt-in)</th>
             <th />
             <th>Output</th>
             <th>Model</th>
@@ -368,7 +363,7 @@ function LedgerTable({ rows }: { rows: LedgerRow[] }) {
                         <p className="admin-console-usage-empty">
                           {row.raw_payload_captured
                             ? 'Payload capture requires a super-admin session.'
-                            : 'Raw IO capture was off for this call — enable it in IO settings.'}
+                            : 'Exact IO was not retained. The user must opt in to Share project data.'}
                         </p>
                       )}
                       <p className="admin-console-eyebrow">Response</p>
@@ -510,21 +505,31 @@ function StageDetailPanel({
               <thead>
                 <tr>
                   <th>Type</th><th>Process</th><th>Model / handler</th><th>Frame</th>
-                  <th>Status</th><th>Duration</th><th>When</th>
+                  <th>Usage / cost</th><th>Status</th><th>Duration</th><th>When</th>
                 </tr>
               </thead>
               <tbody>
                 {detail.processes.map((p) => (
                   <tr key={`${p.kind}-${p.id}`}>
-                    <td>{p.kind === 'agent_run' ? 'agent' : 'job'}</td>
+                    <td>{p.kind === 'agent_run' ? 'agent' : p.kind === 'token_usage' ? 'meter' : 'job'}</td>
                     <td>
                       {p.label || '—'}
                       {p.error_message ? (
                         <div className="admin-console-ledger-error">⚠ {p.error_type}: {p.error_message}</div>
                       ) : null}
+                      {p.prompt_version_hash ? (
+                        <div className="admin-console-ledger-meta">prompt {p.prompt_version_hash}</div>
+                      ) : null}
                     </td>
                     <td>{p.model || p.handler || p.provider || '—'}</td>
                     <td>{p.frame_id || p.asset_id || p.beat_id || '—'}</td>
+                    <td>
+                      {typeof p.total_tokens === 'number'
+                        ? `${p.total_tokens.toLocaleString()} tok · ${formatUsd(p.cost_usd ?? p.estimated_cost_usd ?? 0, 6)} ${p.cost_source === 'provider_reported' ? 'provider charged' : p.cost_source === 'rate_card_estimate' ? 'estimated' : 'unpriced'}`
+                        : p.token_usage && typeof p.token_usage === 'object'
+                          ? `${Number(p.token_usage.input_tokens || 0) + Number(p.token_usage.output_tokens || 0)} tok`
+                          : '—'}
+                    </td>
                     <td>
                       <span className={`admin-console-status admin-console-status-${p.status === 'succeeded' || p.status === 'completed' ? 'succeeded' : p.status === 'failed' ? 'failed' : 'running'}`}>
                         {p.status || '—'}{p.parse_success === false ? ' · parse✕' : ''}
@@ -542,6 +547,7 @@ function StageDetailPanel({
 
       {activeTab === 'media' ? (
         <MediaBrowser
+          key={`${detail.stage?.index ?? 'unknown'}:${detail.assets.length}:${detail.assets[0]?.id ?? ''}`}
           assets={detail.assets}
           mediaSummary={detail.media_summary}
           stageIndex={detail.stage?.index}
@@ -795,8 +801,11 @@ export function ProjectDebugView({
             {typeof overview.totals.unattributed_cost_usd === 'number' && overview.totals.unattributed_cost_usd > 0
               ? ` · ${formatUsd(overview.totals.unattributed_cost_usd, 4)} unattributed`
               : ''}
-            {' '} · improvement submission <strong>{overview.settings.improvement_capture_active ? 'USER OPTED IN' : 'OFF'}</strong> ·
+            {' '} · Share project data <strong>{overview.settings.improvement_capture_active ? 'USER OPTED IN' : 'OFF'}</strong> ·
             {' '}{overview.settings.improvement_sample_count} sample(s), {overview.settings.improvement_retention_days}-day maximum
+            {typeof overview.totals.provider_reported_cost_calls === 'number'
+              ? ` · ${overview.totals.provider_reported_cost_calls} provider-charged / ${overview.totals.estimated_cost_calls ?? 0} estimated cost call(s)`
+              : ''}
             {' '} · <strong>{overview.workflow.commits.length}</strong> transactional commit(s)
             {overview.workflow.anomalies.length ? ` · ${overview.workflow.anomalies.length} workflow anomaly(s)` : ''}
           </p>
@@ -807,7 +816,7 @@ export function ProjectDebugView({
             className="admin-console-back"
             onClick={() => void runPrivacyAction('suppress_capture')}
             disabled={settingsBusy || !overview.settings.improvement_capture_active}
-            title="Stop future improvement samples. Staff cannot enable user submission."
+            title="Stop future shared project-data samples. Staff cannot enable user sharing."
           >
             <Settings2 size={14} /> Suppress capture
           </button>

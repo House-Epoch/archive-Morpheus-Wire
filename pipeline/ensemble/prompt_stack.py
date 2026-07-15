@@ -1,0 +1,139 @@
+"""Phase-scoped prompt assembly for the named-agent ensemble."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from pipeline.ensemble.contracts import schema_for
+
+
+PROMPT_ROOT = Path(__file__).resolve().parents[2] / "agent_prompts"
+
+ROLE_CONTRACTS: dict[str, tuple[str, str]] = {
+    "world": ("phase1/world.md", "world_schema"),
+    "story": ("phase1/story.md", "story_schema"),
+    "scene": ("phase1/scene.md", "scene_schema"),
+    "cast": ("phase1/cast.md", "cast_schema"),
+    "prop": ("phase2/prop.md", "prop_schema"),
+    "spatial": ("phase2/spatial_build.md", "spatial_3d_location_schema"),
+    "beat": ("phase3/beat.md", "beat_schema"),
+    "act": ("phase3/act_operation.md", "act_schema"),
+    "frame_validator": ("phase4/frame_validator.md", "frame_validator_schema"),
+    "trailer_cut": ("phase5/trailer_cut.md", "trailer_cut_schema"),
+    "page_batch": ("phase5/page_batch.md", "page_batch_schema"),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class PromptStack:
+    role: str
+    contract_name: str
+    system_prompt: str
+    schema: dict[str, Any]
+    stack_hash: str
+    source_paths: tuple[str, ...]
+    source_hashes: dict[str, str]
+
+
+@lru_cache(maxsize=128)
+def _read(relative: str) -> str:
+    return (PROMPT_ROOT / relative).read_text(encoding="utf-8").strip()
+
+
+def _hash(parts: list[str]) -> str:
+    digest = hashlib.sha256()
+    for part in parts:
+        digest.update(part.encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def read_prompt_module(relative: str) -> str:
+    """Read one editable v3.1 prompt module from the central prompt root."""
+    return _read(relative)
+
+
+def prompt_module_hash(relative: str) -> str:
+    """Return the runtime SHA-256 for one central prompt module."""
+    return _hash([_read(relative)])
+
+
+def assemble_prompt_stack(
+    role: str,
+    *,
+    scope: str,
+    creativity: str,
+    media_style: str,
+    media_style_prefix: str,
+) -> PromptStack:
+    if role not in ROLE_CONTRACTS:
+        raise KeyError(f"unknown ensemble role: {role}")
+    role_path, contract_name = ROLE_CONTRACTS[role]
+    scope_key = "film" if scope == "music_video" else scope
+    if scope_key not in {"film", "comic", "trailer"}:
+        scope_key = "film"
+    if creativity not in {"strict", "balanced", "creative"}:
+        creativity = "balanced"
+
+    schema = schema_for(contract_name)
+    schema_block = (
+        "MODULE D — RESPONSE CONTRACT (JSON Schema):\n"
+        + json.dumps(schema, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    )
+    style = _read("shared/E_style.md").format(
+        media_style=media_style,
+        media_style_prefix=media_style_prefix,
+    )
+    general_paths = [
+        f"shared/A_scope/{scope_key}.md",
+        f"shared/B_fidelity/{creativity}.md",
+        "shared/C_rationality.md",
+    ]
+    general = [
+        *(_read(path) for path in general_paths),
+        schema_block,
+        _read(role_path),
+        style,
+    ]
+    source_paths = [*general_paths, role_path, "shared/E_style.md"]
+    if role == "spatial":
+        parts = [_read("spatial3d/BUILD.prompt.txt"), *general]
+        source_paths.insert(0, "spatial3d/BUILD.prompt.txt")
+    elif role == "act":
+        override_path = "phase3/act_override.md"
+        parts = [
+            _read("spatial3d/ACTS.prompt.txt"),
+            *general,
+            _read(override_path),
+        ]
+        source_paths = ["spatial3d/ACTS.prompt.txt", *source_paths, override_path]
+    else:
+        parts = general
+    system_prompt = "\n\n".join(parts)
+    stack_hash = _hash(
+        [system_prompt, json.dumps(schema, sort_keys=True, separators=(",", ":"))]
+    )
+    return PromptStack(
+        role=role,
+        contract_name=contract_name,
+        system_prompt=system_prompt,
+        schema=schema,
+        stack_hash=stack_hash,
+        source_paths=tuple(source_paths),
+        source_hashes={path: _hash([_read(path)]) for path in source_paths},
+    )
+
+
+__all__ = [
+    "PROMPT_ROOT",
+    "PromptStack",
+    "ROLE_CONTRACTS",
+    "assemble_prompt_stack",
+    "prompt_module_hash",
+    "read_prompt_module",
+]

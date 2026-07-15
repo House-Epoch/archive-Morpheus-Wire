@@ -187,6 +187,83 @@
       "output_mode": "structured_text",
       "schema_name": "morpheuswire_text_response",
       "schema_source": "pipeline.llm.xai_client:STRUCTURED_TEXT_SCHEMA"
+    },
+    {
+      "id": "ensemble_world",
+      "output_mode": "json_schema",
+      "schema_name": "world_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["world_schema"]
+    },
+    {
+      "id": "ensemble_story",
+      "output_mode": "json_schema",
+      "schema_name": "story_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["story_schema"]
+    },
+    {
+      "id": "ensemble_scene",
+      "output_mode": "json_schema",
+      "schema_name": "scene_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["scene_schema"]
+    },
+    {
+      "id": "ensemble_cast",
+      "output_mode": "json_schema",
+      "schema_name": "cast_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["cast_schema"]
+    },
+    {
+      "id": "ensemble_prop",
+      "output_mode": "json_schema",
+      "schema_name": "prop_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["prop_schema"]
+    },
+    {
+      "id": "ensemble_spatial",
+      "output_mode": "json_schema",
+      "schema_name": "spatial_3d_location_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["spatial_3d_location_schema"]
+    },
+    {
+      "id": "ensemble_beat",
+      "output_mode": "json_schema",
+      "schema_name": "beat_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["beat_schema"]
+    },
+    {
+      "id": "ensemble_act",
+      "output_mode": "json_schema",
+      "schema_name": "act_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["act_schema"]
+    },
+    {
+      "id": "ensemble_frame_validator",
+      "output_mode": "json_schema",
+      "schema_name": "frame_validator_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["frame_validator_schema"]
+    },
+    {
+      "id": "ensemble_trailer_cut",
+      "output_mode": "json_schema",
+      "schema_name": "trailer_cut_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["trailer_cut_schema"]
+    },
+    {
+      "id": "ensemble_page_batch",
+      "output_mode": "json_schema",
+      "schema_name": "page_batch_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["page_batch_schema"]
     }
   ]
 }

@@ -1,17 +1,42 @@
 from __future__ import annotations
 
 import json
+import sys
 from types import SimpleNamespace
 
 import pytest
 
 from pipeline.llm.xai_client import (
+    _completed_usage_metadata,
     STRUCTURED_TEXT_SCHEMA,
     StructuredOutputSchemaError,
     StructuredOutputValidationError,
     SyncXAIClient,
     _request_usage_metadata,
 )
+
+
+def test_completed_usage_metadata_prefers_provider_charge_over_estimate() -> None:
+    response = {
+        "id": "call-1",
+        "model": "grok-4.3",
+        "usage": {
+            "prompt_tokens": 1000,
+            "completion_tokens": 200,
+            "total_tokens": 1200,
+            "charged_amount_usd": 0.0042,
+        },
+    }
+    usage = _completed_usage_metadata(
+        response,
+        provider="xai",
+        model="grok-4.3",
+        metadata={"phase": "phase_1_outline"},
+    )
+    assert usage["total_tokens"] == 1200
+    assert usage["provider_reported_cost_usd"] == 0.0042
+    assert usage["cost_source"] == "provider_reported"
+    assert usage["estimated_cost_usd"] > 0
 
 
 def _chat_response(content: str):
@@ -102,6 +127,27 @@ def test_generate_json_uses_strict_xai_json_schema() -> None:
     }
     assert "schema named 'unit_schema'" in request["messages"][0]["content"]
     assert request["extra_headers"] == {"x-grok-conv-id": "cache-key"}
+
+
+def test_generate_json_succeeds_when_agent_telemetry_is_unavailable(monkeypatch) -> None:
+    schema = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+    }
+    client = SyncXAIClient(api_key="test")
+    client.client = _FakeSDK(chat_content=json.dumps({"ok": True}))  # type: ignore[assignment]
+    monkeypatch.setitem(sys.modules, "observability.agent_telemetry", None)
+
+    result = client.generate_json(
+        prompt="Return ok.",
+        schema=schema,
+        schema_name="unit_schema",
+        model="grok-4.3",
+    )
+
+    assert result == {"ok": True}
 
 
 def test_generate_json_rejects_invalid_schema_before_provider_contact() -> None:

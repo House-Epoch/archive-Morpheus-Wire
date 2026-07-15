@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from workers import supabase_pipeline_worker as worker
 
 
@@ -31,6 +34,33 @@ def test_worker_reference_command_runs_resume_through_phase_4() -> None:
     assert "--through-phase" in command
     assert command[command.index("--through-phase") + 1] == "4"
     assert "--phase" not in command
+
+
+def test_worker_routes_v31_projects_through_ensemble_bridge(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": "ensemble_v3_1"}),
+        encoding="utf-8",
+    )
+    command = worker._build_pipeline_command("project-test", 3, project_dir=project)
+    assert command[:3] == [worker.sys.executable, "-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--target-phase") + 1] == "3"
+
+
+def test_worker_video_command_requests_export_compatibility(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": "ensemble_v3_1"}),
+        encoding="utf-8",
+    )
+
+    command = worker._build_pipeline_command("project-test", 6, project_dir=project)
+
+    assert "--compat-through-export" in command
 
 
 def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:

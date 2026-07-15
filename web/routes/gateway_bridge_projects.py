@@ -251,7 +251,11 @@ async def bridge_create_project(
         "--creative-freedom",
         deps.normalize_creativity(payload.creativityLevel),
         "--project-scope",
-        "film" if str(payload.projectScope).strip().lower() != "film" else "film",
+        (
+            str(payload.projectScope).strip().lower()
+            if str(payload.projectScope).strip().lower() in {"film", "comic", "trailer"}
+            else "film"
+        ),
         "--beat-budget",
         str(payload.beatBudget or "auto"),
         "--media-style",
