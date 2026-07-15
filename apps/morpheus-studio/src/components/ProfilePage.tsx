@@ -294,11 +294,12 @@ export function ProfilePage({
                   onChange={(e) => setDataShare(e.target.checked)}
                 />
                 <span>
-                  <strong>Submit data for improvement</strong>
+                  <strong>Share project data</strong>
                   <em>
-                    Lets staff review the exact prompts, provider inputs, and outputs from beta
-                    runs for up to {privacyPreferences?.retentionDays ?? 7} days. Off by default;
-                    you can turn it off at any time.
+                    Lets Morpheus Wire staff review the exact project prompts, provider inputs,
+                    outputs, and quality artifacts from beta runs for up to
+                    {' '}{privacyPreferences?.retentionDays ?? 7} days. Off by default; you can
+                    turn it off at any time.
                   </em>
                 </span>
               </label>

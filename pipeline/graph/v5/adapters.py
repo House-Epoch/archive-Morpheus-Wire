@@ -10,6 +10,7 @@ from pipeline.graph.v5.models import (
     CastNode,
     DialogueLine,
     EntityState,
+    EventNode,
     FrameNode,
     LocationNode,
     LocationSpatialSpec,
@@ -149,6 +150,7 @@ def v3_to_v5(graph: Any) -> NarrativeGraphV5:
     beats: list[BeatNode] = []
     frames: list[FrameNode] = []
     scenes: list[SceneNode] = []
+    story_events: list[EventNode] = []
     dialogue_ids_by_scene: dict[str, list[str]] = {}
 
     for scene_ordinal, scene_id in enumerate(scene_ids, start=1):
@@ -219,7 +221,17 @@ def v3_to_v5(graph: Any) -> NarrativeGraphV5:
                     dialogue_ids=beat_dialogue_ids,
                 )
             )
-            events.append(SceneEvent(event_id=f"event__{old_frame_id}", summary=initial or resolving))
+            event_id = "evt_legacy_" + "".join(
+                char if char.isalnum() else "_" for char in old_frame_id.lower()
+            ).strip("_")
+            events.append(SceneEvent(event_id=event_id, summary=initial or resolving))
+            story_events.append(
+                EventNode(
+                    event_id=event_id,
+                    ordinal=len(story_events) + 1,
+                    summary=initial or resolving,
+                )
+            )
             ensemble = solve_six_camera_ensemble(
                 beat_id, entity_ids=[*visible_cast, *visible_props]
             )
@@ -250,6 +262,7 @@ def v3_to_v5(graph: Any) -> NarrativeGraphV5:
                 ordinal=scene_ordinal,
                 title=str(_get(old_scene, "title") or ""),
                 start=events[0].summary if events else "",
+                event_ids=[event.event_id for event in events],
                 events=events,
                 end=events[-1].summary if events else "",
                 cast_ids=unique_cast,
@@ -273,8 +286,9 @@ def v3_to_v5(graph: Any) -> NarrativeGraphV5:
         ),
         story=StoryNode(
             synopsis=str(_get(project, "extra_details") or ""),
-            key_events=[event.summary for scene in scenes for event in scene.events if event.summary],
+            key_events=[event.event_id for event in story_events],
         ),
+        events=story_events,
         world=WorldNode(
             era=str(_get(world, "era") or ""),
             advancements=str(_get(world, "technology_level") or ""),

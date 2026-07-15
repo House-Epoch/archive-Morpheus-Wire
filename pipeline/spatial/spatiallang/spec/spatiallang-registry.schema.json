@@ -1,0 +1,364 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:spatiallang:schema:registry:0.1.1",
+  "title": "SpatialLang v3.8 ASCII Registry",
+  "description": "Canonical registry for the v3.8 catalog, versioned assembly rule packs, placement metadata, anchor sets, and generated prompt profiles.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "formatVersion",
+    "id",
+    "version",
+    "languageMajor",
+    "wireRevision",
+    "status",
+    "alphabet",
+    "statements",
+    "materials",
+    "relations",
+    "poses",
+    "cameras",
+    "rules",
+    "entries",
+    "prompt"
+  ],
+  "properties": {
+    "$schema": { "type": "string" },
+    "format": { "const": "spatiallang-registry" },
+    "formatVersion": { "const": "0.1.1" },
+    "id": { "$ref": "#/$defs/dottedId" },
+    "version": { "$ref": "#/$defs/semver" },
+    "languageMajor": { "const": 3 },
+    "wireRevision": { "const": "0.1.1" },
+    "status": { "enum": ["draft", "published", "deprecated"] },
+    "alphabet": { "const": "ascii-lowercase-mnemonic" },
+    "description": { "type": "string", "minLength": 1 },
+    "statements": {
+      "type": "array",
+      "minItems": 12,
+      "maxItems": 12,
+      "items": { "$ref": "#/$defs/statement" }
+    },
+    "materials": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/material" }
+    },
+    "relations": {
+      "type": "array",
+      "minItems": 6,
+      "items": { "$ref": "#/$defs/relation" }
+    },
+    "poses": {
+      "type": "array",
+      "minItems": 7,
+      "items": { "$ref": "#/$defs/namedCode" }
+    },
+    "cameras": {
+      "type": "array",
+      "minItems": 5,
+      "items": { "$ref": "#/$defs/namedCode" }
+    },
+    "rules": {
+      "type": "array",
+      "minItems": 3,
+      "items": { "$ref": "#/$defs/rule" }
+    },
+    "entries": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/entry" }
+    },
+    "prompt": {
+      "$ref": "#/$defs/promptRegistry"
+    }
+  },
+  "$defs": {
+    "semver": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "dottedId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:\\.[a-z][a-z0-9_]*)+$"
+    },
+    "code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]{1,2}$"
+    },
+    "ruleCode": {
+      "type": "string",
+      "pattern": "^(?:[a-z][a-z0-9]{1,2}|city|path)$"
+    },
+    "namedCode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "id"],
+      "properties": {
+        "code": { "$ref": "#/$defs/code" },
+        "id": { "$ref": "#/$defs/dottedId" }
+      }
+    },
+    "statement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prefix", "id", "semantics"],
+      "properties": {
+        "prefix": { "type": "string", "pattern": "^[WPRLCXAKMDQE]$" },
+        "id": { "$ref": "#/$defs/dottedId" },
+        "semantics": { "type": "string", "minLength": 1 }
+      }
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "id", "color"],
+      "properties": {
+        "code": { "$ref": "#/$defs/code" },
+        "id": { "$ref": "#/$defs/dottedId" },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+      }
+    },
+    "relation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "id", "targetAffordance"],
+      "properties": {
+        "code": { "$ref": "#/$defs/code" },
+        "id": { "$ref": "#/$defs/dottedId" },
+        "targetAffordance": {
+          "type": ["string", "null"],
+          "enum": ["SIT", "LAY", "SURF", "HOLD", "CONT", "PORTAL", "ANCHOR", "LIT", null]
+        }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "id", "semantics", "version", "kind", "shellCode", "mandatoryModifier"],
+      "properties": {
+        "code": { "$ref": "#/$defs/ruleCode" },
+        "id": { "$ref": "#/$defs/dottedId" },
+        "semantics": { "type": "string", "minLength": 1 },
+        "version": { "$ref": "#/$defs/semver" },
+        "kind": { "enum": ["network", "arrangement", "room", "story", "building", "vehicle", "settlement"] },
+        "shellCode": { "$ref": "#/$defs/code" },
+        "mandatoryModifier": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9_-]*$" }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "id",
+        "kind",
+        "tier",
+        "category",
+        "contexts",
+        "affordances",
+        "placement",
+        "anchorSets",
+        "semantics",
+        "preview"
+      ],
+      "properties": {
+        "code": { "$ref": "#/$defs/code" },
+        "id": { "$ref": "#/$defs/dottedId" },
+        "kind": {
+          "enum": ["primitive", "static_mesh", "dynamic_mesh", "module", "prefab", "prop"]
+        },
+        "tier": { "enum": ["primitive", "A", "B"] },
+        "category": {
+          "enum": ["primitive", "interior", "architecture", "exterior", "vehicle", "nature", "actor", "light", "prop"]
+        },
+        "contexts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["world", "acts", "any"] }
+        },
+        "affordances": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["SIT", "LAY", "SURF", "HOLD", "CONT", "PORTAL", "ANCHOR", "LIT"] }
+        },
+        "placement": { "$ref": "#/$defs/placement" },
+        "anchorSets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/anchorSocket" }
+        },
+        "semantics": { "type": "string", "minLength": 1 },
+        "preview": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["shape", "size", "color"],
+          "properties": {
+            "shape": { "enum": ["box", "sphere", "cylinder", "cone", "tree"] },
+            "size": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": { "type": "number", "exclusiveMinimum": 0 }
+            },
+            "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" }
+          }
+        }
+      }
+    },
+    "placement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["footprint", "frontClearance", "mount", "wallAffinity", "cornerAffinity", "orient"],
+      "properties": {
+        "footprint": { "$ref": "#/$defs/positivePair" },
+        "frontClearance": { "$ref": "#/$defs/positivePair" },
+        "mount": { "enum": ["floor", "wall", "ceiling"] },
+        "wallAffinity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "cornerAffinity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "orient": { "enum": ["none", "front", "surface", "seeded"] }
+      }
+    },
+    "positivePair": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "number", "exclusiveMinimum": 0 }
+    },
+    "anchorSocket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "position", "affordances"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+        "position": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "type": "number" }
+        },
+        "affordances": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["SIT", "LAY", "SURF", "HOLD", "CONT", "PORTAL", "ANCHOR", "LIT"] }
+        }
+      }
+    },
+    "promptRegistry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "format",
+        "formatVersion",
+        "designVersion",
+        "hashAlgorithm",
+        "modules",
+        "profiles",
+        "examples"
+      ],
+      "properties": {
+        "format": { "const": "spatiallang-prompt-registry" },
+        "formatVersion": { "$ref": "#/$defs/semver" },
+        "designVersion": { "$ref": "#/$defs/semver" },
+        "hashAlgorithm": { "const": "sha256" },
+        "modules": {
+          "type": "array",
+          "minItems": 10,
+          "maxItems": 10,
+          "items": { "$ref": "#/$defs/promptModule" }
+        },
+        "profiles": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/promptProfile" }
+        },
+        "examples": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["build", "acts"],
+          "properties": {
+            "build": {
+              "type": "array",
+              "minItems": 5,
+              "items": { "$ref": "#/$defs/promptExample" }
+            },
+            "acts": {
+              "type": "array",
+              "minItems": 1,
+              "items": { "$ref": "#/$defs/promptExample" }
+            }
+          }
+        }
+      }
+    },
+    "promptModule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "version", "kind"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^M[0-9]$" },
+        "name": { "type": "string", "pattern": "^[A-Z][A-Z0-9-]*$" },
+        "version": { "$ref": "#/$defs/semver" },
+        "kind": { "enum": ["authored", "generated"] },
+        "lines": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "renderer": { "enum": ["grammar", "catalog", "assemblies", "examples", "acts"] },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["full", "slim"] }
+        },
+        "appendOnly": { "type": "boolean" },
+        "policy": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "exampleSet": { "enum": ["build", "acts"] }
+      }
+    },
+    "promptProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "composition"],
+      "properties": {
+        "id": { "enum": ["BUILD", "ACTS"] },
+        "version": { "$ref": "#/$defs/semver" },
+        "composition": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["module"],
+            "properties": {
+              "module": { "type": "string", "pattern": "^M[0-9]$" },
+              "variant": { "enum": ["full", "slim"] },
+              "slot": { "type": "string", "pattern": "^M[0-9](?:slim)?$" }
+            }
+          }
+        }
+      }
+    },
+    "promptExample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "input", "output"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "input": { "type": "string", "minLength": 1 },
+        "output": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

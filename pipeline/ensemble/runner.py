@@ -1,0 +1,1876 @@
+"""Direct graph-v5 implementation of the Morpheus Wire v3.1 pipeline.
+
+This module owns M0-M6 orchestration.  It does not call the legacy map/cognition
+pipeline or adapt a v3/v4 graph.  Named agents author typed facts; state
+continuity, SpatialLang compilation, cameras, annotations, and invalidation are
+mechanical boundaries.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime, timezone
+from pathlib import Path
+from threading import Lock
+from typing import Any, Protocol
+
+from pipeline.ensemble.continuity import ContinuityIssue, apply_state_continuity
+from pipeline.ensemble.contracts import ContractModel, validate_contract
+from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan
+from core.usage_tracking import activate_usage_context
+from observability.api_call_logger import (
+    full_pipeline_observability_enabled,
+    generation_ledger,
+)
+from pipeline.ensemble.prompt_stack import (
+    ROLE_CONTRACTS,
+    PromptStack,
+    assemble_prompt_stack,
+    prompt_module_hash,
+    read_prompt_module,
+)
+from pipeline.graph.v5.models import (
+    ActFrameRef,
+    ActRef,
+    BeatNode,
+    CameraIntent,
+    CastNode,
+    DialogueLine,
+    EntityState,
+    EntityStateBinding,
+    EventNode,
+    FrameAnnotation,
+    FrameNode,
+    LocationNode,
+    LocationSpatialSpec,
+    NarrativeGraphV5,
+    NarrativeNode,
+    PerformanceNote,
+    ProjectNode,
+    PropNode,
+    SceneNode,
+    SourceDocumentRef,
+    SourceSpan,
+    SpatialWorldNode,
+    StoryNode,
+    SubLocationNode,
+    TimelineFrameSelection,
+    TimelineSlot,
+    WorldNode,
+    WorldPrinciple,
+    stamp_content_hash,
+)
+from pipeline.source_normalization import NormalizedSource, persist_normalized_source
+from pipeline.spatial.camera_ensemble import solve_six_camera_ensemble
+from pipeline.spatial.location_views import build_walkthrough_views, select_location_views
+from pipeline.spatial.spatiallang.compiler import (
+    CompiledSpatialDocument,
+    SpatialLangCompileError,
+    compile_acts,
+    compile_build,
+)
+from pipeline.spatial.spatiallang.constructs import (
+    compile_location_construct,
+    persist_compiled_location,
+    persist_world_serialization,
+    world_hash,
+)
+from pipeline.spatial.spatiallang.registry import load_registry
+
+
+class StructuredClient(Protocol):
+    def generate_json(self, **kwargs: Any) -> dict[str, Any]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class AgentCall:
+    sequence: int
+    role: str
+    schema: str
+    stack_hash: str
+    model: str
+    attempt: int = 1
+    contract_accepted: bool = True
+    downstream_validation: str = "not_recorded"
+    output_artifact_path: str = ""
+    output_sha256: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    cached_input_tokens: int = 0
+    total_tokens: int = 0
+    estimated_cost_usd: float = 0.0
+    provider_reported_cost_usd: float | None = None
+    cost_source: str = "unavailable"
+    response_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class EnsembleRunResult:
+    project_dir: str
+    graph_path: str
+    graph_hash: str
+    report_path: str
+    artifact_index_path: str
+    completed_phases: tuple[int, ...]
+    agent_calls: tuple[AgentCall, ...]
+    continuity_issues: tuple[ContinuityIssue, ...] = ()
+    phase5_blockers: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "project_dir": self.project_dir,
+            "graph_path": self.graph_path,
+            "graph_hash": self.graph_hash,
+            "report_path": self.report_path,
+            "artifact_index_path": self.artifact_index_path,
+            "completed_phases": list(self.completed_phases),
+            "agent_calls": [asdict(item) for item in self.agent_calls],
+            "continuity_issues": [asdict(item) for item in self.continuity_issues],
+            "phase5_blockers": list(self.phase5_blockers),
+        }
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _sha(payload: Any) -> str:
+    encoded = json.dumps(
+        payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"expected JSON object: {path}")
+    return value
+
+
+ROLE_PHASES: dict[str, str] = {
+    "world": "phase_1_outline",
+    "story": "phase_1_outline",
+    "scene": "phase_1_outline",
+    "cast": "phase_1_outline",
+    "prop": "phase_2_writer",
+    "spatial": "phase_2_writer",
+    "beat": "phase_3_graph",
+    "act": "phase_3_graph",
+    "frame_validator": "phase_4_references",
+    "trailer_cut": "phase_5_frames",
+    "page_batch": "phase_5_frames",
+}
+
+
+class EnsemblePipeline:
+    """Run the v3.1 graph-first ensemble against one project directory."""
+
+    def __init__(
+        self,
+        project_dir: Path | str,
+        *,
+        client: StructuredClient | None = None,
+        model: str = "grok-4.3",
+        max_workers: int = 4,
+    ) -> None:
+        self.project_dir = Path(project_dir).resolve()
+        self.client = client
+        self.model = model
+        self.max_workers = max(1, min(max_workers, 8))
+        self.graph_path = self.project_dir / "graph" / "narrative_graph.v5.json"
+        self.source_freeze_path = self.project_dir / "source_files" / "source_freeze.v1.json"
+        self.report_path = self.project_dir / "reports" / "ensemble_run.json"
+        self.artifact_index_path = self.project_dir / "reports" / "ensemble_artifacts.json"
+        self.config: dict[str, Any] = {}
+        self.sources: dict[str, NormalizedSource] = {}
+        self.graph: NarrativeGraphV5 | None = None
+        self.agent_calls: list[AgentCall] = []
+        self.completed_phases: list[int] = []
+        self.continuity_issues: list[ContinuityIssue] = []
+        self.phase5_plan: Phase5Plan | None = None
+        self._build_documents: dict[str, CompiledSpatialDocument] = {}
+        self._call_lock = Lock()
+        self._call_sequence = 0
+        self._result_call_sequences: dict[int, int] = {}
+
+    def run(
+        self,
+        *,
+        from_phase: int = 0,
+        through_phase: int = 5,
+        auto_approve: bool = False,
+        approval_actor: str = "",
+        auto_curate_timeline: bool = True,
+        multi_frame_r2v_verified: bool = False,
+        confirm_media_spend: bool = False,
+        sync_ui_approvals: bool = False,
+    ) -> EnsembleRunResult:
+        """Run M0 onward.  Phase 5 produces a render plan unless spend is confirmed."""
+        if from_phase < 0 or from_phase > 5 or through_phase < from_phase or through_phase > 5:
+            raise ValueError("phase range must satisfy 0 <= from_phase <= through_phase <= 5")
+        if from_phase == 0:
+            self.phase0_freeze_sources()
+        else:
+            self.load_existing()
+        if sync_ui_approvals:
+            self.sync_ui_approvals(approval_actor or "frontend-user")
+        if from_phase <= 1 <= through_phase:
+            self.phase1_outline()
+            if auto_approve:
+                self.approve_gate("outline", approval_actor or "automatic-validation")
+        if from_phase <= 2 <= through_phase:
+            self._require_gate("outline")
+            self.phase2_entities_and_spatial()
+            if auto_approve:
+                self.approve_gate("entity", approval_actor or "automatic-validation")
+                self.approve_gate("references", approval_actor or "automatic-validation")
+        if from_phase <= 3 <= through_phase:
+            self._require_gate("entity")
+            self.phase3_beats_and_acts()
+        if from_phase <= 4 <= through_phase:
+            self._require_gate("references")
+            self.phase4_frames(auto_curate_timeline=auto_curate_timeline)
+            if auto_approve:
+                self.approve_gate("timeline", approval_actor or "automatic-validation")
+        if from_phase <= 5 <= through_phase:
+            self._require_gate("timeline")
+            self.phase5_scope_plan(
+                multi_frame_r2v_verified=multi_frame_r2v_verified,
+                confirm_media_spend=confirm_media_spend,
+            )
+        self._write_report()
+        self._write_artifact_index()
+        assert self.graph is not None
+        return EnsembleRunResult(
+            project_dir=str(self.project_dir),
+            graph_path=str(self.graph_path),
+            graph_hash=self.graph.content_hash,
+            report_path=str(self.report_path),
+            artifact_index_path=str(self.artifact_index_path),
+            completed_phases=tuple(self.completed_phases),
+            agent_calls=tuple(self.agent_calls),
+            continuity_issues=tuple(self.continuity_issues),
+            phase5_blockers=tuple(self.phase5_plan.blockers if self.phase5_plan else ()),
+        )
+
+    def load_existing(self) -> NarrativeGraphV5:
+        """Load a validated checkpoint and re-verify every frozen source hash."""
+        config_path = self.project_dir / "source_files" / "onboarding_config.json"
+        if not config_path.is_file() or not self.source_freeze_path.is_file():
+            raise FileNotFoundError("resume requires onboarding_config.json and source_freeze.v1.json")
+        if not self.graph_path.is_file():
+            raise FileNotFoundError(f"resume requires graph checkpoint: {self.graph_path}")
+        self.config = _read_json(config_path)
+        freeze = _read_json(self.source_freeze_path)
+        freeze_by_path = {
+            str(item.get("sourcePath") or ""): item
+            for item in freeze.get("sources") or []
+            if isinstance(item, dict)
+        }
+        source_context: list[dict[str, str]] = []
+        for relative in self.config.get("sourceFiles") or []:
+            rel = Path(str(relative)).as_posix()
+            record = freeze_by_path.get(rel)
+            if record is None:
+                raise RuntimeError(f"source is not in the frozen set: {rel}")
+            source_path = (self.project_dir / rel).resolve()
+            text = source_path.read_text(encoding="utf-8")
+            normalized = NormalizedSource.create(
+                str(record.get("document_id") or ""), text, name=source_path.name
+            )
+            if (
+                normalized.original_sha256 != str(record.get("original_sha256") or "")
+                or normalized.normalized_sha256 != str(record.get("normalized_sha256") or "")
+            ):
+                raise RuntimeError(f"frozen source changed after project initialization: {rel}")
+            self.sources[normalized.document_id] = normalized
+            source_context.append(
+                {"document_id": normalized.document_id, "name": normalized.name, "text": normalized.text}
+            )
+        if set(freeze_by_path) != {Path(str(item)).as_posix() for item in self.config.get("sourceFiles") or []}:
+            raise RuntimeError("frozen source set differs from onboarding declaration")
+        self._source_context = source_context
+        self.graph = NarrativeGraphV5.model_validate_json(self.graph_path.read_text(encoding="utf-8"))
+        self._load_existing_call_ledger()
+        phases = [0]
+        if self.graph.scenes:
+            phases.append(1)
+        if self.graph.spatial_world.status == "built":
+            phases.append(2)
+        if self.graph.beats and all(item.act.status == "compiled" for item in self.graph.beats):
+            phases.append(3)
+        if self.graph.frames:
+            phases.append(4)
+        if (self.project_dir / "reports" / "phase5_plan.json").is_file():
+            phases.append(5)
+        self.completed_phases = phases
+        return self.graph
+
+    def _load_existing_call_ledger(self) -> None:
+        """Append to persisted call artifacts when resuming a checkpoint."""
+        root = self.project_dir / "reports" / "agent_outputs"
+        calls: dict[int, AgentCall] = {}
+        if root.is_dir():
+            field_names = set(AgentCall.__dataclass_fields__)
+            for path in sorted(root.glob("*.json")):
+                try:
+                    envelope = _read_json(path)
+                    raw = envelope.get("call")
+                    if not isinstance(raw, dict):
+                        continue
+                    if "accepted" in raw and "contract_accepted" not in raw:
+                        raw = {**raw, "contract_accepted": raw.get("accepted")}
+                    values = {key: value for key, value in raw.items() if key in field_names}
+                    call = AgentCall(**values)
+                except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                    continue
+                calls[call.sequence] = call
+        self.agent_calls = [calls[key] for key in sorted(calls)]
+        self._call_sequence = max(calls, default=0)
+
+    def phase0_freeze_sources(self) -> NarrativeGraphV5:
+        config_path = self.project_dir / "source_files" / "onboarding_config.json"
+        if not config_path.is_file():
+            raise FileNotFoundError(f"missing onboarding config: {config_path}")
+        self.config = _read_json(config_path)
+        declared = self.config.get("sourceFiles") or []
+        if not isinstance(declared, list) or not declared:
+            raise ValueError("onboarding sourceFiles must declare at least one source")
+        prior_freeze = (
+            _read_json(self.source_freeze_path) if self.source_freeze_path.is_file() else {}
+        )
+        prior_by_path = {
+            str(item.get("sourcePath") or ""): item
+            for item in prior_freeze.get("sources") or []
+            if isinstance(item, dict)
+        }
+        references: list[SourceDocumentRef] = []
+        freeze_records: list[dict[str, str]] = []
+        source_context: list[dict[str, str]] = []
+        for relative in declared:
+            source_path = (self.project_dir / str(relative)).resolve()
+            try:
+                source_path.relative_to(self.project_dir)
+            except ValueError as exc:
+                raise ValueError(f"source escapes project directory: {relative}") from exc
+            if not source_path.is_file():
+                raise FileNotFoundError(f"declared source does not exist: {source_path}")
+            text = source_path.read_text(encoding="utf-8")
+            record = persist_normalized_source(self.project_dir, source_path, text)
+            relative_path = source_path.relative_to(self.project_dir).as_posix()
+            prior = prior_by_path.get(relative_path)
+            if prior and (
+                str(prior.get("original_sha256") or "") != str(record["original_sha256"])
+                or str(prior.get("normalized_sha256") or "")
+                != str(record["normalized_sha256"])
+            ):
+                raise RuntimeError(
+                    f"frozen source changed after project initialization: {relative_path}"
+                )
+            normalized = NormalizedSource.create(
+                str(record["document_id"]), text, name=source_path.name
+            )
+            self.sources[normalized.document_id] = normalized
+            references.append(
+                normalized.reference(normalized_path=str(record["normalized_path"]))
+            )
+            source_context.append(
+                {"document_id": normalized.document_id, "name": normalized.name, "text": normalized.text}
+            )
+            freeze_records.append(
+                {
+                    "sourcePath": relative_path,
+                    "document_id": normalized.document_id,
+                    "original_sha256": normalized.original_sha256,
+                    "normalized_sha256": normalized.normalized_sha256,
+                }
+            )
+        if prior_by_path and set(prior_by_path) != {
+            item["sourcePath"] for item in freeze_records
+        }:
+            raise RuntimeError("frozen source set changed after project initialization")
+        self.source_freeze_path.write_text(
+            json.dumps(
+                {"schemaVersion": 1, "frozenAt": prior_freeze.get("frozenAt") or _utc_now(), "sources": freeze_records},
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.config["normalizedSources"] = [item.model_dump(mode="json") for item in references]
+        config_path.write_text(
+            json.dumps(self.config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+        scope = str(self.config.get("projectScope") or "film")
+        if scope not in {"film", "comic", "trailer", "music_video"}:
+            raise ValueError(f"unsupported project scope: {scope}")
+        creativity = str(self.config.get("creativeFreedom") or "balanced")
+        if creativity not in {"strict", "balanced", "creative"}:
+            raise ValueError(f"unsupported creative freedom: {creativity}")
+        registry = load_registry()
+        stacks = [self._stack(role) for role in ROLE_CONTRACTS]
+        prompt_hash = _sha([stack.stack_hash for stack in stacks])
+        project = ProjectNode(
+            project_id=str(self.config.get("projectId") or self.project_dir.name),
+            title=str(self.config.get("projectName") or self.project_dir.name),
+            scope=scope,
+            creativity=creativity,
+            media_style=str(self.config.get("mediaStyle") or "live_clear"),
+            media_style_prefix=str(self.config.get("mediaStylePrefix") or ""),
+            frame_budget=self.config.get("frameBudget", "auto"),
+            aspect_ratio=str(self.config.get("aspectRatio") or "16:9"),
+            output_size=str(self.config.get("outputSize") or "landscape_16_9"),
+            derived_from=str(self.config.get("derivedFrom") or ""),
+            trailer_mode=str(self.config.get("trailerMode") or ""),
+            trailer_narrator_voice=str(self.config.get("trailerNarratorVoice") or ""),
+            audio_track=str(self.config.get("audioTrack") or ""),
+            spatial_registry_hash=registry.sha256,
+            prompt_stack_hash=prompt_hash,
+        )
+        self.graph = NarrativeGraphV5(project=project, sources=references)
+        self._source_context = source_context
+        self._save_graph(phase=0)
+        return self.graph
+
+    def phase1_outline(self) -> NarrativeGraphV5:
+        graph = self._graph()
+        base = {"sources": self._source_context, "project": graph.project.model_dump(mode="json")}
+        with ThreadPoolExecutor(max_workers=min(2, self.max_workers)) as pool:
+            world_future = pool.submit(self._call, "world", base)
+            story_future = pool.submit(self._call, "story", base)
+            world = world_future.result()
+            story = story_future.result()
+
+        world_data = world.model_dump(mode="json")
+        story_data = story.model_dump(mode="json")
+        phase_context = {
+            **base,
+            "approved_world": world_data,
+            "approved_story": story_data,
+        }
+        with ThreadPoolExecutor(max_workers=min(2, self.max_workers)) as pool:
+            scene_future = pool.submit(self._call, "scene", phase_context)
+            cast_future = pool.submit(self._call, "cast", phase_context)
+            scene = scene_future.result()
+            cast = cast_future.result()
+
+        scene_errors = self._phase1_scene_reference_errors(
+            scene.model_dump(mode="json"),
+            cast.model_dump(mode="json"),
+            world_data,
+            story_data,
+        )
+        if scene_errors:
+            scene = self._call(
+                "scene",
+                {
+                    **phase_context,
+                    "approved_cast": cast.model_dump(mode="json"),
+                    "rejected_scene_output": scene.model_dump(mode="json"),
+                    "contract_repair": {
+                        "errors": scene_errors,
+                            "directive_path": "shared/G_directives/scene_reference_repair.md",
+                            "directive": read_prompt_module(
+                                "shared/G_directives/scene_reference_repair.md"
+                            ),
+                    },
+                },
+            )
+            remaining = self._phase1_scene_reference_errors(
+                scene.model_dump(mode="json"),
+                cast.model_dump(mode="json"),
+                world_data,
+                story_data,
+            )
+            if remaining:
+                raise ValueError("Scene Agent cross-reference repair failed: " + "; ".join(remaining))
+
+        events = [
+            EventNode(
+                event_id=item.id,
+                ordinal=index,
+                summary=item.summary,
+                source_spans=self._spans(item.evidence, inferred=False),
+            )
+            for index, item in enumerate(story.key_events, 1)  # type: ignore[attr-defined]
+        ]
+        narratives = [
+            NarrativeNode(narrative_id=item.id, description=item.description, event_ids=item.events)
+            for item in story.narratives  # type: ignore[attr-defined]
+        ]
+        story_node = StoryNode(
+            synopsis=story.synopsis,  # type: ignore[attr-defined]
+            key_events=[item.event_id for item in events],
+            possible_narratives=[item.description for item in narratives],
+            narratives=narratives,
+            source_spans=[span for item in events for span in item.source_spans],
+        )
+        locations = [
+            LocationNode(
+                location_id=item.id,
+                name=item.name,
+                description=item.description,
+                classification=item.classification,
+                implied=item.classification == "implied",
+                source_spans=self._spans(item.evidence, inferred=item.inferred),
+            )
+            for item in world.locations  # type: ignore[attr-defined]
+        ]
+        world_node = WorldNode(
+            era=world.world.era,  # type: ignore[attr-defined]
+            advancements=world.world.advancements,  # type: ignore[attr-defined]
+            principles=[
+                WorldPrinciple(principle_id=item.tag, description=item.description)
+                for item in world.world.principles  # type: ignore[attr-defined]
+            ],
+            species_records=[item.model_dump(mode="json") for item in world.world.species_records],  # type: ignore[attr-defined]
+            source_spans=[span for item in locations for span in item.source_spans],
+        )
+        cast_nodes = [
+            CastNode(
+                cast_id=item.id,
+                name=item.name,
+                tier=item.tier,
+                age=item.age,
+                genotype=item.genotype.model_dump(mode="json"),
+                phenotype=item.phenotype.model_dump(mode="json"),
+                states=[
+                    EntityState(
+                        state_id=state.tag,
+                        label=state.tag,
+                        description=state.description,
+                        trigger=state.trigger,
+                        wardrobe=state.wardrobe.model_dump(mode="json"),
+                    )
+                    for state in item.states
+                ],
+                source_spans=self._spans(item.evidence, inferred=item.inferred),
+            )
+            for item in cast.cast  # type: ignore[attr-defined]
+        ]
+        if any(not node.states for node in cast_nodes):
+            raise ValueError("every cast member requires at least one explicit state")
+        graph_entity_ids = {
+            *(item.location_id for item in locations),
+            *(item.id for item in cast.cast),  # type: ignore[attr-defined]
+        }
+        collisions = sorted(item.name for item in cast_nodes if item.name in graph_entity_ids)
+        if collisions:
+            raise ValueError("cast spawn names collide with graph entity IDs: " + ", ".join(collisions))
+
+        dialogue: list[DialogueLine] = []
+        scenes: list[SceneNode] = []
+        required_props: dict[str, PropNode] = {}
+        sublocations: dict[str, SubLocationNode] = {}
+        for item in scene.scenes:  # type: ignore[attr-defined]
+            for line in item.dialogue:
+                spans = self._spans(line.evidence, inferred=line.invented)
+                dialogue.append(
+                    DialogueLine(
+                        dialogue_id=line.id,
+                        speaker_id=line.speaker_id,
+                        text=line.text,
+                        delivery=line.delivery,
+                        source_span=spans[0] if spans else None,
+                    )
+                )
+            for prop_id in item.props_present:
+                required_props.setdefault(prop_id, PropNode(prop_id=prop_id, name=prop_id))
+            parent = item.locations[0] if item.locations else ""
+            for sublocation_id in item.sublocations:
+                if not parent:
+                    raise ValueError(f"scene {item.id} has a sublocation without a parent location")
+                sublocations.setdefault(
+                    sublocation_id,
+                    SubLocationNode(
+                        location_id=sublocation_id,
+                        parent_location_id=parent,
+                        name=sublocation_id,
+                    ),
+                )
+            scenes.append(
+                SceneNode(
+                    scene_id=item.id,
+                    ordinal=item.number,
+                    number=item.number,
+                    title=item.title,
+                    start=item.start,
+                    event_ids=item.events,
+                    end_fulfillment=item.end_fulfillment,
+                    cast_ids=item.cast_present,
+                    location_ids=item.locations,
+                    sublocation_ids=item.sublocations,
+                    prop_ids=item.props_present,
+                    dialogue_ids=[line.id for line in item.dialogue],
+                    narrative_id=item.narrative,
+                    source_spans=[
+                        span
+                        for line in item.dialogue
+                        for span in self._spans(line.evidence, inferred=line.invented)
+                    ],
+                )
+            )
+        self.graph = graph.model_copy(
+            update={
+                "story": story_node,
+                "events": events,
+                "world": world_node,
+                "locations": locations,
+                "cast": cast_nodes,
+                "props": list(required_props.values()),
+                "sublocations": list(sublocations.values()),
+                "dialogue": dialogue,
+                "scenes": scenes,
+            }
+        )
+        self._save_graph(phase=1)
+        return self._graph()
+
+    def phase2_entities_and_spatial(self) -> NarrativeGraphV5:
+        graph = self._canonicalize_checkpoint_prop_ids(self._graph())
+        context = {"graph": self._phase_context(graph), "sources": self._source_context}
+        with ThreadPoolExecutor(max_workers=min(2, self.max_workers)) as pool:
+            prop_future = pool.submit(self._call, "prop", context)
+            spatial_future = pool.submit(self._call, "spatial", context)
+            prop_output = prop_future.result()
+            spatial_output = spatial_future.result()
+
+        props = [
+            PropNode(
+                prop_id=item.id,
+                name=item.name,
+                appearance=item.appearance,
+                function=item.function,
+                states=[
+                    EntityState(
+                        state_id=state.tag,
+                        label=state.tag,
+                        appearance_delta=state.appearance_delta,
+                        trigger=state.trigger,
+                    )
+                    for state in item.states
+                ],
+                source_spans=self._spans(item.evidence, inferred=item.inferred),
+            )
+            for item in prop_output.props  # type: ignore[attr-defined]
+        ]
+        expected_props = {item.prop_id for item in graph.props}
+        if {item.prop_id for item in props} != expected_props:
+            self._mark_call_downstream(
+                prop_output,
+                "failed",
+                ValueError("Prop Agent output did not fulfill scene-declared prop IDs"),
+            )
+            raise ValueError("Prop Agent output must exactly fulfill scene-declared prop IDs")
+        if any(not item.states for item in props):
+            self._mark_call_downstream(
+                prop_output,
+                "failed",
+                ValueError("Prop Agent output omitted an explicit state"),
+            )
+            raise ValueError("every prop requires at least one explicit state")
+        self._mark_call_downstream(prop_output, "passed")
+        records: list[Any] = []
+        documents: dict[str, CompiledSpatialDocument] = {}
+        for attempt in range(1, 4):
+            try:
+                records, documents = self._validate_spatial_output(spatial_output, graph)
+                self._mark_call_downstream(spatial_output, "passed")
+                break
+            except (ValueError, SpatialLangCompileError) as exc:
+                self._mark_call_downstream(spatial_output, "failed", exc)
+                if attempt >= 3:
+                    raise
+                diagnostics = (
+                    [asdict(item) for item in exc.diagnostics]
+                    if isinstance(exc, SpatialLangCompileError)
+                    else [{"message": str(exc)}]
+                )
+                spatial_output = self._call(
+                    "spatial",
+                    {
+                        **context,
+                        "rejected_spatial_output": spatial_output.model_dump(mode="json"),
+                        "contract_repair": {
+                            "attempt": attempt,
+                            "engine_diagnostics": diagnostics,
+                            "directive_path": "shared/G_directives/spatial_build_repair.md",
+                            "directive": read_prompt_module(
+                                "shared/G_directives/spatial_build_repair.md"
+                            ),
+                        },
+                    },
+                )
+        refs = {}
+        updated_locations: list[LocationNode] = []
+        record_by_id = {item.location_id: item for item in records}
+        for location in graph.locations:
+            item = record_by_id[location.location_id]
+            compiled = documents[location.location_id]
+            ref = persist_compiled_location(self.project_dir, location.location_id, compiled)
+            refs[location.location_id] = ref
+            construct = compile_location_construct(location.location_id, compiled)
+            views = build_walkthrough_views(location.location_id, construct, label=location.name)
+            updated_locations.append(
+                location.model_copy(
+                    update={
+                        "spatial": LocationSpatialSpec(
+                            structures=list((item.map or {}).get("structures") or []),
+                            navigable_areas=list((item.map or {}).get("navigable_areas") or []),
+                            build_source=compiled.canonical_source,
+                        ),
+                        "spatial_construct": ref,
+                        "camera_views": views,
+                        "critical_prop_ids": [placement.prop_id for placement in item.prop_placements],
+                    }
+                )
+            )
+        world_path, _serialization_hash = persist_world_serialization(
+            self.project_dir, documents.items()
+        )
+        registry_hash = load_registry().sha256
+        construct_hashes = {key: value.construct_hash for key, value in refs.items()}
+        updated_sublocations: list[SubLocationNode] = []
+        for sublocation in graph.sublocations:
+            parent_document = documents[sublocation.parent_location_id]
+            ref = persist_compiled_location(
+                self.project_dir,
+                sublocation.location_id,
+                parent_document,
+                parent_location_id=sublocation.parent_location_id,
+            )
+            refs[sublocation.location_id] = ref
+            construct_hashes[sublocation.location_id] = ref.construct_hash
+            construct = compile_location_construct(
+                sublocation.location_id,
+                parent_document,
+                parent_location_id=sublocation.parent_location_id,
+            )
+            updated_sublocations.append(
+                sublocation.model_copy(
+                    update={
+                        "spatial_construct": ref,
+                        "camera_views": build_walkthrough_views(
+                            sublocation.location_id,
+                            construct,
+                            label=sublocation.name,
+                        ),
+                    }
+                )
+            )
+        spatial_world = SpatialWorldNode(
+            world_version=1,
+            world_hash=world_hash(construct_hashes, registry_hash),
+            registry_hash=registry_hash,
+            construct_hashes=construct_hashes,
+            construct_ref_map=refs,
+            canonical_serialization_path=world_path,
+            status="built",
+        )
+        self._build_documents = documents
+        self.graph = graph.model_copy(
+            update={
+                "props": props,
+                "locations": updated_locations,
+                "sublocations": updated_sublocations,
+                "spatial_world": spatial_world,
+            }
+        )
+        self._save_graph(phase=2)
+        return self._graph()
+
+    def phase3_beats_and_acts(self) -> NarrativeGraphV5:
+        graph = self._graph()
+        scene_contexts = [
+            {
+                "scene": scene.model_dump(mode="json"),
+                "events": [
+                    item.model_dump(mode="json") for item in graph.events if item.event_id in scene.event_ids
+                ],
+                "cast": [
+                    item.model_dump(mode="json") for item in graph.cast if item.cast_id in scene.cast_ids
+                ],
+                "props": [
+                    item.model_dump(mode="json") for item in graph.props if item.prop_id in scene.prop_ids
+                ],
+                "locations": [
+                    item.model_dump(mode="json")
+                    for item in graph.locations
+                    if item.location_id in scene.location_ids
+                ],
+                "dialogue": [
+                    item.model_dump(mode="json")
+                    for item in graph.dialogue
+                    if item.dialogue_id in scene.dialogue_ids
+                ],
+            }
+            for scene in graph.scenes
+        ]
+        with ThreadPoolExecutor(max_workers=min(self.max_workers, len(scene_contexts) or 1)) as pool:
+            outputs = list(pool.map(lambda value: self._call("beat", value), scene_contexts))
+        repaired_outputs: list[ContractModel] = []
+        for scene_context, initial_output in zip(scene_contexts, outputs, strict=True):
+            output = initial_output
+            for repair_attempt in range(1, 4):
+                binding_errors = self._beat_output_reference_errors(output, graph)
+                if not binding_errors:
+                    self._mark_call_downstream(output, "passed")
+                    break
+                self._mark_call_downstream(
+                    output,
+                    "failed",
+                    ValueError("; ".join(binding_errors)),
+                )
+                if repair_attempt >= 3:
+                    raise ValueError(
+                        "Beat Agent binding/reference repair failed: "
+                        + "; ".join(binding_errors)
+                    )
+                output = self._call(
+                    "beat",
+                    {
+                        **scene_context,
+                        "rejected_beat_output": output.model_dump(mode="json"),
+                        "contract_repair": {
+                            "attempt": repair_attempt,
+                            "errors": binding_errors,
+                            "directive_path": "shared/G_directives/beat_binding_repair.md",
+                            "directive": read_prompt_module(
+                                "shared/G_directives/beat_binding_repair.md"
+                            ),
+                        },
+                    },
+                )
+            repaired_outputs.append(output)
+        outputs = repaired_outputs
+        beats: list[BeatNode] = []
+        for output in outputs:
+            for item in output.beats:  # type: ignore[attr-defined]
+                beats.append(
+                    BeatNode(
+                        beat_id=item.id,
+                        scene_id=output.scene_id,  # type: ignore[attr-defined]
+                        ordinal=item.order,
+                        location_id=item.location_id,
+                        sublocation_id=item.sublocation_id,
+                        time_of_day=item.time_of_day,
+                        initial_action=item.initial_action,
+                        resolving_action=item.resolving_action,
+                        performance=[
+                            PerformanceNote(cast_id=note.cast_id, note=note.note)
+                            for note in item.performance
+                        ],
+                        dialogue_ids=item.dialogue_ids,
+                        cast_states=[
+                            EntityStateBinding(
+                                entity_id=binding.entity_id,
+                                state_id=binding.state_tag,
+                                base_reset=binding.base_reset,
+                            )
+                            for binding in item.cast_states
+                        ],
+                        prop_states=[
+                            EntityStateBinding(
+                                entity_id=binding.entity_id,
+                                state_id=binding.state_tag,
+                                base_reset=binding.base_reset,
+                            )
+                            for binding in item.prop_states
+                        ],
+                        duration_target=item.duration_target,
+                        narration=item.narration,
+                    )
+                )
+        scene_entities = {
+            scene.scene_id: {*scene.cast_ids, *scene.prop_ids} for scene in graph.scenes
+        }
+        beats, issues = apply_state_continuity(
+            beats,
+            cast=graph.cast,
+            props=graph.props,
+            scene_entities=scene_entities,
+        )
+        self.continuity_issues = issues
+        errors = [item for item in issues if item.severity == "error"]
+        if errors:
+            raise ValueError("mechanical continuity validation failed: " + "; ".join(item.message for item in errors))
+
+        def compile_one(beat: BeatNode) -> BeatNode:
+            document = self._build_documents.get(beat.location_id)
+            if document is None:
+                location = next(item for item in graph.locations if item.location_id == beat.location_id)
+                document = compile_build(location.spatial.build_source)
+            repair_context: dict[str, Any] = {
+                "beat": beat.model_dump(mode="json"),
+                "cast_spawn_map": {
+                    item.cast_id: item.name
+                    for item in graph.cast
+                    if any(note.cast_id == item.cast_id for note in beat.performance)
+                    or any(binding.entity_id == item.cast_id for binding in beat.cast_states)
+                },
+                "canonical_world": document.canonical_source,
+                "world_hash": document.world_hash,
+            }
+            last_error: SpatialLangCompileError | None = None
+            for attempt in range(1, 4):
+                output = self._call("act", repair_context)
+                try:
+                    compiled = compile_acts(output.source, canonical_world=document.canonical_source)  # type: ignore[attr-defined]
+                except SpatialLangCompileError as exc:
+                    self._mark_call_downstream(output, "failed", exc)
+                    last_error = exc
+                    repair_context = {
+                        **repair_context,
+                        "rejected_source": output.source,  # type: ignore[attr-defined]
+                        "repair_attempt": attempt,
+                        "engine_diagnostics": [asdict(item) for item in exc.diagnostics],
+                        "repair_directive_path": "shared/G_directives/act_repair.md",
+                        "repair_directive": read_prompt_module(
+                            "shared/G_directives/act_repair.md"
+                        ),
+                    }
+                    continue
+                self._mark_call_downstream(output, "passed")
+                return beat.model_copy(
+                    update={
+                        "act": ActRef(
+                            timestamp=0,
+                            lines=list(compiled.statements),
+                            source=compiled.canonical_source,
+                            source_hash=compiled.source_hash,
+                            act_hash=compiled.world_hash,
+                            construct_hash=graph.spatial_world.construct_hashes[
+                                beat.sublocation_id or beat.location_id
+                            ],
+                            world_hash=graph.spatial_world.world_hash,
+                            world_version=graph.spatial_world.world_version,
+                            status="compiled",
+                        )
+                    }
+                )
+            assert last_error is not None
+            raise last_error
+
+        with ThreadPoolExecutor(max_workers=min(self.max_workers, len(beats) or 1)) as pool:
+            compiled_beats = list(pool.map(compile_one, beats))
+        self.graph = graph.model_copy(update={"beats": compiled_beats})
+        self._save_graph(phase=3)
+        return self._graph()
+
+    def phase4_frames(self, *, auto_curate_timeline: bool = True) -> NarrativeGraphV5:
+        graph = self._graph()
+        locations = {item.location_id: item for item in graph.locations}
+        frames: list[FrameNode] = []
+        updated_beats: list[BeatNode] = []
+        for beat in sorted(graph.beats, key=lambda item: (item.scene_id, item.ordinal)):
+            entity_ids = list(
+                dict.fromkeys(
+                    [
+                        *(item.cast_id for item in beat.performance),
+                        *(item.entity_id for item in beat.cast_states),
+                        *(item.entity_id for item in beat.prop_states),
+                    ]
+                )
+            )
+            candidates = solve_six_camera_ensemble(beat.beat_id, entity_ids=entity_ids)
+            beat_frames: list[FrameNode] = []
+            location = locations[beat.location_id]
+            for candidate in candidates:
+                intent_payload = candidate.to_dict()
+                intent_hash = _sha(intent_payload)
+                solve_hash = _sha({"beat": beat.beat_id, "candidate": intent_payload})
+                act_frame_hash = _sha(
+                    {
+                        "world": graph.spatial_world.world_hash,
+                        "construct": beat.act.construct_hash,
+                        "act": beat.act.act_hash,
+                        "intent": intent_hash,
+                        "solve": solve_hash,
+                    }
+                )
+                selected = select_location_views(
+                    candidate.role,
+                    location.camera_views,
+                    visible_surface_ids=entity_ids,
+                    max_k=4,
+                )
+                frame_id = f"frame_{beat.beat_id}_{candidate.ordinal:02d}"
+                annotations = [
+                    FrameAnnotation(
+                        entity_id=entity_id,
+                        text=entity_id,
+                        screen_x=round((index + 1) / (len(entity_ids) + 1), 4),
+                        screen_y=0.72,
+                        leader_line=len(entity_ids) > 2,
+                    )
+                    for index, entity_id in enumerate(entity_ids)
+                ]
+                frame = FrameNode(
+                    frame_id=frame_id,
+                    beat_id=beat.beat_id,
+                    scene_id=beat.scene_id,
+                    camera_ordinal=candidate.ordinal,
+                    camera=CameraIntent(
+                        role=candidate.role,  # type: ignore[arg-type]
+                        shot_scale=candidate.shot_scale,
+                        elevation=candidate.elevation,
+                        azimuth_degrees=candidate.azimuth_degrees,
+                        target_entity_ids=list(candidate.target_entity_ids),
+                        framing_notes=f"mechanical 2x3 cell {candidate.grid_row},{candidate.grid_column}",
+                    ),
+                    location_id=beat.location_id,
+                    visible_entity_ids=entity_ids,
+                    bound_states=[*beat.cast_states, *beat.prop_states],
+                    annotations=annotations,
+                    selected_location_view_ids=[item.view.view_id for item in selected],
+                    act_frame=ActFrameRef(
+                        world_version=graph.spatial_world.world_version,
+                        construct_hash=beat.act.construct_hash,
+                        intent_hash=intent_hash,
+                        solve_hash=solve_hash,
+                        act_hash=beat.act.act_hash,
+                        status="validated",
+                    ),
+                    act_frame_hash=act_frame_hash,
+                    image_prompt=(
+                        f"{graph.project.media_style_prefix} {beat.resolving_action} "
+                        f"{candidate.shot_scale} {candidate.role}"
+                    ).strip(),
+                )
+                beat_frames.append(frame)
+                frames.append(frame)
+            selections = (
+                [
+                    TimelineFrameSelection(
+                        frame_id=item.frame_id,
+                        duration_seconds=max(1.0, beat.duration_target / 2),
+                    )
+                    for item in beat_frames[:2]
+                ]
+                if auto_curate_timeline
+                else []
+            )
+            updated_beats.append(
+                beat.model_copy(
+                    update={
+                        "timeline_slot": TimelineSlot(
+                            frames=selections,
+                            frame_ids=[item.frame_id for item in beat_frames],
+                        )
+                    }
+                )
+            )
+        self.graph = graph.model_copy(update={"beats": updated_beats, "frames": frames})
+        self._save_graph(phase=4)
+        return self._graph()
+
+    def phase5_scope_plan(
+        self,
+        *,
+        multi_frame_r2v_verified: bool,
+        confirm_media_spend: bool,
+    ) -> Phase5Plan:
+        graph = self._graph()
+        plan = build_phase5_plan(
+            graph, multi_frame_r2v_verified=multi_frame_r2v_verified
+        )
+        if not confirm_media_spend:
+            plan = Phase5Plan(
+                scope=plan.scope,
+                clips=plan.clips,
+                pages=plan.pages,
+                blockers=(*plan.blockers, "media generation awaits explicit cost confirmation"),
+                requires_cost_confirmation=True,
+            )
+        target = self.project_dir / "reports" / "phase5_plan.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(asdict(plan), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        if graph.project.scope == "comic":
+            self.graph = graph.model_copy(update={"pages": list(plan.pages)})
+        self.phase5_plan = plan
+        self._save_graph(phase=5)
+        return plan
+
+    def approve_gate(self, name: str, actor: str) -> None:
+        graph = self._graph()
+        if not actor:
+            raise ValueError("gate approval actor is required")
+        order = ["outline", "entity", "references", "timeline", "video"]
+        if name not in order:
+            raise ValueError(f"unknown gate: {name}")
+        position = order.index(name)
+        for prior in order[:position]:
+            gate = next(item for item in graph.project.gates if item.name == prior)
+            if gate.status != "approved":
+                raise RuntimeError(f"gate {prior} must be approved before {name}")
+        gates = []
+        for gate in graph.project.gates:
+            if gate.name == name:
+                gates.append(
+                    gate.model_copy(
+                        update={
+                            "status": "approved",
+                            "approved_by": actor,
+                            "approved_at": _utc_now(),
+                            "evidence_hash": graph.content_hash,
+                        }
+                    )
+                )
+            else:
+                gates.append(gate)
+        current = order[min(position + 1, len(order) - 1)]
+        self.graph = graph.model_copy(
+            update={"project": graph.project.model_copy(update={"gates": gates, "current_gate": current})}
+        )
+        self._save_graph()
+
+    def sync_ui_approvals(self, actor: str) -> tuple[str, ...]:
+        """Mirror explicit Studio gate approvals into graph v5 in ladder order."""
+        state = _read_json(self.project_dir / "logs" / "ui_workspace_state.json") if (
+            self.project_dir / "logs" / "ui_workspace_state.json"
+        ).is_file() else {}
+        approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
+        mapping = (
+            ("skeletonApprovedAt", "outline"),
+            ("preAssetsApprovedAt", "entity"),
+            ("referencesApprovedAt", "references"),
+            ("timelineApprovedAt", "timeline"),
+            ("videoApprovedAt", "video"),
+        )
+        mirrored: list[str] = []
+        for ui_key, gate_name in mapping:
+            if not approvals.get(ui_key):
+                continue
+            gate = next(item for item in self._graph().project.gates if item.name == gate_name)
+            if gate.status == "approved":
+                continue
+            self.approve_gate(gate_name, actor)
+            mirrored.append(gate_name)
+        return tuple(mirrored)
+
+    def _require_gate(self, name: str) -> None:
+        graph = self._graph()
+        gate = next(item for item in graph.project.gates if item.name == name)
+        if gate.status != "approved":
+            raise RuntimeError(f"approval gate is not approved: {name}")
+
+    def _stack(self, role: str) -> PromptStack:
+        project = self.graph.project if self.graph is not None else None
+        config = self.config
+        return assemble_prompt_stack(
+            role,
+            scope=str(project.scope if project else config.get("projectScope") or "film"),
+            creativity=str(project.creativity if project else config.get("creativeFreedom") or "balanced"),
+            media_style=str(project.media_style if project else config.get("mediaStyle") or "live_clear"),
+            media_style_prefix=str(
+                project.media_style_prefix if project else config.get("mediaStylePrefix") or ""
+            ),
+        )
+
+    @staticmethod
+    def _context_prompt_paths(value: Any) -> tuple[str, ...]:
+        paths: list[str] = []
+
+        def visit(item: Any) -> None:
+            if isinstance(item, dict):
+                for key, nested in item.items():
+                    if key in {"directive_path", "repair_directive_path"}:
+                        path = str(nested or "").strip()
+                        if path:
+                            paths.append(path)
+                    else:
+                        visit(nested)
+            elif isinstance(item, list):
+                for nested in item:
+                    visit(nested)
+
+        visit(value)
+        return tuple(dict.fromkeys(paths))
+
+    def _client(self) -> StructuredClient:
+        if self.client is None:
+            from pipeline.llm.xai_client import SyncXAIClient
+
+            self.client = SyncXAIClient(provider="xai")
+        return self.client
+
+    def _call(self, role: str, context: dict[str, Any]) -> ContractModel:
+        stack = self._stack(role)
+        request_context = context
+        last_error: ValueError | None = None
+        for attempt in range(1, 4):
+            with self._call_lock:
+                self._call_sequence += 1
+                sequence = self._call_sequence
+            artifact_relative = (
+                f"reports/agent_outputs/{sequence:03d}_{role}_attempt-{attempt}.json"
+            )
+            usage: dict[str, Any] = {}
+            extra_prompt_paths = self._context_prompt_paths(request_context)
+            call_stack_hash = _sha(
+                {
+                    "base": stack.stack_hash,
+                    "extraModules": [
+                        (path, prompt_module_hash(path)) for path in extra_prompt_paths
+                    ],
+                }
+            )
+
+            def capture_usage(value: dict[str, Any]) -> None:
+                usage.update(value)
+
+            phase = ROLE_PHASES[role]
+            project = self._graph().project
+            with activate_usage_context(
+                project_id=project.project_id,
+                team_id=str(self.config.get("teamId") or os.getenv("MORPHEUSWIRE_CURRENT_TEAM_ID") or "") or None,
+                user_id=str(self.config.get("ownerUserId") or os.getenv("MORPHEUSWIRE_CURRENT_USER_ID") or "") or None,
+                run_id=str(self.config.get("runId") or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID") or "") or None,
+                phase=phase,
+                handler=f"ensemble.{role}",
+                tier=project.creativity,
+            ), generation_ledger(
+                output_asset_path=artifact_relative,
+                phase=phase,
+            ):
+                payload = self._client().generate_json(
+                    schema=stack.schema,
+                    prompt=json.dumps(request_context, ensure_ascii=False, separators=(",", ":")),
+                    system_prompt=stack.system_prompt,
+                    model=self.model,
+                    task_hint=f"ensemble.{role}",
+                    temperature=0.0,
+                    max_tokens=16384,
+                    cache_key=(
+                        f"{project.project_id}:{role}:"
+                        f"{stack.stack_hash[:16]}:attempt-{attempt}"
+                    ),
+                    schema_name=stack.contract_name,
+                    usage_callback=capture_usage,
+                )
+            self._repair_source_evidence_whitespace(payload)
+            result = validate_contract(stack.contract_name, payload)
+            try:
+                self._validate_source_evidence(result.model_dump(mode="json"))
+            except ValueError as exc:
+                last_error = exc
+                self._record_call(
+                    stack,
+                    sequence=sequence,
+                    artifact_relative=artifact_relative,
+                    role=role,
+                    attempt=attempt,
+                    accepted=False,
+                    payload=payload,
+                    usage=usage,
+                    call_stack_hash=call_stack_hash,
+                    extra_prompt_paths=extra_prompt_paths,
+                )
+                request_context = {
+                    **context,
+                    "rejected_output": payload,
+                    "contract_repair": {
+                        "attempt": attempt,
+                        "error": str(exc),
+                        "directive_path": "shared/G_directives/evidence_repair.md",
+                        "directive": read_prompt_module(
+                            "shared/G_directives/evidence_repair.md"
+                        ),
+                    },
+                }
+                continue
+            self._record_call(
+                stack,
+                sequence=sequence,
+                artifact_relative=artifact_relative,
+                role=role,
+                attempt=attempt,
+                accepted=True,
+                payload=payload,
+                usage=usage,
+                call_stack_hash=call_stack_hash,
+                extra_prompt_paths=extra_prompt_paths,
+            )
+            with self._call_lock:
+                self._result_call_sequences[id(result)] = sequence
+            return result
+        assert last_error is not None
+        raise last_error
+
+    def _record_call(
+        self,
+        stack: PromptStack,
+        *,
+        sequence: int,
+        artifact_relative: str,
+        role: str,
+        attempt: int,
+        accepted: bool,
+        payload: dict[str, Any],
+        usage: dict[str, Any],
+        call_stack_hash: str,
+        extra_prompt_paths: tuple[str, ...],
+    ) -> None:
+        call = AgentCall(
+            sequence=sequence,
+            role=role,
+            schema=stack.contract_name,
+            stack_hash=call_stack_hash,
+            model=str(usage.get("model") or self.model),
+            attempt=attempt,
+            contract_accepted=accepted,
+            output_artifact_path=artifact_relative,
+            output_sha256=_sha(payload),
+            input_tokens=int(usage.get("input_tokens") or 0),
+            output_tokens=int(usage.get("output_tokens") or 0),
+            reasoning_tokens=int(usage.get("reasoning_tokens") or 0),
+            cached_input_tokens=int(usage.get("cached_input_tokens") or 0),
+            total_tokens=int(usage.get("total_tokens") or 0),
+            estimated_cost_usd=float(usage.get("estimated_cost_usd") or 0),
+            provider_reported_cost_usd=usage.get("provider_reported_cost_usd"),
+            cost_source=str(usage.get("cost_source") or "unavailable"),
+            response_id=str(usage.get("response_id") or ""),
+        )
+        with self._call_lock:
+            self.agent_calls.append(call)
+            target = self.project_dir / artifact_relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            serialized_output = json.dumps(
+                payload,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            retain_exact_output = full_pipeline_observability_enabled()
+            artifact_payload: dict[str, Any] = {
+                "schemaVersion": 1,
+                "call": asdict(call),
+                "promptModules": [
+                    {
+                        "path": path,
+                        "sha256": (
+                            stack.source_hashes[path]
+                            if path in stack.source_hashes
+                            else prompt_module_hash(path)
+                        ),
+                    }
+                    for path in (*stack.source_paths, *extra_prompt_paths)
+                ],
+                "validation": {
+                    "schema": stack.contract_name,
+                    "contractAccepted": accepted,
+                    "exactSourceEvidenceChecked": True,
+                },
+                "outputRetention": (
+                    "consent_backed_exact"
+                    if retain_exact_output
+                    else "content_free_metrics"
+                ),
+                "outputMetrics": {
+                    "sha256": call.output_sha256,
+                    "serializedBytes": len(serialized_output),
+                    "topLevelKeys": sorted(payload),
+                },
+            }
+            if retain_exact_output:
+                artifact_payload["output"] = payload
+            target.write_text(
+                json.dumps(artifact_payload, indent=2, ensure_ascii=False)
+                + "\n",
+                encoding="utf-8",
+            )
+
+    def _mark_latest_call_downstream(
+        self,
+        role: str,
+        status: str,
+        error: Exception | None = None,
+        *,
+        sequence: int | None = None,
+    ) -> None:
+        """Record mechanical acceptance without persisting diagnostic content."""
+        if status not in {"passed", "failed"}:
+            raise ValueError(f"unsupported downstream validation status: {status}")
+        with self._call_lock:
+            index = next(
+                (
+                    item_index
+                    for item_index in range(len(self.agent_calls) - 1, -1, -1)
+                    if self.agent_calls[item_index].role == role
+                    and self.agent_calls[item_index].downstream_validation == "not_recorded"
+                    and (
+                        sequence is None
+                        or self.agent_calls[item_index].sequence == sequence
+                    )
+                ),
+                None,
+            )
+            if index is None:
+                return
+            call = replace(self.agent_calls[index], downstream_validation=status)
+            self.agent_calls[index] = call
+            target = self.project_dir / call.output_artifact_path
+            if not target.is_file():
+                return
+            try:
+                envelope = _read_json(target)
+            except (OSError, ValueError, json.JSONDecodeError):
+                return
+            raw_call = envelope.get("call")
+            if isinstance(raw_call, dict):
+                raw_call.pop("accepted", None)
+                raw_call.update(asdict(call))
+            validation = envelope.setdefault("validation", {})
+            if isinstance(validation, dict):
+                downstream: dict[str, Any] = {"status": status}
+                if error is not None:
+                    diagnostic = str(error)
+                    downstream.update(
+                        {
+                            "errorType": type(error).__name__,
+                            "diagnosticSha256": hashlib.sha256(
+                                diagnostic.encode("utf-8")
+                            ).hexdigest(),
+                        }
+                    )
+                validation["downstream"] = downstream
+            target.write_text(
+                json.dumps(envelope, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+
+    def _mark_call_downstream(
+        self,
+        output: ContractModel,
+        status: str,
+        error: Exception | None = None,
+    ) -> None:
+        """Mark the exact call that produced an output, including concurrent roles."""
+        with self._call_lock:
+            sequence = self._result_call_sequences.get(id(output))
+            role = next(
+                (item.role for item in self.agent_calls if item.sequence == sequence),
+                None,
+            )
+        if role is None:
+            return
+        self._mark_latest_call_downstream(
+            role,
+            status,
+            error,
+            sequence=sequence,
+        )
+
+    def _repair_source_evidence_whitespace(self, value: Any) -> None:
+        """Canonicalize only whitespace when an evidence quote otherwise matches.
+
+        Models commonly flatten source line breaks into spaces. This maps those
+        quotes back to the exact frozen-source substring while leaving every
+        non-whitespace character unchanged; the normal fail-closed validator
+        still rejects paraphrases and fabricated evidence.
+        """
+        if isinstance(value, dict):
+            if "document_id" in value and "excerpt" in value:
+                document_id = str(value.get("document_id") or "")
+                excerpt = str(value.get("excerpt") or "")
+                source = self.sources.get(document_id)
+                if source is not None and excerpt:
+                    try:
+                        source.locate(excerpt)
+                    except ValueError:
+                        tokens = re.split(r"\s+", excerpt.strip())
+                        if tokens and all(tokens):
+                            match = re.search(
+                                r"\s+".join(re.escape(token) for token in tokens),
+                                source.text,
+                            )
+                            if match is not None:
+                                value["excerpt"] = match.group(0)
+            for item in value.values():
+                self._repair_source_evidence_whitespace(item)
+        elif isinstance(value, list):
+            for item in value:
+                self._repair_source_evidence_whitespace(item)
+
+    def _validate_source_evidence(self, value: Any) -> None:
+        if isinstance(value, dict):
+            if "document_id" in value and "excerpt" in value:
+                document_id = str(value.get("document_id") or "")
+                excerpt = str(value.get("excerpt") or "")
+                source = self.sources.get(document_id)
+                if source is None:
+                    raise ValueError(f"evidence references unknown frozen source {document_id}")
+                try:
+                    source.locate(excerpt)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"evidence for {document_id} is not an exact frozen-source substring"
+                    ) from exc
+            for item in value.values():
+                self._validate_source_evidence(item)
+        elif isinstance(value, list):
+            for item in value:
+                self._validate_source_evidence(item)
+
+    def _canonicalize_checkpoint_prop_ids(self, graph: NarrativeGraphV5) -> NarrativeGraphV5:
+        """Upgrade pre-validator checkpoints that stored a bare scene prop label."""
+        mapping: dict[str, str] = {}
+        for prop in graph.props:
+            if re.fullmatch(r"prop_[a-z0-9_]+", prop.prop_id):
+                continue
+            slug = re.sub(r"[^a-z0-9]+", "_", prop.prop_id.lower()).strip("_")
+            if not slug:
+                raise ValueError(f"cannot canonicalize scene prop ID: {prop.prop_id!r}")
+            mapping[prop.prop_id] = f"prop_{slug}"
+        if not mapping:
+            return graph
+        if len(set(mapping.values())) != len(mapping):
+            raise ValueError("scene prop ID canonicalization is ambiguous")
+        props = [
+            prop.model_copy(
+                update={
+                    "prop_id": mapping.get(prop.prop_id, prop.prop_id),
+                    "name": prop.name if prop.name != prop.prop_id else prop.prop_id,
+                }
+            )
+            for prop in graph.props
+        ]
+        scenes = [
+            scene.model_copy(
+                update={"prop_ids": [mapping.get(item, item) for item in scene.prop_ids]}
+            )
+            for scene in graph.scenes
+        ]
+        self.graph = graph.model_copy(update={"props": props, "scenes": scenes})
+        self._save_graph()
+        return self._graph()
+
+    @staticmethod
+    def _validate_spatial_output(
+        output: ContractModel,
+        graph: NarrativeGraphV5,
+    ) -> tuple[list[Any], dict[str, CompiledSpatialDocument]]:
+        records = list(output.locations_3d)  # type: ignore[attr-defined]
+        expected_locations = {item.location_id for item in graph.locations}
+        received_locations = {item.location_id for item in records}
+        if received_locations != expected_locations:
+            raise ValueError(
+                "Spatial Agent output must exactly fulfill approved location IDs; "
+                f"expected={sorted(expected_locations)!r}; "
+                f"received={sorted(received_locations)!r}"
+            )
+        documents: dict[str, CompiledSpatialDocument] = {}
+        for record in records:
+            compiled = compile_build(record.build_source)
+            required_cast = {
+                cast.name
+                for scene in graph.scenes
+                if record.location_id in scene.location_ids
+                for cast in graph.cast
+                if cast.cast_id in scene.cast_ids
+            }
+            built_cast = {
+                str(entry.get("name") or "") for entry in compiled.scene_ir.get("cast") or []
+            }
+            if not required_cast.issubset(built_cast):
+                missing = sorted(required_cast - built_cast)
+                raise ValueError(
+                    f"Spatial BUILD {record.location_id} omits acting cast spawns: "
+                    + ", ".join(missing)
+                )
+            required_props = {
+                prop_id
+                for scene in graph.scenes
+                if record.location_id in scene.location_ids
+                for prop_id in scene.prop_ids
+            }
+            placed_props = {item.prop_id for item in record.prop_placements}
+            built_entities = {
+                str(item.get("id") or "") for item in compiled.scene_ir.get("entities") or []
+            }
+            missing_placements = sorted(required_props - placed_props)
+            if missing_placements:
+                raise ValueError(
+                    f"Spatial BUILD {record.location_id} omits critical prop placements: "
+                    + ", ".join(missing_placements)
+                )
+            missing_entities = sorted(required_props - built_entities)
+            if missing_entities:
+                raise ValueError(
+                    f"Spatial BUILD {record.location_id} omits P entities for critical props: "
+                    + ", ".join(missing_entities)
+                )
+            documents[record.location_id] = compiled
+        return records, documents
+
+    @staticmethod
+    def _phase1_scene_reference_errors(
+        scene_payload: dict[str, Any],
+        cast_payload: dict[str, Any],
+        world_payload: dict[str, Any],
+        story_payload: dict[str, Any],
+    ) -> list[str]:
+        cast_ids = {str(item.get("id") or "") for item in cast_payload.get("cast") or []}
+        location_ids = {str(item.get("id") or "") for item in world_payload.get("locations") or []}
+        event_ids = {str(item.get("id") or "") for item in story_payload.get("key_events") or []}
+        narrative_ids = {str(item.get("id") or "") for item in story_payload.get("narratives") or []}
+        errors: list[str] = []
+        for scene in scene_payload.get("scenes") or []:
+            scene_id = str(scene.get("id") or "<unknown>")
+            checks = (
+                ("cast", set(scene.get("cast_present") or []), cast_ids),
+                ("locations", set(scene.get("locations") or []), location_ids),
+                ("events", set(scene.get("events") or []), event_ids),
+                ("narrative", {str(scene.get("narrative") or "")}, narrative_ids),
+            )
+            for label, values, allowed in checks:
+                missing = sorted(str(item) for item in values - allowed if item)
+                if missing:
+                    errors.append(f"{scene_id} invalid {label}: {', '.join(missing)}")
+            for line in scene.get("dialogue") or []:
+                speaker = str(line.get("speaker_id") or "")
+                if speaker and speaker not in cast_ids:
+                    errors.append(f"{scene_id} invalid dialogue speaker: {speaker}")
+            invalid_props = sorted(
+                str(item)
+                for item in scene.get("props_present") or []
+                if not re.fullmatch(r"prop_[a-z0-9_]+", str(item))
+            )
+            if invalid_props:
+                errors.append(
+                    f"{scene_id} props must be prop_* IDs: {', '.join(invalid_props)}"
+                )
+        return errors
+
+    @staticmethod
+    def _beat_output_reference_errors(
+        output: ContractModel,
+        graph: NarrativeGraphV5,
+    ) -> list[str]:
+        scenes = {item.scene_id: item for item in graph.scenes}
+        cast_states = {
+            item.cast_id: {state.state_id for state in item.states} for item in graph.cast
+        }
+        prop_states = {
+            item.prop_id: {state.state_id for state in item.states} for item in graph.props
+        }
+        scene_id = str(getattr(output, "scene_id", ""))
+        scene = scenes.get(scene_id)
+        if scene is None:
+            return [f"unknown scene_id {scene_id}"]
+        errors: list[str] = []
+        for beat in output.beats:  # type: ignore[attr-defined]
+            if beat.location_id not in scene.location_ids:
+                errors.append(
+                    f"beat {beat.id} uses location {beat.location_id}; "
+                    f"allowed={sorted(scene.location_ids)!r}"
+                )
+            if beat.sublocation_id and beat.sublocation_id not in scene.sublocation_ids:
+                errors.append(
+                    f"beat {beat.id} uses sublocation {beat.sublocation_id}; "
+                    f"allowed={sorted(scene.sublocation_ids)!r}"
+                )
+            for binding in beat.cast_states:
+                allowed = cast_states.get(binding.entity_id)
+                if allowed is None or binding.entity_id not in scene.cast_ids:
+                    errors.append(
+                        f"beat {beat.id} binds unknown scene cast {binding.entity_id}"
+                    )
+                elif binding.state_tag not in allowed and binding.state_tag != "base_reset":
+                    errors.append(
+                        f"beat {beat.id} cast {binding.entity_id} uses state "
+                        f"{binding.state_tag}; allowed={sorted(allowed)!r}"
+                    )
+            for binding in beat.prop_states:
+                allowed = prop_states.get(binding.entity_id)
+                if allowed is None or binding.entity_id not in scene.prop_ids:
+                    errors.append(
+                        f"beat {beat.id} binds unknown scene prop {binding.entity_id}"
+                    )
+                elif binding.state_tag not in allowed and binding.state_tag != "base_reset":
+                    errors.append(
+                        f"beat {beat.id} prop {binding.entity_id} uses state "
+                        f"{binding.state_tag}; allowed={sorted(allowed)!r}"
+                    )
+        return errors
+
+    def _spans(self, evidence: list[Any], *, inferred: bool) -> list[SourceSpan]:
+        spans: list[SourceSpan] = []
+        for item in evidence:
+            document_id = str(item.document_id)
+            source = self.sources.get(document_id)
+            if source is None:
+                raise ValueError(f"evidence references unknown source: {document_id}")
+            excerpt = str(item.excerpt)
+            try:
+                spans.append(source.locate(excerpt))
+            except ValueError as exc:
+                raise ValueError(
+                    f"evidence excerpt is not an exact frozen-source span: {document_id}"
+                ) from exc
+        if not spans and not inferred and self._graph().project.creativity == "strict":
+            raise ValueError("strict-fidelity fact is missing frozen-source evidence")
+        return spans
+
+    def _phase_context(self, graph: NarrativeGraphV5) -> dict[str, Any]:
+        return {
+            "project": graph.project.model_dump(mode="json"),
+            "story": graph.story.model_dump(mode="json"),
+            "events": [item.model_dump(mode="json") for item in graph.events],
+            "world": graph.world.model_dump(mode="json"),
+            "cast": [item.model_dump(mode="json") for item in graph.cast],
+            "locations": [item.model_dump(mode="json") for item in graph.locations],
+            "sublocations": [item.model_dump(mode="json") for item in graph.sublocations],
+            "props": [item.model_dump(mode="json") for item in graph.props],
+            "scenes": [item.model_dump(mode="json") for item in graph.scenes],
+        }
+
+    def _graph(self) -> NarrativeGraphV5:
+        if self.graph is None:
+            raise RuntimeError("phase 0 has not initialized the graph")
+        return self.graph
+
+    def _save_graph(self, *, phase: int | None = None) -> None:
+        graph = NarrativeGraphV5.model_validate(self._graph().model_dump(mode="json"))
+        self.graph = stamp_content_hash(graph)
+        self.graph_path.parent.mkdir(parents=True, exist_ok=True)
+        self.graph_path.write_text(
+            json.dumps(self.graph.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        if phase is not None and phase not in self.completed_phases:
+            self.completed_phases.append(phase)
+
+    def _write_report(self) -> None:
+        graph = self._graph()
+        calls = sorted(self.agent_calls, key=lambda item: item.sequence)
+        cost_total = sum(
+            item.provider_reported_cost_usd
+            if item.provider_reported_cost_usd is not None
+            else item.estimated_cost_usd
+            for item in calls
+        )
+        token_totals = {
+            "input": sum(item.input_tokens for item in calls),
+            "output": sum(item.output_tokens for item in calls),
+            "reasoning": sum(item.reasoning_tokens for item in calls),
+            "cachedInput": sum(item.cached_input_tokens for item in calls),
+            "total": sum(item.total_tokens for item in calls),
+        }
+        stacks = [self._stack(role) for role in ROLE_CONTRACTS]
+        prompt_modules = {
+            path: stack.source_hashes[path]
+            for stack in stacks
+            for path in stack.source_paths
+        }
+        for call in calls:
+            path = self.project_dir / call.output_artifact_path
+            if not path.is_file():
+                continue
+            try:
+                envelope = _read_json(path)
+            except (OSError, ValueError, json.JSONDecodeError):
+                continue
+            for item in envelope.get("promptModules") or []:
+                if isinstance(item, dict) and item.get("path") and item.get("sha256"):
+                    prompt_modules[str(item["path"])] = str(item["sha256"])
+        if self.phase5_plan and self.phase5_plan.clips:
+            clip_template = "shared/R_templates/clip.md"
+            prompt_modules[clip_template] = prompt_module_hash(clip_template)
+        report = {
+            "schemaVersion": 2,
+            "pipeline": "morpheus_wire_v3.1_graph_v5",
+            "executionMode": (
+                "studio_pre_release_bridge"
+                if os.getenv("MORPHEUSWIRE_ENSEMBLE_BRIDGE_ACTIVE") == "1"
+                else "direct"
+            ),
+            "mediaCompatibilityAdapter": (
+                "retained_legacy_renderer"
+                if os.getenv("MORPHEUSWIRE_ENSEMBLE_BRIDGE_ACTIVE") == "1"
+                else None
+            ),
+            "model": self.model,
+            "completedPhases": self.completed_phases,
+            "graphHash": graph.content_hash,
+            "agentCalls": [asdict(item) for item in calls],
+            "usage": {
+                "tokens": token_totals,
+                "costUsd": round(cost_total, 6),
+                "costPolicy": "provider-reported charge when supplied; otherwise rate-card estimate",
+                "providerReportedCalls": sum(
+                    item.provider_reported_cost_usd is not None for item in calls
+                ),
+                "estimatedCalls": sum(item.cost_source == "rate_card_estimate" for item in calls),
+                "unpricedCalls": sum(item.cost_source == "unavailable" for item in calls),
+            },
+            "promptInventory": {
+                "root": "agent_prompts",
+                "stackHash": graph.project.prompt_stack_hash,
+                "loadedModuleHash": _sha(sorted(prompt_modules.items())),
+                "modules": sorted(prompt_modules.items()),
+            },
+            "continuity": [asdict(item) for item in self.continuity_issues],
+            "phase5Blockers": list(self.phase5_plan.blockers if self.phase5_plan else ()),
+            "generatedAt": _utc_now(),
+        }
+        self.report_path.parent.mkdir(parents=True, exist_ok=True)
+        self.report_path.write_text(
+            json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+    def _write_artifact_index(self) -> None:
+        """Hash and measure every graph-v5 output artifact for reconciliation."""
+        artifacts: list[dict[str, Any]] = []
+        for root_name in ("graph", "reports", "spatial"):
+            root = self.project_dir / root_name
+            if not root.is_dir():
+                continue
+            for path in sorted(item for item in root.rglob("*") if item.is_file()):
+                if path == self.artifact_index_path:
+                    continue
+                content = path.read_bytes()
+                relative = path.relative_to(self.project_dir).as_posix()
+                artifacts.append(
+                    {
+                        "path": relative,
+                        "bytes": len(content),
+                        "sha256": hashlib.sha256(content).hexdigest(),
+                        "kind": (
+                            "llm_output"
+                            if relative.startswith("reports/agent_outputs/")
+                            else "graph"
+                            if relative.startswith("graph/")
+                            else "spatial"
+                            if relative.startswith("spatial/")
+                            else "report"
+                        ),
+                    }
+                )
+        payload = {
+            "schemaVersion": 1,
+            "pipeline": "morpheus_wire_v3.1_graph_v5",
+            "projectId": self._graph().project.project_id,
+            "artifactCount": len(artifacts),
+            "totalBytes": sum(item["bytes"] for item in artifacts),
+            "artifacts": artifacts,
+            "generatedAt": _utc_now(),
+        }
+        self.artifact_index_path.parent.mkdir(parents=True, exist_ok=True)
+        self.artifact_index_path.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+
+__all__ = ["AgentCall", "EnsemblePipeline", "EnsembleRunResult", "StructuredClient"]

@@ -189,22 +189,27 @@ function renderMarkdown(md: string): ReactNode {
 }
 
 export function LegalPage({ doc }: { doc: string }) {
-  const [markdown, setMarkdown] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    doc: string;
+    markdown: string | null;
+    error: string | null;
+  }>({ doc, markdown: null, error: null });
 
   useEffect(() => {
     let cancelled = false;
-    setMarkdown(null);
-    setError(null);
     fetchLegalDoc(doc)
-      .then((result) => {
+      .then((loaded) => {
         if (!cancelled) {
-          setMarkdown(result.markdown);
+          setResult({ doc, markdown: loaded.markdown, error: null });
         }
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Document not found.');
+          setResult({
+            doc,
+            markdown: null,
+            error: err instanceof Error ? err.message : 'Document not found.',
+          });
         }
       });
     return () => {
@@ -213,6 +218,8 @@ export function LegalPage({ doc }: { doc: string }) {
   }, [doc]);
 
   const title = DOC_TITLES[doc] ?? 'Legal';
+  const markdown = result.doc === doc ? result.markdown : null;
+  const error = result.doc === doc ? result.error : null;
 
   return (
     <div className="legal-page">

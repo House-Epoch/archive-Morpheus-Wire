@@ -1275,6 +1275,7 @@ def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = Fals
         project_id=_current_project_id(),
         target_phase=target_phase,
         skeleton_only=skeleton_only,
+        project_dir=_current_project_dir(),
     )
 
 

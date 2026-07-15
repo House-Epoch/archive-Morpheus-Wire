@@ -954,7 +954,31 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
     )
 
 
-def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only: bool = False) -> list[str]:
+def _build_pipeline_command(
+    project_id: str,
+    target_phase: int,
+    *,
+    project_dir: Path | None = None,
+    skeleton_only: bool = False,
+) -> list[str]:
+    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json") if project_dir else {}
+    if str(config.get("pipelineEngine") or "") == "ensemble_v3_1":
+        command = [
+            sys.executable,
+            "-m",
+            "pipeline.ensemble.worker_bridge",
+            "--project-dir",
+            str(project_dir),
+            "--project-id",
+            project_id,
+            "--target-phase",
+            str(target_phase),
+            "--orchestrator-path",
+            str(ORCHESTRATOR_PATH),
+        ]
+        if skeleton_only:
+            command.append("--skeleton-only")
+        return command
     cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
     if skeleton_only:
         cmd.extend(["--phase", "1", "--skeleton-only"])
@@ -3748,6 +3772,7 @@ async def _run_claimed_job_body(
     command = _build_pipeline_command(
         project_id,
         target_phase,
+        project_dir=project_dir,
         skeleton_only=bool(payload.get("skeletonOnly") or payload.get("skeleton_only")),
     )
     # Pre-spawn cancel check. The mid-execution loop below polls

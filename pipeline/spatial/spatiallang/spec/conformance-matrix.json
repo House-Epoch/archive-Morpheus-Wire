@@ -1,0 +1,1720 @@
+{
+  "format": "spatiallang-conformance-matrix",
+  "formatVersion": "0.1.1",
+  "project": "SpatialLang",
+  "wireRevision": "0.1.1",
+  "generatedAt": "2026-07-13T04:06:46.701Z",
+  "normativeDecisionsDoc": "spec/NORMATIVE_DECISIONS.md",
+  "ruleContracts": "spec/rule-contracts.json",
+  "resolutionManifestSchema": "spec/resolution-manifest.schema.json",
+  "deliveryGates": {
+    "A": "Frozen contracts and complete conformance matrix",
+    "B": "Fully conforming language processor",
+    "C": "Real world-state round trip",
+    "D": "Complete deterministic PCG engine",
+    "E": "Spatial truth, acts, cameras, and motion",
+    "F": "Production renderer and all outputs",
+    "G": "Enforced low-RAM/security profile",
+    "H": "Validated agent economics and release certification"
+  },
+  "summary": {
+    "total": 103,
+    "missing": 0,
+    "partial": 0,
+    "implemented": 103,
+    "certified": 0,
+    "estimatedCompletenessPercent": 85,
+    "note": "Percent is ledger-weighted status, not marketing progress."
+  },
+  "requirements": [
+    {
+      "id": "MCG-ACT-FROZEN-SNAPSHOT",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
+      "title": "Each A timestamp is a complete frozen snapshot",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-ACT-RELATIONS",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
+      "title": "face/on/sit/lay/knl/grb placement validation",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-AGENT-ADVERSARIAL",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Prompt-injection suite",
+      "status": "implemented",
+      "implementation": [
+        "src/agent/adversarial.mjs",
+        "src/agent-pipeline.mjs",
+        "src/security/policy.mjs"
+      ],
+      "tests": [
+        "test/security-twopass.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-CACHED-CATALOG",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Prompt catalog generated from published artifacts",
+      "status": "implemented",
+      "implementation": [
+        "src/agent/token-bench.mjs",
+        "src/agent/mnemonic-tokens.mjs",
+        "src/registry.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs",
+        "test/gate-h-bench.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-FIVE-EXAMPLES",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "At least five diverse NL→SpatialLang examples",
+      "status": "implemented",
+      "implementation": [
+        "src/agent/examples.mjs",
+        "src/agent.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs",
+        "test/gate-h-bench.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-NO-TRUST-QUERY",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Never trust model spatial query results",
+      "status": "implemented",
+      "implementation": [
+        "src/agent-pipeline.mjs",
+        "src/spatial/queries.mjs"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-TOKEN-BENCH",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Tokenizer and compression benchmarks",
+      "status": "implemented",
+      "implementation": [
+        "src/agent/token-bench.mjs",
+        "src/agent/mnemonic-tokens.mjs",
+        "src/registry.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs",
+        "test/gate-h-bench.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-AGENT-TWO-ATTEMPT",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Two-attempt validation cap",
+      "status": "implemented",
+      "implementation": [
+        "src/agent-pipeline.mjs",
+        "src/spatial/queries.mjs"
+      ],
+      "tests": [
+        "test/agent-pipeline.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 10
+    },
+    {
+      "id": "MCG-CAM-AUTO",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
+      "title": "auto(int|ext|orb) macros",
+      "status": "implemented",
+      "implementation": [
+        "src/camera/compiler.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/camera-shots.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-CAM-OPS",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
+      "title": "wide/close/low/high/orbit camera ops",
+      "status": "implemented",
+      "implementation": [
+        "src/camera/compiler.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/camera-shots.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-CAM-RENDER",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
+      "title": "Camera statements control interactive/PNG camera",
+      "status": "implemented",
+      "implementation": [
+        "src/camera/compiler.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/camera-shots.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 7
+    },
+    {
+      "id": "MCG-CONF-TG-01",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "All twelve statement prefixes and comment/whitespace behavior",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/parser.test.mjs",
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-02",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Every registry code and namespace collision rule",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/streaming-registry.test.mjs",
+        "test/world-registry-freeze.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-03",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Invalid mnemonic case/length and unknown codes",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/parser.test.mjs",
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-04",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Duplicate IDs, cast/entity collisions, extras, promotion, tombstones",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/world-registry-freeze.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-05",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Exact references, selectors, nearest/tiebreak, unresolved selectors",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-06",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Same source/seed byte-equivalent canonical source and Scene IR",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-07",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Canonical parse/serialize idempotence",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/parser.test.mjs",
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-08",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Rule preservation instead of expansion into canonical P lines",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-09",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Affordance acceptance and rejection for all actor relations",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-10",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Frozen act frames, multiple cameras per frame, reserved waypoints",
+      "status": "implemented",
+      "implementation": [
+        "src/ir/emit.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-11",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Delta ordering and query results computed from geometry",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/compiler.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-12",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "One visible label per entity and one over-person name per person",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/compiler.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-13",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Label collision priority and no per-label DOM-node growth",
+      "status": "implemented",
+      "implementation": [
+        "src/render/label-layout.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/final-partials.test.mjs",
+        "src/render/label-layout.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-14",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Hard limits at, below, and one unit above each budget",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/resource-planner.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-15",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "Instancing, hidden-page pause, context-loss recovery, disposal",
+      "status": "implemented",
+      "implementation": [
+        "src/render/runtime-cert.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/final-partials.test.mjs",
+        "public/renderer.js"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-CONF-TG-16",
+      "source": "SPATIALLANG_V3_SPEC.md#17",
+      "title": "CSP, same-origin fetch, malformed assets, hashes, no secrets in logs",
+      "status": "implemented",
+      "implementation": [
+        "src/security/policy.mjs",
+        "server.mjs"
+      ],
+      "tests": [
+        "test/security-twopass.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-01",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
+      "title": "Tokenizer-test every mnemonic against each target model",
+      "status": "implemented",
+      "implementation": [
+        "src/agent/mnemonic-tokens.mjs",
+        "src/agent/token-bench.mjs"
+      ],
+      "tests": [
+        "test/gate-h-bench.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-02",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
+      "title": "Benchmark room/building/city context targets with real canonical outputs",
+      "status": "implemented",
+      "implementation": [
+        "src/agent/context-bench.mjs",
+        "src/agent/examples.mjs"
+      ],
+      "tests": [
+        "test/gate-h-bench.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-03",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
+      "title": "Confirm default dimensions and affordances with representative scenes",
+      "status": "implemented",
+      "implementation": [
+        "src/agent/context-bench.mjs",
+        "src/agent/examples.mjs"
+      ],
+      "tests": [
+        "test/gate-h-bench.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-04",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
+      "title": "Decide auto camera macro count vs documentation (ND-010)",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [],
+      "evidence": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-05",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
+      "title": "Publish exact PCG algorithms, PRNG, precedence, generated-ID rules",
+      "status": "implemented",
+      "implementation": [
+        "spec/PCG_ALGORITHMS.md",
+        "src/pcg/prng.mjs",
+        "src/pcg/building.mjs",
+        "src/pcg/city.mjs"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs"
+      ],
+      "evidence": [
+        "spec/PCG_ALGORITHMS.md",
+        "spec/NORMATIVE_DECISIONS.md",
+        "spec/rule-contracts.json"
+      ],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-GATE-06",
+      "source": "SPATIALLANG_V3_SPEC.md#18",
+      "title": "Freeze registry after collision, edit-distance, and category reviews",
+      "status": "implemented",
+      "implementation": [
+        "src/registry/freeze.mjs",
+        "spec/spatiallang-core.registry.json"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "H",
+      "phase": 0
+    },
+    {
+      "id": "MCG-LANG-AFFORDANCE",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Affordance checks for actor relations",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-CANONICAL",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Canonical ordering and shortest numbers",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "C",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-DECODE",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "UTF-8, BOM, NFC, control/bidi rejection",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-E-REPAIR",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Stable error classes and bounded E lines",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-LIMITS",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Source/line/AST/nesting limits enforced",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs",
+        "src/profile/resource-planner.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "G",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-POSE-APPLY",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "C/X/A poses affect compiled transforms",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/spatial-queries.test.mjs",
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-PREFIX-12",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "All twelve prefixes with exact grammar",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-RULE-UNKNOWN-ARG",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Unknown rule parameters rejected",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/rule-contract.mjs",
+        "spec/rule-contracts.json"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-SELECTOR-NEAREST",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Selector nearest + lexical tiebreak",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/parser.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-LANG-TOMBSTONE",
+      "source": "SPATIALLANG_V3_SPEC.md",
+      "title": "Tombstone and non-reuse enforcement",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "C",
+      "phase": 2
+    },
+    {
+      "id": "MCG-MOTION-V1-RESERVED",
+      "source": "SPATIALLANG_V3_SPEC.md#8",
+      "title": "Waypoints preserved without motion in 0.1.1",
+      "status": "implemented",
+      "implementation": [
+        "src/ir/emit.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 7
+    },
+    {
+      "id": "MCG-ND-001",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Story operators total above-ground (^N) vs additive",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-002",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Resolution manifest vs expanded canonical P lines",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/world/resolution-manifest.mjs",
+        "src/world/two-pass.mjs"
+      ],
+      "tests": [
+        "test/spatial-queries.test.mjs",
+        "test/security-twopass.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-003",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Coordinate and rotation ordering freeze",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-004",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Closed rule parameter contracts; reject unknown args",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-005",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Published numeric PCG thresholds",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-006",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Default PCG precedence table",
+      "status": "implemented",
+      "implementation": [
+        "spec/PCG_ALGORITHMS.md",
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/pcg/prng.mjs"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-007",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Stable PRNG and generated-ID rules",
+      "status": "implemented",
+      "implementation": [
+        "spec/PCG_ALGORITHMS.md",
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/pcg/prng.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-008",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Registry tier counts authoritative",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-009",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Spatial query semantics dist/vis/clr",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/spatial/queries.mjs"
+      ],
+      "tests": [
+        "test/spatial-queries.test.mjs",
+        "test/gaps/sprint1-gaps.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-010",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "Camera auto macro remains registry code",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-ND-011",
+      "source": "spec/NORMATIVE_DECISIONS.md",
+      "title": "No silent no-ops except reserved waypoints",
+      "status": "implemented",
+      "implementation": [
+        "spec/NORMATIVE_DECISIONS.md",
+        "src/ir/emit.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "A",
+      "phase": 0
+    },
+    {
+      "id": "MCG-OUT-BUNDLE",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
+      "title": "Portable bundle/archive with hashes",
+      "status": "implemented",
+      "implementation": [
+        "src/bundle/writer.mjs",
+        "server.mjs"
+      ],
+      "tests": [
+        "test/bundle-structural.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-CANONICAL",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
+      "title": "Canonical .mcg emission",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/parser.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-HTML",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
+      "title": "Interactive HTML world",
+      "status": "implemented",
+      "implementation": [
+        "public/renderer.js",
+        "public/app.js",
+        "server.mjs"
+      ],
+      "tests": [
+        "public/renderer.js",
+        "public/app.js"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-PNG",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
+      "title": "Automatic camera/key-room PNGs",
+      "status": "implemented",
+      "implementation": [
+        "src/render/softpng.mjs",
+        "src/render/png.mjs",
+        "server.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-SCENE-IR",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
+      "title": "Versioned Scene IR",
+      "status": "implemented",
+      "implementation": [
+        "src/ir/emit.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-STORYBOARD",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
+      "title": "Storyboard frames ordered by time/camera",
+      "status": "implemented",
+      "implementation": [
+        "src/render/softpng.mjs",
+        "src/render/png.mjs",
+        "server.mjs"
+      ],
+      "tests": [
+        "test/storyboard-agent.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-OUT-TIMELINE-IR",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
+      "title": "Versioned Timeline IR",
+      "status": "implemented",
+      "implementation": [
+        "src/ir/emit.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-PCG-BLD-FURNISH",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "Room-type furnishing and affordance autofill",
+      "status": "implemented",
+      "implementation": [
+        "src/pcg/building.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/building-pcg.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-BLD-SOLVER",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "Full building solver (shell, walls, doors, halls, stairs)",
+      "status": "implemented",
+      "implementation": [
+        "src/pcg/building.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/building-pcg.test.mjs",
+        "test/final-partials.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-BLD-STORIES",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "bld story/^/v full semantics",
+      "status": "implemented",
+      "implementation": [
+        "src/pcg/building.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/building-pcg.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-CITY",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "Full city solver with road graph",
+      "status": "implemented",
+      "implementation": [
+        "src/pcg/city.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/city-pcg.test.mjs",
+        "test/final-partials.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-PATH-ANCHOR",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "path anchor=rd vs anchor=geo",
+      "status": "implemented",
+      "implementation": [
+        "src/pcg/path.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/final-partials.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-PATH-SPLINE",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "path spline parse and geometry",
+      "status": "implemented",
+      "implementation": [
+        "src/pcg/path.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/final-partials.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-PRECEDENCE",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "Default precedence + local anchor override",
+      "status": "implemented",
+      "implementation": [
+        "src/world/precedence.mjs",
+        "spec/PCG_ALGORITHMS.md"
+      ],
+      "tests": [
+        "test/final-partials.test.mjs",
+        "test/bundle-structural.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-PRNG",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "Published SpatialLangPRNG-0.1.1",
+      "status": "implemented",
+      "implementation": [
+        "src/pcg/prng.mjs"
+      ],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/building-pcg.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PCG-STABLE-IDS",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "Stable generated IDs independent of traversal accidents",
+      "status": "implemented",
+      "implementation": [],
+      "tests": [
+        "test/sprint1-regressions.test.mjs",
+        "test/building-pcg.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "D",
+      "phase": 4
+    },
+    {
+      "id": "MCG-PIPE-DECODE",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: decode",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-DELTAS-MATERIALS-RELATIONS",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: deltas-materials-relations",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-PARSE",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: parse",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-PCG-EXPANSION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: pcg-expansion",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-REFERENCE-RESOLUTION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: reference-resolution",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-REGISTRY-VALIDATION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: registry-validation",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-RESOURCE-PLANNING",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: resource-planning",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-SELECTOR-RESOLUTION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: selector-resolution",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-SEMANTIC-VALIDATION",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: semantic-validation",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-SERIALIZATION-BUNDLE",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: serialization-bundle",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-SPATIAL-QUERIES",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: spatial-queries",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-TIMELINE-CAMERAS",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: timeline-cameras",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PIPE-WORLD-STATE",
+      "source": "Delivery plan Phase 1",
+      "title": "Compiler stage: world-state",
+      "status": "implemented",
+      "implementation": [
+        "src/mtl/pipeline.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 1
+    },
+    {
+      "id": "MCG-PROFILE-BUDGETS",
+      "source": "spatiallang-web-lowram.profile.json",
+      "title": "All hard budgets enforced with boundary tests",
+      "status": "implemented",
+      "implementation": [
+        "src/profile/resource-planner.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/resource-planner.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-PROFILE-CONTEXT-LOSS",
+      "source": "spatiallang-web-lowram.profile.json",
+      "title": "WebGL context-loss recovery",
+      "status": "implemented",
+      "implementation": [
+        "src/profile/runtime-policy.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs",
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-PROFILE-DEGRADATION",
+      "source": "spatiallang-web-lowram.profile.json",
+      "title": "Deterministic degradation order",
+      "status": "implemented",
+      "implementation": [
+        "src/profile/runtime-policy.mjs",
+        "public/renderer.js"
+      ],
+      "tests": [
+        "test/pipeline-runtime.test.mjs",
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-PROFILE-PLANNER",
+      "source": "spatiallang-web-lowram.profile.json",
+      "title": "Resource planner before browser allocation",
+      "status": "implemented",
+      "implementation": [
+        "src/profile/resource-planner.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/resource-planner.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-PROFILE-STREAMING",
+      "source": "spatiallang-web-lowram.profile.json",
+      "title": "Spatial-cell streaming and LRU eviction",
+      "status": "implemented",
+      "implementation": [
+        "src/profile/streaming.mjs",
+        "spec/spatiallang-web-lowram.profile.json"
+      ],
+      "tests": [
+        "test/streaming-registry.test.mjs",
+        "test/lang-surface-ir.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "G",
+      "phase": 9
+    },
+    {
+      "id": "MCG-REG-INVENTORY-117",
+      "source": "spatiallang-core.registry.json",
+      "title": "Registry publishes 117 object codes with unique code/id",
+      "status": "implemented",
+      "implementation": [
+        "spec/spatiallang-core.registry.json",
+        "src/registry.mjs"
+      ],
+      "tests": [
+        "test/compiler.test.mjs",
+        "test/conformance-ledger.test.mjs"
+      ],
+      "evidence": [
+        "count=117"
+      ],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-REG-PLACE-ALL-CODES",
+      "source": "SPATIALLANG_V3_SPEC.md#11",
+      "title": "Every registry object code has a placement-and-compile test",
+      "status": "implemented",
+      "implementation": [
+        "spec/spatiallang-core.registry.json",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/streaming-registry.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "B",
+      "phase": 2
+    },
+    {
+      "id": "MCG-RENDER-INSTANCING",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
+      "title": "Instanced representative geometry",
+      "status": "implemented",
+      "implementation": [
+        "public/renderer.js",
+        "public/app.js",
+        "server.mjs"
+      ],
+      "tests": [
+        "public/renderer.js",
+        "public/app.js"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-RENDER-LABELS-VISIBLE",
+      "source": "SPATIALLANG_V3_SPEC.md#15",
+      "title": "Camera-visible name+description labels",
+      "status": "implemented",
+      "implementation": [
+        "public/renderer.js",
+        "public/app.js",
+        "server.mjs"
+      ],
+      "tests": [
+        "public/renderer.js",
+        "public/app.js"
+      ],
+      "evidence": [],
+      "gate": "F",
+      "phase": 8
+    },
+    {
+      "id": "MCG-SPATIAL-CLR",
+      "source": "SPATIALLANG_V3_SPEC.md#10.2",
+      "title": "clr(a,b) corridor clearance with blockers",
+      "status": "implemented",
+      "implementation": [
+        "src/spatial/queries.mjs"
+      ],
+      "tests": [
+        "test/spatial-queries.test.mjs",
+        "test/gaps/sprint1-gaps.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 6
+    },
+    {
+      "id": "MCG-SPATIAL-DIST",
+      "source": "SPATIALLANG_V3_SPEC.md#10.2",
+      "title": "dist(a,b) real metric",
+      "status": "implemented",
+      "implementation": [
+        "src/spatial/queries.mjs"
+      ],
+      "tests": [
+        "test/spatial-queries.test.mjs",
+        "test/gaps/sprint1-gaps.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 6
+    },
+    {
+      "id": "MCG-SPATIAL-INDEX",
+      "source": "SPATIALLANG_V3_SPEC.md#10.2",
+      "title": "Shared spatial index from collision proxies",
+      "status": "implemented",
+      "implementation": [
+        "src/spatial/index.mjs",
+        "src/spatial/queries.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/final-partials.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 6
+    },
+    {
+      "id": "MCG-SPATIAL-VIS",
+      "source": "SPATIALLANG_V3_SPEC.md#10.2",
+      "title": "vis(a,b) raycast with occluder evidence",
+      "status": "implemented",
+      "implementation": [
+        "src/spatial/queries.mjs"
+      ],
+      "tests": [
+        "test/spatial-queries.test.mjs",
+        "test/gaps/sprint1-gaps.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 6
+    },
+    {
+      "id": "MCG-STRUCT-ADJ-SEP",
+      "source": "SPATIALLANG_V3_SPEC.md#6",
+      "title": "Structural L + adjoin and L | separate move geometry",
+      "status": "implemented",
+      "implementation": [
+        "src/world/structural.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/final-partials.test.mjs",
+        "test/bundle-structural.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "E",
+      "phase": 4
+    },
+    {
+      "id": "MCG-WORLD-PROVENANCE",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
+      "title": "Entity provenance (origin/ruleId/ordinal)",
+      "status": "implemented",
+      "implementation": [
+        "src/world/world-state.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    },
+    {
+      "id": "MCG-WORLD-RESOLUTION-MANIFEST",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
+      "title": "Resolution manifest format and emission",
+      "status": "implemented",
+      "implementation": [
+        "spec/resolution-manifest.schema.json",
+        "src/world/resolution-manifest.mjs"
+      ],
+      "tests": [
+        "test/security-twopass.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    },
+    {
+      "id": "MCG-WORLD-ROUNDTRIP-HASH",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
+      "title": "Source→world→canonical→world semantic hash",
+      "status": "implemented",
+      "implementation": [
+        "src/world/world-state.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    },
+    {
+      "id": "MCG-WORLD-STATE-MODEL",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
+      "title": "Persistent deterministic WorldState model",
+      "status": "implemented",
+      "implementation": [
+        "src/world/world-state.mjs",
+        "src/mtl/compiler.mjs"
+      ],
+      "tests": [
+        "test/world-registry-freeze.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    },
+    {
+      "id": "MCG-WORLD-TWO-PASS",
+      "source": "SPATIALLANG_V3_SPEC.md#12",
+      "title": "Two-pass acts using pass-one IDs",
+      "status": "implemented",
+      "implementation": [
+        "src/world/two-pass.mjs",
+        "src/world/resolution-manifest.mjs"
+      ],
+      "tests": [
+        "test/security-twopass.test.mjs",
+        "test/spatial-queries.test.mjs"
+      ],
+      "evidence": [],
+      "gate": "C",
+      "phase": 3
+    }
+  ]
+}

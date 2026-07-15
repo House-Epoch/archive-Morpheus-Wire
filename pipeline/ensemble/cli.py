@@ -1,0 +1,95 @@
+"""CLI for the direct Morpheus Wire v3.1 graph-v5 pipeline."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+
+APP_DIR = Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[2])).resolve()
+if str(APP_DIR) not in sys.path:
+    sys.path.insert(0, str(APP_DIR))
+if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+    load_dotenv(APP_DIR / ".env")
+    load_dotenv(APP_DIR / ".env.local", override=True)
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Morpheus Wire v3.1 direct graph-v5 ensemble runner"
+    )
+    parser.add_argument("--project-dir", required=True, type=Path)
+    parser.add_argument("--from-phase", type=int, choices=range(0, 6), default=0)
+    parser.add_argument("--through-phase", type=int, choices=range(0, 6), default=1)
+    parser.add_argument("--model", default=os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-4.3"))
+    parser.add_argument("--auto-approve", action="store_true")
+    parser.add_argument("--approval-actor", default="")
+    parser.add_argument(
+        "--approve-gate",
+        choices=("outline", "entity", "references", "timeline", "video"),
+        help="Approve one existing checkpoint gate without running a phase",
+    )
+    parser.add_argument("--no-auto-curate", action="store_true")
+    parser.add_argument("--multi-frame-r2v-verified", action="store_true")
+    parser.add_argument("--confirm-media-spend", action="store_true")
+    parser.add_argument(
+        "--sync-ui-approvals",
+        action="store_true",
+        help="Mirror explicit Studio approval timestamps into graph-v5 gates before running",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    # The existing client normally collapses per-call aliases.  This explicit
+    # opt-in is required for a model-pinned validation run such as grok-4.3.
+    os.environ["MORPHEUSWIRE_GROK_MODEL"] = str(args.model)
+    os.environ["MORPHEUSWIRE_HONOR_PER_CALL_MODEL"] = "1"
+
+    from pipeline.ensemble.runner import EnsemblePipeline
+
+    pipeline = EnsemblePipeline(args.project_dir, model=args.model)
+    if args.approve_gate:
+        if not args.approval_actor.strip():
+            raise SystemExit("--approve-gate requires --approval-actor")
+        pipeline.load_existing()
+        pipeline.approve_gate(args.approve_gate, args.approval_actor.strip())
+        graph = pipeline.graph
+        assert graph is not None
+        print(
+            json.dumps(
+                {
+                    "projectDir": str(pipeline.project_dir),
+                    "approvedGate": args.approve_gate,
+                    "graphHash": graph.content_hash,
+                    "currentGate": graph.project.current_gate,
+                },
+                indent=2,
+            ),
+            flush=True,
+        )
+        return 0
+
+    result = pipeline.run(
+        from_phase=args.from_phase,
+        through_phase=args.through_phase,
+        auto_approve=args.auto_approve,
+        approval_actor=args.approval_actor,
+        auto_curate_timeline=not args.no_auto_curate,
+        multi_frame_r2v_verified=args.multi_frame_r2v_verified,
+        confirm_media_spend=args.confirm_media_spend,
+        sync_ui_approvals=args.sync_ui_approvals,
+    )
+    print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

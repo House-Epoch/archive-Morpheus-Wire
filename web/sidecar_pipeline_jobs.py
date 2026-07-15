@@ -1,6 +1,7 @@
 """Pipeline job utility helpers used by the sidecar app."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -81,7 +82,33 @@ def build_pipeline_job_command(
     project_id: str,
     target_phase: int,
     skeleton_only: bool = False,
+    project_dir: Path | None = None,
 ) -> list[str]:
+    if project_dir is not None:
+        config_path = project_dir / "source_files" / "onboarding_config.json"
+        try:
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            config = {}
+        if str(config.get("pipelineEngine") or "") == "ensemble_v3_1":
+            command = [
+                executable,
+                "-m",
+                "pipeline.ensemble.worker_bridge",
+                "--project-dir",
+                str(project_dir),
+                "--project-id",
+                project_id,
+                "--target-phase",
+                str(target_phase),
+                "--orchestrator-path",
+                str(orchestrator_path),
+            ]
+            if skeleton_only:
+                command.append("--skeleton-only")
+            if target_phase == 6:
+                command.append("--compat-through-export")
+            return command
     cmd = [
         executable,
         str(orchestrator_path),

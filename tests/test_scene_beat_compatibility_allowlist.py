@@ -37,6 +37,9 @@ ALLOWED_DIRECT_LEGACY_PATHS = {
     # than using the v3 scene-as-beat compatibility alias guarded here.
     Path("pipeline/graph/v5/models.py"),
     Path("pipeline/graph/v5/adapters.py"),
+    # V5 invalidation traverses that canonical Scene -> Beat dependency; these
+    # are not accesses to the legacy scene-as-beat compatibility surface.
+    Path("pipeline/graph/v5/dirty.py"),
 }
 
 

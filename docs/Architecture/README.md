@@ -41,23 +41,11 @@ in through Supabase Auth, and bootstraps through the gateway before any local
 sidecar operation. Missing auth or live-stack readiness is a failing live test,
 not a local-only fallback.
 
-Pipeline snapshot rule: the active story-to-graph contract is the Phase 1
-hermetic manifest writer, which asks `grok-latest` for strict JSON construction
-blocks in a skeleton pass plus per-beat frame waves. The runtime deterministically
-projects those blocks to `creative_output/manifest.md` for the current parser;
-the marker-DSL skeleton remains only as the declared weak-provider/explicit
-format fallback and is deterministically gated. Retired outline/prose artifacts
-are compatibility data only and should not be described as the active graph
-source in refreshed architecture reports. Phase 2 is mandatory Stage 2
-node-REP frame-contract authoring; the retired prose REP fallback, graph
-healers, schema auto-coercion, entity enricher, guiding agents, QA tidy agent,
-and prose counterwave stack are removed. Phase 3 owns deterministic parse,
-native construct/ActFrame compilation, then prompt assembly/materialization;
-project cover art is generated in Phase 4 with the reference pack. Phase 5 does
-not inject previous-frame continuity
-ladder/lookback media by default. If the experimental prior-frame option is
-explicitly enabled, that image is optional and last; it never replaces or
-precedes the clean native camera POV and canonical entity/location references.
+Pipeline snapshot rule: `docs/morpheus_wire_v3.1.md` controls. New projects use
+the direct graph-v5 named-agent engine documented in
+`docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md`. The legacy hermetic manifest
+and stage2 node-REP route is compatibility-only during migration and must not be
+described as the active engine for `pipelineEngine: ensemble_v3_1`.
 
 Native spatial snapshot rule: scene construction defaults to
 `full` + `native3d` + required. Phase 2 authors explicit set geometry, camera,
@@ -79,11 +67,10 @@ manifest, quality gates, telemetry, filesystem, and native-3D handoff. See
 `docs/AGENT_READ_HERE_FIRST/PIPELINE_STAGE_CONTRACTS.md` and
 `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`.
 
-Schema snapshot rule: schema v4 separates authored narrative/spatial facts from
-derived prompt/media projections. The v3 graph remains a compatibility read
-model during cutover; `graph/narrative_graph.v4.json` and
-`graph/schema_v4_overlap_audit.json` are required Stage-3 evidence. New authored
-fields must not duplicate media paths, prompts, or retired presence aliases.
+Schema snapshot rule: graph v5 is the authored project authority. Story owns
+events; scenes reference event IDs; beats own state bindings, compiled acts,
+and ordered timeline slots; frames carry bound states and ActFrame hashes.
+V3/v4 files and adapters are migration compatibility only.
 
 Improvement-data snapshot rule: exact provider inputs/outputs are off by
 default and may be submitted only by an active beta user with a current,

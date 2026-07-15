@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import timezone
 from pathlib import Path
 
@@ -80,6 +81,26 @@ def test_build_pipeline_job_command_routes_preproduction_through_resume() -> Non
         project_id="project_1",
         target_phase=4,
     )[-4:] == ["--resume", "--through-phase", "4", "--live"]
+
+
+def test_build_pipeline_job_command_routes_v31_project_through_worker_bridge(tmp_path: Path) -> None:
+    project = tmp_path / "project_1"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": "ensemble_v3_1"}),
+        encoding="utf-8",
+    )
+    command = build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=Path("/repo/pipeline/orchestrator.py"),
+        project_id="project_1",
+        target_phase=5,
+        project_dir=project,
+    )
+    assert command[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--target-phase") + 1] == "5"
+    assert command[command.index("--project-dir") + 1] == str(project)
 
 
 def test_pipeline_job_status_from_row_projects_cached_queue_row() -> None:

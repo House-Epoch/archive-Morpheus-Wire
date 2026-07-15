@@ -180,9 +180,10 @@ export function MobileTimelineTray() {
   const selectionTimersRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
+    const selectionTimers = selectionTimersRef.current;
     return () => {
-      selectionTimersRef.current.forEach((timer) => window.clearTimeout(timer));
-      selectionTimersRef.current.clear();
+      selectionTimers.forEach((timer) => window.clearTimeout(timer));
+      selectionTimers.clear();
     };
   }, []);
 

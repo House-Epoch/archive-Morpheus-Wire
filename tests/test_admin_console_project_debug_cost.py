@@ -7,6 +7,7 @@ from web.admin_console.project_debug import (
     _build_stage_summaries,
     _cost_by_phase,
     _sort_debug_assets,
+    _token_cost,
     _token_row_phase,
     _token_totals,
     classify_debug_media_asset,
@@ -91,6 +92,35 @@ def test_cost_by_phase_prefers_usage_job_phase() -> None:
     assert tokens_by_phase[5] == 10
     assert total == 1.5
     assert unattr == 0.0
+
+
+def test_cost_by_phase_prefers_provider_reported_charge_and_discloses_source() -> None:
+    token_usage = [
+        {
+            "estimated_cost_usd": 0.25,
+            "input_tokens": 100,
+            "output_tokens": 20,
+            "metadata": {
+                "phase": "phase_1",
+                "provider_reported_cost_usd": 0.19,
+            },
+        }
+    ]
+    by_phase, total, _tokens, _total_tokens, _unattributed = _cost_by_phase([], token_usage)
+    assert by_phase[1] == 0.19
+    assert total == 0.19
+    assert _token_cost(token_usage[0]) == (0.19, "provider_reported")
+
+
+def test_token_totals_do_not_double_count_reasoning_or_cache_detail_buckets() -> None:
+    assert _token_totals(
+        {
+            "input_tokens": 100,
+            "output_tokens": 40,
+            "reasoning_tokens": 20,
+            "cached_input_tokens": 50,
+        }
+    ) == 140
 
 
 def test_token_row_phase_and_totals_helpers() -> None:

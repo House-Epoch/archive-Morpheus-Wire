@@ -31,11 +31,12 @@ Studio
      -> pipeline job queue (claim authority)
         -> worker claim + heartbeat + cancellation ownership checks
            -> internal sidecar (shared-secret authenticated)
-           -> pipeline/orchestrator.py
-              -> canonical Stage 0-7 registry
-              -> local shadow ledger + content-addressed objects
-              -> hosted Stage-2 fenced transaction
-              -> Supabase Storage artifact sync
+           -> ensemble_v3_1: direct graph-v5 named-agent phases
+              -> pre-release compatibility renderer for current Studio media surfaces
+           -> retained projects: pipeline/orchestrator.py Stage 0-7 registry
+           -> local shadow ledger + content-addressed objects
+           -> hosted Stage-2 fenced transaction where applicable
+           -> Supabase Storage artifact sync
      -> Admin Console read/repair models
 ```
 
@@ -44,6 +45,12 @@ handles billable provider calls over loopback, but `/internal/*` still requires
 the deployment-scoped shared secret in hosted environments. The same secret
 value must be configured on every service that calls or serves the internal
 API. It is never a browser/Vite variable and must never be logged.
+
+Projects marked `pipelineEngine: ensemble_v3_1` run the direct graph-v5 phase
+before the retained renderer is invoked for the current Studio reference,
+media, and export surfaces. This is disclosed as a pre-release compatibility
+bridge; it is not a native-v5 paid-media cutover. Unmarked existing projects
+continue through their historical Stage 0-7 path.
 
 ## Stage contract and transaction model
 
@@ -103,7 +110,7 @@ audits remain empty for the retired field classes across production canaries.
 
 ## Improvement-data consent
 
-The Studio preference is named “Submit data for improvement.” It is optional,
+The Studio preference is named “Share project data.” It is optional,
 unchecked at beta onboarding, visible in Profile, and available only to an
 active `beta_user` grant. Mandatory legal consent is a separate contract.
 
@@ -140,6 +147,13 @@ Every provider attempt records content-free fields sufficient for correlation:
 - non-reversible content hashes;
 - output logical path, token usage, and attributed cost.
 
+For v3.1 calls the usage record also distinguishes an exact provider-reported
+charge from a rate-card estimate or an unpriced call. Reasoning and cached-input
+tokens are disclosed as subsets and are not double-counted in total tokens.
+`reports/ensemble_artifacts.json` independently hashes and measures all output
+artifacts. Exact model I/O is added only to a current consent-backed improvement
+sample; content-free artifact metrics remain available when sharing is off.
+
 Provider response bodies and pipeline subprocess lines are not written to
 operational logs. Failed bodies/lines emit byte counts and SHA-256 fingerprints
 so repeated failures can still be correlated. Failure classification,
@@ -170,7 +184,7 @@ Safe code defaults are:
 ```text
 MORPHEUSWIRE_WORKFLOW_LEDGER=shadow
 MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED=1
-MORPHEUSWIRE_GRAPH_SCHEMA=4
+MORPHEUSWIRE_GRAPH_SCHEMA=5
 MORPHEUSWIRE_NATIVE3D_REQUIRED=1
 MORPHEUSWIRE_PRIOR_FRAME_REF=0
 MORPHEUSWIRE_IMPROVEMENT_CAPTURE=0

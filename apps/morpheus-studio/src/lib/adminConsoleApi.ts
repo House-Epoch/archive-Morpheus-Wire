@@ -2637,6 +2637,9 @@ export interface ProjectDebugOverview {
     token_count?: number;
     token_calls?: number;
     unattributed_cost_usd?: number;
+    provider_reported_cost_calls?: number;
+    estimated_cost_calls?: number;
+    unpriced_cost_calls?: number;
     api_calls: number;
     failed_api_calls: number;
     generations: number;
@@ -2686,7 +2689,7 @@ export interface LedgerRow {
 }
 
 export interface DebugProcessRow {
-  kind: 'usage_job' | 'agent_run';
+  kind: 'usage_job' | 'agent_run' | 'token_usage';
   id: string;
   label: string | null;
   handler: string | null;
@@ -2703,6 +2706,20 @@ export interface DebugProcessRow {
   prompt_chars?: number | null;
   response_chars?: number | null;
   parse_success?: boolean | null;
+  parse_success_rate?: number | null;
+  self_check_score?: number | null;
+  prompt_version_hash?: string | null;
+  token_usage?: Record<string, unknown> | null;
+  metadata?: Record<string, unknown> | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  cached_input_tokens?: number | null;
+  total_tokens?: number | null;
+  cost_usd?: number | null;
+  estimated_cost_usd?: number | null;
+  provider_reported_cost_usd?: number | null;
+  cost_source?: 'provider_reported' | 'rate_card_estimate' | 'unavailable' | string;
   created_at: string;
 }
 

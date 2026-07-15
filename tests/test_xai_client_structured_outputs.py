@@ -6,12 +6,36 @@ from types import SimpleNamespace
 import pytest
 
 from pipeline.llm.xai_client import (
+    _completed_usage_metadata,
     STRUCTURED_TEXT_SCHEMA,
     StructuredOutputSchemaError,
     StructuredOutputValidationError,
     SyncXAIClient,
     _request_usage_metadata,
 )
+
+
+def test_completed_usage_metadata_prefers_provider_charge_over_estimate() -> None:
+    response = {
+        "id": "call-1",
+        "model": "grok-4.3",
+        "usage": {
+            "prompt_tokens": 1000,
+            "completion_tokens": 200,
+            "total_tokens": 1200,
+            "charged_amount_usd": 0.0042,
+        },
+    }
+    usage = _completed_usage_metadata(
+        response,
+        provider="xai",
+        model="grok-4.3",
+        metadata={"phase": "phase_1_outline"},
+    )
+    assert usage["total_tokens"] == 1200
+    assert usage["provider_reported_cost_usd"] == 0.0042
+    assert usage["cost_source"] == "provider_reported"
+    assert usage["estimated_cost_usd"] > 0
 
 
 def _chat_response(content: str):

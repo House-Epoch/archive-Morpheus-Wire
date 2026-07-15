@@ -91,9 +91,10 @@ export function ConsentGate({
               onChange={(event) => setImprovementOptIn(event.target.checked)}
             />
             <span>
-              <strong>Submit data for improvement (optional)</strong><br />
-              Allow staff to review the exact prompts, provider inputs, and outputs from my beta
-              runs for up to 7 days. This is off by default and can be turned off in my profile.
+              <strong>Share project data (optional)</strong><br />
+              Allow Morpheus Wire staff to review the exact project prompts, provider inputs,
+              outputs, and quality artifacts from my beta runs for up to 7 days. This is off by
+              default and can be turned off in my profile.
             </span>
           </label>
         ) : null}

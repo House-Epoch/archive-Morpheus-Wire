@@ -179,7 +179,12 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             onboarding["framesPerBeat"] = 6
         if payload.get("projectScope") is not None:
             requested_scope = str(payload.get("projectScope") or "film").strip().lower()
-            onboarding["projectScope"] = "film" if requested_scope != "film" else requested_scope
+            onboarding["projectScope"] = (
+                requested_scope
+                if requested_scope in {"film", "comic", "trailer"}
+                else "film"
+            )
+            onboarding.setdefault("pipelineEngine", "ensemble_v3_1")
         if payload.get("creativityLevel"):
             creativity = str(payload["creativityLevel"]).strip().lower()
             if creativity == "unbounded":
