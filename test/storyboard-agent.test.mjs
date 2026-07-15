@@ -127,8 +127,8 @@ test('soft PNG background and object palette honor scene time of day', () => {
   const dayBrightness = renders.day.backgroundPalette.skyTop.reduce((sum, component) => sum + component, 0);
   const nightBrightness = renders.night.backgroundPalette.skyTop.reduce((sum, component) => sum + component, 0);
   assert.ok(dayBrightness > nightBrightness);
-  assert.ok(SOFTPNG_TIME_PALETTES.night.ambient >= 0.45, 'night previews retain readable fill light');
-  assert.ok(Math.min(...SOFTPNG_TIME_PALETTES.night.tint) >= 180, 'night tint preserves material contrast');
+  assert.ok(SOFTPNG_TIME_PALETTES.night.ambient >= 0.6, 'night previews retain readable fill light');
+  assert.ok(Math.min(...SOFTPNG_TIME_PALETTES.night.tint) >= 220, 'night tint preserves material contrast');
 
   const board = buildStoryboard({ ...fidelityScene('box', { timeOfDay: 'night' }), cameras: [FIDELITY_SHOT] }, options);
   assert.equal(board.frames[0].timeOfDay, 'night');

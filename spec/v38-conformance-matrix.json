@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:285e433cb35089948592536b0cf7698b4af74abcdf32c180e36a06c7a8667b23",
+  "evidenceDigest": "sha256:2c9fc27b85a8696cd2f0c08333f13d538432e77ba4351a2cd92405641337be99",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:48329b387eb7b59b7ac35abbb7118552d6731bf0f56959843c138b398aaf4f72",
+          "sha256": "sha256:b83c23f48eb054881d4fde69482a636972b629576b8e19a28e68bcfd11b911eb",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -462,7 +462,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:86c4cd3db87779d17e1b6b8d4a92344fef073682dcd66364d7f3fc8eee3b510d",
+          "sha256": "sha256:b6816a5b1724fe92334e22c5f334da6328f645b5b63023d0866bc99e63428ea0",
           "markers": [
             {
               "marker": "case 'cut'",
@@ -927,7 +927,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:86c4cd3db87779d17e1b6b8d4a92344fef073682dcd66364d7f3fc8eee3b510d",
+          "sha256": "sha256:b6816a5b1724fe92334e22c5f334da6328f645b5b63023d0866bc99e63428ea0",
           "markers": [
             {
               "marker": "dollhouse",
@@ -2167,7 +2167,7 @@
         {
           "path": "test/storyboard-agent.test.mjs",
           "exists": true,
-          "sha256": "sha256:97ef279eaa65e1e228338403840f4c5db92f50ab3fc23be74c47047d9ef34465",
+          "sha256": "sha256:cd20de6569df233f921bfd7cf03f728683f298c275a4ae73a874b36fdfea3eaa",
           "markers": [
             {
               "marker": "renderShotPng is deterministic",

@@ -44,13 +44,16 @@ export const SOFTPNG_TIME_PALETTES = Object.freeze({
     ground: Object.freeze([123, 82, 72]),
   }),
   night: Object.freeze({
-    skyTop: Object.freeze([10, 17, 34]),
-    skyBottom: Object.freeze([29, 43, 68]),
-    tint: Object.freeze([190, 207, 242]),
-    ambient: 0.48,
-    diffuse: 0.4,
+    skyTop: Object.freeze([14, 23, 43]),
+    skyBottom: Object.freeze([39, 54, 79]),
+    tint: Object.freeze([225, 235, 255]),
+    // Static previews cannot reproduce the interactive renderer's practical
+    // lights.  Use photographic moon/fill exposure so materials and roads
+    // remain reviewable without turning night into day.
+    ambient: 0.62,
+    diffuse: 0.44,
     accent: Object.freeze([235, 188, 91]),
-    ground: Object.freeze([38, 51, 60]),
+    ground: Object.freeze([57, 69, 78]),
   }),
 });
 

@@ -53,10 +53,10 @@ test('room close shots expose the furnished volume without changing subject clos
     clearHeightM: 2.8,
     storeyHeightM: 3,
     lookHeightM: 1.15,
-    pitchDeg: 26,
+    pitchDeg: 22,
     fovDeg: 50,
-    minimumDistanceM: 5,
-    distanceScale: 1.2,
+    minimumDistanceM: 4.6,
+    distanceScale: 0.95,
   });
   assert.equal(roomShot.fov, INTERIOR_CAMERA_METRICS.fovDeg);
   assert.deepEqual(roomShot.visibility, {
@@ -317,7 +317,10 @@ test('auto(int) prioritizes distinctive functional rooms before generic bedrooms
   ].join('\n');
   const result = compileSpatialLang(source, registry);
   assert.deepEqual(result.scene.cameras.map((shot) => shot.target), ['center.kit', 'center.liv', 'center.off']);
-  assert.ok(result.scene.cameras.every((shot) => shot.eye[1] > 4), 'functional room cameras use a clear high cutaway angle');
+  assert.ok(result.scene.cameras.every((shot) => {
+    const localEyeHeight = shot.eye[1] - (shot.visibility?.targetFloor ?? 0) * INTERIOR_CAMERA_METRICS.storeyHeightM;
+    return localEyeHeight > 2.8 && localEyeHeight < 4;
+  }), 'functional room cameras use a shallow architectural perspective on every storey');
 });
 
 test('auto(int) ignores room-descendant walls and uses a virtual room volume', () => {
@@ -359,6 +362,23 @@ test('presentation tour adds bounded exterior quadrants, floor cuts, and multi-a
     .map((shot) => shot.args.a);
   assert.deepEqual(kitchenAngles, [25, 145, 265]);
   assert.ok(presented.scene.cameras.every((shot) => shot.macro === 'implicit(presentation)'));
+});
+
+test('regional presentation uses one root overview then local keyed exterior angles', () => {
+  const source = [
+    HEADER + ' scope=region',
+    'R stl(pop=900,dn=4,fill=0,morph=suburban) town',
+    'P hs town.library @-60,0,35 s=30,12,18 label="Library"',
+    'P hs town.clinic @-20,0,35 s=24,10,14 label="Clinic"',
+    'K @t=0 high(town)',
+  ].join('\n');
+  const presented = compileSpatialLang(source, registry, { presentationTour: true, presentationMaxShots: 12 });
+  const rootShots = presented.scene.cameras.filter((shot) => shot.target === 'settlement:town');
+  assert.equal(rootShots.length, 1);
+  assert.equal(rootShots[0].operation, 'high');
+  assert.equal(presented.scene.cameras.some((shot) => shot.target === 'town.library' && shot.operation === 'wide'), true);
+  assert.equal(presented.scene.cameras.some((shot) => shot.target === 'town.library' && shot.operation === 'orbit'), true);
+  assert.equal(presented.scene.cameras.some((shot) => shot.target === 'town' && shot.operation === 'orbit'), false);
 });
 
 test('auto(ext) and auto(orb) expand deterministically', () => {

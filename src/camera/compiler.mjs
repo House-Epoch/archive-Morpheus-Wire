@@ -13,10 +13,13 @@ export const INTERIOR_CAMERA_METRICS = Object.freeze({
   clearHeightM: INTERIOR_CLEAR_HEIGHT_M,
   storeyHeightM: INTERIOR_STOREY_HEIGHT_M,
   lookHeightM: 1.15,
-  pitchDeg: 26,
+  // Keep room views at a shallow architectural perspective.  This clears
+  // shared walls in multi-room plans without turning every close shot into
+  // the steeper floor-plan view reserved for cut().
+  pitchDeg: 22,
   fovDeg: 50,
-  minimumDistanceM: 5,
-  distanceScale: 1.2,
+  minimumDistanceM: 4.6,
+  distanceScale: 0.95,
 });
 export const PERSON_CLOSE_CAMERA_METRICS = Object.freeze({
   fovDeg: 42,
@@ -156,10 +159,12 @@ function offsetFrom(target, yawDeg, pitchDeg, distance) {
 
 function exteriorCameraRank(entity) {
   const semanticId = String(entity?.semanticId ?? '');
+  // Keyed disclosures are the user's authored truth and outrank generated
+  // plazas or skyline filler in local gallery coverage.
+  if (entity?.origin === 'explicit' && entity?.role !== 'assembly-root') return 150;
   if (entity?.role === 'assembly-root') return 140;
   if (semanticId.includes('plaza')) return 130;
   if (semanticId.includes('skyscraper')) return 120;
-  if (entity?.origin === 'explicit') return 110;
   if (entity?.role === 'module') return 90;
   if (entity?.role === 'shell' || semanticId.includes('building')) return 70;
   if (entity?.role === 'road' || semanticId.includes('road')) return 60;
@@ -664,9 +669,24 @@ export function buildPresentationTour(authoredShots, entities, { maxShots = 20 }
   const rooms = live
     .filter((entity) => entity.role === 'room')
     .sort((left, right) => roomCameraRank(left) - roomCameraRank(right) || left.id.localeCompare(right.id));
+  const settlements = citySettlementGroups(entities);
+  const regionalSettlement = settlements[0] ?? null;
   const exteriorCandidates = live.filter((entity) => {
     const semanticId = String(entity.semanticId ?? '');
     if (entity.roomId || entity.role === 'room') return false;
+    if (regionalSettlement) {
+      // A one-mile assembly root is useful for exactly one overview.  Gallery
+      // quadrants must instead orbit local buildings, plazas, and authored
+      // disclosures or the whole place collapses to a few sub-pixel marks.
+      return (regionalSettlement.members.includes(entity)
+          || entity.id.startsWith(regionalSettlement.id + '.'))
+        && entity.role !== 'assembly-root'
+        && entity.role !== 'road'
+        && (entity.role === 'module'
+          || entity.role === 'shell'
+          || semanticId.includes('building')
+          || semanticId.includes('plaza'));
+    }
     return (entity.role === 'module' && (!entity.parentId || semanticId.startsWith('module.city.')))
       || entity.role === 'shell'
       || (entity.role === 'assembly-root' && !entity.parentId)
@@ -695,17 +715,40 @@ export function buildPresentationTour(authoredShots, entities, { maxShots = 20 }
       macro: 'implicit(presentation)',
     }, anchor));
   };
+  const pushAnchor = (operation, anchor, args = {}) => {
+    if (!anchor) return;
+    push(withFramingMetadata({
+      ...compileShot(operation, anchor, 0, args),
+      macro: 'implicit(presentation)',
+    }, anchor));
+  };
 
-  // Lead with a readable overview, then cover the primary exterior from four
-  // quadrants. Secondary landmarks receive opposing establishing angles.
+  // Lead with one honest regional overview.  The remaining views stay local
+  // enough for keyed architecture, circulation, and props to remain legible.
+  if (regionalSettlement) {
+    pushAnchor(
+      'high',
+      aggregateExteriorAnchor(
+        'settlement:' + regionalSettlement.id,
+        settlementOverviewMembers(regionalSettlement.members),
+      ),
+    );
+  }
+
+  // Cover the primary exterior from four quadrants. Secondary landmarks
+  // receive opposing establishing angles.
   if (exteriorTargets[0]) {
-    pushCompiled('high', exteriorTargets[0]);
+    if (!regionalSettlement) pushCompiled('high', exteriorTargets[0]);
     const primaryAnchor = entityAnchor(entities, exteriorTargets[0].id);
     if (primaryAnchor && Math.max(primaryAnchor.size[0], primaryAnchor.size[2]) < 200) {
       pushCompiled('wide', exteriorTargets[0]);
     }
   }
   exteriorTargets.forEach((target, index) => {
+    if (index > 0) {
+      const anchor = entityAnchor(entities, target.id);
+      if (anchor && Math.max(anchor.size[0], anchor.size[2]) < 200) pushCompiled('wide', target);
+    }
     const angles = index === 0 ? [35, 125, 215, 305] : [55, 235];
     for (const angle of angles) pushCompiled('orbit', target, { a: angle });
   });
@@ -727,7 +770,13 @@ export function buildPresentationTour(authoredShots, entities, { maxShots = 20 }
 
   // Preserve authored shots after the automatic coverage and fill any spare
   // slots. Their macro/ordering remain intact when not already represented.
-  for (const shot of authoredShots ?? []) push(shot);
+  for (const shot of authoredShots ?? []) {
+    // The measured settlement overview above replaces a root-level authored
+    // high shot in presentation mode; retaining both wastes a gallery slot on
+    // an effectively identical mile-wide frame.
+    if (regionalSettlement && shot.operation === 'high' && shot.target === regionalSettlement.id) continue;
+    push(shot);
+  }
 
   if (!shots.length && live.length) pushCompiled('wide', live[0]);
   return shots;
