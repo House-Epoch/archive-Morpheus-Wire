@@ -3359,7 +3359,10 @@ async def _hydrate_workspace_state_from_user_projects(
             existing = {}
     if not isinstance(existing, dict):
         existing = {}
-    existing["approvals"] = {**(existing.get("approvals") or {}), **approvals}
+    existing_approvals = existing.get("approvals")
+    if not isinstance(existing_approvals, dict):
+        existing_approvals = {}
+    existing["approvals"] = {**existing_approvals, **approvals}
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(
         json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
@@ -3524,9 +3527,21 @@ async def _run_claimed_job_body(
     project_dir = await persistence.hydrate_project_tree(
         project_id, PROJECTS_DIR, force_refresh=True
     )
-    with suppress(Exception):
+    try:
         await _hydrate_workspace_state_from_user_projects(
             persistence, project_id, project_dir
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # The job can still run — sync_ui_approvals may fail a gate later —
+        # but the hydration failure must stay diagnosable.
+        log_exception(
+            LOGGER,
+            "worker_workspace_state_hydration_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
         )
     # Clear stale pipeline invalidations for phases this job will rebuild.
     # Without this, `pipeline_runtime_progress` snaps `active_phase` back to

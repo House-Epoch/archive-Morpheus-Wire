@@ -355,6 +355,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_shutdown_handler_unavailable",
     "worker_health_bind_failed",
     "worker_workspace_state_db_read_failed",
+    "worker_workspace_state_hydration_failed",
     "bridge_cover_heal_ensure_project_failed",
     "bridge_list_projects_hydrate_timeout",
     "featured_demo_scaffold_hydrate_timeout",
