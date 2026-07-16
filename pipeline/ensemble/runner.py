@@ -21,7 +21,7 @@ from typing import Any, Protocol
 
 from pipeline.ensemble.continuity import ContinuityIssue, apply_state_continuity
 from pipeline.ensemble.contracts import ContractModel, validate_contract
-from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan
+from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan, narrative_beat_order
 from core.usage_tracking import activate_usage_context
 from observability.api_call_logger import (
     full_pipeline_observability_enabled,
@@ -1019,7 +1019,7 @@ class EnsemblePipeline:
         locations = {item.location_id: item for item in graph.locations}
         frames: list[FrameNode] = []
         updated_beats: list[BeatNode] = []
-        for beat in sorted(graph.beats, key=lambda item: (item.scene_id, item.ordinal)):
+        for beat in narrative_beat_order(graph):
             entity_ids = list(
                 dict.fromkeys(
                     [

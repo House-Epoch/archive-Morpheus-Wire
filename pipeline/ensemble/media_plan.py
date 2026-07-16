@@ -5,8 +5,22 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
-from pipeline.graph.v5.models import NarrativeGraphV5, PageNode
+from pipeline.graph.v5.models import BeatNode, NarrativeGraphV5, PageNode
 from pipeline.ensemble.prompt_stack import read_prompt_module
+
+
+def narrative_beat_order(graph: NarrativeGraphV5) -> list[BeatNode]:
+    """Beats in story order: scenes by numeric ordinal, then beats by scene-local ordinal.
+
+    Scene IDs are agent-authored strings with no ordering guarantee, so they must
+    never be used as a sort key; unknown scene_ids sort last to stay fail-safe.
+    """
+    scene_ordinals = {scene.scene_id: scene.ordinal for scene in graph.scenes}
+    unknown = len(scene_ordinals) + 1
+    return sorted(
+        graph.beats,
+        key=lambda item: (scene_ordinals.get(item.scene_id, unknown), item.ordinal),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +130,7 @@ def build_phase5_plan(
 ) -> Phase5Plan:
     if graph.project.scope == "comic":
         pages: list[PageNode] = []
-        for scene in graph.scenes:
+        for scene in sorted(graph.scenes, key=lambda item: item.ordinal):
             beats = sorted(
                 (item for item in graph.beats if item.scene_id == scene.scene_id),
                 key=lambda item: item.ordinal,
@@ -147,7 +161,7 @@ def build_phase5_plan(
     blockers: list[str] = []
     if not multi_frame_r2v_verified:
         blockers.append("multi-frame R2V cuts unverified; using per-frame subclip fallback")
-    for beat in sorted(graph.beats, key=lambda item: (item.scene_id, item.ordinal)):
+    for beat in narrative_beat_order(graph):
         selected = _frame_ids(graph, beat.beat_id)
         if not selected:
             blockers.append(f"beat {beat.beat_id} has no curated timeline frames")
@@ -169,4 +183,4 @@ def build_phase5_plan(
     )
 
 
-__all__ = ["ClipRenderPlan", "Phase5Plan", "build_phase5_plan"]
+__all__ = ["ClipRenderPlan", "Phase5Plan", "build_phase5_plan", "narrative_beat_order"]
