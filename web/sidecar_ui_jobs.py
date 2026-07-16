@@ -6,6 +6,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from pipeline.runtime.processes import terminate_process_tree
+
 MarkPipelineInvalidation = Callable[..., None]
 
 
@@ -13,12 +15,8 @@ async def terminate_job_process(job: dict[str, Any]) -> None:
     proc = job.get("process")
     if proc is None or proc.returncode is not None:
         return
-    proc.terminate()
     try:
-        await asyncio.wait_for(proc.wait(), timeout=5)
-    except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
+        await terminate_process_tree(proc, grace_seconds=5)
     finally:
         job["process"] = None
 

@@ -14,6 +14,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "active_queue_job_lookup_failed",
     "artifact_complete_manifest_heal_check_failed",
     "artifact_complete_manifest_heal_sync_failed",
+    "approval_ladder_revoked",
     "approvals_hydrated_from_db",
     "artifact_complete_manifest_healed",
     "asset_cache_corruption_detected",

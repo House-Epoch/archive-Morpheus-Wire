@@ -346,7 +346,7 @@ def mark_project_file_change(
             source=source,
             subject_type="file",
             subject_id=normalized,
-            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
         rewind_manifest_phases(project_dir, 1, reason, source=source)
         return {"startPhase": 1, "reason": reason}
@@ -360,7 +360,7 @@ def mark_project_file_change(
             source=source,
             subject_type="file",
             subject_id=normalized,
-            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
         rewind_manifest_phases(project_dir, 3, reason, source=source)
         return {"startPhase": 3, "reason": reason}
@@ -387,7 +387,7 @@ def mark_project_file_change(
             source=source,
             subject_type="file",
             subject_id=normalized,
-            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
         return {"startPhase": 5, "reason": reason}
 

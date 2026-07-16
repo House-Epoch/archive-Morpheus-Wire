@@ -54,6 +54,8 @@ from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
 from pipeline.orchestrator import ORCHESTRATOR_PATH
+from pipeline.ensemble.spec import uses_ensemble_engine
+from pipeline.runtime.processes import isolated_process_kwargs
 from pipeline.kernel.workflow_ledger import (
     record_latest_approval_revocations,
     record_latest_timeline_selection,
@@ -976,7 +978,10 @@ def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = 
         )
         target_phase = int(active_worker.get("targetPhase") or active_worker.get("activePhase") or 0)
         project = dict(snapshot.get("project") or {})
-        project["status"] = _pipeline_status_for_phase(target_phase)
+        project["status"] = _sidecar_pipeline_jobs.pipeline_status_for_phase(
+            target_phase,
+            str(active_worker.get("id") or ""),
+        )
         project["progress"] = max(
             int(project.get("progress") or 0),
             int(active_worker.get("progress") or 0),
@@ -1195,6 +1200,8 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
 def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
     if job_name == "skeleton_generation":
         return {"skeleton_only": True}
+    if job_name == "script_generation":
+        return {}
     if job_name == "frame_generation" or target_phase == 5:
         return {
             "prelaunch": _finalize_review_and_resume_phase4,
@@ -1276,12 +1283,18 @@ def _next_pipeline_target(
     )
 
 
-def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = False) -> list[str]:
+def _build_pipeline_job_command(
+    target_phase: int,
+    *,
+    operation: str = "",
+    skeleton_only: bool = False,
+) -> list[str]:
     return _sidecar_pipeline_jobs.build_pipeline_job_command(
         executable=sys.executable,
         orchestrator_path=ORCHESTRATOR_PATH,
         project_id=_current_project_id(),
         target_phase=target_phase,
+        operation=operation,
         skeleton_only=skeleton_only,
         project_dir=_optional_current_project_dir(),
     )
@@ -1446,7 +1459,10 @@ async def _clear_invalid_video_generation_state(
 
 def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
     target_phase = int(job.get("targetPhase") or 0)
-    return _sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(target_phase)
+    return _sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(
+        target_phase,
+        str(job.get("id") or ""),
+    )
 
 
 async def _terminate_job_process(job: dict[str, Any]) -> None:
@@ -1681,6 +1697,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                 "skeletonApprovedAt": 1,
                 "preAssetsApprovedAt": 3,
                 "referencesApprovedAt": 4,
+                "scriptApprovedAt": 5,
                 "timelineApprovedAt": 5,
                 "videoApprovedAt": 6,
             }
@@ -2053,6 +2070,7 @@ _CANONICAL_APPROVAL_GATE_BY_KEY = {
     "skeletonApprovedAt": "skeleton",
     "preAssetsApprovedAt": "entity",
     "referencesApprovedAt": "references",
+    "scriptApprovedAt": "script",
     "timelineApprovedAt": "timeline",
     "videoApprovedAt": "video",
 }
@@ -2109,6 +2127,15 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             3,
             display_name="Spatial Scene Plan",
         )
+    elif normalized_gate in {"script", "script_review"}:
+        approvals = _apply_gate_approval(state, gate)
+        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        await _spawn_pipeline_phase_job(
+            "frame_generation",
+            5,
+            display_name="Spatial Camera Frames",
+            **_pipeline_spawn_kwargs("frame_generation", 5),
+        )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
         # Gate approvals are user-driven and should make routing decisions
         # from the freshest worker output available. Force a scaffold refresh
@@ -2129,6 +2156,8 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 reason="phase_4_artifact_complete_reference_gate",
             )
         existing_approvals = state.get("approvals") or {}
+        onboarding = load_json(PROJECT_DIR / "source_files" / "onboarding_config.json", {})
+        direct_pipeline = uses_ensemble_engine(onboarding)
         phase4_manifest_complete = _manifest_phase_complete(manifest, 4)
         # References gate: trust the manifest as the authoritative Phase 4
         # completion signal.  The previous dual-check (manifest AND artifact
@@ -2155,12 +2184,16 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             return await _workspace_snapshot_async(project_id)
         if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_manifest_complete:
             approvals = _apply_gate_approval(state, gate)
-            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+            next_gate = "script" if direct_pipeline else None
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
             await _spawn_pipeline_phase_job(
-                "frame_generation",
+                "script_generation" if direct_pipeline else "frame_generation",
                 5,
-                display_name="Spatial Camera Frames",
-                **_pipeline_spawn_kwargs("frame_generation", 5),
+                display_name="Script Authoring" if direct_pipeline else "Spatial Camera Frames",
+                **_pipeline_spawn_kwargs(
+                    "script_generation" if direct_pipeline else "frame_generation",
+                    5,
+                ),
             )
         elif pre_asset_gate or not phase4_manifest_complete:
             approvals = dict(existing_approvals)
@@ -2179,12 +2212,16 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             )
         else:
             approvals = _apply_gate_approval(state, gate)
-            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+            next_gate = "script" if direct_pipeline else None
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
             await _spawn_pipeline_phase_job(
-                "frame_generation",
+                "script_generation" if direct_pipeline else "frame_generation",
                 5,
-                display_name="Spatial Camera Frames",
-                **_pipeline_spawn_kwargs("frame_generation", 5),
+                display_name="Script Authoring" if direct_pipeline else "Spatial Camera Frames",
+                **_pipeline_spawn_kwargs(
+                    "script_generation" if direct_pipeline else "frame_generation",
+                    5,
+                ),
             )
     elif normalized_gate == "video":
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
@@ -2817,7 +2854,11 @@ async def _spawn_pipeline_phase_job(
                     job_name=job_name,
                 )
 
-            cmd = _build_pipeline_job_command(target_phase, skeleton_only=skeleton_only)
+            cmd = _build_pipeline_job_command(
+                target_phase,
+                operation=job_name,
+                skeleton_only=skeleton_only,
+            )
             child_env = dict(os.environ)
             current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
             # All readers are on canonical names after C.1 step 3.
@@ -2849,6 +2890,7 @@ async def _spawn_pipeline_phase_job(
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=child_env,
+                **isolated_process_kwargs(),
             )
             job["process"] = proc
 

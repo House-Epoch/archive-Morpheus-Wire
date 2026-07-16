@@ -31,6 +31,7 @@ from web.workspace_api import (
     patch_graph_node,
     write_context_review_from_graph,
 )
+from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
 from pipeline.video_prompt_projection import build_video_request_projection
 from .xai_client import SyncXAIClient, build_prompt_cache_key
 
@@ -1282,6 +1283,12 @@ def make_project_tool_executor(
         if not store.exists():
             raise FileNotFoundError("narrative graph not found")
         return store.load()
+
+    def _authoritative_graph_payload() -> dict[str, Any]:
+        graph_v5 = load_graph_v5(project_root)
+        if is_direct_graph(graph_v5):
+            return graph_v5
+        return _load_graph_store().model_dump(mode="json")
 
     def _project_relative(path: Path) -> str:
         return path.resolve().relative_to(project_root).as_posix()
@@ -2750,11 +2757,46 @@ def make_project_tool_executor(
         filters: dict[str, Any] | None = None,
         max_results: int | None = None,
     ) -> str:
-        store = GraphStore(project_root)
-        if not store.exists():
-            raise FileNotFoundError("narrative graph not found")
-        graph = store.load()
-        results = query_graph(graph, node_type, filters or None)
+        graph_v5 = load_graph_v5(project_root)
+        if is_direct_graph(graph_v5):
+            normalized_type = str(node_type or "").strip().lower().rstrip("s")
+            collection_name = dict(
+                event="events",
+                cast="cast",
+                location="locations",
+                sublocation="sublocations",
+                prop="props",
+                dialogue="dialogue",
+                scene="scenes",
+                beat="beats",
+                frame="frames",
+                clip="video_clips",
+                page="pages",
+            ).get(normalized_type)
+            if normalized_type in {"project", "world", "story", "spatial_world"}:
+                candidate = graph_v5.get(normalized_type)
+                results = [candidate] if isinstance(candidate, dict) else []
+            elif collection_name is not None:
+                results = [item for item in graph_v5.get(collection_name) or [] if isinstance(item, dict)]
+            else:
+                results = []
+
+            def matches(item: dict[str, Any]) -> bool:
+                for key, expected in (filters or {}).items():
+                    actual = item.get(key)
+                    if isinstance(actual, list):
+                        if expected not in actual and actual != expected:
+                            return False
+                    elif actual != expected:
+                        return False
+                return True
+
+            results = [item for item in results if matches(item)]
+        else:
+            store = GraphStore(project_root)
+            if not store.exists():
+                raise FileNotFoundError("narrative graph not found")
+            results = query_graph(store.load(), node_type, filters or None)
         if max_results:
             results = results[: max(1, int(max_results))]
         return json.dumps(results, ensure_ascii=False, indent=2)
@@ -2765,8 +2807,7 @@ def make_project_tool_executor(
         return json.dumps(context, ensure_ascii=False, indent=2, default=str)
 
     def _get_full_graph_snapshot(max_chars: int | None = None) -> str:
-        graph = _load_graph_store()
-        payload = json.dumps(graph.model_dump(mode="json"), ensure_ascii=False, indent=2)
+        payload = json.dumps(_authoritative_graph_payload(), ensure_ascii=False, indent=2)
         limit = max_chars or 200000
         if len(payload) > limit:
             payload = payload[:limit] + "\n...TRUNCATED..."

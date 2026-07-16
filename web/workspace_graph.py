@@ -15,6 +15,12 @@ from web.workspace_state import (
     mark_pipeline_invalidation,
     save_workspace_state,
 )
+from web.workspace_graph_data import load_workspace_graph_data
+from web.workspace_graph_v5 import (
+    create_direct_entity,
+    delete_direct_entity,
+    patch_direct_graph_node,
+)
 
 
 _GRAPH_COLLECTIONS = {
@@ -55,7 +61,7 @@ def graph_collection_name(node_type: str) -> str:
 
 
 def get_graph_node(project_dir: Path, node_type: str, node_id: str) -> dict[str, Any] | None:
-    graph = load_graph(project_dir)
+    graph = load_workspace_graph_data(project_dir)
     collection_name = graph_collection_name(node_type)
     collection = graph.get(collection_name) or {}
     if not isinstance(collection, dict):
@@ -87,6 +93,14 @@ def patch_graph_node(
 ) -> dict[str, Any]:
     if not isinstance(updates, dict):
         raise ValueError("Graph updates must be an object")
+
+    direct_updated = patch_direct_graph_node(
+        project_dir,
+        node_type,
+        node_id,
+        updates,
+        reason=f"{modified_by}_graph_patch",
+    )
 
     collection_name = graph_collection_name(node_type)
     from pipeline.graph.runtime_state import save_graph_projection
@@ -128,9 +142,19 @@ def patch_graph_node(
                 source=modified_by,
                 subject_type=node_type,
                 subject_id=node_id,
-                clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+                clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
             )
-    elif not suppress_invalidation and collection_name in {"scenes", "frames", "dialogue"}:
+    elif not suppress_invalidation and collection_name in {"scenes", "dialogue"}:
+        mark_pipeline_invalidation(
+            project_dir,
+            5,
+            "graph_downstream_updated",
+            source=modified_by,
+            subject_type=node_type,
+            subject_id=node_id,
+            clear_approvals=("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        )
+    elif not suppress_invalidation and collection_name == "frames":
         mark_pipeline_invalidation(
             project_dir,
             5,
@@ -140,7 +164,7 @@ def patch_graph_node(
             subject_id=node_id,
             clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
         )
-    return updated_model.model_dump()
+    return direct_updated or updated_model.model_dump()
 
 
 def _slug_token(value: str) -> str:
@@ -294,6 +318,34 @@ def create_graph_node(
         },
     )
     save_graph_projection(graph, project_dir, store=store)
+    direct_payload: dict[str, Any] = {"id": node_id, "name": name}
+    if normalized_type == "cast":
+        direct_payload.update(
+            {
+                "age": str(metadata_identity.get("age_descriptor") or metadata.get("age") or ""),
+                "genotype": {
+                    "gender": str(metadata_identity.get("gender") or metadata.get("gender") or ""),
+                    "hair_color": str(metadata.get("hair_color") or ""),
+                    "eye_color": str(metadata.get("eye_color") or ""),
+                    "species": str(metadata.get("species") or "human"),
+                },
+                "phenotype": {
+                    "hair_length": str(metadata.get("hair_length") or ""),
+                    "height": str(metadata.get("height") or ""),
+                    "stature": str(metadata_identity.get("stature") or metadata.get("stature") or ""),
+                },
+            }
+        )
+    elif normalized_type == "location":
+        direct_payload["description"] = description
+    else:
+        direct_payload.update(
+            {
+                "appearance": str(metadata.get("appearance") or appearance or description),
+                "function": str(metadata.get("use") or metadata.get("operation") or ""),
+            }
+        )
+    direct_created = create_direct_entity(project_dir, normalized_type, direct_payload)
     schedule_graph_persistence(
         project_dir,
         operation="create",
@@ -310,9 +362,9 @@ def create_graph_node(
         source=modified_by,
         subject_type=normalized_type,
         subject_id=node_id,
-        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
-    return getattr(graph, collection_name)[node_id].model_dump()
+    return direct_created or getattr(graph, collection_name)[node_id].model_dump()
 
 
 def delete_graph_node(
@@ -368,6 +420,7 @@ def delete_graph_node(
     ]
     registry.pop(node_id, None)
     save_graph_projection(graph, project_dir, store=store)
+    delete_direct_entity(project_dir, normalized_type, node_id)
     schedule_graph_persistence(
         project_dir,
         operation="delete",
@@ -384,7 +437,7 @@ def delete_graph_node(
         source=modified_by,
         subject_type=normalized_type,
         subject_id=node_id,
-        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
 
 
@@ -493,7 +546,7 @@ def attach_entity_image(
             source=modified_by,
             subject_type=entity_type,
             subject_id=entity_id,
-            clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
     else:
         mark_pipeline_invalidation(
@@ -503,6 +556,6 @@ def attach_entity_image(
             source=modified_by,
             subject_type=entity_type,
             subject_id=entity_id,
-            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
     return updated

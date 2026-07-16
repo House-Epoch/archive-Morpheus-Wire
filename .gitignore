@@ -47,6 +47,7 @@ prompt_composition_verifier_*.md
 # docs/Architecture/run_architecture_reports.{sh,bat} and must NOT be tracked.
 docs/*
 !docs/pipeline_redesign.md
+!docs/morpheus_wire_v0.2.1.md
 !docs/Pipeline_Quality_Finding.md
 !docs/ripple_protocol.md
 !docs/ECONOMY_INSTALL_PLAN.md

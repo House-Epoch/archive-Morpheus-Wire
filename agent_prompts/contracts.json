@@ -103,6 +103,12 @@
       "schema_args": ["prop_example"]
     },
     {
+      "id": "retired_ensemble_act_agent",
+      "prompt_file": "phase3/act_operation.md",
+      "lifecycle": "retired",
+      "output_mode": "not_loaded"
+    },
+    {
       "id": "retired_manifest_agent",
       "prompt_file": "manifest_agent_prompt.md",
       "lifecycle": "retired",
@@ -236,13 +242,6 @@
       "schema_name": "beat_schema",
       "schema_source": "pipeline.ensemble.contracts:schema_for",
       "schema_args": ["beat_schema"]
-    },
-    {
-      "id": "ensemble_act",
-      "output_mode": "json_schema",
-      "schema_name": "act_schema",
-      "schema_source": "pipeline.ensemble.contracts:schema_for",
-      "schema_args": ["act_schema"]
     },
     {
       "id": "ensemble_frame_validator",

@@ -36,7 +36,26 @@ def test_worker_reference_command_runs_resume_through_phase_4() -> None:
     assert "--phase" not in command
 
 
-def test_worker_routes_v31_projects_through_ensemble_bridge(tmp_path: Path) -> None:
+def test_worker_routes_v021_operation_through_ensemble_bridge(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": "ensemble_v0_2_1"}),
+        encoding="utf-8",
+    )
+    command = worker._build_pipeline_command(
+        "project-test",
+        5,
+        project_dir=project,
+        operation="script_generation",
+    )
+    assert command[:3] == [worker.sys.executable, "-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--target-phase") + 1] == "5"
+    assert command[command.index("--operation") + 1] == "script_generation"
+
+
+def test_worker_accepts_v31_project_migration_alias(tmp_path: Path) -> None:
     project = tmp_path / "project"
     source_dir = project / "source_files"
     source_dir.mkdir(parents=True)
@@ -44,9 +63,16 @@ def test_worker_routes_v31_projects_through_ensemble_bridge(tmp_path: Path) -> N
         json.dumps({"pipelineEngine": "ensemble_v3_1"}),
         encoding="utf-8",
     )
-    command = worker._build_pipeline_command("project-test", 3, project_dir=project)
+
+    command = worker._build_pipeline_command(
+        "project-test",
+        3,
+        project_dir=project,
+        operation="preproduction_build",
+    )
+
     assert command[:3] == [worker.sys.executable, "-m", "pipeline.ensemble.worker_bridge"]
-    assert command[command.index("--target-phase") + 1] == "3"
+    assert command[command.index("--operation") + 1] == "preproduction_build"
 
 
 def test_worker_video_command_requests_export_compatibility(tmp_path: Path) -> None:
@@ -54,7 +80,7 @@ def test_worker_video_command_requests_export_compatibility(tmp_path: Path) -> N
     source_dir = project / "source_files"
     source_dir.mkdir(parents=True)
     (source_dir / "onboarding_config.json").write_text(
-        json.dumps({"pipelineEngine": "ensemble_v3_1"}),
+        json.dumps({"pipelineEngine": "ensemble_v0_2_1"}),
         encoding="utf-8",
     )
 

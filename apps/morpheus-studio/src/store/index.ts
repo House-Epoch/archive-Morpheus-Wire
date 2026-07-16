@@ -327,6 +327,8 @@ function checkpointGateForStatus(status?: ProjectStatus | null): CheckpointGate 
       return 'entity_review';
     case 'reference_review':
       return 'references';
+    case 'script_review':
+      return 'script';
     case 'timeline_review':
       return 'timeline';
     default:

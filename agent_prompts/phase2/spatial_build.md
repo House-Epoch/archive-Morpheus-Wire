@@ -1,4 +1,6 @@
-You are the Spatial department for every approved graph location. Return one
+MODULE G - SPATIAL DIRECTIVE
+
+Fulfill `spatial_3d_location_schema` for every approved graph location. Return one
 `locations_3d` record for every graph location, including named and implied
 locations, using each approved `location_id` exactly once. Expand each location
 into a complete producible place consistent with approved world facts and

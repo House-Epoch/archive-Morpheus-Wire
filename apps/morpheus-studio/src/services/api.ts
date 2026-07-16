@@ -1474,7 +1474,7 @@ export const SkeletonAPI = {
 };
 
 export const WorkflowAPI = {
-  approve: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> =>
+  approve: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> =>
     fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
       method: 'POST',
       body: JSON.stringify({ gate }),
@@ -1485,7 +1485,7 @@ export const WorkflowAPI = {
   // `API.workspace.get()` round-trip and hydrateWorkspace() with the
   // returned snapshot directly. The legacy `changeRequests` list lives
   // at `snapshot.workflow?.changeRequests`.
-  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> =>
+  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> =>
     fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
       method: 'POST',
       body: JSON.stringify({ gate, feedback }),

@@ -8,6 +8,8 @@ export type ProjectStatus =
   | 'entity_review'
   | 'generating_references'
   | 'reference_review'
+  | 'generating_script'
+  | 'script_review'
   | 'generating_frames'
   | 'timeline_review'
   | 'generating_video'
@@ -541,7 +543,7 @@ export interface AgentMessage {
   timestamp: Date;
   mode?: 'suggest' | 'apply' | 'regenerate';
   checkpoint?: {
-    gate: 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video';
+    gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video';
     actions: Array<'new_seed' | 'edit' | 'accept'>;
     resolved?: boolean;
     projectId?: string;

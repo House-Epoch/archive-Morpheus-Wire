@@ -127,13 +127,14 @@ USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",
     "preAssetsApprovedAt": "pre_assets_approved_at",
     "referencesApprovedAt": "references_approved_at",
+    "scriptApprovedAt": "script_approved_at",
     "timelineApprovedAt": "timeline_approved_at",
     "videoApprovedAt": "video_approved_at",
 }
 USER_PROJECT_SELECT_COLUMNS = (
     "id,ulid,owner_user_id,owner_email,name,description,status,progress,concept,"
     "manifest_summary,cover_image_url,storage_prefix,current_gate,skeleton_approved_at,"
-    "pre_assets_approved_at,references_approved_at,timeline_approved_at,"
+    "pre_assets_approved_at,references_approved_at,script_approved_at,timeline_approved_at,"
     "video_approved_at,created_at,updated_at,last_opened_at"
 )
 

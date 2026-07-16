@@ -20,6 +20,7 @@ from web.workspace_cover import (
 from web.workspace_dialogue import _build_dialogue_blocks
 from web.workspace_entities import _build_entities
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
+from web.workspace_graph_v5 import is_direct_graph, load_graph_v5, render_script_markdown
 from web.workspace_media import _resolve_existing_rel_path
 from web.workspace_outline import _build_skeleton_plan
 from web.workspace_phase_status import (
@@ -62,6 +63,8 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
         storyboard_frames = _build_storyboard_frames(project_dir, manifest)
         creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
+        graph_v5 = load_graph_v5(project_dir)
+        script_text = render_script_markdown(graph_v5) if is_direct_graph(graph_v5) else creative_output
         report_path = project_dir / "reports" / "project_report.md"
         video_projection = project_dir / "reports" / "video_prompt_projection.md"
         final_export = _resolve_existing_rel_path(
@@ -90,7 +93,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "project": project,
             "creativeConcept": creative_concept,
             "skeletonPlan": skeleton_plan,
-            "scriptText": creative_output,
+            "scriptText": script_text,
             "entities": entities,
             "storyboardFrames": storyboard_frames,
             "timelineFrames": timeline_frames,

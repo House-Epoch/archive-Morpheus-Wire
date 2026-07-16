@@ -37,6 +37,8 @@ USER_FACING_PROJECT_STATUSES = {
     "entity_review",
     "generating_references",
     "reference_review",
+    "generating_script",
+    "script_review",
     "generating_frames",
     "timeline_review",
     "generating_video",
@@ -141,8 +143,9 @@ def stage_context_summary(deps: ChatContextDependencies) -> str:
     approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
     approval_labels = {
         "skeletonApprovedAt": "Creative outline",
-        "preAssetsApprovedAt": "Script review",
+        "preAssetsApprovedAt": "Entities",
         "referencesApprovedAt": "Reference images",
+        "scriptApprovedAt": "Script",
         "timelineApprovedAt": "Frames",
         "videoApprovedAt": "Video",
     }

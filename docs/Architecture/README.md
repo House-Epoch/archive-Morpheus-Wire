@@ -4,13 +4,16 @@
 for agents and reviewers. After major code changes or architectural decisions,
 refresh it with:
 
-```bat
-docs\Architecture\run_architecture_reports.bat
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\Update-ArchitecturalReport.ps1
 ```
 
 ```bash
 bash docs/Architecture/run_architecture_reports.sh
 ```
+
+The PowerShell entrypoint delegates to `run_architecture_reports.bat` and
+propagates its exit code.
 
 The generated snapshot must include representative codebase context and
 instruction material such as `docs/AGENT_READ_HERE_FIRST/`, while excluding `.env`,
@@ -41,11 +44,11 @@ in through Supabase Auth, and bootstraps through the gateway before any local
 sidecar operation. Missing auth or live-stack readiness is a failing live test,
 not a local-only fallback.
 
-Pipeline snapshot rule: `docs/morpheus_wire_v3.1.md` controls. New projects use
+Pipeline snapshot rule: `docs/morpheus_wire_v0.2.1.md` controls. New projects use
 the direct graph-v5 named-agent engine documented in
 `docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md`. The legacy hermetic manifest
 and stage2 node-REP route is compatibility-only during migration and must not be
-described as the active engine for `pipelineEngine: ensemble_v3_1`.
+described as the active engine for `pipelineEngine: ensemble_v0_2_1`.
 
 Native spatial snapshot rule: scene construction defaults to
 `full` + `native3d` + required. Phase 2 authors explicit set geometry, camera,

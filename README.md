@@ -25,6 +25,10 @@ runs through a Python sidecar, gateway, and worker split.
 
 After substantial code or architecture changes, refresh the architecture snapshot:
 
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\Update-ArchitecturalReport.ps1
+```
+
 ```bash
 bash docs/Architecture/run_architecture_reports.sh
 ```

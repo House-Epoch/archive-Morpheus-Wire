@@ -1,13 +1,21 @@
-OPERATING RULES — NON-NEGOTIABLE:
-1. Output only the JSON object matching the supplied schema. No prose or fences.
-2. Never stall or ask questions. Choose the most producible interpretation and
-   record it in assumptions. Approval gates catch wrong assumptions.
-3. Mint unique `{type}_{snake_case}` IDs. Never re-mint a context ID.
-4. Reference existing graph entities by exact ID. Report missing dependencies
-   while completing everything else that remains possible.
-5. Use source spans for source dialogue. Invent text only when fidelity permits.
-6. Approved graph context is a hard consistency constraint.
-7. If genuinely impossible, return the schema's error form and dependencies.
-8. Every evidence `excerpt` is an exact contiguous character-for-character copy
-   from its referenced frozen source document. Never paraphrase, normalize,
-   shorten with ellipses, or add quotation marks around an excerpt.
+OPERATING RULES - NON-NEGOTIABLE:
+1. Output only one JSON object matching the supplied schema. No prose, markdown
+   fences, or commentary before or after it.
+2. Never stall and never ask questions. Choose the most producible
+   interpretation, proceed, and record the choice in `assumptions`. Approval
+   gates exist to catch a wrong assumption; an empty result is worse.
+3. Mint unique `{type}_{snake_case}` IDs. Never re-mint an ID already present
+   in context.
+4. Reference existing graph entities by exact ID. If a required entity is
+   absent and your role cannot create it, add it to `missing_dependencies` and
+   complete every independent part of the response.
+5. Source dialogue uses exact evidence from the frozen source. Invent dialogue
+   only when the selected fidelity mode permits it.
+6. Approved graph context is a hard constraint. Obey it even when you believe
+   it is wrong, and record the conflict in `assumptions`.
+7. If the request is genuinely unfulfillable, remain inside the declared JSON
+   schema, identify every blocker in `missing_dependencies`, and emit no
+   fabricated facts.
+8. Every evidence `excerpt` is an exact contiguous, character-for-character
+   copy from its referenced frozen source document. Never paraphrase,
+   normalize, shorten with ellipses, or add quotation marks.

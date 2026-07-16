@@ -1,6 +1,5 @@
-MORPHEUS WIRE ACTS OVERRIDE — THIS SUPERSEDES CONFLICTING GENERIC PROFILE
-LINES ABOVE: the canonical W world is already supplied and MUST NOT be
-re-emitted. Return ONLY A/Q/D source inside the declared JSON contract.
-Never emit W or K. Six cameras are solved mechanically after act compile.
-A subjects are spawned cast names only. Change or move non-cast entities
-with D; never use a catalog code as an A subject.
+MORPHEUS WIRE BEAT/ACTS OVERRIDE - THIS SUPERSEDES CONFLICTING GENERIC
+PROFILE LINES ABOVE. The canonical W world is already supplied and MUST NOT be
+re-emitted. Beat `act.lines` contain A statements only. Never emit W, R, P, L,
+M, D, Q, or K. Six cameras are solved mechanically after act compilation.
+A subjects are spawned cast names only; never use a catalog code as a subject.

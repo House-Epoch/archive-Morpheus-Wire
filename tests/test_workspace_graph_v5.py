@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+import persistence.runtime as persistence_runtime
+from pipeline.ensemble.spec import PIPELINE_ENGINE
+from pipeline.graph.schema import NarrativeGraph, ProjectNode as LegacyProjectNode
+from pipeline.graph.store import GraphStore
+from pipeline.graph.v5.models import (
+    BeatNode,
+    CastNode,
+    DialogueLine,
+    LocationNode,
+    NarrativeGraphV5,
+    ProjectNode,
+    SceneNode,
+    stamp_content_hash,
+)
+from web.workspace_graph_data import load_workspace_graph_data
+from web.workspace_graph_v5 import (
+    create_direct_entity,
+    delete_direct_entity,
+    direct_script_status,
+    load_graph_v5,
+    patch_direct_graph_node,
+    render_script_markdown,
+)
+
+
+def _write_direct_graph(project_dir: Path) -> NarrativeGraphV5:
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": PIPELINE_ENGINE}),
+        encoding="utf-8",
+    )
+    graph = stamp_content_hash(
+        NarrativeGraphV5(
+            project=ProjectNode(
+                project_id="project_1",
+                title="Signal",
+                pipeline_engine=PIPELINE_ENGINE,
+                pipeline_spec_version="0.2.1",
+            ),
+            cast=[CastNode(cast_id="cast_nova", name="Nova")],
+            locations=[LocationNode(location_id="loc_atrium", name="Atrium")],
+            dialogue=[
+                DialogueLine(
+                    dialogue_id="dlg_1",
+                    speaker_id="cast_nova",
+                    text="The signal is here.",
+                )
+            ],
+            scenes=[
+                SceneNode(
+                    scene_id="scene_1",
+                    ordinal=1,
+                    title="Arrival",
+                    cast_ids=["cast_nova"],
+                    location_ids=["loc_atrium"],
+                    dialogue_ids=["dlg_1"],
+                )
+            ],
+            beats=[
+                BeatNode(
+                    beat_id="beat_1",
+                    scene_id="scene_1",
+                    ordinal=1,
+                    location_id="loc_atrium",
+                    initial_action="Nova enters the atrium.",
+                    resolving_action="She finds the source.",
+                    dialogue_ids=["dlg_1"],
+                    act={"status": "compiled", "lines": ["W: wait 1"]},
+                )
+            ],
+        )
+    )
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(graph.model_dump_json(indent=2), encoding="utf-8")
+    return graph
+
+
+def test_direct_graph_projects_authored_facts_and_preserves_legacy_media(tmp_path: Path) -> None:
+    _write_direct_graph(tmp_path)
+    legacy_path = tmp_path / "graph" / "narrative_graph.json"
+    legacy_path.write_text(
+        json.dumps(
+            {
+                "cast": {
+                    "cast_nova": {
+                        "cast_id": "cast_nova",
+                        "name": "Stale Name",
+                        "reference_image_path": "cast/cast_nova.png",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    projected = load_workspace_graph_data(tmp_path)
+
+    assert projected["cast"]["cast_nova"]["name"] == "Nova"
+    assert projected["cast"]["cast_nova"]["reference_image_path"] == "cast/cast_nova.png"
+    assert projected["dialogue"]["dlg_1"]["speaker"] == "Nova"
+    assert projected["beats"]["beat_1"]["act"]["status"] == "compiled"
+
+
+def test_direct_script_is_rendered_from_beat_owned_act_output(tmp_path: Path) -> None:
+    graph = _write_direct_graph(tmp_path).model_dump(mode="json")
+
+    script = render_script_markdown(graph)
+
+    assert "## Scene 1: Arrival" in script
+    assert "**Nova:** The signal is here." in script
+    assert "```spatial\nW: wait 1\n```" in script
+    assert direct_script_status(graph, {"referencesApprovedAt": "now"}) == "script_review"
+
+
+def test_direct_authored_patch_updates_v5_and_marks_downstream_dirty(tmp_path: Path) -> None:
+    _write_direct_graph(tmp_path)
+
+    updated = patch_direct_graph_node(
+        tmp_path,
+        "cast",
+        "cast_nova",
+        {"display_name": "Nova Prime"},
+        reason="ui_graph_patch",
+    )
+    media_only = patch_direct_graph_node(
+        tmp_path,
+        "cast",
+        "cast_nova",
+        {"reference_image_path": "cast/new.png"},
+        reason="ui_media_patch",
+    )
+    graph = load_graph_v5(tmp_path)
+
+    assert updated is not None and updated["name"] == "Nova Prime"
+    assert media_only is None
+    assert graph["cast"][0]["name"] == "Nova Prime"
+    assert any(item["kind"] == "entity" and item["target_id"] == "cast_nova" for item in graph["dirty"])
+    assert any(item["kind"] == "act" and item["target_id"] == "beat_1" for item in graph["dirty"])
+    assert direct_script_status(graph, {"referencesApprovedAt": "now"}) == "generating_script"
+
+
+def test_direct_entity_create_and_delete_round_trip(tmp_path: Path) -> None:
+    _write_direct_graph(tmp_path)
+
+    created = create_direct_entity(
+        tmp_path,
+        "prop",
+        {"id": "prop_key", "name": "Signal Key", "appearance": "Black crystal"},
+    )
+
+    assert created is not None and created["prop_id"] == "prop_key"
+    assert delete_direct_entity(tmp_path, "prop", "prop_key")
+    assert load_graph_v5(tmp_path)["props"] == []
+
+
+def test_legacy_graph_store_does_not_overwrite_direct_v5_checkpoint(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _write_direct_graph(tmp_path)
+    v5_path = tmp_path / "graph" / "narrative_graph.v5.json"
+    before = v5_path.read_bytes()
+    monkeypatch.setattr(persistence_runtime, "schedule_graph_snapshot_sync", lambda *_args, **_kwargs: None)
+
+    GraphStore(tmp_path).save(
+        NarrativeGraph(project=LegacyProjectNode(project_id="project_1", title="Compatibility"))
+    )
+
+    assert v5_path.read_bytes() == before

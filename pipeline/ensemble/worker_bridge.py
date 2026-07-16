@@ -14,8 +14,18 @@ import signal
 import sys
 from pathlib import Path
 
+from pipeline.ensemble.spec import PIPELINE_ENGINE
+from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree
 
 DIRECT_PHASE_BY_UI_TARGET = {1: 1, 3: 2, 4: 3, 5: 4, 6: 5}
+DIRECT_PHASE_BY_OPERATION = {
+    "skeleton_generation": 1,
+    "preproduction_build": 2,
+    "reference_build": None,
+    "script_generation": 3,
+    "frame_generation": 4,
+    "video_generation": 5,
+}
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -23,14 +33,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--project-dir", required=True, type=Path)
     parser.add_argument("--project-id", required=True)
     parser.add_argument("--target-phase", required=True, type=int)
+    parser.add_argument("--operation", choices=tuple(DIRECT_PHASE_BY_OPERATION))
     parser.add_argument("--orchestrator-path", required=True, type=Path)
     parser.add_argument("--skeleton-only", action="store_true")
     parser.add_argument("--compat-through-export", action="store_true")
     return parser.parse_args(argv)
 
 
+def _direct_phase(args: argparse.Namespace) -> int | None:
+    if args.operation:
+        return DIRECT_PHASE_BY_OPERATION[args.operation]
+    return DIRECT_PHASE_BY_UI_TARGET.get(args.target_phase)
+
+
 def _ensemble_command(args: argparse.Namespace) -> list[str] | None:
-    direct_phase = DIRECT_PHASE_BY_UI_TARGET.get(args.target_phase)
+    direct_phase = _direct_phase(args)
     if direct_phase is None:
         return None
     command = [
@@ -50,7 +67,9 @@ def _ensemble_command(args: argparse.Namespace) -> list[str] | None:
     return command
 
 
-def _compatibility_command(args: argparse.Namespace) -> list[str]:
+def _compatibility_command(args: argparse.Namespace) -> list[str] | None:
+    if args.operation == "script_generation":
+        return None
     command = [sys.executable, str(args.orchestrator_path), "--project", args.project_id]
     if args.target_phase == 6 and args.compat_through_export:
         command.extend(["--resume", "--through-phase", "7"])
@@ -67,7 +86,7 @@ def _compatibility_command(args: argparse.Namespace) -> list[str]:
 
 
 async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Process]) -> int:
-    process = await asyncio.create_subprocess_exec(*command)
+    process = await asyncio.create_subprocess_exec(*command, **isolated_process_kwargs())
     active["process"] = process
     try:
         return await process.wait()
@@ -80,36 +99,51 @@ async def _main_async(args: argparse.Namespace) -> int:
     active: dict[str, asyncio.subprocess.Process] = {}
     loop = asyncio.get_running_loop()
 
+    stop_requested = asyncio.Event()
+
     def stop_child() -> None:
+        stop_requested.set()
         process = active.get("process")
         if process is not None and process.returncode is None:
-            process.terminate()
+            asyncio.create_task(terminate_process_tree(process))
 
-    for signum in (signal.SIGINT, signal.SIGTERM):
+    handled_signals = [signal.SIGINT, signal.SIGTERM]
+    if hasattr(signal, "SIGBREAK"):
+        handled_signals.append(signal.SIGBREAK)
+    for signum in handled_signals:
         try:
             loop.add_signal_handler(signum, stop_child)
         except (NotImplementedError, RuntimeError):
-            pass
+            try:
+                signal.signal(signum, lambda *_: loop.call_soon_threadsafe(stop_child))
+            except (OSError, ValueError):
+                pass
 
     ensemble = _ensemble_command(args)
     if ensemble is not None:
+        direct_phase = _direct_phase(args)
         print(
-            f"SUBSTAGE phase={args.target_phase} stage=ensemble_v3_1 "
-            f"label=Graph-v5_authoring_phase_{DIRECT_PHASE_BY_UI_TARGET[args.target_phase]}",
+            f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+            f"label=Graph-v5_authoring_phase_{direct_phase}",
             flush=True,
         )
         code = await _run_child(ensemble, active)
         if code != 0:
             return code
+        if stop_requested.is_set():
+            return 130
 
     if os.getenv("MORPHEUSWIRE_ENSEMBLE_BRIDGE_SKIP_COMPATIBILITY") == "1":
+        return 0
+    compatibility = _compatibility_command(args)
+    if compatibility is None:
         return 0
     print(
         f"SUBSTAGE phase={args.target_phase} stage=studio_media_compatibility "
         "label=Retained_Studio_media_adapter",
         flush=True,
     )
-    return await _run_child(_compatibility_command(args), active)
+    return await _run_child(compatibility, active)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -120,4 +154,9 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
-__all__ = ["DIRECT_PHASE_BY_UI_TARGET", "main", "parse_args"]
+__all__ = [
+    "DIRECT_PHASE_BY_OPERATION",
+    "DIRECT_PHASE_BY_UI_TARGET",
+    "main",
+    "parse_args",
+]

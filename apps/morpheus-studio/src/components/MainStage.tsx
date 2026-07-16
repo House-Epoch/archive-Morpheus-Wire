@@ -205,14 +205,14 @@ export function MainStage() {
           }}
         >
           <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
-            Context Review is ready
+            Outline Review is ready
           </span>
         </div>
         <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-          Review Your Materials
+          Review the Outline
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          Organize the idea, entity notes, and uploaded references before the next project step.
+          Check the scenes, cast, story events, and world structure before entity production begins.
         </p>
       </div>
 
@@ -227,7 +227,7 @@ export function MainStage() {
               <span /><span /><span />
             </div>
             <p style={{ color: 'var(--text-secondary)' }}>
-              Preparing context review...
+              Preparing outline review...
             </p>
           </div>
         )}
@@ -254,22 +254,22 @@ export function MainStage() {
           }}
         >
 	        <span style={{ fontSize: '13px', color: 'var(--accent)' }}>
-	            {isReferenceUploadCheckpoint ? 'Reference Upload is ready' : 'Script Review is ready'}
+	            {isReferenceUploadCheckpoint ? 'Entity Review is ready' : 'Script Review is ready'}
 	          </span>
 	        </div>
 	        <h2 style={{ fontSize: '28px', fontWeight: 600, marginBottom: '8px' }}>
-	          {isReferenceUploadCheckpoint ? 'Review Script and Add References' : 'Review the Script'}
+	          {isReferenceUploadCheckpoint ? 'Review Entities and Add References' : 'Review the Script'}
 	        </h2>
 	        <p style={{ color: 'var(--text-secondary)' }}>
 	          {isReferenceUploadCheckpoint
-	            ? 'Check the generated script, then upload any cast, location, or prop references before reference assets are created.'
-	            : 'Check the generated scene flow, cast, locations, props, dialogue, and frame plan before reference assets are created.'}
+	            ? 'Check the authored cast, locations, and props, then add any references before the missing identity grids are rendered.'
+	            : 'Check each scene, beat, dialogue line, and compiled spatial action before camera frames are created.'}
 	        </p>
 	      </div>
 
 	      {renderReferenceUploadPrompt()}
 
-      {scriptText || skeletonPlan ? (
+      {!isReferenceUploadCheckpoint && (scriptText || skeletonPlan) ? (
         <ShotListView
           skeletonPlan={skeletonPlan}
           scriptText={scriptText}
@@ -277,7 +277,7 @@ export function MainStage() {
           storyboardFrames={storyboardFrames}
           timelineFrames={timelineFrames}
         />
-      ) : (
+      ) : !isReferenceUploadCheckpoint ? (
         <div style={{ textAlign: 'center', padding: '40px' }}>
           <div className="loading-dots" style={{ justifyContent: 'center', marginBottom: '16px' }}>
             <span /><span /><span />
@@ -286,10 +286,12 @@ export function MainStage() {
             Preparing script review...
           </p>
         </div>
-      )}
+      ) : null}
 
       <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '13px', marginTop: '24px' }}>
-        Continue is available from the top-right navigation once the script is ready to approve.
+        {isReferenceUploadCheckpoint
+          ? 'Approve the entities when their authored details and optional uploads are ready.'
+          : 'Approve the script when its beats, dialogue, and spatial action are ready.'}
       </div>
     </div>
   );
@@ -316,7 +318,7 @@ export function MainStage() {
           Review Reference Assets
         </h2>
         <p style={{ color: 'var(--text-secondary)' }}>
-          Check the generated cast, location, and prop references before frame generation.
+          Check the generated cast, location, and prop references before script authoring.
         </p>
       </div>
 
@@ -541,6 +543,8 @@ export function MainStage() {
         return renderScriptApproval();
       case 'reference_review':
         return renderReferenceAssetApproval();
+      case 'script_review':
+        return renderScriptApproval();
       case 'timeline_review':
         return renderTimelineReview();
       case 'complete':

@@ -6,8 +6,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from pipeline.ensemble.spec import PIPELINE_OPERATIONS, uses_ensemble_engine
 
-def pipeline_status_for_phase(phase_number: int) -> str:
+
+def pipeline_status_for_phase(phase_number: int, job_name: str = "") -> str:
+    if job_name == "script_generation":
+        return "generating_script"
     if phase_number <= 3:
         return "generating_assets"
     if phase_number == 4:
@@ -24,6 +28,8 @@ def default_job_name(job_name: str, target_phase: int) -> str:
         return "Spatial Scene Plan"
     if job_name == "reference_build" or target_phase == 4:
         return "Entity Reference Rendering"
+    if job_name == "script_generation":
+        return "Script Authoring"
     if job_name == "frame_generation" or target_phase == 5:
         return "Spatial Camera Frames"
     if job_name == "video_generation" or target_phase == 6:
@@ -44,6 +50,8 @@ def default_job_running_message(job_name: str, target_phase: int, active_phase: 
         return "Validating the spatial scene graph..."
     if job_name == "reference_build" or target_phase == 4:
         return "Rendering entity reference images..."
+    if job_name == "script_generation":
+        return "Writing beats and spatial action..."
     if job_name == "frame_generation" or target_phase == 5:
         return "Generating six spatial camera frames per beat..."
     if job_name == "video_generation" or target_phase == 6:
@@ -58,6 +66,8 @@ def default_job_complete_message(job_name: str, target_phase: int) -> str:
         return "Spatial scene plan completed"
     if job_name == "reference_build" or target_phase == 4:
         return "Entity reference rendering completed"
+    if job_name == "script_generation":
+        return "Script authoring completed"
     if job_name == "frame_generation" or target_phase == 5:
         return "Spatial camera frames completed"
     if job_name == "video_generation" or target_phase == 6:
@@ -67,11 +77,16 @@ def default_job_complete_message(job_name: str, target_phase: int) -> str:
     return "Pipeline phases completed"
 
 
-def stop_phase_and_approvals_for_target_phase(target_phase: int) -> tuple[int, tuple[str, ...]] | None:
+def stop_phase_and_approvals_for_target_phase(
+    target_phase: int,
+    operation: str = "",
+) -> tuple[int, tuple[str, ...]] | None:
+    if operation == "script_generation":
+        return 5, ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt")
     if target_phase >= 6:
-        return 6, ("timelineApprovedAt", "videoApprovedAt")
+        return 6, ("videoApprovedAt",)
     if target_phase == 5:
-        return 5, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+        return 5, ("timelineApprovedAt", "videoApprovedAt")
     return None
 
 
@@ -81,6 +96,7 @@ def build_pipeline_job_command(
     orchestrator_path: Path,
     project_id: str,
     target_phase: int,
+    operation: str = "",
     skeleton_only: bool = False,
     project_dir: Path | None = None,
 ) -> list[str]:
@@ -90,7 +106,7 @@ def build_pipeline_job_command(
             config = json.loads(config_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             config = {}
-        if str(config.get("pipelineEngine") or "") == "ensemble_v3_1":
+        if uses_ensemble_engine(config):
             command = [
                 executable,
                 "-m",
@@ -104,6 +120,8 @@ def build_pipeline_job_command(
                 "--orchestrator-path",
                 str(orchestrator_path),
             ]
+            if operation in PIPELINE_OPERATIONS:
+                command.extend(["--operation", operation])
             if skeleton_only:
                 command.append("--skeleton-only")
             if target_phase == 6:

@@ -1,4 +1,4 @@
-"""CLI for the direct Morpheus Wire v3.1 graph-v5 pipeline."""
+"""CLI for the direct Morpheus Wire v0.2.1 graph-v5 pipeline."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Morpheus Wire v3.1 direct graph-v5 ensemble runner"
+        description="Morpheus Wire v0.2.1 direct graph-v5 ensemble runner"
     )
     parser.add_argument("--project-dir", required=True, type=Path)
     parser.add_argument("--from-phase", type=int, choices=range(0, 6), default=0)
@@ -32,7 +32,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--approval-actor", default="")
     parser.add_argument(
         "--approve-gate",
-        choices=("outline", "entity", "references", "timeline", "video"),
+        choices=("outline", "entity", "references", "script", "timeline", "video"),
         help="Approve one existing checkpoint gate without running a phase",
     )
     parser.add_argument("--no-auto-curate", action="store_true")

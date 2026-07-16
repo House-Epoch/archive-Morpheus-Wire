@@ -1,1 +1,2 @@
 *.sh text eol=lf
+docs/morpheus_wire_v0.2.1.md -whitespace

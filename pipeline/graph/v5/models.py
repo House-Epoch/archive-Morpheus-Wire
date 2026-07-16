@@ -18,7 +18,7 @@ CameraRole = Literal[
     "close_emotion",
     "detail_insert",
 ]
-GateName = Literal["outline", "entity", "references", "timeline", "video"]
+GateName = Literal["outline", "entity", "references", "script", "timeline", "video"]
 GateStatus = Literal["pending", "approved", "revoked"]
 DirtyKind = Literal[
     "world",
@@ -77,12 +77,17 @@ class ApprovalGate(_Strict):
 
 
 def _default_gates() -> list[ApprovalGate]:
-    return [ApprovalGate(name=name) for name in ("outline", "entity", "references", "timeline", "video")]
+    return [
+        ApprovalGate(name=name)
+        for name in ("outline", "entity", "references", "script", "timeline", "video")
+    ]
 
 
 class ProjectNode(_Strict):
     project_id: str = Field(min_length=1)
     title: str = ""
+    pipeline_engine: str = ""
+    pipeline_spec_version: str = ""
     scope: Literal["film", "comic", "trailer", "music_video"] = "film"
     creativity: Literal["strict", "balanced", "creative"] = "balanced"
     media_style: str = ""
@@ -517,8 +522,15 @@ class NarrativeGraphV5(_Strict):
         gate_names = [gate.name for gate in self.project.gates]
         if len(gate_names) != len(set(gate_names)):
             raise ValueError("project approval gates must be unique")
-        if set(gate_names) != {"outline", "entity", "references", "timeline", "video"}:
-            raise ValueError("project must carry the five canonical approval gates")
+        if set(gate_names) != {
+            "outline",
+            "entity",
+            "references",
+            "script",
+            "timeline",
+            "video",
+        }:
+            raise ValueError("project must carry the six canonical approval gates")
         for narrative in self.story.narratives:
             _require_subset(narrative.event_ids, event_ids, f"narrative {narrative.narrative_id} events")
         for location in self.locations:

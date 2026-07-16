@@ -39,7 +39,7 @@ function derivePollingAction(
   if (!projectStatus) return 'idle';
 
   const REVIEW_SET = new Set<string>([
-    'skeleton_review', 'entity_review', 'reference_review', 'timeline_review',
+    'skeleton_review', 'entity_review', 'reference_review', 'script_review', 'timeline_review',
   ]);
   if (REVIEW_SET.has(projectStatus)) return 'review';
 
@@ -47,6 +47,7 @@ function derivePollingAction(
     switch (projectStatus) {
       case 'generating_assets': return 'generating_assets';
       case 'generating_references': return 'generating_references';
+      case 'generating_script': return 'generating_script';
       case 'generating_frames': return 'generating_frames';
       case 'generating_video': return 'generating_video';
     }
@@ -63,6 +64,8 @@ const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'entity_review',
   'generating_references',
   'reference_review',
+  'generating_script',
+  'script_review',
   'generating_frames',
   'timeline_review',
   'generating_video',
@@ -73,6 +76,7 @@ const REVIEW_STATUSES = new Set<ProjectStatus>([
   'skeleton_review',
   'entity_review',
   'reference_review',
+  'script_review',
   'timeline_review',
 ]);
 
@@ -113,7 +117,7 @@ export function ProjectWorkspace() {
       worker.status === 'idle' ||
       worker.status === 'error',
   );
-  const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_frames', 'generating_video'].includes(
+  const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_script', 'generating_frames', 'generating_video'].includes(
     projectStatus ?? '',
   );
   const isActiveGeneration =
@@ -161,7 +165,7 @@ export function ProjectWorkspace() {
       injectedCheckpointKeysRef.current.delete(`${projectId}:${previous}`);
     }
     const checkpointByStatus: Partial<Record<ProjectStatus, {
-      gate: Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'timeline'>;
+      gate: Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline'>;
       content: string;
       actions: Array<'new_seed' | 'edit' | 'accept'>;
     }>> = {
@@ -172,14 +176,19 @@ export function ProjectWorkspace() {
       },
 	      reference_review: {
 	        gate: 'references',
-	        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
+	        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin script authoring.',
 	        actions: ['edit', 'accept'],
 	      },
 	      entity_review: {
 	        gate: 'entity_review',
-	        content: 'Reference upload is ready. Review the script, open Cast, Locations, or Props, upload any reference images you already have, then accept to generate the missing reference assets.',
+	        content: 'Entity review is ready. Open Cast, Locations, or Props, review the authored entities, upload any references you already have, then accept to generate the missing reference assets.',
 	        actions: ['edit', 'accept'],
 	      },
+      script_review: {
+        gate: 'script',
+        content: 'The script and spatial action are ready. Review every scene and beat, request changes, or accept the script to generate camera frames.',
+        actions: ['edit', 'accept'],
+      },
       timeline_review: {
         gate: 'timeline',
         content: 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',

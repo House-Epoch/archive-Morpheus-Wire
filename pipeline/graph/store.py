@@ -410,22 +410,32 @@ class GraphStore:
 
         if graph_schema_mode in {"5", "v5", "dual"}:
             from pipeline.graph.v5.adapters import v3_to_v5
+            from pipeline.ensemble.spec import uses_ensemble_engine
 
-            authored_v5 = v3_to_v5(g)
             v5_path = self.graph_dir / "narrative_graph.v5.json"
-            fd_v5, tmp_v5 = tempfile.mkstemp(
-                dir=str(self.graph_dir), suffix=".tmp", prefix="graph_v5_"
-            )
+            onboarding_path = self.project_dir / "source_files" / "onboarding_config.json"
             try:
-                with os.fdopen(fd_v5, "w", encoding="utf-8") as stream:
-                    stream.write(authored_v5.model_dump_json(indent=2))
-                    stream.write("\n")
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(tmp_v5, v5_path)
-            except BaseException:
-                Path(tmp_v5).unlink(missing_ok=True)
-                raise
+                onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                onboarding = {}
+            # The direct ensemble owns graph-v5. Its retained media adapter may
+            # still save graph-v3 paths, but must never project that compatibility
+            # graph back over the authored v5 checkpoint.
+            if not (v5_path.is_file() and uses_ensemble_engine(onboarding)):
+                authored_v5 = v3_to_v5(g)
+                fd_v5, tmp_v5 = tempfile.mkstemp(
+                    dir=str(self.graph_dir), suffix=".tmp", prefix="graph_v5_"
+                )
+                try:
+                    with os.fdopen(fd_v5, "w", encoding="utf-8") as stream:
+                        stream.write(authored_v5.model_dump_json(indent=2))
+                        stream.write("\n")
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(tmp_v5, v5_path)
+                except BaseException:
+                    Path(tmp_v5).unlink(missing_ok=True)
+                    raise
 
         self._graph = g
 

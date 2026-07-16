@@ -1,3 +1,4 @@
-Prop reference. Style: {style_token_qualities}. Subject: {prop_description}.
-State: {state_description}. Isolated three-quarter view on a neutral background
-with even lighting.
+Prop reference render. Style: {style_token_qualities}.
+Subject: {prop.name} — {appearance}. Function: {function}.
+[if state] State "{state.tag}": {appearance_delta}.
+Isolated on plain neutral background, three-quarter view, even lighting.

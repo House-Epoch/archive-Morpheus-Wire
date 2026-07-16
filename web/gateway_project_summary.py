@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from web.workspace_graph_v5 import direct_script_status, load_graph_v5
+
 from fastapi import HTTPException
 
 from web.workspace_api import (
@@ -175,6 +177,12 @@ def derive_workflow_status(
 
     invalidations = _normalize_pipeline_invalidations(workspace_state.get("pipelineInvalidations"))
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
+    script_status = direct_script_status(load_graph_v5(project_dir), approvals)
+    if script_status is not None:
+        return {
+            "status": script_status,
+            "progress": max(progress, 58 if script_status == "generating_script" else 66),
+        }
     if invalidations:
         dirty_status = resolve_dirty_phase_status(
             approvals,
@@ -210,6 +218,7 @@ def current_gate_for_status(status: str) -> str | None:
         "skeleton_review": "skeleton",
         "entity_review": "entity_review",
         "reference_review": "references",
+        "script_review": "script",
         "timeline_review": "timeline",
     }
     return mapping.get(str(status or "").strip().lower())

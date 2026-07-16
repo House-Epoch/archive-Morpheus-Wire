@@ -1,6 +1,5 @@
-Render one beat clip from its ordered slot frames (cuts inside the clip), bound
-cast/prop states, sublocation reference, and prompt sheet; maximum seven images.
-Motion: {resolving_action}. End where the next beat begins. Native model audio
-carries dialogue/SFX. Hold authored compositions unless motion says otherwise.
-Performance: {performance_notes}.
-Duration {duration_target}s, clamped 1–10; Whisper completion follows.
+Input: active frame for beat {beat_id} (start image), cast references for {cast_visible}.
+Motion: {beat.resolving_action}. End the motion where the next beat's staging begins.
+[if dialogue] Performance: {speaker} delivers the line with matching mouth movement and demeanor.
+Camera: hold the frame's composition; motion belongs to subjects, not the camera, unless the resolving action states otherwise.
+Style continuity: {style_token_qualities}. Duration target: {s}s.

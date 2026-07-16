@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from web.workspace_graph_v5 import direct_script_status, load_graph_v5
+
 from pipeline.frame_contract import frame_is_ready
 from pipeline.phase6_transitions import (
     required_transition_pair_ids,
@@ -155,6 +157,7 @@ CHECKPOINT_PROGRESS = {
     "skeleton_review": 20,
     "entity_review": 42,
     "reference_review": 58,
+    "script_review": 66,
     "timeline_review": 75,
     "complete": 100,
 }
@@ -821,13 +824,15 @@ def _approval_ladder_flags(approvals: dict[str, Any]) -> dict[str, bool]:
     approvals = approvals or {}
     video = bool(approvals.get("videoApprovedAt"))
     timeline = bool(approvals.get("timelineApprovedAt") or video)
-    references = bool(approvals.get("referencesApprovedAt") or timeline)
+    script = bool(approvals.get("scriptApprovedAt") or timeline)
+    references = bool(approvals.get("referencesApprovedAt") or script)
     pre_assets = bool(approvals.get("preAssetsApprovedAt") or references)
     skeleton = bool(approvals.get("skeletonApprovedAt") or pre_assets)
     return {
         "skeleton": skeleton,
         "pre_assets": pre_assets,
         "references": references,
+        "script": script,
         "timeline": timeline,
         "video": video,
     }
@@ -1068,6 +1073,10 @@ def _status_from_phase_files(
         "in_progress",
         "complete",
     }
+
+    script_status = direct_script_status(load_graph_v5(project_dir), approvals)
+    if script_status is not None:
+        return script_status, max(progress, 58 if script_status == "generating_script" else 66)
 
     # Dirty-phase resolution is delegated to the shared helper so the
     # web_gateway and sidecar produce identical statuses for the same

@@ -22,7 +22,6 @@ ROLE_CONTRACTS: dict[str, tuple[str, str]] = {
     "prop": ("phase2/prop.md", "prop_schema"),
     "spatial": ("phase2/spatial_build.md", "spatial_3d_location_schema"),
     "beat": ("phase3/beat.md", "beat_schema"),
-    "act": ("phase3/act_operation.md", "act_schema"),
     "frame_validator": ("phase4/frame_validator.md", "frame_validator_schema"),
     "trailer_cut": ("phase5/trailer_cut.md", "trailer_cut_schema"),
     "page_batch": ("phase5/page_batch.md", "page_batch_schema"),
@@ -34,6 +33,8 @@ class PromptStack:
     role: str
     contract_name: str
     system_prompt: str
+    context_preamble: str
+    directive: str
     schema: dict[str, Any]
     stack_hash: str
     source_paths: tuple[str, ...]
@@ -54,7 +55,7 @@ def _hash(parts: list[str]) -> str:
 
 
 def read_prompt_module(relative: str) -> str:
-    """Read one editable v3.1 prompt module from the central prompt root."""
+    """Read one editable v0.2.1 prompt module from the central prompt root."""
     return _read(relative)
 
 
@@ -94,34 +95,47 @@ def assemble_prompt_stack(
         f"shared/B_fidelity/{creativity}.md",
         "shared/C_rationality.md",
     ]
-    general = [
+    core = [
         *(_read(path) for path in general_paths),
         schema_block,
-        _read(role_path),
         style,
     ]
-    source_paths = [*general_paths, role_path, "shared/E_style.md"]
+    source_paths = [
+        *general_paths,
+        "shared/E_style.md",
+        "shared/F_context.md",
+        role_path,
+    ]
     if role == "spatial":
-        parts = [_read("spatial3d/BUILD.prompt.txt"), *general]
-        source_paths.insert(0, "spatial3d/BUILD.prompt.txt")
-    elif role == "act":
+        parts = [*core, _read("spatial3d/BUILD.prompt.txt")]
+        source_paths.append("spatial3d/BUILD.prompt.txt")
+    elif role == "beat":
         override_path = "phase3/act_override.md"
         parts = [
+            *core,
             _read("spatial3d/ACTS.prompt.txt"),
-            *general,
             _read(override_path),
         ]
-        source_paths = ["spatial3d/ACTS.prompt.txt", *source_paths, override_path]
+        source_paths = [*source_paths, "spatial3d/ACTS.prompt.txt", override_path]
     else:
-        parts = general
+        parts = core
     system_prompt = "\n\n".join(parts)
+    context_preamble = _read("shared/F_context.md")
+    directive = _read(role_path)
     stack_hash = _hash(
-        [system_prompt, json.dumps(schema, sort_keys=True, separators=(",", ":"))]
+        [
+            system_prompt,
+            context_preamble,
+            directive,
+            json.dumps(schema, sort_keys=True, separators=(",", ":")),
+        ]
     )
     return PromptStack(
         role=role,
         contract_name=contract_name,
         system_prompt=system_prompt,
+        context_preamble=context_preamble,
+        directive=directive,
         schema=schema,
         stack_hash=stack_hash,
         source_paths=tuple(source_paths),

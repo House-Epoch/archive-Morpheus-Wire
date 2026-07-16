@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -163,17 +164,25 @@ RESPONSES = {
                 "prop_states": [{"entity_id": "prop_lantern", "state_tag": "base", "base_reset": False}],
                 "duration_target": 5.0,
                 "narration": "",
+                "act": {
+                    "t": 0.0,
+                    "lines": [
+                        "A @t=0 Mara pose=idle",
+                        "A @t=2 Mara pose=idle",
+                    ],
+                },
             }
         ],
         "assumptions": [],
         "missing_dependencies": [],
     },
-    "act_schema": {
-        "source": "A @t=0 Mara pose=idle\nA @t=2 Mara pose=idle\n",
-        "assumptions": [],
-        "missing_dependencies": [],
-    },
 }
+
+
+def _context_json(prompt: str) -> dict:
+    match = re.search(r"<context_json>\s*(.*?)\s*</context_json>", prompt, re.DOTALL)
+    assert match is not None
+    return json.loads(match.group(1))
 
 
 class FakeClient:
@@ -221,7 +230,7 @@ class EvidenceRepairClient(FakeClient):
         if self.story_attempts == 1:
             payload["key_events"][0]["evidence"][0]["excerpt"] = "a paraphrase"
         else:
-            repair = json.loads(kwargs["prompt"])
+            repair = _context_json(kwargs["prompt"])
             assert repair["rejected_output"]["key_events"][0]["evidence"][0]["excerpt"] == "a paraphrase"
         return payload
 
@@ -239,7 +248,7 @@ class BeatBindingRepairClient(FakeClient):
         if self.beat_attempts == 1:
             payload["beats"][0]["cast_states"][0]["state_tag"] = "standing"
         else:
-            repair = json.loads(kwargs["prompt"])
+            repair = _context_json(kwargs["prompt"])
             assert (
                 repair["rejected_beat_output"]["beats"][0]["cast_states"][0][
                     "state_tag"
@@ -297,7 +306,7 @@ def test_v31_runner_builds_direct_graph_and_stops_before_paid_media(tmp_path: Pa
     assert len(graph.locations[0].camera_views) == 9
     assert "media generation awaits explicit cost confirmation" in result.phase5_blockers
     assert client.calls.count("beat_schema") == 1
-    assert client.calls.count("act_schema") == 1
+    assert "act_schema" not in client.calls
 
     report = json.loads(Path(result.report_path).read_text(encoding="utf-8"))
     assert report["schemaVersion"] == 2
@@ -383,12 +392,10 @@ def test_beat_binding_repair_uses_declared_state_catalog(tmp_path: Path) -> None
     assert result.completed_phases == (0, 1, 2, 3)
     beat_calls = [item for item in result.agent_calls if item.role == "beat"]
     assert [item.downstream_validation for item in beat_calls] == ["failed", "passed"]
-    assert next(
-        item for item in result.agent_calls if item.role == "act"
-    ).downstream_validation == "passed"
+    assert beat_calls[-1].downstream_validation == "passed"
     report = json.loads(Path(result.report_path).read_text(encoding="utf-8"))
     assert any(
-        item[0] == "shared/G_directives/beat_binding_repair.md"
+        item[0] == "shared/G_directives/beat_repair.md"
         for item in report["promptInventory"]["modules"]
     )
 

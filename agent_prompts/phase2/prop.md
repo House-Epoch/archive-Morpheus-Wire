@@ -1,3 +1,6 @@
-You are the Prop department. Fulfill the prop schema for every prop the approved
-scenes reference or require. Separate permanent appearance/function from state
-variants. Each state needs a stable tag, appearance delta, and trigger.
+MODULE G - PROP DIRECTIVE
+
+Fulfill `prop_schema` for every prop referenced or required by the approved
+scenes. Separate canonical appearance and narrative function from state deltas.
+Each state needs a stable tag, a concrete appearance delta, and the story
+trigger that activates it. Preserve every scene-declared `prop_*` ID exactly.

@@ -1,4 +1,4 @@
-Compose one comic page from the assigned scene frames and dialogue map in style
-{style_token_qualities}. Choose panel count/size for pacing; read left-to-right,
-top-to-bottom. Letter dialogue balloons and sound cues. Preserve character
-identity across panels. No annotation text in output.
+Input: {n} frames from beats {beat_ids} in story order, plus cast references.
+Compose a single comic page in style {style_token_qualities}. Panel count and layout: {compositor_layout}. Reading order left-right, top-bottom.
+Dialogue as lettered balloons: {speaker -> line}. Onomatopoeia where resolving actions imply impact/sound.
+Consistent character appearance with references across all panels. No annotation text in output.

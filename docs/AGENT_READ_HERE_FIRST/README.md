@@ -5,7 +5,7 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 ## Read Order
 
-1. `../morpheus_wire_v3.1.md` — controlling product/pipeline truth
+1. `../morpheus_wire_v0.2.1.md` — controlling product/pipeline truth
 2. `../Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented runtime map
 3. `PIPELINE_STAGE_CONTRACTS.md` — retained queue/transaction constraints
 4. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
@@ -15,11 +15,11 @@ It replaces the prior accumulated notes with the current rebuild contract.
 8. `AGENT_OPERATING_RULES.md`
 
 `CANONICAL_REBUILD_ARCHITECTURE.md` is historical. Do not use its legacy
-manifest/node-REP orchestration where it conflicts with v3.1.
+manifest/node-REP orchestration where it conflicts with v0.2.1.
 
 ## Source Of Truth
 
-- Product and pipeline: `docs/morpheus_wire_v3.1.md`
+- Product and pipeline: `docs/morpheus_wire_v0.2.1.md`
 - Implemented direct runtime: `docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md`
 - Native spatial runtime: `docs/Architecture/NATIVE_3D_ENGINE.md`
 - Workflow ledger and integrity runtime:
@@ -35,6 +35,10 @@ manifest/node-REP orchestration where it conflicts with v3.1.
 ## Required Architecture Refresh
 
 After substantial code changes or architecture decisions, refresh the repo snapshot:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\Update-ArchitecturalReport.ps1
+```
 
 ```bash
 bash docs/Architecture/run_architecture_reports.sh
@@ -81,7 +85,7 @@ count, schema size, message count, and image count. Replicate and xAI image /
 video generation rows stamp media kind, prompt size, reference-image counts,
 resolution, duration, and output asset path metadata.
 
-For v3.1, `reports/ensemble_run.json` and
+For v0.2.1, `reports/ensemble_run.json` and
 `reports/ensemble_artifacts.json` add per-call prompt hashes, validation,
 artifact hashes/sizes, token buckets, and cost provenance. Prefer an exact
 provider-reported charge when supplied; otherwise label the rate-card amount

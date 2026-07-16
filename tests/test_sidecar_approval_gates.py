@@ -21,11 +21,13 @@ def test_approval_key_maps_gate_aliases() -> None:
     assert approval_key("skeleton") == "skeletonApprovedAt"
     assert approval_key("entity_review") == "preAssetsApprovedAt"
     assert approval_key("reference") == "referencesApprovedAt"
+    assert approval_key("script_review") == "scriptApprovedAt"
     assert approval_key("missing") is None
     assert implied_approval_keys("timeline") == (
         "skeletonApprovedAt",
         "preAssetsApprovedAt",
         "referencesApprovedAt",
+        "scriptApprovedAt",
         "timelineApprovedAt",
     )
 
@@ -34,6 +36,7 @@ def test_current_gate_for_approval_gate_maps_aliases() -> None:
     assert current_gate_for_approval_gate("entity") == "entity_review"
     assert current_gate_for_approval_gate("pre_assets") == "entity_review"
     assert current_gate_for_approval_gate("references") == "references"
+    assert current_gate_for_approval_gate("script") == "script_review"
     assert current_gate_for_approval_gate("video") == "video"
     assert current_gate_for_approval_gate("missing") is None
 
@@ -41,6 +44,7 @@ def test_current_gate_for_approval_gate_maps_aliases() -> None:
 def test_approval_keys_to_revoke_clears_selected_and_downstream_rungs() -> None:
     assert approval_keys_to_revoke("references") == (
         "referencesApprovedAt",
+        "scriptApprovedAt",
         "timelineApprovedAt",
         "videoApprovedAt",
     )
@@ -51,6 +55,7 @@ def test_target_phase_threshold_for_gate_revoke_maps_downstream_work() -> None:
     assert target_phase_threshold_for_gate_revoke("skeleton") == 2
     assert target_phase_threshold_for_gate_revoke("pre_asset") == 4
     assert target_phase_threshold_for_gate_revoke("references") == 5
+    assert target_phase_threshold_for_gate_revoke("script") == 5
     assert target_phase_threshold_for_gate_revoke("timeline") == 6
     assert target_phase_threshold_for_gate_revoke("video") == 6
 
@@ -87,6 +92,7 @@ def test_apply_gate_approval_backfills_prior_gate_approvals() -> None:
         "skeletonApprovedAt": "2026-05-14T12:00:00+00:00",
         "preAssetsApprovedAt": "2026-05-14T12:00:00+00:00",
         "referencesApprovedAt": "2026-05-14T12:00:00+00:00",
+        "scriptApprovedAt": "2026-05-14T12:00:00+00:00",
         "timelineApprovedAt": "2026-05-14T12:00:00+00:00",
     }
 

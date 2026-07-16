@@ -1,4 +1,7 @@
-You are the Story department. Fulfill the story schema for the frozen source.
-You are the sole author of `evt_*` event nodes. Emit an ordered key-event list
-and `nar_*` narratives that reference those event IDs. No other department may
-duplicate event summaries as authored facts.
+MODULE G - STORY DIRECTIVE
+
+Fulfill `story_schema` for the supplied source. Identify the complete narrative
+shape, synopsis, ordered key events, and identifiable throughlines. You are the
+sole author of `evt_*` event nodes. Emit `nar_*` narratives that reference
+those exact event IDs. No other department may duplicate event summaries as
+authored facts.

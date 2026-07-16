@@ -56,12 +56,31 @@ def test_route_stats_aggregates_errors_and_duration():
     ]
 
 
+def test_artifact_stats_requires_every_beat_act_to_be_compiled(tmp_path):
+    graph = {
+        "beats": {
+            "beat-1": {"act": {"status": "compiled"}},
+            "beat-2": "malformed",
+        }
+    }
+
+    stats = workspace_ui_report._artifact_stats(tmp_path, graph, {})
+
+    assert stats["scriptReady"] is False
+
+    graph["beats"]["beat-2"] = {"act": {"status": "compiled"}}
+    stats = workspace_ui_report._artifact_stats(tmp_path, graph, {})
+
+    assert stats["scriptReady"] is True
+
+
 def test_ui_break_findings_flag_missing_approved_artifacts():
     findings = workspace_ui_report._ui_break_findings(
         {
             "approvals": {
                 "skeletonApprovedAt": "now",
                 "referencesApprovedAt": "now",
+                "scriptApprovedAt": "now",
                 "timelineApprovedAt": "now",
                 "videoApprovedAt": "now",
             }
@@ -71,6 +90,7 @@ def test_ui_break_findings_flag_missing_approved_artifacts():
             "hasSkeleton": False,
             "hasCreativeOutput": False,
             "hasGraph": True,
+            "scriptReady": False,
             "castReferenceCount": 0,
             "locationReferenceCount": 0,
             "propReferenceCount": 0,
@@ -90,6 +110,7 @@ def test_ui_break_findings_flag_missing_approved_artifacts():
         "approved_without_skeleton",
         "approved_without_creative_output",
         "approved_without_references",
+        "approved_without_script",
         "approved_without_frames",
         "approved_without_clips",
     }.issubset(codes)

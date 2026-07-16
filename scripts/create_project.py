@@ -29,6 +29,7 @@ from core.morpheuswire_contracts import (
     default_dialogue_workflow,
 )
 from pipeline.source_normalization import persist_normalized_source
+from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_ENGINE_ALIASES
 
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env")
@@ -81,7 +82,7 @@ def create_project(
     project_scope: str = "film",
     media_style: str = "live_clear",
     pipeline_type: str = "story_upload",
-    pipeline_engine: str = "ensemble_v3_1",
+    pipeline_engine: str = PIPELINE_ENGINE,
 ) -> Path:
     project_dir = PROJECTS_DIR / project_id
 
@@ -254,9 +255,9 @@ def main():
                         help="Pipeline entry type")
     parser.add_argument(
         "--pipeline-engine",
-        default="ensemble_v3_1",
-        choices=["ensemble_v3_1", "legacy_v2"],
-        help="Execution engine; v3.1 direct graph ensemble is the default",
+        default=PIPELINE_ENGINE,
+        choices=[*sorted(PIPELINE_ENGINE_ALIASES), "legacy_v2"],
+        help="Execution engine; the v0.2.1 direct graph ensemble is the default",
     )
     args = parser.parse_args()
 

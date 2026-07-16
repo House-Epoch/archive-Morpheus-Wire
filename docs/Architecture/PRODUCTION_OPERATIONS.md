@@ -31,7 +31,7 @@ Studio
      -> pipeline job queue (claim authority)
         -> worker claim + heartbeat + cancellation ownership checks
            -> internal sidecar (shared-secret authenticated)
-           -> ensemble_v3_1: direct graph-v5 named-agent phases
+           -> ensemble_v0_2_1: direct graph-v5 named-agent phases
               -> pre-release compatibility renderer for current Studio media surfaces
            -> retained projects: pipeline/orchestrator.py Stage 0-7 registry
            -> local shadow ledger + content-addressed objects
@@ -46,7 +46,8 @@ the deployment-scoped shared secret in hosted environments. The same secret
 value must be configured on every service that calls or serves the internal
 API. It is never a browser/Vite variable and must never be logged.
 
-Projects marked `pipelineEngine: ensemble_v3_1` run the direct graph-v5 phase
+Projects marked `pipelineEngine: ensemble_v0_2_1` (or the migration alias
+`ensemble_v3_1`) run the direct graph-v5 phase
 before the retained renderer is invoked for the current Studio reference,
 media, and export surfaces. This is disclosed as a pre-release compatibility
 bridge; it is not a native-v5 paid-media cutover. Unmarked existing projects
@@ -147,7 +148,7 @@ Every provider attempt records content-free fields sufficient for correlation:
 - non-reversible content hashes;
 - output logical path, token usage, and attributed cost.
 
-For v3.1 calls the usage record also distinguishes an exact provider-reported
+For v0.2.1 calls the usage record also distinguishes an exact provider-reported
 charge from a rate-card estimate or an unpriced call. Reasoning and cached-input
 tokens are disclosed as subsets and are not double-counted in total tokens.
 `reports/ensemble_artifacts.json` independently hashes and measures all output

@@ -32,7 +32,7 @@ import {
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
 
-function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'timeline'> | null {
+function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline'> | null {
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
@@ -41,6 +41,9 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
   }
   if (status === 'reference_review') {
     return 'references';
+  }
+  if (status === 'script_review') {
+    return 'script';
   }
   if (status === 'timeline_review') {
     return 'timeline';

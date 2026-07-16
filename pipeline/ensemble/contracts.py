@@ -203,6 +203,11 @@ class StateBindingOutput(ContractModel):
     base_reset: bool
 
 
+class BeatActOutput(ContractModel):
+    t: float = Field(ge=0)
+    lines: list[str] = Field(min_length=1)
+
+
 class BeatOutput(ContractModel):
     id: str
     order: int = Field(ge=1)
@@ -217,17 +222,12 @@ class BeatOutput(ContractModel):
     prop_states: list[StateBindingOutput]
     duration_target: float = Field(gt=0)
     narration: str
+    act: BeatActOutput
 
 
 class BeatAgentOutput(ContractModel):
     scene_id: str
     beats: list[BeatOutput]
-    assumptions: list[str]
-    missing_dependencies: list[str]
-
-
-class ActAgentOutput(ContractModel):
-    source: str
     assumptions: list[str]
     missing_dependencies: list[str]
 
@@ -278,7 +278,6 @@ CONTRACTS: dict[str, type[ContractModel]] = {
     # Provider-safe alias: xAI schema names must begin with an ASCII letter.
     "spatial_3d_location_schema": SpatialAgentOutput,
     "beat_schema": BeatAgentOutput,
-    "act_schema": ActAgentOutput,
     "frame_validator_schema": FrameValidatorOutput,
     "trailer_cut_schema": TrailerCutOutput,
     "page_batch_schema": PageBatchOutput,

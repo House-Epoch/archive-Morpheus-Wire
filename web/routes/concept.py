@@ -184,7 +184,9 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
                 if requested_scope in {"film", "comic", "trailer"}
                 else "film"
             )
-        onboarding.setdefault("pipelineEngine", "ensemble_v3_1")
+        from pipeline.ensemble.spec import PIPELINE_ENGINE
+
+        onboarding.setdefault("pipelineEngine", PIPELINE_ENGINE)
         if payload.get("creativityLevel"):
             creativity = str(payload["creativityLevel"]).strip().lower()
             if creativity == "unbounded":

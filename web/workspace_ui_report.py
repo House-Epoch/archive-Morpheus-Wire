@@ -106,8 +106,16 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         frame_count,
     )
     graph_scene_count = len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0
+    graph_beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}
     # Hermetic skeleton uses ///Beats blocks before a graph exists.
-    beat_count = _count_manifest_marker_blocks(project_dir, "///Beats")
+    beat_count = max(len(graph_beats), _count_manifest_marker_blocks(project_dir, "///Beats"))
+    beat_records = list(graph_beats.values())
+    script_ready = bool(beat_records) and all(
+        isinstance(record, dict)
+        and isinstance(record.get("act"), dict)
+        and str(record["act"].get("status") or "") == "compiled"
+        for record in beat_records
+    )
     scene_count = max(graph_scene_count, beat_count)
     image_prompt_count = count((project_dir / "frames" / "prompts").glob("*_image.json"))
     video_prompt_count = count((project_dir / "video" / "prompts").glob("*_video.json"))
@@ -127,7 +135,11 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
             or (project_dir / "creative_output" / "manifest.md").exists()
         ),
         "hasCreativeOutput": (project_dir / "creative_output" / "creative_output.md").exists(),
-        "hasGraph": (project_dir / "graph" / "narrative_graph.json").exists(),
+        "hasGraph": (
+            (project_dir / "graph" / "narrative_graph.json").exists()
+            or (project_dir / "graph" / "narrative_graph.v5.json").exists()
+        ),
+        "scriptReady": script_ready,
         "hasDialogue": (project_dir / "dialogue.json").exists(),
         "castReferenceCount": cast_reference_count,
         "locationReferenceCount": location_reference_count,
@@ -209,6 +221,8 @@ def _ui_break_findings(workflow: dict[str, Any], artifacts: dict[str, Any], rout
         artifacts["castReferenceCount"] + artifacts["locationReferenceCount"] + artifacts["propReferenceCount"] == 0
     ):
         add("error", "approved_without_references", "References were approved but no cast/location/prop reference images exist.")
+    if approvals.get("scriptApprovedAt") and not artifacts.get("scriptReady"):
+        add("error", "approved_without_script", "Script was approved but no compiled Beat-owned spatial acts exist.")
     expected_frames = _safe_int(artifacts.get("expectedFrameCount") or artifacts.get("frameCount"), 0)
     if approvals.get("timelineApprovedAt") and expected_frames and artifacts["composedFrameCount"] < expected_frames:
         add(

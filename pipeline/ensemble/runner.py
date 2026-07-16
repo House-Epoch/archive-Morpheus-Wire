@@ -1,4 +1,4 @@
-"""Direct graph-v5 implementation of the Morpheus Wire v3.1 pipeline.
+"""Direct graph-v5 implementation of the Morpheus Wire v0.2.1 pipeline.
 
 This module owns M0-M6 orchestration.  It does not call the legacy map/cognition
 pipeline or adapt a v3/v4 graph.  Named agents author typed facts; state
@@ -34,7 +34,9 @@ from pipeline.ensemble.prompt_stack import (
     prompt_module_hash,
     read_prompt_module,
 )
+from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_SPEC_VERSION
 from pipeline.graph.v5.models import (
+    ApprovalGate,
     ActFrameRef,
     ActRef,
     BeatNode,
@@ -154,6 +156,37 @@ def _read_json(path: Path) -> dict[str, Any]:
     return value
 
 
+def _migrate_checkpoint_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Lift pre-v0.2.1 graph checkpoints into the six-gate contract."""
+    migrated = json.loads(json.dumps(payload))
+    project = migrated.setdefault("project", {})
+    project["pipeline_engine"] = PIPELINE_ENGINE
+    project["pipeline_spec_version"] = PIPELINE_SPEC_VERSION
+    gates = [item for item in project.get("gates") or [] if isinstance(item, dict)]
+    if not any(item.get("name") == "script" for item in gates):
+        references = next((item for item in gates if item.get("name") == "references"), {})
+        timeline = next((item for item in gates if item.get("name") == "timeline"), {})
+        has_frames = bool(migrated.get("frames"))
+        approved = has_frames or timeline.get("status") == "approved"
+        script_gate = {
+            "name": "script",
+            "status": "approved" if approved else "pending",
+            "revision": 1,
+            "approved_by": "v0.2.1-checkpoint-migration" if approved else "",
+            "approved_at": str(timeline.get("approved_at") or "") if approved else "",
+            "evidence_hash": str(references.get("evidence_hash") or "") if approved else "",
+        }
+        timeline_index = next(
+            (index for index, item in enumerate(gates) if item.get("name") == "timeline"),
+            len(gates),
+        )
+        gates.insert(timeline_index, script_gate)
+        project["gates"] = gates
+        if not approved and references.get("status") == "approved":
+            project["current_gate"] = "script"
+    return migrated
+
+
 ROLE_PHASES: dict[str, str] = {
     "world": "phase_1_outline",
     "story": "phase_1_outline",
@@ -162,7 +195,6 @@ ROLE_PHASES: dict[str, str] = {
     "prop": "phase_2_writer",
     "spatial": "phase_2_writer",
     "beat": "phase_3_graph",
-    "act": "phase_3_graph",
     "frame_validator": "phase_4_references",
     "trailer_cut": "phase_5_frames",
     "page_batch": "phase_5_frames",
@@ -170,7 +202,7 @@ ROLE_PHASES: dict[str, str] = {
 
 
 class EnsemblePipeline:
-    """Run the v3.1 graph-first ensemble against one project directory."""
+    """Run the v0.2.1 graph-first ensemble against one project directory."""
 
     def __init__(
         self,
@@ -232,10 +264,12 @@ class EnsemblePipeline:
                 self.approve_gate("entity", approval_actor or "automatic-validation")
                 self.approve_gate("references", approval_actor or "automatic-validation")
         if from_phase <= 3 <= through_phase:
-            self._require_gate("entity")
-            self.phase3_beats_and_acts()
-        if from_phase <= 4 <= through_phase:
             self._require_gate("references")
+            self.phase3_beats_and_acts()
+            if auto_approve:
+                self.approve_gate("script", approval_actor or "automatic-validation")
+        if from_phase <= 4 <= through_phase:
+            self._require_gate("script")
             self.phase4_frames(auto_curate_timeline=auto_curate_timeline)
             if auto_approve:
                 self.approve_gate("timeline", approval_actor or "automatic-validation")
@@ -297,7 +331,8 @@ class EnsemblePipeline:
         if set(freeze_by_path) != {Path(str(item)).as_posix() for item in self.config.get("sourceFiles") or []}:
             raise RuntimeError("frozen source set differs from onboarding declaration")
         self._source_context = source_context
-        self.graph = NarrativeGraphV5.model_validate_json(self.graph_path.read_text(encoding="utf-8"))
+        checkpoint = _migrate_checkpoint_payload(_read_json(self.graph_path))
+        self.graph = NarrativeGraphV5.model_validate(checkpoint)
         self._load_existing_call_ledger()
         phases = [0]
         if self.graph.scenes:
@@ -422,6 +457,8 @@ class EnsemblePipeline:
         project = ProjectNode(
             project_id=str(self.config.get("projectId") or self.project_dir.name),
             title=str(self.config.get("projectName") or self.project_dir.name),
+            pipeline_engine=PIPELINE_ENGINE,
+            pipeline_spec_version=PIPELINE_SPEC_VERSION,
             scope=scope,
             creativity=creativity,
             media_style=str(self.config.get("mediaStyle") or "live_clear"),
@@ -630,6 +667,12 @@ class EnsemblePipeline:
                 "sublocations": list(sublocations.values()),
                 "dialogue": dialogue,
                 "scenes": scenes,
+                "spatial_world": SpatialWorldNode(),
+                "beats": [],
+                "frames": [],
+                "video_clips": [],
+                "pages": [],
+                "dirty": [],
             }
         )
         self._save_graph(phase=1)
@@ -783,6 +826,11 @@ class EnsemblePipeline:
                 "locations": updated_locations,
                 "sublocations": updated_sublocations,
                 "spatial_world": spatial_world,
+                "beats": [],
+                "frames": [],
+                "video_clips": [],
+                "pages": [],
+                "dirty": [],
             }
         )
         self._save_graph(phase=2)
@@ -790,8 +838,14 @@ class EnsemblePipeline:
 
     def phase3_beats_and_acts(self) -> NarrativeGraphV5:
         graph = self._graph()
-        scene_contexts = [
-            {
+        documents: dict[str, CompiledSpatialDocument] = dict(self._build_documents)
+        for location in graph.locations:
+            if location.location_id not in documents:
+                documents[location.location_id] = compile_build(location.spatial.build_source)
+
+        scene_contexts = []
+        for scene in graph.scenes:
+            scene_contexts.append({
                 "scene": scene.model_dump(mode="json"),
                 "events": [
                     item.model_dump(mode="json") for item in graph.events if item.event_id in scene.event_ids
@@ -812,28 +866,64 @@ class EnsemblePipeline:
                     for item in graph.dialogue
                     if item.dialogue_id in scene.dialogue_ids
                 ],
-            }
-            for scene in graph.scenes
-        ]
+                "cast_spawn_map": {
+                    item.cast_id: item.name
+                    for item in graph.cast
+                    if item.cast_id in scene.cast_ids
+                },
+                "world_serializations": {
+                    location_id: documents[location_id].canonical_source
+                    for location_id in scene.location_ids
+                },
+            })
         with ThreadPoolExecutor(max_workers=min(self.max_workers, len(scene_contexts) or 1)) as pool:
             outputs = list(pool.map(lambda value: self._call("beat", value), scene_contexts))
-        repaired_outputs: list[ContractModel] = []
+        repaired_outputs: list[tuple[ContractModel, dict[str, CompiledSpatialDocument]]] = []
         for scene_context, initial_output in zip(scene_contexts, outputs, strict=True):
             output = initial_output
             for repair_attempt in range(1, 4):
-                binding_errors = self._beat_output_reference_errors(output, graph)
-                if not binding_errors:
+                errors = self._beat_output_reference_errors(output, graph)
+                compiled_acts: dict[str, CompiledSpatialDocument] = {}
+                for beat in output.beats:  # type: ignore[attr-defined]
+                    source = "\n".join(str(line).strip() for line in beat.act.lines if str(line).strip())
+                    invalid_prefixes = [
+                        line
+                        for line in source.splitlines()
+                        if line.strip() and not line.lstrip().startswith("A ")
+                    ]
+                    if invalid_prefixes:
+                        errors.append(
+                            f"beat {beat.id} act may contain A statements only: "
+                            + ", ".join(invalid_prefixes)
+                        )
+                        continue
+                    document = documents.get(beat.location_id)
+                    if document is None:
+                        errors.append(
+                            f"beat {beat.id} has no canonical world for {beat.location_id}"
+                        )
+                        continue
+                    try:
+                        compiled_acts[beat.id] = compile_acts(
+                            source,
+                            canonical_world=document.canonical_source,
+                        )
+                    except SpatialLangCompileError as exc:
+                        diagnostics = "; ".join(
+                            str(item.message) for item in exc.diagnostics
+                        ) or str(exc)
+                        errors.append(f"beat {beat.id} SpatialLang: {diagnostics}")
+                if not errors:
                     self._mark_call_downstream(output, "passed")
                     break
                 self._mark_call_downstream(
                     output,
                     "failed",
-                    ValueError("; ".join(binding_errors)),
+                    ValueError("; ".join(errors)),
                 )
                 if repair_attempt >= 3:
                     raise ValueError(
-                        "Beat Agent binding/reference repair failed: "
-                        + "; ".join(binding_errors)
+                        "Beat Agent contract repair failed: " + "; ".join(errors)
                     )
                 output = self._call(
                     "beat",
@@ -842,19 +932,20 @@ class EnsemblePipeline:
                         "rejected_beat_output": output.model_dump(mode="json"),
                         "contract_repair": {
                             "attempt": repair_attempt,
-                            "errors": binding_errors,
-                            "directive_path": "shared/G_directives/beat_binding_repair.md",
+                            "errors": errors,
+                            "directive_path": "shared/G_directives/beat_repair.md",
                             "directive": read_prompt_module(
-                                "shared/G_directives/beat_binding_repair.md"
+                                "shared/G_directives/beat_repair.md"
                             ),
                         },
                     },
                 )
-            repaired_outputs.append(output)
-        outputs = repaired_outputs
+            repaired_outputs.append((output, compiled_acts))
         beats: list[BeatNode] = []
-        for output in outputs:
+        for output, compiled_acts in repaired_outputs:
             for item in output.beats:  # type: ignore[attr-defined]
+                compiled = compiled_acts[item.id]
+                document = documents[item.location_id]
                 beats.append(
                     BeatNode(
                         beat_id=item.id,
@@ -888,6 +979,19 @@ class EnsemblePipeline:
                         ],
                         duration_target=item.duration_target,
                         narration=item.narration,
+                        act=ActRef(
+                            timestamp=item.act.t,
+                            lines=list(compiled.statements),
+                            source=compiled.canonical_source,
+                            source_hash=compiled.source_hash,
+                            act_hash=compiled.world_hash,
+                            construct_hash=graph.spatial_world.construct_hashes[
+                                item.sublocation_id or item.location_id
+                            ],
+                            world_hash=graph.spatial_world.world_hash,
+                            world_version=graph.spatial_world.world_version,
+                            status="compiled",
+                        ),
                     )
                 )
         scene_entities = {
@@ -904,65 +1008,9 @@ class EnsemblePipeline:
         if errors:
             raise ValueError("mechanical continuity validation failed: " + "; ".join(item.message for item in errors))
 
-        def compile_one(beat: BeatNode) -> BeatNode:
-            document = self._build_documents.get(beat.location_id)
-            if document is None:
-                location = next(item for item in graph.locations if item.location_id == beat.location_id)
-                document = compile_build(location.spatial.build_source)
-            repair_context: dict[str, Any] = {
-                "beat": beat.model_dump(mode="json"),
-                "cast_spawn_map": {
-                    item.cast_id: item.name
-                    for item in graph.cast
-                    if any(note.cast_id == item.cast_id for note in beat.performance)
-                    or any(binding.entity_id == item.cast_id for binding in beat.cast_states)
-                },
-                "canonical_world": document.canonical_source,
-                "world_hash": document.world_hash,
-            }
-            last_error: SpatialLangCompileError | None = None
-            for attempt in range(1, 4):
-                output = self._call("act", repair_context)
-                try:
-                    compiled = compile_acts(output.source, canonical_world=document.canonical_source)  # type: ignore[attr-defined]
-                except SpatialLangCompileError as exc:
-                    self._mark_call_downstream(output, "failed", exc)
-                    last_error = exc
-                    repair_context = {
-                        **repair_context,
-                        "rejected_source": output.source,  # type: ignore[attr-defined]
-                        "repair_attempt": attempt,
-                        "engine_diagnostics": [asdict(item) for item in exc.diagnostics],
-                        "repair_directive_path": "shared/G_directives/act_repair.md",
-                        "repair_directive": read_prompt_module(
-                            "shared/G_directives/act_repair.md"
-                        ),
-                    }
-                    continue
-                self._mark_call_downstream(output, "passed")
-                return beat.model_copy(
-                    update={
-                        "act": ActRef(
-                            timestamp=0,
-                            lines=list(compiled.statements),
-                            source=compiled.canonical_source,
-                            source_hash=compiled.source_hash,
-                            act_hash=compiled.world_hash,
-                            construct_hash=graph.spatial_world.construct_hashes[
-                                beat.sublocation_id or beat.location_id
-                            ],
-                            world_hash=graph.spatial_world.world_hash,
-                            world_version=graph.spatial_world.world_version,
-                            status="compiled",
-                        )
-                    }
-                )
-            assert last_error is not None
-            raise last_error
-
-        with ThreadPoolExecutor(max_workers=min(self.max_workers, len(beats) or 1)) as pool:
-            compiled_beats = list(pool.map(compile_one, beats))
-        self.graph = graph.model_copy(update={"beats": compiled_beats})
+        self.graph = graph.model_copy(
+            update={"beats": beats, "frames": [], "video_clips": [], "pages": [], "dirty": []}
+        )
         self._save_graph(phase=3)
         return self._graph()
 
@@ -1069,7 +1117,9 @@ class EnsemblePipeline:
                     }
                 )
             )
-        self.graph = graph.model_copy(update={"beats": updated_beats, "frames": frames})
+        self.graph = graph.model_copy(
+            update={"beats": updated_beats, "frames": frames, "video_clips": [], "pages": [], "dirty": []}
+        )
         self._save_graph(phase=4)
         return self._graph()
 
@@ -1106,7 +1156,7 @@ class EnsemblePipeline:
         graph = self._graph()
         if not actor:
             raise ValueError("gate approval actor is required")
-        order = ["outline", "entity", "references", "timeline", "video"]
+        order = ["outline", "entity", "references", "script", "timeline", "video"]
         if name not in order:
             raise ValueError(f"unknown gate: {name}")
         position = order.index(name)
@@ -1136,7 +1186,7 @@ class EnsemblePipeline:
         self._save_graph()
 
     def sync_ui_approvals(self, actor: str) -> tuple[str, ...]:
-        """Mirror explicit Studio gate approvals into graph v5 in ladder order."""
+        """Mirror the Studio approval ladder, including explicit revocations."""
         state = _read_json(self.project_dir / "logs" / "ui_workspace_state.json") if (
             self.project_dir / "logs" / "ui_workspace_state.json"
         ).is_file() else {}
@@ -1145,18 +1195,47 @@ class EnsemblePipeline:
             ("skeletonApprovedAt", "outline"),
             ("preAssetsApprovedAt", "entity"),
             ("referencesApprovedAt", "references"),
+            ("scriptApprovedAt", "script"),
             ("timelineApprovedAt", "timeline"),
             ("videoApprovedAt", "video"),
         )
+        graph = self._graph()
+        existing = {gate.name: gate for gate in graph.project.gates}
         mirrored: list[str] = []
+        gates: list[ApprovalGate] = []
+        prefix_approved = True
         for ui_key, gate_name in mapping:
-            if not approvals.get(ui_key):
-                continue
-            gate = next(item for item in self._graph().project.gates if item.name == gate_name)
-            if gate.status == "approved":
-                continue
-            self.approve_gate(gate_name, actor)
-            mirrored.append(gate_name)
+            gate = existing[gate_name]
+            should_approve = bool(approvals.get(ui_key)) and prefix_approved
+            prefix_approved = prefix_approved and should_approve
+            if should_approve:
+                if gate.status != "approved":
+                    mirrored.append(gate_name)
+                    gate = gate.model_copy(
+                        update={
+                            "status": "approved",
+                            "approved_by": actor,
+                            "approved_at": str(approvals.get(ui_key) or _utc_now()),
+                            "evidence_hash": graph.content_hash,
+                        }
+                    )
+            elif gate.status != "pending" or gate.approved_at or gate.approved_by:
+                mirrored.append(f"{gate_name}:revoked")
+                gate = gate.model_copy(
+                    update={
+                        "status": "pending",
+                        "revision": gate.revision + 1,
+                        "approved_by": "",
+                        "approved_at": "",
+                        "evidence_hash": "",
+                    }
+                )
+            gates.append(gate)
+        current = next((gate.name for gate in gates if gate.status != "approved"), "video")
+        self.graph = graph.model_copy(
+            update={"project": graph.project.model_copy(update={"gates": gates, "current_gate": current})}
+        )
+        self._save_graph()
         return tuple(mirrored)
 
     def _require_gate(self, name: str) -> None:
@@ -1246,7 +1325,13 @@ class EnsemblePipeline:
             ):
                 payload = self._client().generate_json(
                     schema=stack.schema,
-                    prompt=json.dumps(request_context, ensure_ascii=False, separators=(",", ":")),
+                    prompt=(
+                        f"{stack.context_preamble}\n\n"
+                        "<context_json>\n"
+                        f"{json.dumps(request_context, ensure_ascii=False, separators=(',', ':'))}\n"
+                        "</context_json>\n\n"
+                        f"{stack.directive}"
+                    ),
                     system_prompt=stack.system_prompt,
                     model=self.model,
                     task_hint=f"ensemble.{role}",
@@ -1789,7 +1874,8 @@ class EnsemblePipeline:
             prompt_modules[clip_template] = prompt_module_hash(clip_template)
         report = {
             "schemaVersion": 2,
-            "pipeline": "morpheus_wire_v3.1_graph_v5",
+            "pipeline": "morpheus_wire_v0.2.1_graph_v5",
+            "pipelineSpecVersion": PIPELINE_SPEC_VERSION,
             "executionMode": (
                 "studio_pre_release_bridge"
                 if os.getenv("MORPHEUSWIRE_ENSEMBLE_BRIDGE_ACTIVE") == "1"
@@ -1859,7 +1945,8 @@ class EnsemblePipeline:
                 )
         payload = {
             "schemaVersion": 1,
-            "pipeline": "morpheus_wire_v3.1_graph_v5",
+            "pipeline": "morpheus_wire_v0.2.1_graph_v5",
+            "pipelineSpecVersion": PIPELINE_SPEC_VERSION,
             "projectId": self._graph().project.project_id,
             "artifactCount": len(artifacts),
             "totalBytes": sum(item["bytes"] for item in artifacts),

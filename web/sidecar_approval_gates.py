@@ -15,6 +15,8 @@ APPROVAL_KEY_BY_GATE = {
     "pre_assets": "preAssetsApprovedAt",
     "references": "referencesApprovedAt",
     "reference": "referencesApprovedAt",
+    "script": "scriptApprovedAt",
+    "script_review": "scriptApprovedAt",
     "timeline": "timelineApprovedAt",
     "video": "videoApprovedAt",
 }
@@ -23,6 +25,7 @@ APPROVAL_LADDER = (
     "skeletonApprovedAt",
     "preAssetsApprovedAt",
     "referencesApprovedAt",
+    "scriptApprovedAt",
     "timelineApprovedAt",
     "videoApprovedAt",
 )
@@ -35,8 +38,10 @@ IMPLIED_APPROVAL_KEYS_BY_GATE = {
     "pre_assets": APPROVAL_LADDER[:2],
     "reference": APPROVAL_LADDER[:3],
     "references": APPROVAL_LADDER[:3],
-    "timeline": APPROVAL_LADDER[:4],
-    "video": APPROVAL_LADDER[:5],
+    "script": APPROVAL_LADDER[:4],
+    "script_review": APPROVAL_LADDER[:4],
+    "timeline": APPROVAL_LADDER[:5],
+    "video": APPROVAL_LADDER[:6],
 }
 
 CURRENT_GATE_BY_APPROVAL_GATE = {
@@ -47,6 +52,8 @@ CURRENT_GATE_BY_APPROVAL_GATE = {
     "pre_assets": "entity_review",
     "reference": "references",
     "references": "references",
+    "script": "script_review",
+    "script_review": "script_review",
     "timeline": "timeline",
     "video": "video",
 }
@@ -59,6 +66,8 @@ TARGET_PHASE_THRESHOLD_BY_GATE_REVOKE = {
     "pre_assets": 4,
     "reference": 5,
     "references": 5,
+    "script": 5,
+    "script_review": 5,
     "timeline": 6,
     "video": 6,
 }

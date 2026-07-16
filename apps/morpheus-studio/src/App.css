@@ -6888,7 +6888,8 @@ button.nav-credits-badge:hover {
 .directory-recent-list-dot.stage-4 { background: rgba(249, 115, 22, 0.9); }
 .directory-recent-list-dot.stage-5 { background: rgba(234, 179, 8, 0.95); }
 .directory-recent-list-dot.stage-6 { background: rgba(74, 222, 128, 0.85); }
-.directory-recent-list-dot.stage-7 { background: rgba(34, 255, 120, 1); box-shadow: 0 0 8px rgba(34, 255, 120, 0.55); }
+.directory-recent-list-dot.stage-7 { background: rgba(45, 212, 191, 0.88); }
+.directory-recent-list-dot.stage-8 { background: rgba(34, 255, 120, 1); box-shadow: 0 0 8px rgba(34, 255, 120, 0.55); }
 
 .directory-recent-list-actions {
   display: flex;

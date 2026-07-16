@@ -1,14 +1,15 @@
 # Graph-v5 Named-Agent Pipeline
 
-This is the implementation guide for the active `ensemble_v3_1` execution
-engine. The controlling product document is `docs/morpheus_wire_v3.1.md`.
+This is the implementation guide for the active `ensemble_v0_2_1` execution
+engine. The controlling product document is `docs/morpheus_wire_v0.2.1.md`.
+The retired `ensemble_v3_1` marker remains accepted as a migration alias.
 Older v3.2 maps and the v2.1 architecture document are supporting guidance;
-where they conflict, v3.1 wins.
+where they conflict, v0.2.1 wins.
 
 ## Runtime entrypoints
 
 - `python -m pipeline.ensemble.cli --project-dir <path> --through-phase <0..5>`
-- `scripts/create_project.py` writes `pipelineEngine: ensemble_v3_1` by default.
+- `scripts/create_project.py` writes `pipelineEngine: ensemble_v0_2_1` by default.
 - `pipeline/ensemble/runner.py` writes `graph/narrative_graph.v5.json` directly.
   It never invokes the legacy stage2 node-REP orchestrator and never builds v5
   through a v3/v4 adapter.
@@ -33,7 +34,7 @@ new ensemble writes must not depend on them.
 | 0 | none | normalize/freeze multi-document sources; pin registry and prompt hashes | — |
 | 1 | World + Story in parallel; Scene + Cast in parallel | JSON/evidence/reference validation; bounded repair | Outline |
 | 2 | Prop + Spatial in parallel | compile BUILD, persist LocationConstruct/SpatialWorld, plan nine location views | Entity, References |
-| 3 | one Beat call per scene; one ACT operation per beat | state forward-fill/flicker check; compile ACTS with at most three repairs | — |
+| 3 | one Beat call per scene; Beat also authors each beat's A statements | state forward-fill/flicker check; compile ACTS with at most three Beat repairs | Script |
 | 4 | none | six collision-aware camera roles, annotations, ActFrame hashes, ordered beat slots | Timeline |
 | 5 | trailer/comic/film scope plan | seven-reference priority and per-frame R2V fallback | Video after render |
 
@@ -48,7 +49,7 @@ registry, specification, reference implementation, and generated prompts. The
 pin and upstream commit are recorded in `VENDOR.md`.
 
 - BUILD accepts one W plus R/P/L/M and required C/X construction statements.
-- ACTS consumes the canonical world and emits only A/Q/D in Morpheus Wire.
+- ACTS consumes the canonical world and Beat emits only A statements in Morpheus Wire.
 - Generic SpatialLang advice that emits W or K during ACTS is superseded by the
   Morpheus Wire wrapper. Cameras are always Phase-4 mechanical output.
 - Compiled sources, registry hash, construct hashes, world hash, and ActFrame
@@ -63,7 +64,7 @@ per-frame subclips until the M4.5 spike proves the provider contract.
 
 ## Prompt, artifact, and usage ledger
 
-All human-authored v3.1 prompt prose is loaded from `agent_prompts/`. Every
+All human-authored v0.2.1 prompt prose is loaded from `agent_prompts/`. Every
 agent-call envelope records the loaded module paths and SHA-256 hashes, schema
 acceptance, exact-evidence validation, output hash and byte size, token buckets,
 response ID, model, and cost provenance. `reports/ensemble_run.json` rolls up
@@ -83,5 +84,5 @@ sizes, key inventories, validation status, and usage/cost metadata only.
 fake responses, source-span resolution, BUILD/ACTS compilation, six cameras,
 nine location views, gates, and the Phase-5 spend blocker. A live Grok 4.3 run
 must additionally verify the provider model catalog, graph content hash, every
-SourceSpan, A/Q/D-only acts, six unique roles per beat, and backend request logs.
+SourceSpan, A-only Beat acts, six unique roles per beat, and backend request logs.
 Operational logs go to Central Docs and never include secret values.

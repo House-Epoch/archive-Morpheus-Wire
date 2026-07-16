@@ -176,7 +176,7 @@ async def test_cancel_queue_job_marks_cancel_requested_and_invalidates(tmp_path:
             "source": "video_generation",
             "subject_type": "workflow",
             "subject_id": "video_generation",
-            "clear_approvals": ("timelineApprovedAt", "videoApprovedAt"),
+            "clear_approvals": ("videoApprovedAt",),
         },
     )
     assert persistence.updates == [
@@ -202,6 +202,12 @@ async def test_cancel_queue_job_marks_cancel_requested_and_invalidates(tmp_path:
 def test_queue_job_stop_phase_and_approvals_preserves_phase_mapping() -> None:
     assert queue_job_stop_phase_and_approvals({"target_phase": 5}) == (
         5,
-        ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        ("timelineApprovedAt", "videoApprovedAt"),
+    )
+    assert queue_job_stop_phase_and_approvals(
+        {"target_phase": 5, "job_key": "script_generation"}
+    ) == (
+        5,
+        ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
     assert queue_job_stop_phase_and_approvals({"target_phase": 4}) is None

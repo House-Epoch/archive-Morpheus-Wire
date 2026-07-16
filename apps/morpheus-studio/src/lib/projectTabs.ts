@@ -64,6 +64,8 @@ const REFERENCE_UPLOAD_READY_STATUSES = new Set<ProjectStatus>([
   'entity_review',
   'generating_references',
   'reference_review',
+  'generating_script',
+  'script_review',
   'generating_frames',
   'timeline_review',
   'generating_video',
@@ -75,7 +77,7 @@ export function isReferenceUploadReady(status?: ProjectStatus | null): boolean {
 }
 
 // The single phase where uploading your own references is the *active,
-// optional* thing to do: the script/entity-review checkpoint, before the
+// optional* thing to do: the entity-review checkpoint, before the
 // pipeline generates the missing cast / location / prop images. This is
 // narrower than `isReferenceUploadReady` (which stays true through later
 // phases so references can still be *referenced*). The workspace uses this
@@ -98,10 +100,7 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
       return true;
     }
     case 'script':
-      return Boolean((ctx.scriptText ?? '').trim()) ||
-        Boolean(ctx.skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ));
+      return Boolean((ctx.scriptText ?? '').trim());
     case 'cast':
       return ctx.cast.length > 0;
     case 'locations':
@@ -122,7 +121,7 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'outline':
       return 'Outline is available as soon as the project opens.';
     case 'script':
-      return 'Script unlocks once Phase 1 writes frame beats.';
+      return 'Script unlocks after approved references are used to author scene beats.';
     case 'cast':
       return 'Cast unlocks after the script setup, before reference assets are generated.';
     case 'locations':
@@ -132,7 +131,7 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'storyboard':
       return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':
-      return 'Video unlocks once Phase 6 generates the first clip.';
+      return 'Video unlocks once media generation produces the first clip.';
     default:
       return 'Not available yet.';
   }

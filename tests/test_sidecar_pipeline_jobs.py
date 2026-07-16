@@ -20,14 +20,18 @@ from web.sidecar_pipeline_jobs import (
 def test_pipeline_job_labels_and_statuses() -> None:
     assert pipeline_status_for_phase(2) == "generating_assets"
     assert pipeline_status_for_phase(4) == "generating_references"
+    assert pipeline_status_for_phase(5, "script_generation") == "generating_script"
     assert pipeline_status_for_phase(5) == "generating_frames"
     assert pipeline_status_for_phase(6) == "generating_video"
     assert default_job_name("preproduction_build", 3) == "Spatial Scene Plan"
+    assert default_job_name("script_generation", 5) == "Script Authoring"
     assert default_job_name("frame_generation", 5) == "Spatial Camera Frames"
     assert default_job_name("custom_job", 9) == "Custom Job"
     assert default_job_running_message("preproduction_build", 3, 2) == "Building the spatial scene plan..."
+    assert default_job_running_message("script_generation", 5, 5) == "Writing beats and spatial action..."
     assert default_job_running_message("video_generation", 6, 6) == "Rendering film clips from approved frames..."
     assert default_job_complete_message("reference_build", 4) == "Entity reference rendering completed"
+    assert default_job_complete_message("script_generation", 5) == "Script authoring completed"
 
 
 def test_build_pipeline_job_command_routes_video_through_export() -> None:
@@ -83,12 +87,12 @@ def test_build_pipeline_job_command_routes_preproduction_through_resume() -> Non
     )[-4:] == ["--resume", "--through-phase", "4", "--live"]
 
 
-def test_build_pipeline_job_command_routes_v31_project_through_worker_bridge(tmp_path: Path) -> None:
+def test_build_pipeline_job_command_routes_v021_project_operation_through_worker_bridge(tmp_path: Path) -> None:
     project = tmp_path / "project_1"
     source_dir = project / "source_files"
     source_dir.mkdir(parents=True)
     (source_dir / "onboarding_config.json").write_text(
-        json.dumps({"pipelineEngine": "ensemble_v3_1"}),
+        json.dumps({"pipelineEngine": "ensemble_v0_2_1"}),
         encoding="utf-8",
     )
     command = build_pipeline_job_command(
@@ -96,11 +100,35 @@ def test_build_pipeline_job_command_routes_v31_project_through_worker_bridge(tmp
         orchestrator_path=Path("/repo/pipeline/orchestrator.py"),
         project_id="project_1",
         target_phase=5,
+        operation="script_generation",
         project_dir=project,
     )
     assert command[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
     assert command[command.index("--target-phase") + 1] == "5"
+    assert command[command.index("--operation") + 1] == "script_generation"
     assert command[command.index("--project-dir") + 1] == str(project)
+
+
+def test_build_pipeline_job_command_accepts_v31_migration_alias(tmp_path: Path) -> None:
+    project = tmp_path / "project_1"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": "ensemble_v3_1"}),
+        encoding="utf-8",
+    )
+
+    command = build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=Path("/repo/pipeline/orchestrator.py"),
+        project_id="project_1",
+        target_phase=4,
+        operation="reference_build",
+        project_dir=project,
+    )
+
+    assert command[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--operation") + 1] == "reference_build"
 
 
 def test_pipeline_job_status_from_row_projects_cached_queue_row() -> None:
@@ -130,11 +158,15 @@ def test_stop_phase_and_approvals_for_target_phase() -> None:
     assert stop_phase_and_approvals_for_target_phase(4) is None
     assert stop_phase_and_approvals_for_target_phase(5) == (
         5,
-        ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        ("timelineApprovedAt", "videoApprovedAt"),
     )
     assert stop_phase_and_approvals_for_target_phase(6) == (
         6,
-        ("timelineApprovedAt", "videoApprovedAt"),
+        ("videoApprovedAt",),
+    )
+    assert stop_phase_and_approvals_for_target_phase(5, "script_generation") == (
+        5,
+        ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
 
 

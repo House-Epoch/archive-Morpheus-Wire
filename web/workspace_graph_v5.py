@@ -1,0 +1,533 @@
+"""Read-only Studio projection for the canonical graph-v5 pipeline state."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_ENGINE_ALIASES, uses_ensemble_engine
+from pipeline.graph.v5.dirty import plan_dirty
+from pipeline.graph.v5.models import (
+    CastNode,
+    LocationNode,
+    NarrativeGraphV5,
+    PropNode,
+    stamp_content_hash,
+)
+
+
+def load_graph_v5(project_dir: Path) -> dict[str, Any]:
+    path = project_dir / "graph" / "narrative_graph.v5.json"
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(value, dict) or value.get("schema_version") != 5:
+        return {}
+    project = value.get("project") if isinstance(value.get("project"), dict) else {}
+    if not project.get("pipeline_engine"):
+        try:
+            onboarding = json.loads(
+                (project_dir / "source_files" / "onboarding_config.json").read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            onboarding = {}
+        if uses_ensemble_engine(onboarding):
+            project["pipeline_engine"] = PIPELINE_ENGINE
+            value["project"] = project
+    if is_direct_graph(value):
+        project["pipeline_spec_version"] = project.get("pipeline_spec_version") or "0.2.1"
+        gates = [item for item in project.get("gates") or [] if isinstance(item, dict)]
+        if not any(item.get("name") == "script" for item in gates):
+            references = next((item for item in gates if item.get("name") == "references"), {})
+            timeline_index = next(
+                (index for index, item in enumerate(gates) if item.get("name") == "timeline"),
+                len(gates),
+            )
+            approved = bool(value.get("frames"))
+            gates.insert(
+                timeline_index,
+                {
+                    "name": "script",
+                    "status": "approved" if approved else "pending",
+                    "revision": 1,
+                    "approved_by": "v0.2.1-read-migration" if approved else "",
+                    "approved_at": "",
+                    "evidence_hash": str(references.get("evidence_hash") or "") if approved else "",
+                },
+            )
+            project["gates"] = gates
+            if not approved and references.get("status") == "approved":
+                project["current_gate"] = "script"
+            value["project"] = project
+    return value
+
+
+def is_direct_graph(graph: dict[str, Any]) -> bool:
+    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+    return str(project.get("pipeline_engine") or "").strip() in PIPELINE_ENGINE_ALIASES
+
+
+def _states_by_id(value: Any) -> dict[str, dict[str, Any]]:
+    return {
+        str(item.get("state_id")): dict(item)
+        for item in (value or [])
+        if isinstance(item, dict) and item.get("state_id")
+    }
+
+
+def _registry(items: Any, id_key: str, convert: Any) -> dict[str, dict[str, Any]]:
+    output: dict[str, dict[str, Any]] = {}
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get(id_key) or "").strip()
+        if item_id:
+            output[item_id] = convert(item)
+    return output
+
+
+def _merge_registry(
+    legacy: dict[str, Any],
+    name: str,
+    projected: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    existing = legacy.get(name) if isinstance(legacy.get(name), dict) else {}
+    merged = {str(key): dict(value) for key, value in existing.items() if isinstance(value, dict)}
+    for item_id, item in projected.items():
+        merged[item_id] = {**merged.get(item_id, {}), **item}
+    return merged
+
+
+def project_graph_v5_for_workspace(
+    graph: dict[str, Any],
+    legacy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Project graph-v5 authored facts into the legacy read model used by Studio."""
+    if not graph:
+        return dict(legacy or {})
+    output = dict(legacy or {})
+
+    cast_names = {
+        str(item.get("cast_id")): str(item.get("name") or item.get("cast_id") or "")
+        for item in graph.get("cast") or []
+        if isinstance(item, dict) and item.get("cast_id")
+    }
+
+    def cast_item(item: dict[str, Any]) -> dict[str, Any]:
+        phenotype = item.get("phenotype") if isinstance(item.get("phenotype"), dict) else {}
+        description = ", ".join(str(value) for value in phenotype.values() if str(value).strip())
+        return {
+            **item,
+            "display_name": item.get("name") or item.get("cast_id"),
+            "description": description,
+            "state_variants": _states_by_id(item.get("states")),
+        }
+
+    def location_item(item: dict[str, Any]) -> dict[str, Any]:
+        return {
+            **item,
+            "state_variants": _states_by_id(item.get("states")),
+            "structures": (item.get("spatial") or {}).get("structures", []),
+        }
+
+    def prop_item(item: dict[str, Any]) -> dict[str, Any]:
+        return {
+            **item,
+            "description": item.get("appearance") or item.get("function") or "",
+            "state_variants": _states_by_id(item.get("states")),
+        }
+
+    def scene_item(item: dict[str, Any]) -> dict[str, Any]:
+        return {
+            **item,
+            "cast_present": list(item.get("cast_ids") or []),
+            "locations": list(item.get("location_ids") or []),
+            "props_present": list(item.get("prop_ids") or []),
+        }
+
+    beats = {
+        str(item.get("beat_id")): item
+        for item in graph.get("beats") or []
+        if isinstance(item, dict) and item.get("beat_id")
+    }
+
+    def frame_item(item: dict[str, Any]) -> dict[str, Any]:
+        beat = beats.get(str(item.get("beat_id") or ""), {})
+        visible = list(item.get("visible_entity_ids") or [])
+        return {
+            **item,
+            "parent_beat_id": item.get("beat_id"),
+            "sequence_index": 0,
+            "cast_visible": [
+                {"cast_id": entity_id, "frame_role": "visible"}
+                for entity_id in visible
+                if entity_id in cast_names
+            ],
+            "prop_visible": [
+                {"prop_id": entity_id}
+                for entity_id in visible
+                if entity_id not in cast_names
+            ],
+            "dialogue_ids": list(beat.get("dialogue_ids") or []),
+            "narrative_beat": beat.get("resolving_action") or beat.get("initial_action") or "",
+            "action_summary": beat.get("resolving_action") or "",
+            "shot_description": (item.get("camera") or {}).get("framing_notes", ""),
+            "composed_image_path": item.get("image_artifact_id") or "",
+        }
+
+    projected = {
+        "cast": _registry(graph.get("cast"), "cast_id", cast_item),
+        "locations": _registry(graph.get("locations"), "location_id", location_item),
+        "sublocations": _registry(graph.get("sublocations"), "location_id", location_item),
+        "props": _registry(graph.get("props"), "prop_id", prop_item),
+        "scenes": _registry(graph.get("scenes"), "scene_id", scene_item),
+        "dialogue": _registry(
+            graph.get("dialogue"),
+            "dialogue_id",
+            lambda item: {
+                **item,
+                "cast_id": item.get("speaker_id") or "",
+                "speaker": cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or ""),
+                "raw_line": item.get("text") or "",
+                "line": item.get("text") or "",
+                "performance_direction": item.get("delivery") or "",
+            },
+        ),
+        "frames": _registry(graph.get("frames"), "frame_id", frame_item),
+    }
+    for name, registry in projected.items():
+        output[name] = _merge_registry(output, name, registry)
+
+    output["beats"] = beats
+    output["frame_order"] = [
+        item["frame_id"]
+        for item in sorted(
+            (item for item in graph.get("frames") or [] if isinstance(item, dict)),
+            key=lambda item: (
+                str(item.get("scene_id") or ""),
+                str(item.get("beat_id") or ""),
+                int(item.get("camera_ordinal") or 0),
+            ),
+        )
+        if item.get("frame_id")
+    ]
+    output["graph_v5"] = graph
+    return output
+
+
+def render_script_markdown(graph: dict[str, Any]) -> str:
+    if not is_direct_graph(graph) or not graph.get("beats"):
+        return ""
+    dialogue = {
+        str(item.get("dialogue_id")): item
+        for item in graph.get("dialogue") or []
+        if isinstance(item, dict) and item.get("dialogue_id")
+    }
+    cast_names = {
+        str(item.get("cast_id")): str(item.get("name") or item.get("cast_id") or "")
+        for item in graph.get("cast") or []
+        if isinstance(item, dict) and item.get("cast_id")
+    }
+    beats_by_scene: dict[str, list[dict[str, Any]]] = {}
+    for beat in graph.get("beats") or []:
+        if isinstance(beat, dict):
+            beats_by_scene.setdefault(str(beat.get("scene_id") or ""), []).append(beat)
+
+    lines = ["# Script", ""]
+    scenes = sorted(
+        (item for item in graph.get("scenes") or [] if isinstance(item, dict)),
+        key=lambda item: int(item.get("ordinal") or 0),
+    )
+    for scene in scenes:
+        scene_id = str(scene.get("scene_id") or "")
+        lines.extend([f"## Scene {scene.get('ordinal')}: {scene.get('title') or scene_id}", ""])
+        for beat in sorted(beats_by_scene.get(scene_id, []), key=lambda item: int(item.get("ordinal") or 0)):
+            lines.extend(
+                [
+                    f"### Beat {beat.get('ordinal')}",
+                    "",
+                    str(beat.get("initial_action") or "").strip(),
+                    str(beat.get("resolving_action") or "").strip(),
+                    "",
+                ]
+            )
+            for dialogue_id in beat.get("dialogue_ids") or []:
+                item = dialogue.get(str(dialogue_id), {})
+                if item:
+                    speaker = cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or "")
+                    lines.append(f"**{speaker}:** {item.get('text') or ''}")
+            act_lines = (beat.get("act") or {}).get("lines") or []
+            if act_lines:
+                lines.extend(["", "```spatial", *[str(line) for line in act_lines], "```", ""])
+    return "\n".join(line for line in lines if line is not None).strip() + "\n"
+
+
+def direct_script_status(graph: dict[str, Any], approvals: dict[str, Any]) -> str | None:
+    if not is_direct_graph(graph):
+        return None
+    gates = {
+        str(item.get("name")): str(item.get("status"))
+        for item in (graph.get("project") or {}).get("gates", [])
+        if isinstance(item, dict)
+    }
+    if approvals:
+        references_approved = bool(approvals.get("referencesApprovedAt"))
+        script_approved = bool(approvals.get("scriptApprovedAt"))
+    else:
+        references_approved = gates.get("references") == "approved"
+        script_approved = gates.get("script") == "approved"
+    if not references_approved or script_approved:
+        return None
+    if any(
+        isinstance(item, dict) and item.get("kind") in {"scene", "beat", "act"}
+        for item in graph.get("dirty") or []
+    ):
+        return "generating_script"
+    beats = [item for item in graph.get("beats") or [] if isinstance(item, dict)]
+    if beats and all((item.get("act") or {}).get("status") == "compiled" for item in beats):
+        return "script_review"
+    return "generating_script"
+
+
+def _write_graph_v5(project_dir: Path, graph: NarrativeGraphV5) -> NarrativeGraphV5:
+    stamped = stamp_content_hash(graph)
+    path = project_dir / "graph" / "narrative_graph.v5.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(dir=str(path.parent), prefix="graph_v5_", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(stamped.model_dump_json(indent=2))
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+    return stamped
+
+
+def _direct_model(project_dir: Path) -> NarrativeGraphV5 | None:
+    payload = load_graph_v5(project_dir)
+    if not is_direct_graph(payload):
+        return None
+    return NarrativeGraphV5.model_validate(payload)
+
+
+def _normalize_v5_updates(node_type: str, updates: dict[str, Any]) -> dict[str, Any]:
+    aliases: dict[str, str] = {}
+    normalized_type = str(node_type or "").strip().lower().rstrip("s")
+    if normalized_type == "cast":
+        aliases = {"display_name": "name", "state_variants": "states"}
+    elif normalized_type == "location":
+        aliases = {"state_variants": "states"}
+    elif normalized_type == "prop":
+        aliases = {"description": "appearance", "state_variants": "states"}
+    elif normalized_type == "scene":
+        aliases = {
+            "cast_present": "cast_ids",
+            "locations": "location_ids",
+            "props_present": "prop_ids",
+            "events": "event_ids",
+            "narrative": "narrative_id",
+        }
+    elif normalized_type == "dialogue":
+        aliases = {
+            "cast_id": "speaker_id",
+            "raw_line": "text",
+            "line": "text",
+            "performance_direction": "delivery",
+        }
+    output = {aliases.get(key, key): value for key, value in updates.items()}
+    if isinstance(output.get("states"), dict):
+        output["states"] = [
+            {
+                "state_id": str(value.get("state_id") or value.get("state_tag") or key),
+                "label": str(value.get("label") or value.get("name") or key),
+                "description": str(value.get("description") or value.get("summary") or ""),
+                "trigger": str(value.get("trigger") or value.get("trigger_frame") or ""),
+                "wardrobe": dict(value.get("wardrobe") or {}),
+                "appearance_delta": str(value.get("appearance_delta") or ""),
+                "reference_artifact_ids": list(value.get("reference_artifact_ids") or []),
+            }
+            for key, value in output["states"].items()
+            if isinstance(value, dict)
+        ]
+    return output
+
+
+def patch_direct_graph_node(
+    project_dir: Path,
+    node_type: str,
+    node_id: str,
+    updates: dict[str, Any],
+    *,
+    reason: str,
+) -> dict[str, Any] | None:
+    graph = _direct_model(project_dir)
+    if graph is None:
+        return None
+    collection_name = {
+        "cast": "cast",
+        "location": "locations",
+        "prop": "props",
+        "scene": "scenes",
+        "frame": "frames",
+        "dialogue": "dialogue",
+    }.get(str(node_type or "").strip().lower().rstrip("s"))
+    if collection_name is None:
+        return None
+    collection = list(getattr(graph, collection_name))
+    id_field = {
+        "cast": "cast_id",
+        "locations": "location_id",
+        "props": "prop_id",
+        "scenes": "scene_id",
+        "frames": "frame_id",
+        "dialogue": "dialogue_id",
+    }[collection_name]
+    index = next((i for i, item in enumerate(collection) if getattr(item, id_field) == node_id), None)
+    if index is None:
+        return None
+    existing = collection[index]
+    permitted = set(existing.__class__.model_fields)
+    authored_updates = {
+        key: value
+        for key, value in _normalize_v5_updates(node_type, updates).items()
+        if key in permitted and key != id_field
+    }
+    if not authored_updates:
+        return None
+    merged = existing.model_dump(mode="json")
+    for key, value in authored_updates.items():
+        if isinstance(merged.get(key), dict) and isinstance(value, dict):
+            merged[key] = {**merged[key], **value}
+        else:
+            merged[key] = value
+    collection[index] = existing.__class__.model_validate(merged)
+    updated_graph = graph.model_copy(update={collection_name: collection})
+    if collection_name == "dialogue":
+        dirty = [
+            record
+            for scene in updated_graph.scenes
+            if node_id in scene.dialogue_ids
+            for record in plan_dirty(
+                updated_graph,
+                kind="scene",
+                target_id=scene.scene_id,
+                reason=reason,
+            )
+        ]
+    else:
+        dirty_kind = (
+            "entity"
+            if collection_name in {"cast", "locations", "props"}
+            else collection_name.rstrip("s")
+        )
+        dirty = plan_dirty(updated_graph, kind=dirty_kind, target_id=node_id, reason=reason)
+    existing_dirty = {(item.kind, item.target_id): item for item in updated_graph.dirty}
+    existing_dirty.update({(item.kind, item.target_id): item for item in dirty})
+    updated_graph = updated_graph.model_copy(update={"dirty": list(existing_dirty.values())})
+    saved = _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(updated_graph))
+    saved_collection = getattr(saved, collection_name)
+    return next(item for item in saved_collection if getattr(item, id_field) == node_id).model_dump(mode="json")
+
+
+def create_direct_entity(
+    project_dir: Path,
+    node_type: str,
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
+    graph = _direct_model(project_dir)
+    if graph is None:
+        return None
+    normalized_type = str(node_type or "").strip().lower().rstrip("s")
+    model_info = {
+        "cast": ("cast", CastNode, "cast_id"),
+        "location": ("locations", LocationNode, "location_id"),
+        "prop": ("props", PropNode, "prop_id"),
+    }.get(normalized_type)
+    if model_info is None:
+        return None
+    collection_name, model_class, id_field = model_info
+    normalized = _normalize_v5_updates(normalized_type, payload)
+    normalized[id_field] = normalized.pop("id", normalized.get(id_field, ""))
+    permitted = set(model_class.model_fields)
+    node = model_class.model_validate({key: value for key, value in normalized.items() if key in permitted})
+    collection = list(getattr(graph, collection_name))
+    if any(getattr(item, id_field) == getattr(node, id_field) for item in collection):
+        raise ValueError(f"duplicate graph node: {getattr(node, id_field)}")
+    collection.append(node)
+    updated = graph.model_copy(update={collection_name: collection})
+    _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(updated))
+    return node.model_dump(mode="json")
+
+
+def delete_direct_entity(project_dir: Path, node_type: str, node_id: str) -> bool:
+    graph = _direct_model(project_dir)
+    if graph is None:
+        return False
+    normalized_type = str(node_type or "").strip().lower().rstrip("s")
+    info = {
+        "cast": ("cast", "cast_id"),
+        "location": ("locations", "location_id"),
+        "prop": ("props", "prop_id"),
+    }.get(normalized_type)
+    if info is None:
+        return False
+    collection_name, id_field = info
+    collection = [item for item in getattr(graph, collection_name) if getattr(item, id_field) != node_id]
+    if len(collection) == len(getattr(graph, collection_name)):
+        return False
+    scenes = []
+    for scene in graph.scenes:
+        update: dict[str, Any] = {}
+        if normalized_type == "cast":
+            update["cast_ids"] = [value for value in scene.cast_ids if value != node_id]
+        elif normalized_type == "location":
+            update["location_ids"] = [value for value in scene.location_ids if value != node_id]
+        else:
+            update["prop_ids"] = [value for value in scene.prop_ids if value != node_id]
+        scenes.append(scene.model_copy(update=update))
+    beats = [
+        beat.model_copy(
+            update={
+                "cast_states": [item for item in beat.cast_states if item.entity_id != node_id],
+                "prop_states": [item for item in beat.prop_states if item.entity_id != node_id],
+                "performance": [item for item in beat.performance if item.cast_id != node_id],
+            }
+        )
+        for beat in graph.beats
+        if normalized_type != "location" or beat.location_id != node_id
+    ]
+    frames = [
+        frame.model_copy(
+            update={
+                "visible_entity_ids": [value for value in frame.visible_entity_ids if value != node_id],
+                "bound_states": [item for item in frame.bound_states if item.entity_id != node_id],
+            }
+        )
+        for frame in graph.frames
+        if normalized_type != "location" or frame.location_id != node_id
+    ]
+    updated = graph.model_copy(
+        update={collection_name: collection, "scenes": scenes, "beats": beats, "frames": frames}
+    )
+    _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(updated))
+    return True
+
+
+__all__ = [
+    "direct_script_status",
+    "create_direct_entity",
+    "delete_direct_entity",
+    "is_direct_graph",
+    "load_graph_v5",
+    "patch_direct_graph_node",
+    "project_graph_v5_for_workspace",
+    "render_script_markdown",
+]

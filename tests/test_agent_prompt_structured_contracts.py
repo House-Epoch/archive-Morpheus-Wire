@@ -37,16 +37,15 @@ def _contract_schema(contract: dict) -> dict:
     return value
 
 
-def test_prompt_index_documents_provider_derived_authoring_contract() -> None:
+def test_prompt_index_documents_v021_agent_stack_contract() -> None:
     text = (ROOT / "agent_prompts" / "README.md").read_text(encoding="utf-8")
 
-    assert "Under the default provider (xAI `grok-latest`)" in text
-    assert "strict JSON schema" in text
-    assert "`text` field" in text
-    # The DSL path is the documented weak-provider fallback, not "retired".
-    assert "The marker-DSL authoring path is NOT retired" in text
-    assert "manifest_hermetic_skeleton_dsl.md" in text
-    assert "model-authored marker/DSL output is retired" not in text
+    assert "v0.2.1" in text
+    assert "`pipelineEngine: ensemble_v0_2_1`" in text
+    assert "strict JSON response schema" in text
+    assert "User F" in text
+    assert "User G" in text
+    assert "There is no separate Act Agent" in text
 
 
 def test_manifest_cleanup_prompt_uses_structured_text_wrapper() -> None:
@@ -78,6 +77,7 @@ def test_contract_registry_covers_every_output_prompt_file() -> None:
         path.relative_to(ROOT / "agent_prompts").as_posix()
         for path in (ROOT / "agent_prompts" / "stage2" / "phase2").glob("*.md")
     )
+    prompt_files.add("phase3/act_operation.md")
     registered = [contract["prompt_file"] for contract in registry["prompt_contracts"]]
 
     assert len(registered) == len(set(registered))

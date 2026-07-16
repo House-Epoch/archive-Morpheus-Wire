@@ -1,9 +1,13 @@
 """Pipeline gate decision helpers for sidecar catch-up and approval flow."""
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from pipeline.ensemble.spec import uses_ensemble_engine
+from web.workspace_graph_v5 import direct_script_status, load_graph_v5
 
 PhaseComplete = Callable[[dict[str, Any], int], bool]
 
@@ -99,21 +103,29 @@ def next_pipeline_target(
         approvals.get("skeletonApprovedAt")
         or approvals.get("preAssetsApprovedAt")
         or approvals.get("referencesApprovedAt")
+        or approvals.get("scriptApprovedAt")
         or approvals.get("timelineApprovedAt")
         or approvals.get("videoApprovedAt")
     )
     pre_assets_gate_approved = (
         approvals.get("preAssetsApprovedAt")
         or approvals.get("referencesApprovedAt")
+        or approvals.get("scriptApprovedAt")
         or approvals.get("timelineApprovedAt")
         or approvals.get("videoApprovedAt")
     )
     references_gate_approved = (
         approvals.get("referencesApprovedAt")
+        or approvals.get("scriptApprovedAt")
         or approvals.get("timelineApprovedAt")
         or approvals.get("videoApprovedAt")
     )
     timeline_gate_approved = approvals.get("timelineApprovedAt") or approvals.get("videoApprovedAt")
+    script_gate_approved = (
+        approvals.get("scriptApprovedAt")
+        or approvals.get("timelineApprovedAt")
+        or approvals.get("videoApprovedAt")
+    )
 
     if not phase_complete(manifest, 1) or 1 in dirty_phases:
         if has_skeleton and not skeleton_gate_approved:
@@ -137,6 +149,18 @@ def next_pipeline_target(
     if not phase_ready_for_downstream(manifest, 4, phase_complete=phase_complete) or 4 in dirty_phases:
         if pre_assets_gate_approved or references_gate_approved:
             return ("reference_build", 4)
+        return None
+
+    try:
+        onboarding = json.loads(
+            (project_dir / "source_files" / "onboarding_config.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        onboarding = {}
+    if references_gate_approved and uses_ensemble_engine(onboarding) and not script_gate_approved:
+        script_status = direct_script_status(load_graph_v5(project_dir), approvals)
+        if script_status != "script_review":
+            return ("script_generation", 5)
         return None
 
     if references_gate_approved and (

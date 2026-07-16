@@ -25,6 +25,13 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
       progress,
       message: 'Rendering cast, location, and prop references...',
     },
+    generating_script: {
+      id: 'phase-script',
+      name: PIPELINE_WORKER_NAMES.scriptAuthoring,
+      status: 'running',
+      progress,
+      message: 'Writing beats and spatial action...',
+    },
     generating_frames: {
       id: 'phase-frames',
       name: PIPELINE_WORKER_NAMES.frameGeneration,
@@ -120,6 +127,8 @@ export function getWorkerDisplayState(
     'entity_review',
     'generating_references',
     'reference_review',
+    'generating_script',
+    'script_review',
     'generating_frames',
     'timeline_review',
     'generating_video',

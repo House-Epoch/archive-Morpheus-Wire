@@ -19,6 +19,7 @@ USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",
     "preAssetsApprovedAt": "pre_assets_approved_at",
     "referencesApprovedAt": "references_approved_at",
+    "scriptApprovedAt": "script_approved_at",
     "timelineApprovedAt": "timeline_approved_at",
     "videoApprovedAt": "video_approved_at",
 }

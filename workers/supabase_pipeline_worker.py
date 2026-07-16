@@ -68,6 +68,8 @@ from pipeline.rep_health_coordinator import (  # noqa: E402
     publish_health_signal,
 )
 from pipeline.orchestrator import ORCHESTRATOR_PATH  # noqa: E402
+from pipeline.ensemble.spec import PIPELINE_OPERATIONS, uses_ensemble_engine  # noqa: E402
+from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree  # noqa: E402
 from core.morpheuswire_contracts import normalize_frame_budget  # noqa: E402
 
 
@@ -960,9 +962,10 @@ def _build_pipeline_command(
     *,
     project_dir: Path | None = None,
     skeleton_only: bool = False,
+    operation: str = "",
 ) -> list[str]:
     config = _read_json_file(project_dir / "source_files" / "onboarding_config.json") if project_dir else {}
-    if str(config.get("pipelineEngine") or "") == "ensemble_v3_1":
+    if uses_ensemble_engine(config):
         command = [
             sys.executable,
             "-m",
@@ -976,6 +979,8 @@ def _build_pipeline_command(
             "--orchestrator-path",
             str(ORCHESTRATOR_PATH),
         ]
+        if operation in PIPELINE_OPERATIONS:
+            command.extend(["--operation", operation])
         if skeleton_only:
             command.append("--skeleton-only")
         if target_phase == 6:
@@ -3788,6 +3793,7 @@ async def _run_claimed_job_body(
         target_phase,
         project_dir=project_dir,
         skeleton_only=bool(payload.get("skeletonOnly") or payload.get("skeleton_only")),
+        operation=job_key,
     )
     # Pre-spawn cancel check. The mid-execution loop below polls
     # `cancel_requested` every iteration, but a cancel that lands between
@@ -3878,6 +3884,7 @@ async def _run_claimed_job_body(
         env=env,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        **isolated_process_kwargs(),
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
@@ -3922,12 +3929,7 @@ async def _run_claimed_job_body(
 
     async def _abort_for_ownership_loss(row: dict | None, *, source: str) -> None:
         """Stop the local subprocess without writing the job row back."""
-        proc.terminate()
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=5)
-        except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
+        await terminate_process_tree(proc, grace_seconds=5)
         row_status = str((row or {}).get("status") or "").strip()
         row_worker = str(
             (row or {}).get("worker_name") or (row or {}).get("claimed_by") or ""
@@ -3979,12 +3981,7 @@ async def _run_claimed_job_body(
         while not wait_task.done():
             current = await _current_job_row(persistence, project_id, job_key)
             if current and bool(current.get("cancel_requested")):
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
+                await terminate_process_tree(proc, grace_seconds=5)
                 # Best-effort partial sync on user cancel so the user can see
                 # what was done before they hit stop.
                 try:
@@ -4028,12 +4025,7 @@ async def _run_claimed_job_body(
                 # The DB row was deleted (project deleted or hard-purged).
                 # Terminate the subprocess immediately so we don't burn
                 # compute against a vanished project.
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
+                await terminate_process_tree(proc, grace_seconds=5)
                 log_event(
                     LOGGER,
                     logging.WARNING,
@@ -4058,7 +4050,7 @@ async def _run_claimed_job_body(
                         persistence,
                         hosted_stage2_lease,
                     ):
-                        proc.terminate()
+                        await terminate_process_tree(proc, grace_seconds=5)
                         raise RuntimeError("hosted_stage2_fence_lost")
 
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
@@ -4095,12 +4087,7 @@ async def _run_claimed_job_body(
                     threshold_seconds=int(STUCK_PROGRESS_REQUEUE_SECONDS),
                     message=display_message[:500],
                 )
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=10)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
+                await terminate_process_tree(proc, grace_seconds=10)
                 with suppress(Exception):
                     await asyncio.gather(stdout_task, stderr_task)
 
@@ -5212,8 +5199,7 @@ async def _run_claimed_job_body(
                 )
     finally:
         if proc.returncode is None:
-            proc.kill()
-            await proc.wait()
+            await terminate_process_tree(proc, grace_seconds=5)
         stdout_task.cancel()
         stderr_task.cancel()
         if hosted_stage2_lease is not None:

@@ -1,6 +1,6 @@
 import type { ProjectStatus } from '../types';
 
-export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'timeline' | 'video';
+export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video';
 
 export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   draft: 'Draft',
@@ -10,6 +10,8 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   entity_review: 'Entity Approval',
   generating_references: 'Rendering Entity References',
   reference_review: 'Reference Approval',
+  generating_script: 'Writing Script',
+  script_review: 'Script Approval',
   generating_frames: 'Generating Spatial Camera Frames',
   timeline_review: 'Timeline Approval',
   generating_video: 'Rendering Film Clips',
@@ -19,6 +21,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
 export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
   'generating_assets',
   'generating_references',
+  'generating_script',
   'generating_frames',
   'generating_video',
 ];
@@ -27,6 +30,7 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
   skeleton: 'Outline Approval',
   entity_review: 'Entity Approval',
   references: 'Reference Approval',
+  script: 'Script Approval',
   timeline: 'Timeline Approval',
   video: 'Film Review',
 };
@@ -35,6 +39,7 @@ export const PIPELINE_WORKER_NAMES = {
   creativeOutline: 'Outline Generation',
   creativeBuild: 'Spatial Scene Plan',
   referencePopulate: 'Entity Reference Rendering',
+  scriptAuthoring: 'Script Authoring',
   frameGeneration: 'Spatial Camera Frames',
   videoGeneration: 'Film Render',
 } as const;
@@ -82,6 +87,8 @@ export function continueButtonLabelForGate(gate: WorkflowGate): string {
     case 'entity_review':
       return 'Render Entity References';
     case 'references':
+      return 'Write Script';
+    case 'script':
       return 'Generate Spatial Camera Frames';
     case 'timeline':
       return 'Render Film';
