@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
+from web.workspace_graph_v5 import direct_outline_scenes
 from web.workspace_state import load_json, read_text
 from web.workspace_dialogue import _frame_dialogue_records_from_graph
 from web.workspace_utils import _graph_registry, _safe_int
@@ -1109,6 +1110,28 @@ def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict
 
 def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     graph = _graph_data(project_dir)
+
+    # Direct v0.2.1 projects: scene cards come from the graph-v5 SCENES
+    # (title, ordinal, start/end, entity ids) with beats folded in as the
+    # scene flow — v5 beats are sub-scene units, never cards of their own.
+    graph_v5 = graph.get("graph_v5") if isinstance(graph.get("graph_v5"), dict) else {}
+    direct_items = direct_outline_scenes(graph_v5)
+    if direct_items:
+        skeleton_markdown = read_text(project_dir / "creative_output" / "outline_skeleton.md")
+        bible = _build_outline_bible(project_dir)
+        return {
+            "scenes": direct_items,
+            "totalScenes": len(direct_items),
+            "estimatedDuration": max(0, len(direct_items) * 8),
+            "markdown": skeleton_markdown,
+            "outlineSections": _build_outline_sections(
+                skeleton_markdown, direct_items, bible, graph
+            ),
+            "summary": bible.get("summary") or {},
+            "bible": bible,
+            "scenePacks": [],
+        }
+
     beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}
     beat_order = graph.get("beat_order") if isinstance(graph.get("beat_order"), list) else []
     legacy_scenes = graph.get("scenes") or {}

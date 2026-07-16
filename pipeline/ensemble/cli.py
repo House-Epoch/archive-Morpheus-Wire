@@ -43,6 +43,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Mirror explicit Studio approval timestamps into graph-v5 gates before running",
     )
+    parser.add_argument(
+        "--render",
+        choices=("references", "frames", "clips"),
+        help="Execute a native media render against the existing graph-v5 instead of an authoring phase",
+    )
     return parser.parse_args(argv)
 
 
@@ -76,6 +81,20 @@ def main(argv: list[str] | None = None) -> int:
             flush=True,
         )
         return 0
+
+    if args.render:
+        from pipeline.ensemble.media_runtime import run_render_operation
+
+        pipeline.load_existing()
+        if args.sync_ui_approvals:
+            pipeline.sync_ui_approvals(args.approval_actor.strip() or "studio-user")
+        report = run_render_operation(
+            pipeline,
+            args.render,
+            multi_frame_r2v_verified=args.multi_frame_r2v_verified,
+        )
+        print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False), flush=True)
+        return 1 if report.failures and not report.rendered and not report.skipped else 0
 
     result = pipeline.run(
         from_phase=args.from_phase,

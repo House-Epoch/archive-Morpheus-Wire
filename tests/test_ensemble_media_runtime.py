@@ -1,0 +1,177 @@
+"""Native media executor: renders Studio media from graph-v5 with no legacy pass."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, run_render_operation
+from pipeline.ensemble.runner import EnsemblePipeline
+from pipeline.graph.v5.models import NarrativeGraphV5
+
+from tests.test_ensemble_pipeline_v31 import FakeClient, _project
+
+
+class _FakeHandler:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def __aenter__(self) -> "_FakeHandler":
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        return None
+
+    async def generate(self, inp):  # noqa: ANN001 - mirrors handler duck-type
+        output_dir = Path(inp.output_dir)
+        if self.name == "cast_image":
+            path = output_dir / "cast" / "composites" / f"{inp.cast_id}_ref.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"png:" + inp.cast_id.encode())
+            return SimpleNamespace(image_path=path)
+        if self.name == "location_grid":
+            primary = output_dir / "locations" / "primary" / f"{inp.location_id}.png"
+            primary.parent.mkdir(parents=True, exist_ok=True)
+            primary.write_bytes(b"grid")
+            variants = {}
+            for cell in ("north", "east", "south", "west"):
+                cell_path = (
+                    output_dir / "locations" / "variants" / f"{inp.location_id}_{cell}.png"
+                )
+                cell_path.parent.mkdir(parents=True, exist_ok=True)
+                cell_path.write_bytes(b"cell:" + cell.encode())
+                variants[cell] = cell_path
+            rough = output_dir / "locations" / f"rough_{inp.location_id}_grid.png"
+            rough.write_bytes(b"rough")
+            return SimpleNamespace(
+                image_path=primary, variant_paths=variants, rough_grid_path=rough
+            )
+        if self.name == "frame":
+            path = output_dir / "frames" / "composed" / f"{inp.frame_id}_gen.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"frame")
+            return SimpleNamespace(image_path=path, refs_used=[str(p) for p in inp.reference_images])
+        if self.name == "video_clip":
+            path = output_dir / "video" / "clips" / f"{inp.frame_id}.mp4"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"mp4")
+            return SimpleNamespace(video_path=path, duration=inp.suggested_duration)
+        raise AssertionError(f"unexpected handler {self.name}")
+
+
+def _fake_factory(name: str, **_kwargs) -> _FakeHandler:
+    return _FakeHandler(name)
+
+
+def _built_pipeline(tmp_path: Path) -> EnsemblePipeline:
+    project, document_id = _project(tmp_path)
+    pipeline = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    pipeline.run(through_phase=4, auto_approve=True, approval_actor="test")
+    return pipeline
+
+
+def _runtime(pipeline: EnsemblePipeline) -> EnsembleMediaRuntime:
+    return EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=_fake_factory,
+    )
+
+
+def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+
+    assert not report.failures
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    cast = graph.cast[0]
+    assert cast.states[0].reference_artifact_ids == ["cast/composites/cast_mara_ref.png"]
+    assert (pipeline.project_dir / "cast/composites/cast_mara_ref.png").exists()
+    prop = graph.props[0]
+    assert prop.states[0].reference_artifact_ids == ["props/generated/prop_lantern.png"]
+    assert (pipeline.project_dir / "props/generated/prop_lantern.png").exists()
+    location = graph.locations[0]
+    assert location.spatial.grid_artifact_ids == ["locations/primary/loc_observatory.png"]
+    assert len(location.camera_views) == 9
+    assert all(view.asset_path for view in location.camera_views)
+    assert all(view.untagged_asset_path for view in location.camera_views)
+
+
+def test_frame_render_writes_composed_frames_for_timeline_selections(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    asyncio.run(_runtime(pipeline).render_references())
+    report = asyncio.run(_runtime(pipeline).render_frames())
+
+    assert not report.failures
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    selected = {
+        selection.frame_id
+        for beat in graph.beats
+        for selection in beat.timeline_slot.frames
+    }
+    assert selected
+    rendered = {
+        frame.frame_id: frame.image_artifact_id
+        for frame in graph.frames
+        if frame.image_artifact_id
+    }
+    assert set(rendered) == selected
+    for artifact in rendered.values():
+        assert (pipeline.project_dir / artifact).exists()
+
+
+def test_clip_render_executes_phase5_plan_and_marks_beats(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    asyncio.run(_runtime(pipeline).render_references())
+    asyncio.run(_runtime(pipeline).render_frames())
+    report = asyncio.run(_runtime(pipeline).render_clips())
+
+    assert not report.failures
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    assert graph.video_clips
+    for clip in graph.video_clips:
+        assert clip.video_artifact_id.startswith("video/clips/")
+        assert (pipeline.project_dir / clip.video_artifact_id).exists()
+    for beat in graph.beats:
+        assert beat.clip.status == "complete"
+        assert beat.timeline_slot.clip_id == f"clip_{beat.beat_id}"
+
+
+def test_run_render_operation_is_idempotent(monkeypatch, tmp_path: Path) -> None:
+    import pipeline.ensemble.media_runtime as media_runtime
+
+    monkeypatch.setattr(media_runtime, "get_handler", _fake_factory)
+    pipeline = _built_pipeline(tmp_path)
+
+    first = run_render_operation(pipeline, "references")
+    assert first.rendered
+    assert not first.failures
+
+    second = run_render_operation(pipeline, "references")
+    assert not second.rendered
+    assert second.skipped
+    assert not second.failures
+
+    # The worker's unlink-after-sync deletes local media once published;
+    # the graph record must still prevent a re-render (and re-spend).
+    for rel in ("cast/composites", "cast/variants", "props/generated", "locations"):
+        target = pipeline.project_dir / rel
+        if target.exists():
+            for f in target.rglob("*.png"):
+                f.unlink()
+    third = run_render_operation(pipeline, "references")
+    assert not third.rendered
+    assert not third.failures
