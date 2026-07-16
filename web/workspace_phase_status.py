@@ -636,6 +636,20 @@ def pipeline_runtime_progress(
     workspace snapshot and forwarding it here — the function itself
     performs no Supabase I/O.
     """
+    # Direct v0.2.1 ensemble projects: progress derives from graph-v5 gates
+    # and native artifact fields, never from REP checkpoints or manifest.md.
+    from web.workspace_progress_v5 import ensemble_runtime_progress
+
+    v5_state = load_workspace_state(project_dir)
+    v5_progress = ensemble_runtime_progress(project_dir, v5_state.get("approvals") or {})
+    if v5_progress is not None:
+        return {
+            "activePhase": v5_progress["activePhase"],
+            "progress": v5_progress["progress"],
+            "message": v5_progress["message"],
+            "subProgress": v5_progress["subProgress"],
+        }
+
     completion_state = completion_state or phase_completion_state(project_dir, manifest)
     dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
     active_phase = int(target_phase)
@@ -1042,6 +1056,17 @@ def _status_from_phase_files(
     manifest: dict[str, Any],
     completion_state: dict[int, bool] | None = None,
 ) -> tuple[str, int]:
+    # Direct v0.2.1 ensemble projects derive status from the graph-v5 gate
+    # ladder; the legacy REP-artifact engine below never applies to them.
+    from web.workspace_progress_v5 import ensemble_phase_status
+
+    v5_state = load_workspace_state(project_dir)
+    v5_status = ensemble_phase_status(
+        load_graph_v5(project_dir), v5_state.get("approvals") or {}
+    )
+    if v5_status is not None:
+        return v5_status
+
     completion_state = completion_state or phase_completion_state(project_dir, manifest)
     try:
         runtime = pipeline_runtime_progress(project_dir, manifest, 7, completion_state=completion_state)

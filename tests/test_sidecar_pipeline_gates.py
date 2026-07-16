@@ -4,7 +4,18 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.ensemble.spec import PIPELINE_ENGINE
-from pipeline.graph.v5.models import BeatNode, NarrativeGraphV5, ProjectNode, SceneNode
+from pipeline.graph.v5.models import (
+    BeatNode,
+    CameraPose,
+    CastNode,
+    EntityState,
+    LocationCameraView,
+    LocationNode,
+    NarrativeGraphV5,
+    ProjectNode,
+    SceneNode,
+    SpatialWorldNode,
+)
 
 from web.sidecar_pipeline_gates import (
     dirty_phases_from_invalidations,
@@ -34,16 +45,18 @@ def _manifest_with_complete_phases(*phases: int) -> dict[str, Any]:
 
 
 def _write_direct_graph(tmp_path: Path, *, script_compiled: bool) -> None:
+    """A gate-consistent direct graph parked after reference approval:
+    scenes authored, spatial world built, references rendered — beats compiled
+    only when ``script_compiled``."""
     source_dir = tmp_path / "source_files"
     source_dir.mkdir(parents=True, exist_ok=True)
     (source_dir / "onboarding_config.json").write_text(
         '{"pipelineEngine":"ensemble_v0_2_1"}',
         encoding="utf-8",
     )
+    scenes = [SceneNode(scene_id="scene_1", ordinal=1, title="Arrival")]
     beats = []
-    scenes = []
     if script_compiled:
-        scenes = [SceneNode(scene_id="scene_1", ordinal=1, title="Arrival")]
         beats = [
             BeatNode(
                 beat_id="beat_1",
@@ -61,6 +74,33 @@ def _write_direct_graph(tmp_path: Path, *, script_compiled: bool) -> None:
         ),
         scenes=scenes,
         beats=beats,
+        spatial_world=SpatialWorldNode(status="built"),
+        cast=[
+            CastNode(
+                cast_id="cast_nova",
+                name="Nova",
+                states=[
+                    EntityState(
+                        state_id="base",
+                        reference_artifact_ids=["cast/composites/cast_nova_ref.png"],
+                    )
+                ],
+            )
+        ],
+        locations=[
+            LocationNode(
+                location_id="loc_rooftop",
+                camera_views=[
+                    LocationCameraView(
+                        view_id="view_loc_rooftop_01",
+                        location_id="loc_rooftop",
+                        view_class="interior",
+                        camera=CameraPose(eye=(0.0, 1.6, 4.0), target=(0.0, 1.2, 0.0)),
+                        asset_path="locations/variants/loc_rooftop_north.png",
+                    )
+                ],
+            )
+        ],
     )
     graph_path = tmp_path / "graph" / "narrative_graph.v5.json"
     graph_path.parent.mkdir(parents=True, exist_ok=True)

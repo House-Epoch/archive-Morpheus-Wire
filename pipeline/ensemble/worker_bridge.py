@@ -1,8 +1,10 @@
-"""Pre-release Studio/worker bridge for the graph-v5 ensemble.
+"""Studio/worker bridge for the Morpheus Wire v0.2.1 ensemble pipeline.
 
-The graph-v5 phase runs first and is the tuning/quality artifact authority.
-The retained orchestrator then projects the currently supported Studio media
-surfaces until native v5 reference/frame/video render adapters replace it.
+Every pipeline operation runs the direct graph-v5 engine end to end:
+authoring phases execute through ``pipeline.ensemble.cli`` and media renders
+execute through the native ``--render`` executor (``media_runtime``). The
+retired REP/legacy orchestrator is never invoked — scenes tell beats what to
+do, beats are separate per-scene agent calls, and frames are mechanical.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from pathlib import Path
 from pipeline.ensemble.spec import PIPELINE_ENGINE
 from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree
 
-DIRECT_PHASE_BY_UI_TARGET = {1: 1, 3: 2, 4: 3, 5: 4, 6: 5}
+# Authoring phase (ensemble 0-5) per operation; None = render-only operation.
 DIRECT_PHASE_BY_OPERATION = {
     "skeleton_generation": 1,
     "preproduction_build": 2,
@@ -26,63 +28,87 @@ DIRECT_PHASE_BY_OPERATION = {
     "frame_generation": 4,
     "video_generation": 5,
 }
+# Native media render executed after (or instead of) the authoring phase.
+RENDER_BY_OPERATION = {
+    "skeleton_generation": None,
+    "preproduction_build": None,
+    "reference_build": "references",
+    "script_generation": None,
+    "frame_generation": "frames",
+    "video_generation": "clips",
+}
+# UI target-phase fallback (jobs enqueued without an explicit operation).
+OPERATION_BY_UI_TARGET = {
+    1: "skeleton_generation",
+    3: "preproduction_build",
+    4: "reference_build",
+    5: "frame_generation",
+    6: "video_generation",
+}
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run graph-v5 then Studio compatibility media")
+    parser = argparse.ArgumentParser(
+        description="Run the direct graph-v5 ensemble pipeline for one Studio operation"
+    )
     parser.add_argument("--project-dir", required=True, type=Path)
     parser.add_argument("--project-id", required=True)
     parser.add_argument("--target-phase", required=True, type=int)
     parser.add_argument("--operation", choices=tuple(DIRECT_PHASE_BY_OPERATION))
-    parser.add_argument("--orchestrator-path", required=True, type=Path)
+    # Accepted for worker command compatibility; the legacy orchestrator is
+    # retired and never launched.
+    parser.add_argument("--orchestrator-path", type=Path, default=None)
     parser.add_argument("--skeleton-only", action="store_true")
     parser.add_argument("--compat-through-export", action="store_true")
     return parser.parse_args(argv)
 
 
-def _direct_phase(args: argparse.Namespace) -> int | None:
+def _operation(args: argparse.Namespace) -> str | None:
     if args.operation:
-        return DIRECT_PHASE_BY_OPERATION[args.operation]
-    return DIRECT_PHASE_BY_UI_TARGET.get(args.target_phase)
+        return args.operation
+    return OPERATION_BY_UI_TARGET.get(args.target_phase)
 
 
-def _ensemble_command(args: argparse.Namespace) -> list[str] | None:
-    direct_phase = _direct_phase(args)
-    if direct_phase is None:
-        return None
-    command = [
+def _base_command(args: argparse.Namespace) -> list[str]:
+    return [
         sys.executable,
         "-m",
         "pipeline.ensemble.cli",
         "--project-dir",
         str(args.project_dir),
-        "--from-phase",
-        "0" if direct_phase == 1 else str(direct_phase),
-        "--through-phase",
-        str(direct_phase),
         "--sync-ui-approvals",
         "--approval-actor",
         "studio-user",
     ]
-    return command
 
 
-def _compatibility_command(args: argparse.Namespace) -> list[str] | None:
-    if args.operation == "script_generation":
-        return None
-    command = [sys.executable, str(args.orchestrator_path), "--project", args.project_id]
-    if args.target_phase == 6 and args.compat_through_export:
-        command.extend(["--resume", "--through-phase", "7"])
-    elif args.skeleton_only:
-        command.extend(["--phase", "1", "--skeleton-only"])
-    elif args.target_phase in {3, 4}:
-        command.extend(["--resume", "--through-phase", str(args.target_phase)])
-    elif args.target_phase >= 5:
-        command.extend(["--phase", str(args.target_phase)])
-    else:
-        command.extend(["--resume", "--through-phase", str(args.target_phase)])
-    command.append("--live")
-    return command
+def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
+    return [
+        *_base_command(args),
+        "--from-phase",
+        "0" if phase == 1 else str(phase),
+        "--through-phase",
+        str(phase),
+    ]
+
+
+def _render_command(args: argparse.Namespace, render: str) -> list[str]:
+    return [*_base_command(args), "--render", render]
+
+
+def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
+    """Return the ordered (stage_label, command) children for this operation."""
+    operation = _operation(args)
+    if operation is None:
+        return []
+    plan: list[tuple[str, list[str]]] = []
+    phase = DIRECT_PHASE_BY_OPERATION[operation]
+    if phase is not None:
+        plan.append((f"Graph-v5_authoring_phase_{phase}", _phase_command(args, phase)))
+    render = RENDER_BY_OPERATION[operation]
+    if render is not None:
+        plan.append((f"Native_media_render_{render}", _render_command(args, render)))
+    return plan
 
 
 async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Process]) -> int:
@@ -119,31 +145,25 @@ async def _main_async(args: argparse.Namespace) -> int:
             except (OSError, ValueError):
                 pass
 
-    ensemble = _ensemble_command(args)
-    if ensemble is not None:
-        direct_phase = _direct_phase(args)
+    plan = build_command_plan(args)
+    if not plan:
         print(
             f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
-            f"label=Graph-v5_authoring_phase_{direct_phase}",
+            "label=No_ensemble_work_for_target",
             flush=True,
         )
-        code = await _run_child(ensemble, active)
+        return 0
+    for stage_label, command in plan:
+        print(
+            f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} label={stage_label}",
+            flush=True,
+        )
+        code = await _run_child(command, active)
         if code != 0:
             return code
         if stop_requested.is_set():
             return 130
-
-    if os.getenv("MORPHEUSWIRE_ENSEMBLE_BRIDGE_SKIP_COMPATIBILITY") == "1":
-        return 0
-    compatibility = _compatibility_command(args)
-    if compatibility is None:
-        return 0
-    print(
-        f"SUBSTAGE phase={args.target_phase} stage=studio_media_compatibility "
-        "label=Retained_Studio_media_adapter",
-        flush=True,
-    )
-    return await _run_child(compatibility, active)
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -156,7 +176,9 @@ if __name__ == "__main__":
 
 __all__ = [
     "DIRECT_PHASE_BY_OPERATION",
-    "DIRECT_PHASE_BY_UI_TARGET",
+    "OPERATION_BY_UI_TARGET",
+    "RENDER_BY_OPERATION",
+    "build_command_plan",
     "main",
     "parse_args",
 ]

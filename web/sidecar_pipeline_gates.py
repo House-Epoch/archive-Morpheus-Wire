@@ -94,6 +94,15 @@ def next_pipeline_target(
         if phase_blocked(manifest, blocked_phase):
             return None
 
+    # Direct v0.2.1 ensemble projects: progression derives from the graph-v5
+    # gate ladder + native artifact fields, never from manifest phase rows.
+    from web.workspace_graph_v5 import is_direct_graph
+    from web.workspace_progress_v5 import ensemble_next_operation
+
+    graph_v5 = load_graph_v5(project_dir)
+    if is_direct_graph(graph_v5):
+        return ensemble_next_operation(graph_v5, approvals)
+
     dirty_phases = dirty_phases_from_invalidations(invalidations)
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
     manifest_doc_path = project_dir / "creative_output" / "manifest.md"

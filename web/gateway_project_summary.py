@@ -175,6 +175,14 @@ def derive_workflow_status(
     has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
 
+    # Direct v0.2.1 ensemble projects derive workflow status from the
+    # graph-v5 gate ladder + native artifact fields.
+    from web.workspace_progress_v5 import ensemble_phase_status
+
+    v5_status = ensemble_phase_status(load_graph_v5(project_dir), approvals)
+    if v5_status is not None:
+        return {"status": v5_status[0], "progress": v5_status[1]}
+
     invalidations = _normalize_pipeline_invalidations(workspace_state.get("pipelineInvalidations"))
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
     script_status = direct_script_status(load_graph_v5(project_dir), approvals)

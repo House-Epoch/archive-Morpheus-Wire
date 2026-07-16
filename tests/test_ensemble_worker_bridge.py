@@ -1,65 +1,96 @@
+"""The worker bridge runs the v0.2.1 ensemble exclusively — no legacy child.
+
+Scenes tell beats what to do, beats are separate per-scene agent calls, and
+frames are mechanical; the retired REP/legacy orchestrator must never appear
+in any operation's command plan.
+"""
 from __future__ import annotations
 
 from pathlib import Path
 
-from pipeline.ensemble.worker_bridge import (
-    _compatibility_command,
-    _direct_phase,
-    _ensemble_command,
-    parse_args,
-)
+import pipeline.ensemble.worker_bridge as worker_bridge
+from pipeline.ensemble.worker_bridge import build_command_plan, parse_args
 
 
-def _args(operation: str, target_phase: int = 5):
-    return parse_args(
-        [
-            "--project-dir",
-            str(Path("/projects/project_1")),
-            "--project-id",
-            "project_1",
-            "--target-phase",
-            str(target_phase),
-            "--operation",
-            operation,
-            "--orchestrator-path",
-            str(Path("/repo/pipeline/orchestrator.py")),
-        ]
-    )
+def _args(operation: str | None, target_phase: int = 5):
+    argv = [
+        "--project-dir",
+        str(Path("/projects/project_1")),
+        "--project-id",
+        "project_1",
+        "--target-phase",
+        str(target_phase),
+        "--orchestrator-path",
+        str(Path("/repo/pipeline/orchestrator.py")),
+    ]
+    if operation:
+        argv.extend(["--operation", operation])
+    return parse_args(argv)
 
 
-def test_reference_operation_only_runs_compatibility_renderer() -> None:
-    args = _args("reference_build", target_phase=4)
-
-    assert _direct_phase(args) is None
-    assert _ensemble_command(args) is None
-    assert _compatibility_command(args) is not None
+def _flag_value(command: list[str], flag: str) -> str:
+    return command[command.index(flag) + 1]
 
 
-def test_script_operation_runs_phase_three_without_legacy_compatibility() -> None:
-    args = _args("script_generation")
-
-    command = _ensemble_command(args)
-    assert _direct_phase(args) == 3
-    assert command is not None
-    assert command[command.index("--from-phase") + 1] == "3"
-    assert command[command.index("--through-phase") + 1] == "3"
-    assert _compatibility_command(args) is None
+def test_no_operation_ever_invokes_the_legacy_orchestrator() -> None:
+    for operation in worker_bridge.DIRECT_PHASE_BY_OPERATION:
+        for _, command in build_command_plan(_args(operation, target_phase=6)):
+            assert "orchestrator.py" not in " ".join(command)
+            assert command[1:3] == ["-m", "pipeline.ensemble.cli"]
 
 
-def test_frame_operation_runs_direct_phase_four_then_compatibility_media() -> None:
-    args = _args("frame_generation")
+def test_skeleton_operation_runs_phases_zero_through_one() -> None:
+    plan = build_command_plan(_args("skeleton_generation", target_phase=1))
+    assert len(plan) == 1
+    label, command = plan[0]
+    assert label == "Graph-v5_authoring_phase_1"
+    assert _flag_value(command, "--from-phase") == "0"
+    assert _flag_value(command, "--through-phase") == "1"
 
-    command = _ensemble_command(args)
-    assert _direct_phase(args) == 4
-    assert command is not None
-    assert command[command.index("--through-phase") + 1] == "4"
-    assert _compatibility_command(args) is not None
+
+def test_preproduction_operation_runs_phase_two_only() -> None:
+    plan = build_command_plan(_args("preproduction_build", target_phase=3))
+    assert [label for label, _ in plan] == ["Graph-v5_authoring_phase_2"]
+    assert _flag_value(plan[0][1], "--through-phase") == "2"
 
 
-def test_video_operation_runs_direct_phase_five() -> None:
-    args = _args("video_generation", target_phase=6)
+def test_reference_operation_runs_native_reference_render() -> None:
+    plan = build_command_plan(_args("reference_build", target_phase=4))
+    assert [label for label, _ in plan] == ["Native_media_render_references"]
+    assert _flag_value(plan[0][1], "--render") == "references"
 
-    command = _ensemble_command(args)
-    assert _direct_phase(args) == 5
-    assert command is not None
-    assert command[command.index("--through-phase") + 1] == "5"
+
+def test_script_operation_runs_phase_three_per_scene_beats() -> None:
+    plan = build_command_plan(_args("script_generation"))
+    assert [label for label, _ in plan] == ["Graph-v5_authoring_phase_3"]
+    assert _flag_value(plan[0][1], "--from-phase") == "3"
+    assert _flag_value(plan[0][1], "--through-phase") == "3"
+
+
+def test_frame_operation_runs_mechanical_phase_four_then_native_render() -> None:
+    plan = build_command_plan(_args("frame_generation"))
+    assert [label for label, _ in plan] == [
+        "Graph-v5_authoring_phase_4",
+        "Native_media_render_frames",
+    ]
+    assert _flag_value(plan[0][1], "--through-phase") == "4"
+    assert _flag_value(plan[1][1], "--render") == "frames"
+
+
+def test_video_operation_runs_phase_five_then_native_clips() -> None:
+    plan = build_command_plan(_args("video_generation", target_phase=6))
+    assert [label for label, _ in plan] == [
+        "Graph-v5_authoring_phase_5",
+        "Native_media_render_clips",
+    ]
+    assert _flag_value(plan[1][1], "--render") == "clips"
+
+
+def test_ui_target_phase_fallback_maps_to_operations() -> None:
+    plan = build_command_plan(_args(None, target_phase=4))
+    assert [label for label, _ in plan] == ["Native_media_render_references"]
+    plan = build_command_plan(_args(None, target_phase=6))
+    assert [label for label, _ in plan] == [
+        "Graph-v5_authoring_phase_5",
+        "Native_media_render_clips",
+    ]

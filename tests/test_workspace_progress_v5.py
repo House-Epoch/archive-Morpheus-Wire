@@ -1,0 +1,256 @@
+"""Progress + progression for v0.2.1 ensemble projects derive from graph-v5."""
+from __future__ import annotations
+
+from typing import Any
+
+from web.workspace_progress_v5 import (
+    STATUS_PROGRESS,
+    ensemble_next_operation,
+    ensemble_phase_status,
+)
+
+
+def _graph(
+    *,
+    gates: dict[str, str] | None = None,
+    scenes: bool = True,
+    spatial_built: bool = False,
+    beats_compiled: bool = False,
+    references_rendered: bool = False,
+    frames_rendered: bool = False,
+    clips_done: bool = False,
+) -> dict[str, Any]:
+    gate_names = ("outline", "entity", "references", "script", "timeline", "video")
+    gates = gates or {}
+    frame_id = "frame_beat_1_01"
+    return {
+        "project": {
+            "pipeline_engine": "ensemble_v0_2_1",
+            "gates": [
+                {"name": name, "status": gates.get(name, "pending")} for name in gate_names
+            ],
+        },
+        "scenes": [{"scene_id": "scene_1", "ordinal": 1}] if scenes else [],
+        "spatial_world": {"status": "built" if spatial_built else "pending"},
+        "cast": [
+            {
+                "cast_id": "cast_a",
+                "states": [
+                    {
+                        "state_id": "base",
+                        "reference_artifact_ids": (
+                            ["cast/composites/cast_a_ref.png"] if references_rendered else []
+                        ),
+                    }
+                ],
+            }
+        ],
+        "locations": [
+            {
+                "location_id": "loc_a",
+                "camera_views": [
+                    {
+                        "view_id": "view_loc_a_01",
+                        "asset_path": "locations/variants/loc_a_north.png"
+                        if references_rendered
+                        else "",
+                    }
+                ],
+            }
+        ],
+        "beats": [
+            {
+                "beat_id": "beat_1",
+                "scene_id": "scene_1",
+                "ordinal": 1,
+                "act": {"status": "compiled" if beats_compiled else "pending"},
+                "timeline_slot": {"frames": [{"frame_id": frame_id}]},
+                "clip": {"status": "complete" if clips_done else "pending"},
+            }
+        ],
+        "frames": [
+            {
+                "frame_id": frame_id,
+                "image_artifact_id": (
+                    f"frames/composed/{frame_id}_gen.png" if frames_rendered else ""
+                ),
+            }
+        ],
+    }
+
+
+def test_non_ensemble_graph_returns_none() -> None:
+    assert ensemble_phase_status({}, {}) is None
+    assert ensemble_phase_status({"project": {"pipeline_engine": "legacy_v2"}}, {}) is None
+    assert ensemble_next_operation({}, {}) is None
+
+
+def test_status_ladder_walks_the_six_gates() -> None:
+    expectations = [
+        (_graph(scenes=False), "onboarding"),
+        (_graph(), "skeleton_review"),
+        (_graph(gates={"outline": "approved"}), "generating_assets"),
+        (_graph(gates={"outline": "approved"}, spatial_built=True), "entity_review"),
+        (
+            _graph(gates={"outline": "approved", "entity": "approved"}, spatial_built=True),
+            "generating_references",
+        ),
+        (
+            _graph(
+                gates={"outline": "approved", "entity": "approved"},
+                spatial_built=True,
+                references_rendered=True,
+            ),
+            "reference_review",
+        ),
+        (
+            _graph(
+                gates={"outline": "approved", "entity": "approved", "references": "approved"},
+                spatial_built=True,
+                references_rendered=True,
+            ),
+            "generating_script",
+        ),
+        (
+            _graph(
+                gates={"outline": "approved", "entity": "approved", "references": "approved"},
+                spatial_built=True,
+                references_rendered=True,
+                beats_compiled=True,
+            ),
+            "script_review",
+        ),
+        (
+            _graph(
+                gates={
+                    "outline": "approved",
+                    "entity": "approved",
+                    "references": "approved",
+                    "script": "approved",
+                },
+                spatial_built=True,
+                references_rendered=True,
+                beats_compiled=True,
+            ),
+            "generating_frames",
+        ),
+        (
+            _graph(
+                gates={
+                    "outline": "approved",
+                    "entity": "approved",
+                    "references": "approved",
+                    "script": "approved",
+                },
+                spatial_built=True,
+                references_rendered=True,
+                beats_compiled=True,
+                frames_rendered=True,
+            ),
+            "timeline_review",
+        ),
+        (
+            _graph(
+                gates={
+                    "outline": "approved",
+                    "entity": "approved",
+                    "references": "approved",
+                    "script": "approved",
+                    "timeline": "approved",
+                },
+                spatial_built=True,
+                references_rendered=True,
+                beats_compiled=True,
+                frames_rendered=True,
+            ),
+            "generating_video",
+        ),
+        (
+            _graph(
+                gates={name: "approved" for name in (
+                    "outline", "entity", "references", "script", "timeline", "video",
+                )},
+                spatial_built=True,
+                references_rendered=True,
+                beats_compiled=True,
+                frames_rendered=True,
+                clips_done=True,
+            ),
+            "complete",
+        ),
+    ]
+    for graph, expected in expectations:
+        status, progress = ensemble_phase_status(graph, {})
+        assert status == expected, f"expected {expected}, got {status}"
+        assert progress == STATUS_PROGRESS[expected]
+
+
+def test_studio_approval_timestamps_satisfy_gates_before_graph_sync() -> None:
+    graph = _graph()  # outline gate still pending in the graph ledger
+    status, progress = ensemble_phase_status(graph, {"skeletonApprovedAt": "2026-07-16T00:00:00Z"})
+    assert status == "generating_assets"
+    assert progress == STATUS_PROGRESS["generating_assets"]
+    # Higher approvals imply lower gates (monotone cascade).
+    status, _ = ensemble_phase_status(graph, {"referencesApprovedAt": "2026-07-16T00:00:00Z"})
+    assert status == "generating_assets"
+
+
+def test_next_operation_follows_gate_ladder() -> None:
+    assert ensemble_next_operation(_graph(scenes=False), {}) == ("skeleton_generation", 1)
+    assert ensemble_next_operation(_graph(), {}) is None  # parked at outline review
+    assert ensemble_next_operation(_graph(gates={"outline": "approved"}), {}) == (
+        "preproduction_build",
+        3,
+    )
+    assert ensemble_next_operation(
+        _graph(gates={"outline": "approved", "entity": "approved"}, spatial_built=True), {}
+    ) == ("reference_build", 4)
+    assert ensemble_next_operation(
+        _graph(
+            gates={"outline": "approved", "entity": "approved", "references": "approved"},
+            spatial_built=True,
+            references_rendered=True,
+        ),
+        {},
+    ) == ("script_generation", 5)
+    assert ensemble_next_operation(
+        _graph(
+            gates={
+                "outline": "approved",
+                "entity": "approved",
+                "references": "approved",
+                "script": "approved",
+            },
+            spatial_built=True,
+            references_rendered=True,
+            beats_compiled=True,
+        ),
+        {},
+    ) == ("frame_generation", 5)
+    assert ensemble_next_operation(
+        _graph(
+            gates={
+                "outline": "approved",
+                "entity": "approved",
+                "references": "approved",
+                "script": "approved",
+                "timeline": "approved",
+            },
+            spatial_built=True,
+            references_rendered=True,
+            beats_compiled=True,
+            frames_rendered=True,
+        ),
+        {},
+    ) == ("video_generation", 6)
+    complete = _graph(
+        gates={name: "approved" for name in (
+            "outline", "entity", "references", "script", "timeline", "video",
+        )},
+        spatial_built=True,
+        references_rendered=True,
+        beats_compiled=True,
+        frames_rendered=True,
+        clips_done=True,
+    )
+    assert ensemble_next_operation(complete, {}) is None
