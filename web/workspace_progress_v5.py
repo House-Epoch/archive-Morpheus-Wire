@@ -144,6 +144,15 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
     }
 
 
+def ensemble_references_rendered(graph: dict[str, Any]) -> bool:
+    """Readiness signal for the references gate on direct projects: every
+    cast base state carries a reference artifact and every location camera
+    view carries a rendered cell."""
+    if not is_direct_graph(graph):
+        return False
+    return _graph_facts(graph)["references_rendered"]
+
+
 def ensemble_phase_status(
     graph: dict[str, Any],
     approvals: dict[str, Any],
@@ -240,5 +249,6 @@ __all__ = [
     "STATUS_PROGRESS",
     "ensemble_next_operation",
     "ensemble_phase_status",
+    "ensemble_references_rendered",
     "ensemble_runtime_progress",
 ]

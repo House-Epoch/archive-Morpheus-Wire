@@ -85,6 +85,14 @@ def test_non_ensemble_graph_returns_none() -> None:
     assert ensemble_next_operation({}, {}) is None
 
 
+def test_references_rendered_readiness_signal() -> None:
+    from web.workspace_progress_v5 import ensemble_references_rendered
+
+    assert ensemble_references_rendered({}) is False
+    assert ensemble_references_rendered(_graph(references_rendered=False)) is False
+    assert ensemble_references_rendered(_graph(references_rendered=True)) is True
+
+
 def test_status_ladder_walks_the_six_gates() -> None:
     expectations = [
         (_graph(scenes=False), "onboarding"),

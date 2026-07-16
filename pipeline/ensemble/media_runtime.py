@@ -140,7 +140,14 @@ class EnsembleMediaRuntime:
             base_state = cast.states[0] if cast.states else None
             composite_rel = f"cast/composites/{cast.cast_id}_ref.png"
             composite = self.project_dir / composite_rel
-            if not composite.exists():
+            # The graph record is the idempotency authority: the worker's
+            # unlink-after-sync removes local media once published, so a
+            # missing file with a recorded artifact id means "done".
+            already_recorded = bool(
+                base_state is not None
+                and composite_rel in base_state.reference_artifact_ids
+            )
+            if not composite.exists() and not already_recorded:
                 handler = self._handler("cast_image")
                 async with handler:
                     output = await handler.generate(
@@ -163,7 +170,7 @@ class EnsembleMediaRuntime:
             for state in cast.states[1:]:
                 variant_rel = f"cast/variants/{cast.cast_id}_{state.state_id}.png"
                 variant = self.project_dir / variant_rel
-                if not variant.exists():
+                if not variant.exists() and variant_rel not in state.reference_artifact_ids:
                     handler = self._handler("cast_image")
                     async with handler:
                         output = await handler.generate(
@@ -191,7 +198,10 @@ class EnsembleMediaRuntime:
         for prop in graph.props:
             target_rel = f"props/generated/{prop.prop_id}.png"
             target = self.project_dir / target_rel
-            if target.exists():
+            already_recorded = bool(
+                prop.states and target_rel in prop.states[0].reference_artifact_ids
+            )
+            if target.exists() or already_recorded:
                 report.skipped.append(target_rel)
             else:
                 prompt = (
@@ -234,11 +244,10 @@ class EnsembleMediaRuntime:
         graph = self._graph()
         media_style, _ = self._style()
         for location in graph.locations:
-            grid_rel = f"locations/primary/{location.location_id}.png"
-            if (self.project_dir / grid_rel).exists() and all(
+            if location.camera_views and all(
                 view.asset_path for view in location.camera_views
             ):
-                report.skipped.append(grid_rel)
+                report.skipped.append(f"location:{location.location_id}")
                 continue
             env, construct_hash = self._construct_env(location)
             handler = self._handler("location_grid")
@@ -329,8 +338,8 @@ class EnsembleMediaRuntime:
                     report.failures.append(f"frame:{selection.frame_id}:missing")
                     continue
                 target_rel = f"frames/composed/{frame.frame_id}_gen.png"
-                if (self.project_dir / target_rel).exists():
-                    frame.image_artifact_id = target_rel
+                if frame.image_artifact_id or (self.project_dir / target_rel).exists():
+                    frame.image_artifact_id = frame.image_artifact_id or target_rel
                     report.skipped.append(target_rel)
                     continue
                 references = self._frame_reference_images(graph, frame)
@@ -373,7 +382,7 @@ class EnsembleMediaRuntime:
                 continue
             clip_id = f"clip_{clip_plan.beat_id}"
             target_rel = f"video/clips/{hero_frame_id}.mp4"
-            if (self.project_dir / target_rel).exists():
+            if beat.clip.status == "complete" or (self.project_dir / target_rel).exists():
                 report.skipped.append(target_rel)
             else:
                 dialogue_text = " ".join(

@@ -164,3 +164,14 @@ def test_run_render_operation_is_idempotent(monkeypatch, tmp_path: Path) -> None
     assert not second.rendered
     assert second.skipped
     assert not second.failures
+
+    # The worker's unlink-after-sync deletes local media once published;
+    # the graph record must still prevent a re-render (and re-spend).
+    for rel in ("cast/composites", "cast/variants", "props/generated", "locations"):
+        target = pipeline.project_dir / rel
+        if target.exists():
+            for f in target.rglob("*.png"):
+                f.unlink()
+    third = run_render_operation(pipeline, "references")
+    assert not third.rendered
+    assert not third.failures

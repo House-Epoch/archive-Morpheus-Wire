@@ -2159,6 +2159,15 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         onboarding = load_json(PROJECT_DIR / "source_files" / "onboarding_config.json", {})
         direct_pipeline = uses_ensemble_engine(onboarding)
         phase4_manifest_complete = _manifest_phase_complete(manifest, 4)
+        if direct_pipeline and not phase4_manifest_complete:
+            # Direct v0.2.1 projects never write legacy manifest phase rows;
+            # references readiness lives on the graph-v5 artifact fields.
+            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+            from web.workspace_progress_v5 import ensemble_references_rendered
+
+            phase4_manifest_complete = ensemble_references_rendered(
+                _load_graph_v5(PROJECT_DIR)
+            )
         # References gate: trust the manifest as the authoritative Phase 4
         # completion signal.  The previous dual-check (manifest AND artifact
         # evidence via _phase_ready_for_downstream) caused approval-gate
