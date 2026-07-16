@@ -149,6 +149,21 @@ def _sha(payload: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def spatial_spawn_token(name: str) -> str:
+    """Single-token SpatialLang spawn name for a graph cast member.
+
+    SpatialLang statements are whitespace-tokenized, so a cast `name` that
+    contains spaces ("Maren Voss") can never appear verbatim in a C spawn or
+    an A subject. Every ensemble surface — the Spatial Agent contract, the
+    BUILD validator, and the Beat Agent's cast_spawn_map — shares this
+    deterministic mapping instead.
+    """
+    token = re.sub(r"[^A-Za-z0-9]+", "_", name).strip("_")
+    if not token:
+        raise ValueError(f"cast name has no spawnable token: {name!r}")
+    return token
+
+
 def _read_json(path: Path) -> dict[str, Any]:
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict):
@@ -680,7 +695,13 @@ class EnsemblePipeline:
 
     def phase2_entities_and_spatial(self) -> NarrativeGraphV5:
         graph = self._canonicalize_checkpoint_prop_ids(self._graph())
-        context = {"graph": self._phase_context(graph), "sources": self._source_context}
+        context = {
+            "graph": self._phase_context(graph),
+            "sources": self._source_context,
+            "cast_spawn_tokens": {
+                cast.cast_id: spatial_spawn_token(cast.name) for cast in graph.cast
+            },
+        }
         with ThreadPoolExecutor(max_workers=min(2, self.max_workers)) as pool:
             prop_future = pool.submit(self._call, "prop", context)
             spatial_future = pool.submit(self._call, "spatial", context)
@@ -724,20 +745,25 @@ class EnsemblePipeline:
         self._mark_call_downstream(prop_output, "passed")
         records: list[Any] = []
         documents: dict[str, CompiledSpatialDocument] = {}
-        for attempt in range(1, 4):
+        # Whole-graph spatial authoring is the least reliable contract at
+        # multi-location scale; give the repair loop more headroom than the
+        # single-shot contracts get.
+        max_spatial_attempts = 5
+        for attempt in range(1, max_spatial_attempts + 1):
             try:
                 records, documents = self._validate_spatial_output(spatial_output, graph)
                 self._mark_call_downstream(spatial_output, "passed")
                 break
             except (ValueError, SpatialLangCompileError) as exc:
                 self._mark_call_downstream(spatial_output, "failed", exc)
-                if attempt >= 3:
+                if attempt >= max_spatial_attempts:
                     raise
                 diagnostics = (
                     [asdict(item) for item in exc.diagnostics]
                     if isinstance(exc, SpatialLangCompileError)
                     else [{"message": str(exc)}]
                 )
+                repair_registry = load_registry()
                 spatial_output = self._call(
                     "spatial",
                     {
@@ -746,6 +772,9 @@ class EnsemblePipeline:
                         "contract_repair": {
                             "attempt": attempt,
                             "engine_diagnostics": diagnostics,
+                            "valid_object_codes": sorted(repair_registry.objects),
+                            "valid_assembly_rules": sorted(repair_registry.rules),
+                            "valid_materials": sorted(repair_registry.materials),
                             "directive_path": "shared/G_directives/spatial_build_repair.md",
                             "directive": read_prompt_module(
                                 "shared/G_directives/spatial_build_repair.md"
@@ -867,7 +896,7 @@ class EnsemblePipeline:
                     if item.dialogue_id in scene.dialogue_ids
                 ],
                 "cast_spawn_map": {
-                    item.cast_id: item.name
+                    item.cast_id: spatial_spawn_token(item.name)
                     for item in graph.cast
                     if item.cast_id in scene.cast_ids
                 },
@@ -942,13 +971,25 @@ class EnsemblePipeline:
                 )
             repaired_outputs.append((output, compiled_acts))
         beats: list[BeatNode] = []
+        seen_beat_ids: set[str] = set()
         for output, compiled_acts in repaired_outputs:
             for item in output.beats:  # type: ignore[attr-defined]
                 compiled = compiled_acts[item.id]
                 document = documents[item.location_id]
+                # Beat agents run one call per scene with no shared id
+                # namespace; de-collide mechanically so one scene's minted id
+                # cannot invalidate the whole graph at save time.
+                beat_id = item.id
+                if beat_id in seen_beat_ids:
+                    beat_id = f"{output.scene_id}__{item.id}"  # type: ignore[attr-defined]
+                serial = 2
+                while beat_id in seen_beat_ids:
+                    beat_id = f"{output.scene_id}__{item.id}_{serial}"  # type: ignore[attr-defined]
+                    serial += 1
+                seen_beat_ids.add(beat_id)
                 beats.append(
                     BeatNode(
-                        beat_id=item.id,
+                        beat_id=beat_id,
                         scene_id=output.scene_id,  # type: ignore[attr-defined]
                         ordinal=item.order,
                         location_id=item.location_id,
@@ -1655,47 +1696,59 @@ class EnsemblePipeline:
                 f"received={sorted(received_locations)!r}"
             )
         documents: dict[str, CompiledSpatialDocument] = {}
+        built_cast_by_location: dict[str, set[str]] = {}
+        placed_props_by_location: dict[str, set[str]] = {}
+        built_entities_by_location: dict[str, set[str]] = {}
         for record in records:
             compiled = compile_build(record.build_source)
-            required_cast = {
-                cast.name
-                for scene in graph.scenes
-                if record.location_id in scene.location_ids
-                for cast in graph.cast
-                if cast.cast_id in scene.cast_ids
-            }
-            built_cast = {
+            documents[record.location_id] = compiled
+            built_cast_by_location[record.location_id] = {
                 str(entry.get("name") or "") for entry in compiled.scene_ir.get("cast") or []
             }
-            if not required_cast.issubset(built_cast):
-                missing = sorted(required_cast - built_cast)
-                raise ValueError(
-                    f"Spatial BUILD {record.location_id} omits acting cast spawns: "
-                    + ", ".join(missing)
-                )
-            required_props = {
-                prop_id
-                for scene in graph.scenes
-                if record.location_id in scene.location_ids
-                for prop_id in scene.prop_ids
+            placed_props_by_location[record.location_id] = {
+                item.prop_id for item in record.prop_placements
             }
-            placed_props = {item.prop_id for item in record.prop_placements}
-            built_entities = {
+            built_entities_by_location[record.location_id] = {
                 str(item.get("id") or "") for item in compiled.scene_ir.get("entities") or []
             }
-            missing_placements = sorted(required_props - placed_props)
-            if missing_placements:
-                raise ValueError(
-                    f"Spatial BUILD {record.location_id} omits critical prop placements: "
-                    + ", ".join(missing_placements)
+        # A scene may span several locations; each scene cast member and each
+        # scene-critical prop must be producible at one of THAT SCENE's
+        # locations, not duplicated into every location the scene touches.
+        problems: list[str] = []
+        for scene in graph.scenes:
+            scene_locations = [
+                location_id
+                for location_id in scene.location_ids
+                if location_id in documents
+            ]
+            if not scene_locations:
+                continue
+            for cast in graph.cast:
+                if cast.cast_id not in scene.cast_ids:
+                    continue
+                token = spatial_spawn_token(cast.name)
+                if not any(
+                    token in built_cast_by_location[location_id]
+                    for location_id in scene_locations
+                ):
+                    problems.append(
+                        f"scene {scene.scene_id} cast spawn token {token} is missing "
+                        f"from every scene location BUILD ({', '.join(scene_locations)})"
+                    )
+            for prop_id in scene.prop_ids:
+                placed = any(
+                    prop_id in placed_props_by_location[location_id]
+                    and prop_id in built_entities_by_location[location_id]
+                    for location_id in scene_locations
                 )
-            missing_entities = sorted(required_props - built_entities)
-            if missing_entities:
-                raise ValueError(
-                    f"Spatial BUILD {record.location_id} omits P entities for critical props: "
-                    + ", ".join(missing_entities)
-                )
-            documents[record.location_id] = compiled
+                if not placed:
+                    problems.append(
+                        f"scene {scene.scene_id} critical prop {prop_id} has no "
+                        f"P entity + placement in any scene location BUILD "
+                        f"({', '.join(scene_locations)})"
+                    )
+        if problems:
+            raise ValueError("Spatial BUILD coverage: " + "; ".join(problems))
         return records, documents
 
     @staticmethod

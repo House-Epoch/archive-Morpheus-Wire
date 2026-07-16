@@ -7,7 +7,11 @@ into a complete producible place consistent with approved world facts and
 fidelity. Return SpatialLang BUILD source only inside each JSON field: one W
 line followed by R/P/L/M and, only where required, C/X. Include explicit
 placements for scene-critical props. Never write A, K, D, or Q lines. Never
-invent a catalog code or size. Emit one C spawn, using the graph cast `name`
-exactly, for every cast member appearing in scenes at that location. P entity
-IDs for critical props must equal their graph `prop_*` IDs. The engine is the
-only spatial authority.
+invent a catalog code or size. Emit one C spawn for every cast member
+appearing in scenes at that location, using that member's single-token spawn
+name from `cast_spawn_tokens` in the context exactly (SpatialLang names never
+contain spaces). Every P line is `P <catalog code> <entity id> ...`: the
+catalog code is a registered object code (never a `prop_*` id), and the
+entity id for a scene-critical prop must equal its graph `prop_*` id. Each
+scene-critical prop needs its P entity and placement at one of that scene's
+locations. The engine is the only spatial authority.

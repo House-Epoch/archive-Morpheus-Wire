@@ -14,6 +14,9 @@ act begins.
 
 Author only SpatialLang A statements against the canonical world serialization
 for that beat's location. Use real serialized IDs or deterministic selectors.
+Cast subjects in A lines are the single-token spawn names from
+`cast_spawn_map` (the same C-spawn names in the world serialization), never
+the human-readable cast name.
 Never author K lines; six cameras are solved mechanically. Never emit W/R/P/L/M
 build statements. Bindings forward-fill mechanically; use exact declared state
 tags and `base_reset` only to restore base. A posture such as `standing` is not

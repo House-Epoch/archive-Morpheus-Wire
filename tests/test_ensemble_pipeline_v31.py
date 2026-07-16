@@ -473,3 +473,55 @@ def test_ui_approval_ladder_is_mirrored_before_resume(tmp_path: Path) -> None:
     assert [item.sequence for item in resumed.agent_calls] == list(
         range(1, len(resumed.agent_calls) + 1)
     )
+
+
+def test_spatial_spawn_token_flattens_names_to_one_token() -> None:
+    from pipeline.ensemble.runner import spatial_spawn_token
+
+    assert spatial_spawn_token("Mara") == "Mara"
+    assert spatial_spawn_token("Maren Voss") == "Maren_Voss"
+    assert spatial_spawn_token('Soledad "Sol" Vega') == "Soledad_Sol_Vega"
+    assert spatial_spawn_token("Dante Okafor-Reyes") == "Dante_Okafor_Reyes"
+    with pytest.raises(ValueError):
+        spatial_spawn_token("--")
+
+
+class MultiWordCastClient(FakeClient):
+    """Fixture cast is renamed 'Maren Voss'; spatial and beats use the spawn token."""
+
+    def generate_json(self, **kwargs):
+        payload = super().generate_json(**kwargs)
+        schema_name = kwargs["schema_name"]
+        if schema_name == "cast_schema":
+            payload["cast"][0]["name"] = "Maren Voss"
+        elif schema_name == "spatial_3d_location_schema":
+            record = payload["locations_3d"][0]
+            record["build_source"] = record["build_source"].replace(
+                "C Mara ", "C Maren_Voss "
+            )
+        elif schema_name == "beat_schema":
+            context = _context_json(kwargs["prompt"])
+            assert context["cast_spawn_map"] == {"cast_mara": "Maren_Voss"}
+            for beat in payload["beats"]:
+                beat["act"]["lines"] = [
+                    line.replace(" Mara ", " Maren_Voss ") for line in beat["act"]["lines"]
+                ]
+        return payload
+
+
+def test_multi_word_cast_names_pass_spatial_and_act_validation(tmp_path: Path) -> None:
+    project, document_id = _project(tmp_path)
+    client = MultiWordCastClient(document_id)
+    result = EnsemblePipeline(project, client=client, model="grok-4.3").run(
+        through_phase=3,
+        auto_approve=True,
+        approval_actor="test",
+    )
+    graph = NarrativeGraphV5.model_validate_json(
+        Path(result.graph_path).read_text(encoding="utf-8")
+    )
+    assert set(result.completed_phases) >= {0, 1, 2, 3}
+    assert graph.cast[0].name == "Maren Voss"
+    build_source = graph.locations[0].spatial.build_source
+    assert "C Maren_Voss" in build_source
+    assert all(item.act.status == "compiled" for item in graph.beats)
