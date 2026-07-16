@@ -226,7 +226,7 @@ def _build_worker_name() -> str:
         suffix_parts.append(replica[:8])
     try:
         host = socket.gethostname()
-    except Exception:  # pragma: no cover - hostile container fs
+    except Exception:  # pragma: no cover - hostile container fs  # noqa: bare-except-ok
         host = ""
     if host:
         suffix_parts.append(host)
@@ -945,7 +945,7 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
 
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return target_phase, 5, f"Running pipeline phase {target_phase}"
 
     details = pipeline_runtime_progress(project_dir, manifest, target_phase)
@@ -1004,7 +1004,7 @@ def _read_json_file(path: Path) -> dict[str, Any]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -3144,7 +3144,7 @@ async def _improvement_capture_still_allowed(persistence, decision: dict[str, An
             },
         )
         return allowed is True
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return False
 
 
@@ -3303,6 +3303,70 @@ async def _commit_hosted_stage2_transaction(
     return str(commit_id)
 
 
+_UI_APPROVAL_COLUMN_MAP = {
+    "skeleton_approved_at": "skeletonApprovedAt",
+    "pre_assets_approved_at": "preAssetsApprovedAt",
+    "references_approved_at": "referencesApprovedAt",
+    "script_approved_at": "scriptApprovedAt",
+    "timeline_approved_at": "timelineApprovedAt",
+    "video_approved_at": "videoApprovedAt",
+}
+
+
+async def _hydrate_workspace_state_from_user_projects(
+    persistence: Any,
+    project_id: str,
+    project_dir: Path,
+) -> None:
+    """Write durable checkpoint approvals from user_projects into the local
+    ui_workspace_state.json before the pipeline subprocess runs.
+
+    Queue-mode workers do not share a live sidecar filesystem, so the
+    ui_workspace_state.json written by the web runtime is not guaranteed to be
+    in the hydrated project tree. Without this overlay the pipeline's
+    sync_ui_approvals() sees no approvals and fails on the first gate check.
+    """
+    try:
+        rows = await persistence.select_rows(
+            "user_projects",
+            filters={"id": f"eq.{project_id}", "limit": "1"},
+            columns=",".join(_UI_APPROVAL_COLUMN_MAP.keys()),
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_workspace_state_db_read_failed",
+            exc,
+            project_id=project_id,
+        )
+        return
+    if not rows:
+        return
+    row = rows[0]
+    approvals: dict[str, str] = {}
+    for db_col, ui_key in _UI_APPROVAL_COLUMN_MAP.items():
+        value = row.get(db_col)
+        if value:
+            approvals[ui_key] = str(value)
+    if not approvals:
+        return
+    state_path = project_dir / "logs" / "ui_workspace_state.json"
+    existing: dict[str, Any] = {}
+    if state_path.is_file():
+        try:
+            existing = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+    if not isinstance(existing, dict):
+        existing = {}
+    existing["approvals"] = {**(existing.get("approvals") or {}), **approvals}
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
 async def _run_claimed_job_body(
     job: dict,
     persistence,
@@ -3420,7 +3484,7 @@ async def _run_claimed_job_body(
     if tracker is not None:
         try:
             resolved_team_id = await tracker._team_for_project(project_id)  # noqa: SLF001
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             resolved_team_id = None
     usage_handle = None
     if tracker is not None:
@@ -3457,7 +3521,13 @@ async def _run_claimed_job_body(
             "claimed_by": str(job.get("claimed_by") or job.get("worker_name") or ""),
         },
     )
-    project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
+    project_dir = await persistence.hydrate_project_tree(
+        project_id, PROJECTS_DIR, force_refresh=True
+    )
+    with suppress(Exception):
+        await _hydrate_workspace_state_from_user_projects(
+            persistence, project_id, project_dir
+        )
     # Clear stale pipeline invalidations for phases this job will rebuild.
     # Without this, `pipeline_runtime_progress` snaps `active_phase` back to
     # the earliest dirty phase (e.g. phase 4) even while the subprocess is
@@ -3634,7 +3704,7 @@ async def _run_claimed_job_body(
     try:
         from observability.otel_setup import get_traceparent as _get_traceparent
         worker_traceparent = _get_traceparent() or ""
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         worker_traceparent = ""
     if worker_traceparent:
         env["OTEL_TRACE_PARENT"] = worker_traceparent
@@ -4597,7 +4667,7 @@ async def _run_claimed_job_body(
                         for row in event_rows
                         if not row.get("job_key") or str(row.get("job_key")) == job_key
                     ]
-                except Exception:
+                except Exception:  # noqa: bare-except-ok
                     event_rows = []
                 try:
                     api_rows = await persistence.select_rows(
@@ -4614,7 +4684,7 @@ async def _run_claimed_job_body(
                             "error_message,raw_payload_captured,created_at"
                         ),
                     )
-                except Exception:
+                except Exception:  # noqa: bare-except-ok
                     api_rows = []
                 try:
                     events_json_path.write_text(json.dumps(event_rows, default=str), encoding="utf-8")
@@ -5845,5 +5915,5 @@ if __name__ == "__main__":
             from persistence.runtime import shutdown_persistence
 
             shutdown_persistence()
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass
