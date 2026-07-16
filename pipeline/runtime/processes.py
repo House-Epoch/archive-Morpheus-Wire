@@ -89,10 +89,15 @@ def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
     return env
 
 
+# Windows-only constant (0x200); resolved via getattr so the "nt" branch stays
+# evaluable when tests force os.name="nt" on a POSIX host.
+_CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x0200)
+
+
 def isolated_process_kwargs() -> dict[str, Any]:
     """Return platform-specific flags that make a child tree controllable."""
     if os.name == "nt":
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        return {"creationflags": _CREATE_NEW_PROCESS_GROUP}
     return {"start_new_session": True}
 
 

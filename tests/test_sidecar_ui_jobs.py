@@ -2,16 +2,26 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from pipeline.runtime import processes
 from web.sidecar_ui_jobs import (
     cancel_ui_pipeline_job,
     clear_invalid_video_generation_state,
     running_cancellable_jobs,
     terminate_job_process,
 )
+
+
+@pytest.fixture
+def force_nt_termination(monkeypatch: pytest.MonkeyPatch) -> None:
+    # FakeProcess models the "nt" branch of terminate_process_tree (no pid,
+    # no process group); the POSIX branch calls os.killpg(process.pid, ...)
+    # and would AttributeError on Linux hosts.
+    monkeypatch.setattr(processes, "os", SimpleNamespace(name="nt"))
 
 
 class FakeProcess:
@@ -36,7 +46,9 @@ class FakeProcess:
 
 
 @pytest.mark.asyncio
-async def test_terminate_job_process_terminates_running_process() -> None:
+async def test_terminate_job_process_terminates_running_process(
+    force_nt_termination: None,
+) -> None:
     proc = FakeProcess()
     job: dict[str, Any] = {"process": proc}
 
@@ -47,7 +59,9 @@ async def test_terminate_job_process_terminates_running_process() -> None:
 
 
 @pytest.mark.asyncio
-async def test_terminate_job_process_kills_after_timeout() -> None:
+async def test_terminate_job_process_kills_after_timeout(
+    force_nt_termination: None,
+) -> None:
     proc = FakeProcess(timeout_once=True)
     job: dict[str, Any] = {"process": proc}
 

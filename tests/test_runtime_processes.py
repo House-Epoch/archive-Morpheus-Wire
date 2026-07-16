@@ -35,7 +35,7 @@ def test_isolated_process_kwargs_uses_platform_process_group() -> None:
     try:
         processes.os = SimpleNamespace(name="nt")  # type: ignore[assignment]
         assert processes.isolated_process_kwargs() == {
-            "creationflags": processes.subprocess.CREATE_NEW_PROCESS_GROUP
+            "creationflags": processes._CREATE_NEW_PROCESS_GROUP
         }
         processes.os = SimpleNamespace(name="posix")  # type: ignore[assignment]
         assert processes.isolated_process_kwargs() == {"start_new_session": True}
