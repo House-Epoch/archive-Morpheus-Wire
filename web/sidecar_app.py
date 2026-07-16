@@ -2342,7 +2342,19 @@ async def _spawn_pipeline_phase_job(
             5,
             reason="phase_4_artifact_complete_frame_spawn",
         )
-    if target_phase == 5 and not _phase_ready_for_downstream(manifest, 4):
+    references_downstream_ready = _phase_ready_for_downstream(manifest, 4)
+    if target_phase == 5 and not references_downstream_ready:
+        # Direct v0.2.1 projects never write legacy manifest phase rows;
+        # references readiness lives on the graph-v5 artifact fields.
+        onboarding_config = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+        if uses_ensemble_engine(onboarding_config):
+            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+            from web.workspace_progress_v5 import ensemble_references_rendered
+
+            references_downstream_ready = ensemble_references_rendered(
+                _load_graph_v5(project_dir)
+            )
+    if target_phase == 5 and not references_downstream_ready:
         log(
             "Pipeline",
             "Routing phase 5 request through phase 4 because references are not downstream-ready",
