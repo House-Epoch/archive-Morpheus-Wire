@@ -117,28 +117,53 @@ def project_graph_v5_for_workspace(
         if isinstance(item, dict) and item.get("cast_id")
     }
 
+    def _first_reference(item: dict[str, Any]) -> str:
+        for state in item.get("states") or []:
+            if isinstance(state, dict):
+                for artifact in state.get("reference_artifact_ids") or []:
+                    if str(artifact).strip():
+                        return str(artifact)
+        return ""
+
     def cast_item(item: dict[str, Any]) -> dict[str, Any]:
         phenotype = item.get("phenotype") if isinstance(item.get("phenotype"), dict) else {}
         description = ", ".join(str(value) for value in phenotype.values() if str(value).strip())
+        reference = _first_reference(item)
         return {
             **item,
             "display_name": item.get("name") or item.get("cast_id"),
             "description": description,
             "state_variants": _states_by_id(item.get("states")),
+            "composite_path": reference,
+            "composite_status": "complete" if reference else "",
         }
 
     def location_item(item: dict[str, Any]) -> dict[str, Any]:
+        spatial = item.get("spatial") if isinstance(item.get("spatial"), dict) else {}
+        grid_artifacts = [str(x) for x in spatial.get("grid_artifact_ids") or [] if str(x).strip()]
+        view_assets = [
+            str(view.get("asset_path"))
+            for view in item.get("camera_views") or []
+            if isinstance(view, dict) and str(view.get("asset_path") or "").strip()
+        ]
+        primary = (grid_artifacts or view_assets or [""])[0]
         return {
             **item,
             "state_variants": _states_by_id(item.get("states")),
-            "structures": (item.get("spatial") or {}).get("structures", []),
+            "structures": spatial.get("structures", []),
+            "primary_image_path": primary,
+            "image_status": "complete" if primary else "",
+            "direction_variants": view_assets,
         }
 
     def prop_item(item: dict[str, Any]) -> dict[str, Any]:
+        reference = _first_reference(item)
         return {
             **item,
             "description": item.get("appearance") or item.get("function") or "",
             "state_variants": _states_by_id(item.get("states")),
+            "image_path": reference,
+            "image_status": "complete" if reference else "",
         }
 
     def scene_item(item: dict[str, Any]) -> dict[str, Any]:
@@ -217,6 +242,146 @@ def project_graph_v5_for_workspace(
     ]
     output["graph_v5"] = graph
     return output
+
+
+def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
+    """Skeleton-plan scene cards for a direct project: one card per v5 SCENE
+    (ordinal order), beats folded in as the scene's event flow."""
+    if not is_direct_graph(graph) or not graph.get("scenes"):
+        return []
+    cast_names = {
+        str(item.get("cast_id")): str(item.get("name") or item.get("cast_id") or "")
+        for item in graph.get("cast") or []
+        if isinstance(item, dict) and item.get("cast_id")
+    }
+    location_names = {
+        str(item.get("location_id")): str(item.get("name") or item.get("location_id") or "")
+        for item in graph.get("locations") or []
+        if isinstance(item, dict) and item.get("location_id")
+    }
+    dialogue = {
+        str(item.get("dialogue_id")): item
+        for item in graph.get("dialogue") or []
+        if isinstance(item, dict) and item.get("dialogue_id")
+    }
+    beats_by_scene: dict[str, list[dict[str, Any]]] = {}
+    for beat in graph.get("beats") or []:
+        if isinstance(beat, dict):
+            beats_by_scene.setdefault(str(beat.get("scene_id") or ""), []).append(beat)
+
+    items: list[dict[str, Any]] = []
+    scenes = sorted(
+        (item for item in graph.get("scenes") or [] if isinstance(item, dict)),
+        key=lambda item: int(item.get("ordinal") or 0),
+    )
+    for scene in scenes:
+        scene_id = str(scene.get("scene_id") or "")
+        beats = sorted(
+            beats_by_scene.get(scene_id, []),
+            key=lambda item: int(item.get("ordinal") or 0),
+        )
+        events = [
+            text
+            for beat in beats
+            for text in [str(beat.get("initial_action") or "").strip()]
+            if text
+        ]
+        beat_frames = []
+        for beat in beats:
+            beat_dialogue = [
+                dialogue[str(dialogue_id)]
+                for dialogue_id in beat.get("dialogue_ids") or []
+                if str(dialogue_id) in dialogue
+            ]
+            dialogue_lines = [
+                {
+                    "speaker": cast_names.get(
+                        str(line.get("speaker_id") or ""), line.get("speaker_id") or ""
+                    ),
+                    "line": str(line.get("text") or ""),
+                }
+                for line in beat_dialogue
+                if str(line.get("text") or "").strip()
+            ]
+            initial = str(beat.get("initial_action") or "").strip()
+            resolving = str(beat.get("resolving_action") or "").strip()
+            beat_frames.append(
+                {
+                    "localFrame": int(beat.get("ordinal") or len(beat_frames) + 1),
+                    "frameId": str(beat.get("beat_id") or ""),
+                    "description": initial,
+                    "actionSummary": resolving or initial,
+                    "narrativeBeat": initial,
+                    "camera": "",
+                    "shotTypeTag": "",
+                    "shotDescription": "",
+                    "locationId": str(beat.get("location_id") or ""),
+                    "cast": [
+                        str(binding.get("entity_id") or "")
+                        for binding in beat.get("cast_states") or []
+                        if str(binding.get("entity_id") or "").strip()
+                    ],
+                    "castVariants": {},
+                    "props": [
+                        str(binding.get("entity_id") or "")
+                        for binding in beat.get("prop_states") or []
+                        if str(binding.get("entity_id") or "").strip()
+                    ],
+                    "hasDialogue": bool(dialogue_lines),
+                    "dialogue": dialogue_lines[0]["line"] if dialogue_lines else "",
+                    "dialogueLines": dialogue_lines,
+                    "blocking": " ; ".join(
+                        str(line) for line in (beat.get("act") or {}).get("lines") or []
+                    ),
+                }
+            )
+        excerpt = None
+        for dialogue_id in scene.get("dialogue_ids") or []:
+            line = dialogue.get(str(dialogue_id))
+            if line and str(line.get("text") or "").strip():
+                excerpt = {
+                    "speaker": cast_names.get(
+                        str(line.get("speaker_id") or ""), line.get("speaker_id") or "Dialogue"
+                    ),
+                    "text": str(line.get("text")),
+                }
+                break
+        location_ids = [str(x) for x in scene.get("location_ids") or []]
+        cast_ids = [str(x) for x in scene.get("cast_ids") or []]
+        prop_ids = [str(x) for x in scene.get("prop_ids") or []]
+        location_id = location_ids[0] if location_ids else ""
+        time_of_day = str(beats[0].get("time_of_day") or "") if beats else ""
+        start = str(scene.get("start") or "").strip()
+        end = str(scene.get("end_fulfillment") or scene.get("end") or "").strip()
+        items.append(
+            {
+                "id": scene_id,
+                "beatId": scene_id,
+                "sceneId": scene_id,
+                "number": int(scene.get("ordinal") or len(items) + 1),
+                "heading": scene.get("title") or scene_id,
+                "title": scene.get("title") or "",
+                "description": start,
+                "location": location_names.get(location_id, location_id),
+                "locationId": location_id,
+                "characters": cast_ids,
+                "propsPresent": prop_ids,
+                "estimatedFrames": 6 * len(beats),
+                "timeOfDay": time_of_day or None,
+                "intExt": "",
+                "entryConditions": start or None,
+                "exitConditions": end or None,
+                "continuityNotes": None,
+                "scenePack": None,
+                "frames": beat_frames,
+                "start": start or None,
+                "events": events[:5],
+                "end": end or None,
+                "presentEntityIds": list(dict.fromkeys([*cast_ids, *prop_ids, *location_ids])),
+                "dialogueExcerpt": excerpt,
+            }
+        )
+    return items
 
 
 def render_script_markdown(graph: dict[str, Any]) -> str:
@@ -522,6 +687,7 @@ def delete_direct_entity(project_dir: Path, node_type: str, node_id: str) -> boo
 
 
 __all__ = [
+    "direct_outline_scenes",
     "direct_script_status",
     "create_direct_entity",
     "delete_direct_entity",
