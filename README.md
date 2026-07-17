@@ -16,12 +16,13 @@ runs through a Python sidecar, gateway, and worker split.
 
 ## Documentation
 
+- Team workflow: `CONTRIBUTING.md`
 - Architecture entrypoint: `docs/Architectural_Report.md`
 - Architecture workflow: `docs/Architecture/README.md`
 - Agent onboarding: `docs/AGENT_READ_HERE_FIRST/README.md`
 - Current work tracking: `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md`
-- API model/provider reference: `docs/API_REFERENCE.md`
-- Historical build specs: `docs/archive/build_specs/`
+- Agent output contracts: `docs/Architecture/AGENT_OUTPUT_CONTRACTS.md`
+- Historical documents: `docs/archive/`
 
 After substantial code or architecture changes, refresh the architecture snapshot:
 

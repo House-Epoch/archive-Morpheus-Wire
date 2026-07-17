@@ -333,8 +333,8 @@ def _active_phase_detail(
     ``{"status": str, "updated_at": str, "message": str,
     "payload": {"failure_cause": str | None, "circuit_breaker": {...}}}``)
     the function honours `morpheuswire_pipeline_jobs.status` per Pillar 2.4B
-    of `docs/operational_symmetry_and_observability_plan.md` and Fix 1 of
-    `docs/inspections/graph_state_persistence_2026-04-23.md`:
+    of `docs/Architecture/PRODUCTION_OPERATIONS.md` and the workflow ledger
+    contract in `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`:
 
     * ``status == "error"`` → progress pinned at end-of-active-phase,
       message set to ``payload.failure_cause`` (or ``"Build failed"``),
@@ -418,8 +418,8 @@ def _compute_active_phase_detail(
     """Deterministic-from-disk progress computation.
 
     Factored out of `_active_phase_detail` so the new
-    `pipeline_job_status` gate (Fix 1 — graph_state_persistence
-    2026-04-23) can wrap this pure on-disk pass without churning the
+    `pipeline_job_status` gate defined by the workflow ledger contract can
+    wrap this pure on-disk pass without churning the
     existing per-phase early-return ladder. Behaviour must match the
     pre-Fix-1 implementation byte-for-byte when the workspace is not
     consulting `morpheuswire_pipeline_jobs`.
@@ -631,7 +631,7 @@ def pipeline_runtime_progress(
     `morpheuswire_pipeline_jobs` row (or an equivalent dict shape) that
     matches the active phase. When supplied, `_active_phase_detail`
     will surface failure / stalled sentinels via `subProgress.kind`
-    per graph_state_persistence 2026-04-23 Fix 1 (Pillar 2.4B). The
+    per the workflow ledger contract. The
     caller is responsible for looking the row up at most once per
     workspace snapshot and forwarding it here — the function itself
     performs no Supabase I/O.

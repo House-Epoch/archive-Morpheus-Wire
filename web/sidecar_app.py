@@ -239,7 +239,7 @@ LOGGER = configure_logging("morpheuswire-web")
 # with [cid=<uuid>] whenever a request/job has bound a correlation_id via
 # bind_correlation_id() (set by ui_route_audit_middleware below). Operators
 # grep the same ID from a pipeline_events JSONB row straight into Railway
-# stdout. See docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+# stdout. See docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 
 _project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
@@ -1347,7 +1347,7 @@ def _job_sub_progress(
     When `pipeline_job_status` is provided (a cached pipeline_jobs row
     projected via `_pipeline_job_status_from_row`) the returned dict may
     carry `kind="failure"` or `kind="stalled"` sentinels per
-    graph_state_persistence 2026-04-23 Fix 1, so the UI can render a
+    workflow ledger observability contract, so the UI can render a
     red failure badge or an amber stalled indicator instead of a frozen
     progress bar."""
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})

@@ -1,6 +1,6 @@
 """Media-tools persistence service (non-route).
 
-Phase B.1 of docs/CLEANUP_PLAN.md.
+The service-boundary cleanup is documented in docs/Architecture/README.md.
 
 ``web/routes/media_tools.py`` is the route handler for the admin Media Tools
 surface (add/transform/revert frames, log revision audit events). It needs

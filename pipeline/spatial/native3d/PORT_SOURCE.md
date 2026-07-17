@@ -17,4 +17,5 @@ Coordinate convention inherited by the kernel is XZ ground plane with Y up.
 Morpheuse's canonical contract converts boundary data explicitly and records
 the convention/version in every persisted construct and act-frame.
 
-Re-sync helper: `scripts/sync_mapcog_spatial3d.py`.
+The port is maintained in-process under `pipeline/spatial/`; there is no
+external re-sync helper.

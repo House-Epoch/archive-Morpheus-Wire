@@ -59,66 +59,6 @@ def _deny_network_by_default(request, monkeypatch):
 os.environ.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
 
 
-# ── Directional-engine test quarantine (2026-07-01, CI-gating enablement) ─────
-# Historical quarantine list. Every entry was reconciled against the packaged
-# native kernel; the map is documentary only and collection ignores it.
-_RETIRED_DIRECTIONAL_XFAIL: dict[str, set[str]] = {
-    "test_directional_engine_node.py": {
-        "test_focus_facing_sets_authored_background_wall",
-        "test_master_shot_places_cast_left_and_right",
-        "test_opposite_corner_layout_drops_second_and_keeps_angles_distinct",
-        "test_ots_onto_kenji_reverses_camera_east",
-        "test_ots_onto_nova_reverses_camera_west",
-        "test_to_frame_cast_fields_projects_active_schema",
-    },
-    "test_directional_frame_wiring_e2e.py": {
-        "test_room_intent_drives_camera_swap_pointer_and_blocking_e2e",
-    },
-    "test_directional_stable_layer_pinning.py": {
-        "test_claim_on_cast_id_is_ignored",
-        "test_claimed_prop_pinned_entity_identical_across_shots",
-        "test_claimed_prop_solves_to_identical_world_pos_across_shots",
-        "test_dangling_home_self_heals_to_host",
-        "test_gate_off_restores_legacy_per_frame_placement",
-        "test_literal_home_override_wins",
-        "test_per_frame_placement_of_claimed_prop_is_dropped",
-    },
-    "test_focus_camera_background_contract.py": {
-        "test_focus_facings_solve_to_distinct_cardinal_cells",
-    },
-    "test_frame_intent_sidecar_roundtrip.py": {
-        "test_frame_intent_drives_engine_geometry",
-    },
-    "test_grid_blocking_e2e.py": {
-        "test_grid_blocking_chain_end_to_end",
-    },
-    "test_location_grid_floorplan_conditioning.py": {
-        "test_build_env_from_floorplan_maps_geometry",
-        "test_cardinal_camera_anchor_shifts_perpendicular_axis",
-    },
-    "test_reference_collector_cardinal_pointer.py": {
-        "test_pointer_resolves_to_engine_facing_variant",
-    },
-    "test_scene_construction.py": {
-        "test_intent_drives_engine_solve",
-    },
-    "test_workspace_timeline.py": {
-        "test_build_storyboard_frames_projects_timeline_status_and_shot_type",
-    },
-}
-
-_DIRECTIONAL_XFAIL_REASON = (
-    "Quarantined (2026-07-01): stale vs. the 2026-06-26 directional renderer "
-    "overhaul / scene-construction extraction. Reconcile engine vs. test, then "
-    "remove from conftest _DIRECTIONAL_XFAIL. See docs/PRODUCTION_READINESS.md."
-)
-
-
-def pytest_collection_modifyitems(config, items):
-    """No directional quarantine: native3d parity tests are ordinary CI tests."""
-    return None
-
-
 # ── Observability: mechanical all-contact reports as part of the test harness ──
 # When enabled, every session captures continuity contact-point records + prompt
 # traces; on finish a mechanical debrief PDF is written to the operator's

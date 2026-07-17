@@ -741,7 +741,7 @@ on conflict (tier) do update set
 --   * xAI docs (docs.x.ai) — current as of 2026-04-21
 --   * docs/AGENT_READ_HERE_FIRST/ replicate_*.md fragment files
 --   * docs/AGENT_READ_HERE_FIRST/API_bytedance_seedream.txt
---   * docs/AGENT_READ_HERE_FIRST/API_grok-4.20-spec-sheet.md
+--   * docs/Architecture/PRODUCTION_OPERATIONS.md
 --
 -- Reasoning tokens on xAI reasoning models are billed at the output rate.
 -- Nano Banana Pro has a 2x step between 2K and 4K; the base row is the

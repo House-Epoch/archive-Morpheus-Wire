@@ -1,4 +1,4 @@
--- Migration: M5 Reclaim Hardening (graph_state_persistence 2026-04-23 Fix 6)
+-- Migration: M5 pipeline-job reclaim hardening
 -- Adds attempt_count + next_eligible_at columns and updates the claim RPC
 -- to enforce capped retries with exponential backoff.
 

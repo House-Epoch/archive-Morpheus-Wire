@@ -187,7 +187,7 @@ except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
 # with [cid=<uuid>] whenever a request has bound a correlation_id via the
 # correlation_middleware below. Same ID threads browser -> gateway -> sidecar
 # -> worker so `grep <id> <railway_log>` is a one-step operator drill. See
-# docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+# docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = default_projects_root()
 PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
@@ -1875,7 +1875,7 @@ except Exception as _err_handler_exc:  # pragma: no cover - defensive import gua
 # overrides the authoritative ID. ``bind_correlation_id`` enforces this
 # trust policy at the helper layer; the middleware passes the claim
 # through so the helper records it. See docs/AGENT_READ_HERE_FIRST/
-# OBSERVABILITY.md "Server-owned trace IDs".
+# WORKFLOW_LEDGER_OBSERVABILITY.md "Server-owned trace IDs".
 @app.middleware("http")
 async def correlation_middleware(request: Request, call_next):
     client_claim = (

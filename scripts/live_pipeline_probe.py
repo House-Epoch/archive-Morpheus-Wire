@@ -320,7 +320,7 @@ def normalize_base_url(value: str) -> str:
 # probe still runs.
 SMOKE_BASE_STORY_PATH = Path(
     os.getenv("MORPHEUSWIRE_SMOKE_BASE_STORY")
-    or "/home/nikoles16/Documents/scripts/the_orchid_and_the_florist.md"
+    or (Path(__file__).resolve().parents[1] / "agent_prompts" / "phase1" / "story.md")
 )
 
 

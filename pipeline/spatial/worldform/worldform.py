@@ -3983,7 +3983,7 @@ def primer(
     return f"""MAPCOG WORLDFORM ENCODER PRIMER
 
 Product model: registry symbols → mechanical deterministic 3D world
-(docs/MAPCOG_PRODUCT_MODEL.md). Prefer specialized phase kits for common places;
+(docs/Architecture/NATIVE_3D_ENGINE.md). Prefer specialized phase kits for common places;
 compose many symbols (often 1k–5k chars) for customized freeform worlds. Prefab
 plates (@v/@c/@s/…) are accelerators when they match — not the only path.
 

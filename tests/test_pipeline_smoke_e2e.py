@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
+import pytest
 from dotenv import load_dotenv
 
 from pipeline.graph.api import get_frame_context
@@ -92,6 +93,7 @@ STYLE_PREFIX = (
     "and cool city spill carving subjects out of shadow. "
 )
 LIVE_SMOKE_FLAG = "MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE"
+pytestmark = [pytest.mark.live, pytest.mark.network, pytest.mark.e2e]
 TRUE_VALUES = {"1", "true", "yes", "on"}
 FALSE_VALUES = {"0", "false", "no", "off"}
 
@@ -102,7 +104,7 @@ FALSE_VALUES = {"0", "false", "no", "off"}
 # story->N-frame live path.
 SMOKE_BASE_STORY_PATH = Path(
     os.getenv("MORPHEUSWIRE_SMOKE_BASE_STORY")
-    or "/home/nikoles16/Documents/scripts/the_orchid_and_the_florist.md"
+    or (REPO_ROOT / "agent_prompts" / "phase1" / "story.md")
 )
 SMOKE_FRAME_BUDGET = int(os.getenv("MORPHEUSWIRE_SMOKE_FRAME_BUDGET") or "30")
 

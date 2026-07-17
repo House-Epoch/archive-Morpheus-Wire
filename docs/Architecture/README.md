@@ -1,5 +1,20 @@
 # Architecture Workflow
 
+## Active versus historical architecture
+
+The active source-of-truth chain is:
+
+1. `docs/morpheus_wire_v0.2.1.md` — product and pipeline contract.
+2. `GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented graph-v5 runtime.
+3. `PRODUCTION_OPERATIONS.md` and `WORKFLOW_LEDGER_OBSERVABILITY.md` — hosted
+   operations, transaction, consent, and integrity invariants.
+
+Documents in `docs/archive/` are historical context only. The v3.1 map is
+archived and must not be used to define new runtime behavior. Compatibility
+code remains in the source tree only where existing-project migration or the
+pre-release Studio media bridge requires it; new graph-v5 features belong in
+`pipeline/ensemble/` and its explicit contracts.
+
 `docs/Architectural_Report.md` is the stable architecture snapshot entrypoint
 for agents and reviewers. After major code changes or architectural decisions,
 refresh it with:

@@ -149,7 +149,7 @@ def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> 
 
 # ---------------------------------------------------------------------------
 # Active config + wrapper helpers (moved from pipeline.legacy_runner per
-# B.2 slice 18 part 2 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md).
+# legacy-runner drain, slice 18 part 2).
 # ---------------------------------------------------------------------------
 
 

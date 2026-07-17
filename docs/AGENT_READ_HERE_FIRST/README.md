@@ -11,10 +11,8 @@ It replaces the prior accumulated notes with the current rebuild contract.
 4. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
 5. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 6. `../Architecture/PRODUCTION_OPERATIONS.md`
-7. `REP_COORDINATION_PROTOCOL.md`
-8. `AGENT_OPERATING_RULES.md`
 
-`CANONICAL_REBUILD_ARCHITECTURE.md` is historical. Do not use its legacy
+Historical rebuild notes are not active runtime authority. Do not use legacy
 manifest/node-REP orchestration where it conflicts with v0.2.1.
 
 ## Source Of Truth
@@ -26,9 +24,6 @@ manifest/node-REP orchestration where it conflicts with v0.2.1.
   `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 - Production, privacy, deployment, and staff-operations contract:
   `docs/Architecture/PRODUCTION_OPERATIONS.md`
-- Historical engine-completeness proposal:
-  `docs/Architecture/ENGINE_COMPLETENESS_DESIGN.md` (superseded for spatial
-  runtime policy)
 - REP definition: `$MORPHEUS_DOCS_ROOT/REP.pdf`
 - Stable repo snapshot: `docs/Architectural_Report.md`
 
@@ -53,14 +48,15 @@ published through architecture artifacts.
 Local smoke/probe harnesses are deployment-parity checks. Bare `pytest` is
 configured by `pytest.ini` to collect the canonical `tests/` suite only; local
 experiment worktrees are not part of default check discovery. The live pipeline
-smoke is always part of the default suite. It must load repo `.env` followed by
-`.env.local`, require Supabase credentials
-plus a real Supabase Auth test account, sign in through Supabase, and bootstrap
-through the gateway before any sidecar operation. Use `TEST_ACCOUNT_USER` /
-`TEST_USER_PASSWORD` as the canonical test account variables; local defaults may
-come from `MORPHEUSWIRE_DEV_USER_EMAIL` /
-`MORPHEUSWIRE_DEV_USER_PASSWORD`. Missing auth or live-stack readiness must fail
-the live run instead of falling back to local-only behavior.
+smoke is part of the default suite and is explicitly marked `live`, `network`,
+and `e2e`; it skips when live credentials are not provisioned. To run it, set
+`MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE=1`, load repo `.env` followed by
+`.env.local`, provide Supabase credentials plus a real Supabase Auth test
+account, sign in through Supabase, and bootstrap through the gateway before any
+sidecar operation. Use `TEST_ACCOUNT_USER` / `TEST_USER_PASSWORD` as the
+canonical test account variables; local defaults may come from
+`MORPHEUSWIRE_DEV_USER_EMAIL` / `MORPHEUSWIRE_DEV_USER_PASSWORD`. Missing auth
+or live-stack readiness must never fall back to local-only behavior.
 
 ## Active Rebuild Principle
 

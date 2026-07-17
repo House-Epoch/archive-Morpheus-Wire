@@ -38,10 +38,14 @@ from web.routes import gateway_diagnostics
 _RUN_LIVE = os.getenv("RUN_LIVE_EDRL_TESTS") == "1"
 _HAVE_CREDS = bool(os.getenv("SUPABASE_URL") and os.getenv("SUPABASE_SERVICE_ROLE_KEY"))
 
-pytestmark = pytest.mark.skipif(
-    not (_RUN_LIVE and _HAVE_CREDS),
-    reason="live EDRL test: set RUN_LIVE_EDRL_TESTS=1 + SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY",
-)
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.network,
+    pytest.mark.skipif(
+        not (_RUN_LIVE and _HAVE_CREDS),
+        reason="live EDRL test: set RUN_LIVE_EDRL_TESTS=1 + SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY",
+    ),
+]
 
 _TABLE = "morpheuswire_error_diagnostic_reports"
 # Namespaced so cleanup (and any human inspection) can target only our rows.

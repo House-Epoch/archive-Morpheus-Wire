@@ -35,8 +35,9 @@ jobs:
           MORPHEUSWIRE_NATIVE3D_REQUIRED: '1'
         run: |
           mkdir -p /tmp/projects /tmp/logs
-          python -m pytest tests/ --tb=short -q \
-            --ignore=tests/test_pipeline_smoke_e2e.py
+          # Live/network smoke tests are explicitly marked and skip without
+          # provisioned credentials, so they remain visible in the test report.
+          python -m pytest tests/ --tb=short -q
       - name: Dependency audit
         # Was silently neutered with "|| true"; surface audit results instead.
         # Kept non-blocking for now so a freshly-published CVE can't wedge the
@@ -62,9 +63,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Lint
-        # Pre-existing lint errors tracked in backlog; gate on typecheck + build.
-        # TODO: make blocking (drop continue-on-error) once lint is green.
-        continue-on-error: true
+        # Frontend lint is part of the merge gate.
         run: npx eslint .
       - name: Typecheck
         run: npx tsc -b

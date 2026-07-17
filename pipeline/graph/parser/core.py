@@ -6354,7 +6354,7 @@ def parse_cc_output(
     creative_output.md carrying Stage-2 node-REP frame contracts overrides the
     manifest frame projection. Callers that detect the prose is STALE relative
     to a re-authored manifest.md (its frame census contradicts the manifest's
-    //:Frames blocks — G2 in docs/PROMPT_PIPELINE_REFINEMENT_2026-07-01.md)
+    //:Frames blocks — G2 in the graph architecture contract)
     pass False so the manifest projection stays the frame authority. Legacy
     skeleton-only projects (no manifest.md) are unaffected: their prose is the
     primary source, not an override.

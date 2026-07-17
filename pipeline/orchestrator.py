@@ -32,7 +32,7 @@ _repo_root_str = str(REPO_ROOT)
 if _repo_root_str not in sys.path:
     sys.path.insert(0, _repo_root_str)
 # The legacy MORPHEUSWIRE_* env-var compat layer (core/env_compat.py) was
-# retired in C.1 step 5 of docs/CLEANUP_PLAN.md. All readers now reference
+# retired during the architecture cleanup. All readers now reference
 # the canonical MORPHEUSWIRE_* names directly; the Railway dev env was
 # scrubbed of legacy keys in C.1 step 4.
 
@@ -135,7 +135,7 @@ from pipeline import whisper_check as _whisper_check
 # ---------------------------------------------------------------------------
 #
 # State + leaf primitives moved to pipeline/runtime/processes.py per B.2
-# slice 1 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. _shutdown_handler stays
+# the legacy-runner drain. _shutdown_handler stays
 # here because it calls stop_server() (slice 5) and prints with the color
 # constants; once those land it can follow.
 from pipeline.runtime import processes as _proc_state
@@ -236,7 +236,7 @@ PHASE_1_HEALER_MODEL = resolve_model_alias(
     os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
     task_hint="phase1_graph_healer",
 )
-REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
+REBUILD_GRAPH = False  # Set to True via --rebuild-graph to force Phase 3a to overwrite narrative_graph.json (ops escape hatch; see docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
 
@@ -297,7 +297,7 @@ if _INBOUND_CORRELATION_ID:
     _TRACE_CONTEXT_TOKENS = bind_correlation_id(_INBOUND_CORRELATION_ID, "pipeline", trusted=True)
 
 # Logging helpers + ANSI color constants + worker-stdout markers moved
-# to pipeline/runtime/log.py per B.2 slice 2 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
+# to pipeline/runtime/log.py during the legacy-runner drain.
 # LIVE_MODE stays here because main() mutates the module-level constant via
 # the --live CLI flag; live_log() reads that constant directly.
 from pipeline.runtime.log import (
@@ -333,7 +333,7 @@ def live_log(msg: str, color: str = CYAN) -> None:
 # ---------------------------------------------------------------------------
 #
 # Implementation moved to pipeline/runtime/streaming.py per B.2 slice 3 of
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Imports preserved at the original
+# the legacy-runner drain. Imports preserved at the original
 # location so all phase-driver callsites continue to resolve unchanged.
 from pipeline.runtime.streaming import _stream_subprocess, _stream_subprocess_windows
 
@@ -343,7 +343,7 @@ from pipeline.runtime.streaming import _stream_subprocess, _stream_subprocess_wi
 # ---------------------------------------------------------------------------
 #
 # Timer moved to pipeline/runtime/timer.py per B.2 slice 4 of
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
+# the legacy-runner drain.
 from pipeline.runtime.timer import Timer
 
 
@@ -352,7 +352,7 @@ from pipeline.runtime.timer import Timer
 # ---------------------------------------------------------------------------
 #
 # Implementation moved to pipeline/runtime/server.py per B.2 slice 5 of
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Env-derived configuration
+# the legacy-runner drain. Env-derived configuration
 # (SW_SERVER_URL, MORPHEUSWIRE_SKIP_SERVER_BOOT, etc.) is resolved inside
 # the new module; the few runtime values that depend on --project
 # (LOGS_DIR, PROJECT_DIR, PIPELINE_RUN_ID) are passed as kwargs from
@@ -390,7 +390,7 @@ def wait_for_server(dry_run: bool) -> None:
 # ---------------------------------------------------------------------------
 #
 # The thin wrappers around _manifest_runtime were retired in B.2 slice 6 per
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. main() now calls
+# the legacy-runner drain. main() now calls
 # _manifest_runtime.setup_manifest_runtime(...) once at boot, after which the
 # public no-arg API (read_manifest / write_manifest / block_phase /
 # advance_phase / mark_project_complete) is re-exported below for the ~38
@@ -458,7 +458,7 @@ from pipeline.runtime.phase_reports import (  # noqa: E402
 # ---------------------------------------------------------------------------
 #
 # Definitions moved to pipeline/quality_gates.py per B.2 slice 7 of
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Imports preserved at the original
+# the legacy-runner drain. Imports preserved at the original
 # location so all phase-driver callsites continue to resolve unchanged.
 from pipeline.quality_gates import (
     MAX_QUALITY_RETRIES,

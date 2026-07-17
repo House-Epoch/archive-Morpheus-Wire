@@ -3,7 +3,7 @@ core/trace_cache.py - Session-to-trace cache.
 
 STATUS: PLANNED / NOT YET IMPLEMENTED
 
-This module is documented in docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md as the
+This module is documented in docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md as the
 home for a session-trace cache that maps session_id to trace_id/traceparent.
 It does not exist in production yet. The current architecture uses in-process
 OpenTelemetry spans plus ad-hoc traceparent forwarding.

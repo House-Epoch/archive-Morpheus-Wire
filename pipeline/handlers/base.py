@@ -174,7 +174,7 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
 
     if "nano-banana-pro" in lowered:
         # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30 per
-        # docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-pro.md.
+        # The provider contract is maintained with the handler architecture.
         # Base rate is 1K/2K; 4K doubles the multiplier.
         resolution = str(adapted_input.get("resolution") or "2K").upper()
         if resolution == "4K":

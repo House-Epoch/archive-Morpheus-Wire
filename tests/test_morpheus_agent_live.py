@@ -32,10 +32,14 @@ from tests.test_pipeline_smoke_e2e import build_live_smoke_graph
 _RUN_LIVE = os.getenv("RUN_LIVE_MORPHEUS_TESTS") == "1"
 _HAVE_KEY = bool(os.getenv("XAI_API_KEY"))
 
-pytestmark = pytest.mark.skipif(
-    not (_RUN_LIVE and _HAVE_KEY),
-    reason="set RUN_LIVE_MORPHEUS_TESTS=1 and XAI_API_KEY to run the live Morpheus agent test",
-)
+pytestmark = [
+    pytest.mark.live,
+    pytest.mark.network,
+    pytest.mark.skipif(
+        not (_RUN_LIVE and _HAVE_KEY),
+        reason="set RUN_LIVE_MORPHEUS_TESTS=1 and XAI_API_KEY to run the live Morpheus agent test",
+    ),
+]
 
 
 def _seed_graph(project_dir: Path) -> None:

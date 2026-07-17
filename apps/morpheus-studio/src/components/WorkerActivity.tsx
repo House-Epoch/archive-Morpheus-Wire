@@ -199,7 +199,7 @@ export function WorkerNavStrip() {
   // CONCURRENCY_ROADMAP F3 + F6 — structured sub-counter + ETA rendered
   // next to the percent. Falls back gracefully when either is null.
   //
-  // graph_state_persistence 2026-04-23 Fix 1 — the `subProgress` slot
+  // Workflow ledger observability — the `subProgress` slot
   // now also carries failure / stalled sentinels from the backend. We
   // branch on `kind` before rendering the counter so those two terminal
   // states get their own (red / amber) affordance instead of being
@@ -463,7 +463,7 @@ function WorkerResumeButton({
 }
 
 /**
- * graph_state_persistence 2026-04-23 Fix 1 — inline Retry CTA rendered
+ * Workflow ledger observability — inline Retry CTA rendered
  * next to the failure badge. Retries go through the backend so the
  * failed queue row is explicitly re-queued instead of relying on
  * polling-side auto-catchup to silently revive the job.

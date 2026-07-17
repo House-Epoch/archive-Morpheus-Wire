@@ -6,7 +6,7 @@
 -- the response here for 24h so replayed requests short-circuit to
 -- the stored response instead of re-executing the handler.
 --
--- See docs/AGENT_READ_HERE_FIRST/CONCURRENCY_ROADMAP.md (OBJ-018) for the
+-- See docs/Architecture/PRODUCTION_OPERATIONS.md for the
 -- full design rationale and integration points.
 
 create table if not exists public.idempotency_cache (

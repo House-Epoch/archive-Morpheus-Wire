@@ -9,8 +9,9 @@ core.logging here — this module is imported by ``graph.store`` and
 circular-import hazard on a cold boot.
 
 @AI_STATUS:COMPLETE
-@AI_REASONING: Fixes 3 + 4 of docs/inspections/graph_state_persistence_2026-04-23.md
-(Pillar 2.4D). A dedicated exception type lets calling code match on
+@AI_REASONING: Graph schema drift is handled at the graph-v5 persistence
+boundary (see docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md). A dedicated
+exception type lets calling code match on
 ``GraphSchemaDriftError`` instead of bare ``pydantic.ValidationError``, which
 is the correct pivot point for structured event emission.
 """

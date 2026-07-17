@@ -3,7 +3,7 @@
 This module owns the business-logic surface for the public featured-demo
 endpoint and the admin walkthrough-media config UI. It used to live
 inside ``web/routes/gateway_public.py``; B.4 follow-up of
-``docs/CLEANUP_PLAN.md`` extracted it into a non-route service module so
+the architecture cleanup extracted it into a non-route service module so
 that:
 
 - ``web/featured_demo_service.py`` (the admin BL service) can import

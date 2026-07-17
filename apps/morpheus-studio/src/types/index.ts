@@ -603,7 +603,7 @@ export interface WorkerLastCompleted {
 // opaque `message` string. Rendered as "17/26 frames" next to the
 // progress bar so the UI doesn't have to regex the message.
 //
-// graph_state_persistence 2026-04-23 Fix 1 — the same `subProgress`
+// Workflow ledger observability — the same `subProgress`
 // slot now also carries terminal-state sentinels from the backend
 // (kind="failure" when `morpheuswire_pipeline_jobs.status` is `error`
 // and kind="stalled" when a running job hasn't posted an update in

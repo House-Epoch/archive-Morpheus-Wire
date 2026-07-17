@@ -34,8 +34,8 @@ def _drift_from_validation_error(
     """Convert a pydantic ValidationError into a GraphSchemaDriftError.
 
     Extracts the first validation error so callers see a structured
-    field_path / error_msg instead of a raw multi-line dump. See
-    ``docs/inspections/graph_state_persistence_2026-04-23.md`` Section 5 Fix 3C.
+    field_path / error_msg instead of a raw multi-line dump. See the graph-v5
+    persistence contract in ``docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md``.
     """
     errors = exc.errors()
     first = errors[0] if errors else None
@@ -119,7 +119,7 @@ def _raw_model_data(value, _seen=None, _depth=0):
 def _backfill_provenance(node_dict: dict, fallback_source: str) -> None:
     """Ensure a serialized node dict carries non-empty provenance.source_prose_chunk.
 
-    Defensive fix for the graph_state_persistence 2026-04-23 M3 category:
+    Defensive compatibility handling for older graph payloads:
     older generation paths occasionally created nodes with a default
     Provenance(source_prose_chunk=""). Rather than hunting every creation
     site, we backfill at the load boundary so old or partially-enriched
@@ -318,7 +318,7 @@ class GraphStore:
         raw = _raw_model_data(g)
         # Defensive provenance backfill — same boundary as migrate_graph_payload
         # so any in-memory creation path that forgets provenance doesn't blow up
-        # validation (see graph_state_persistence_2026-04-23.md §Fix 3).
+        # validation (see the graph-v5 persistence contract).
         for registry_name in (
             "cast", "locations", "props", "scenes", "frames",
             "dialogue",

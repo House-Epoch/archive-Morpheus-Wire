@@ -1,7 +1,7 @@
 """Phase reporting / project-report wrappers.
 
 Extracted from ``pipeline.legacy_runner`` per B.2 slice 19 of
-``docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
+the legacy-runner drain.
 
 These wrappers bind the few legacy_runner module-level path constants
 (``PROJECTS_DIR``, ``APP_DIR``, ``PIPELINE_LOGS_DIR``) and the phase name

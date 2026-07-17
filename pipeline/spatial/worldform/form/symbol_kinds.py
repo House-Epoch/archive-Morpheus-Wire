@@ -1,6 +1,6 @@
 """Mindmap symbol kinds → WorldForm / ActForm surfaces.
 
-Source model: docs/MAPCOG_PRODUCT_MODEL.md (from Mapcog.mmap).
+Source model: docs/Architecture/NATIVE_3D_ENGINE.md.
 """
 
 from __future__ import annotations

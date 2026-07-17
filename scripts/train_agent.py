@@ -51,8 +51,8 @@ def _expand_includes(text: str, base_dir: Path) -> str:
 
 
 def _deploy_shared_conventions(project_dir: Path) -> None:
-    """Copy docs/shared_conventions.md → project_dir/CLAUDE.md if stale or missing."""
-    source = APP_DIR / "docs" / "shared_conventions.md"
+    """Copy the repository contribution guide to project_dir/CLAUDE.md if stale or missing."""
+    source = APP_DIR / "CONTRIBUTING.md"
     target = project_dir / "CLAUDE.md"
     if not source.exists():
         return

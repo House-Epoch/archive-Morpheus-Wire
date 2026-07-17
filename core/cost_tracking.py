@@ -1,6 +1,6 @@
 """Centralized cost-recording entrypoint.
 
-Phase B.3 of docs/CLEANUP_PLAN.md (checklist 5.14–5.17).
+The cost-tracking service boundary is documented in docs/Architecture/README.md.
 
 Before this module, two call sites duplicated ~100 lines of attribution
 extraction + fire-and-forget scheduling boilerplate:

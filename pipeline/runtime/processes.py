@@ -1,7 +1,7 @@
 """Pipeline child-process tracking + graceful-shutdown state.
 
 Extracted from ``pipeline.legacy_runner`` per B.2 slice 1 of
-``docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
+the legacy-runner drain.
 
 What is **here**:
 

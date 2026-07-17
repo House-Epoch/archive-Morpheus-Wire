@@ -1,7 +1,7 @@
 """Agent invocation surface — spawn Grok-backed agent runners.
 
 Extracted from ``pipeline.legacy_runner`` per B.2 slice 10 of
-``docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
+the legacy-runner drain.
 
 This module is the one place that knows how to:
 

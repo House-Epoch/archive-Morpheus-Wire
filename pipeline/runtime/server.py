@@ -1,7 +1,7 @@
 """FastAPI sidecar server lifecycle helpers.
 
 Extracted from ``pipeline.legacy_runner`` per B.2 slice 5 of
-``docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
+the legacy-runner drain.
 
 The pipeline boots a sidecar FastAPI server (``web/sidecar_app.py``) at
 the start of every run so phase drivers can talk HTTP to a process they

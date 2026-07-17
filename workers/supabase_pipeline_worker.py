@@ -278,7 +278,7 @@ _TRANSIENT_SUPABASE_STATUS_RE = re.compile(
 # this worker with [cid=<uuid>] while a job is active, so an operator who
 # found a truncated pipeline_events row in the UI can `grep <id>` the Railway
 # worker stdout log and reconstruct the full trace. No-op while idle (empty
-# ContextVar passes through unchanged). See docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
+# ContextVar passes through unchanged). See docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md §1.3.
 install_correlation_log_filter(logging.getLogger())
 
 from persistence import get_persistence_client
@@ -692,8 +692,8 @@ async def sync_graph_snapshot_to_local(
     """Pull the latest `morpheuswire_project_graph_snapshots` row for project_id
     and write its payload atomically to `<project_dir>/graph/narrative_graph.json`.
 
-    Mission B / Fix 7 polish (see docs/inspections/
-    graph_state_persistence_2026-04-23.md §5 / Fix 7). After the worker
+    The workflow ledger and graph snapshot contract is defined in
+    docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md. After the worker
     `hydrate_project_tree` call, the asset-row download may give us a stale
     copy of the graph if the most recent `tree_sync` had not yet finished
     uploading individual files. The snapshot table is always written in the
@@ -1717,7 +1717,7 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
 # tests/test_worker_failure_classification.py). The downstream consumers
 # (pipeline_jobs.payload.failure_cause + the morpheuswire_pipeline_events row
 # emitted at the failure site) use the bucket name verbatim. See
-# docs/inspections/graph_state_persistence_2026-04-23.md §5 Fix 3 + Fix 4.
+# docs/Architecture/PRODUCTION_OPERATIONS.md and the graph-v5 contract.
 #
 # Precedence is EXPLICIT and ORDERED: callers rely on pydantic_validation
 # winning over replicate_api when both signatures appear in the same stderr
@@ -2299,9 +2299,9 @@ async def _wait_for_internal_sidecar(
 # LOCKED, then we increment attempt_count in a separate PATCH. Because only
 # one worker can hold the post-claim handle, the count cannot be double-
 # incremented. A DB-side solution (dedicated `attempt_count` int column +
-# `reclaim_after timestamptz`) would collapse this into one transaction — see
-# docs/inspections/reclaim_hardening_notes_2026-04-23.md for the ops
-# follow-up.
+# `reclaim_after timestamptz`) would collapse this into one transaction; the
+# operational retry policy is documented in
+# docs/Architecture/PRODUCTION_OPERATIONS.md.
 #
 # Fail-open: any JSONB read / Supabase PATCH failure during the policy check
 # treats the row as a fresh claim and lets it proceed. The point of the cap

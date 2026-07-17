@@ -9,7 +9,8 @@ Ported into Morpheuse as an **in-process** package under
 
 **Product surface:** `pipeline.spatial.spatial3d` (MapCog v2 Spatial3D interface).
 
-**Re-sync:** `python scripts/sync_mapcog_spatial3d.py`
+This is historical port provenance. The native spatial runtime is maintained
+in-process under `pipeline/spatial/`; changes go through normal source review.
 
 ## Included
 

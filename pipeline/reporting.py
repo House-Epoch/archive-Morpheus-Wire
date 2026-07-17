@@ -110,7 +110,7 @@ def expand_includes(text: str, base_dir: Path, *, warn_fn: LogFn) -> str:
 
 
 def deploy_shared_conventions(project_dir: Path, *, app_dir: Path, log_fn: LogFn) -> None:
-    source = app_dir / "docs" / "shared_conventions.md"
+    source = app_dir / "CONTRIBUTING.md"
     target = project_dir / "CLAUDE.md"
     if not source.exists():
         return

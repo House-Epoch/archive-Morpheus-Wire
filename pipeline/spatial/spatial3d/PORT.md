@@ -1,8 +1,8 @@
 # Spatial3D — MapCog v2 native inside Morpheus
 
-**Source:** `MapCog.ai-prefix-form`  
-**Mindmap:** `mapcog_v2.png` / `docs/mapcog_v2.md`  
-**Sync script:** `scripts/sync_mapcog_spatial3d.py`
+**Source:** historical MapCog.ai-prefix-form port
+**Current runtime:** `pipeline.spatial.spatial3d` and the in-process native3d engine
+**Maintenance:** normal source review; no external re-sync script
 
 ## Main idea (v2)
 
@@ -58,13 +58,7 @@ MORPHEUSWIRE_SPATIAL3D_ALLOW_SCENE_PRESETS=1
 - `worldagent` / `worldloom` orchestration agents
 - Full city architect enrichment cascade as a separate product
 
-## Re-sync from MapCog
-
-```powershell
-py -3 scripts/sync_mapcog_spatial3d.py
-```
-
-Then re-run:
+## Validate the in-process runtime
 
 ```powershell
 py -3 -c "from pipeline.spatial.spatial3d import health; print(health())"
