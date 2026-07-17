@@ -15,6 +15,40 @@ def test_utc_file_stamp_is_safe_for_windows_filenames() -> None:
     datetime.strptime(stamp, "%Y%m%dT%H%M%S%fZ")
 
 
+@pytest.mark.asyncio
+async def test_completed_project_listing_sync_uses_canonical_workspace_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        '{"phases": {}}',
+        encoding="utf-8",
+    )
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict]] = []
+
+        async def update_user_project_listing_fields(self, project_id: str, fields: dict) -> None:
+            self.calls.append((project_id, fields))
+
+    monkeypatch.setattr(
+        worker,
+        "_status_from_phase_files",
+        lambda _project_dir, _manifest: ("entity_review", 42),
+    )
+    persistence = FakePersistence()
+
+    fields = await worker._sync_completed_project_listing(
+        persistence,
+        "project-a",
+        tmp_path,
+    )
+
+    assert fields == {"status": "entity_review", "progress": 42}
+    assert persistence.calls == [("project-a", fields)]
+
+
 def test_stderr_signature_normalizes_model_values_but_preserves_error_shape() -> None:
     first_attempt = [
         "phase2_frame_contract response violates JSON Schema at "

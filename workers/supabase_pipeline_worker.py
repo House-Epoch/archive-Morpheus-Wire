@@ -680,6 +680,7 @@ from core.usage_tracking import (
 )
 from observability.api_call_logger import activate_full_pipeline_observability
 from web.workspace_api import pipeline_runtime_progress
+from web.workspace_phase_status import _status_from_phase_files
 
 
 async def sync_graph_snapshot_to_local(
@@ -954,6 +955,74 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
         int(details.get("progress") or 5),
         str(details.get("message") or f"Running pipeline phase {target_phase}"),
     )
+
+
+def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
+    """Derive the Studio listing checkpoint from the completed project state."""
+    manifest = _read_json_file(project_dir / "project_manifest.json")
+    if not manifest:
+        return {}
+    try:
+        status, progress = _status_from_phase_files(project_dir, manifest)
+    except Exception as exc:  # pragma: no cover - defensive completion path
+        log_exception(
+            LOGGER,
+            "worker_project_listing_status_derivation_failed",
+            exc,
+            project_id=project_dir.name,
+        )
+        return {}
+    return {
+        "status": str(status or "").strip(),
+        "progress": max(0, min(100, int(progress))),
+    }
+
+
+async def _sync_completed_project_listing(
+    persistence: Any,
+    project_id: str,
+    project_dir: Path,
+) -> dict[str, Any]:
+    """Persist the post-completion Studio checkpoint without failing the job.
+
+    The queue row is the execution truth, but the Studio project list reads
+    ``user_projects``. Keep the listing in sync after terminal success while
+    allowing a transient listing write failure to leave the already-complete
+    pipeline job terminal and diagnosable.
+    """
+    fields = _completed_project_listing_fields(project_dir)
+    if not fields.get("status"):
+        return {}
+    updater = getattr(persistence, "update_user_project_listing_fields", None)
+    if not callable(updater):
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_project_listing_sync_unavailable",
+            project_id=project_id,
+        )
+        return {}
+    try:
+        await updater(project_id, fields)
+    except Exception as exc:  # pragma: no cover - transient Supabase failure
+        log_exception(
+            LOGGER,
+            "worker_project_listing_sync_failed",
+            exc,
+            project_id=project_id,
+            status=fields["status"],
+            progress=fields["progress"],
+        )
+        return {}
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_project_listing_synchronized",
+        project_id=project_id,
+        status=fields["status"],
+        progress=fields["progress"],
+    )
+    return fields
 
 
 def _build_pipeline_command(
@@ -4547,6 +4616,11 @@ async def _run_claimed_job_body(
                         )
                         raise
                     await asyncio.sleep(0.5 * (2 ** (mark_attempt - 1)))
+            listing_fields = await _sync_completed_project_listing(
+                persistence,
+                project_id,
+                project_dir,
+            )
             await _append_worker_lifecycle_event(
                 persistence,
                 project_id=project_id,
@@ -4560,6 +4634,8 @@ async def _run_claimed_job_body(
                     "synced": int(sync_result.get("synced") or 0),
                     "unlinked": int(sync_result.get("unlinked") or 0),
                     "freed_bytes": int(sync_result.get("freed_bytes") or 0),
+                    "listing_status": listing_fields.get("status"),
+                    "listing_progress": listing_fields.get("progress"),
                 },
             )
 

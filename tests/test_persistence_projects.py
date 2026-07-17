@@ -109,3 +109,29 @@ def test_update_project_listing_fields_patches_project_and_user_rows():
         assert kwargs["params"] == {"id": "eq.project_123"}
         assert kwargs["json"]["name"] == "New Name"
         assert "updated_at" in kwargs["json"]
+
+
+def test_update_user_project_listing_fields_only_patches_user_row():
+    client = _client()
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+
+    client._request = fake_request
+
+    asyncio.run(
+        client.update_user_project_listing_fields(
+            "project_123",
+            {"status": "entity_review", "progress": 42},
+        )
+    )
+
+    assert len(calls) == 1
+    method, path, kwargs = calls[0]
+    assert method == "PATCH"
+    assert path == f"/rest/v1/{USER_PROJECTS_TABLE}"
+    assert kwargs["params"] == {"id": "eq.project_123"}
+    assert kwargs["json"]["status"] == "entity_review"
+    assert kwargs["json"]["progress"] == 42
+    assert "updated_at" in kwargs["json"]

@@ -195,6 +195,36 @@ class Projects(SupabaseClient):
             json=row,
         )
 
+    async def update_user_project_listing_fields(
+        self,
+        project_id: str,
+        fields: dict[str, Any],
+    ) -> None:
+        """Patch user-facing listing fields without touching the admin mirror.
+
+        ``user_projects`` carries the Studio workflow status/progress, while
+        ``morpheuswire_projects`` is the Admin Console mirror and has a
+        different schema. Completion reconciliation must therefore update the
+        user-owned row directly instead of routing through
+        ``update_project_listing_fields`` (which patches both tables).
+        """
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            raise ValueError("project_id is required")
+        patch = dict(fields or {})
+        if not patch:
+            return
+        patch["updated_at"] = _utc_now()
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{USER_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers(
+                {"Prefer": "return=minimal", "Content-Type": "application/json"}
+            ),
+            json=patch,
+        )
+
     async def update_project_listing_fields(
         self,
         project_id: str,
