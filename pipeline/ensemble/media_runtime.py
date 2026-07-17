@@ -447,6 +447,10 @@ class EnsembleMediaRuntime:
 
     def _frame_reference_images(self, graph: NarrativeGraphV5, frame: Any) -> list[Path]:
         refs: list[Path] = []
+        if frame.previs_artifact_id:
+            previs = self.project_dir / frame.previs_artifact_id
+            if previs.exists():
+                refs.append(previs)
         views = {
             view.view_id: view
             for location in [*graph.locations, *graph.sublocations]
@@ -477,30 +481,97 @@ class EnsembleMediaRuntime:
                 refs.append(self.project_dir / f"props/generated/{entity_id}.png")
         return [item for item in dict.fromkeys(refs) if item.exists()]
 
+    async def _render_beat_grid(
+        self,
+        graph: NarrativeGraphV5,
+        beat: Any,
+        frames: list[Any],
+    ) -> dict[str, str] | None:
+        """Generate and slice one 2x4 contact sheet for a six-frame beat.
+
+        The individual-frame path remains a compatibility fallback for older
+        projects without a native previs image or for a handler returning an
+        invalid grid. A valid direct run therefore makes one image request per
+        beat and persists the six authored cells plus two alternates.
+        """
+        if len(frames) != 6:
+            return None
+        from pipeline.frame_grid import FrameGridError, build_beat_grid_packet, slice_beat_grid
+
+        packets = [
+            (
+                frame.frame_id,
+                {
+                    "prompt": frame.image_prompt,
+                    "reference_images": [str(path) for path in self._frame_reference_images(graph, frame)],
+                },
+            )
+            for frame in frames
+        ]
+        try:
+            grid_packet = build_beat_grid_packet(beat.beat_id, packets)
+        except FrameGridError:
+            return None
+        grid_path = self.project_dir / f"frames/grids/{beat.beat_id}_4k_grid.png"
+        if not grid_path.exists():
+            handler = self._handler("frame")
+            async with handler:
+                output = await handler.generate(
+                    FrameInput(
+                        frame_id=f"{beat.beat_id}_grid",
+                        prompt=grid_packet["prompt"],
+                        prompt_sheet_nodes_text=grid_packet["prompt_sheet_nodes_text"],
+                        reference_images=[Path(path) for path in grid_packet["reference_images"]],
+                        output_dir=self.project_dir,
+                    )
+                )
+            if not output.image_path:
+                return None
+            try:
+                self._relocate(Path(output.image_path), grid_path)
+            except OSError:
+                return None
+        try:
+            return slice_beat_grid(
+                grid_path,
+                beat_id=beat.beat_id,
+                frame_ids=[frame.frame_id for frame in frames],
+                project_dir=self.project_dir,
+            )
+        except (FrameGridError, OSError):
+            return None
+
     async def render_frames(self) -> MediaRenderReport:
         report = MediaRenderReport(operation="frame_generation")
         graph = self._graph()
-        frames_by_id = {frame.frame_id: frame for frame in graph.frames}
-        selections = [
-            selection
+        # Render every deterministic camera candidate in beat order. The
+        # timeline selection is a playback/hero decision and may contain only
+        # two curated frames; it must not reduce the six-frame contact sheet
+        # generated for each beat.
+        frames_by_beat = {
+            beat.beat_id: [frame for frame in graph.frames if frame.beat_id == beat.beat_id]
             for beat in narrative_beat_order(graph)
-            for selection in beat.timeline_slot.frames
-        ]
-        progress = _RenderProgress(5, "frames", "Rendering composed frames", len(selections))
+        }
+        frames = [frame for beat in narrative_beat_order(graph) for frame in frames_by_beat[beat.beat_id]]
+        progress = _RenderProgress(5, "frames", "Rendering composed frames", len(frames))
         for beat in narrative_beat_order(graph):
-            for selection in beat.timeline_slot.frames:
-                frame = frames_by_id.get(selection.frame_id)
-                if progress:
-                    progress.start(kind="frame", item_id=selection.frame_id, action="generate")
-                if frame is None:
-                    report.failures.append(f"frame:{selection.frame_id}:missing")
+            beat_frames = frames_by_beat[beat.beat_id]
+            grid_output = await self._render_beat_grid(graph, beat, beat_frames)
+            if grid_output is not None:
+                for frame in beat_frames:
+                    progress.start(kind="frame", item_id=frame.frame_id, action="generate")
+                    frame.image_artifact_id = grid_output[frame.frame_id]
+                    report.rendered.append(frame.image_artifact_id)
                     progress.finish(
                         kind="frame",
-                        item_id=selection.frame_id,
-                        status="failed",
-                        error_type="missing_graph_node",
+                        item_id=frame.frame_id,
+                        status="succeeded",
+                        path=frame.image_artifact_id,
                     )
-                    continue
+                continue
+            for frame in beat_frames:
+                if progress:
+                    progress.start(kind="frame", item_id=frame.frame_id, action="generate")
                 target_rel = f"frames/composed/{frame.frame_id}_gen.png"
                 if frame.image_artifact_id or (self.project_dir / target_rel).exists():
                     frame.image_artifact_id = frame.image_artifact_id or target_rel

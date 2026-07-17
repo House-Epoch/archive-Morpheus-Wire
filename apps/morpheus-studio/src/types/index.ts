@@ -149,6 +149,11 @@ export interface SkeletonPlan {
 export interface OutlineFrame {
   localFrame: number;
   frameId?: string;
+  beatId?: string;
+  beatOrdinal?: number;
+  isBeat?: boolean;
+  candidateFrameIds?: string[];
+  cameraCount?: number;
   description?: string;
   camera?: string;
   shotTypeTag?: string;
@@ -358,6 +363,8 @@ export interface TimelineFrame {
   sceneId?: string;
   /** Stable semantic group for the six deterministic camera alternatives. */
   beatId?: string;
+  sceneOrdinal?: number;
+  beatOrdinal?: number;
   cameraRole?: string;
   cameraOrdinal?: number;
   isHero?: boolean;
@@ -396,6 +403,8 @@ export interface BeatFrameSet {
   beatId: string;
   sequence: number;
   sceneId?: string;
+  sceneOrdinal?: number;
+  beatOrdinal?: number;
   frameIds: string[];
   frames: TimelineFrame[];
   selectedFrameId: string | null;

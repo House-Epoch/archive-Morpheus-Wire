@@ -1001,7 +1001,16 @@ def _build_outline_sections(
             if not isinstance(frame, dict):
                 continue
             local_frame = _safe_int(frame.get("localFrame"), len(beat_items) + 1)
-            frame_id = f"{scene_id}:frame_{local_frame}" if scene_id else f"scene_{scene_number:02d}:frame_{local_frame}"
+            beat_id = str(frame.get("beatId") or frame.get("frameId") or scene_id).strip()
+            frame_id = (
+                f"{scene_id}:beat_{local_frame}"
+                if frame.get("isBeat") and scene_id
+                else f"scene_{scene_number:02d}:beat_{local_frame}"
+                if frame.get("isBeat")
+                else f"{scene_id}:frame_{local_frame}"
+                if scene_id
+                else f"scene_{scene_number:02d}:frame_{local_frame}"
+            )
             cast_ids = frame.get("cast") if isinstance(frame.get("cast"), list) else []
             prop_ids = frame.get("props") if isinstance(frame.get("props"), list) else []
             dialogue = str(frame.get("dialogue") or "").strip()
@@ -1010,12 +1019,20 @@ def _build_outline_sections(
                 "id": frame_id,
                 "sceneId": scene_id,
                 "sceneNumber": scene_number,
-                "beatId": scene_id,
+                "beatId": beat_id,
+                "beatOrdinal": _safe_int(frame.get("beatOrdinal"), local_frame),
+                "isBeat": bool(frame.get("isBeat")),
+                "candidateFrameIds": frame.get("candidateFrameIds") if isinstance(frame.get("candidateFrameIds"), list) else [],
+                "cameraCount": _safe_int(frame.get("cameraCount"), 6 if frame.get("isBeat") else 0),
                 "beatTimeOfDay": scene.get("timeOfDay") or "",
                 "beatPrimaryLocation": scene.get("location") or scene.get("locationId") or "",
                 "beatCastPresent": scene.get("characters") if isinstance(scene.get("characters"), list) else [],
                 "beatPropsPresent": scene.get("propsPresent") if isinstance(scene.get("propsPresent"), list) else [],
-                "name": f"Beat {scene_number} · Frame {local_frame}",
+                "name": (
+                    f"Scene {scene_number} · Beat {local_frame}"
+                    if frame.get("isBeat")
+                    else f"Beat {scene_number} · Frame {local_frame}"
+                ),
                 "localFrame": local_frame,
                 "description": frame.get("description") or "",
                 "camera": frame.get("camera") or "",
@@ -1031,12 +1048,16 @@ def _build_outline_sections(
                 "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
                 "dialogueLines": dialogue_lines,
                 "blocking": frame.get("blocking") or "",
-                "focusType": "outline_frame",
+                "focusType": "beat" if frame.get("isBeat") else "outline_frame",
                 "editSectionType": "scene_spec",
                 "editEntityId": scene_id,
                 "focusContext": (
-                    f"Stage 1 frame in {scene_title}: local_frame={local_frame}; "
-                    f"description={frame.get('description') or 'none'}; camera={frame.get('camera') or 'unspecified'}; "
+                    (
+                        f"Beat {local_frame} in {scene_title}: "
+                        if frame.get("isBeat")
+                        else f"Stage 1 frame in {scene_title}: local_frame={local_frame}; "
+                    )
+                    + f"description={frame.get('description') or 'none'}; camera={frame.get('camera') or 'unspecified'}; "
                     f"shot={frame.get('shotTypeTag') or 'unspecified'}; cast={', '.join(str(item) for item in cast_ids) or 'none'}; "
                     f"props={', '.join(str(item) for item in prop_ids) or 'none'}; dialogue={dialogue or 'none'}."
                 ),

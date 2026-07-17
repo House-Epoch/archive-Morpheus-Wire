@@ -22,6 +22,7 @@ ROLE_CONTRACTS: dict[str, tuple[str, str]] = {
     "prop": ("phase2/prop.md", "prop_schema"),
     "spatial": ("phase2/spatial_build.md", "spatial_3d_location_schema"),
     "beat": ("phase3/beat.md", "beat_schema"),
+    "spatial_act": ("phase3/act_operation.md", "spatial_act_schema"),
     "frame_validator": ("phase4/frame_validator.md", "frame_validator_schema"),
     "trailer_cut": ("phase5/trailer_cut.md", "trailer_cut_schema"),
     "page_batch": ("phase5/page_batch.md", "page_batch_schema"),
@@ -35,6 +36,7 @@ ROLE_SEMANTICS: dict[str, str] = {
     "prop": "shared/D_schema_semantics/prop.md",
     "spatial": "shared/D_schema_semantics/spatial.md",
     "beat": "shared/D_schema_semantics/beat.md",
+    "spatial_act": "shared/D_schema_semantics/spatial_act.md",
     "frame_validator": "shared/D_schema_semantics/frame_validator.md",
     "trailer_cut": "shared/D_schema_semantics/trailer_cut.md",
     "page_batch": "shared/D_schema_semantics/page_batch.md",
@@ -135,7 +137,7 @@ def assemble_prompt_stack(
         build_syntax_reference = "spatial3d/BUILD.prompt.txt"
         parts = [*core, _read(build_agent_prompt), _read(build_syntax_reference)]
         source_paths.extend([build_agent_prompt, build_syntax_reference])
-    elif role == "beat":
+    elif role in {"beat", "spatial_act"}:
         override_path = "phase3/act_override.md"
         parts = [
             *core,

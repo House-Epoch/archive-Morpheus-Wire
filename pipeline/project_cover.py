@@ -76,6 +76,69 @@ def read_json_file(path: Path, fallback: Any) -> Any:
         return fallback
 
 
+def _project_cover_graph(project_dir: Path) -> dict[str, Any]:
+    """Load either the legacy graph or the canonical graph-v5 shape.
+
+    Cover art runs at the beginning of frame generation, before legacy media
+    materialization exists on direct projects. The cover still needs the
+    approved cast/location/prop and beat relationships at that point.
+    """
+    graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
+    if isinstance(graph, dict) and graph:
+        return graph
+    graph = read_json_file(project_dir / "graph" / "narrative_graph.v5.json", {})
+    if not isinstance(graph, dict) or graph.get("schema_version") != 5:
+        return {}
+    cast = {
+        str(item.get("cast_id")): item
+        for item in graph.get("cast") or []
+        if isinstance(item, dict) and item.get("cast_id")
+    }
+    locations = {
+        str(item.get("location_id")): item
+        for item in graph.get("locations") or []
+        if isinstance(item, dict) and item.get("location_id")
+    }
+    props = {
+        str(item.get("prop_id")): item
+        for item in graph.get("props") or []
+        if isinstance(item, dict) and item.get("prop_id")
+    }
+    beats = {
+        str(item.get("beat_id")): item
+        for item in graph.get("beats") or []
+        if isinstance(item, dict) and item.get("beat_id")
+    }
+    scenes = {
+        str(item.get("scene_id")): item
+        for item in graph.get("scenes") or []
+        if isinstance(item, dict) and item.get("scene_id")
+    }
+    frames: dict[str, dict[str, Any]] = {}
+    for item in graph.get("frames") or []:
+        if not isinstance(item, dict) or not item.get("frame_id"):
+            continue
+        frame = dict(item)
+        visible = [str(value) for value in frame.get("visible_entity_ids") or [] if str(value).strip()]
+        frame["cast_visible"] = [
+            {"cast_id": value, "frame_role": "visible"}
+            for value in visible if value in cast
+        ]
+        frame["prop_visible"] = [
+            {"prop_id": value}
+            for value in visible if value in props
+        ]
+        frame["parent_beat_id"] = frame.get("beat_id") or ""
+        frames[str(frame["frame_id"])] = frame
+    return {
+        **graph,
+        "cast": cast,
+        "locations": locations,
+        "props": props,
+        "beats": beats,
+        "scenes": scenes,
+        "frames": frames,
+    }
 def find_existing_rel_path(project_dir: Path, candidates: list[str]) -> str | None:
     for rel in candidates:
         if not rel:
@@ -138,7 +201,7 @@ def _iter_variant_items(variants: Any) -> list[tuple[str, dict[str, Any]]]:
         items = []
         for value in variants:
             if isinstance(value, dict):
-                tag = str(value.get("state_tag") or value.get("tag") or value.get("id") or "").strip()
+                tag = str(value.get("state_tag") or value.get("tag") or value.get("state_id") or value.get("id") or "").strip()
                 if tag:
                     items.append((tag, value))
         return items
@@ -218,6 +281,13 @@ def _cast_state_reference_candidates(
     for state_tag, variant in _iter_variant_items(node.get("state_variants") or node.get("stateVariants") or {}):
         add_variant_paths(state_tag, variant, source="state_variant")
 
+    for state in node.get("states") or []:
+        if not isinstance(state, dict):
+            continue
+        state_tag = str(state.get("state_id") or state.get("state_tag") or state.get("tag") or "base").strip()
+        for path_value in state.get("reference_artifact_ids") or []:
+            add_candidate(str(path_value), state_tag=state_tag, source="v5_reference_artifact")
+
     if graph:
         for state_tag in sorted(_frame_cast_state_tags(graph, cast_id) or {"base"}):
             add_variant_paths(state_tag, {}, source="frame_cast_state")
@@ -229,7 +299,7 @@ def _cast_state_reference_candidates(
 
 
 def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
-    graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
+    graph = _project_cover_graph(project_dir)
     if not isinstance(graph, dict):
         return []
 
@@ -301,7 +371,16 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             )
             image_rel = find_existing_rel_path(
                 project_dir,
-                [location_primary_path(entity_id, ".png"), location_primary_path(entity_id, ".jpg")],
+                [
+                    location_primary_path(entity_id, ".png"),
+                    location_primary_path(entity_id, ".jpg"),
+                    *[
+                        str(view.get("asset_path") or "")
+                        for view in (node.get("camera_views") or [])
+                        if isinstance(view, dict)
+                    ],
+                    *[str(path) for path in (node.get("spatial") or {}).get("grid_artifact_ids") or []],
+                ],
             )
         else:
             registry = graph.get("props") or {}
@@ -314,7 +393,11 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             )
             image_rel = find_existing_rel_path(
                 project_dir,
-                [prop_image_path(entity_id, ".png"), prop_image_path(entity_id, ".jpg")],
+                [
+                    prop_image_path(entity_id, ".png"),
+                    prop_image_path(entity_id, ".jpg"),
+                    *[str(path) for path in node.get("reference_artifact_ids") or []],
+                ],
             )
 
         counts.append(
@@ -348,7 +431,7 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
 
 
 def project_cover_reference_image_paths(project_dir: Path, top_entities: list[dict[str, Any]]) -> list[str]:
-    graph = read_json_file(project_dir / "graph" / "narrative_graph.json", {})
+    graph = _project_cover_graph(project_dir)
     graph = graph if isinstance(graph, dict) else {}
     cast_registry = graph.get("cast") or {}
     ref_images: list[str] = []

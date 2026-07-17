@@ -414,6 +414,8 @@ export function TimelineBar() {
         beatId,
         sequence: index + 1,
         sceneId: frames[0]?.sceneId,
+        sceneOrdinal: frames[0]?.sceneOrdinal,
+        beatOrdinal: frames[0]?.beatOrdinal,
         frameIds: frames.map((frame) => frame.id),
         frames,
         selectedFrameId: selected?.id || null,
@@ -1802,6 +1804,9 @@ export function TimelineBar() {
 
   const renderBeatPicker = (beatSet: BeatFrameSet) => {
     const primaryIndex = beatSet.frames.findIndex((frame) => frame.id === selectedFrameId);
+    const beatLabel = beatSet.sceneOrdinal && beatSet.beatOrdinal
+      ? `Scene ${beatSet.sceneOrdinal} · Beat ${beatSet.beatOrdinal}`
+      : `Beat ${beatSet.sequence}`;
     return (
       <section
         key={beatSet.beatId}
@@ -1810,7 +1815,7 @@ export function TimelineBar() {
         data-beat-id={beatSet.beatId}
       >
         <header className="timeline-beat-slot-header">
-          <span>Beat {beatSet.sequence}</span>
+          <span>{beatLabel}</span>
           <strong>{beatSet.readyFrameCount}/6</strong>
         </header>
         <div className="timeline-beat-center-line" aria-hidden="true" />
@@ -1821,7 +1826,7 @@ export function TimelineBar() {
           }}
           className="timeline-beat-stack"
           role="listbox"
-          aria-label={`Six camera choices for beat ${beatSet.sequence}`}
+          aria-label={`Six camera choices for ${beatLabel}`}
           tabIndex={0}
           onScroll={(event) => settleBeatStack(beatSet, event.currentTarget)}
           onKeyDown={(event) => {

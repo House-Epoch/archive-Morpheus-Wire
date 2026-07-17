@@ -96,6 +96,7 @@ from web.media_tools_service import (
 )
 from web.workspace_assets import project_file_url
 from web.workspace_graph import load_graph
+from web.workspace_graph_v5 import attach_direct_frame_image
 from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
@@ -1249,6 +1250,13 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
         await _sync_committed_head(project_dir, head_rel)
+        attach_direct_frame_image(
+            project_dir,
+            frame_id,
+            head_rel,
+            reason="frame_reference_uploaded",
+        )
+        invalidate_workspace_snapshot_cache(project_dir)
         await record_revision_event(
             project_id=project_id,
             media_id=f"frame:{frame_id}",

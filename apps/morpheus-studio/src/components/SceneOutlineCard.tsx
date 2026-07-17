@@ -100,7 +100,10 @@ export function SceneOutlineCard({
     hasFramePlacement,
   );
   const isExpanded = expanded && hasExpandedData;
-  const frameCountLabel = scene.frames?.length ? `${scene.frames.length} frames` : `~${scene.estimatedFrames} frames`;
+  const directBeatCount = scene.frames?.filter((frame) => frame.isBeat).length || 0;
+  const frameCountLabel = scene.frames?.length
+    ? (directBeatCount ? `${directBeatCount} beats` : `${scene.frames.length} frames`)
+    : `~${scene.estimatedFrames} frames`;
   const rootClassName = [
     'skeleton-scene',
     'scene-outline-card',
@@ -217,7 +220,7 @@ export function SceneOutlineCard({
           )}
           {scene.frames?.length && !compact ? (
             <div className="scene-card-field scene-card-frame-field">
-              <span className="scene-card-label">Frames</span>
+                <span className="scene-card-label">{directBeatCount ? 'Beats · 6 camera angles each' : 'Frames'}</span>
               <div className="scene-card-frame-list">
                 {scene.frames.map((frame) => {
                   const castList = frame.cast?.map((castId) => {
@@ -228,7 +231,7 @@ export function SceneOutlineCard({
                   return (
                     <div key={`${scene.id}-${frame.localFrame}`} className="scene-card-frame-blueprint">
                       <div className="scene-card-frame-blueprint-top">
-                        <span>Frame {frame.localFrame}</span>
+                        <span>{frame.isBeat ? `Beat ${frame.localFrame}` : `Frame ${frame.localFrame}`}</span>
                         {frame.camera && <span>{frame.camera}</span>}
                         {frame.shotTypeTag && <span>{frame.shotTypeTag}</span>}
                         {frame.hasDialogue && <span>dialogue</span>}

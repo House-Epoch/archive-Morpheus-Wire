@@ -184,7 +184,9 @@ function shotCardText(item: Record<string, unknown>): ShotCardText {
 
 function sceneLabel(item: Record<string, unknown>): string {
   const number = textValue(item.sceneNumber);
-  const base = number ? `Beat ${number}` : textValue(item.sceneId) || 'Beat';
+  const base = number
+    ? (item.isBeat ? `Scene ${number}` : `Beat ${number}`)
+    : textValue(item.sceneId) || (item.isBeat ? 'Scene' : 'Beat');
   const timeOfDay = textValue(item.beatTimeOfDay);
   const location = textValue(item.beatPrimaryLocation) || textValue(item.locationId);
   return [base, timeOfDay, location].filter(Boolean).join(' · ');
@@ -228,7 +230,7 @@ export function ShotListView({
   return (
     <div className="shot-list-view">
       <div className="shot-list-toolbar">
-        <span>{beatItems.length} frame{beatItems.length === 1 ? '' : 's'}</span>
+        <span>{beatItems.length} {beatItems.some((item) => Boolean(item.isBeat)) ? 'beat' : 'frame'}{beatItems.length === 1 ? '' : 's'}</span>
       </div>
       {grouped.map((group) => (
         <section key={group.key} className="shot-list-scene" aria-label={group.label}>
@@ -244,7 +246,8 @@ export function ShotListView({
               return (
                 <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">
                   <div className="shot-list-card-topline">
-                    <span>F{localFrame}</span>
+                    <span>{item.isBeat ? `Beat ${localFrame}` : `F${localFrame}`}</span>
+                    {item.isBeat ? <span>{textValue(item.cameraCount) || '6'} camera angles</span> : null}
                     {cameraTag ? <strong>{cameraTag}</strong> : null}
                     {location ? <em>{location}</em> : null}
                   </div>

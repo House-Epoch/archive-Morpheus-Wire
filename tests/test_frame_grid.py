@@ -15,11 +15,11 @@ def _six_packets(previs: str = "frames/grounding/f_001_camview.png"):
 
 def test_grid_packet_requires_and_retains_native_previs() -> None:
     packet = build_beat_grid_packet("beat_1", _six_packets())
-    assert packet["grid_columns"] == 3
-    assert packet["grid_rows"] == 3
+    assert packet["grid_columns"] == 4
+    assert packet["grid_rows"] == 2
     assert packet["native_previs_references"] == ["frames/grounding/f_001_camview.png"]
-    assert "3x3" in packet["prompt"]
-    assert "Panels 7-9" in packet["prompt"]
+    assert "2x4" in packet["prompt"]
+    assert "Panels 7-8" in packet["prompt"]
 
 
 def test_grid_packet_rejects_non_six_frame_beats() -> None:
@@ -39,5 +39,5 @@ def test_slice_grid_writes_authored_frames_and_alternates(tmp_path: Path) -> Non
 
     assert set(outputs) == {"f_001", "f_002"}
     assert all((tmp_path / rel).exists() for rel in outputs.values())
-    assert len(list((tmp_path / "frames" / "alternates" / "beat_1").glob("*.png"))) == 7
+    assert len(list((tmp_path / "frames" / "alternates" / "beat_1").glob("*.png"))) == 6
     assert (tmp_path / "frames" / "grids" / "beat_1.json").exists()

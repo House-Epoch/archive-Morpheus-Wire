@@ -281,6 +281,16 @@ class BeatAgentOutput(AgentQualityReport):
     missing_dependencies: list[str]
 
 
+class SpatialActOutput(AgentQualityReport):
+    """Cast-only SpatialLang act compiled against an existing world."""
+
+    beat_id: str
+    t: float = Field(ge=0)
+    lines: list[str] = Field(min_length=1)
+    assumptions: list[str] = Field(default_factory=list)
+    missing_dependencies: list[str] = Field(default_factory=list)
+
+
 class FrameValidatorOutput(AgentQualityReport):
     valid: bool
     errors: list[str]
@@ -329,6 +339,7 @@ CONTRACTS: dict[str, type[ContractModel]] = {
     # Provider-safe alias: xAI schema names must begin with an ASCII letter.
     "spatial_3d_location_schema": SpatialAgentOutput,
     "beat_schema": BeatAgentOutput,
+    "spatial_act_schema": SpatialActOutput,
     "frame_validator_schema": FrameValidatorOutput,
     "trailer_cut_schema": TrailerCutOutput,
     "page_batch_schema": PageBatchOutput,
@@ -349,4 +360,4 @@ def validate_contract(name: str, payload: dict[str, Any]) -> ContractModel:
         raise KeyError(f"unknown ensemble contract: {name}") from exc
 
 
-__all__ = ["CONTRACTS", "ContractModel", "schema_for", "validate_contract"]
+__all__ = ["CONTRACTS", "ContractModel", "SpatialActOutput", "schema_for", "validate_contract"]

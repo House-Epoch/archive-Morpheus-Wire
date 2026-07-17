@@ -17,8 +17,11 @@ from web.workspace_state import (
 )
 from web.workspace_graph_data import load_workspace_graph_data
 from web.workspace_graph_v5 import (
+    attach_direct_entity_image,
     create_direct_entity,
     delete_direct_entity,
+    is_direct_graph,
+    load_graph_v5,
     patch_direct_graph_node,
 )
 
@@ -512,6 +515,38 @@ def attach_entity_image(
         if is_user_upload
         else "agent_locked" if is_agent_upload else "complete"
     )
+    if is_direct_graph(load_graph_v5(project_dir)):
+        updated = attach_direct_entity_image(
+            project_dir,
+            entity_type,
+            entity_id,
+            rel_path,
+            reason=(
+                "user_reference_image_uploaded"
+                if is_user_upload
+                else "agent_reference_image_locked"
+                if is_agent_upload
+                else "entity_reference_image_updated"
+            ),
+        )
+        if updated is None:
+            raise KeyError(entity_id)
+        invalidate_workspace_snapshot_cache(project_dir)
+        record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
+        mark_pipeline_invalidation(
+            project_dir,
+            5 if is_locked_upload else 4,
+            "user_reference_image_uploaded" if is_user_upload else "agent_reference_image_locked" if is_agent_upload else "entity_reference_image_updated",
+            source=modified_by,
+            subject_type=entity_type,
+            subject_id=entity_id,
+            clear_approvals=(
+                ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+                if is_locked_upload
+                else ("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+            ),
+        )
+        return updated
     if entity_type == "cast":
         updates = {
             "composite_path": rel_path,

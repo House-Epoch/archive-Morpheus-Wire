@@ -173,7 +173,18 @@ def test_frame_order_follows_scene_and_beat_ordinals_not_id_strings() -> None:
 
 
 def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
-    items = direct_outline_scenes(_direct_graph())
+    graph = _direct_graph()
+    graph["frames"] = [
+        {
+            "frame_id": f"frame_beat_wait_{index:02d}",
+            "scene_id": "scene_rooftop_prep",
+            "beat_id": "beat_wait",
+            "camera_ordinal": index,
+            "camera": {"role": f"camera_{index:02d}"},
+        }
+        for index in range(1, 7)
+    ]
+    items = direct_outline_scenes(graph)
 
     assert [item["id"] for item in items] == ["scene_rooftop_prep", "scene_boathouse"]
     first = items[0]
@@ -193,6 +204,11 @@ def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
     }
     # One flow entry per beat feeds the Script tab's scene-carded beat list.
     assert [frame["localFrame"] for frame in first["frames"]] == [1, 2]
+    assert first["frames"][0]["beatId"] == "beat_wait"
+    assert first["frames"][0]["candidateFrameIds"] == [
+        f"frame_beat_wait_{index:02d}" for index in range(1, 7)
+    ]
+    assert first["frames"][0]["cameraCount"] == 6
     assert first["frames"][0]["dialogueLines"] == [
         {"speaker": "Juno", "line": "You brought the storm jars,"}
     ]

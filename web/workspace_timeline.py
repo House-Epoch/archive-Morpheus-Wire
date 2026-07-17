@@ -122,6 +122,14 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                     or graph_frame.get("beat_id")
                     or frame.get("parentBeatId")
                 )
+            for source_key, target_key in (
+                ("scene_ordinal", "sceneOrdinal"),
+                ("beat_ordinal", "beatOrdinal"),
+                ("camera_ordinal", "cameraOrdinal"),
+                ("camera_role", "cameraRole"),
+            ):
+                if materialized.get(target_key) in (None, "") and graph_frame.get(source_key) not in (None, ""):
+                    materialized[target_key] = graph_frame.get(source_key)
             for key in (
                 "storage_object_path",
                 "storage_bucket",
@@ -133,6 +141,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
             materialized.update(_frame_qc_summary(graph_frame))
         manifest_frames.append(materialized)
     scene_registry = _graph_registry(graph, "scenes")
+    beat_registry = _graph_registry(graph, "beats")
     order = list(graph.get("frame_order") or [])
 
     existing_ids = {
@@ -154,6 +163,10 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "frameId": frame_id,
                 "sceneId": frame.get("scene_id"),
                 "beatId": frame.get("parent_beat_id") or frame.get("beat_id") or frame.get("scene_id"),
+                "sceneOrdinal": frame.get("scene_ordinal") or scene.get("ordinal") or 0,
+                "beatOrdinal": frame.get("beat_ordinal") or (beat_registry.get(str(frame.get("beat_id") or "")) or {}).get("ordinal") or 0,
+                "cameraOrdinal": frame.get("camera_ordinal") or 0,
+                "cameraRole": frame.get("camera_role") or ((frame.get("camera") or {}).get("role") if isinstance(frame.get("camera"), dict) else ""),
                 "sequenceIndex": frame.get("sequence_index") or fallback_index,
                 "castIds": cast_ids,
                 "locationId": frame.get("location_id"),
@@ -255,6 +268,10 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "storyboardId": frame_id,
             "sceneId": frame.get("sceneId") or "",
             "beatId": frame.get("beatId") or frame.get("parentBeatId") or frame.get("sceneId") or "",
+            "sceneOrdinal": frame.get("sceneOrdinal") or 0,
+            "beatOrdinal": frame.get("beatOrdinal") or 0,
+            "cameraOrdinal": frame.get("cameraOrdinal") or 0,
+            "cameraRole": frame.get("cameraRole") or "",
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
             "imageUrl": _project_file_url(project_dir, image_display_rel),
             "thumbnailUrl": _project_thumbnail_url(project_dir, image_display_rel),
@@ -346,6 +363,8 @@ def _build_beat_frame_sets(timeline: list[dict[str, Any]]) -> list[dict[str, Any
                 "beatId": beat_id,
                 "sequence": sequence,
                 "sceneId": next((str(frame.get("sceneId") or "") for frame in frames if frame.get("sceneId")), ""),
+                "sceneOrdinal": next((frame.get("sceneOrdinal") for frame in frames if frame.get("sceneOrdinal")), 0),
+                "beatOrdinal": next((frame.get("beatOrdinal") for frame in frames if frame.get("beatOrdinal")), sequence),
                 "frameIds": [str(frame.get("id") or "") for frame in frames if frame.get("id")],
                 "selectedFrameId": str(selected.get("id") or "") if selected else None,
                 "expectedFrameCount": 6,

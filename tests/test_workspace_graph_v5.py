@@ -21,11 +21,13 @@ from pipeline.graph.v5.models import (
 )
 from web.workspace_graph_data import load_workspace_graph_data
 from web.workspace_graph_v5 import (
+    attach_direct_entity_image,
     create_direct_entity,
     delete_direct_entity,
     direct_script_status,
     load_graph_v5,
     patch_direct_graph_node,
+    project_graph_v5_for_workspace,
     render_script_markdown,
 )
 
@@ -82,6 +84,34 @@ def _write_direct_graph(project_dir: Path) -> NarrativeGraphV5:
     graph_path.parent.mkdir(parents=True, exist_ok=True)
     graph_path.write_text(graph.model_dump_json(indent=2), encoding="utf-8")
     return graph
+
+
+def test_direct_entity_uploads_persist_in_native_graph_and_read_model(tmp_path: Path) -> None:
+    _write_direct_graph(tmp_path)
+
+    cast = attach_direct_entity_image(
+        tmp_path,
+        "cast",
+        "cast_nova",
+        "cast/composites/cast_nova_ref.png",
+    )
+    location = attach_direct_entity_image(
+        tmp_path,
+        "location",
+        "loc_atrium",
+        "locations/primary/loc_atrium.png",
+    )
+
+    assert cast is not None
+    assert cast["states"][0]["reference_artifact_ids"] == [
+        "cast/composites/cast_nova_ref.png"
+    ]
+    assert location is not None
+    assert location["uploaded_base_identity"] == "locations/primary/loc_atrium.png"
+
+    projected = project_graph_v5_for_workspace(load_graph_v5(tmp_path))
+    assert projected["cast"]["cast_nova"]["composite_path"] == "cast/composites/cast_nova_ref.png"
+    assert projected["locations"]["loc_atrium"]["primary_image_path"] == "locations/primary/loc_atrium.png"
 
 
 def test_direct_graph_projects_authored_facts_and_preserves_legacy_media(tmp_path: Path) -> None:

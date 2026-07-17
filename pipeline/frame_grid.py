@@ -1,9 +1,8 @@
 """Single-request spatial camera grids for Phase 5.
 
-Each beat is rendered once as a 3x3 4K contact sheet conditioned on the
-native 3D camera-previs inputs.  The nine cells are then cut deterministically:
-the first six fulfill the authored timeline frames and the remaining three are
-kept as alternate camera coverage.
+Each beat is rendered once as a 2x4 4K contact sheet conditioned on the
+native 3D camera-previs inputs. The first six cells are the deterministic
+camera candidates exposed to the beat picker; the last two remain alternates.
 """
 
 from __future__ import annotations
@@ -15,8 +14,8 @@ from typing import Any
 from PIL import Image
 
 
-GRID_COLUMNS = 3
-GRID_ROWS = 3
+GRID_COLUMNS = 4
+GRID_ROWS = 2
 GRID_CELL_COUNT = GRID_COLUMNS * GRID_ROWS
 
 
@@ -32,15 +31,15 @@ def is_native_previs_reference(path: str) -> bool:
 def build_beat_grid_packet(beat_id: str, frame_packets: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
     """Build one image-generation packet for a beat's camera coverage.
 
-    The grid asks for nine 16:9 panels so the composite retains the standard
-    16:9 4K delivery aspect while each cut cell remains a camera-ready plate.
+    The grid asks for eight equal panels in row-major 2x4 order. Six panels
+    correspond to solved camera candidates and two are alternates.
     """
     if not frame_packets:
         raise FrameGridError(f"Beat {beat_id} has no frame packets")
-    # Grid contract is fixed 6 authored + 3 alternate panels.
+    # Grid contract is fixed 6 authored + 2 alternate panels.
     if len(frame_packets) != 6:
         raise FrameGridError(
-            f"Beat {beat_id} must provide exactly 6 frame packets for the 3x3 grid "
+            f"Beat {beat_id} must provide exactly 6 frame packets for the 2x4 grid "
             f"(got {len(frame_packets)})"
         )
 
@@ -64,24 +63,23 @@ def build_beat_grid_packet(beat_id: str, frame_packets: list[tuple[str, dict[str
             f"Beat {beat_id} has no native 3D camera-previs reference; refusing text-only grid generation"
         )
 
-    # A 3x3 layout preserves the source model's 16:9 output while providing
-    # six authored angles plus three alternate shots for the timeline picker.
+    # A 2x4 layout provides six authored angles plus two alternate shots.
     authored = "\n".join(panel_lines)
     alternates = (
-        "Panels 7-9: create coherent alternate camera coverage for this same beat "
-        "(one wider, one tighter, one contrasting angle), preserving identities, blocking, and set geometry."
+        "Panels 7-8: create coherent alternate camera coverage for this same beat "
+        "(one wider and one contrasting angle), preserving identities, blocking, and set geometry."
     )
     prompt = (
-        "Render ONE 3840x2160 cinematic spatial camera-contact sheet, exactly a 3x3 grid of nine equal "
-        "16:9 panels. The attached native 3D camera previs images are the composition authority: preserve "
-        "their camera placement, scene geometry, subject blocking, and facing. Keep all nine panels in the "
+        "Render ONE 3840x2160 cinematic spatial camera-contact sheet, exactly a 2x4 grid of eight equal "
+        "panels in row-major order. The attached native 3D camera previs images are the composition authority: preserve "
+        "their camera placement, scene geometry, subject blocking, and facing. Keep all eight panels in the "
         "same beat, world, lighting, cast identity, wardrobe, props, and location. Use thin neutral gutters "
         "only; no labels, letters, numbers, captions, UI, watermark, or panel borders inside the image.\n\n"
         f"Beat: {beat_id}\n{authored}\n{alternates}"
     )
     return {
         "prompt": prompt,
-        "prompt_sheet_nodes_text": "Spatial 3x3 camera grid; native previs is mandatory composition input.",
+        "prompt_sheet_nodes_text": "Spatial 2x4 camera grid; native previs is mandatory composition input.",
         "reference_images": references,
         "size": "landscape_16_9",
         "grid_columns": GRID_COLUMNS,
@@ -97,14 +95,16 @@ def slice_beat_grid(
     frame_ids: list[str],
     project_dir: Path,
 ) -> dict[str, str]:
-    """Cut a 3x3 grid into six authored frames and three alternates.
+    """Cut a 2x4 grid into six authored frames and two alternates.
 
     The grid prompt prohibits labels and uses the full canvas, so equal cells
     are the canonical delivery geometry.  Persist an index next to the grid so
     the UI and any remote replica can recover exact frame-to-cell provenance.
     """
     if len(frame_ids) > GRID_CELL_COUNT:
-        raise FrameGridError(f"Beat {beat_id} has {len(frame_ids)} frames; a 3x3 grid supports at most 9")
+        raise FrameGridError(
+            f"Beat {beat_id} has {len(frame_ids)} frames; a 2x4 grid supports at most {GRID_CELL_COUNT}"
+        )
     if not grid_path.exists():
         raise FrameGridError(f"Grid output missing for beat {beat_id}: {grid_path}")
 

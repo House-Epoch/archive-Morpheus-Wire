@@ -215,9 +215,11 @@ def test_six_frames_group_by_semantic_beat_and_persist_one_hero(tmp_path):
     assert beat_sets == [
         {
             "beatId": "beat_1",
-            "sequence": 1,
-            "sceneId": "scene_1",
-            "frameIds": [f"f_{index:03d}" for index in range(1, 7)],
+                "sequence": 1,
+                "sceneId": "scene_1",
+                "sceneOrdinal": 0,
+                "beatOrdinal": 1,
+                "frameIds": [f"f_{index:03d}" for index in range(1, 7)],
             "selectedFrameId": "f_004",
             "expectedFrameCount": 6,
             "readyFrameCount": 6,

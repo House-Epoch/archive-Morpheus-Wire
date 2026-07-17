@@ -117,7 +117,7 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert all(view.untagged_asset_path for view in location.camera_views)
 
 
-def test_frame_render_writes_composed_frames_for_timeline_selections(tmp_path: Path) -> None:
+def test_frame_render_writes_all_six_composed_frames_per_beat(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     import asyncio
 
@@ -133,13 +133,15 @@ def test_frame_render_writes_composed_frames_for_timeline_selections(tmp_path: P
         for beat in graph.beats
         for selection in beat.timeline_slot.frames
     }
+    all_frame_ids = {frame.frame_id for frame in graph.frames}
     assert selected
+    assert len(all_frame_ids) == 6
     rendered = {
         frame.frame_id: frame.image_artifact_id
         for frame in graph.frames
         if frame.image_artifact_id
     }
-    assert set(rendered) == selected
+    assert set(rendered) == all_frame_ids
     for artifact in rendered.values():
         assert (pipeline.project_dir / artifact).exists()
 

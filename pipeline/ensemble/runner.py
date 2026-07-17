@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
@@ -26,6 +27,7 @@ from pipeline.ensemble.contracts import (
     FrameValidatorOutput,
     PageBatchOutput,
     PropAgentOutput,
+    SpatialActOutput,
     TargetedRepairOutput,
     TrailerCutOutput,
     schema_for,
@@ -79,6 +81,11 @@ from pipeline.graph.v5.models import (
     stamp_content_hash,
 )
 from pipeline.source_normalization import NormalizedSource, persist_normalized_source
+from pipeline.project_cover import (
+    build_project_cover_context,
+    ensure_project_cover_art,
+    run_project_cover_subprocess,
+)
 from pipeline.spatial.camera_ensemble import solve_six_camera_ensemble
 from pipeline.spatial.location_views import build_walkthrough_views, select_location_views
 from pipeline.spatial.spatiallang.compiler import (
@@ -221,6 +228,7 @@ ROLE_PHASES: dict[str, str] = {
     "prop": "phase_2_writer",
     "spatial": "phase_2_writer",
     "beat": "phase_3_graph",
+    "spatial_act": "phase_3_graph",
     "frame_validator": "phase_4_references",
     "trailer_cut": "phase_5_frames",
     "page_batch": "phase_5_frames",
@@ -1049,6 +1057,9 @@ class EnsemblePipeline:
         with ThreadPoolExecutor(max_workers=min(self.max_workers, len(scene_contexts) or 1)) as pool:
             outputs = list(pool.map(lambda value: self._call("beat", value), scene_contexts))
         repaired_outputs: list[tuple[ContractModel, dict[str, CompiledSpatialDocument]]] = []
+        scene_context_by_id = {
+            str(item["scene"]["scene_id"]): item for item in scene_contexts
+        }
         beat_attempt_limit = self._attempt_limit(3)
         for scene_context, initial_output in zip(scene_contexts, outputs, strict=True):
             output = initial_output
@@ -1111,6 +1122,86 @@ class EnsemblePipeline:
                     attempt=repair_attempt,
                     directive_path="shared/G_directives/beat_repair.md",
                 )
+            # Beat owns the dramatic description and state bindings. The
+            # spatial_act agent owns the executable cast staging against the
+            # already-built SpatialLang world. Keep the Beat act as a
+            # compatibility fallback for old clients/checkpoints, but make a
+            # successful spatial_act result authoritative.
+            scene_context = scene_context_by_id[str(output.scene_id)]  # type: ignore[attr-defined]
+            for beat in output.beats:  # type: ignore[attr-defined]
+                act_context = {
+                    "beat": beat.model_dump(mode="json"),
+                    "scene": scene_context["scene"],
+                    "world_graph": self._beat_world_graph(
+                        graph, documents, next(
+                            item for item in graph.scenes
+                            if item.scene_id == output.scene_id  # type: ignore[attr-defined]
+                        ),
+                    ),
+                    "world_serialization": documents[beat.location_id].canonical_source,
+                    "cast_spawn_map": scene_context["cast_spawn_map"],
+                    "existing_act": {
+                        "t": beat.act.t,
+                        "lines": list(beat.act.lines),
+                    },
+                }
+                try:
+                    spatial_act = self._call("spatial_act", act_context)
+                except KeyError as exc:
+                    # Older injected test clients and already-written local
+                    # checkpoints do not know the new role. Their validated
+                    # Beat A-lines remain a safe compatibility fallback; the
+                    # production client always has the active contract.
+                    if "spatial_act" not in str(exc):
+                        raise
+                    continue
+
+                act_attempt_limit = self._attempt_limit(3)
+                for act_attempt in range(1, act_attempt_limit + 1):
+                    assert isinstance(spatial_act, SpatialActOutput)
+                    if spatial_act.beat_id != beat.id:  # type: ignore[attr-defined]
+                        errors = [
+                            f"spatial act beat_id {spatial_act.beat_id} does not match {beat.id}"
+                        ]
+                    else:
+                        errors = [
+                            f"beat {beat.id} spatial_act may contain A statements only: {line}"
+                            for line in spatial_act.lines
+                            if line.strip() and not line.lstrip().startswith("A ")
+                        ]
+                    compiled_act: CompiledSpatialDocument | None = None
+                    if not errors:
+                        try:
+                            compiled_act = compile_acts(
+                                "\n".join(spatial_act.lines),
+                                canonical_world=documents[beat.location_id].canonical_source,
+                            )
+                        except SpatialLangCompileError as exc:
+                            errors = [
+                                f"beat {beat.id} SpatialLang ACTS: "
+                                + ("; ".join(str(item.message) for item in exc.diagnostics) or str(exc))
+                            ]
+                    if not errors and compiled_act is not None:
+                        compiled_acts[beat.id] = compiled_act
+                        self._mark_call_downstream(spatial_act, "passed")
+                        break
+                    self._mark_call_downstream(
+                        spatial_act,
+                        "failed",
+                        ValueError("; ".join(errors)),
+                    )
+                    if act_attempt >= act_attempt_limit:
+                        raise ValueError(
+                            "Spatial Act contract repair failed: " + "; ".join(errors)
+                        )
+                    spatial_act = self._call_targeted_repair(
+                        "spatial_act",
+                        act_context,
+                        spatial_act,
+                        [{"message": error} for error in errors],
+                        attempt=act_attempt,
+                        directive_path="shared/G_directives/spatial_act_repair.md",
+                    )
             repaired_outputs.append((output, compiled_acts))
         beats: list[BeatNode] = []
         seen_beat_ids: set[str] = set()
@@ -1203,6 +1294,7 @@ class EnsemblePipeline:
         auto_curate_timeline: bool = True,
         run_validator: bool = False,
     ) -> NarrativeGraphV5:
+        self._ensure_project_cover_at_frame_generation_start()
         graph = self._graph()
         locations = {item.location_id: item for item in graph.locations}
         frames: list[FrameNode] = []
@@ -1261,7 +1353,7 @@ class EnsemblePipeline:
                         elevation=candidate.elevation,
                         azimuth_degrees=candidate.azimuth_degrees,
                         target_entity_ids=list(candidate.target_entity_ids),
-                        framing_notes=f"mechanical 2x3 cell {candidate.grid_row},{candidate.grid_column}",
+                        framing_notes=f"mechanical 2x4 cell {candidate.grid_row},{candidate.grid_column}",
                     ),
                     location_id=beat.location_id,
                     visible_entity_ids=entity_ids,
@@ -1332,6 +1424,46 @@ class EnsemblePipeline:
                 raise error
             self._mark_call_downstream(output, "passed")
         return self._graph()
+
+    def _ensure_project_cover_at_frame_generation_start(self) -> None:
+        """Ensure the project poster exists before any frame work begins.
+
+        Direct graph-v5 runs do not pass through the legacy references phase,
+        which historically owned cover generation. Keep the same idempotent
+        cover implementation, but invoke it at the actual frame-generation
+        boundary so both pipelines expose the same project artifact.
+        """
+        skills_dir = Path(__file__).resolve().parents[1] / "agent" / "skills"
+        pipeline_run_id = str(
+            self.config.get("runId")
+            or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")
+            or f"ensemble-cover-{self._graph().project.project_id}"
+        )
+
+        def stream_subprocess(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
+            # Unit/injected-client runs must remain deterministic and must not
+            # attempt a real image-generation sidecar. The cover module then
+            # takes its existing local fallback path.
+            if self.client is not None:
+                command = args[0] if args else kwargs.get("cmd", [])
+                return subprocess.CompletedProcess(command, 1, "", "injected client")
+            return run_project_cover_subprocess(*args, **kwargs)
+
+        context = build_project_cover_context(
+            skills_dir=skills_dir,
+            pipeline_run_id=pipeline_run_id,
+            phase="phase_4_frames",
+            stream_subprocess=stream_subprocess,
+            log=lambda message, *_args: None,
+            log_ok=lambda message: None,
+            log_warn=lambda message: None,
+        )
+        ensure_project_cover_art(
+            self.project_dir,
+            dry_run=False,
+            reason="frame_generation_start",
+            context=context,
+        )
 
     def phase5_scope_plan(
         self,

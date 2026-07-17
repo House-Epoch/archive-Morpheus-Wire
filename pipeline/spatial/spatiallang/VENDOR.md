@@ -1,7 +1,7 @@
 # SpatialLang vendor pin
 
-- Source checkout: `C:\Users\thriv\Documents\Project Box\SpatialLang`
-- Source commit: `901867f61521854bd8f3f63e052465e6de5fcb67`
+- Source checkout: `C:\Users\Nikoles\Documents\0.Blackbox\0.creation_engine\SpatialLang`
+- Source commit: `7e532914933fda0beb656d1480092c1c0178f9a2`
 - Design/profile version: `3.8.0`
 - Wire revision: `0.1.1`
 - Registry SHA-256: `04b1faf4ff809215937765b33f1ea8df887d4bad4678f353097b2093991ddb61`
@@ -10,8 +10,11 @@
 
 Vendored content includes the complete non-frontend SpatialLang processor,
 specifications, registry, conformance tooling, generated prompt artifacts,
-fixtures, and backend tests. Browser assets, frontend tests, the standalone
-HTTP server, and frontend-only dependencies are intentionally excluded.
+fixtures, backend tests, and the named-cast mannequin asset used by backend
+world/act operations. Browser UI assets, frontend tests, the standalone HTTP
+server, and frontend-only dependencies are intentionally excluded. The
+backend asset is retained under `assets/`, outside the removed `public/`
+frontend tree.
 
 Generated target-tokenizer certificates are also excluded. The default
 `npm test` command uses `scripts/test-backend.mjs` to omit the two tests that

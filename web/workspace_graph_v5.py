@@ -165,7 +165,10 @@ def project_graph_v5_for_workspace(
                 cell_key = stem[len(location_id) + 1 :]
                 if cell_key and cell_key not in direction_variants:
                     direction_variants[cell_key] = {"media_path": asset}
-        primary = (grid_artifacts or view_assets or [""])[0]
+        primary = (
+            str(item.get("uploaded_base_identity") or "").strip()
+            or (grid_artifacts or view_assets or [""])[0]
+        )
         return {
             **item,
             "state_variants": _states_by_id(item.get("states")),
@@ -200,14 +203,31 @@ def project_graph_v5_for_workspace(
         for item in graph.get("beats") or []
         if isinstance(item, dict) and item.get("beat_id")
     }
+    scenes = {
+        str(item.get("scene_id")): item
+        for item in graph.get("scenes") or []
+        if isinstance(item, dict) and item.get("scene_id")
+    }
 
     def frame_item(item: dict[str, Any]) -> dict[str, Any]:
-        beat = beats.get(str(item.get("beat_id") or ""), {})
+        beat_id = str(item.get("beat_id") or "")
+        beat = beats.get(beat_id, {})
+        scene = scenes.get(str(item.get("scene_id") or beat.get("scene_id") or ""), {})
+        camera = item.get("camera") if isinstance(item.get("camera"), dict) else {}
+        camera_ordinal = int(item.get("camera_ordinal") or 0)
         visible = list(item.get("visible_entity_ids") or [])
         return {
             **item,
-            "parent_beat_id": item.get("beat_id"),
-            "sequence_index": 0,
+            "parent_beat_id": beat_id,
+            "sequence_index": (
+                int(scene.get("ordinal") or 0) * 1_000_000
+                + int(beat.get("ordinal") or 0) * 1_000
+                + camera_ordinal
+            ),
+            "scene_ordinal": int(scene.get("ordinal") or 0),
+            "beat_ordinal": int(beat.get("ordinal") or 0),
+            "camera_role": camera.get("role") or "",
+            "camera_ordinal": camera_ordinal,
             "cast_visible": [
                 {"cast_id": entity_id, "frame_role": "visible"}
                 for entity_id in visible
@@ -221,7 +241,7 @@ def project_graph_v5_for_workspace(
             "dialogue_ids": list(beat.get("dialogue_ids") or []),
             "narrative_beat": beat.get("resolving_action") or beat.get("initial_action") or "",
             "action_summary": beat.get("resolving_action") or "",
-            "shot_description": (item.get("camera") or {}).get("framing_notes", ""),
+            "shot_description": camera.get("framing_notes", ""),
             "composed_image_path": item.get("image_artifact_id") or "",
         }
 
@@ -311,6 +331,12 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
     for beat in graph.get("beats") or []:
         if isinstance(beat, dict):
             beats_by_scene.setdefault(str(beat.get("scene_id") or ""), []).append(beat)
+    frames_by_beat: dict[str, list[dict[str, Any]]] = {}
+    for frame in graph.get("frames") or []:
+        if isinstance(frame, dict) and frame.get("frame_id"):
+            frames_by_beat.setdefault(str(frame.get("beat_id") or ""), []).append(frame)
+    for candidates in frames_by_beat.values():
+        candidates.sort(key=lambda item: int(item.get("camera_ordinal") or 0))
 
     items: list[dict[str, Any]] = []
     scenes = sorted(
@@ -352,6 +378,15 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 {
                     "localFrame": int(beat.get("ordinal") or len(beat_frames) + 1),
                     "frameId": str(beat.get("beat_id") or ""),
+                    "beatId": str(beat.get("beat_id") or ""),
+                    "beatOrdinal": int(beat.get("ordinal") or len(beat_frames) + 1),
+                    "isBeat": True,
+                    "candidateFrameIds": [
+                        str(frame.get("frame_id"))
+                        for frame in frames_by_beat.get(str(beat.get("beat_id") or ""), [])
+                        if frame.get("frame_id")
+                    ],
+                    "cameraCount": 6,
                     "description": initial,
                     "actionSummary": resolving or initial,
                     "narrativeBeat": initial,
@@ -650,6 +685,76 @@ def patch_direct_graph_node(
     saved = _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(updated_graph))
     saved_collection = getattr(saved, collection_name)
     return next(item for item in saved_collection if getattr(item, id_field) == node_id).model_dump(mode="json")
+
+
+def attach_direct_entity_image(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    rel_path: str,
+    *,
+    reason: str = "user_reference_image_uploaded",
+) -> dict[str, Any] | None:
+    """Attach an uploaded reference to the native graph-v5 entity fields."""
+    graph = _direct_model(project_dir)
+    if graph is None:
+        return None
+
+    normalized_type = str(entity_type or "").strip().lower().rstrip("s")
+    rel_path = str(rel_path or "").strip().replace("\\", "/")
+    if not rel_path or normalized_type not in {"cast", "location", "prop"}:
+        return None
+
+    if normalized_type == "location":
+        return patch_direct_graph_node(
+            project_dir,
+            "location",
+            entity_id,
+            {"uploaded_base_identity": rel_path},
+            reason=reason,
+        )
+
+    collection = graph.cast if normalized_type == "cast" else graph.props
+    id_field = "cast_id" if normalized_type == "cast" else "prop_id"
+    node = next((item for item in collection if getattr(item, id_field) == entity_id), None)
+    if node is None:
+        return None
+
+    states = [state.model_dump(mode="json") for state in node.states]
+    if not states:
+        states = [{"state_id": "base", "reference_artifact_ids": []}]
+    base_state = next((state for state in states if state.get("state_id") == "base"), states[0])
+    artifacts = [str(item) for item in base_state.get("reference_artifact_ids") or [] if str(item).strip()]
+    if rel_path not in artifacts:
+        artifacts.append(rel_path)
+    base_state["reference_artifact_ids"] = artifacts
+    return patch_direct_graph_node(
+        project_dir,
+        normalized_type,
+        entity_id,
+        {"states": states},
+        reason=reason,
+    )
+
+
+def attach_direct_frame_image(
+    project_dir: Path,
+    frame_id: str,
+    rel_path: str,
+    *,
+    reason: str = "frame_reference_uploaded",
+) -> dict[str, Any] | None:
+    """Attach a committed frame image to the native graph-v5 frame node."""
+    rel_path = str(rel_path or "").strip().replace("\\", "/")
+    if not rel_path:
+        return None
+    return patch_direct_graph_node(
+        project_dir,
+        "frame",
+        frame_id,
+        {"image_artifact_id": rel_path},
+        reason=reason,
+    )
 
 
 def create_direct_entity(

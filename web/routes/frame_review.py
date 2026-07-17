@@ -15,6 +15,8 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
+from web.workspace_graph_v5 import attach_direct_frame_image
+
 
 @dataclass(frozen=True)
 class FrameReviewRouteDependencies:
@@ -297,6 +299,12 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(await image.read())
         await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
+        attach_direct_frame_image(
+            project_dir,
+            frame_id,
+            target.relative_to(project_dir).as_posix(),
+            reason="frame_reference_uploaded",
+        )
         await deps.mark_frame_regeneration_dirty(
             "frame_reference_uploaded",
             source="ui_frame_upload",

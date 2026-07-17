@@ -688,7 +688,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     # request, then the deterministic cutter delivers its authored camera
     # frames and alternate coverage. The per-frame runner is retained below as
     # an explicit emergency escape hatch for legacy incidents only.
-    if os.getenv("MORPHEUSWIRE_FRAME_GRID_MODE", "3x3").strip().lower() not in {"off", "0", "false", "legacy"}:
+    if os.getenv("MORPHEUSWIRE_FRAME_GRID_MODE", "2x4").strip().lower() not in {"off", "0", "false", "legacy"}:
         return _generate_final_frame_grids(dry_run)
     from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from pipeline.graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
@@ -970,7 +970,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
 
 
 def _generate_final_frame_grids(dry_run: bool) -> tuple[int, int, int]:
-    """Render one 4K, 3x3 spatial camera grid per beat and cut delivery cells."""
+    """Render one 4K, 2x4 spatial camera grid per beat and cut delivery cells."""
     from pipeline.frame_grid import FrameGridError, build_beat_grid_packet, slice_beat_grid
     from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from pipeline.graph.runtime_state import mark_frame_composed, save_graph_projection
@@ -997,12 +997,12 @@ def _generate_final_frame_grids(dry_run: bool) -> tuple[int, int, int]:
             grid_packet = build_beat_grid_packet(beat_id, packets)
             grid_rel = f"frames/grids/{beat_id}_4k_grid.png"
             if dry_run:
-                log(f"  [GRID] {beat_id}: would render one 3x3 4K grid for {len(frame_ids)} timeline frame(s)")
+                log(f"  [GRID] {beat_id}: would render one 2x4 4K grid for {len(frame_ids)} camera candidate(s)")
                 generated += len(frame_ids)
                 continue
 
             log(
-                f"  [GRID] {beat_id}: one 3x3 4K request for {len(frame_ids)} frame(s), "
+                f"  [GRID] {beat_id}: one 2x4 4K request for {len(frame_ids)} camera candidate(s), "
                 f"conditioned on {len(grid_packet['native_previs_references'])} native previs plate(s)"
             )
             result = _run_final_frame_worker(f"{beat_id}_grid", grid_packet, grid_rel)
