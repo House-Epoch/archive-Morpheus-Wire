@@ -94,6 +94,7 @@ def assemble_prompt_stack(
         f"shared/A_scope/{scope_key}.md",
         f"shared/B_fidelity/{creativity}.md",
         "shared/C_rationality.md",
+        "shared/H_role_quality.md",
     ]
     core = [
         *(_read(path) for path in general_paths),

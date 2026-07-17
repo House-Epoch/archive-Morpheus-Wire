@@ -1375,6 +1375,14 @@ class EnsemblePipeline:
             "project_id": graph.project.project_id,
             "frame_range_target": graph.project.frame_budget,
             "ending_policy": "withhold the ending event from the button when possible",
+            "coverage_policy": (
+                "select only the few strongest story points; preserve awareness of the full film "
+                "but do not reproduce every beat"
+            ),
+            "dialogue_policy": (
+                "when a selected beat has approved dialogue, cite its exact dialogue ID and use "
+                "the approved wording in the slot narration or dialogue intent"
+            ),
         }
         return context
 
@@ -1454,6 +1462,15 @@ class EnsemblePipeline:
                     raise ValueError(
                         f"trailer slot {slot.role} references frame {frame_id} outside beat {beat.beat_id}"
                     )
+            for dialogue_id in slot.dialogue_ids:
+                if dialogue_id not in {item.dialogue_id for item in graph.dialogue}:
+                    raise ValueError(
+                        f"trailer slot {slot.role} references unknown dialogue {dialogue_id}"
+                    )
+            if beat.dialogue_ids and not set(slot.dialogue_ids).intersection(beat.dialogue_ids):
+                raise ValueError(
+                    f"trailer slot {slot.role} must carry approved dialogue from beat {beat.beat_id}"
+                )
             selected.append(beat.beat_id)
         return tuple(selected)
 

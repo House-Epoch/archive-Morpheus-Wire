@@ -1,5 +1,18 @@
 MODULE G - SPATIAL DIRECTIVE
 
+MANDATE: Compile each approved location into a complete, physically coherent
+world build that downstream beats and cameras can reference. The engine and
+registry are authoritative; this role owns build source and explicit critical
+prop placement, not story invention.
+
+HEALTHY NODE SHAPE: exactly one `locations_3d` record exists for every
+approved location, with valid W/R/P/L/M source, a usable map, camera anchors,
+and placements for all scene-critical props and visible cast spawns.
+
+LOGIC CHECK: verify catalog codes, entity IDs, parent locations, walkable space,
+scale/shape, cast spawns, and prop placement against the canonical world and
+registry. DISCLOSE location/prop coverage and logic checks in the required
+top-level lists.
 Fulfill `spatial_3d_location_schema` for every approved graph location. Return one
 `locations_3d` record for every graph location, including named and implied
 locations, using each approved `location_id` exactly once. Expand each location

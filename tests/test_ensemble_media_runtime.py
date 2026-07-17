@@ -150,6 +150,44 @@ def test_clip_render_executes_phase5_plan_and_marks_beats(tmp_path: Path) -> Non
         assert beat.timeline_slot.clip_id == f"clip_{beat.beat_id}"
 
 
+def test_trailer_clip_render_honors_scope_authoring_selection(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    graph = pipeline._graph()
+    selected_beat = graph.beats[0].beat_id
+    pipeline.graph = graph.model_copy(
+        update={
+            "project": graph.project.model_copy(update={"scope": "trailer"}),
+        }
+    )
+    pipeline._save_graph()
+    authoring_path = pipeline.project_dir / "reports" / "scope_authoring.json"
+    authoring_path.write_text(
+        json.dumps(
+            {
+                "slots": [
+                    {"role": "hook", "beat": selected_beat},
+                    {"role": "escalation", "beat": selected_beat},
+                    {"role": "button", "beat": selected_beat},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    asyncio.run(_runtime(pipeline).render_references())
+    asyncio.run(_runtime(pipeline).render_frames())
+    report = asyncio.run(_runtime(pipeline).render_clips())
+
+    assert not report.failures
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    assert graph.beats[0].clip.status == "complete"
+    assert all(beat.clip.status != "complete" for beat in graph.beats[1:])
+
+
 def test_run_render_operation_is_idempotent(monkeypatch, tmp_path: Path) -> None:
     import pipeline.ensemble.media_runtime as media_runtime
 

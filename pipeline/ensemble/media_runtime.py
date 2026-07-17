@@ -14,11 +14,11 @@ import asyncio
 import json
 import os
 import shutil
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable
 
-from pipeline.ensemble.media_plan import build_phase5_plan, narrative_beat_order
+from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan, narrative_beat_order
 from pipeline.ensemble.prompt_stack import read_prompt_module
 from pipeline.graph.v5.models import NarrativeGraphV5, VideoClipNode
 from pipeline.handlers import get_handler
@@ -93,6 +93,35 @@ class EnsembleMediaRuntime:
         project = self._graph().project
         return project.media_style or "live_clear", (
             project.media_style_prefix or project.media_style or "the approved project style token"
+        )
+
+    def _phase5_render_plan(self, *, multi_frame_r2v_verified: bool = False) -> Phase5Plan:
+        """Load the scope-authoring selection before spending on media."""
+        graph = self._graph()
+        plan = build_phase5_plan(
+            graph,
+            multi_frame_r2v_verified=multi_frame_r2v_verified,
+        )
+        if graph.project.scope != "trailer":
+            return plan
+
+        selection_path = self.project_dir / "reports" / "scope_authoring.json"
+        if not selection_path.is_file():
+            return plan
+        try:
+            authoring = json.loads(selection_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return plan
+        selected_beats = {
+            str(slot.get("beat") or "").strip()
+            for slot in (authoring.get("slots") or [])
+            if isinstance(slot, dict) and str(slot.get("beat") or "").strip()
+        }
+        if not selected_beats:
+            return plan
+        return replace(
+            plan,
+            clips=tuple(item for item in plan.clips if item.beat_id in selected_beats),
         )
 
     def _rel(self, path: Path) -> str:
@@ -366,7 +395,9 @@ class EnsembleMediaRuntime:
     async def render_clips(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
         report = MediaRenderReport(operation="video_generation")
         graph = self._graph()
-        plan = build_phase5_plan(graph, multi_frame_r2v_verified=multi_frame_r2v_verified)
+        plan = self._phase5_render_plan(
+            multi_frame_r2v_verified=multi_frame_r2v_verified,
+        )
         dialogue = {item.dialogue_id: item for item in graph.dialogue}
         beats = {beat.beat_id: beat for beat in graph.beats}
         existing_clips = {clip.clip_id: clip for clip in graph.video_clips}

@@ -1,5 +1,19 @@
 MODULE G - SCENE DIRECTIVE
 
+MANDATE: Convert the approved world/story spine into producible scene nodes
+without rewriting upstream facts. Own scene boundaries, scene handoffs,
+dialogue placement, and declared cast/location/prop dependencies.
+
+HEALTHY NODE SHAPE: every scene has an opening condition, ordered approved
+events, a fulfilled ending condition, exact references, and enough cast,
+location, sublocation, prop, dialogue, and narrative links for staging. The
+scene set collectively assigns every approved event at least once and has no
+orphan dependency.
+
+LOGIC CHECK: verify scene order, event coverage, parent/child sublocations,
+dialogue ownership, and that each required prop is an exact `prop_*` ID.
+DISCLOSE coverage and logic checks in the required top-level lists; preserve
+valid references unchanged during repair.
 Fulfill `scene_schema`: segment the approved Story and World into producible
 scenes. For each scene, disclose the opening condition, ordered event IDs, end
 fulfillment, present cast, contacted locations, required props, dialogue, and

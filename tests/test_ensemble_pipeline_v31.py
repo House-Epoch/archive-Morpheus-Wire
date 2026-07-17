@@ -43,6 +43,8 @@ RESPONSES = {
         ],
         "assumptions": [],
         "missing_dependencies": [],
+        "coverage": ["world and location coverage"],
+        "logic_checks": ["world/location handoff is coherent"],
     },
     "story_schema": {
         "synopsis": "Mara lights a lantern at an observatory.",
@@ -62,6 +64,8 @@ RESPONSES = {
         ],
         "assumptions": [],
         "missing_dependencies": [],
+        "coverage": ["ordered event and narrative coverage"],
+        "logic_checks": ["event order and narrative references are coherent"],
     },
     "scene_schema": {
         "scenes": [
@@ -82,6 +86,8 @@ RESPONSES = {
         ],
         "assumptions": [],
         "missing_dependencies": [],
+        "coverage": ["scene dependency coverage"],
+        "logic_checks": ["scene references are coherent"],
     },
     "cast_schema": {
         "cast": [
@@ -118,6 +124,8 @@ RESPONSES = {
         ],
         "assumptions": [],
         "missing_dependencies": [],
+        "coverage": ["cast identity and state coverage"],
+        "logic_checks": ["cast states are bindable"],
     },
     "prop_schema": {
         "props": [
@@ -133,6 +141,8 @@ RESPONSES = {
         ],
         "assumptions": [],
         "missing_dependencies": [],
+        "coverage": ["required prop and state coverage"],
+        "logic_checks": ["props are placeable and stateful"],
     },
     "spatial_3d_location_schema": {
         "locations_3d": [
@@ -146,6 +156,8 @@ RESPONSES = {
         ],
         "assumptions": [],
         "missing_dependencies": [],
+        "coverage": ["location build coverage"],
+        "logic_checks": ["spatial source is registry-valid"],
     },
     "beat_schema": {
         "scene_id": "scene_observatory_arrival",
@@ -175,6 +187,8 @@ RESPONSES = {
         ],
         "assumptions": [],
         "missing_dependencies": [],
+        "coverage": ["scene progression coverage"],
+        "logic_checks": ["beat act is compilable"],
     },
 }
 
@@ -227,6 +241,8 @@ class EvidenceRepairClient(FakeClient):
         payload = copy.deepcopy(RESPONSES["story_schema"])
         serialized = json.dumps(payload).replace("DOC", self.document_id)
         payload = json.loads(serialized)
+        payload["coverage"] = ["ordered event and narrative coverage"]
+        payload["logic_checks"] = ["event order and narrative references are coherent"]
         if self.story_attempts == 1:
             payload["key_events"][0]["evidence"][0]["excerpt"] = "a paraphrase"
         else:

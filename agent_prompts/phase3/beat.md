@@ -1,5 +1,19 @@
 MODULE G - BEAT DIRECTIVE
 
+MANDATE: Translate each approved scene into the timeline atoms that carry its
+full dramatic, physical, emotional, dialogue, and visual progression. Beat is
+the owner of prose, performance, state bindings, and SpatialLang A statements.
+
+HEALTHY NODE SHAPE: beats are ordered, contiguous, and producible; every beat
+has an opening tableau, resolving action, duration, exact location/time, cast
+and prop states, dialogue links, performance notes, and a compilable A-only
+act. For film and future comic output, preserve all approved scene progression;
+trailer later selects a small subset and does not ask Beat to omit the story.
+
+LOGIC CHECK: verify action causality, state continuity, physical blocking,
+dialogue ownership, frame/beat budget, and that the next beat can begin where
+the current beat resolves. DISCLOSE scene/event/dialogue coverage and logic
+checks in the required top-level lists.
 Fulfill `beat_schema` for the approved scene. Decompose the full scene into as
 many ordered, digestible beats as needed to express every narrative,
 establishing, emotional, responsive, action, dialogue, and visual progression.

@@ -11,6 +11,24 @@ class ContractModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class AgentQualityReport(ContractModel):
+    """Concise, operational disclosure of coverage and node logic.
+
+    These are deliberately not chain-of-thought fields. Agents report the
+    externally checkable coverage they satisfied and the graph invariants they
+    checked before returning their structured node payload.
+    """
+
+    coverage: list[str] = Field(
+        min_length=1,
+        description="Concise checklist of source/context coverage fulfilled by this output.",
+    )
+    logic_checks: list[str] = Field(
+        min_length=1,
+        description="Concise externally checkable graph and production-logic checks performed.",
+    )
+
+
 class SourceEvidence(ContractModel):
     document_id: str
     excerpt: str
@@ -42,7 +60,7 @@ class LocationOutput(ContractModel):
     inferred: bool
 
 
-class WorldAgentOutput(ContractModel):
+class WorldAgentOutput(AgentQualityReport):
     world: WorldPayload
     locations: list[LocationOutput]
     assumptions: list[str]
@@ -61,7 +79,7 @@ class NarrativeOutput(ContractModel):
     events: list[str]
 
 
-class StoryAgentOutput(ContractModel):
+class StoryAgentOutput(AgentQualityReport):
     synopsis: str
     key_events: list[EventOutput]
     narratives: list[NarrativeOutput]
@@ -93,7 +111,7 @@ class SceneOutput(ContractModel):
     narrative: str
 
 
-class SceneAgentOutput(ContractModel):
+class SceneAgentOutput(AgentQualityReport):
     scenes: list[SceneOutput]
     assumptions: list[str]
     missing_dependencies: list[str]
@@ -140,7 +158,7 @@ class CastOutput(ContractModel):
     inferred: bool
 
 
-class CastAgentOutput(ContractModel):
+class CastAgentOutput(AgentQualityReport):
     cast: list[CastOutput]
     assumptions: list[str]
     missing_dependencies: list[str]
@@ -162,7 +180,7 @@ class PropOutput(ContractModel):
     inferred: bool
 
 
-class PropAgentOutput(ContractModel):
+class PropAgentOutput(AgentQualityReport):
     props: list[PropOutput]
     assumptions: list[str]
     missing_dependencies: list[str]
@@ -191,7 +209,7 @@ class SpatialLocationOutput(ContractModel):
     camera_anchors: list[CameraAnchorOutput]
 
 
-class SpatialAgentOutput(ContractModel):
+class SpatialAgentOutput(AgentQualityReport):
     locations_3d: list[SpatialLocationOutput]
     assumptions: list[str]
     missing_dependencies: list[str]
@@ -230,14 +248,14 @@ class BeatOutput(ContractModel):
     act: BeatActOutput
 
 
-class BeatAgentOutput(ContractModel):
+class BeatAgentOutput(AgentQualityReport):
     scene_id: str
     beats: list[BeatOutput]
     assumptions: list[str]
     missing_dependencies: list[str]
 
 
-class FrameValidatorOutput(ContractModel):
+class FrameValidatorOutput(AgentQualityReport):
     valid: bool
     errors: list[str]
     warnings: list[str]
@@ -249,9 +267,10 @@ class TrailerSlotOutput(ContractModel):
     beat: str
     narration: str
     reuse_frames: list[str]
+    dialogue_ids: list[str] = Field(default_factory=list)
 
 
-class TrailerCutOutput(ContractModel):
+class TrailerCutOutput(AgentQualityReport):
     source_project: str
     slots: list[TrailerSlotOutput]
     withheld: list[str]
@@ -267,7 +286,7 @@ class PageOutput(ContractModel):
     onomatopoeia_cues: list[str]
 
 
-class PageBatchOutput(ContractModel):
+class PageBatchOutput(AgentQualityReport):
     scene_id: str
     pages: list[PageOutput] = Field(min_length=2, max_length=4)
     assumptions: list[str]
