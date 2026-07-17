@@ -240,7 +240,14 @@ def _parse_allowed_origins() -> list[str]:
                 "SCREENWIRE_ALLOWED_ORIGINS is deprecated; rename it to MORPHEUSWIRE_ALLOWED_ORIGINS"
             )
     if raw:
-        origins = [item.strip() for item in raw.split(",") if item.strip()]
+        # Trailing slashes never appear in the browser Origin header, so a
+        # configured "https://foo.example/" would otherwise silently fail to
+        # match. Normalize and de-duplicate while preserving order.
+        origins = list(
+            dict.fromkeys(
+                item.strip().rstrip("/") for item in raw.split(",") if item.strip().rstrip("/")
+            )
+        )
     else:
         origins = [
             "http://localhost:3000",

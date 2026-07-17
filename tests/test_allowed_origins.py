@@ -51,6 +51,22 @@ def test_gateway_self_origin_not_duplicated(monkeypatch: pytest.MonkeyPatch) -> 
     assert origins.count("https://web-dev-b222.up.railway.app") == 1
 
 
+def test_gateway_normalizes_trailing_slashes_and_dedupes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(
+        "MORPHEUSWIRE_ALLOWED_ORIGINS",
+        "https://foo.example/, https://foo.example, https://bar.example/",
+    )
+    assert gateway_app._parse_allowed_origins() == [
+        "https://foo.example",
+        "https://bar.example",
+    ]
+
+
+def test_sidecar_normalizes_trailing_slashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_ALLOWED_ORIGINS", "https://foo.example/")
+    assert sidecar_app._parse_allowed_origins() == ["https://foo.example"]
+
+
 def test_sidecar_falls_back_to_legacy_env_name(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SCREENWIRE_ALLOWED_ORIGINS", "https://legacy.example")
     assert sidecar_app._parse_allowed_origins() == ["https://legacy.example"]

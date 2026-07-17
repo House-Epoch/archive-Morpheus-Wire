@@ -135,7 +135,9 @@ def test_transactional_video_approval_is_supported(tmp_path: Path) -> None:
     project, run_id = _project(tmp_path)
     _complete_stage(project, run_id, 6)
     pin = _run_pin(project, run_id)
-    _seed_prior_approvals(project, run_id, "skeleton", "entity", "references", "timeline")
+    _seed_prior_approvals(
+        project, run_id, "skeleton", "entity", "references", "script", "timeline"
+    )
     calls: list[Any] = []
     response = _client(project, calls).post(
         f"/api/v2/projects/project-a/runs/{run_id}/approvals/video",
@@ -160,6 +162,40 @@ def test_transactional_video_approval_rejects_incomplete_ladder(tmp_path: Path) 
 
     assert response.status_code == 409
     assert "phase 6 is not completed" in response.json()["detail"]
+    assert calls == []
+
+
+def test_transactional_script_approval_is_supported(tmp_path: Path) -> None:
+    project, run_id = _project(tmp_path)
+    _complete_stage(project, run_id, 5)
+    pin = _run_pin(project, run_id)
+    _seed_prior_approvals(project, run_id, "skeleton", "entity", "references")
+    calls: list[Any] = []
+    response = _client(project, calls).post(
+        f"/api/v2/projects/project-a/runs/{run_id}/approvals/script",
+        headers={"Idempotency-Key": "approve-script-1"},
+        json={"graphContentHash": pin},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["approval"]["gate"] == "script"
+    assert calls == [("approve", "project-a", "script")]
+
+
+def test_transactional_timeline_approval_requires_script(tmp_path: Path) -> None:
+    project, run_id = _project(tmp_path)
+    _complete_stage(project, run_id, 5)
+    pin = _run_pin(project, run_id)
+    _seed_prior_approvals(project, run_id, "skeleton", "entity", "references")
+    calls: list[Any] = []
+    response = _client(project, calls).post(
+        f"/api/v2/projects/project-a/runs/{run_id}/approvals/timeline",
+        headers={"Idempotency-Key": "approve-timeline-before-script"},
+        json={"graphContentHash": pin},
+    )
+
+    assert response.status_code == 409
+    assert "script" in response.json()["detail"]
     assert calls == []
 
 

@@ -1035,8 +1035,10 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
         graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
         if graph.get("schema_version") != 5:
             return ["narrative_graph.v5.json missing or invalid after Stage 1 success"]
+        # NarrativeGraphV5 defines scenes as a list; any other shape is an
+        # invalid graph, not a countable scene collection.
         scenes = graph.get("scenes")
-        scene_count = len(scenes) if isinstance(scenes, (list, dict)) else 0
+        scene_count = len(scenes) if isinstance(scenes, list) else 0
         if scene_count == 0:
             return ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
         return []

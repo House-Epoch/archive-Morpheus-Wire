@@ -93,6 +93,26 @@ def test_references_rendered_readiness_signal() -> None:
     assert ensemble_references_rendered(_graph(references_rendered=True)) is True
 
 
+def test_references_gate_requires_prop_references() -> None:
+    from web.workspace_progress_v5 import ensemble_references_rendered
+
+    graph = _graph(references_rendered=True)
+    graph["props"] = [
+        {"prop_id": "prop_a", "states": [{"state_id": "base", "reference_artifact_ids": []}]}
+    ]
+    assert ensemble_references_rendered(graph) is False
+
+    graph["props"][0]["states"][0]["reference_artifact_ids"] = [
+        "props/generated/prop_a.png"
+    ]
+    assert ensemble_references_rendered(graph) is True
+
+    # Props without states can never carry references (MediaRuntime skips the
+    # back-fill), so they must not hold the gate closed.
+    graph["props"].append({"prop_id": "prop_b", "states": []})
+    assert ensemble_references_rendered(graph) is True
+
+
 def test_status_ladder_walks_the_six_gates() -> None:
     expectations = [
         (_graph(scenes=False), "onboarding"),

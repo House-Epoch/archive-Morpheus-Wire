@@ -46,6 +46,10 @@ _APPROVAL_STAGE_BY_GATE = {
     "skeleton": 1,
     "entity": 3,
     "references": 4,
+    # Script and timeline both approve stage-5 output at different
+    # granularity: script approves the authored beats, timeline the composed
+    # frame selections (mirrors STATUS_ACTIVE_PHASE in workspace_progress_v5).
+    "script": 5,
     "timeline": 5,
     "video": 6,
 }
@@ -53,8 +57,9 @@ _PRIOR_APPROVAL_GATES = {
     "skeleton": (),
     "entity": ("skeleton",),
     "references": ("skeleton", "entity"),
-    "timeline": ("skeleton", "entity", "references"),
-    "video": ("skeleton", "entity", "references", "timeline"),
+    "script": ("skeleton", "entity", "references"),
+    "timeline": ("skeleton", "entity", "references", "script"),
+    "video": ("skeleton", "entity", "references", "script", "timeline"),
 }
 
 

@@ -250,6 +250,20 @@ def test_phase1_contract_flags_sceneless_graph_for_ensemble(tmp_path: Path) -> N
     assert issues == ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
 
 
+def test_phase1_contract_rejects_non_list_scenes_for_ensemble(tmp_path: Path) -> None:
+    """NarrativeGraphV5 defines scenes as a list; an object shape is invalid."""
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, "scenes": {"scene_1": {"title": "Dawn"}}}),
+        encoding="utf-8",
+    )
+    issues = worker._phase1_skeleton_success_contract_issues(project)
+    assert issues == ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
+
+
 def test_phase1_contract_keeps_legacy_outline_check_for_legacy_projects(tmp_path: Path) -> None:
     project = tmp_path / "project"
     _write_onboarding(project, {})
