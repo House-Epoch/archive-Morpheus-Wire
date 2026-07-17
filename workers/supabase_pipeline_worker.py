@@ -1027,6 +1027,20 @@ def _worker_project_frame_budget(project_dir: Path) -> int | None:
 
 
 def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
+    # Ensemble projects author graph-v5 directly; the legacy manifest.md /
+    # outline_skeleton.md artifacts below only ever existed on the retired
+    # REP path, so checking them here failed every ensemble skeleton job.
+    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
+    if uses_ensemble_engine(config):
+        graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
+        if graph.get("schema_version") != 5:
+            return ["narrative_graph.v5.json missing or invalid after Stage 1 success"]
+        scenes = graph.get("scenes")
+        scene_count = len(scenes) if isinstance(scenes, (list, dict)) else 0
+        if scene_count == 0:
+            return ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
+        return []
+
     manifest_path = project_dir / "creative_output" / "manifest.md"
     if manifest_path.exists() and manifest_path.stat().st_size > 0:
         text = manifest_path.read_text(encoding="utf-8", errors="replace")
