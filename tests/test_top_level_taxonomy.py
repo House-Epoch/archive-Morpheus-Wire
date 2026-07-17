@@ -17,6 +17,7 @@ ALLOWED_TRACKED_TOP_LEVEL = {
     ".gitignore",
     ".pre-commit-config.yaml",
     "AGENTS.md",
+    "CONTRIBUTING.md",
     "Dockerfile",
     "LICENSE",
     "MORPHEUS_REDESIGN_CHECKLIST.md",
