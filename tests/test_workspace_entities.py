@@ -297,3 +297,45 @@ def test_location_entity_surfaces_versioned_spectrum_bundle(tmp_path):
     assert artifact["buildUp"]["available"] is True
     assert artifact["provenance"]["available"] is True
     assert location["directionalCells"] == []
+
+
+def test_location_grid_available_after_cloud_sync_unlinks_local_files(tmp_path):
+    """Ensemble (v5) projects: the worker unlinks local media after syncing to
+    Storage, so grid availability must follow the graph-declared render
+    pointers (which v5 only backfills post-render), not local disk presence."""
+    location_id = "loc_lighthouse_interior"
+    grid_rel = f"locations/{location_id}_grid.png"
+    keys = [
+        f"{scale}_{height}"
+        for height in ("high", "eye", "low")
+        for scale in ("wide", "mid", "close")
+    ]
+    # Shape mirrors project_graph_v5_for_workspace's location_item output.
+    variants = {key: {"media_path": f"variants/{location_id}_{key}.png"} for key in keys}
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Lighthouse Interior",
+                    "primary_image_path": grid_rel,
+                    "image_status": "complete",
+                    "storage_object_path": grid_rel,
+                    "direction_variants": variants,
+                }
+            }
+        },
+    )
+    # No local media files exist at all — everything lives in Storage.
+
+    entities = workspace_entities._build_entities(tmp_path, {"locations": []})
+    location = next(item for item in entities if item["id"] == location_id)
+    artifact = location["locationGrid"]
+
+    assert location["status"] == "complete"
+    assert artifact["mode"] == "shot_spectrum_3x3"
+    assert artifact["status"] == "ready"
+    assert artifact["primary"]["available"] is True
+    assert artifact["buildUp"]["available"] is True
+    assert all(cell["available"] for cell in artifact["cells"])
+    assert [cell["key"] for cell in artifact["cells"]] == keys

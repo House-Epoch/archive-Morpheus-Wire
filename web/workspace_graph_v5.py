@@ -136,16 +136,35 @@ def project_graph_v5_for_workspace(
             "state_variants": _states_by_id(item.get("states")),
             "composite_path": reference,
             "composite_status": "complete" if reference else "",
+            # v5 artifact paths are backfilled only after the native render is
+            # synced (the local copy may then be unlinked), so a non-empty
+            # reference doubles as the storage-reached signal the legacy read
+            # model expects via storage_object_path.
+            "storage_object_path": reference,
         }
 
     def location_item(item: dict[str, Any]) -> dict[str, Any]:
         spatial = item.get("spatial") if isinstance(item.get("spatial"), dict) else {}
         grid_artifacts = [str(x) for x in spatial.get("grid_artifact_ids") or [] if str(x).strip()]
-        view_assets = [
-            str(view.get("asset_path"))
-            for view in item.get("camera_views") or []
-            if isinstance(view, dict) and str(view.get("asset_path") or "").strip()
-        ]
+        location_id = str(item.get("location_id") or "")
+        view_assets: list[str] = []
+        # Legacy read-model shape: direction_variants keyed by grid-cell key
+        # ("close_eye", "north", ...) with a media_path record per rendered
+        # view. Cell keys are recovered from the canonical variant filename
+        # variants/{location_id}_{cell_key}.png.
+        direction_variants: dict[str, dict[str, Any]] = {}
+        for view in item.get("camera_views") or []:
+            if not isinstance(view, dict):
+                continue
+            asset = str(view.get("asset_path") or "").strip()
+            if not asset:
+                continue
+            view_assets.append(asset)
+            stem = Path(asset).name.rsplit(".", 1)[0]
+            if location_id and stem.startswith(f"{location_id}_"):
+                cell_key = stem[len(location_id) + 1 :]
+                if cell_key and cell_key not in direction_variants:
+                    direction_variants[cell_key] = {"media_path": asset}
         primary = (grid_artifacts or view_assets or [""])[0]
         return {
             **item,
@@ -153,7 +172,8 @@ def project_graph_v5_for_workspace(
             "structures": spatial.get("structures", []),
             "primary_image_path": primary,
             "image_status": "complete" if primary else "",
-            "direction_variants": view_assets,
+            "direction_variants": direction_variants,
+            "storage_object_path": primary,
         }
 
     def prop_item(item: dict[str, Any]) -> dict[str, Any]:
@@ -164,6 +184,7 @@ def project_graph_v5_for_workspace(
             "state_variants": _states_by_id(item.get("states")),
             "image_path": reference,
             "image_status": "complete" if reference else "",
+            "storage_object_path": reference,
         }
 
     def scene_item(item: dict[str, Any]) -> dict[str, Any]:
@@ -228,12 +249,28 @@ def project_graph_v5_for_workspace(
         output[name] = _merge_registry(output, name, registry)
 
     output["beats"] = beats
+    # Sort frames by narrative order (scene.ordinal, beat.ordinal), not by id
+    # strings — agent-authored ids carry no numeric prefix, so a lexicographic
+    # sort would replay the alphabetical-scene-order bug fixed in the pipeline
+    # (narrative_beat_order). Unknown scenes/beats sort last.
+    scene_ordinals = {
+        str(item.get("scene_id") or ""): int(item.get("ordinal") or 0)
+        for item in graph.get("scenes") or []
+        if isinstance(item, dict) and item.get("scene_id")
+    }
+    beat_ordinals = {
+        beat_id: int(item.get("ordinal") or 0)
+        for beat_id, item in beats.items()
+    }
+    _LAST = 1 << 30
     output["frame_order"] = [
         item["frame_id"]
         for item in sorted(
             (item for item in graph.get("frames") or [] if isinstance(item, dict)),
             key=lambda item: (
+                scene_ordinals.get(str(item.get("scene_id") or ""), _LAST),
                 str(item.get("scene_id") or ""),
+                beat_ordinals.get(str(item.get("beat_id") or ""), _LAST),
                 str(item.get("beat_id") or ""),
                 int(item.get("camera_ordinal") or 0),
             ),

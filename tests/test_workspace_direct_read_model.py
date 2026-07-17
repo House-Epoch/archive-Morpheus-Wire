@@ -137,7 +137,39 @@ def test_projection_carries_v5_media_paths_into_card_fields() -> None:
     location = projected["locations"]["loc_rooftop"]
     assert location["primary_image_path"] == "locations/loc_rooftop_grid.png"
     assert location["image_status"] == "complete"
-    assert location["direction_variants"] == ["variants/loc_rooftop_close_eye.png"]
+    # Legacy read-model shape: dict keyed by grid-cell key with media_path
+    # records, so _build_location_grid_artifact can mark cells available.
+    assert location["direction_variants"] == {
+        "close_eye": {"media_path": "variants/loc_rooftop_close_eye.png"}
+    }
+    assert location["storage_object_path"] == "locations/loc_rooftop_grid.png"
+    assert cast["storage_object_path"] == "cast/composites/cast_juno_ref.png"
+    assert prop["storage_object_path"] == "props/generated/prop_red_kite.png"
+
+
+def test_frame_order_follows_scene_and_beat_ordinals_not_id_strings() -> None:
+    """Agent-authored ids carry no numeric prefix; frame_order must follow
+    scene/beat ordinals or the UI replays the alphabetical-scene-order bug."""
+    graph = _direct_graph()
+    graph["scenes"] = [
+        {"scene_id": "scene_boathouse", "ordinal": 2},
+        {"scene_id": "scene_rooftop_prep", "ordinal": 1},
+    ]
+    graph["beats"] = [
+        {"beat_id": "beat_dry", "scene_id": "scene_boathouse", "ordinal": 1},
+        {"beat_id": "beat_wait", "scene_id": "scene_rooftop_prep", "ordinal": 1},
+        {"beat_id": "beat_launch", "scene_id": "scene_rooftop_prep", "ordinal": 2},
+    ]
+    graph["frames"] = [
+        {"frame_id": "f_dry_1", "scene_id": "scene_boathouse", "beat_id": "beat_dry", "camera_ordinal": 1},
+        {"frame_id": "f_launch_1", "scene_id": "scene_rooftop_prep", "beat_id": "beat_launch", "camera_ordinal": 1},
+        {"frame_id": "f_wait_2", "scene_id": "scene_rooftop_prep", "beat_id": "beat_wait", "camera_ordinal": 2},
+        {"frame_id": "f_wait_1", "scene_id": "scene_rooftop_prep", "beat_id": "beat_wait", "camera_ordinal": 1},
+    ]
+
+    projected = project_graph_v5_for_workspace(graph)
+
+    assert projected["frame_order"] == ["f_wait_1", "f_wait_2", "f_launch_1", "f_dry_1"]
 
 
 def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:

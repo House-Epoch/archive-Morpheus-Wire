@@ -366,7 +366,10 @@ def _build_location_grid_artifact(
         )
 
     rough_rel = f"locations/rough_location_{location_id}_grid.png"
-    rough_available = _asset_available(project_dir, rough_rel, None)
+    # The solid-lit build-up is rendered by the same location-grid handler
+    # that produces the primary grid, so the primary's storage-reached hint
+    # also vouches for the rough grid once local copies are unlinked.
+    rough_available = _asset_available(project_dir, rough_rel, primary_storage_path or None)
     ready_count = sum(1 for cell in cells if cell["available"])
     if cells and ready_count == len(cells):
         status = "ready"
