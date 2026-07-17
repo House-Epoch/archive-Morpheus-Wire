@@ -1,5 +1,11 @@
 # Morpheus Wire — Product & Build Spec v0.2
 
+> Implementation boundary: new projects run the graph-v5 named-agent engine.
+> Spatial world authoring uses the vendored SpatialLang 3.8 profile and the
+> packaged in-process `native3d` renderer. Legacy MapCog names may remain in
+> serialized compatibility fields, but no external MapCog service, sibling
+> checkout, or remote spatial runtime is part of the product.
+
 
 ## 1. Product Overview
 
@@ -16,7 +22,7 @@
 #### Graph-first architecture — every entity is a node; agents write JSON; graph is single source of truth
 
 
-#### Deterministic spatial engine (Spatial3D / mapcog) — spatial truth computed, never hallucinated
+#### Deterministic spatial engine (Spatial3D / SpatialLang + native3d) — spatial truth computed, never hallucinated
 
 
 #### Human-in-the-loop gates — each phase renders in Studio and waits for approval
@@ -217,7 +223,7 @@
 #### scene — scene_id · start · event points · end fulfillment · cast present · locations contacted · props present · dialogue coords
 
 
-#### beat — beat_id · parent scene_id · location_3d · act lines (mapcog A statements — beats ARE the acts) · per-cast performance (expression/demeanor) · initial action · resolving action · dialogue
+#### beat — beat_id · parent scene_id · location_3d · act lines (SpatialLang A statements — beats ARE the acts) · per-cast performance (expression/demeanor) · initial action · resolving action · dialogue
 
 
 ##### Beat Agent authors A lines against canonical world serialization; never K lines
@@ -509,7 +515,7 @@ World: "Fulfill world_schema: era, advancements, principles, and all locations (
 Scene: "Fulfill scene_schema: segment the story into producible scenes consistent with approved story and world."
 Cast: "Fulfill cast_schema for every character the scenes require, with states covering every appearance change."
 Prop: "Fulfill prop_schema for every prop the scenes reference or require."
-Spatial: "Fulfill 3d_location_schema: author mapcog builds for every location in the graph."
+Spatial: "Fulfill 3d_location_schema: author SpatialLang BUILD sources for every location in the graph."
 Beat: "Fulfill beat_schema for scene {scene_id}: decompose into beats; author act lines against the provided world serialization; write performance notes, initial and resolving actions."
 Repair: "Correct only the rejected lines listed in <parser_errors>. Same JSON shape. Do not re-emit accepted lines." 
 
@@ -602,7 +608,7 @@ Scene Description { Lizzy and Glen sneak off to have an affiar while Martha is e
 }
 
 
-#### D-BEAT v0.2 — act.lines (mapcog A) + performance per cast + initial/resolving action + dialogue
+#### D-BEAT v0.2 — act.lines (SpatialLang A) + performance per cast + initial/resolving action + dialogue
 
 
 ##### SCHEMA JSON + CONTRACT:
@@ -616,21 +622,21 @@ Scene Description { Lizzy and Glen sneak off to have an affiar while Martha is e
     "dialogue": [{"speaker": "cast_*", "excerpt": {"in": [0,0], "out": [0,0]}}]}],
   "assumptions": ["string"]
 }
-CONTRACT: act.lines are mapcog A statements against the canonical world serialization in your context. Real IDs where they exist; selectors (kit.ch*) only for PCG-created entities. Every cast member in an act must be C-spawned in the world. Poses/relations must respect affordance tags — invalid staging returns E lines and you repair only rejected lines. Act = authoritative for space; prose = authoritative for tone. Never author K lines.
+CONTRACT: act.lines are SpatialLang A statements against the canonical world serialization in your context. Real IDs where they exist; selectors (kit.ch*) only for PCG-created entities. Every cast member in an act must be C-spawned in the world. Poses/relations must respect affordance tags — invalid staging returns E lines and you repair only rejected lines. Act = authoritative for space; prose = authoritative for tone. Never author K lines.
 
 
-#### D-3DLOC — mapcog builds per location; camera_anchors; never K lines
+#### D-3DLOC — SpatialLang BUILD per location; camera_anchors; never K lines
 
 
 ##### SCHEMA JSON + CONTRACT:
 {
   "locations_3d": [{"location_id": "loc_*",
-    "mapcog": "mapcog v0.1 build statements (W/R/P/L/M lines) for this location",
+    "spatiallang": "SpatialLang BUILD statements (W/R/P/L/M lines) for this location",
     "map": {"size": "w,d meters", "structures": [{"id": "", "kind": "mesh code", "furniture": ["mesh codes"], "size": "w,d,h"}]},
     "camera_anchors": ["entity paths worth framing"]}],
   "assumptions": ["string"]
 }
-CONTRACT: You never author K lines. Per-beat camera placement is deterministic engine behavior. Embed mapcog one-page spec + 5 few-shot NL-to-mapcog pairs in this module (cached).
+CONTRACT: You never author K lines. Per-beat camera placement is deterministic engine behavior. Embed the SpatialLang reference + 5 few-shot NL-to-SpatialLang pairs in this module (cached).
 
 
 #### Frame schema retired → mechanical grid stage (optional validator)
@@ -740,13 +746,13 @@ Style continuity: {style_token_qualities}. Duration target: {s}s.
 ### Repair loop — E lines → re-emit corrected lines only; cap 3 → job fails → Morpheus explains
 
 
-## 5. Spatial3D — mapcog v3 Symbolic World Language
+## 5. Spatial3D — vendored SpatialLang 3.8 symbolic world language
 
 
 ### Core thesis
 
 
-#### Compiler framing: NL = source code · mapcog = bytecode · PCG engine = runtime/VM
+#### Compiler framing: NL = source code · SpatialLang = bytecode · native3d PCG engine = runtime/VM
 
 
 #### LLM stops describing worlds, starts compiling them
@@ -776,7 +782,7 @@ Style continuity: {style_token_qualities}. Duration target: {s}s.
 #### Tokenizer-test every mnemonic against target model before freezing
 
 
-#### Few-shot pairs beat spec walls: 5 worked NL→mapcog examples > pages of grammar
+#### Few-shot pairs beat spec walls: 5 worked NL→SpatialLang examples > pages of grammar
 
 
 ### Addressing & referencing
@@ -854,7 +860,7 @@ Style continuity: {style_token_qualities}. Duration target: {s}s.
 #### Determinism: seed in string; approved layouts never shift
 
 
-#### A mapcog string = portable shareable world (expressive Minecraft seed)
+#### A SpatialLang string = portable shareable world (expressive Minecraft seed)
 
 
 ### Statement types (12 prefixes)
@@ -1112,7 +1118,7 @@ Style continuity: {style_token_qualities}. Duration target: {s}s.
 #### v0.2 single building — shared-building ruleset (hardest, most valuable)
 
 
-#### v0.3 round-trip demo — prompt → mapcog → world → mapcog → shot
+#### v0.3 round-trip demo — prompt → SpatialLang → world → SpatialLang → shot
 
 
 #### v0.4 compression benchmark — real ratio for 40-object scene
@@ -1187,7 +1193,7 @@ Style continuity: {style_token_qualities}. Duration target: {s}s.
 #### Assets: object storage per project — sources, refs, grids, frames, clips, exports
 
 
-#### mapcog strings stored as canonical text per world version (diff-able)
+#### SpatialLang strings stored as canonical text per world version (diff-able)
 
 
 ### Cost & credits ⚠
@@ -1310,7 +1316,7 @@ Style continuity: {style_token_qualities}. Duration target: {s}s.
 ## 10. Build Sequencing (proposed)
 
 
-### M0 — mapcog v0.1: parser + room ruleset + tokenizer tests + compression benchmark (de-risk deepest tech)
+### M0 — SpatialLang 3.8 + native3d: parser, room ruleset, tokenizer tests, and compression benchmark
 
 
 ### M1 — Graph spine: schemas · mechanical writer + validation · dirty DAG · job queue

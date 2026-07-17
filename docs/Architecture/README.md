@@ -9,8 +9,8 @@ The active source-of-truth chain is:
 3. `PRODUCTION_OPERATIONS.md` and `WORKFLOW_LEDGER_OBSERVABILITY.md` — hosted
    operations, transaction, consent, and integrity invariants.
 
-Documents in `docs/archive/` are historical context only. The v3.1 map is
-archived and must not be used to define new runtime behavior. Compatibility
+Documents in `docs/archive/` are historical context only. Historical maps and
+prior architecture drafts must not be used to define new runtime behavior. Compatibility
 code remains in the source tree only where existing-project migration or the
 pre-release Studio media bridge requires it; new graph-v5 features belong in
 `pipeline/ensemble/` and its explicit contracts.
@@ -82,8 +82,8 @@ bundle, content-addressed output objects, and one atomic commit covering the
 stage, work item, attempt, artifact evidence, lease, run, and outbox event.
 Portable reports and the Admin Console reconcile those facts against the
 manifest, quality gates, telemetry, filesystem, and native-3D handoff. See
-`docs/AGENT_READ_HERE_FIRST/PIPELINE_STAGE_CONTRACTS.md` and
-`docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`.
+`docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md` for the transaction and
+handoff constraints.
 
 Schema snapshot rule: graph v5 is the authored project authority. Story owns
 events; scenes reference event IDs; beats own state bindings, compiled acts,

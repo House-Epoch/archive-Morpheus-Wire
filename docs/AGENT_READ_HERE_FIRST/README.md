@@ -7,10 +7,9 @@ It replaces the prior accumulated notes with the current rebuild contract.
 
 1. `../morpheus_wire_v0.2.1.md` — controlling product/pipeline truth
 2. `../Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented runtime map
-3. `PIPELINE_STAGE_CONTRACTS.md` — retained queue/transaction constraints
-4. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
-5. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
-6. `../Architecture/PRODUCTION_OPERATIONS.md`
+3. `../Architecture/NATIVE_3D_ENGINE.md` — native renderer guidance
+4. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
+5. `../Architecture/PRODUCTION_OPERATIONS.md`
 
 Historical rebuild notes are not active runtime authority. Do not use legacy
 manifest/node-REP orchestration where it conflicts with v0.2.1.
@@ -24,7 +23,9 @@ manifest/node-REP orchestration where it conflicts with v0.2.1.
   `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 - Production, privacy, deployment, and staff-operations contract:
   `docs/Architecture/PRODUCTION_OPERATIONS.md`
-- REP definition: `$MORPHEUS_DOCS_ROOT/REP.pdf`
+- REP-Box UI verification rules: the root `AGENTS.md` and the REP-WEB quick
+  reference named there. The external REP definition is not vendored in this
+  repository.
 - Stable repo snapshot: `docs/Architectural_Report.md`
 
 ## Required Architecture Refresh

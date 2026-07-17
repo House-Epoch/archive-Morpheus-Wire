@@ -3,8 +3,8 @@
 This is the implementation guide for the active `ensemble_v0_2_1` execution
 engine. The controlling product document is `docs/morpheus_wire_v0.2.1.md`.
 The retired `ensemble_v3_1` marker remains accepted as a migration alias.
-Older v3.2 maps and the v2.1 architecture document are supporting guidance;
-where they conflict, v0.2.1 wins.
+Historical maps and prior architecture drafts are context only; where they
+conflict with this guide or v0.2.1, the active graph-v5 contract wins.
 
 ## Runtime entrypoints
 
