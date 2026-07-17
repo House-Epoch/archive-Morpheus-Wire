@@ -107,6 +107,13 @@ class GraphSnapshots(Projects):
             existing = []
         if existing and existing[0].get("graph_checksum") == digest:
             return payload
+        # Parent row is required: morpheuswire_project_graph_snapshots.project_id
+        # FKs morpheuswire_projects(id). Studio-created projects historically
+        # lived only in user_projects when the admin-mirror skip-for-solo path
+        # ran, so snapshot upserts 409'd (FK 23503). ensure_project is
+        # idempotent and does not re-enter this method (include_graph_snapshot
+        # stays False).
+        await self.ensure_project(project_dir, include_graph_snapshot=False)
         # No caller consumes the returned row, so skip the read-back
         # (`return_representation=False`) to keep the heavy `graph` blob out
         # of the response and shorten the statement's lock hold.

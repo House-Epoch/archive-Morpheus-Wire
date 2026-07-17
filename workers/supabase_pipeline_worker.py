@@ -3943,10 +3943,12 @@ async def _run_claimed_job_body(
         env["OTEL_TRACE_PARENT"] = worker_traceparent
     if owner_user_id:
         env["MORPHEUSWIRE_CURRENT_USER_ID"] = owner_user_id
-        # OWNER_USER_ID is a hint, not a context — keep the original
-        # setdefault semantics (caller may have already set it).
-        if "MORPHEUSWIRE_OWNER_USER_ID" not in env:
-            env["MORPHEUSWIRE_OWNER_USER_ID"] = owner_user_id
+        # OWNER_USER_ID is a hint — only fill when absent/blank. An empty
+        # string already in the env (historic gateway path-derivation miss)
+        # must NOT block the job's real owner from being stamped.
+        from core.project_paths import stamp_owner_user_id
+
+        stamp_owner_user_id(env, owner_user_id)
     if resolved_team_id:
         env["MORPHEUSWIRE_CURRENT_TEAM_ID"] = resolved_team_id
     # The project-scaffolding template lives inside the image at
@@ -3970,10 +3972,10 @@ async def _run_claimed_job_body(
     env.setdefault("SW_SERVER_URL", f"http://127.0.0.1:{sidecar_port}")
     # Let the pipeline know the owner so media_mirror keys match the bucket RLS.
     try:
-        owner_candidate = project_dir.resolve().parent
-        if owner_candidate != PROJECTS_DIR.resolve():
-            if "MORPHEUSWIRE_OWNER_USER_ID" not in env:
-                env["MORPHEUSWIRE_OWNER_USER_ID"] = owner_candidate.name
+        from core.project_paths import owner_user_id_from_project_layout, stamp_owner_user_id
+
+        layout_owner = owner_user_id_from_project_layout(project_dir, PROJECTS_DIR)
+        stamp_owner_user_id(env, layout_owner)
     except Exception as _exc:
         LOGGER.debug("Owner detection failed for %s: %s", project_dir.name, _exc, exc_info=True)
     env.setdefault("PROJECT_DIR", str(project_dir))

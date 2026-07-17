@@ -31,6 +31,7 @@ def test_upsert_graph_snapshot_uses_graph_snapshots_domain(tmp_path):
     )
     client = _client()
     captured = []
+    ensure_calls = []
 
     async def fake_select(table, *, filters, columns="*"):
         return []  # no stored row yet -> must write
@@ -39,12 +40,19 @@ def test_upsert_graph_snapshot_uses_graph_snapshots_domain(tmp_path):
         captured.append((table, payload, on_conflict, return_representation))
         return [] if not return_representation else [payload]
 
+    async def fake_ensure_project(path, *, include_graph_snapshot=False):
+        ensure_calls.append((path, include_graph_snapshot))
+        return {"id": path.name}
+
     client.select_rows = fake_select
     client.upsert_rows = fake_upsert
+    client.ensure_project = fake_ensure_project
 
     result = asyncio.run(client.upsert_graph_snapshot(project_dir, reason="test"))
 
     assert isinstance(client, GraphSnapshots)
+    # Parent admin-mirror row must exist before the FK write.
+    assert ensure_calls == [(project_dir, False)]
     table, payload, on_conflict, return_representation = captured[0]
     assert table == MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE
     assert on_conflict == "project_id,snapshot_kind"
@@ -67,6 +75,7 @@ def test_upsert_graph_snapshot_skips_only_when_db_already_has_checksum(tmp_path)
     db_checksum: dict[str, str] = {}  # simulates the stored `current` row
     writes: list[str] = []
     reads = 0
+    ensure_count = 0
 
     async def fake_select(table, *, filters, columns="*"):
         nonlocal reads
@@ -80,8 +89,15 @@ def test_upsert_graph_snapshot_skips_only_when_db_already_has_checksum(tmp_path)
         db_checksum["graph_checksum"] = payload["graph_checksum"]  # DB now holds it
         return []
 
+    async def fake_ensure_project(path, *, include_graph_snapshot=False):
+        nonlocal ensure_count
+        ensure_count += 1
+        assert include_graph_snapshot is False
+        return {"id": path.name}
+
     client.select_rows = fake_select
     client.upsert_rows = fake_upsert
+    client.ensure_project = fake_ensure_project
 
     # Back-to-back syncs of the same graph (mirrors the duplicate
     # project_ensure -> tree_sync upserts in one sync_project_tree pass):
@@ -89,12 +105,15 @@ def test_upsert_graph_snapshot_skips_only_when_db_already_has_checksum(tmp_path)
     asyncio.run(client.upsert_graph_snapshot(project_dir, reason="first"))
     asyncio.run(client.upsert_graph_snapshot(project_dir, reason="second"))
     assert writes == [db_checksum["graph_checksum"]], "identical graph must write once"
+    # ensure_project only runs on the write path (not on checksum short-circuit).
+    assert ensure_count == 1
 
     # A real content change must still write.
     graph_file.write_text(json.dumps({"title": "changed"}), encoding="utf-8")
     asyncio.run(client.upsert_graph_snapshot(project_dir, reason="third"))
     assert len(writes) == 2
     assert writes[0] != writes[1]
+    assert ensure_count == 2
 
     # Cross-process safety (the Codex/Augment finding): if another writer
     # replaced the shared row with a different graph, this process must NOT
@@ -102,6 +121,7 @@ def test_upsert_graph_snapshot_skips_only_when_db_already_has_checksum(tmp_path)
     db_checksum["graph_checksum"] = "another-writer-digest"
     asyncio.run(client.upsert_graph_snapshot(project_dir, reason="resync"))
     assert len(writes) == 3, "must re-write when the DB holds a different checksum"
+    assert ensure_count == 3
 
 
 def test_record_graph_op_posts_graph_op_row():

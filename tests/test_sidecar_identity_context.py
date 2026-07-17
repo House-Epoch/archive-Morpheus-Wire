@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from web import sidecar_identity_context as identity
+
+
+OWNER = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 
 
 class _RequestLike:
@@ -24,6 +29,17 @@ def test_current_request_user_falls_back_to_spawn_owner(monkeypatch) -> None:
     monkeypatch.setattr(identity, "_SPAWN_OWNER_USER_ID", "owner-1")
 
     assert identity.current_request_user(_RequestLike({})) == {"id": "owner-1", "email": ""}
+
+
+def test_resolve_spawn_owner_falls_back_to_project_layout(tmp_path: Path, monkeypatch) -> None:
+    """Blank OWNER env (historic Railway stamp) must still recover from layout."""
+    project_dir = tmp_path / OWNER / "film_demo"
+    project_dir.mkdir(parents=True)
+    monkeypatch.setenv("MORPHEUSWIRE_OWNER_USER_ID", "")
+    monkeypatch.setenv("PROJECT_DIR", str(project_dir))
+    monkeypatch.setenv("MORPHEUSWIRE_PROJECTS_ROOT", str(tmp_path))
+
+    assert identity.resolve_spawn_owner_user_id() == OWNER
 
 
 def test_current_request_user_ctx_returns_bound_copy() -> None:

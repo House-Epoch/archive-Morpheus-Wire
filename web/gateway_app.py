@@ -68,7 +68,11 @@ from persistence import (
 from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from core.logging import configure_logging, log_event
-from core.project_paths import default_projects_root, project_template_root
+from core.project_paths import (
+    default_projects_root,
+    project_template_root,
+    resolve_owner_user_id,
+)
 from core.telemetry import generate_run_id
 from persistence.runtime import install_pipeline_event_sink
 from web.workspace_api import (
@@ -965,40 +969,52 @@ async def _mirror_project_to_admin_console(
 ) -> None:
     """Insert/update the morpheuswire_projects row that Admin Console reads.
 
-    Resolves the owner's team via morpheuswire_team_members so jobs +
-    token usage roll up to the right team. No-op when the user has no
-    team membership yet (returns silently to keep solo-mode users
-    untouched).
+    Always writes the mirror row — even for solo users with no team —
+    because graph snapshots, pipeline jobs, and asset rows all FK to
+    ``morpheuswire_projects``. Skipping solo users left those writes
+    failing with PostgREST 409 (FK 23503) while the graph still traveled
+    as a storage asset.
+
+    When the owner has a team membership, ``team_id`` is stamped so
+    Operations / Reports / Usage hubs can roll up jobs + costs. Solo
+    users get ``team_id`` null; a later team-bind backfill can stamp it.
     """
     if not owner_user_id or not project_id:
         return
-    member_rows = await supabase_rest_select(
-        "morpheuswire_team_members",
-        params={
-            "user_id": f"eq.{owner_user_id}",
-            "select": "team_id",
-            "limit": "1",
-        },
-    )
     team_id: str | None = None
-    if isinstance(member_rows, list) and member_rows:
-        team_id = member_rows[0].get("team_id")
-    if not team_id:
-        # Solo mode (no team yet) — skip the mirror; usage will still
-        # land on the project_id and a future team-bind backfill can
-        # stamp team_id retroactively.
-        return
-    payload = {
+    try:
+        member_rows = await supabase_rest_select(
+            "morpheuswire_team_members",
+            params={
+                "user_id": f"eq.{owner_user_id}",
+                "select": "team_id",
+                "limit": "1",
+            },
+        )
+        if isinstance(member_rows, list) and member_rows:
+            team_id = member_rows[0].get("team_id") or None
+    except Exception as exc:
+        # Team lookup is enrichment only — never block the parent-row
+        # write that unblocks graph-snapshot FKs.
+        gateway_log(
+            logging.WARNING,
+            "admin_console_team_lookup_failed",
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            error=str(exc),
+        )
+    payload: dict[str, Any] = {
         "id": project_id,
         "slug": project_id,
         "name": name or project_id,
         "manifest_project_id": project_id,
         "ulid": ulid,
         "owner_user_id": owner_user_id,
-        "team_id": team_id,
         "status": status or "ready",
         "storage_prefix": f"{owner_user_id}/{project_id}",
     }
+    if team_id:
+        payload["team_id"] = team_id
     await supabase_rest_write(
         "POST",
         "morpheuswire_projects",
@@ -1116,22 +1132,33 @@ class RuntimeManager:
             self._handle(project_id)
         return len(self.backends)
 
-    def backend_env(self, project_dir: Path, port: int) -> dict[str, str]:
+    def backend_env(
+        self,
+        project_dir: Path,
+        port: int,
+        *,
+        owner_user_id: str = "",
+    ) -> dict[str, str]:
         env = os.environ.copy()
-        # Derive the owner from the per-user layout: PROJECTS_ROOT/{owner}/{id}/.
+        # Owner resolution priority:
+        #   1. Explicit caller (authenticated select / ensure_runtime_backend)
+        #   2. Existing non-empty env (operator override)
+        #   3. On-disk layout PROJECTS_ROOT/{owner}/{id} (or owner-scoped root)
         # The media-mirror hook in server.py reads MORPHEUSWIRE_OWNER_USER_ID to
         # prefix Supabase Storage object keys with the correct auth.uid() so
         # the bucket RLS accepts the upload. Empty string means legacy flat
         # layout — the mirror is a no-op in that case.
-        owner_user_id = ""
-        try:
-            candidate = project_dir.resolve().parent
-            if str(candidate).startswith(str(PROJECTS_ROOT.resolve())) and candidate != PROJECTS_ROOT.resolve():
-                owner_user_id = candidate.name
-        except (OSError, RuntimeError):
-            # Broken symlinks / loops / perm errors — fall back to the legacy
-            # flat layout (empty owner means media-mirror is a no-op).
-            owner_user_id = ""
+        #
+        # Critical: never treat a blank env value as "already set". Path
+        # derivation used to stamp "" into the child env, after which
+        # worker subprocesses refused to overwrite with the job's real
+        # owner (`if key not in env` is true for empty strings).
+        resolved_owner = resolve_owner_user_id(
+            owner_user_id,
+            env.get("MORPHEUSWIRE_OWNER_USER_ID"),
+            project_dir=project_dir,
+            projects_root=PROJECTS_ROOT,
+        )
         env.update(
             {
                 "PYTHONUNBUFFERED": "1",
@@ -1147,7 +1174,7 @@ class RuntimeManager:
                 "MORPHEUSWIRE_APP_ROOT": str(APP_DIR),
                 "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
                 "MORPHEUSWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
-                "MORPHEUSWIRE_OWNER_USER_ID": owner_user_id,
+                "MORPHEUSWIRE_OWNER_USER_ID": resolved_owner,
                 "PYTHONPATH": os.pathsep.join(
                     value for value in [str(APP_DIR), env.get("PYTHONPATH", "")] if value
                 ),
@@ -1302,6 +1329,7 @@ class RuntimeManager:
         project_id: str,
         *,
         project_root: Path | None = None,
+        owner_user_id: str = "",
     ) -> int:
         async with self.lock:
             # project_root is the per-user path resolved by the caller (select
@@ -1321,7 +1349,11 @@ class RuntimeManager:
             process = subprocess.Popen(
                 sidecar_launch_command(port),
                 cwd=str(APP_DIR),
-                env=self.backend_env(project_dir, port),
+                env=self.backend_env(
+                    project_dir,
+                    port,
+                    owner_user_id=owner_user_id,
+                ),
                 stdout=sys.stdout,
                 stderr=sys.stderr,
             )
@@ -1526,12 +1558,20 @@ async def ensure_runtime_backend(
     # _HYDRATE_TTL_SECONDS. bridge_select (first project open) can pass
     # force_hydrate=True to guarantee a cold replica's first render
     # waits for the pull; all other callers piggyback on the cache.
-    effective_owner = owner_user_id or (project_dir.parent.name if project_dir else "")
+    effective_owner = resolve_owner_user_id(
+        owner_user_id,
+        project_dir=project_dir,
+        projects_root=PROJECTS_ROOT,
+    )
     await _hydrate_project_assets_for_replica(
         project_id, effective_owner, project_dir, force=force_hydrate
     )
     try:
-        return await runtime_manager.ensure_backend(project_id, project_root=project_dir)
+        return await runtime_manager.ensure_backend(
+            project_id,
+            project_root=project_dir,
+            owner_user_id=effective_owner,
+        )
     except HTTPException:
         raise
     except Exception as exc:

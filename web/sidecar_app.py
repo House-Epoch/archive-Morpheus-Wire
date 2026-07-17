@@ -230,6 +230,17 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
+# identity_context is imported above (before dotenv). Re-resolve spawn owner
+# so a blank import-time snapshot can still pick up env/layout after dotenv
+# or after gateway-stamped values that arrived via the process environment
+# but were empty when the module first evaluated.
+from web.sidecar_identity_context import resolve_spawn_owner_user_id as _resolve_spawn_owner
+
+_SPAWN_OWNER_USER_ID = _resolve_spawn_owner()
+import web.sidecar_identity_context as _sidecar_identity_context
+
+_sidecar_identity_context._SPAWN_OWNER_USER_ID = _SPAWN_OWNER_USER_ID
+
 # The legacy MORPHEUSWIRE_* env-var compat layer was retired in C.1 step 5.
 # Downstream sidecar imports read canonical MORPHEUSWIRE_* names directly.
 
@@ -2907,6 +2918,15 @@ async def _spawn_pipeline_phase_job(
             child_env["MORPHEUSWIRE_SKIP_SERVER_BOOT"] = "1"
             child_env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
+            # Owner-scoped PROJECTS_ROOT loses the global-root layout signal;
+            # re-stamp OWNER from spawn identity / parent dir so media mirror
+            # + cost attribution still see the authenticated owner.
+            from core.project_paths import stamp_owner_user_id
+
+            stamp_owner_user_id(
+                child_env,
+                _SPAWN_OWNER_USER_ID or PROJECT_DIR.parent.name,
+            )
             # Explicit local-execution branch: record the real frontend-driven
             # phase process in the per-project shadow ledger.  This does not
             # alter queue/claim authority (queue mode returned above).  Respect
