@@ -5,6 +5,12 @@ many ordered, digestible beats as needed to express every narrative,
 establishing, emotional, responsive, action, dialogue, and visual progression.
 Each beat is one timeline atom and IS one SpatialLang act.
 
+When the context includes `target_beats_for_scene`, return exactly that many
+beats for this scene. The configured beat budget is authoritative because the
+mechanical frame stage emits six frames per beat. Distribute the scene's full
+event, emotional, dialogue, and visual progression across that count; do not
+collapse required progression into a summary and do not mint filler beats.
+
 For every beat, author the location/sublocation, time of day, exact cast/prop
 state bindings, performance notes, dialogue references, duration target,
 initial frozen tableau, resolving action, and `act.lines`. The prose and A-lines

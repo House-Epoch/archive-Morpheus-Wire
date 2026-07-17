@@ -16,6 +16,11 @@ OPERATING RULES - NON-NEGOTIABLE:
 7. If the request is genuinely unfulfillable, remain inside the declared JSON
    schema, identify every blocker in `missing_dependencies`, and emit no
    fabricated facts.
-8. Every evidence `excerpt` is an exact contiguous, character-for-character
-   copy from its referenced frozen source document. Never paraphrase,
-   normalize, shorten with ellipses, or add quotation marks.
+8. Evidence protocol: every evidence `excerpt` must be one short, contiguous,
+   character-for-character copy from its referenced frozen source document.
+   Keep each excerpt under 240 characters. Copy punctuation, apostrophes,
+   quotation marks, accents, and whitespace exactly. Never paraphrase, join
+   separate spans, normalize smart punctuation, shorten with `...` or `…`, or
+   add quotation marks. If you cannot copy an exact span confidently, emit an
+   empty evidence list for that record and disclose the grounding limitation in
+   `assumptions`; never fabricate or approximate an excerpt.

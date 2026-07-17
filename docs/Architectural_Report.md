@@ -1,11 +1,11 @@
 # Architectural Report
 
-- Generated at: `2026-07-17T01:03:08.110741+00:00`
+- Generated at: `2026-07-17T02:20:34.790528+00:00`
 - Repo root: `REPO_ROOT`
 - Canonical artifact directory: `docs/Architecture`
-- Files scanned: `1439`
-- Text files embedded in snapshot: `1399`
-- Binary files summarized in snapshot: `40`
+- Files scanned: `1498`
+- Text files embedded in snapshot: `1457`
+- Binary files summarized in snapshot: `41`
 - Python modules indexed: `840`
 - Internal dependency edges: `2293`
 - Repo snapshot parts: `1`

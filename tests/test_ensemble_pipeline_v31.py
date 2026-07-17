@@ -357,11 +357,48 @@ def test_spatiallang_mw_profile_rejects_camera_statements():
         )
 
 
-def test_evidence_retry_includes_rejected_output_for_targeted_repair(tmp_path: Path) -> None:
+def test_invalid_evidence_is_sanitized_without_contract_retry(tmp_path: Path) -> None:
     project, document_id = _project(tmp_path)
     client = EvidenceRepairClient(document_id)
-    EnsemblePipeline(project, client=client, model="grok-4.3").run(through_phase=1)
-    assert client.story_attempts == 2
+    result = EnsemblePipeline(project, client=client, model="grok-4.3").run(through_phase=1)
+    assert client.story_attempts == 1
+    report = json.loads(Path(result.report_path).read_text(encoding="utf-8"))
+    assert report["sourceEvidenceSanitized"] == 1
+
+
+def test_scene_reference_validation_requires_sublocation_parent() -> None:
+    scene_payload = copy.deepcopy(RESPONSES["scene_schema"])
+    scene_payload["scenes"][0]["locations"] = []
+    scene_payload["scenes"][0]["sublocations"] = ["subloc_dome"]
+
+    errors = EnsemblePipeline._phase1_scene_reference_errors(
+        scene_payload,
+        RESPONSES["cast_schema"],
+        RESPONSES["world_schema"],
+        RESPONSES["story_schema"],
+    )
+
+    assert "scene_observatory_arrival sublocations require at least one parent location" in errors
+
+
+def test_scene_reference_validation_requires_event_coverage() -> None:
+    story_payload = copy.deepcopy(RESPONSES["story_schema"])
+    story_payload["key_events"].append(
+        {
+            "id": "evt_uncovered",
+            "summary": "A second approved event.",
+            "evidence": [{"document_id": "DOC", "excerpt": "lantern"}],
+        }
+    )
+
+    errors = EnsemblePipeline._phase1_scene_reference_errors(
+        RESPONSES["scene_schema"],
+        RESPONSES["cast_schema"],
+        RESPONSES["world_schema"],
+        story_payload,
+    )
+
+    assert "scene coverage missing approved events: evt_uncovered" in errors
 
 
 def test_evidence_whitespace_is_mapped_back_to_exact_frozen_source(tmp_path: Path) -> None:
@@ -375,6 +412,60 @@ def test_evidence_whitespace_is_mapped_back_to_exact_frozen_source(tmp_path: Pat
     pipeline._repair_source_evidence_whitespace(evidence)
 
     assert evidence["excerpt"] == exact_source
+    pipeline._validate_source_evidence(evidence)
+
+
+def test_evidence_mojibake_is_mapped_back_to_exact_frozen_source(tmp_path: Path) -> None:
+    project, document_id = _project(tmp_path)
+    exact_source = "The observatory is in Hokkaidō."
+    (project / "source_files" / "pitch.md").write_text(exact_source, encoding="utf-8")
+    pipeline = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    pipeline.phase0_freeze_sources()
+    evidence = {
+        "document_id": document_id,
+        "excerpt": "The observatory is in HokkaidÅ.",
+    }
+
+    pipeline._repair_source_evidence_whitespace(evidence)
+
+    assert evidence["excerpt"] == exact_source
+    pipeline._validate_source_evidence(evidence)
+
+
+def test_evidence_case_variant_is_mapped_back_to_exact_frozen_source(tmp_path: Path) -> None:
+    project, document_id = _project(tmp_path)
+    exact_source = "Her golden fur was unmistakable."
+    (project / "source_files" / "pitch.md").write_text(exact_source, encoding="utf-8")
+    pipeline = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    pipeline.phase0_freeze_sources()
+    evidence = {
+        "document_id": document_id,
+        "excerpt": "her golden fur was unmistakable.",
+    }
+
+    pipeline._repair_source_evidence_whitespace(evidence)
+
+    assert evidence["excerpt"] == exact_source
+    pipeline._validate_source_evidence(evidence)
+
+
+def test_evidence_ellipsis_keeps_longest_exact_source_segment(tmp_path: Path) -> None:
+    project, document_id = _project(tmp_path)
+    exact_source = (
+        "A small red light began blinking insistently on Ssiwo's console. "
+        "The ship remained quiet."
+    )
+    (project / "source_files" / "pitch.md").write_text(exact_source, encoding="utf-8")
+    pipeline = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    pipeline.phase0_freeze_sources()
+    evidence = {
+        "document_id": document_id,
+        "excerpt": "A small red light began blinking insistently on Ssiwo's console. ... Lyra.",
+    }
+
+    pipeline._repair_source_evidence_whitespace(evidence)
+
+    assert evidence["excerpt"] == "A small red light began blinking insistently on Ssiwo's console."
     pipeline._validate_source_evidence(evidence)
 
 

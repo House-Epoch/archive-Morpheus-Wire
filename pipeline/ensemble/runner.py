@@ -20,7 +20,13 @@ from threading import Lock
 from typing import Any, Protocol
 
 from pipeline.ensemble.continuity import ContinuityIssue, apply_state_continuity
-from pipeline.ensemble.contracts import ContractModel, validate_contract
+from pipeline.ensemble.contracts import (
+    ContractModel,
+    FrameValidatorOutput,
+    PageBatchOutput,
+    TrailerCutOutput,
+    validate_contract,
+)
 from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan, narrative_beat_order
 from core.usage_tracking import activate_usage_context
 from observability.api_call_logger import (
@@ -52,6 +58,7 @@ from pipeline.graph.v5.models import (
     LocationSpatialSpec,
     NarrativeGraphV5,
     NarrativeNode,
+    PageNode,
     PerformanceNote,
     ProjectNode,
     PropNode,
@@ -246,6 +253,7 @@ class EnsemblePipeline:
         self._call_lock = Lock()
         self._call_sequence = 0
         self._result_call_sequences: dict[int, int] = {}
+        self._evidence_sanitized_count = 0
 
     def run(
         self,
@@ -285,7 +293,13 @@ class EnsemblePipeline:
                 self.approve_gate("script", approval_actor or "automatic-validation")
         if from_phase <= 4 <= through_phase:
             self._require_gate("script")
-            self.phase4_frames(auto_curate_timeline=auto_curate_timeline)
+            self.phase4_frames(
+                auto_curate_timeline=auto_curate_timeline,
+                run_validator=(
+                    str(self.config.get("enableFrameValidator") or "").lower() in {"1", "true", "yes"}
+                    or os.getenv("MORPHEUSWIRE_ENABLE_FRAME_VALIDATOR") == "1"
+                ),
+            )
             if auto_approve:
                 self.approve_gate("timeline", approval_actor or "automatic-validation")
         if from_phase <= 5 <= through_phase:
@@ -708,40 +722,54 @@ class EnsemblePipeline:
             prop_output = prop_future.result()
             spatial_output = spatial_future.result()
 
-        props = [
-            PropNode(
-                prop_id=item.id,
-                name=item.name,
-                appearance=item.appearance,
-                function=item.function,
-                states=[
-                    EntityState(
-                        state_id=state.tag,
-                        label=state.tag,
-                        appearance_delta=state.appearance_delta,
-                        trigger=state.trigger,
-                    )
-                    for state in item.states
-                ],
-                source_spans=self._spans(item.evidence, inferred=item.inferred),
-            )
-            for item in prop_output.props  # type: ignore[attr-defined]
-        ]
+        props: list[PropNode] = []
         expected_props = {item.prop_id for item in graph.props}
-        if {item.prop_id for item in props} != expected_props:
-            self._mark_call_downstream(
-                prop_output,
-                "failed",
-                ValueError("Prop Agent output did not fulfill scene-declared prop IDs"),
+        for attempt in range(1, 4):
+            props = [
+                PropNode(
+                    prop_id=item.id,
+                    name=item.name,
+                    appearance=item.appearance,
+                    function=item.function,
+                    states=[
+                        EntityState(
+                            state_id=state.tag,
+                            label=state.tag,
+                            appearance_delta=state.appearance_delta,
+                            trigger=state.trigger,
+                        )
+                        for state in item.states
+                    ],
+                    source_spans=self._spans(item.evidence, inferred=item.inferred),
+                )
+                for item in prop_output.props  # type: ignore[attr-defined]
+            ]
+            prop_errors: list[str] = []
+            if {item.prop_id for item in props} != expected_props:
+                prop_errors.append("output must exactly fulfill scene-declared prop IDs")
+            if any(not item.states for item in props):
+                prop_errors.append("every prop requires at least one explicit state")
+            if not prop_errors:
+                break
+            error = ValueError("Prop Agent: " + "; ".join(prop_errors))
+            self._mark_call_downstream(prop_output, "failed", error)
+            if attempt >= 3:
+                raise error
+            prop_output = self._call(
+                "prop",
+                {
+                    **context,
+                    "rejected_prop_output": prop_output.model_dump(mode="json"),
+                    "contract_repair": {
+                        "attempt": attempt,
+                        "error": str(error),
+                        "directive_path": "shared/G_directives/prop_repair.md",
+                        "directive": read_prompt_module(
+                            "shared/G_directives/prop_repair.md"
+                        ),
+                    },
+                },
             )
-            raise ValueError("Prop Agent output must exactly fulfill scene-declared prop IDs")
-        if any(not item.states for item in props):
-            self._mark_call_downstream(
-                prop_output,
-                "failed",
-                ValueError("Prop Agent output omitted an explicit state"),
-            )
-            raise ValueError("every prop requires at least one explicit state")
         self._mark_call_downstream(prop_output, "passed")
         records: list[Any] = []
         documents: dict[str, CompiledSpatialDocument] = {}
@@ -872,10 +900,28 @@ class EnsemblePipeline:
             if location.location_id not in documents:
                 documents[location.location_id] = compile_build(location.spatial.build_source)
 
+        numeric_beat_budget: int | None = None
+        raw_beat_budget = self.config.get("beatBudget")
+        if isinstance(raw_beat_budget, int) and not isinstance(raw_beat_budget, bool):
+            numeric_beat_budget = raw_beat_budget
+        elif isinstance(graph.project.frame_budget, int) and not isinstance(graph.project.frame_budget, bool):
+            if graph.project.frame_budget > 0 and graph.project.frame_budget % 6 == 0:
+                numeric_beat_budget = graph.project.frame_budget // 6
+
         scene_contexts = []
-        for scene in graph.scenes:
+        scene_count = len(graph.scenes)
+        allocations: list[int] = []
+        if numeric_beat_budget is not None and scene_count:
+            base, remainder = divmod(numeric_beat_budget, scene_count)
+            allocations = [base + (1 if index < remainder else 0) for index in range(scene_count)]
+        for index, scene in enumerate(graph.scenes):
             scene_contexts.append({
                 "scene": scene.model_dump(mode="json"),
+                "scope": graph.project.scope,
+                "beat_budget": numeric_beat_budget,
+                "frame_budget": graph.project.frame_budget,
+                "target_total_beats": numeric_beat_budget,
+                "target_beats_for_scene": allocations[index] if allocations else None,
                 "events": [
                     item.model_dump(mode="json") for item in graph.events if item.event_id in scene.event_ids
                 ],
@@ -912,6 +958,13 @@ class EnsemblePipeline:
             output = initial_output
             for repair_attempt in range(1, 4):
                 errors = self._beat_output_reference_errors(output, graph)
+                target_count = scene_context.get("target_beats_for_scene")
+                if isinstance(target_count, int) and len(output.beats) != target_count:  # type: ignore[attr-defined]
+                    errors.append(
+                        f"scene {scene_context['scene']['scene_id']} must contain exactly "
+                        f"{target_count} beats for the configured {numeric_beat_budget}-beat budget; "
+                        f"received {len(output.beats)}"
+                    )
                 compiled_acts: dict[str, CompiledSpatialDocument] = {}
                 for beat in output.beats:  # type: ignore[attr-defined]
                     source = "\n".join(str(line).strip() for line in beat.act.lines if str(line).strip())
@@ -1055,7 +1108,12 @@ class EnsemblePipeline:
         self._save_graph(phase=3)
         return self._graph()
 
-    def phase4_frames(self, *, auto_curate_timeline: bool = True) -> NarrativeGraphV5:
+    def phase4_frames(
+        self,
+        *,
+        auto_curate_timeline: bool = True,
+        run_validator: bool = False,
+    ) -> NarrativeGraphV5:
         graph = self._graph()
         locations = {item.location_id: item for item in graph.locations}
         frames: list[FrameNode] = []
@@ -1141,7 +1199,7 @@ class EnsemblePipeline:
                 [
                     TimelineFrameSelection(
                         frame_id=item.frame_id,
-                        duration_seconds=max(1.0, beat.duration_target / 2),
+                        duration_seconds=min(15.0, max(1.0, beat.duration_target / 2)),
                     )
                     for item in beat_frames[:2]
                 ]
@@ -1162,6 +1220,28 @@ class EnsemblePipeline:
             update={"beats": updated_beats, "frames": frames, "video_clips": [], "pages": [], "dirty": []}
         )
         self._save_graph(phase=4)
+        if run_validator:
+            output = self._call(
+                "frame_validator",
+                {
+                    "graph": self._phase_context(self._graph()),
+                    "approved_beats": [
+                        item.model_dump(mode="json") for item in self._graph().beats
+                    ],
+                    "mechanical_frames": [
+                        item.model_dump(mode="json") for item in self._graph().frames
+                    ],
+                },
+            )
+            assert isinstance(output, FrameValidatorOutput)
+            if not output.valid or output.errors:
+                error = ValueError(
+                    "frame validator rejected mechanical plan: "
+                    + "; ".join(output.errors or ["valid=false"])
+                )
+                self._mark_call_downstream(output, "failed", error)
+                raise error
+            self._mark_call_downstream(output, "passed")
         return self._graph()
 
     def phase5_scope_plan(
@@ -1174,6 +1254,70 @@ class EnsemblePipeline:
         plan = build_phase5_plan(
             graph, multi_frame_r2v_verified=multi_frame_r2v_verified
         )
+        authoring: dict[str, Any] = {}
+        if graph.project.scope == "comic":
+            page_outputs: list[PageBatchOutput] = []
+            with ThreadPoolExecutor(max_workers=min(4, self.max_workers)) as pool:
+                futures = {
+                    pool.submit(
+                        self._call,
+                        "page_batch",
+                        self._phase5_page_context(graph, scene.scene_id),
+                    ): scene.scene_id
+                    for scene in sorted(graph.scenes, key=lambda item: item.ordinal)
+                }
+                for future, scene_id in futures.items():
+                    output = future.result()
+                    assert isinstance(output, PageBatchOutput)
+                    for attempt in range(1, 4):
+                        try:
+                            self._validate_page_batch_output(output, graph, scene_id)
+                            self._mark_call_downstream(output, "passed")
+                            break
+                        except ValueError as exc:
+                            self._mark_call_downstream(output, "failed", exc)
+                            if attempt >= 3:
+                                raise
+                            output = self._call(
+                                "page_batch",
+                                {
+                                    **self._phase5_page_context(graph, scene_id),
+                                    "rejected_page_batch_output": output.model_dump(mode="json"),
+                                    "contract_repair": {
+                                        "attempt": attempt,
+                                        "error": str(exc),
+                                        "directive_path": "shared/G_directives/page_batch_repair.md",
+                                        "directive": read_prompt_module(
+                                            "shared/G_directives/page_batch_repair.md"
+                                        ),
+                                    },
+                                },
+                            )
+                    page_outputs.append(output)
+                    authoring[scene_id] = output.model_dump(mode="json")
+            page_nodes = tuple(
+                page
+                for output in sorted(page_outputs, key=lambda item: next(
+                    scene.ordinal for scene in graph.scenes if scene.scene_id == item.scene_id
+                ))
+                for page in self._page_nodes_from_output(output)
+            )
+            plan = replace(plan, pages=page_nodes)
+        elif graph.project.scope == "trailer":
+            output = self._call("trailer_cut", self._phase5_trailer_context(graph))
+            assert isinstance(output, TrailerCutOutput)
+            try:
+                selected_beats = self._validate_trailer_cut_output(output, graph)
+            except ValueError as exc:
+                self._mark_call_downstream(output, "failed", exc)
+                raise
+            self._mark_call_downstream(output, "passed")
+            authoring = output.model_dump(mode="json")
+            clips_by_beat = {item.beat_id: item for item in plan.clips}
+            plan = replace(
+                plan,
+                clips=tuple(clips_by_beat[beat_id] for beat_id in selected_beats),
+            )
         if not confirm_media_spend:
             plan = Phase5Plan(
                 scope=plan.scope,
@@ -1184,14 +1328,134 @@ class EnsemblePipeline:
             )
         target = self.project_dir / "reports" / "phase5_plan.json"
         target.parent.mkdir(parents=True, exist_ok=True)
+        serialized_plan = asdict(plan)
+        serialized_plan["pages"] = [
+            page.model_dump(mode="json") for page in plan.pages
+        ]
         target.write_text(
-            json.dumps(asdict(plan), indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            json.dumps(serialized_plan, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        authoring_target = self.project_dir / "reports" / "scope_authoring.json"
+        authoring_target.write_text(
+            json.dumps(authoring, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
         if graph.project.scope == "comic":
             self.graph = graph.model_copy(update={"pages": list(plan.pages)})
         self.phase5_plan = plan
         self._save_graph(phase=5)
         return plan
+
+    def _phase5_authoring_context(self, graph: NarrativeGraphV5) -> dict[str, Any]:
+        return {
+            "graph": self._phase_context(graph),
+            "approved_beats": [item.model_dump(mode="json") for item in narrative_beat_order(graph)],
+            "approved_frames": [item.model_dump(mode="json") for item in graph.frames],
+            "dialogue": [item.model_dump(mode="json") for item in graph.dialogue],
+        }
+
+    def _phase5_page_context(self, graph: NarrativeGraphV5, scene_id: str) -> dict[str, Any]:
+        scene = next(item for item in graph.scenes if item.scene_id == scene_id)
+        context = self._phase5_authoring_context(graph)
+        context.update(
+            {
+                "approved_scene": scene.model_dump(mode="json"),
+                "scene_beats": [
+                    item.model_dump(mode="json")
+                    for item in narrative_beat_order(graph)
+                    if item.scene_id == scene_id
+                ],
+            }
+        )
+        return context
+
+    def _phase5_trailer_context(self, graph: NarrativeGraphV5) -> dict[str, Any]:
+        context = self._phase5_authoring_context(graph)
+        context["selection_constraints"] = {
+            "required_roles": ["hook", "escalation", "button"],
+            "project_id": graph.project.project_id,
+            "frame_range_target": graph.project.frame_budget,
+            "ending_policy": "withhold the ending event from the button when possible",
+        }
+        return context
+
+    @staticmethod
+    def _validate_page_batch_output(
+        output: PageBatchOutput,
+        graph: NarrativeGraphV5,
+        scene_id: str,
+    ) -> tuple[str, ...]:
+        if output.scene_id != scene_id:
+            raise ValueError(f"page batch returned scene {output.scene_id}; expected {scene_id}")
+        scene_beats = {
+            item.beat_id for item in graph.beats if item.scene_id == scene_id
+        }
+        frame_by_id = {item.frame_id: item for item in graph.frames}
+        seen_beats: list[str] = []
+        numbers = [page.number for page in output.pages]
+        if numbers != list(range(1, len(numbers) + 1)):
+            raise ValueError(f"page batch {scene_id} page numbers must be contiguous from 1")
+        for page in output.pages:
+            for beat_id in page.beats:
+                if beat_id not in scene_beats:
+                    raise ValueError(f"page {page.id} references unknown scene beat {beat_id}")
+                seen_beats.append(beat_id)
+            for frame_id in page.frames:
+                frame = frame_by_id.get(frame_id)
+                if frame is None or frame.scene_id != scene_id:
+                    raise ValueError(f"page {page.id} references unknown scene frame {frame_id}")
+                if frame.beat_id not in page.beats:
+                    raise ValueError(
+                        f"page {page.id} frame {frame_id} is not attached to one of its beats"
+                    )
+        if set(seen_beats) != scene_beats or len(seen_beats) != len(set(seen_beats)):
+            raise ValueError(f"page batch {scene_id} must represent each scene beat exactly once")
+        return tuple(seen_beats)
+
+    @staticmethod
+    def _page_nodes_from_output(output: PageBatchOutput) -> tuple[PageNode, ...]:
+        return tuple(
+            PageNode(
+                page_id=f"page_{output.scene_id}_{page.number:02d}",
+                scene_id=output.scene_id,
+                number=page.number,
+                beat_ids=list(page.beats),
+                frame_ids=list(page.frames),
+                dialogue_map=list(page.dialogue_map),
+                onomatopoeia_cues=list(page.onomatopoeia_cues),
+            )
+            for page in output.pages
+        )
+
+    @staticmethod
+    def _validate_trailer_cut_output(
+        output: TrailerCutOutput,
+        graph: NarrativeGraphV5,
+    ) -> tuple[str, ...]:
+        if output.source_project != graph.project.project_id:
+            raise ValueError(
+                f"trailer cut source_project {output.source_project} does not match "
+                f"{graph.project.project_id}"
+            )
+        beats = {item.beat_id: item for item in graph.beats}
+        frames = {item.frame_id: item for item in graph.frames}
+        roles = [slot.role for slot in output.slots]
+        if set(roles) != {"hook", "escalation", "button"} or len(roles) != 3:
+            raise ValueError("trailer cut must contain exactly one hook, escalation, and button")
+        if [slot.order for slot in output.slots] != [1, 2, 3]:
+            raise ValueError("trailer cut slot order must be 1, 2, 3")
+        selected: list[str] = []
+        for slot in output.slots:
+            beat = beats.get(slot.beat)
+            if beat is None:
+                raise ValueError(f"trailer slot {slot.role} references unknown beat {slot.beat}")
+            for frame_id in slot.reuse_frames:
+                frame = frames.get(frame_id)
+                if frame is None or frame.beat_id != beat.beat_id:
+                    raise ValueError(
+                        f"trailer slot {slot.role} references frame {frame_id} outside beat {beat.beat_id}"
+                    )
+            selected.append(beat.beat_id)
+        return tuple(selected)
 
     def approve_gate(self, name: str, actor: str) -> None:
         graph = self._graph()
@@ -1614,6 +1878,58 @@ class EnsemblePipeline:
                     try:
                         source.locate(excerpt)
                     except ValueError:
+                        # Some provider responses carry UTF-8 bytes that were
+                        # decoded once as Latin-1 (for example ``ō`` becomes
+                        # ``Å``).  Accept the repair only when the corrected
+                        # value is present verbatim in the frozen source; this
+                        # keeps evidence fail-closed while avoiding needless
+                        # contract retries for a transport-level encoding
+                        # artifact.
+                        try:
+                            repaired_encoding = excerpt.encode("latin-1").decode("utf-8")
+                        except (UnicodeEncodeError, UnicodeDecodeError):
+                            repaired_encoding = ""
+                        if repaired_encoding and source.text.find(repaired_encoding) >= 0:
+                            value["excerpt"] = repaired_encoding
+                            excerpt = repaired_encoding
+                        if source.text.find(excerpt) < 0:
+                            case_match = re.search(re.escape(excerpt), source.text, re.IGNORECASE)
+                            if case_match is not None:
+                                value["excerpt"] = case_match.group(0)
+                                excerpt = case_match.group(0)
+                        if source.text.find(excerpt) < 0 and re.search(r"(?:\.{3}|…)", excerpt):
+                            # Grok occasionally joins two otherwise grounded
+                            # spans with an ellipsis.  Keep the longest exact
+                            # contiguous segment rather than accepting a
+                            # composite quote that the frozen source never
+                            # contained.
+                            segments = sorted(
+                                (segment.strip() for segment in re.split(r"(?:\.{3}|…)", excerpt)),
+                                key=len,
+                                reverse=True,
+                            )
+                            for segment in segments:
+                                if len(segment) < 20:
+                                    continue
+                                variants = [segment]
+                                try:
+                                    repaired_segment = segment.encode("latin-1").decode("utf-8")
+                                except (UnicodeEncodeError, UnicodeDecodeError):
+                                    repaired_segment = ""
+                                if repaired_segment and repaired_segment not in variants:
+                                    variants.append(repaired_segment)
+                                matched_segment = None
+                                for variant in variants:
+                                    match = re.search(re.escape(variant), source.text)
+                                    if match is None:
+                                        match = re.search(re.escape(variant), source.text, re.IGNORECASE)
+                                    if match is not None:
+                                        matched_segment = match.group(0)
+                                        break
+                                if matched_segment is not None:
+                                    value["excerpt"] = matched_segment
+                                    excerpt = matched_segment
+                                    break
                         tokens = re.split(r"\s+", excerpt.strip())
                         if tokens and all(tokens):
                             match = re.search(
@@ -1622,6 +1938,15 @@ class EnsemblePipeline:
                             )
                             if match is not None:
                                 value["excerpt"] = match.group(0)
+                        try:
+                            source.locate(str(value.get("excerpt") or ""))
+                        except ValueError:
+                            # The prompt contract permits empty evidence when
+                            # exact copying is uncertain.  Clear an invalid
+                            # excerpt rather than accepting a paraphrase or
+                            # spending two more retries on an unusable quote.
+                            value["excerpt"] = ""
+                            self._evidence_sanitized_count += 1
             for item in value.values():
                 self._repair_source_evidence_whitespace(item)
         elif isinstance(value, list):
@@ -1763,11 +2088,44 @@ class EnsemblePipeline:
         event_ids = {str(item.get("id") or "") for item in story_payload.get("key_events") or []}
         narrative_ids = {str(item.get("id") or "") for item in story_payload.get("narratives") or []}
         errors: list[str] = []
+        sublocation_parents: dict[str, str] = {}
+        assigned_event_ids: set[str] = set()
         for scene in scene_payload.get("scenes") or []:
             scene_id = str(scene.get("id") or "<unknown>")
+            scene_locations = {
+                str(item) for item in scene.get("locations") or [] if str(item)
+            }
+            scene_sublocations = {
+                str(item) for item in scene.get("sublocations") or [] if str(item)
+            }
+            if not scene_locations:
+                errors.append(f"{scene_id} requires at least one approved location")
+            if scene_sublocations and not scene_locations:
+                errors.append(
+                    f"{scene_id} sublocations require at least one parent location"
+                )
+            location_sublocation_overlap = sorted(scene_sublocations & scene_locations)
+            if location_sublocation_overlap:
+                errors.append(
+                    f"{scene_id} sublocations must be distinct from locations: "
+                    f"{', '.join(location_sublocation_overlap)}"
+                )
+            parent_location = next(iter(scene_locations), "")
+            for sublocation_id in sorted(scene_sublocations):
+                prior_parent = sublocation_parents.get(sublocation_id)
+                if prior_parent and prior_parent != parent_location:
+                    errors.append(
+                        f"{scene_id} sublocation {sublocation_id} changes parent "
+                        f"from {prior_parent} to {parent_location}"
+                    )
+                else:
+                    sublocation_parents[sublocation_id] = parent_location
+            assigned_event_ids.update(
+                str(item) for item in scene.get("events") or [] if str(item)
+            )
             checks = (
                 ("cast", set(scene.get("cast_present") or []), cast_ids),
-                ("locations", set(scene.get("locations") or []), location_ids),
+                ("locations", scene_locations, location_ids),
                 ("events", set(scene.get("events") or []), event_ids),
                 ("narrative", {str(scene.get("narrative") or "")}, narrative_ids),
             )
@@ -1788,6 +2146,11 @@ class EnsemblePipeline:
                 errors.append(
                     f"{scene_id} props must be prop_* IDs: {', '.join(invalid_props)}"
                 )
+        missing_events = sorted(event_ids - assigned_event_ids)
+        if missing_events:
+            errors.append(
+                "scene coverage missing approved events: " + ", ".join(missing_events)
+            )
         return errors
 
     @staticmethod
@@ -1960,6 +2323,7 @@ class EnsemblePipeline:
                 "modules": sorted(prompt_modules.items()),
             },
             "continuity": [asdict(item) for item in self.continuity_issues],
+            "sourceEvidenceSanitized": self._evidence_sanitized_count,
             "phase5Blockers": list(self.phase5_plan.blockers if self.phase5_plan else ()),
             "generatedAt": _utc_now(),
         }
