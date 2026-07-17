@@ -111,6 +111,12 @@ interface VideoClipActionContext {
   nextClipFrameId: string | null;
 }
 
+interface BeatRolodexAnchor {
+  beatSetId: string;
+  left: number;
+  top: number;
+}
+
 function roundTiming(value: number): number {
   return Math.round(value * 10) / 10;
 }
@@ -366,6 +372,7 @@ export function TimelineBar() {
     intensity: 0,
   });
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
+  const [beatRolodexAnchor, setBeatRolodexAnchor] = useState<BeatRolodexAnchor | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
@@ -380,9 +387,8 @@ export function TimelineBar() {
   const [uploadGapContext, setUploadGapContext] = useState<{ afterFrameId: string | null; beforeFrameId: string | null } | null>(null);
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
-  const beatStackRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const heroPersistTimersRef = useRef<Map<string, number>>(new Map());
-  const beatScrollTimersRef = useRef<Map<string, number>>(new Map());
+  const beatRolodexHideTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     draftTimingsRef.current = draftTimings;
@@ -495,6 +501,36 @@ export function TimelineBar() {
       setTimelineWindowCenterIndex(frameIndex);
     }
   }, [setSelectedFrameId, timelineFrames]);
+
+  const openBeatRolodex = useCallback((beatSet: BeatFrameSet, element: HTMLElement) => {
+    if (beatRolodexHideTimerRef.current !== null) {
+      window.clearTimeout(beatRolodexHideTimerRef.current);
+      beatRolodexHideTimerRef.current = null;
+    }
+    const rect = element.getBoundingClientRect();
+    setBeatRolodexAnchor({
+      beatSetId: beatSet.beatId,
+      left: rect.left + rect.width / 2,
+      top: rect.top,
+    });
+  }, []);
+
+  const scheduleBeatRolodexClose = useCallback(() => {
+    if (beatRolodexHideTimerRef.current !== null) {
+      window.clearTimeout(beatRolodexHideTimerRef.current);
+    }
+    beatRolodexHideTimerRef.current = window.setTimeout(() => {
+      beatRolodexHideTimerRef.current = null;
+      setBeatRolodexAnchor(null);
+    }, 180);
+  }, []);
+
+  const keepBeatRolodexOpen = useCallback(() => {
+    if (beatRolodexHideTimerRef.current !== null) {
+      window.clearTimeout(beatRolodexHideTimerRef.current);
+      beatRolodexHideTimerRef.current = null;
+    }
+  }, []);
 
   const scrollTimelineToIndex = useCallback((index: number, behavior: ScrollBehavior = 'auto') => {
     const rail = timelineScrollRef.current;
@@ -1750,61 +1786,23 @@ export function TimelineBar() {
   }, [currentProject, hydrateWorkspace, isObserver, setTimelineSelection, showActionStatus]);
 
   const centerBeatFrame = useCallback((beatSet: BeatFrameSet, frame: TimelineFrame) => {
-    const stack = beatStackRefs.current.get(beatSet.beatId);
-    const node = stack?.querySelector<HTMLElement>(`[data-beat-frame-id="${CSS.escape(frame.id)}"]`);
-    if (stack && node) {
-      const top = node.offsetTop - Math.max(0, (stack.clientHeight - node.offsetHeight) / 2);
-      stack.scrollTo({ top, behavior: 'smooth' });
-    }
     if (frame.status === 'complete' && frame.imageUrl) persistHeroFrame(beatSet, frame);
-  }, [persistHeroFrame]);
-
-  const settleBeatStack = useCallback((beatSet: BeatFrameSet, stack: HTMLDivElement) => {
-    const existing = beatScrollTimersRef.current.get(beatSet.beatId);
-    if (existing !== undefined) window.clearTimeout(existing);
-    const timer = window.setTimeout(() => {
-      beatScrollTimersRef.current.delete(beatSet.beatId);
-      const center = stack.scrollTop + stack.clientHeight / 2;
-      const candidates = Array.from(stack.querySelectorAll<HTMLElement>('[data-beat-frame-id]'));
-      let nearestFrameId: string | undefined;
-      let distance = Number.POSITIVE_INFINITY;
-      candidates.forEach((candidate) => {
-        const candidateCenter = candidate.offsetTop + candidate.offsetHeight / 2;
-        const nextDistance = Math.abs(candidateCenter - center);
-        if (nextDistance < distance) {
-          nearestFrameId = candidate.dataset.beatFrameId;
-          distance = nextDistance;
-        }
-      });
-      const frame = beatSet.frames.find((item) => item.id === nearestFrameId);
-      if (frame && frame.status === 'complete' && frame.imageUrl) persistHeroFrame(beatSet, frame);
-    }, 140);
-    beatScrollTimersRef.current.set(beatSet.beatId, timer);
   }, [persistHeroFrame]);
 
   useEffect(() => () => {
     heroPersistTimersRef.current.forEach((timer) => window.clearTimeout(timer));
-    beatScrollTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     heroPersistTimersRef.current.clear();
-    beatScrollTimersRef.current.clear();
+    if (beatRolodexHideTimerRef.current !== null) {
+      window.clearTimeout(beatRolodexHideTimerRef.current);
+      beatRolodexHideTimerRef.current = null;
+    }
   }, []);
 
-  useEffect(() => {
-    resolvedBeatFrameSets.forEach((beatSet) => {
-      const selected = beatSet.frames.find((frame) => frame.id === beatSet.selectedFrameId);
-      const stack = beatStackRefs.current.get(beatSet.beatId);
-      const node = selected
-        ? stack?.querySelector<HTMLElement>(`[data-beat-frame-id="${CSS.escape(selected.id)}"]`)
-        : null;
-      if (stack && node) {
-        stack.scrollTop = node.offsetTop - Math.max(0, (stack.clientHeight - node.offsetHeight) / 2);
-      }
-    });
-  }, [resolvedBeatFrameSets]);
-
   const renderBeatPicker = (beatSet: BeatFrameSet) => {
-    const primaryIndex = beatSet.frames.findIndex((frame) => frame.id === selectedFrameId);
-    const beatLabel = beatSet.sceneOrdinal && beatSet.beatOrdinal
+    const hero = beatSet.frames.find((frame) => frame.id === beatSet.selectedFrameId) || beatSet.frames[0];
+    if (!hero) return null;
+    const heroIndex = beatSet.frames.findIndex((frame) => frame.id === hero.id);
+  const beatLabel = beatSet.sceneOrdinal && beatSet.beatOrdinal
       ? `Scene ${beatSet.sceneOrdinal} · Beat ${beatSet.beatOrdinal}`
       : `Beat ${beatSet.sequence}`;
     return (
@@ -1813,36 +1811,78 @@ export function TimelineBar() {
         className={`timeline-beat-slot ${beatSet.ready ? 'is-ready' : 'is-pending'}`}
         data-testid={`timeline-beat-${beatSet.beatId}`}
         data-beat-id={beatSet.beatId}
+        onMouseEnter={(event) => openBeatRolodex(beatSet, event.currentTarget)}
+        onMouseLeave={scheduleBeatRolodexClose}
+        onFocusCapture={(event) => openBeatRolodex(beatSet, event.currentTarget)}
       >
         <header className="timeline-beat-slot-header">
           <span>{beatLabel}</span>
           <strong>{beatSet.readyFrameCount}/6</strong>
         </header>
-        <div className="timeline-beat-center-line" aria-hidden="true" />
         <div
-          ref={(node) => {
-            if (node) beatStackRefs.current.set(beatSet.beatId, node);
-            else beatStackRefs.current.delete(beatSet.beatId);
-          }}
-          className="timeline-beat-stack"
+          className="timeline-beat-stage"
           role="listbox"
-          aria-label={`Six camera choices for ${beatLabel}`}
+          aria-label={`${beatLabel} timeline shot`}
           tabIndex={0}
-          onScroll={(event) => settleBeatStack(beatSet, event.currentTarget)}
           onKeyDown={(event) => {
             if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
             event.preventDefault();
-            const anchor = primaryIndex >= 0
-              ? primaryIndex
-              : Math.max(0, beatSet.frames.findIndex((frame) => frame.id === beatSet.selectedFrameId));
+            const activeIndex = beatSet.frames.findIndex((frame) => frame.id === selectedFrameId);
+            const anchor = activeIndex >= 0 ? activeIndex : heroIndex;
             const nextIndex = Math.max(0, Math.min(beatSet.frames.length - 1, anchor + (event.key === 'ArrowDown' ? 1 : -1)));
             const next = beatSet.frames[nextIndex];
             if (next) centerBeatFrame(beatSet, next);
           }}
         >
-          {beatSet.frames.map((frame) => {
+          <button
+            type="button"
+            role="option"
+            aria-selected
+            className={`timeline-beat-frame timeline-beat-main is-hero ${selectedFrameId === hero.id ? 'is-primary' : ''} ${hero.status === 'complete' && hero.imageUrl ? 'is-ready' : 'is-pending'}`.trim()}
+            data-beat-frame-id={hero.id}
+            data-frame-id={hero.id}
+            data-timeline-index={timelineFrames.findIndex((item) => item.id === hero.id)}
+            onClick={() => centerBeatFrame(beatSet, hero)}
+            onDoubleClick={() => {
+              if (hero.status === 'complete' && hero.imageUrl) openFrameLightbox(hero.id);
+            }}
+          >
+            <span className="timeline-beat-frame-role">{hero.cameraRole || `Camera ${hero.cameraOrdinal || 1}`}</span>
+            <span className="timeline-beat-frame-media">
+              {renderMediaContent(hero, 'small', true)}
+            </span>
+            <span className="timeline-beat-frame-selected">Timeline</span>
+          </button>
+        </div>
+      </section>
+    );
+  };
+
+  const renderBeatRolodex = () => {
+    if (!beatRolodexAnchor || typeof document === 'undefined') return null;
+    const beatSet = resolvedBeatFrameSets.find((item) => item.beatId === beatRolodexAnchor.beatSetId);
+    if (!beatSet) return null;
+    const hero = beatSet.frames.find((frame) => frame.id === beatSet.selectedFrameId) || beatSet.frames[0];
+    if (!hero) return null;
+    const alternateFrames = beatSet.frames.filter((frame) => frame.id !== hero.id);
+    if (alternateFrames.length === 0) return null;
+    const beatLabel = beatSet.sceneOrdinal && beatSet.beatOrdinal
+      ? `Scene ${beatSet.sceneOrdinal} Â· Beat ${beatSet.beatOrdinal}`
+      : `Beat ${beatSet.sequence}`;
+
+    return createPortal(
+      <div
+        className="timeline-beat-rolodex"
+        role="group"
+        aria-label={`Other shot options for ${beatLabel}`}
+        style={{ left: beatRolodexAnchor.left, top: beatRolodexAnchor.top }}
+        onMouseEnter={keepBeatRolodexOpen}
+        onMouseLeave={scheduleBeatRolodexClose}
+      >
+        <div className="timeline-beat-rolodex-title">Shot options · roll to browse</div>
+        <div className="timeline-beat-rolodex-wheel">
+          {alternateFrames.map((frame, optionIndex) => {
             const timelineIndex = timelineFrames.findIndex((item) => item.id === frame.id);
-            const isHero = beatSet.selectedFrameId === frame.id;
             const isPrimary = selectedFrameId === frame.id;
             const isReady = frame.status === 'complete' && Boolean(frame.imageUrl);
             return (
@@ -1850,26 +1890,28 @@ export function TimelineBar() {
                 key={frame.id}
                 type="button"
                 role="option"
-                aria-selected={isHero}
-                className={`timeline-beat-frame ${isHero ? 'is-hero' : ''} ${isPrimary ? 'is-primary' : ''} ${isReady ? 'is-ready' : 'is-pending'}`.trim()}
+                aria-selected={isPrimary}
+                className={`timeline-beat-frame timeline-beat-option ${isPrimary ? 'is-primary' : ''} ${isReady ? 'is-ready' : 'is-pending'}`.trim()}
                 data-beat-frame-id={frame.id}
                 data-frame-id={frame.id}
                 data-timeline-index={timelineIndex}
+                style={{ '--rolodex-index': optionIndex } as CSSProperties}
                 onClick={() => centerBeatFrame(beatSet, frame)}
                 onDoubleClick={() => {
                   if (isReady) openFrameLightbox(frame.id);
                 }}
               >
-                <span className="timeline-beat-frame-role">{frame.cameraRole || `Camera ${frame.cameraOrdinal || 1}`}</span>
+                <span className="timeline-beat-frame-role">{frame.cameraRole || `Camera ${frame.cameraOrdinal || optionIndex + 2}`}</span>
                 <span className="timeline-beat-frame-media">
                   {renderMediaContent(frame, 'small', true)}
                 </span>
-                {isHero ? <span className="timeline-beat-frame-selected">Timeline</span> : null}
+                <span className="timeline-beat-option-number">{optionIndex + 2}</span>
               </button>
             );
           })}
         </div>
-      </section>
+      </div>,
+      document.body,
     );
   };
 
@@ -2332,6 +2374,7 @@ export function TimelineBar() {
           </div>
         </div>
       )}
+      {renderBeatRolodex()}
       {clipModal}
       <MediaLightbox
         items={timelineLightboxItems}
