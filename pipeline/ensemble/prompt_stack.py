@@ -27,6 +27,19 @@ ROLE_CONTRACTS: dict[str, tuple[str, str]] = {
     "page_batch": ("phase5/page_batch.md", "page_batch_schema"),
 }
 
+ROLE_SEMANTICS: dict[str, str] = {
+    "world": "shared/D_schema_semantics/world.md",
+    "story": "shared/D_schema_semantics/story.md",
+    "scene": "shared/D_schema_semantics/scene.md",
+    "cast": "shared/D_schema_semantics/cast.md",
+    "prop": "shared/D_schema_semantics/prop.md",
+    "spatial": "shared/D_schema_semantics/spatial.md",
+    "beat": "shared/D_schema_semantics/beat.md",
+    "frame_validator": "shared/D_schema_semantics/frame_validator.md",
+    "trailer_cut": "shared/D_schema_semantics/trailer_cut.md",
+    "page_batch": "shared/D_schema_semantics/page_batch.md",
+}
+
 
 @dataclass(frozen=True, slots=True)
 class PromptStack:
@@ -75,6 +88,7 @@ def assemble_prompt_stack(
     if role not in ROLE_CONTRACTS:
         raise KeyError(f"unknown ensemble role: {role}")
     role_path, contract_name = ROLE_CONTRACTS[role]
+    semantic_path = ROLE_SEMANTICS[role]
     scope_key = "film" if scope == "music_video" else scope
     if scope_key not in {"film", "comic", "trailer"}:
         scope_key = "film"
@@ -94,15 +108,19 @@ def assemble_prompt_stack(
         f"shared/A_scope/{scope_key}.md",
         f"shared/B_fidelity/{creativity}.md",
         "shared/C_rationality.md",
-        "shared/H_role_quality.md",
     ]
+    role_quality_path = "shared/H_role_quality.md"
     core = [
         *(_read(path) for path in general_paths),
+        "MODULE D1 — FIELD SEMANTICS:\n" + _read(semantic_path),
+        _read(role_quality_path),
         schema_block,
         style,
     ]
     source_paths = [
         *general_paths,
+        semantic_path,
+        role_quality_path,
         "shared/E_style.md",
         "shared/F_context.md",
         role_path,
@@ -152,6 +170,7 @@ __all__ = [
     "PROMPT_ROOT",
     "PromptStack",
     "ROLE_CONTRACTS",
+    "ROLE_SEMANTICS",
     "assemble_prompt_stack",
     "prompt_module_hash",
     "read_prompt_module",

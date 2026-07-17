@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ContractModel(BaseModel):
@@ -27,6 +27,13 @@ class AgentQualityReport(ContractModel):
         min_length=1,
         description="Concise externally checkable graph and production-logic checks performed.",
     )
+
+    @field_validator("coverage", "logic_checks")
+    @classmethod
+    def _quality_items_must_be_nonblank(cls, value: list[str]) -> list[str]:
+        if any(not item.strip() for item in value):
+            raise ValueError("quality disclosure entries must be non-blank")
+        return value
 
 
 class SourceEvidence(ContractModel):

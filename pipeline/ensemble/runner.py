@@ -2187,6 +2187,13 @@ class EnsemblePipeline:
         if scene is None:
             return [f"unknown scene_id {scene_id}"]
         errors: list[str] = []
+        beat_orders = [int(beat.order) for beat in output.beats]  # type: ignore[attr-defined]
+        if beat_orders != list(range(1, len(beat_orders) + 1)):
+            errors.append(
+                f"scene {scene_id} beat orders must be contiguous from 1; received {beat_orders}"
+            )
+        approved_dialogue_ids = set(scene.dialogue_ids)
+        covered_dialogue_ids: set[str] = set()
         for beat in output.beats:  # type: ignore[attr-defined]
             if beat.location_id not in scene.location_ids:
                 errors.append(
@@ -2220,6 +2227,18 @@ class EnsemblePipeline:
                         f"beat {beat.id} prop {binding.entity_id} uses state "
                         f"{binding.state_tag}; allowed={sorted(allowed)!r}"
                     )
+            for dialogue_id in beat.dialogue_ids:
+                if dialogue_id not in approved_dialogue_ids:
+                    errors.append(
+                        f"beat {beat.id} references dialogue {dialogue_id} outside scene {scene_id}"
+                    )
+                covered_dialogue_ids.add(dialogue_id)
+        missing_dialogue_ids = sorted(approved_dialogue_ids - covered_dialogue_ids)
+        if missing_dialogue_ids:
+            errors.append(
+                f"scene {scene_id} beat coverage missing dialogue: "
+                + ", ".join(missing_dialogue_ids)
+            )
         return errors
 
     def _spans(self, evidence: list[Any], *, inferred: bool) -> list[SourceSpan]:

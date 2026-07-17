@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from pipeline.ensemble.runner import EnsemblePipeline
+from pipeline.ensemble.contracts import validate_contract
 from pipeline.ensemble.cli import main as ensemble_cli_main
 from pipeline.graph.v5.models import NarrativeGraphV5
 from pipeline.spatial.spatiallang.compiler import (
@@ -415,6 +416,25 @@ def test_scene_reference_validation_requires_event_coverage() -> None:
     )
 
     assert "scene coverage missing approved events: evt_uncovered" in errors
+
+
+def test_beat_reference_validation_requires_order_and_dialogue_coverage(tmp_path: Path) -> None:
+    project, document_id = _project(tmp_path)
+    pipeline = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    result = pipeline.run(through_phase=2, auto_approve=True, approval_actor="test")
+    graph = NarrativeGraphV5.model_validate_json(
+        Path(result.graph_path).read_text(encoding="utf-8")
+    )
+    scene = graph.scenes[0].model_copy(update={"dialogue_ids": ["dlg_missing"]})
+    graph = graph.model_copy(update={"scenes": [scene]})
+    beat_payload = copy.deepcopy(RESPONSES["beat_schema"])
+    beat_payload["beats"][0]["order"] = 2
+    output = validate_contract("beat_schema", beat_payload)
+
+    errors = EnsemblePipeline._beat_output_reference_errors(output, graph)
+
+    assert "scene scene_observatory_arrival beat orders must be contiguous from 1; received [2]" in errors
+    assert "scene scene_observatory_arrival beat coverage missing dialogue: dlg_missing" in errors
 
 
 def test_evidence_whitespace_is_mapped_back_to_exact_frozen_source(tmp_path: Path) -> None:

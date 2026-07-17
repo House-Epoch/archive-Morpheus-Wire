@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import pytest
 
+from pipeline.ensemble.contracts import AgentQualityReport
 from pipeline.ensemble.prompt_stack import (
     ROLE_CONTRACTS,
+    ROLE_SEMANTICS,
     assemble_prompt_stack,
     read_prompt_module,
 )
@@ -20,8 +22,10 @@ def test_each_named_role_assembles_its_own_scope_and_directive(role: str, scope:
         media_style_prefix="cinematic live action",
     )
     role_path, contract_name = ROLE_CONTRACTS[role]
+    semantic_path = ROLE_SEMANTICS[role]
 
     assert role_path in stack.source_paths
+    assert semantic_path in stack.source_paths
     assert stack.contract_name == contract_name
     assert stack.directive == read_prompt_module(role_path)
     assert stack.context_preamble.startswith("MODULE F")
@@ -30,6 +34,60 @@ def test_each_named_role_assembles_its_own_scope_and_directive(role: str, scope:
     assert "coverage" in stack.schema["required"]
     assert "logic_checks" in stack.schema["required"]
     assert scope in stack.system_prompt.lower()
+
+
+def test_each_role_semantics_module_names_its_contract_fields() -> None:
+    expected_fields = {
+        "world": ("world", "locations", "assumptions", "missing_dependencies"),
+        "story": ("synopsis", "key_events", "narratives", "assumptions", "missing_dependencies"),
+        "scene": ("scenes", "events", "dialogue", "narrative"),
+        "cast": ("cast", "genotype", "phenotype", "states"),
+        "prop": ("props", "appearance", "function", "states"),
+        "spatial": ("locations_3d", "build_source", "prop_placements", "camera_anchors"),
+        "beat": ("scene_id", "beats", "initial_action", "resolving_action", "act.lines"),
+        "frame_validator": ("valid", "errors", "warnings"),
+        "trailer_cut": ("source_project", "slots", "withheld", "dialogue_ids"),
+        "page_batch": ("scene_id", "pages", "dialogue_map", "onomatopoeia_cues"),
+    }
+
+    for role, fields in expected_fields.items():
+        text = read_prompt_module(ROLE_SEMANTICS[role])
+        for field in fields:
+            assert field in text, f"{role} semantic module omits {field}"
+
+
+def test_prompt_stack_matches_mindmap_assembly_order() -> None:
+    stack = assemble_prompt_stack(
+        "story",
+        scope="film",
+        creativity="strict",
+        media_style="live_clear",
+        media_style_prefix="cinematic live action",
+    )
+
+    positions = [
+        stack.system_prompt.index("FILM COVERAGE POLICY"),
+        stack.system_prompt.index("FIDELITY MODE: STRICT"),
+        stack.system_prompt.index("OPERATING RULES - NON-NEGOTIABLE"),
+        stack.system_prompt.index("MODULE D1"),
+        stack.system_prompt.index("MODULE H - ROLE QUALITY CONTRACT"),
+        stack.system_prompt.index("MODULE D — RESPONSE CONTRACT"),
+        stack.system_prompt.index("STYLE TOKEN"),
+    ]
+    assert positions == sorted(positions)
+    assert stack.source_paths[:6] == (
+        "shared/A_scope/film.md",
+        "shared/B_fidelity/strict.md",
+        "shared/C_rationality.md",
+        "shared/D_schema_semantics/story.md",
+        "shared/H_role_quality.md",
+        "shared/E_style.md",
+    )
+
+
+def test_quality_disclosures_reject_blank_entries() -> None:
+    with pytest.raises(ValueError, match="quality disclosure entries"):
+        AgentQualityReport(coverage=["   "], logic_checks=["references checked"])
 
 
 def test_scope_prompt_policies_distinguish_complete_film_selective_trailer_and_comic_images() -> None:
