@@ -43,6 +43,8 @@ _GATE_ALIASES = {
     "entities": "entity",
     "entity_review": "entity",
     "references": "references",
+    "script": "script",
+    "script_review": "script",
     "frames": "timeline",
     "timeline": "timeline",
     "video": "video",

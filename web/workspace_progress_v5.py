@@ -115,7 +115,18 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         and all(str(view.get("asset_path") or "").strip() for view in item["camera_views"])
         for item in locations
     )
-    references_rendered = cast_refs and location_refs
+    # MediaRuntime.render_references() renders prop references too and
+    # back-fills states[0].reference_artifact_ids (media_runtime.py), so the
+    # gate must not open while a prop reference is missing. Props without
+    # states can never carry refs (the runtime skips the back-fill), so they
+    # don't gate; projects with no props pass vacuously.
+    props = graph.get("props") or []
+    prop_refs = all(
+        (item.get("states") or [{}])[0].get("reference_artifact_ids")
+        for item in props
+        if item.get("states")
+    )
+    references_rendered = cast_refs and location_refs and prop_refs
 
     selections = [
         selection

@@ -228,19 +228,46 @@ http_client: httpx.AsyncClient | None = None
 
 def _parse_allowed_origins() -> list[str]:
     raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
+    if not raw:
+        # The 2026-05-26 SCREENWIRE_*→MORPHEUSWIRE_* callsite migration
+        # (8d07a2f3) dropped the old name without a fallback, so deployments
+        # whose env still carries SCREENWIRE_ALLOWED_ORIGINS silently fell
+        # back to the defaults below and 400'd preflights from their own
+        # origin (observed live on web-dev-7e7d 2026-07-16).
+        raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+        if raw:
+            logging.getLogger("morpheuswire-gateway").warning(
+                "SCREENWIRE_ALLOWED_ORIGINS is deprecated; rename it to MORPHEUSWIRE_ALLOWED_ORIGINS"
+            )
     if raw:
-        return [item.strip() for item in raw.split(",") if item.strip()]
-    return [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-        "http://host.docker.internal:3000",
-        "https://app.morpheuswire.io",
-        "https://web-production-8fa2c.up.railway.app",
-    ]
+        # Trailing slashes never appear in the browser Origin header, so a
+        # configured "https://foo.example/" would otherwise silently fail to
+        # match. Normalize and de-duplicate while preserving order.
+        origins = list(
+            dict.fromkeys(
+                item.strip().rstrip("/") for item in raw.split(",") if item.strip().rstrip("/")
+            )
+        )
+    else:
+        origins = [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:4173",
+            "http://127.0.0.1:4173",
+            "http://host.docker.internal:3000",
+            "https://app.morpheuswire.io",
+            "https://web-production-8fa2c.up.railway.app",
+        ]
+    # A deployment must always accept its own public origin; Railway injects
+    # RAILWAY_PUBLIC_DOMAIN for every service with a public domain.
+    public_domain = str(os.getenv("RAILWAY_PUBLIC_DOMAIN") or "").strip().rstrip("/")
+    if public_domain:
+        self_origin = f"https://{public_domain.removeprefix('https://').removeprefix('http://')}"
+        if self_origin not in origins:
+            origins.append(self_origin)
+    return origins
 
 
 ALLOWED_ORIGINS = _parse_allowed_origins()

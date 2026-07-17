@@ -330,17 +330,38 @@ _PRELAUNCH_LOST_TASK_FALLBACK_SECONDS = max(
 
 def _parse_allowed_origins() -> list[str]:
     raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
+    if not raw:
+        # Legacy env name kept as a fallback after the SCREENWIRE_*→
+        # MORPHEUSWIRE_* callsite migration (8d07a2f3); mirrors gateway_app.
+        raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+        if raw:
+            logging.getLogger("morpheuswire-runtime").warning(
+                "SCREENWIRE_ALLOWED_ORIGINS is deprecated; rename it to MORPHEUSWIRE_ALLOWED_ORIGINS"
+            )
     if raw:
-        return [item.strip() for item in raw.split(",") if item.strip()]
-    return [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-        "http://host.docker.internal:3000",
-    ]
+        # Trailing slashes never appear in the browser Origin header; mirror
+        # gateway_app's normalization + order-preserving de-duplication.
+        origins = list(
+            dict.fromkeys(
+                item.strip().rstrip("/") for item in raw.split(",") if item.strip().rstrip("/")
+            )
+        )
+    else:
+        origins = [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:4173",
+            "http://127.0.0.1:4173",
+            "http://host.docker.internal:3000",
+        ]
+    public_domain = str(os.getenv("RAILWAY_PUBLIC_DOMAIN") or "").strip().rstrip("/")
+    if public_domain:
+        self_origin = f"https://{public_domain.removeprefix('https://').removeprefix('http://')}"
+        if self_origin not in origins:
+            origins.append(self_origin)
+    return origins
 
 
 ALLOWED_ORIGINS = _parse_allowed_origins()

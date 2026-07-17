@@ -209,3 +209,63 @@ def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     assert stuck is False
     assert idle == 0
     assert signature == ""
+
+
+def _write_onboarding(project: Path, payload: dict) -> None:
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    (source_dir / "onboarding_config.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_phase1_contract_accepts_ensemble_graph_v5_skeleton(tmp_path: Path) -> None:
+    """Ensemble projects author graph-v5, not the retired REP outline files."""
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, "scenes": [{"title": "Dawn"}]}),
+        encoding="utf-8",
+    )
+    assert worker._phase1_skeleton_success_contract_issues(project) == []
+
+
+def test_phase1_contract_flags_missing_graph_for_ensemble(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    issues = worker._phase1_skeleton_success_contract_issues(project)
+    assert issues == ["narrative_graph.v5.json missing or invalid after Stage 1 success"]
+
+
+def test_phase1_contract_flags_sceneless_graph_for_ensemble(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, "scenes": []}),
+        encoding="utf-8",
+    )
+    issues = worker._phase1_skeleton_success_contract_issues(project)
+    assert issues == ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
+
+
+def test_phase1_contract_rejects_non_list_scenes_for_ensemble(tmp_path: Path) -> None:
+    """NarrativeGraphV5 defines scenes as a list; an object shape is invalid."""
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, "scenes": {"scene_1": {"title": "Dawn"}}}),
+        encoding="utf-8",
+    )
+    issues = worker._phase1_skeleton_success_contract_issues(project)
+    assert issues == ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
+
+
+def test_phase1_contract_keeps_legacy_outline_check_for_legacy_projects(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    _write_onboarding(project, {})
+    issues = worker._phase1_skeleton_success_contract_issues(project)
+    assert issues == ["outline_skeleton.md missing after Stage 1 success"]
