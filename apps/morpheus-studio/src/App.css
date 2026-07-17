@@ -10071,14 +10071,14 @@ button.nav-credits-badge:hover {
 }
 
 .outline-artifact-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
 .outline-scene-pack-list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
@@ -10087,13 +10087,6 @@ button.nav-credits-badge:hover {
   margin-top: 4px;
   font-size: 13px;
   color: var(--text-primary);
-}
-
-@media (max-width: 900px) {
-  .outline-artifact-grid,
-  .outline-scene-pack-list {
-    grid-template-columns: 1fr;
-  }
 }
 
 .skeleton-scene {
@@ -10138,8 +10131,8 @@ button.nav-credits-badge:hover {
 }
 
 .outline-section-items {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 

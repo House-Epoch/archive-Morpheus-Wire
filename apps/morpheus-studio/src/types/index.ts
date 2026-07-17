@@ -185,6 +185,8 @@ export interface Scene {
   heading: string;
   title?: string;
   description: string;
+  summary?: string | null;
+  synopsis?: string | null;
   location: string;
   locationId?: string;
   characters: string[];

@@ -259,6 +259,12 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
         for item in graph.get("locations") or []
         if isinstance(item, dict) and item.get("location_id")
     }
+    story = graph.get("story") if isinstance(graph.get("story"), dict) else {}
+    narrative_descriptions = {
+        str(item.get("narrative_id")): str(item.get("description") or "").strip()
+        for item in story.get("narratives") or []
+        if isinstance(item, dict) and item.get("narrative_id")
+    }
     dialogue = {
         str(item.get("dialogue_id")): item
         for item in graph.get("dialogue") or []
@@ -353,6 +359,12 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
         time_of_day = str(beats[0].get("time_of_day") or "") if beats else ""
         start = str(scene.get("start") or "").strip()
         end = str(scene.get("end_fulfillment") or scene.get("end") or "").strip()
+        synopsis = str(
+            scene.get("synopsis")
+            or scene.get("summary")
+            or narrative_descriptions.get(str(scene.get("narrative_id") or ""))
+            or start
+        ).strip()
         items.append(
             {
                 "id": scene_id,
@@ -361,7 +373,8 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "number": int(scene.get("ordinal") or len(items) + 1),
                 "heading": scene.get("title") or scene_id,
                 "title": scene.get("title") or "",
-                "description": start,
+                "description": synopsis,
+                "synopsis": synopsis,
                 "location": location_names.get(location_id, location_id),
                 "locationId": location_id,
                 "characters": cast_ids,

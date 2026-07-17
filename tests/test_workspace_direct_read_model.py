@@ -63,6 +63,7 @@ def _direct_graph() -> dict[str, Any]:
                 "scene_id": "scene_rooftop_prep",
                 "ordinal": 1,
                 "title": "Rooftop Launch",
+                "narrative_id": "nar_rooftop_launch",
                 "start": "Juno tightens the kite struts.",
                 "end_fulfillment": "The kite is aloft.",
                 "cast_ids": ["cast_juno"],
@@ -82,6 +83,14 @@ def _direct_graph() -> dict[str, Any]:
                 "dialogue_ids": [],
             },
         ],
+        "story": {
+            "narratives": [
+                {
+                    "narrative_id": "nar_rooftop_launch",
+                    "description": "Juno prepares the kite while the storm closes in.",
+                }
+            ]
+        },
         "beats": [
             {
                 "beat_id": "beat_wait",
@@ -138,6 +147,7 @@ def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
     first = items[0]
     assert first["number"] == 1
     assert first["heading"] == "Rooftop Launch"
+    assert first["synopsis"] == "Juno prepares the kite while the storm closes in."
     assert first["location"] == "Rooftop Garden"
     assert first["characters"] == ["cast_juno"]
     assert first["propsPresent"] == ["prop_red_kite"]

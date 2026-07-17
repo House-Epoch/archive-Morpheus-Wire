@@ -85,6 +85,12 @@ export function SceneOutlineCard({
     eventSummaries.push(...(frameEvents.length ? frameEvents.slice(0, 5) : [scene.description?.trim() || 'Not specified in source.']));
   }
   const excerpt = dialogueExcerpt(scene);
+  const sceneSynopsis =
+    textValue(scene.synopsis) ||
+    textValue(scene.summary) ||
+    textValue(scene.description) ||
+    textValue(scene.start) ||
+    textValue(scene.events?.[0]);
   const hasExpandedData = Boolean(
     scene.frames?.length ||
     scene.propsPresent?.length ||
@@ -151,7 +157,12 @@ export function SceneOutlineCard({
       {scene.title && scene.title !== scene.heading && (
         <div className="skeleton-scene-title">{scene.title}</div>
       )}
-      {scene.description && <p className="skeleton-scene-description">{scene.description}</p>}
+      {sceneSynopsis && (
+        <p className="skeleton-scene-description">
+          <span className="scene-card-label">Synopsis</span>
+          {sceneSynopsis}
+        </p>
+      )}
 
       {presentEntityIds.length > 0 && (
         <div className="scene-card-chip-row" aria-label="Present entities">
