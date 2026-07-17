@@ -50,3 +50,4 @@ export function canonicalPoseCode(code) {
 export function canonicalRuleCode(code) {
   return LEGACY_RULE_CODE_ALIASES[code] ?? code;
 }
+

@@ -34,13 +34,48 @@ function roomCameraRank(entity) {
   return rank === -1 ? ROOM_CAMERA_KIND_ORDER.length : rank;
 }
 
+// Natural land cover, relief, and vegetation deliberately span the reserved
+// settlement context. They stay out of a rule root's framing envelope so the
+// camera maps to the built fabric rather than a mile of negative space.
+function isNaturalFramingRole(role) {
+  const value = String(role ?? '');
+  return value.startsWith('terrain-') || value === 'vegetation';
+}
+
 function entityAnchor(entities, id) {
   const e = entities.get(id);
   if (!e || e.deleted) return null;
+  // Settlement roots carry an occupied-core focus envelope stamped by the PCG
+  // solve. It already includes readable margin, so it replaces descendant
+  // aggregation entirely.
+  if (Array.isArray(e.focusEnvelopeM) && Array.isArray(e.focusCenterM)) {
+    const size = e.focusEnvelopeM.map((value) => Math.max(0.1, Math.abs(Number(value) || 0.1)));
+    const center = e.focusCenterM.map((value) => Number(value) || 0);
+    const baseY = center[1] - size[1] / 2;
+    return {
+      id,
+      position: [center[0], baseY, center[2]],
+      top: [center[0], baseY + size[1], center[2]],
+      center,
+      size,
+      kind: 'settlement',
+      semanticId: e.semanticId ?? null,
+      role: 'settlement',
+      floor: null,
+      rotation: [0, 0, 0],
+      interiorRoom: null,
+      cutawayCenterM: [center[0], center[2]],
+      cutawayEnvelopeM: [size[0], size[2]],
+      framingEntityIds: [id],
+      focusFraming: true,
+    };
+  }
+  const isRuleRoot = e.role === 'assembly-root';
   const members = [e];
   if (e.role !== 'room') {
     for (const candidate of entities.values()) {
       if (candidate.deleted || candidate.id === id) continue;
+      if (isRuleRoot && isNaturalFramingRole(candidate.role)) continue;
       let parentId = candidate.parentId;
       const visited = new Set();
       while (parentId && !visited.has(parentId)) {
@@ -264,7 +299,15 @@ export function synthesizeSettlementTour(entities) {
   if (!settlement) return [];
 
   const overviewMembers = settlementOverviewMembers(settlement.members);
-  const overview = aggregateExteriorAnchor('settlement:' + settlement.id, overviewMembers);
+  const settlementRoot = entities.get(settlement.id);
+  const focusAnchor = Array.isArray(settlementRoot?.focusEnvelopeM) && Array.isArray(settlementRoot?.focusCenterM)
+    ? entityAnchor(entities, settlement.id)
+    : null;
+  // The synthetic aggregate target keeps its `settlement:` id convention even
+  // when the occupied-core focus envelope supplies the framing.
+  const overview = focusAnchor
+    ? { ...focusAnchor, id: 'settlement:' + settlement.id }
+    : aggregateExteriorAnchor('settlement:' + settlement.id, overviewMembers);
   if (!overview) return [];
   const overviewSpanM = Math.max(overview.size[0], overview.size[2]);
   const focusRadiusM = Math.max(48, Math.min(140, overviewSpanM * 0.08));
@@ -356,6 +399,7 @@ export function compileShot(operation, target, time, args = {}) {
       }
     : target.interiorRoom;
   const orbitAngle = Number(args.a ?? args.angle ?? 35);
+  const closeAngle = args.a != null || args.angle != null ? orbitAngle : 20;
   const personFitDistance = isPerson
     ? (target.size[1] / (2 * Math.tan((PERSON_CLOSE_CAMERA_METRICS.fovDeg * DEG) / 2))) * PERSON_CLOSE_CAMERA_METRICS.fitMargin
     : 0;
@@ -384,14 +428,24 @@ export function compileShot(operation, target, time, args = {}) {
     || ['assembly-root', 'module', 'shell', 'settlement'].includes(target.role)
     || String(target.semanticId ?? '').includes('building')
   );
+  // An occupied-core focus envelope already carries its own readable margin;
+  // re-applying the two-building context multiplier would reopen the frame to
+  // near-mile emptiness the envelope exists to avoid.
+  const wideMargin = target.focusFraming ? 1.35 : exteriorContextTarget ? 2.6 : 1.18;
   const distWide = Math.max(
     exteriorContextTarget ? 16 : 8,
-    fitDistanceForEnvelope(target.size, 55, exteriorContextTarget ? 2.6 : 1.18),
+    fitDistanceForEnvelope(target.size, 55, wideMargin),
   );
   // Retain a generous minimum elevation for compact districts so their
   // overhead composition reads as a plan, while regional shots use the
   // measured fit rather than the historic multi-mile distance.
-  const distHigh = Math.max(110, fitDistanceForEnvelope(target.size, 62, 1.1));
+  const regionalHigh = target.kind === 'settlement'
+    || target.role === 'settlement'
+    || Math.max(target.size[0], target.size[2]) >= 40;
+  const distHigh = Math.max(
+    regionalHigh ? 110 : 14,
+    fitDistanceForEnvelope(target.size, 62, regionalHigh ? 1.1 : 1.45),
+  );
   const cutawayEnvelope = target.cutawayEnvelopeM ?? [target.size[0], target.size[2]];
   const distCut = Math.max(10, Math.hypot(cutawayEnvelope[0], cutawayEnvelope[1]) * 1.35);
 
@@ -405,7 +459,7 @@ export function compileShot(operation, target, time, args = {}) {
         args,
         eye: offsetFrom(
           look,
-          isPerson ? personCameraYaw : 20,
+          isPerson ? personCameraYaw : closeAngle,
           target.role === 'room'
             ? INTERIOR_CAMERA_METRICS.pitchDeg
             : isPerson ? PERSON_CLOSE_CAMERA_METRICS.pitchDeg : 8,
@@ -597,6 +651,85 @@ export function expandAutoMacro(kind, entities, time) {
   if (!shots.length && live.length) {
     pushShot('wide', entityAnchor(entities, live[0].id), {}, 'auto(' + kind + ')');
   }
+  return shots;
+}
+
+/**
+ * Build a bounded presentation-only camera tour for PNG galleries and an
+ * optional live viewer. This never changes canonical SpatialLang or authored
+ * camera intent; callers opt in when preparing a UI response.
+ */
+export function buildPresentationTour(authoredShots, entities, { maxShots = 20 } = {}) {
+  const live = [...entities.values()].filter((entity) => !entity.deleted);
+  const rooms = live
+    .filter((entity) => entity.role === 'room')
+    .sort((left, right) => roomCameraRank(left) - roomCameraRank(right) || left.id.localeCompare(right.id));
+  const exteriorCandidates = live.filter((entity) => {
+    const semanticId = String(entity.semanticId ?? '');
+    if (entity.roomId || entity.role === 'room') return false;
+    return (entity.role === 'module' && (!entity.parentId || semanticId.startsWith('module.city.')))
+      || entity.role === 'shell'
+      || (entity.role === 'assembly-root' && !entity.parentId)
+      || (semanticId.includes('building') && !entity.parentId);
+  });
+  const exteriorTargets = spatiallyDistinctTargets(exteriorCandidates, rooms.length ? 2 : 3);
+  const shots = [];
+  const keys = new Set();
+  const push = (shot) => {
+    if (!shot || shots.length >= maxShots) return;
+    const key = [
+      shot.operation,
+      shot.target,
+      Number(shot.args?.a ?? shot.args?.angle ?? 0),
+      Number(shot.args?.story ?? shot.visibility?.story ?? 0),
+    ].join(':');
+    if (keys.has(key)) return;
+    keys.add(key);
+    shots.push({ ...shot, macro: shot.macro ?? 'implicit(presentation)' });
+  };
+  const pushCompiled = (operation, entity, args = {}) => {
+    const anchor = entityAnchor(entities, entity?.id);
+    if (!anchor) return;
+    push(withFramingMetadata({
+      ...compileShot(operation, anchor, 0, args),
+      macro: 'implicit(presentation)',
+    }, anchor));
+  };
+
+  // Lead with a readable overview, then cover the primary exterior from four
+  // quadrants. Secondary landmarks receive opposing establishing angles.
+  if (exteriorTargets[0]) {
+    pushCompiled('high', exteriorTargets[0]);
+    const primaryAnchor = entityAnchor(entities, exteriorTargets[0].id);
+    if (primaryAnchor && Math.max(primaryAnchor.size[0], primaryAnchor.size[2]) < 200) {
+      pushCompiled('wide', exteriorTargets[0]);
+    }
+  }
+  exteriorTargets.forEach((target, index) => {
+    const angles = index === 0 ? [35, 125, 215, 305] : [55, 235];
+    for (const angle of angles) pushCompiled('orbit', target, { a: angle });
+  });
+
+  // Building dollhouse views expose each occupied level without generating an
+  // unbounded image set for towers.
+  if (rooms.length && exteriorTargets[0]) {
+    const floorCount = Math.max(1, Math.min(3, new Set(rooms.map((room) => room.floor ?? 0)).size));
+    for (let story = 1; story <= floorCount; story += 1) {
+      pushCompiled('cut', exteriorTargets[0], { story });
+    }
+  }
+
+  // Show each key functional room from three sides. Four rooms keeps the tour
+  // complete-feeling while respecting the low-RAM response and render budget.
+  for (const room of rooms.slice(0, 4)) {
+    for (const angle of [25, 145, 265]) pushCompiled('close', room, { a: angle });
+  }
+
+  // Preserve authored shots after the automatic coverage and fill any spare
+  // slots. Their macro/ordering remain intact when not already represented.
+  for (const shot of authoredShots ?? []) push(shot);
+
+  if (!shots.length && live.length) pushCompiled('wide', live[0]);
   return shots;
 }
 

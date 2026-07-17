@@ -15,7 +15,7 @@
     "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
     "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
   },
-  "evidenceDigest": "sha256:9f9d7bc424fb25f565e6ffb144b01b78ed7f429c37f184c6a5bafbef5b01cc1e",
+  "evidenceDigest": "sha256:b61c46840cca9d796600c41265f8251f997a129dbe9b02e8dcfbc1c70a69c628",
   "policy": {
     "statuses": {
       "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
@@ -30,16 +30,16 @@
   "summary": {
     "requirementCount": 21,
     "statusCounts": {
-      "missing": 0,
+      "missing": 2,
       "implemented": 0,
-      "verified": 17,
-      "empirical_pending": 1,
+      "verified": 13,
+      "empirical_pending": 3,
       "deferred": 3,
       "certified": 0
     },
-    "verifiedGateCount": 3,
+    "verifiedGateCount": 1,
     "certifiedGateCount": 0,
-    "residualGapCount": 5
+    "residualGapCount": 11
   },
   "phases": [
     {
@@ -68,7 +68,7 @@
       "title": "Interiors, vehicles, placement, scope, and viewing slice",
       "mapPath": "15.4.2",
       "mapOId": "nHeqhlxAofOU3qnj8sMiGElO",
-      "status": "verified",
+      "status": "missing",
       "ongoing": false,
       "requirements": [
         {
@@ -93,15 +93,15 @@
         },
         {
           "id": "SL38-P1-VIEWING",
-          "status": "verified"
+          "status": "missing"
         },
         {
           "id": "SL38-EMP-GATE1-ROOM-TOKENS",
-          "status": "verified"
+          "status": "empirical_pending"
         },
         {
           "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
-          "status": "verified"
+          "status": "empirical_pending"
         }
       ],
       "exitGates": [
@@ -178,7 +178,7 @@
       "title": "Adversarial QA through every phase",
       "mapPath": "15.4.6",
       "mapOId": "BzELPZ801GvTQ8v4yD2PacvV",
-      "status": "verified",
+      "status": "missing",
       "ongoing": true,
       "requirements": [
         {
@@ -187,7 +187,7 @@
         },
         {
           "id": "SL38-DELIVERY-OUTPUTS",
-          "status": "verified"
+          "status": "missing"
         }
       ],
       "exitGates": []
@@ -278,7 +278,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:3af03183dd0f54f7b89ec41c25f1ff0a4ed79a9887c35ce454e867a90533c2c5",
+          "sha256": "sha256:43cfc704e403a4973295129a83ffa0f80c918b5ab652869f661d370125cf5392",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -321,7 +321,7 @@
         {
           "path": "src/prompt/registry-config.mjs",
           "exists": true,
-          "sha256": "sha256:19f0281bc77e1f7b0c3902ee50e55c22efa6c49c502fedf1bdbd81e17b9763f2",
+          "sha256": "sha256:48329b387eb7b59b7ac35abbb7118552d6731bf0f56959843c138b398aaf4f72",
           "markers": [
             {
               "marker": "PROMPT_REGISTRY_CONFIG",
@@ -379,7 +379,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:3af03183dd0f54f7b89ec41c25f1ff0a4ed79a9887c35ce454e867a90533c2c5",
+          "sha256": "sha256:43cfc704e403a4973295129a83ffa0f80c918b5ab652869f661d370125cf5392",
           "markers": [
             {
               "marker": "canonical registry publishes the complete v3.8 module inventory",
@@ -462,7 +462,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:082944e19697682185610571bf05d9f1b257ab2ba3661f67d653ccf93db25b90",
+          "sha256": "sha256:86c4cd3db87779d17e1b6b8d4a92344fef073682dcd66364d7f3fc8eee3b510d",
           "markers": [
             {
               "marker": "case 'cut'",
@@ -551,7 +551,7 @@
         {
           "path": "src/pcg/interiors.mjs",
           "exists": true,
-          "sha256": "sha256:b598bc7b1638b7f1b8855bff77f5ed3c395b7a8e009bbdf5593b271fa45ff299",
+          "sha256": "sha256:c6b94fea4b9c50838e91b4c0b3c96b51e5fe7f754985a4cb670658f05ddf4db5",
           "markers": [
             {
               "marker": "INTERIOR_GRID_STEP_M",
@@ -575,7 +575,7 @@
         {
           "path": "src/pcg/building.mjs",
           "exists": true,
-          "sha256": "sha256:ab4ad747c50b751d4460d47060d5bbb23d4afc0e4af10f2fa9e4aee76650cdb3",
+          "sha256": "sha256:0653c31242af1723149efec192df52aec65df7ca1226374b5a4e67486f2d0d2d",
           "markers": [
             {
               "marker": "gateAssertions",
@@ -593,7 +593,7 @@
         {
           "path": "test/interiors-v38.test.mjs",
           "exists": true,
-          "sha256": "sha256:6a8e2119c25d3d7bee1fc2b75ba5416558c19bac906dd0cb65fcbcac573623d9",
+          "sha256": "sha256:592f9694ec71ee941957e508232f949daf27bc5678b328e5d94d3bb3a878f3f7",
           "markers": [
             {
               "marker": "room fill is anchor-first",
@@ -644,7 +644,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:0c8809c65a4a49ab3260116a883836d03a2fb142428348d7a39226bcef0b2a16",
+          "sha256": "sha256:f515dd18d3cb585f1a80d02ee80067e5a1910a445a0eda41e34a5caa69f189a6",
           "markers": [
             {
               "marker": "expandArrangement",
@@ -757,7 +757,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:0c8809c65a4a49ab3260116a883836d03a2fb142428348d7a39226bcef0b2a16",
+          "sha256": "sha256:f515dd18d3cb585f1a80d02ee80067e5a1910a445a0eda41e34a5caa69f189a6",
           "markers": [
             {
               "marker": "applyLazyShellLod",
@@ -914,11 +914,11 @@
         }
       ],
       "assessment": {
-        "status": "verified",
-        "implemented": true,
-        "verificationDeclared": true,
-        "testsPassed": true,
-        "verified": true,
+        "status": "missing",
+        "implemented": false,
+        "verificationDeclared": false,
+        "testsPassed": false,
+        "verified": false,
         "empiricalRequired": false,
         "empiricalValid": null,
         "deferred": false
@@ -927,7 +927,7 @@
         {
           "path": "src/camera/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:082944e19697682185610571bf05d9f1b257ab2ba3661f67d653ccf93db25b90",
+          "sha256": "sha256:86c4cd3db87779d17e1b6b8d4a92344fef073682dcd66364d7f3fc8eee3b510d",
           "markers": [
             {
               "marker": "dollhouse",
@@ -942,35 +942,35 @@
         },
         {
           "path": "public/renderer.js",
-          "exists": true,
-          "sha256": "sha256:4cb4149ec880759a3a01d70327fa104e1d3ec599b17b9ab30ac1430112f3bc11",
+          "exists": false,
+          "sha256": null,
           "markers": [
             {
               "marker": "toggleNavigationMode",
-              "present": true
+              "present": false
             },
             {
               "marker": "cutawayActive",
-              "present": true
+              "present": false
             }
           ],
-          "satisfied": true
+          "satisfied": false
         },
         {
           "path": "public/app.js",
-          "exists": true,
-          "sha256": "sha256:479f8e8c8785f71a4b4a2aaf9f2167702c83a063430dea9e2f083b8c971a07c2",
+          "exists": false,
+          "sha256": null,
           "markers": [
             {
               "marker": "navigation-toggle",
-              "present": true
+              "present": false
             },
             {
               "marker": "toggleNavigationMode",
-              "present": true
+              "present": false
             }
           ],
-          "satisfied": true
+          "satisfied": false
         }
       ],
       "verificationEvidence": [
@@ -988,19 +988,19 @@
         },
         {
           "path": "test/navigation-ui-v38.test.mjs",
-          "exists": true,
-          "sha256": "sha256:4658dedf6cd1aae5b758264a708e87a882d6520524a2adf698bad05272522df3",
+          "exists": false,
+          "sha256": null,
           "markers": [
             {
               "marker": "viewer exposes an accessible Walk/Orbit navigation control",
-              "present": true
+              "present": false
             },
             {
               "marker": "navigation control calls the renderer",
-              "present": true
+              "present": false
             }
           ],
-          "satisfied": true
+          "satisfied": false
         }
       ],
       "empiricalEvidence": null,
@@ -1066,7 +1066,7 @@
         {
           "path": "test/phase0-registry-prompt.test.mjs",
           "exists": true,
-          "sha256": "sha256:3af03183dd0f54f7b89ec41c25f1ff0a4ed79a9887c35ce454e867a90533c2c5",
+          "sha256": "sha256:43cfc704e403a4973295129a83ffa0f80c918b5ab652869f661d370125cf5392",
           "markers": [
             {
               "marker": "staging validator accepts a complete isolated candidate",
@@ -1109,7 +1109,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:3568118c66daae18ba2be26c7a4f4170f24a1579c425fa979436092bc457921d",
+          "sha256": "sha256:af64a2363bb1a5a10861a0eca2b6290cdcd99bf3e8751030476668c4388c99af",
           "markers": [
             {
               "marker": "POP_TO_STOCK_CURVE",
@@ -1129,7 +1129,7 @@
         {
           "path": "src/mtl/compiler.mjs",
           "exists": true,
-          "sha256": "sha256:0c8809c65a4a49ab3260116a883836d03a2fb142428348d7a39226bcef0b2a16",
+          "sha256": "sha256:f515dd18d3cb585f1a80d02ee80067e5a1910a445a0eda41e34a5caa69f189a6",
           "markers": [
             {
               "marker": "statement.code === 'stl'",
@@ -1226,7 +1226,7 @@
         {
           "path": "src/pcg/city.mjs",
           "exists": true,
-          "sha256": "sha256:3568118c66daae18ba2be26c7a4f4170f24a1579c425fa979436092bc457921d",
+          "sha256": "sha256:af64a2363bb1a5a10861a0eca2b6290cdcd99bf3e8751030476668c4388c99af",
           "markers": [
             {
               "marker": "lod",
@@ -1295,7 +1295,7 @@
         {
           "path": "src/world/world-state.mjs",
           "exists": true,
-          "sha256": "sha256:db1b3b35c8648635baa104fb0e74f44b512c016fc60383b9560f3433c037720f",
+          "sha256": "sha256:b624038205a3706eab2cc770604fcf3e5025569c29ccf2eaa154e00e1f8f1c6d",
           "markers": [
             {
               "marker": "roundTripWorldHash",
@@ -1500,13 +1500,13 @@
         }
       ],
       "assessment": {
-        "status": "verified",
+        "status": "empirical_pending",
         "implemented": true,
         "verificationDeclared": true,
         "testsPassed": true,
-        "verified": true,
+        "verified": false,
         "empiricalRequired": true,
-        "empiricalValid": true,
+        "empiricalValid": false,
         "deferred": false
       },
       "implementationEvidence": [
@@ -1602,49 +1602,13 @@
         "path": "evidence/v38/gate1-room-target-tokenizer.json",
         "gate": "GATE-1",
         "measurement": "room-token-budget",
-        "exists": true,
-        "sha256": "sha256:58048391545ed78422ba3c5f6c3d5f3bc223ce17832da5910a6ceebf52d5179f",
-        "valid": true,
-        "errors": [],
-        "claims": {
-          "targetModel": "grok-4.3",
-          "tokenizer": {
-            "kind": "target-model",
-            "provider": "xai",
-            "implementation": "/v1/tokenize-text",
-            "version": "xai-tokenize-text-v1",
-            "proxy": false,
-            "requestId": "3f8326e8-b45e-9c06-91d7-7e2960ba1a1a"
-          },
-          "inputs": {
-            "contextId": "room",
-            "declaredSourceSha256": "sha256:743dfb9e93126c2228e354262eaaf0d77eeb79bf40a7a2f5a0a481bc3c051f52",
-            "canonicalSourceSha256": "sha256:743dfb9e93126c2228e354262eaaf0d77eeb79bf40a7a2f5a0a481bc3c051f52",
-            "canonicalSourceBytes": 59
-          },
-          "metrics": {
-            "maxTokensExclusive": 150,
-            "spatialLangTokens": 23,
-            "passed": true
-          },
-          "solve": {
-            "seed": 4471,
-            "eagerWorldHash": "sha256:a913de1417526498c0d78cb3bcbe0d907b124f5043f7868a1d608d7573dfbc44",
-            "lazyWorldHash": "sha256:a913de1417526498c0d78cb3bcbe0d907b124f5043f7868a1d608d7573dfbc44",
-            "worldHashIdentical": true,
-            "canonicalIdentical": true,
-            "assertions": {
-              "seededSolvePassed": true,
-              "integerGrid": true,
-              "zeroOverlap": true,
-              "zeroClearanceViolations": true,
-              "lazyEagerHashIdentical": true,
-              "lazyEagerCanonicalIdentical": true
-            },
-            "assertionDigest": "sha256:e051006869cf3473f6f22d5e48e232950a5ae4959aa9f72202c12d2c9a5e62ef",
-            "passed": true
-          }
-        },
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
         "companions": {
           "evidence": null,
           "report": null,
@@ -1666,13 +1630,13 @@
         }
       ],
       "assessment": {
-        "status": "verified",
+        "status": "empirical_pending",
         "implemented": true,
         "verificationDeclared": true,
         "testsPassed": true,
-        "verified": true,
+        "verified": false,
         "empiricalRequired": true,
-        "empiricalValid": true,
+        "empiricalValid": false,
         "deferred": false
       },
       "implementationEvidence": [
@@ -1768,51 +1732,13 @@
         "path": "evidence/v38/gate2-building-target-tokenizer.json",
         "gate": "GATE-2",
         "measurement": "building-token-budget",
-        "exists": true,
-        "sha256": "sha256:93ee9475e12ccf13f2e20e6468a34abf48e3c7802ee7f500ee2c3c255d483941",
-        "valid": true,
-        "errors": [],
-        "claims": {
-          "targetModel": "grok-4.3",
-          "tokenizer": {
-            "kind": "target-model",
-            "provider": "xai",
-            "implementation": "/v1/tokenize-text",
-            "version": "xai-tokenize-text-v1",
-            "proxy": false,
-            "requestId": "44c99087-8286-95b7-a8ed-52f7b4a844bd"
-          },
-          "inputs": {
-            "contextId": "building",
-            "declaredSourceSha256": "sha256:ac7013ba6370906cbf622bd0e57eba658567cb6a99cdeaa6a21ba5017161ba32",
-            "canonicalSourceSha256": "sha256:ac7013ba6370906cbf622bd0e57eba658567cb6a99cdeaa6a21ba5017161ba32",
-            "canonicalSourceBytes": 145
-          },
-          "metrics": {
-            "maxTokensExclusive": 800,
-            "spatialLangTokens": 54,
-            "passed": true
-          },
-          "solve": {
-            "seed": 7731,
-            "eagerWorldHash": "sha256:f05e3d557d520d7a0da3f9d923a881efb625146e0fdfbbb07509b76d8496d0f7",
-            "lazyWorldHash": "sha256:f05e3d557d520d7a0da3f9d923a881efb625146e0fdfbbb07509b76d8496d0f7",
-            "worldHashIdentical": true,
-            "canonicalIdentical": true,
-            "assertions": {
-              "floorplanPassed": true,
-              "kitLivAdjacency": true,
-              "wetWallCheck": true,
-              "bathNeverOpensToKitchen": true,
-              "disclosedObjectHonored": true,
-              "hermetic": true,
-              "noImplicitDependencies": true,
-              "lazyOrderHashIdentical": true
-            },
-            "assertionDigest": "sha256:c0cfc6234ba0309a848123a53563ad4d3fcaf102e9dea8fc3a93ab4ee57f776e",
-            "passed": true
-          }
-        },
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
         "companions": {
           "evidence": null,
           "report": null,
@@ -1944,48 +1870,24 @@
         "path": "generated/bench/gate4-xai/gate4-xai-certificate.json",
         "gate": "GATE-4",
         "measurement": "forty-object-compression",
-        "exists": true,
-        "sha256": "sha256:38b735e6ade3089cd9bb4e6cb825060db6b7796e9dad429518447ad9fff4c1b6",
+        "exists": false,
+        "sha256": null,
         "valid": false,
         "errors": [
-          "certificate semantic digest does not match the pinned fixture",
-          "certificate world hash does not match the pinned fixture",
-          "certificate SpatialLang text hash does not match the pinned fixture source"
+          "certificate file is absent"
         ],
-        "claims": {
-          "targetModel": "grok-4.3",
-          "tokenizer": {
-            "id": "xai-evidence:gate4-xai-b52d31388b00ce7ad9c0",
-            "provider": "xai",
-            "model": "grok-4.3",
-            "tokenizerRevision": "xai-tokenize-text-v1",
-            "mode": "usage-evidence",
-            "evidenceId": "gate4-xai-b52d31388b00ce7ad9c0",
-            "authority": "xai-tokenizer"
-          },
-          "inputs": {
-            "spatialLangSha256": "sha256:1c4df20b129f80957120c206945707b46272b42f1ca6dd5a90f94de17c46520b",
-            "proseSha256": "sha256:88d1afa596ae06173900d4e20f5043f2fe65653ecb0ec8f7fa8cc1a7b798a72b"
-          },
-          "metrics": {
-            "spatialLangTokens": 30,
-            "proseTokens": 3871,
-            "compressionRatio": 129.033333,
-            "tokenReductionPercent": 99.225006
-          },
-          "solve": null
-        },
+        "claims": null,
         "companions": {
           "evidence": {
             "path": "generated/bench/gate4-xai/gate4-xai-token-evidence.json",
-            "exists": true,
-            "sha256": "sha256:015f1adfc0aeb84119763399155b44183d1acb845bc3543ff120a36c48908f84",
+            "exists": false,
+            "sha256": null,
             "parseError": null
           },
           "report": {
             "path": "generated/bench/gate4-xai/gate4-xai-compression-report.json",
-            "exists": true,
-            "sha256": "sha256:5d3641995df6a302636eef47b494c7b23291787963087930cd6c1acb80e503af",
+            "exists": false,
+            "sha256": null,
             "parseError": null
           },
           "fixture": {
@@ -2040,7 +1942,7 @@
         {
           "path": "src/agent-pipeline.mjs",
           "exists": true,
-          "sha256": "sha256:6e7e903b7286e4a8123dde12a37c353b7f74d0f71dd351bcb5b6ba0a6191417c",
+          "sha256": "sha256:3cee34ddf3eb413a71933ca66aa2240df25d9a10534609ff6fab335c54cf6ca9",
           "markers": [
             {
               "marker": "repairLine",
@@ -2058,7 +1960,7 @@
         {
           "path": "test/agent-pipeline.test.mjs",
           "exists": true,
-          "sha256": "sha256:798686b04a6e7f3f451000992d0b9414425e609ab1d9f1e2b20d3536bc6e08a2",
+          "sha256": "sha256:6568c7a36da521a7018c95db4b39bc5db8a5ee320b34f2bee463a37371d0de75",
           "markers": [
             {
               "marker": "caps hard failures",
@@ -2104,11 +2006,11 @@
         }
       ],
       "assessment": {
-        "status": "verified",
-        "implemented": true,
-        "verificationDeclared": true,
-        "testsPassed": true,
-        "verified": true,
+        "status": "missing",
+        "implemented": false,
+        "verificationDeclared": false,
+        "testsPassed": false,
+        "verified": false,
         "empiricalRequired": false,
         "empiricalValid": null,
         "deferred": false
@@ -2148,26 +2050,26 @@
         },
         {
           "path": "public/renderer.js",
-          "exists": true,
-          "sha256": "sha256:4cb4149ec880759a3a01d70327fa104e1d3ec599b17b9ab30ac1430112f3bc11",
+          "exists": false,
+          "sha256": null,
           "markers": [
             {
               "marker": "class",
-              "present": true
+              "present": false
             },
             {
               "marker": "render",
-              "present": true
+              "present": false
             }
           ],
-          "satisfied": true
+          "satisfied": false
         }
       ],
       "verificationEvidence": [
         {
           "path": "test/storyboard-agent.test.mjs",
           "exists": true,
-          "sha256": "sha256:93e3e7f42434c02b74a4c7914bd5d80628f008228f8d2807557ecb7d0e2a314b",
+          "sha256": "sha256:97ef279eaa65e1e228338403840f4c5db92f50ab3fc23be74c47047d9ef34465",
           "markers": [
             {
               "marker": "renderShotPng is deterministic",
@@ -2194,15 +2096,15 @@
         },
         {
           "path": "test/navigation-ui-v38.test.mjs",
-          "exists": true,
-          "sha256": "sha256:4658dedf6cd1aae5b758264a708e87a882d6520524a2adf698bad05272522df3",
+          "exists": false,
+          "sha256": null,
           "markers": [
             {
               "marker": "Walk/Orbit navigation control",
-              "present": true
+              "present": false
             }
           ],
-          "satisfied": true
+          "satisfied": false
         }
       ],
       "empiricalEvidence": null,
@@ -2297,7 +2199,7 @@
       "mapPath": "15.3.1",
       "mapOId": "9qCUyaTEMIPSNXiPc7KIgK4E",
       "evidencePolicy": "verification-and-empirical",
-      "status": "verified",
+      "status": "empirical_pending",
       "requirements": [
         {
           "id": "SL38-P1-INTERIORS",
@@ -2309,7 +2211,7 @@
         },
         {
           "id": "SL38-EMP-GATE1-ROOM-TOKENS",
-          "status": "verified"
+          "status": "empirical_pending"
         }
       ],
       "certificate": {
@@ -2317,56 +2219,20 @@
         "path": "evidence/v38/gate1-room-target-tokenizer.json",
         "gate": "GATE-1",
         "measurement": "room-token-budget",
-        "exists": true,
-        "sha256": "sha256:58048391545ed78422ba3c5f6c3d5f3bc223ce17832da5910a6ceebf52d5179f",
-        "valid": true,
-        "errors": [],
-        "claims": {
-          "targetModel": "grok-4.3",
-          "tokenizer": {
-            "kind": "target-model",
-            "provider": "xai",
-            "implementation": "/v1/tokenize-text",
-            "version": "xai-tokenize-text-v1",
-            "proxy": false,
-            "requestId": "3f8326e8-b45e-9c06-91d7-7e2960ba1a1a"
-          },
-          "inputs": {
-            "contextId": "room",
-            "declaredSourceSha256": "sha256:743dfb9e93126c2228e354262eaaf0d77eeb79bf40a7a2f5a0a481bc3c051f52",
-            "canonicalSourceSha256": "sha256:743dfb9e93126c2228e354262eaaf0d77eeb79bf40a7a2f5a0a481bc3c051f52",
-            "canonicalSourceBytes": 59
-          },
-          "metrics": {
-            "maxTokensExclusive": 150,
-            "spatialLangTokens": 23,
-            "passed": true
-          },
-          "solve": {
-            "seed": 4471,
-            "eagerWorldHash": "sha256:a913de1417526498c0d78cb3bcbe0d907b124f5043f7868a1d608d7573dfbc44",
-            "lazyWorldHash": "sha256:a913de1417526498c0d78cb3bcbe0d907b124f5043f7868a1d608d7573dfbc44",
-            "worldHashIdentical": true,
-            "canonicalIdentical": true,
-            "assertions": {
-              "seededSolvePassed": true,
-              "integerGrid": true,
-              "zeroOverlap": true,
-              "zeroClearanceViolations": true,
-              "lazyEagerHashIdentical": true,
-              "lazyEagerCanonicalIdentical": true
-            },
-            "assertionDigest": "sha256:e051006869cf3473f6f22d5e48e232950a5ae4959aa9f72202c12d2c9a5e62ef",
-            "passed": true
-          }
-        },
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
         "companions": {
           "evidence": null,
           "report": null,
           "fixture": null
         }
       },
-      "certificationBlockedReason": null
+      "certificationBlockedReason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE1-ROOM-TOKENS."
     },
     {
       "id": "GATE-2",
@@ -2374,7 +2240,7 @@
       "mapPath": "15.3.2",
       "mapOId": "+lfU5IAaMQ41Oaxzx5V1PZ3B",
       "evidencePolicy": "verification-and-empirical",
-      "status": "verified",
+      "status": "empirical_pending",
       "requirements": [
         {
           "id": "SL38-P1-INTERIORS",
@@ -2390,7 +2256,7 @@
         },
         {
           "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
-          "status": "verified"
+          "status": "empirical_pending"
         }
       ],
       "certificate": {
@@ -2398,58 +2264,20 @@
         "path": "evidence/v38/gate2-building-target-tokenizer.json",
         "gate": "GATE-2",
         "measurement": "building-token-budget",
-        "exists": true,
-        "sha256": "sha256:93ee9475e12ccf13f2e20e6468a34abf48e3c7802ee7f500ee2c3c255d483941",
-        "valid": true,
-        "errors": [],
-        "claims": {
-          "targetModel": "grok-4.3",
-          "tokenizer": {
-            "kind": "target-model",
-            "provider": "xai",
-            "implementation": "/v1/tokenize-text",
-            "version": "xai-tokenize-text-v1",
-            "proxy": false,
-            "requestId": "44c99087-8286-95b7-a8ed-52f7b4a844bd"
-          },
-          "inputs": {
-            "contextId": "building",
-            "declaredSourceSha256": "sha256:ac7013ba6370906cbf622bd0e57eba658567cb6a99cdeaa6a21ba5017161ba32",
-            "canonicalSourceSha256": "sha256:ac7013ba6370906cbf622bd0e57eba658567cb6a99cdeaa6a21ba5017161ba32",
-            "canonicalSourceBytes": 145
-          },
-          "metrics": {
-            "maxTokensExclusive": 800,
-            "spatialLangTokens": 54,
-            "passed": true
-          },
-          "solve": {
-            "seed": 7731,
-            "eagerWorldHash": "sha256:f05e3d557d520d7a0da3f9d923a881efb625146e0fdfbbb07509b76d8496d0f7",
-            "lazyWorldHash": "sha256:f05e3d557d520d7a0da3f9d923a881efb625146e0fdfbbb07509b76d8496d0f7",
-            "worldHashIdentical": true,
-            "canonicalIdentical": true,
-            "assertions": {
-              "floorplanPassed": true,
-              "kitLivAdjacency": true,
-              "wetWallCheck": true,
-              "bathNeverOpensToKitchen": true,
-              "disclosedObjectHonored": true,
-              "hermetic": true,
-              "noImplicitDependencies": true,
-              "lazyOrderHashIdentical": true
-            },
-            "assertionDigest": "sha256:c0cfc6234ba0309a848123a53563ad4d3fcaf102e9dea8fc3a93ab4ee57f776e",
-            "passed": true
-          }
-        },
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
         "companions": {
           "evidence": null,
           "report": null,
           "fixture": null
         }
       },
-      "certificationBlockedReason": null
+      "certificationBlockedReason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE2-BUILDING-TOKENS."
     },
     {
       "id": "GATE-3",
@@ -2493,48 +2321,24 @@
         "path": "generated/bench/gate4-xai/gate4-xai-certificate.json",
         "gate": "GATE-4",
         "measurement": "forty-object-compression",
-        "exists": true,
-        "sha256": "sha256:38b735e6ade3089cd9bb4e6cb825060db6b7796e9dad429518447ad9fff4c1b6",
+        "exists": false,
+        "sha256": null,
         "valid": false,
         "errors": [
-          "certificate semantic digest does not match the pinned fixture",
-          "certificate world hash does not match the pinned fixture",
-          "certificate SpatialLang text hash does not match the pinned fixture source"
+          "certificate file is absent"
         ],
-        "claims": {
-          "targetModel": "grok-4.3",
-          "tokenizer": {
-            "id": "xai-evidence:gate4-xai-b52d31388b00ce7ad9c0",
-            "provider": "xai",
-            "model": "grok-4.3",
-            "tokenizerRevision": "xai-tokenize-text-v1",
-            "mode": "usage-evidence",
-            "evidenceId": "gate4-xai-b52d31388b00ce7ad9c0",
-            "authority": "xai-tokenizer"
-          },
-          "inputs": {
-            "spatialLangSha256": "sha256:1c4df20b129f80957120c206945707b46272b42f1ca6dd5a90f94de17c46520b",
-            "proseSha256": "sha256:88d1afa596ae06173900d4e20f5043f2fe65653ecb0ec8f7fa8cc1a7b798a72b"
-          },
-          "metrics": {
-            "spatialLangTokens": 30,
-            "proseTokens": 3871,
-            "compressionRatio": 129.033333,
-            "tokenReductionPercent": 99.225006
-          },
-          "solve": null
-        },
+        "claims": null,
         "companions": {
           "evidence": {
             "path": "generated/bench/gate4-xai/gate4-xai-token-evidence.json",
-            "exists": true,
-            "sha256": "sha256:015f1adfc0aeb84119763399155b44183d1acb845bc3543ff120a36c48908f84",
+            "exists": false,
+            "sha256": null,
             "parseError": null
           },
           "report": {
             "path": "generated/bench/gate4-xai/gate4-xai-compression-report.json",
-            "exists": true,
-            "sha256": "sha256:5d3641995df6a302636eef47b494c7b23291787963087930cd6c1acb80e503af",
+            "exists": false,
+            "sha256": null,
             "parseError": null
           },
           "fixture": {
@@ -2554,49 +2358,13 @@
       "path": "evidence/v38/gate1-room-target-tokenizer.json",
       "gate": "GATE-1",
       "measurement": "room-token-budget",
-      "exists": true,
-      "sha256": "sha256:58048391545ed78422ba3c5f6c3d5f3bc223ce17832da5910a6ceebf52d5179f",
-      "valid": true,
-      "errors": [],
-      "claims": {
-        "targetModel": "grok-4.3",
-        "tokenizer": {
-          "kind": "target-model",
-          "provider": "xai",
-          "implementation": "/v1/tokenize-text",
-          "version": "xai-tokenize-text-v1",
-          "proxy": false,
-          "requestId": "3f8326e8-b45e-9c06-91d7-7e2960ba1a1a"
-        },
-        "inputs": {
-          "contextId": "room",
-          "declaredSourceSha256": "sha256:743dfb9e93126c2228e354262eaaf0d77eeb79bf40a7a2f5a0a481bc3c051f52",
-          "canonicalSourceSha256": "sha256:743dfb9e93126c2228e354262eaaf0d77eeb79bf40a7a2f5a0a481bc3c051f52",
-          "canonicalSourceBytes": 59
-        },
-        "metrics": {
-          "maxTokensExclusive": 150,
-          "spatialLangTokens": 23,
-          "passed": true
-        },
-        "solve": {
-          "seed": 4471,
-          "eagerWorldHash": "sha256:a913de1417526498c0d78cb3bcbe0d907b124f5043f7868a1d608d7573dfbc44",
-          "lazyWorldHash": "sha256:a913de1417526498c0d78cb3bcbe0d907b124f5043f7868a1d608d7573dfbc44",
-          "worldHashIdentical": true,
-          "canonicalIdentical": true,
-          "assertions": {
-            "seededSolvePassed": true,
-            "integerGrid": true,
-            "zeroOverlap": true,
-            "zeroClearanceViolations": true,
-            "lazyEagerHashIdentical": true,
-            "lazyEagerCanonicalIdentical": true
-          },
-          "assertionDigest": "sha256:e051006869cf3473f6f22d5e48e232950a5ae4959aa9f72202c12d2c9a5e62ef",
-          "passed": true
-        }
-      },
+      "exists": false,
+      "sha256": null,
+      "valid": false,
+      "errors": [
+        "certificate file is absent"
+      ],
+      "claims": null,
       "companions": {
         "evidence": null,
         "report": null,
@@ -2608,51 +2376,13 @@
       "path": "evidence/v38/gate2-building-target-tokenizer.json",
       "gate": "GATE-2",
       "measurement": "building-token-budget",
-      "exists": true,
-      "sha256": "sha256:93ee9475e12ccf13f2e20e6468a34abf48e3c7802ee7f500ee2c3c255d483941",
-      "valid": true,
-      "errors": [],
-      "claims": {
-        "targetModel": "grok-4.3",
-        "tokenizer": {
-          "kind": "target-model",
-          "provider": "xai",
-          "implementation": "/v1/tokenize-text",
-          "version": "xai-tokenize-text-v1",
-          "proxy": false,
-          "requestId": "44c99087-8286-95b7-a8ed-52f7b4a844bd"
-        },
-        "inputs": {
-          "contextId": "building",
-          "declaredSourceSha256": "sha256:ac7013ba6370906cbf622bd0e57eba658567cb6a99cdeaa6a21ba5017161ba32",
-          "canonicalSourceSha256": "sha256:ac7013ba6370906cbf622bd0e57eba658567cb6a99cdeaa6a21ba5017161ba32",
-          "canonicalSourceBytes": 145
-        },
-        "metrics": {
-          "maxTokensExclusive": 800,
-          "spatialLangTokens": 54,
-          "passed": true
-        },
-        "solve": {
-          "seed": 7731,
-          "eagerWorldHash": "sha256:f05e3d557d520d7a0da3f9d923a881efb625146e0fdfbbb07509b76d8496d0f7",
-          "lazyWorldHash": "sha256:f05e3d557d520d7a0da3f9d923a881efb625146e0fdfbbb07509b76d8496d0f7",
-          "worldHashIdentical": true,
-          "canonicalIdentical": true,
-          "assertions": {
-            "floorplanPassed": true,
-            "kitLivAdjacency": true,
-            "wetWallCheck": true,
-            "bathNeverOpensToKitchen": true,
-            "disclosedObjectHonored": true,
-            "hermetic": true,
-            "noImplicitDependencies": true,
-            "lazyOrderHashIdentical": true
-          },
-          "assertionDigest": "sha256:c0cfc6234ba0309a848123a53563ad4d3fcaf102e9dea8fc3a93ab4ee57f776e",
-          "passed": true
-        }
-      },
+      "exists": false,
+      "sha256": null,
+      "valid": false,
+      "errors": [
+        "certificate file is absent"
+      ],
+      "claims": null,
       "companions": {
         "evidence": null,
         "report": null,
@@ -2664,48 +2394,24 @@
       "path": "generated/bench/gate4-xai/gate4-xai-certificate.json",
       "gate": "GATE-4",
       "measurement": "forty-object-compression",
-      "exists": true,
-      "sha256": "sha256:38b735e6ade3089cd9bb4e6cb825060db6b7796e9dad429518447ad9fff4c1b6",
+      "exists": false,
+      "sha256": null,
       "valid": false,
       "errors": [
-        "certificate semantic digest does not match the pinned fixture",
-        "certificate world hash does not match the pinned fixture",
-        "certificate SpatialLang text hash does not match the pinned fixture source"
+        "certificate file is absent"
       ],
-      "claims": {
-        "targetModel": "grok-4.3",
-        "tokenizer": {
-          "id": "xai-evidence:gate4-xai-b52d31388b00ce7ad9c0",
-          "provider": "xai",
-          "model": "grok-4.3",
-          "tokenizerRevision": "xai-tokenize-text-v1",
-          "mode": "usage-evidence",
-          "evidenceId": "gate4-xai-b52d31388b00ce7ad9c0",
-          "authority": "xai-tokenizer"
-        },
-        "inputs": {
-          "spatialLangSha256": "sha256:1c4df20b129f80957120c206945707b46272b42f1ca6dd5a90f94de17c46520b",
-          "proseSha256": "sha256:88d1afa596ae06173900d4e20f5043f2fe65653ecb0ec8f7fa8cc1a7b798a72b"
-        },
-        "metrics": {
-          "spatialLangTokens": 30,
-          "proseTokens": 3871,
-          "compressionRatio": 129.033333,
-          "tokenReductionPercent": 99.225006
-        },
-        "solve": null
-      },
+      "claims": null,
       "companions": {
         "evidence": {
           "path": "generated/bench/gate4-xai/gate4-xai-token-evidence.json",
-          "exists": true,
-          "sha256": "sha256:015f1adfc0aeb84119763399155b44183d1acb845bc3543ff120a36c48908f84",
+          "exists": false,
+          "sha256": null,
           "parseError": null
         },
         "report": {
           "path": "generated/bench/gate4-xai/gate4-xai-compression-report.json",
-          "exists": true,
-          "sha256": "sha256:5d3641995df6a302636eef47b494c7b23291787963087930cd6c1acb80e503af",
+          "exists": false,
+          "sha256": null,
           "parseError": null
         },
         "fixture": {
@@ -2776,8 +2482,8 @@
     },
     {
       "path": "test/navigation-ui-v38.test.mjs",
-      "passed": true,
-      "exitCode": 0,
+      "passed": false,
+      "exitCode": 1,
       "signal": null,
       "timedOut": false,
       "error": null
@@ -2866,10 +2572,38 @@
   "residualGaps": [
     {
       "kind": "requirement",
+      "id": "SL38-P1-VIEWING",
+      "phase": "phase-1",
+      "status": "missing",
+      "title": "Dollhouse cutaway metadata and explorable first-person/orbit navigation"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-EMP-GATE1-ROOM-TOKENS",
+      "phase": "phase-1",
+      "status": "empirical_pending",
+      "title": "Gate 1 room serialization is below 150 tokens on the real target tokenizer"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
+      "phase": "phase-1",
+      "status": "empirical_pending",
+      "title": "Gate 2 building serialization is below 800 tokens on the real target tokenizer"
+    },
+    {
+      "kind": "requirement",
       "id": "SL38-EMP-GATE4-COMPRESSION",
       "phase": "phase-4",
       "status": "empirical_pending",
       "title": "Forty-object SpatialLang versus prose compression measured by the real target tokenizer"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-DELIVERY-OUTPUTS",
+      "phase": "continuous",
+      "status": "missing",
+      "title": "Explorable HTML, PNG/storyboard shots, canonical IR, and portable bundle"
     },
     {
       "kind": "requirement",
@@ -2891,6 +2625,20 @@
       "phase": "horizon",
       "status": "deferred",
       "title": "Full ten-rung assembly solve including planet and sol"
+    },
+    {
+      "kind": "gate",
+      "id": "GATE-1",
+      "status": "empirical_pending",
+      "title": "ROOM",
+      "reason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE1-ROOM-TOKENS."
+    },
+    {
+      "kind": "gate",
+      "id": "GATE-2",
+      "status": "empirical_pending",
+      "title": "BUILDING",
+      "reason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE2-BUILDING-TOKENS."
     },
     {
       "kind": "gate",

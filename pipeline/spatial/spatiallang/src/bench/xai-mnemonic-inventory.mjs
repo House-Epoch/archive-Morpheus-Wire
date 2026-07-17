@@ -100,3 +100,4 @@ export async function writeXaiMnemonicInventory(report, outputFile, apiKey = nul
   await writeFile(output, JSON.stringify(report, null, 2) + '\n', 'utf8');
   return output;
 }
+

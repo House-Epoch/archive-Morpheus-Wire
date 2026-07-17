@@ -427,7 +427,19 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, morp
   const rng = seeded(seed);
   const segments = [];
   const dedupe = new Set();
-  const center = [quantize(basePosition[0]), quantize(basePosition[2])];
+  const authoredCenterClearance = disclosures.reduce((largest, disclosure) => {
+    const position = disclosure?.position;
+    if (!Array.isArray(position)) return largest;
+    const distance = Math.hypot(position[0] - basePosition[0], position[2] - basePosition[2]);
+    const clearance = disclosureRadius(disclosure) + ROAD_WIDTH_M.local / 2 + 6;
+    return distance <= clearance ? Math.max(largest, clearance) : largest;
+  }, 0);
+  const centerAngle = ((Number(seed) >>> 0) % 360) * Math.PI / 180;
+  const centerShift = authoredCenterClearance > 0 ? authoredCenterClearance + 28 : 0;
+  const center = [
+    quantize(basePosition[0] + Math.cos(centerAngle) * centerShift),
+    quantize(basePosition[2] + Math.sin(centerAngle) * centerShift),
+  ];
   const half = extentM / 2;
   const bounds = {
     minX: quantize(center[0] - half),
@@ -581,6 +593,53 @@ function buildRoadNetwork({ root, basePosition, extentM, density, roadTier, morp
       const tier = Math.abs(xi - middleX) <= 1 ? roadTier : lowerTier(roadTier);
       for (let zi = 1; zi < zs.length; zi += 1) add([xs[xi], zs[zi - 1]], [xs[xi], zs[zi]], tier, Math.abs(xi - middleX) <= 1 ? 'arterial' : 'urban-street');
     }
+  }
+
+  // Core topology is generated before disclosure access. Route any core
+  // segment around fixed authored footprints so a keyed landmark never lands
+  // under a road merely because it occupies the settlement origin.
+  for (const disclosure of [...disclosures].sort((left, right) => String(left.id).localeCompare(String(right.id)))) {
+    const position = disclosure?.position;
+    if (!Array.isArray(position) || position.length < 3) continue;
+    const rerouted = [];
+    for (const segment of segments) {
+      const width = ROAD_WIDTH_M[segment.tier] ?? ROAD_WIDTH_M.local;
+      const clearance = disclosureRadius(disclosure) + width / 2 + 3;
+      const projection = segmentProjection(position[0], position[2], segment);
+      if (projection.distance + 1e-6 >= clearance) {
+        rerouted.push(segment);
+        continue;
+      }
+      const dx = segment.b[0] - segment.a[0];
+      const dz = segment.b[1] - segment.a[1];
+      const length = Math.hypot(dx, dz);
+      if (length < clearance * 3) {
+        // Very short local links are safer to omit; the access pass below
+        // reconnects the disclosure to the remaining network.
+        continue;
+      }
+      const ux = dx / length;
+      const uz = dz / length;
+      const side = String(disclosure.id).split('').reduce((sum, char) => sum + char.charCodeAt(0), 0) % 2 ? 1 : -1;
+      const nx = -uz * side;
+      const nz = ux * side;
+      const along = Math.min(length * 0.22, clearance * 1.5);
+      const offset = clearance * 1.5;
+      const before = [
+        quantize(projection.point[0] - ux * along + nx * offset),
+        quantize(projection.point[1] - uz * along + nz * offset),
+      ];
+      const after = [
+        quantize(projection.point[0] + ux * along + nx * offset),
+        quantize(projection.point[1] + uz * along + nz * offset),
+      ];
+      rerouted.push(
+        { ...segment, b: before, kind: segment.kind + '-detour' },
+        { ...segment, a: before, b: after, kind: segment.kind + '-detour' },
+        { ...segment, a: after, kind: segment.kind + '-detour' },
+      );
+    }
+    segments.splice(0, segments.length, ...rerouted);
   }
 
   // Fixed authored landmarks must have physical as well as semantic access.
@@ -778,9 +837,9 @@ function buildingSize(code, density, localDensity, seed, massing = null) {
   const index = clamp(Math.floor(normalized * HOUSE_ARCHETYPES.length + rng() * 0.62), 0, HOUSE_ARCHETYPES.length - 1);
   const base = HOUSE_ARCHETYPES[index];
   return [
-    quantize(clamp(base[0] * profile.frontageScale * breadthJitter, 7, 25), 0.25),
-    quantize(clamp(base[1] * profile.heightScale * heightJitter, 3.5, 24), 0.25),
-    quantize(clamp(base[2] * profile.depthScale * depthJitter, 6, 22), 0.25),
+    quantize(clamp(base[0] * profile.frontageScale * breadthJitter, 9, 25), 0.25),
+    quantize(clamp(base[1] * profile.heightScale * heightJitter, 4.25, 24), 0.25),
+    quantize(clamp(base[2] * profile.depthScale * depthJitter, 8, 22), 0.25),
   ];
 }
 
@@ -797,9 +856,9 @@ function districtFillSize(code, density, localDensity, seed, massing) {
   // Secondary fabric reads as blocks and apartment courts in an overview,
   // while retaining the catalog's normal `hs` building semantic.
   return [
-    quantize(clamp(base[0] * (1.05 + rng() * 0.26), 8, 30), 0.25),
-    quantize(clamp(base[1] * (1.1 + rng() * 0.45), 4, 30), 0.25),
-    quantize(clamp(base[2] * (1.05 + rng() * 0.26), 7, 27), 0.25),
+    quantize(clamp(base[0] * (1.05 + rng() * 0.26), 9, 30), 0.25),
+    quantize(clamp(base[1] * (1.1 + rng() * 0.45), 4.25, 30), 0.25),
+    quantize(clamp(base[2] * (1.05 + rng() * 0.26), 8, 27), 0.25),
   ];
 }
 
@@ -1404,6 +1463,86 @@ function buildInfrastructure({ root, basePosition, density, roadTier, roads, nod
   return { entities, counts: Object.freeze(counts) };
 }
 
+function buildLocationAmenities({ root, basePosition, density, roads, modules, infrastructure, seed }) {
+  const rng = seeded(seed);
+  const entities = [];
+  const obstacles = [
+    ...modules,
+    ...infrastructure.filter((entity) => !['infrastructure-sidewalk', 'infrastructure-crosswalk'].includes(entity.role)),
+  ];
+  const counts = { locations: 0, seating: 0, landscape: 0, waste: 0, wayfinding: 0, lighting: 0 };
+  const programs = {
+    pz: [
+      { code: 'bn', family: 'seating', size: [1.8, 0.8, 0.6], material: 'wd' },
+      { code: 'fbd', family: 'landscape', size: [1.2, 0.7, 1.2], material: 'cc' },
+      { code: 'tc', family: 'waste', size: [0.8, 1, 0.8], material: 'mt' },
+      { code: 'lp', family: 'lighting', size: [0.25, 4.2, 0.25], material: 'mt' },
+    ],
+    sy: [
+      { code: 'sn', family: 'wayfinding', size: [0.8, 2.1, 0.25], material: 'mt' },
+      { code: 'bn', family: 'seating', size: [1.8, 0.8, 0.6], material: 'wd' },
+      { code: 'fbd', family: 'landscape', size: [1.2, 0.7, 1.2], material: 'cc' },
+    ],
+    hs: [
+      { code: 'fbd', family: 'landscape', size: [1.2, 0.7, 1.2], material: 'cc' },
+      { code: 'tc', family: 'waste', size: [0.8, 1, 0.8], material: 'mt' },
+    ],
+  };
+  const primary = modules
+    .filter((module) => module.role === 'module' && !module.disclosed)
+    .sort((left, right) => (left.code === 'pz' ? -1 : right.code === 'pz' ? 1 : left.id.localeCompare(right.id)))
+    .slice(0, clamp(6 + Math.floor(density / 2), 6, 16));
+
+  for (const module of primary) {
+    const program = programs[module.code] ?? programs.hs;
+    const targetCount = module.code === 'pz' ? 4 : density >= 8 ? 2 : 1;
+    let placedAtLocation = 0;
+    const yaw = Number(module.rotation?.[0] ?? 0);
+    const angle = yaw * Math.PI / 180;
+    const right = [Math.cos(angle), -Math.sin(angle)];
+    const forward = [Math.sin(angle), Math.cos(angle)];
+    const hostIsSurface = module.code === 'pz';
+    for (let index = 0; index < program.length && placedAtLocation < targetCount; index += 1) {
+      const spec = program[(index + Math.floor(rng() * program.length)) % program.length];
+      const side = index % 2 === 0 ? -1 : 1;
+      const lateral = hostIsSurface
+        ? module.size[0] * (0.18 + index * 0.08) * side
+        : (module.size[0] / 2 + spec.size[0] / 2 + 1.2) * side;
+      const longitudinal = hostIsSurface
+        ? module.size[2] * (index < 2 ? -0.22 : 0.22)
+        : module.size[2] * (index % 3 === 0 ? 0.22 : -0.22);
+      const position = [
+        quantize(module.position[0] + right[0] * lateral + forward[0] * longitudinal),
+        basePosition[1],
+        quantize(module.position[2] + right[1] * lateral + forward[1] * longitudinal),
+      ];
+      const collisionObstacles = hostIsSurface ? obstacles.filter((item) => item.id !== module.id) : obstacles;
+      if (!clearsRoadCorridors(position, spec.size, yaw, roads, 0.7)) continue;
+      if (!clearsFootprintObstacles(position, spec.size, yaw, collisionObstacles, 0.7)) continue;
+      counts[spec.family] += 1;
+      const entity = {
+        code: spec.code,
+        id: module.id + '.amenity_' + spec.family + (counts[spec.family]),
+        position,
+        size: spec.size,
+        label: module.label + ' ' + spec.family,
+        aliases: [],
+        role: 'location-prop-' + spec.family,
+        rotation: [yaw, 0, 0],
+        lod: 'detail',
+        material: spec.material,
+        locationId: module.id,
+        propFamily: spec.family,
+      };
+      entities.push(entity);
+      obstacles.push(entity);
+      placedAtLocation += 1;
+    }
+    if (placedAtLocation) counts.locations += 1;
+  }
+  return { entities, counts: Object.freeze(counts) };
+}
+
 function buildTerrainAndVegetation({ root, basePosition, extentM, density, zones, roads, modules, terrainSeed, vegetationSeed }) {
   const terrainRng = seeded(terrainSeed);
   const vegetationRng = seeded(vegetationSeed);
@@ -1510,6 +1649,54 @@ function buildTerrainAndVegetation({ root, basePosition, extentM, density, zones
     }),
     vegetation: Object.freeze({ ids: Object.freeze(vegetationIds), count: vegetationIds.length }),
   };
+}
+
+/**
+ * Occupied-core focus envelope: the AABB of every placed building and plaza
+ * plus one readable block of margin, clamped to the reserved context. Cameras
+ * consume this to frame the built settlement instead of the full mile
+ * context, which is intentionally dominated by negative space.
+ */
+function buildOccupiedCore({ members, basePosition, bounds }) {
+  const placed = members.filter((member) => Array.isArray(member?.position));
+  if (!placed.length) return null;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let maxHeightM = 0;
+  for (const member of placed) {
+    // Modules rotate toward their frontage road, so use the rotation-safe
+    // footprint radius rather than the axis-aligned half sizes.
+    const reach = Math.hypot(
+      Math.abs(Number(member.size?.[0]) || 1) / 2,
+      Math.abs(Number(member.size?.[2]) || 1) / 2,
+    );
+    minX = Math.min(minX, member.position[0] - reach);
+    maxX = Math.max(maxX, member.position[0] + reach);
+    minZ = Math.min(minZ, member.position[2] - reach);
+    maxZ = Math.max(maxZ, member.position[2] + reach);
+    maxHeightM = Math.max(maxHeightM, Math.abs(Number(member.size?.[1]) || 1));
+  }
+  const marginM = clamp(Math.max(maxX - minX, maxZ - minZ) * 0.08, 24, 96);
+  minX = Math.max(bounds.minX, minX - marginM);
+  maxX = Math.min(bounds.maxX, maxX + marginM);
+  minZ = Math.max(bounds.minZ, minZ - marginM);
+  maxZ = Math.min(bounds.maxZ, maxZ + marginM);
+  return Object.freeze({
+    minX: rounded(minX),
+    maxX: rounded(maxX),
+    minZ: rounded(minZ),
+    maxZ: rounded(maxZ),
+    widthM: rounded(maxX - minX),
+    depthM: rounded(maxZ - minZ),
+    centerX: rounded((minX + maxX) / 2),
+    centerZ: rounded((minZ + maxZ) / 2),
+    baseY: rounded(basePosition[1]),
+    maxHeightM: rounded(maxHeightM),
+    marginM: rounded(marginM),
+    memberCount: placed.length,
+  });
 }
 
 function networkReachable(roads) {
@@ -1624,6 +1811,15 @@ export function planCity({
     modules: [...placement.modules, ...placement.districtFill],
     seed: streams.infrastructure,
   });
+  const amenities = buildLocationAmenities({
+    root,
+    basePosition,
+    density,
+    roads: roadNetwork.roads,
+    modules: [...placement.modules, ...placement.districtFill],
+    infrastructure: infrastructure.entities,
+    seed: deriveSeed(streams.infrastructure, 'location-amenities'),
+  });
   const natural = buildTerrainAndVegetation({
     root,
     basePosition,
@@ -1642,6 +1838,7 @@ export function planCity({
     ...placement.modules,
     ...placement.districtFill,
     ...infrastructure.entities,
+    ...amenities.entities,
     ...natural.entities,
   ];
   const generatedIds = entities.map((entity) => entity.id);
@@ -1666,6 +1863,11 @@ export function planCity({
     depthM: rounded(extentM),
     areaM2: rounded(extentM * extentM),
     areaMi2: rounded((extentM * extentM) / (1609.344 ** 2)),
+  });
+  const occupiedCore = buildOccupiedCore({
+    members: [...placement.modules, ...placement.districtFill],
+    basePosition,
+    bounds: contextBounds,
   });
   const occupancy = Object.freeze({
     candidateLots: placement.candidateCount,
@@ -1701,8 +1903,10 @@ export function planCity({
       bounds: contextBounds,
       coordinateGridM: CITY_COORDINATE_GRID_M,
       occupancy,
+      occupiedCore,
     }),
     occupancy,
+    occupiedCore,
     seedStreams: streams,
     streetPattern: roadNetwork.pattern,
     roadPattern: roadNetwork.pattern,
@@ -1712,6 +1916,7 @@ export function planCity({
     terrain: natural.terrain,
     vegetation: natural.vegetation,
     infrastructure: Object.freeze({ counts: infrastructure.counts, ids: Object.freeze(infrastructure.entities.map((entity) => entity.id)) }),
+    amenities: Object.freeze({ counts: amenities.counts, ids: Object.freeze(amenities.entities.map((entity) => entity.id)) }),
     lots: placement.lots,
     vacantLots: placement.vacantLots,
     modules: moduleIds,

@@ -113,3 +113,4 @@ export async function writeGate4XaiArtifacts(capture, outputDirectory, apiKey = 
   }
   return Object.freeze({ output, files: Object.freeze(Object.keys(artifacts)) });
 }
+

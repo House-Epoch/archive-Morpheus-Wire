@@ -9,9 +9,13 @@
 import { deriveSeed } from './prng.mjs';
 
 export const INTERIOR_GRID_STEP_M = 0.25;
-export const INTERIOR_SOLVER_ID = 'spatiallang.interior.anchor-first.0.2.0';
+export const INTERIOR_SOLVER_ID = 'spatiallang.interior.anchor-first.0.3.0';
+// Presentation-scale architectural defaults. The former 4.5 m envelope was
+// technically habitable, but dense autofill made most rooms read as miniature
+// sets. Five-meter rooms preserve ordinary furniture dimensions while adding
+// circulation and negative space. Storey height remains the locked v3.8 3 m.
 export const INTERIOR_STOREY_HEIGHT_M = 3;
-export const INTERIOR_ROOM_ENVELOPE_M = 4.5;
+export const INTERIOR_ROOM_ENVELOPE_M = 5;
 export const INTERIOR_WALL_THICKNESS_M = 0.15;
 export const INTERIOR_CLEAR_HEIGHT_M = 2.8;
 export const INTERIOR_FLOOR_SLAB_THICKNESS_M = 0.12;

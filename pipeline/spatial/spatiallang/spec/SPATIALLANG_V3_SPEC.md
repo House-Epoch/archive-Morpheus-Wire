@@ -7,11 +7,11 @@
 > Legacy mnemonic examples below remain accepted input, but canonical output
 > uses the v3.8 replacements documented there.
 
-Status: Compatibility baseline for published profile `3.8.0`
-Wire revision: 0.1.1
-Source design: `docs/SpatialLang_v3_8.mmap`
-Normative grammar: `spatiallang-v3.ebnf`
-Normative registry: `spatiallang-core.registry.json`
+Status: Compatibility baseline for published profile `3.8.0`  
+Wire revision: 0.1.1  
+Source design: `docs/SpatialLang_v3_8.mmap`  
+Normative grammar: `spatiallang-v3.ebnf`  
+Normative registry: `spatiallang-core.registry.json`  
 Default web profile: `spatiallang-web-lowram.profile.json`
 
 This document turns the SpatialLang v3.8 mind map into an implementable contract. The corrected map is a breaking replacement for the earlier Unicode-glyph MTL3 draft. A conforming 0.1.1 authoring tool emits the line-oriented ASCII language specified here; it does not mix the two syntaxes.

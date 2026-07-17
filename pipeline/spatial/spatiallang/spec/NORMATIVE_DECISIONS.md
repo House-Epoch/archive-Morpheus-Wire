@@ -1,8 +1,8 @@
 # SpatialLang 0.1.1 normative decisions
 
-Status: **frozen for wire revision 0.1.1**
-Date: 2026-07-13
-Project: SpatialLang
+Status: **frozen for wire revision 0.1.1**  
+Date: 2026-07-13  
+Project: SpatialLang  
 
 These decisions resolve contradictions between `SpatialLang_v3_1_corrected.mmap`, `SPATIALLANG_V3_SPEC.md`, and the current reference implementation. They are normative for SpatialLang until wire revision increments.
 
@@ -74,12 +74,12 @@ Published until algorithms are fully specified:
 
 Default collision precedence (higher wins):
 
-1. Explicit `P` placements
-2. `anchor=geo` path geometry
-3. Building shells / rooms from `bld()`
-4. `path()` routes with `anchor=rd`
-5. City modules / roads from `city()`
-6. Autofill furniture
+1. Explicit `P` placements  
+2. `anchor=geo` path geometry  
+3. Building shells / rooms from `bld()`  
+4. `path()` routes with `anchor=rd`  
+5. City modules / roads from `city()`  
+6. Autofill furniture  
 
 Local `anchor=` on a statement overrides the global table only for that expansion unit.
 
@@ -93,11 +93,11 @@ Local `anchor=` on a statement overrides the global table only for that expansio
 
 **Decision:** Registry inventory is authoritative:
 
-- 117 object codes
-- Tier primitive: 7
-- Tier A: 37
-- Tier B: 73
-- Materials: 6 · Poses: 7 · Relations: 8 · Cameras: 6 · Rules: 3
+- 117 object codes  
+- Tier primitive: 7  
+- Tier A: 37  
+- Tier B: 73  
+- Materials: 6 · Poses: 7 · Relations: 8 · Cameras: 6 · Rules: 3  
 
 Headline counts in design maps that disagree are non-normative.
 
@@ -119,8 +119,8 @@ Query results MUST include structured evidence (`blocker` id when applicable). L
 
 Any accepted grammar feature MUST either:
 
-1. Change compiled world/timeline/query output, or
-2. Be explicitly rejected, or
+1. Change compiled world/timeline/query output, or  
+2. Be explicitly rejected, or  
 3. Be listed here as **reserved-with-preservation** (currently only `~wp(...)` waypoints: parse + preserve, no motion in 0.1.1).
 
 Unknown rule parameters, unimplemented variants, and fake `vis`/`clr` always-true results are nonconforming.

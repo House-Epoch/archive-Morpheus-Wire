@@ -1,8 +1,8 @@
 # SpatialLang v3.8 implementation contract
 
-Status: Published implementation profile `3.8.0`
-Wire revision: `0.1.1`
-Language major: `3`
+Status: Published implementation profile `3.8.0`  
+Wire revision: `0.1.1`  
+Language major: `3`  
 Northstar: [`../docs/SpatialLang_v3_8.mmap`](../docs/SpatialLang_v3_8.mmap)
 
 ## 1. Authority and purpose

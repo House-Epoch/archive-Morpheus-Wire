@@ -1,17 +1,27 @@
 # SpatialLang vendor pin
 
-- Source checkout: `0.creation_engine/SpatialLang`
-- Source commit: `d4753157b85e6f606fdcca27178fee2d31f6e2af`
+- Source checkout: `C:\Users\thriv\Documents\Project Box\SpatialLang`
+- Source commit: `901867f61521854bd8f3f63e052465e6de5fcb67`
 - Design/profile version: `3.8.0`
 - Wire revision: `0.1.1`
-- Registry SHA-256: `0dce98c677ccea1a44a053a18bcf75937b260a5c7e182b136b2fde6a9ce8119e`
-- BUILD prompt SHA-256: `a3c1566136e12e94a49d6dcde28e17f4b4d10d8984d6c6566ef7cbfd38a4851f`
-- ACTS prompt SHA-256: `c9d357328d0fe083ad0465a2fef35eed8f6086234c68aeecd40d9b5e930195aa`
+- Registry SHA-256: `04b1faf4ff809215937765b33f1ea8df887d4bad4678f353097b2093991ddb61`
+- BUILD prompt SHA-256: `29bd30de6a0074185b1d51a681e8f51514ea193ad91cb005c386af9168996f88`
+- ACTS prompt SHA-256: `b6ed8e2d4c0c1f30cacc8742f890837489432207e21e422f95a3770ea34a8857`
 
-Vendored content includes the published processor source, specifications,
-registry staging valve, and prompt generators. Morpheus Wire executes through
-the in-process Python boundary in this package; it does not launch a MapCog
-service, Node sidecar, or sibling-repository runtime.
+Vendored content includes the complete non-frontend SpatialLang processor,
+specifications, registry, conformance tooling, generated prompt artifacts,
+fixtures, and backend tests. Browser assets, frontend tests, the standalone
+HTTP server, and frontend-only dependencies are intentionally excluded.
+
+Generated target-tokenizer certificates are also excluded. The default
+`npm test` command uses `scripts/test-backend.mjs` to omit the two tests that
+require those non-runtime evidence artifacts.
+
+Morpheus Wire executes through the in-process Python boundary in this package;
+it does not launch a MapCog service, Node sidecar, or sibling-repository
+runtime. The JavaScript reference processor is retained for conformance and
+library validation, while `src/render/cutaway-policy.mjs` carries the
+renderer-independent policy needed by the server-safe soft renderer.
 
 Generated prompt files are copied to `agent_prompts/spatial3d/` and remain
 build artifacts. Do not hand-edit them.

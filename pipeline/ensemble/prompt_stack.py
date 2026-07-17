@@ -107,8 +107,12 @@ def assemble_prompt_stack(
         role_path,
     ]
     if role == "spatial":
-        parts = [*core, _read("spatial3d/BUILD.prompt.txt")]
-        source_paths.append("spatial3d/BUILD.prompt.txt")
+        # The vendored SpatialLang BUILD artifact is the compiler reference,
+        # not a model prompt. The agent receives a compact task contract; the
+        # registry and compiler remain authoritative for every emitted code.
+        build_agent_prompt = "spatial3d/BUILD_AGENT.prompt.txt"
+        parts = [*core, _read(build_agent_prompt)]
+        source_paths.append(build_agent_prompt)
     elif role == "beat":
         override_path = "phase3/act_override.md"
         parts = [

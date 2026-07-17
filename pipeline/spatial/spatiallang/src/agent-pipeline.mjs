@@ -2,15 +2,18 @@ import { generateSpatialLangWithGrok } from './agent.mjs';
 import { compileSpatialLang, SpatialLangSemanticError } from './mtl/compiler.mjs';
 import { SpatialLangSyntaxError } from './mtl/parser.mjs';
 import { AgentSecurityError, assertSafeAgentSource, scanUserPrompt } from './agent/adversarial.mjs';
+import { familyIdsForCodes, inferWorldFidelityRequirements } from './agent/world-fidelity.mjs';
 import { primitiveBounds } from './spatial/measurement.mjs';
 
 export const MAX_GENERATION_ATTEMPTS = 3;
+export const MINIMUM_EXTERIOR_PCG_SPAN_M = 402.336;
 const VALIDATION_RETRY_WARNING = 'Grok regenerated after the deterministic SpatialLang validator rejected an earlier draft.';
 const PROVIDER_RETRY_WARNING = 'Grok retried after an incomplete or unreadable structured response.';
 const RETRYABLE_PROVIDER_ERRORS = new Set([
   'XAI_INVALID_OUTPUT',
   'XAI_INCOMPLETE',
   'XAI_TIMEOUT',
+  'XAI_429',
   'XAI_500',
   'XAI_502',
   'XAI_503',
@@ -114,6 +117,7 @@ function mentionedCount(text, pluralPattern) {
  */
 export function inferAgentQualityRequirements(prompt) {
   const text = normalizedBrief(prompt);
+  const worldFidelity = inferWorldFidelityRequirements(text);
   const buildingContext = /\b(?:apartment|building|cabin|cottage|floor[ -]?plan|home|hotel|house|interior|mansion|residence|school|structure|tower|villa)\b/u.test(text);
   const genericRoomCount = maximumCount(
     text,
@@ -160,6 +164,11 @@ export function inferAgentQualityRequirements(prompt) {
     || /\b(?:aerial|close[ -]?up|orbit|wide)[ -]+(?:cameras?|camera[ -]+(?:angles?|shots?|views?)|shots?|views?)\b/u.test(text)
     || /\b(?:add|include|provide|use)[ -]+(?:an?[ -]+|one[ -]+|two[ -]+|three[ -]+|\d+[ -]+)?(?:camera[ -]+(?:angles?|shots?|views?)|shots?)\b/u.test(text);
   const fullActivation = /\b(?:activate[ -]+(?:the[ -]+)?full[ -]+world|full[ -]+activation|full[ -]+world[ -]+activation|fully[ -]+activate(?:d)?[ -]+(?:the[ -]+)?world|world[ -]+fully[ -]+activate(?:d)?)\b/u.test(text);
+  const explicitlyIsolated = /\b(?:empty[ -]+void|isolated[ -]+subject|no[ -]+(?:exterior|environment|surroundings)|without[ -]+(?:an?[ -]+)?(?:exterior|environment|surroundings)|(?:object|room|subject)[ -]+only)\b/u.test(text);
+  const exteriorContext = /\b(?:building|cabin|campus|city|cottage|estate|exterior|farm|home|house|lot|outdoor|outpost|park|property|region|settlement|site|town|village|world)\b/u.test(text);
+  const minimumPcgContextSpanM = !explicitlyIsolated && (fullActivation || exteriorContext)
+    ? MINIMUM_EXTERIOR_PCG_SPAN_M
+    : 0;
   const allowSubgrade = /\b(?:basements?|below[ -]?grade|buried|caves?|subterranean|underground)\b/u.test(text);
   const minimumWaterways = mentionedCount(text, '(?:streams?|rivers?|canals?|waterways?)');
   const statedBridges = mentionedCount(text, 'bridges?');
@@ -189,6 +198,21 @@ export function inferAgentQualityRequirements(prompt) {
     : null;
   const minimumDirectionalSpanM = directionalDestinations ? 80 : 0;
   const destinationContracts = DESTINATION_CONTRACTS.filter((contract) => contract.mention.test(text));
+  // A night brief must stay readable: at least one practical light fixture.
+  const nightScene = /\b(?:night|nighttime|midnight|after[ -]dark)\b/u.test(text);
+  const minimumLightFixtures = nightScene ? 1 : 0;
+  // Requested background crowds are part of the brief, not optional set dressing.
+  const minimumExtras = mentionedCount(
+    text,
+    '(?:background|crowd)[ -]+(?:[a-z][a-z-]*[ -]+){0,2}(?:extras|people|pedestrians|travellers|travelers|visitors)',
+  ) || mentionedCount(text, '(?:extras|bystanders|passers[ -]?by)');
+  // A person the brief names deserves direct camera coverage, not just
+  // presence. Real prose capitalizes the name, so match on the raw brief.
+  const rawBrief = String(prompt ?? '');
+  const namesCast = /\b[Nn]amed\b[^.\n]{0,24}?\b[A-Z][a-z]{2,30}\b/u.test(rawBrief)
+    || /\b[Cc]alled\b[^.\n]{0,24}?\b[A-Z][a-z]{2,30}\b/u.test(rawBrief)
+    || /\b(?:Attendant|Cook|Guide|Host|Reader|Resident|Worker)\s*:?\s+[A-Z][a-z]{2,30}\b/u.test(rawBrief);
+  const minimumPersonShots = namesCast ? 1 : 0;
   const minimumCourtyards = /\bcourtyards?\b/u.test(text) ? 1 : 0;
   const courtyardRoomRing = text.split(/[.;]/u).some((clause) =>
     /\bcourtyards?\b/u.test(clause)
@@ -208,6 +232,8 @@ export function inferAgentQualityRequirements(prompt) {
     minimumRooms,
     minimumStories,
     minimumCameras: explicitCamera ? 1 : 0,
+    minimumPcgContextSpanM,
+    minimumFocalCameras: minimumPcgContextSpanM > 0 ? 1 : 0,
     fullActivation,
     allowStacking: INTENTIONAL_STACKING.test(text),
     allowSubgrade,
@@ -221,6 +247,11 @@ export function inferAgentQualityRequirements(prompt) {
     destinationContracts,
     minimumCourtyards,
     minimumCourtyardRoomSides,
+    worldFidelity,
+    nightScene,
+    minimumLightFixtures,
+    minimumExtras,
+    minimumPersonShots,
   });
 }
 
@@ -256,6 +287,9 @@ function representativeEntities(scene, worldState = null) {
         parentId: root?.parentId ?? primitive.parentId ?? null,
         origin: root?.origin ?? null,
         ruleId: root?.ruleId ?? null,
+        infrastructureType: root?.infrastructureType ?? primitive.infrastructureType ?? null,
+        frontageRoadId: root?.frontageRoadId ?? null,
+        roadTier: root?.roadTier ?? null,
         bounds,
       });
       continue;
@@ -301,7 +335,8 @@ function entitySearchText(entity) {
     .filter(Boolean)
     .join(' ')
     .normalize('NFKC')
-    .toLowerCase();
+    .toLowerCase()
+    .replace(/[_-]+/gu, ' ');
 }
 
 function pointInsideXz(point, bounds, tolerance = 0.25) {
@@ -439,6 +474,78 @@ function excessiveHeterogeneousStack(entities) {
   return worst;
 }
 
+const NON_SOLID_SEMANTICS = /(?:crosswalk|floor|ground|parking|path|plaza|road|sidewalk|terrain|water_plane)/u;
+
+function isAncestor(ancestorId, entity, entities) {
+  let parentId = entity.parentId;
+  const visited = new Set();
+  while (parentId && !visited.has(parentId)) {
+    if (parentId === ancestorId) return true;
+    visited.add(parentId);
+    parentId = entities.get(parentId)?.parentId ?? null;
+  }
+  return false;
+}
+
+function isCollisionSolid(entity) {
+  if (STRUCTURAL_STACK_ROLES.has(entity.role)) return false;
+  if (NON_SOLID_SEMANTICS.test(String(entity.semanticId ?? ''))) return false;
+  return entity.origin === 'explicit';
+}
+
+function intendedContactPairs(compiled) {
+  const pairs = new Set();
+  for (const statement of compiled?.ast?.statements ?? []) {
+    if (statement.type === 'relation' && ['on', 'sit', 'lay', 'kne'].includes(statement.relation)) {
+      pairs.add([statement.subject, statement.target].sort().join('|'));
+    }
+    if (statement.type !== 'relationGroup') continue;
+    for (const relation of statement.relations ?? []) {
+      if (!['on', 'sit', 'lay', 'kne'].includes(relation.relation)) continue;
+      pairs.add([statement.subject, relation.target].sort().join('|'));
+    }
+  }
+  return pairs;
+}
+
+function auditExplicitMeshSpace(compiled, entities) {
+  const solids = [...entities.values()].filter(isCollisionSolid).sort((a, b) => a.id.localeCompare(b.id));
+  const intended = intendedContactPairs(compiled);
+  const collisions = [];
+  for (let leftIndex = 0; leftIndex < solids.length; leftIndex += 1) {
+    const left = solids[leftIndex];
+    for (let rightIndex = leftIndex + 1; rightIndex < solids.length; rightIndex += 1) {
+      const right = solids[rightIndex];
+      if (isAncestor(left.id, right, entities) || isAncestor(right.id, left, entities)) continue;
+      if (intended.has([left.id, right.id].sort().join('|'))) continue;
+      const depths = [
+        Math.min(left.bounds.maxX, right.bounds.maxX) - Math.max(left.bounds.minX, right.bounds.minX),
+        Math.min(left.bounds.maxY, right.bounds.maxY) - Math.max(left.bounds.minY, right.bounds.minY),
+        Math.min(left.bounds.maxZ, right.bounds.maxZ) - Math.max(left.bounds.minZ, right.bounds.minZ),
+      ];
+      // Preserve flush support/wall snapping but reject meaningful solid
+      // interpenetration on all three axes.
+      if (depths.every((depth) => depth > 0.08)) {
+        collisions.push({ left: left.id, right: right.id, overlapM: depths.map((value) => Math.round(value * 1000) / 1000) });
+      }
+    }
+  }
+
+  const boundaryEscapes = [];
+  for (const entity of solids) {
+    const parent = entity.parentId ? entities.get(entity.parentId) : null;
+    if (!parent || parent.role !== 'room') continue;
+    const roomBaseY = Number(parent.position?.[1] ?? parent.bounds.minY);
+    const roomTopY = roomBaseY + Math.max(2.8, Number(parent.authoredSize?.[1] ?? 0));
+    if (!footprintInsideXz(entity.bounds, parent.bounds, 0.15)
+      || entity.bounds.minY < roomBaseY - 0.15
+      || entity.bounds.maxY > roomTopY + 0.15) {
+      boundaryEscapes.push({ entity: entity.id, boundary: parent.id });
+    }
+  }
+  return { collisions, boundaryEscapes };
+}
+
 /** Return deterministic scene metrics and quality issues without throwing. */
 export function evaluateAgentSceneQuality(prompt, compiled) {
   const requirements = inferAgentQualityRequirements(prompt);
@@ -452,6 +559,9 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
   const hills = [];
   const rooms = [];
   const courtyards = [];
+  const roads = [];
+  const infrastructureTypes = new Set();
+  const entityCodes = new Set();
   for (const [id, entity] of entities) {
     const semantic = String(entity.semanticId ?? '');
     const searchText = entitySearchText(entity);
@@ -467,11 +577,26 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
     if (semantic.includes('water_plane')) waterways.push(entity);
     if (semantic.includes('terrain.hill')) hills.push(entity);
     if (/\bcourtyard\b/u.test(searchText)) courtyards.push(entity);
+    if (entity.entityCode) entityCodes.add(entity.entityCode);
+    if (entity.role === 'road' || semantic.includes('road')) roads.push(entity);
+    if (entity.infrastructureType) infrastructureTypes.add(entity.infrastructureType);
   }
   let manifestStories = 0;
+  let pcgContextSpanM = 0;
+  let pcgContextRules = 0;
+  const pcgContextRootIds = new Set();
   for (const rule of compiled?.resolutionManifest?.rules ?? []) {
     if (Number.isFinite(Number(rule.storiesAbove))) manifestStories = Math.max(manifestStories, Number(rule.storiesAbove));
+    const widthM = Number(rule.context?.widthM ?? rule.context?.bounds?.widthM ?? 0);
+    const depthM = Number(rule.context?.depthM ?? rule.context?.bounds?.depthM ?? 0);
+    if (widthM > 0 && depthM > 0) {
+      pcgContextRules += 1;
+      pcgContextSpanM = Math.max(pcgContextSpanM, Math.min(widthM, depthM));
+      if (rule.rootId) pcgContextRootIds.add(rule.rootId);
+    }
   }
+  const focalCameras = (scene.cameras ?? []).filter((camera) =>
+    camera?.target && !pcgContextRootIds.has(camera.target)).length;
   const matchedCrossings = matchedCrossingCount(bridges, waterways);
   const supportedHillBuildings = hills.reduce((count, hill) => {
     const topY = hill.bounds.maxY;
@@ -523,10 +648,39 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
     (largest, courtyard) => Math.max(largest, courtyardRoomSideCount(courtyard, rooms)),
     0,
   );
+  const propFamilies = familyIdsForCodes(entityCodes);
+  const locationPrograms = requirements.worldFidelity.locationPrograms.map((program) => {
+    const roots = [...entities.values()].filter((entity) => program.mention.test(entitySearchText(entity)));
+    const scopedCodes = new Set();
+    for (const root of roots) {
+      for (const entity of entities.values()) {
+        if ((entity.id === root.id || entity.id.startsWith(root.id + '.')) && entity.entityCode) {
+          scopedCodes.add(entity.entityCode);
+        }
+      }
+    }
+    const families = familyIdsForCodes(scopedCodes).filter((family) => program.families.includes(family));
+    return Object.freeze({ id: program.id, roots: roots.length, families: Object.freeze(families) });
+  });
+  const authoredMaterials = new Set(
+    (compiled?.ast?.statements ?? []).filter((statement) => statement.type === 'material').map((statement) => statement.material),
+  );
+  const meshSpace = auditExplicitMeshSpace(compiled, entities);
+  const lightFixtures = [...entities.values()].filter((entity) =>
+    /(?:lamp|lantern|light)/u.test(String(entity.semanticId ?? ''))).length;
+  const extras = [...entities.values()].filter((entity) =>
+    String(entity.semanticId ?? '') === 'actor.person.extra').length;
+  const personIds = new Set([...entities.values()]
+    .filter((entity) => String(entity.semanticId ?? '').startsWith('actor.person'))
+    .map((entity) => entity.id));
+  const personShots = (scene.cameras ?? []).filter((camera) => personIds.has(camera?.target)).length;
   const metrics = Object.freeze({
     rooms: roomIds.size,
     stories: Math.max(floorLevels.size, manifestStories),
     cameras: Array.isArray(scene.cameras) ? scene.cameras.length : 0,
+    pcgContextRules,
+    pcgContextSpanM,
+    focalCameras,
     entities: entities.size,
     semanticTypes: semanticTypes.size,
     bridges: bridges.length,
@@ -539,8 +693,28 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
     destinations: Object.freeze(destinationMetrics),
     courtyards: courtyards.length,
     courtyardRoomSides,
+    roads: roads.length,
+    infrastructureTypes: infrastructureTypes.size,
+    propFamilies: propFamilies.length,
+    propFamilyIds: Object.freeze(propFamilies),
+    locationPrograms: Object.freeze(locationPrograms),
+    authoredMaterials: Object.freeze([...authoredMaterials].sort()),
+    meshCollisions: meshSpace.collisions.length,
+    boundaryEscapes: meshSpace.boundaryEscapes.length,
+    lightFixtures,
+    extras,
+    personShots,
   });
   const issues = [];
+  if (requirements.minimumLightFixtures > metrics.lightFixtures) {
+    issues.push({ check: 'night-lighting', expected: requirements.minimumLightFixtures, actual: metrics.lightFixtures });
+  }
+  if (requirements.minimumExtras > metrics.extras) {
+    issues.push({ check: 'extras', expected: requirements.minimumExtras, actual: metrics.extras });
+  }
+  if (requirements.minimumPersonShots > metrics.personShots) {
+    issues.push({ check: 'person-shot', expected: requirements.minimumPersonShots, actual: metrics.personShots });
+  }
   if (requirements.minimumRooms > metrics.rooms) {
     issues.push({ check: 'rooms', expected: requirements.minimumRooms, actual: metrics.rooms });
   }
@@ -549,6 +723,17 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
   }
   if (requirements.minimumCameras > metrics.cameras) {
     issues.push({ check: 'cameras', expected: requirements.minimumCameras, actual: metrics.cameras });
+  }
+  if (requirements.minimumPcgContextSpanM > metrics.pcgContextSpanM) {
+    issues.push({
+      check: 'pcg-context-span-m',
+      expected: requirements.minimumPcgContextSpanM,
+      actual: Math.round(metrics.pcgContextSpanM * 1000) / 1000,
+      unit: 'm',
+    });
+  }
+  if (requirements.minimumFocalCameras > metrics.focalCameras) {
+    issues.push({ check: 'focal-cameras', expected: requirements.minimumFocalCameras, actual: metrics.focalCameras });
   }
   if (requirements.minimumBridges > metrics.bridges) {
     issues.push({ check: 'bridges', expected: requirements.minimumBridges, actual: metrics.bridges });
@@ -594,6 +779,27 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
       });
     }
   }
+  if (requirements.worldFidelity.minimumPropFamilies > metrics.propFamilies) {
+    issues.push({ check: 'prop-family-variety', expected: requirements.worldFidelity.minimumPropFamilies, actual: metrics.propFamilies });
+  }
+  for (const location of metrics.locationPrograms) {
+    if (requirements.worldFidelity.minimumFamiliesPerLocation > location.families.length) {
+      issues.push({
+        check: 'location-program-' + location.id,
+        expected: requirements.worldFidelity.minimumFamiliesPerLocation,
+        actual: location.families.length,
+      });
+    }
+  }
+  if (requirements.worldFidelity.minimumRoads > metrics.roads) {
+    issues.push({ check: 'travel-road-network', expected: requirements.worldFidelity.minimumRoads, actual: metrics.roads });
+  }
+  if (requirements.worldFidelity.minimumInfrastructureTypes > metrics.infrastructureTypes) {
+    issues.push({ check: 'travel-infrastructure-variety', expected: requirements.worldFidelity.minimumInfrastructureTypes, actual: metrics.infrastructureTypes });
+  }
+  for (const material of requirements.worldFidelity.materialCodes) {
+    if (!authoredMaterials.has(material)) issues.push({ check: 'material-' + material, expected: 1, actual: 0 });
+  }
   if (requirements.fullActivation && metrics.entities < 10) {
     issues.push({ check: 'activation-entities', expected: 10, actual: metrics.entities });
   }
@@ -603,6 +809,12 @@ export function evaluateAgentSceneQuality(prompt, compiled) {
   if (!requirements.allowStacking) {
     const stack = excessiveHeterogeneousStack(entities);
     if (stack) issues.push({ check: 'xz-stack', expected: 5, actual: stack.entities, heterogeneous: stack.heterogeneous });
+    else if (meshSpace.collisions.length) {
+      issues.push({ check: 'mesh-overlap', expected: 0, actual: meshSpace.collisions.length, pairs: meshSpace.collisions.slice(0, 4) });
+    }
+    if (meshSpace.boundaryEscapes.length) {
+      issues.push({ check: 'space-boundary', expected: 0, actual: meshSpace.boundaryEscapes.length, entities: meshSpace.boundaryEscapes.slice(0, 4) });
+    }
   }
   if (requirements.fullActivation && !requirements.allowSubgrade) {
     const buried = [...entities.values()].filter((entity) => {
@@ -622,9 +834,14 @@ export class AgentQualityError extends Error {
       .join('; ');
     const checks = new Set(report.issues.map((issue) => issue.check));
     const actions = [];
+    if (checks.has('night-lighting')) actions.push('add practical lp lamp fixtures near the focal area so the night scene stays readable');
+    if (checks.has('extras')) actions.push('place the requested number of X background extras near the focal area');
+    if (checks.has('person-shot')) actions.push('author the named cast with C lines and aim at least one K close shot directly at a named person');
     if (checks.has('rooms')) actions.push('materialize the requested distinct rooms with room/building assemblies');
     if (checks.has('stories')) actions.push('use a multi-story assembly with the requested realized story count');
     if (checks.has('cameras')) actions.push('author at least one requested K camera line');
+    if (checks.has('pcg-context-span-m')) actions.push('surround the explicit keyed details with seeded PCG spanning at least 402.336 m on both X and Z');
+    if (checks.has('focal-cameras')) actions.push('target at least one K shot on a keyed focal entity instead of the PCG context root');
     if (checks.has('bridges')) actions.push('materialize every requested bridge as a bridge-scale mesh');
     if (checks.has('waterways')) actions.push('materialize every requested river or stream as a distinct measured waterway');
     if (checks.has('crossing-topology')) actions.push('center one bridge on each distinct waterway and make its span exceed the water width');
@@ -633,8 +850,15 @@ export class AgentQualityError extends Error {
     if (checks.has('courtyard')) actions.push('materialize the named courtyard as a measured floor or plaza entity');
     if (checks.has('courtyard-room-ring')) actions.push('place non-overlapping practice rooms on at least three distinct sides of the courtyard');
     if ([...checks].some((check) => check.startsWith('destination-'))) actions.push('represent each named destination with a building- or room-scale assembly rather than a lone prop');
+    if (checks.has('prop-family-variety')) actions.push('add bounded catalog props across distinct functional families instead of repeating one prop class');
+    if ([...checks].some((check) => check.startsWith('location-program-'))) actions.push('give each named location at least two useful prop families inside its stable-ID scope');
+    if (checks.has('travel-road-network')) actions.push('use a connected stl() or path() road network with at least four measured segments');
+    if (checks.has('travel-infrastructure-variety')) actions.push('add context-appropriate sidewalks, crossings, parking, lighting, stops, hydrants, or signs');
+    if ([...checks].some((check) => check.startsWith('material-'))) actions.push('apply the explicitly requested catalog materials with M lines to stable targets');
     if (checks.has('activation-entities') || checks.has('activation-variety')) actions.push('activate more varied renderable world content');
     if (checks.has('xz-stack')) actions.push('spread heterogeneous entities across distinct XZ positions or solver-managed interiors');
+    if (checks.has('mesh-overlap')) actions.push('separate solid mesh envelopes unless an on/sit/lay/kne relation or intentional parent-child snap declares contact');
+    if (checks.has('space-boundary')) actions.push('keep child mesh bounds inside their room or site boundary with usable wall and circulation clearance');
     if (checks.has('buried-content')) actions.push('keep ground-level site content at @x,0,z and reserve negative Y for requested below-grade spaces');
     super('Compiled scene fails the deterministic brief-quality gate (' + detail + '). Regenerate and ' + actions.join('; ') + '.');
     this.name = 'AgentQualityError';
@@ -674,6 +898,20 @@ function decorateAgent(agent, usageRecords, retentionRecords, attempts, retryWar
     usage: aggregateUsage(usageRecords, attempts),
     generationAttempts: attempts,
     zeroDataRetention: retentionRecords.length > 0 && retentionRecords.every(Boolean),
+  };
+}
+
+function validationFeedbackFromError(error) {
+  const site = String(error?.site ?? 'DOC').slice(0, 80);
+  const lineMatch = /:(\d+)$/u.exec(site);
+  return {
+    code: String(error?.code ?? 'VALIDATION_FAILED').slice(0, 80),
+    description: String(error?.message ?? 'Deterministic validation failed').slice(0, 500),
+    message: String(error?.message ?? 'Deterministic validation failed').slice(0, 500),
+    site,
+    lineNumber: lineMatch ? Number(lineMatch[1]) : null,
+    suggestion: error?.suggestion ? String(error.suggestion).slice(0, 80) : null,
+    repairLine: error?.repairLine ? String(error.repairLine).slice(0, 500) : null,
   };
 }
 
@@ -786,11 +1024,7 @@ export async function generateValidatedScene({
           );
         }
         retryWarning = QUALITY_RETRY_WARNING;
-        validationFeedback = {
-          code: error.code,
-          message: String(error.message).slice(0, 500),
-          repairLine: error.repairLine,
-        };
+        validationFeedback = validationFeedbackFromError(error);
         continue;
       }
       if (error instanceof AgentSecurityError) {
@@ -801,11 +1035,7 @@ export async function generateValidatedScene({
           );
         }
         retryWarning = VALIDATION_RETRY_WARNING;
-        validationFeedback = {
-          code: error.code,
-          message: String(error.message).slice(0, 500),
-          repairLine: error.repairLine,
-        };
+        validationFeedback = validationFeedbackFromError(error);
         continue;
       }
       if (!(error instanceof SpatialLangSyntaxError) && !(error instanceof SpatialLangSemanticError)) throw error;
@@ -853,11 +1083,7 @@ export async function generateValidatedScene({
         );
       }
       retryWarning = VALIDATION_RETRY_WARNING;
-      validationFeedback = {
-        code: error.code,
-        message: String(error.message).slice(0, 500),
-        repairLine: error.repairLine,
-      };
+      validationFeedback = validationFeedbackFromError(error);
     }
   }
 

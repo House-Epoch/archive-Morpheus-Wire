@@ -23,3 +23,4 @@ if (!report.ok) {
     JSON.stringify({ ok: true, stagingDirectory, candidates: report.files, valid: report.valid }) + '\n',
   );
 }
+

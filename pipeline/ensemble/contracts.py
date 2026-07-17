@@ -178,10 +178,15 @@ class CameraAnchorOutput(ContractModel):
     entity_path: str
 
 
+class SpatialMapOutput(ContractModel):
+    structures: list[dict[str, Any]]
+    navigable_areas: list[str]
+
+
 class SpatialLocationOutput(ContractModel):
     location_id: str
     build_source: str
-    map: dict[str, Any]
+    map: SpatialMapOutput
     prop_placements: list[PropPlacementOutput]
     camera_anchors: list[CameraAnchorOutput]
 

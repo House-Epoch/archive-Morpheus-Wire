@@ -1,0 +1,26 @@
+{
+  "$schema": "urn:spatiallang:schema:gate4-semantic-fixture:1.0.0",
+  "format": "spatiallang-gate4-semantic-fixture",
+  "formatVersion": "1.0.0",
+  "id": "gate4.settlement.40",
+  "version": "1.0.0",
+  "description": "Canonical deterministic forty-object urban block for the Gate 4 source-versus-prose measurement. The fixture intentionally uses explicit semantic objects so its compression baseline stays stable while settlement PCG evolves.",
+  "objectCount": 40,
+  "semanticProseVersion": "1.0.0",
+  "world": {
+    "seed": 4471,
+    "units": "m",
+    "timeOfDay": "day"
+  },
+  "spatialLangSource": "W seed=4471 u=m tod=day\nP hs house @-200,0,-100 n=14\nP pz plaza @100,0,0\nP rd road @0,0,100 n=20\nP sy tower @0,0,0 n=5",
+  "expected": {
+    "worldHash": "sha256:3bd76b188a0f69b3ca6f244998dba0598e75d9519800bba8a562be25dddb3819",
+    "semanticDigest": "sha256:81ee96be6ab5e745df8476e9fda742d6f9546d65186dd984eddb13670882deb6",
+    "semanticCounts": {
+      "module.city.plaza": 1,
+      "module.city.road": 20,
+      "prefab.building.house": 14,
+      "prefab.building.skyscraper": 5
+    }
+  }
+}

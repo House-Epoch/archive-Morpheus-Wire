@@ -6,7 +6,7 @@ import { encodePngRgba, pngSha256 } from './png.mjs';
 import {
   buildEnvelopeWallCutaway,
   primitiveHiddenForShotPolicy,
-} from '../../public/cutaway-policy.js';
+} from './cutaway-policy.mjs';
 import {
   primitiveBounds,
   primitiveLocalSize,
@@ -44,13 +44,13 @@ export const SOFTPNG_TIME_PALETTES = Object.freeze({
     ground: Object.freeze([123, 82, 72]),
   }),
   night: Object.freeze({
-    skyTop: Object.freeze([5, 9, 22]),
-    skyBottom: Object.freeze([20, 31, 54]),
-    tint: Object.freeze([142, 169, 226]),
-    ambient: 0.3,
-    diffuse: 0.34,
+    skyTop: Object.freeze([10, 17, 34]),
+    skyBottom: Object.freeze([29, 43, 68]),
+    tint: Object.freeze([190, 207, 242]),
+    ambient: 0.48,
+    diffuse: 0.4,
     accent: Object.freeze([235, 188, 91]),
-    ground: Object.freeze([28, 42, 49]),
+    ground: Object.freeze([38, 51, 60]),
   }),
 });
 
@@ -117,7 +117,7 @@ function cameraSpacePoint(p, eye, basis) {
   const dz = p[2] - eye[2];
   const cx = dx * basis.x[0] + dy * basis.x[1] + dz * basis.x[2];
   const cy = dx * basis.y[0] + dy * basis.y[1] + dz * basis.y[2];
-  const cz = dx * basis.z[0] + dy * basis.z[1] + dz * basis.z[2]; // camera forward is -z in lookAt; we used eye-look so +cz is behind look direction from eye toward -look...
+  const cz = dx * basis.z[0] + dy * basis.z[1] + dz * basis.z[2]; // camera forward is -z in lookAt; we used eye-look so +cz is behind look direction from eye toward -look... 
   // With z = normalize(eye-look), points in front of camera have negative view-space z if standard.
   // We want depth positive in front: use -cz as depth.
   return { cx, cy, depth: -cz };

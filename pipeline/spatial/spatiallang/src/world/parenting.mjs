@@ -84,3 +84,4 @@ export function attachToParent(child, parent) {
   child.inheritsTransform = true;
   return child;
 }
+

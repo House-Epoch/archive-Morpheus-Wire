@@ -46,6 +46,7 @@ export function recordEntity(world, record) {
     position: [...record.position],
     rotation: record.rotation ? [...record.rotation] : [0, 0, 0],
     size: record.size ? [...record.size] : null,
+    material: record.material ?? null,
     parentId: record.parentId ?? null,
     localPosition: record.localPosition ? [...record.localPosition] : null,
     immutable: Boolean(record.immutable),
@@ -94,6 +95,7 @@ export function hashWorldState(world) {
       position: e.position.map((n) => Number(n.toFixed(6))),
       rotation: (e.rotation ?? [0, 0, 0]).map((n) => Number(n.toFixed(6))),
       size: e.size ? e.size.map((n) => Number(n.toFixed(6))) : null,
+      ...(e.material ? { material: e.material } : {}),
       parentId: e.parentId ?? null,
       localPosition: e.localPosition ? e.localPosition.map((n) => Number(n.toFixed(6))) : null,
       immutable: Boolean(e.immutable),
@@ -109,6 +111,8 @@ export function hashWorldState(world) {
       ...(e.landCover ? { landCover: e.landCover } : {}),
       ...(e.infrastructureType ? { infrastructureType: e.infrastructureType } : {}),
       ...(e.frontageRoadId ? { frontageRoadId: e.frontageRoadId } : {}),
+      ...(e.locationId ? { locationId: e.locationId } : {}),
+      ...(e.propFamily ? { propFamily: e.propFamily } : {}),
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
   const rules = (world.ruleActivations ?? [])
@@ -167,6 +171,7 @@ export function syncWorldEntities(world, entitiesIterable) {
       position: [...entity.position],
       rotation: entity.rotation ? [...entity.rotation] : [0, 0, 0],
       size: entity.size ? [...entity.size] : null,
+      material: entity.material ?? null,
       parentId: entity.parentId ?? null,
       localPosition: entity.localPosition ? [...entity.localPosition] : null,
       immutable: Boolean(entity.immutable),
@@ -182,6 +187,8 @@ export function syncWorldEntities(world, entitiesIterable) {
       ...(entity.landCover ? { landCover: entity.landCover } : {}),
       ...(entity.infrastructureType ? { infrastructureType: entity.infrastructureType } : {}),
       ...(entity.frontageRoadId ? { frontageRoadId: entity.frontageRoadId } : {}),
+      ...(entity.locationId ? { locationId: entity.locationId } : {}),
+      ...(entity.propFamily ? { propFamily: entity.propFamily } : {}),
     });
   }
 }

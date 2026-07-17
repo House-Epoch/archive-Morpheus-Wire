@@ -796,8 +796,8 @@ class EnsemblePipeline:
                 location.model_copy(
                     update={
                         "spatial": LocationSpatialSpec(
-                            structures=list((item.map or {}).get("structures") or []),
-                            navigable_areas=list((item.map or {}).get("navigable_areas") or []),
+                            structures=list(item.map.structures),
+                            navigable_areas=list(item.map.navigable_areas),
                             build_source=compiled.canonical_source,
                         ),
                         "spatial_construct": ref,
