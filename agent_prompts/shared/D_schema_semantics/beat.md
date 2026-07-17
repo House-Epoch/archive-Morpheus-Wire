@@ -2,11 +2,12 @@ BEAT SCHEMA SEMANTICS
 
 - `coverage`: checklist of scene events, emotional turns, dialogue, states, visual progression, and budget represented.
 - `logic_checks`: checks for causality, continuity, affordances, exact bindings, and A-line compilation.
+- `parent_nodes`: authoritative full World/Story/Event/Cast/Prop/Location parent slice; use its declared IDs and state tags as the only binding catalog.
 - `scene_id`: exact approved scene being decomposed; never change the scene's ownership.
 - `beats`: ordered timeline atoms; film/comic preserve full scene progression, trailer selects later.
 - `beats[].id`: stable unique beat identity used by frames, clips, and pages.
 - `beats[].order`: one-based scene-local order with no silent gaps or duplicates.
-- `location_id`, `sublocation_id`: exact spatial targets; sublocation must belong to the location.
+- `location_id`, `sublocation_id`: exact spatial targets; sublocation must belong to the location. If the approved scene has no sublocations, `sublocation_id` is the empty string; never invent `rm1`, `room1`, or another generic room token.
 - `time_of_day`: controlled lighting/time token matching the scene and world.
 - `initial_action`: opening tableau in prose; it must describe the same space staged by `act.lines`.
 - `resolving_action`: visible outcome that closes this atom and provides the next beat's opening condition.

@@ -3,7 +3,7 @@ CAST SCHEMA SEMANTICS
 - `coverage`: checklist of every scene-required character and every visible appearance change.
 - `logic_checks`: checks for identity continuity, state triggers, wardrobe completeness, and spawn-name safety.
 - `cast`: stable identity records, not a list of momentary shots.
-- `cast[].id`: stable unique cast graph ID referenced by scenes, beats, and dialogue.
+- `cast[].id`: stable unique cast graph ID referenced by scenes, beats, and dialogue; when no registry is supplied, remove titles/ranks from the canonical full name, retain every name token, and use the same `cast_*` derivation across agents.
 - `cast[].name`: human name and SpatialLang spawn source; must not collide with graph IDs.
 - `cast[].tier`: `key` for story-bearing cast, `extra` for incidental cast.
 - `cast[].genotype`: persistent identity facts; do not change these to represent wardrobe or damage.

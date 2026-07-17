@@ -30,3 +30,8 @@ location IDs. Keep the same sublocation ID attached to the same parent location
 everywhere in the response. Preserve exact source dialogue evidence whenever
 fidelity requires it. During repair, change only rejected references and
 preserve valid scene facts.
+Scene and Cast run in parallel, so when no approved cast registry is present
+use Module C's cross-agent ID lock. Derive cast IDs from the source's canonical
+full name, remove titles/ranks, retain every name token, and never abbreviate:
+`Commander Lyron Alsire` is `cast_lyron_alsire`, not `cast_lyron`; use that same
+ID in `cast_present` and `dialogue[].speaker_id`.

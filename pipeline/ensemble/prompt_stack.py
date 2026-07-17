@@ -126,12 +126,15 @@ def assemble_prompt_stack(
         role_path,
     ]
     if role == "spatial":
-        # The vendored SpatialLang BUILD artifact is the compiler reference,
-        # not a model prompt. The agent receives a compact task contract; the
-        # registry and compiler remain authoritative for every emitted code.
+        # The compact role directive gives the agent its production mandate.
+        # Append the vendored executable BUILD artifact last so the model sees
+        # the actual grammar/catalog reception at the end of the system stack;
+        # the role directive and response schema still constrain the JSON
+        # envelope and the BUILD-only subset.
         build_agent_prompt = "spatial3d/BUILD_AGENT.prompt.txt"
-        parts = [*core, _read(build_agent_prompt)]
-        source_paths.append(build_agent_prompt)
+        build_syntax_reference = "spatial3d/BUILD.prompt.txt"
+        parts = [*core, _read(build_agent_prompt), _read(build_syntax_reference)]
+        source_paths.extend([build_agent_prompt, build_syntax_reference])
     elif role == "beat":
         override_path = "phase3/act_override.md"
         parts = [

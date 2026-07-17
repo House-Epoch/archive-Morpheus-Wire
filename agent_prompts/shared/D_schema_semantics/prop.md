@@ -1,9 +1,9 @@
 PROP SCHEMA SEMANTICS
 
-- `coverage`: checklist of every scene-declared prop and every material state transition.
+- `coverage`: checklist of every source-supported prop and every material state transition; Scene will select from this registry later.
 - `logic_checks`: checks that each prop has narrative function, physical placement, and usable state triggers.
 - `props`: canonical prop entities shared by scenes, spatial build, beats, and image/video prompts.
-- `props[].id`: exact stable lowercase `prop_*` graph ID; preserve scene-declared IDs.
+- `props[].id`: exact stable lowercase `prop_*` graph ID; derive it once from the canonical source object name so later Scene and Spatial calls can reuse it exactly.
 - `props[].name`: human-readable object name, not a replacement for the ID.
 - `props[].appearance`: canonical base appearance and material/scale cues needed for rendering.
 - `props[].function`: why the prop exists in the story and what action depends on it.

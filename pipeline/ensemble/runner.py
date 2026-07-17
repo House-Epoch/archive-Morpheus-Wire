@@ -523,24 +523,72 @@ class EnsemblePipeline:
             "approved_world": world_data,
             "approved_story": story_data,
         }
-        with ThreadPoolExecutor(max_workers=min(2, self.max_workers)) as pool:
-            scene_future = pool.submit(self._call, "scene", phase_context)
-            cast_future = pool.submit(self._call, "cast", phase_context)
-            scene = scene_future.result()
-            cast = cast_future.result()
+        cast = self._call("cast", phase_context)
+        cast_data = cast.model_dump(mode="json")
+        parent_context = {
+            **phase_context,
+            "approved_cast": cast_data,
+            "approved_locations": world_data.get("locations") or [],
+        }
+        prop = self._call("prop", parent_context)
+        prop_attempt_limit = self._attempt_limit(3)
+        prop_nodes: list[PropNode] = []
+        for prop_attempt in range(1, prop_attempt_limit + 1):
+            prop_nodes = self._prop_nodes_from_output(prop)
+            prop_errors: list[str] = []
+            if any(not item.states for item in prop_nodes):
+                prop_errors.append("every prop requires at least one explicit state")
+            if len({item.prop_id for item in prop_nodes}) != len(prop_nodes):
+                prop_errors.append("prop IDs must be unique")
+            if any(not re.fullmatch(r"prop_[a-z0-9_]+", item.prop_id) for item in prop_nodes):
+                prop_errors.append("every prop ID must be a lowercase prop_* ID")
+            if not prop_errors:
+                break
+            error = ValueError("Prop Agent: " + "; ".join(prop_errors))
+            self._mark_call_downstream(prop, "failed", error)
+            if prop_attempt >= prop_attempt_limit:
+                raise error
+            prop = self._call(
+                "prop",
+                {
+                    **parent_context,
+                    "rejected_prop_output": prop.model_dump(mode="json"),
+                    "contract_repair": {
+                        "attempt": prop_attempt,
+                        "error": str(error),
+                        "directive_path": "shared/G_directives/prop_repair.md",
+                        "directive": read_prompt_module(
+                            "shared/G_directives/prop_repair.md"
+                        ),
+                    },
+                },
+            )
+        self._mark_call_downstream(prop, "passed")
+        parent_context = {
+            **parent_context,
+            "approved_props": prop.model_dump(mode="json"),
+        }
+        scene = self._call("scene", parent_context)
 
         scene_errors = self._phase1_scene_reference_errors(
             scene.model_dump(mode="json"),
-            cast.model_dump(mode="json"),
+            cast_data,
             world_data,
             story_data,
+            prop.model_dump(mode="json"),
         )
         if scene_errors:
+            if self._single_call_quality_check():
+                error = ValueError(
+                    "Scene Agent first-call validation failed: " + "; ".join(scene_errors)
+                )
+                self._mark_call_downstream(scene, "failed", error)
+                raise error
             scene = self._call(
                 "scene",
                 {
                     **phase_context,
-                    "approved_cast": cast.model_dump(mode="json"),
+                    **parent_context,
                     "rejected_scene_output": scene.model_dump(mode="json"),
                     "contract_repair": {
                         "errors": scene_errors,
@@ -553,9 +601,10 @@ class EnsemblePipeline:
             )
             remaining = self._phase1_scene_reference_errors(
                 scene.model_dump(mode="json"),
-                cast.model_dump(mode="json"),
+                cast_data,
                 world_data,
                 story_data,
+                prop.model_dump(mode="json"),
             )
             if remaining:
                 raise ValueError("Scene Agent cross-reference repair failed: " + "; ".join(remaining))
@@ -635,7 +684,6 @@ class EnsemblePipeline:
 
         dialogue: list[DialogueLine] = []
         scenes: list[SceneNode] = []
-        required_props: dict[str, PropNode] = {}
         sublocations: dict[str, SubLocationNode] = {}
         for item in scene.scenes:  # type: ignore[attr-defined]
             for line in item.dialogue:
@@ -650,7 +698,8 @@ class EnsemblePipeline:
                     )
                 )
             for prop_id in item.props_present:
-                required_props.setdefault(prop_id, PropNode(prop_id=prop_id, name=prop_id))
+                if prop_id not in {prop.prop_id for prop in prop_nodes}:
+                    raise ValueError(f"scene {item.id} references undeclared prop {prop_id}")
             parent = item.locations[0] if item.locations else ""
             for sublocation_id in item.sublocations:
                 if not parent:
@@ -692,7 +741,7 @@ class EnsemblePipeline:
                 "world": world_node,
                 "locations": locations,
                 "cast": cast_nodes,
-                "props": list(required_props.values()),
+                "props": prop_nodes,
                 "sublocations": list(sublocations.values()),
                 "dialogue": dialogue,
                 "scenes": scenes,
@@ -716,67 +765,13 @@ class EnsemblePipeline:
                 cast.cast_id: spatial_spawn_token(cast.name) for cast in graph.cast
             },
         }
-        with ThreadPoolExecutor(max_workers=min(2, self.max_workers)) as pool:
-            prop_future = pool.submit(self._call, "prop", context)
-            spatial_future = pool.submit(self._call, "spatial", context)
-            prop_output = prop_future.result()
-            spatial_output = spatial_future.result()
-
-        props: list[PropNode] = []
-        expected_props = {item.prop_id for item in graph.props}
-        for attempt in range(1, 4):
-            props = [
-                PropNode(
-                    prop_id=item.id,
-                    name=item.name,
-                    appearance=item.appearance,
-                    function=item.function,
-                    states=[
-                        EntityState(
-                            state_id=state.tag,
-                            label=state.tag,
-                            appearance_delta=state.appearance_delta,
-                            trigger=state.trigger,
-                        )
-                        for state in item.states
-                    ],
-                    source_spans=self._spans(item.evidence, inferred=item.inferred),
-                )
-                for item in prop_output.props  # type: ignore[attr-defined]
-            ]
-            prop_errors: list[str] = []
-            if {item.prop_id for item in props} != expected_props:
-                prop_errors.append("output must exactly fulfill scene-declared prop IDs")
-            if any(not item.states for item in props):
-                prop_errors.append("every prop requires at least one explicit state")
-            if not prop_errors:
-                break
-            error = ValueError("Prop Agent: " + "; ".join(prop_errors))
-            self._mark_call_downstream(prop_output, "failed", error)
-            if attempt >= 3:
-                raise error
-            prop_output = self._call(
-                "prop",
-                {
-                    **context,
-                    "rejected_prop_output": prop_output.model_dump(mode="json"),
-                    "contract_repair": {
-                        "attempt": attempt,
-                        "error": str(error),
-                        "directive_path": "shared/G_directives/prop_repair.md",
-                        "directive": read_prompt_module(
-                            "shared/G_directives/prop_repair.md"
-                        ),
-                    },
-                },
-            )
-        self._mark_call_downstream(prop_output, "passed")
+        spatial_output = self._call("spatial", context)
         records: list[Any] = []
         documents: dict[str, CompiledSpatialDocument] = {}
         # Whole-graph spatial authoring is the least reliable contract at
         # multi-location scale; give the repair loop more headroom than the
         # single-shot contracts get.
-        max_spatial_attempts = 5
+        max_spatial_attempts = self._attempt_limit(5)
         for attempt in range(1, max_spatial_attempts + 1):
             try:
                 records, documents = self._validate_spatial_output(spatial_output, graph)
@@ -879,7 +874,7 @@ class EnsemblePipeline:
         self._build_documents = documents
         self.graph = graph.model_copy(
             update={
-                "props": props,
+                "props": graph.props,
                 "locations": updated_locations,
                 "sublocations": updated_sublocations,
                 "spatial_world": spatial_world,
@@ -915,8 +910,19 @@ class EnsemblePipeline:
             base, remainder = divmod(numeric_beat_budget, scene_count)
             allocations = [base + (1 if index < remainder else 0) for index in range(scene_count)]
         for index, scene in enumerate(graph.scenes):
+            parent_nodes = {
+                "project": graph.project.model_dump(mode="json"),
+                "story": graph.story.model_dump(mode="json"),
+                "events": [item.model_dump(mode="json") for item in graph.events],
+                "world": graph.world.model_dump(mode="json"),
+                "cast": [item.model_dump(mode="json") for item in graph.cast],
+                "props": [item.model_dump(mode="json") for item in graph.props],
+                "locations": [item.model_dump(mode="json") for item in graph.locations],
+                "sublocations": [item.model_dump(mode="json") for item in graph.sublocations],
+            }
             scene_contexts.append({
                 "scene": scene.model_dump(mode="json"),
+                "parent_nodes": parent_nodes,
                 "scope": graph.project.scope,
                 "beat_budget": numeric_beat_budget,
                 "frame_budget": graph.project.frame_budget,
@@ -954,9 +960,10 @@ class EnsemblePipeline:
         with ThreadPoolExecutor(max_workers=min(self.max_workers, len(scene_contexts) or 1)) as pool:
             outputs = list(pool.map(lambda value: self._call("beat", value), scene_contexts))
         repaired_outputs: list[tuple[ContractModel, dict[str, CompiledSpatialDocument]]] = []
+        beat_attempt_limit = self._attempt_limit(3)
         for scene_context, initial_output in zip(scene_contexts, outputs, strict=True):
             output = initial_output
-            for repair_attempt in range(1, 4):
+            for repair_attempt in range(1, beat_attempt_limit + 1):
                 errors = self._beat_output_reference_errors(output, graph)
                 target_count = scene_context.get("target_beats_for_scene")
                 if isinstance(target_count, int) and len(output.beats) != target_count:  # type: ignore[attr-defined]
@@ -1003,7 +1010,7 @@ class EnsemblePipeline:
                     "failed",
                     ValueError("; ".join(errors)),
                 )
-                if repair_attempt >= 3:
+                if repair_attempt >= beat_attempt_limit:
                     raise ValueError(
                         "Beat Agent contract repair failed: " + "; ".join(errors)
                     )
@@ -1269,14 +1276,15 @@ class EnsemblePipeline:
                 for future, scene_id in futures.items():
                     output = future.result()
                     assert isinstance(output, PageBatchOutput)
-                    for attempt in range(1, 4):
+                    page_attempt_limit = self._attempt_limit(3)
+                    for attempt in range(1, page_attempt_limit + 1):
                         try:
                             self._validate_page_batch_output(output, graph, scene_id)
                             self._mark_call_downstream(output, "passed")
                             break
                         except ValueError as exc:
                             self._mark_call_downstream(output, "failed", exc)
-                            if attempt >= 3:
+                            if attempt >= page_attempt_limit:
                                 raise
                             output = self._call(
                                 "page_batch",
@@ -1566,6 +1574,21 @@ class EnsemblePipeline:
         if gate.status != "approved":
             raise RuntimeError(f"approval gate is not approved: {name}")
 
+    def _single_call_quality_check(self) -> bool:
+        configured = self.config.get("singleCallQualityCheck")
+        if configured is not None:
+            return str(configured).strip().lower() in {"1", "true", "yes", "on", "enabled"}
+        return str(os.getenv("MORPHEUSWIRE_SINGLE_CALL_QC") or "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+            "enabled",
+        }
+
+    def _attempt_limit(self, normal_limit: int) -> int:
+        return 1 if self._single_call_quality_check() else normal_limit
+
     def _stack(self, role: str) -> PromptStack:
         project = self.graph.project if self.graph is not None else None
         config = self.config
@@ -1610,7 +1633,8 @@ class EnsemblePipeline:
         stack = self._stack(role)
         request_context = context
         last_error: ValueError | None = None
-        for attempt in range(1, 4):
+        attempt_limit = self._attempt_limit(3)
+        for attempt in range(1, attempt_limit + 1):
             with self._call_lock:
                 self._call_sequence += 1
                 sequence = self._call_sequence
@@ -2023,6 +2047,27 @@ class EnsemblePipeline:
         self._save_graph()
         return self._graph()
 
+    def _prop_nodes_from_output(self, output: ContractModel) -> list[PropNode]:
+        return [
+            PropNode(
+                prop_id=item.id,
+                name=item.name,
+                appearance=item.appearance,
+                function=item.function,
+                states=[
+                    EntityState(
+                        state_id=state.tag,
+                        label=state.tag,
+                        appearance_delta=state.appearance_delta,
+                        trigger=state.trigger,
+                    )
+                    for state in item.states
+                ],
+                source_spans=self._spans(item.evidence, inferred=item.inferred),
+            )
+            for item in output.props  # type: ignore[attr-defined]
+        ]
+
     @staticmethod
     def _validate_spatial_output(
         output: ContractModel,
@@ -2099,11 +2144,15 @@ class EnsemblePipeline:
         cast_payload: dict[str, Any],
         world_payload: dict[str, Any],
         story_payload: dict[str, Any],
+        prop_payload: dict[str, Any] | None = None,
     ) -> list[str]:
         cast_ids = {str(item.get("id") or "") for item in cast_payload.get("cast") or []}
         location_ids = {str(item.get("id") or "") for item in world_payload.get("locations") or []}
         event_ids = {str(item.get("id") or "") for item in story_payload.get("key_events") or []}
         narrative_ids = {str(item.get("id") or "") for item in story_payload.get("narratives") or []}
+        prop_ids = {
+            str(item.get("id") or "") for item in (prop_payload or {}).get("props") or []
+        }
         errors: list[str] = []
         sublocation_parents: dict[str, str] = {}
         assigned_event_ids: set[str] = set()
@@ -2163,6 +2212,17 @@ class EnsemblePipeline:
                 errors.append(
                     f"{scene_id} props must be prop_* IDs: {', '.join(invalid_props)}"
                 )
+            if prop_payload is not None:
+                undeclared_props = sorted(
+                    str(item)
+                    for item in scene.get("props_present") or []
+                    if str(item) not in prop_ids
+                )
+                if undeclared_props:
+                    errors.append(
+                        f"{scene_id} references undeclared props: "
+                        + ", ".join(undeclared_props)
+                    )
         missing_events = sorted(event_ids - assigned_event_ids)
         if missing_events:
             errors.append(

@@ -527,6 +527,24 @@ def test_beat_binding_repair_uses_declared_state_catalog(tmp_path: Path) -> None
     )
 
 
+def test_single_call_quality_check_stops_before_beat_repair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, document_id = _project(tmp_path)
+    monkeypatch.setenv("MORPHEUSWIRE_SINGLE_CALL_QC", "1")
+    client = BeatBindingRepairClient(document_id)
+    pipeline = EnsemblePipeline(project, client=client, model="grok-4.3")
+
+    with pytest.raises(ValueError, match="Beat Agent contract repair failed"):
+        pipeline.run(
+            through_phase=3,
+            auto_approve=True,
+            approval_actor="test",
+        )
+
+    assert client.beat_attempts == 1
+
+
 def test_resume_rejects_changes_to_the_frozen_source(tmp_path: Path):
     project, document_id = _project(tmp_path)
     EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3").run(

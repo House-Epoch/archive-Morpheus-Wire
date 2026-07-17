@@ -20,3 +20,7 @@ Every cast member has at least a base state. Each additional state needs a
 stable tag, complete wardrobe fields, a visible description, and a trigger so
 downstream Beat authoring can bind it exactly. A cast name is its SpatialLang
 spawn name and may not collide with any graph entity ID.
+Use the cross-agent ID lock from Module C: remove titles/ranks from the
+source's canonical full name, retain every remaining name token, and emit the
+same `cast_*` ID that Scene, Dialogue, Beat, and Trailer can derive without
+seeing this response. Never shorten `Commander Lyron Alsire` to `cast_lyron`.

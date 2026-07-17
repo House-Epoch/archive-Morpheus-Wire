@@ -31,6 +31,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--auto-approve", action="store_true")
     parser.add_argument("--approval-actor", default="")
     parser.add_argument(
+        "--single-call-quality-check",
+        action="store_true",
+        help="Disable all recovery calls and fail on the first contract/downstream error",
+    )
+    parser.add_argument(
         "--approve-gate",
         choices=("outline", "entity", "references", "script", "timeline", "video"),
         help="Approve one existing checkpoint gate without running a phase",
@@ -57,6 +62,8 @@ def main(argv: list[str] | None = None) -> int:
     # opt-in is required for a model-pinned validation run such as grok-4.3.
     os.environ["MORPHEUSWIRE_GROK_MODEL"] = str(args.model)
     os.environ["MORPHEUSWIRE_HONOR_PER_CALL_MODEL"] = "1"
+    if args.single_call_quality_check:
+        os.environ["MORPHEUSWIRE_SINGLE_CALL_QC"] = "1"
 
     from pipeline.ensemble.runner import EnsemblePipeline
 

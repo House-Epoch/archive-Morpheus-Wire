@@ -24,3 +24,14 @@ OPERATING RULES - NON-NEGOTIABLE:
    add quotation marks. If you cannot copy an exact span confidently, emit an
    empty evidence list for that record and disclose the grounding limitation in
    `assumptions`; never fabricate or approximate an excerpt.
+
+CROSS-AGENT ID LOCK:
+When sibling agents run in parallel and no approved entity registry is present,
+derive the same stable ID from the source's canonical full name. For cast IDs,
+remove honorifics or ranks such as `Dr.` and `Commander`, retain every remaining
+name token in order, lowercase it, join with underscores, and prefix `cast_`.
+Never shorten a name to a nickname or surname in one role. For example,
+`Dr. Watanabe Watanabe` is `cast_watanabe_watanabe` and `Commander Lyron
+Alsire` is `cast_lyron_alsire`; Scene, Cast, Dialogue, Beat, and Trailer must
+use those exact same IDs. Apply the same no-alias discipline to `prop_` and
+`loc_` IDs.

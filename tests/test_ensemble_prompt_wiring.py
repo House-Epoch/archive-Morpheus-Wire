@@ -85,6 +85,24 @@ def test_prompt_stack_matches_mindmap_assembly_order() -> None:
     )
 
 
+def test_spatial_stack_ends_with_executable_build_syntax_reference() -> None:
+    stack = assemble_prompt_stack(
+        "spatial",
+        scope="film",
+        creativity="strict",
+        media_style="live_clear",
+        media_style_prefix="cinematic live action",
+    )
+
+    assert stack.source_paths[-2:] == (
+        "spatial3d/BUILD_AGENT.prompt.txt",
+        "spatial3d/BUILD.prompt.txt",
+    )
+    assert stack.system_prompt.rstrip().endswith(
+        read_prompt_module("spatial3d/BUILD.prompt.txt")
+    )
+
+
 def test_quality_disclosures_reject_blank_entries() -> None:
     with pytest.raises(ValueError, match="quality disclosure entries"):
         AgentQualityReport(coverage=["   "], logic_checks=["references checked"])

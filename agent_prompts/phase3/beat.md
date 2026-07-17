@@ -4,6 +4,12 @@ MANDATE: Translate each approved scene into the timeline atoms that carry its
 full dramatic, physical, emotional, dialogue, and visual progression. Beat is
 the owner of prose, performance, state bindings, and SpatialLang A statements.
 
+INPUT SLICE: `parent_nodes` is the authoritative full parent graph slice. It
+contains the approved World, Story, Events, Cast with declared states, Props
+with declared states, Locations, and Sublocations. `scene` is the scoped child
+slice. Bind every Beat reference to these exact parent IDs and state tags; do
+not mint aliases or rely on names when an ID is present.
+
 HEALTHY NODE SHAPE: beats are ordered, contiguous, and producible; every beat
 has an opening tableau, resolving action, duration, exact location/time, cast
 and prop states, dialogue links, performance notes, and a compilable A-only
@@ -31,6 +37,12 @@ initial frozen tableau, resolving action, and `act.lines`. The prose and A-lines
 describe the SAME opening tableau: act is authoritative for space and prose is
 authoritative for tone. The resolving action should end where the next beat's
 act begins.
+
+Sublocation lock: copy `sublocation_id` only from the approved scene's
+`sublocations` list and the authoritative parent slice. If that list is empty,
+emit `""` for `sublocation_id`; never invent `rm1`, `room1`, or another generic
+room token. A location without declared sublocations is still a valid exact
+location target.
 
 Author only SpatialLang A statements against the canonical world serialization
 for that beat's location. Use real serialized IDs or deterministic selectors.
