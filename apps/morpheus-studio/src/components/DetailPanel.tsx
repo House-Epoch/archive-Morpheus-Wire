@@ -32,6 +32,8 @@ import type {
 import {
   PROJECT_TABS,
   isTabPopulated,
+  isTabUnlocked,
+  isReferenceGenerationComplete,
   tabUnlockHint,
   isReferenceUploadCheckpoint,
   REFERENCE_UPLOAD_TAB_IDS,
@@ -245,6 +247,12 @@ export function DetailPanel() {
   const populatedReferenceUploadTargets = referenceUploadTargets.filter((target) => target.count > 0);
   const showReferenceUploadNudge =
     referenceUploadWindow && populatedReferenceUploadTargets.length > 0;
+
+  useEffect(() => {
+    if (!isTabUnlocked(activeTab, currentProject?.status)) {
+      setActiveTab('outline');
+    }
+  }, [activeTab, currentProject?.status, setActiveTab]);
   const selectedTimelineFrame = selectedFrameId
     ? timelineFrames.find((frame) => frame.id === selectedFrameId) ?? null
     : null;
@@ -1208,7 +1216,7 @@ export function DetailPanel() {
       }
 
       case 'locations': {
-        if (referenceUploadWindow) {
+        if (!isReferenceGenerationComplete(currentProject?.status)) {
           const locationLightboxItems: LightboxItem[] = locations.map((location) => ({
             id: location.id,
             name: location.name,
@@ -1216,7 +1224,7 @@ export function DetailPanel() {
             subtitle: 'Location base reference',
           }));
           return (
-            <div className="entity-grid entity-grid-wide">
+            <div className="entity-grid entity-grid-wide entity-grid-locations-base">
               {locations.map((location, index) =>
                 renderEntityCard(location, 'Location', index, null, locationLightboxItems, index),
               )}
@@ -1642,7 +1650,7 @@ export function DetailPanel() {
             finalExport: reports?.finalExport ?? null,
           });
           const isActive = activeTab === tab.id;
-          const interactive = populated || isActive;
+          const interactive = isTabUnlocked(tab.id, currentProject?.status);
           // During the reference-upload checkpoint, green-highlight the
           // upload tabs (Cast / Locations / Props) so the "optional, do it
           // now" window is unmissable — but only when the tab is actually

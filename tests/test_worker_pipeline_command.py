@@ -104,6 +104,24 @@ def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     assert state.sync_requested is True
 
 
+def test_job_progress_state_preserves_activity_ratio() -> None:
+    state = worker.JobProgressState(target_phase=4)
+    state.apply_activity(
+        {
+            "kind": "location",
+            "id": "loc_a",
+            "action": "reference",
+            "done": "2",
+            "total": "7",
+        }
+    )
+
+    payload = state.snapshot_payload(target_phase=4)
+
+    assert payload["currentActivity"]["done"] == 2
+    assert payload["currentActivity"]["total"] == 7
+
+
 def test_stuck_progress_watchdog_fires_after_semantic_progress_stalls() -> None:
     watchdog = worker.StuckProgressWatchdog(
         target_phase=6,
@@ -189,6 +207,74 @@ def test_stuck_progress_watchdog_resets_when_checkpoint_advances() -> None:
     )
     assert stuck is False
     assert idle == 599
+
+
+def test_stuck_progress_watchdog_resets_when_artifacts_advance() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=4,
+        threshold_seconds=600,
+        enabled_phases={4, 5, 6},
+    )
+    payload = {
+        "completedCount": 0,
+        "failedCount": 0,
+        "artifactProgress": {
+            "phase": 4,
+            "done": 2,
+            "expected": 10,
+            "fileCount": 8,
+            "bytes": 100,
+            "latestMtimeNs": 10,
+        },
+    }
+    watchdog.observe(active_phase=4, progress=50, message="references", payload=payload, now_seconds=0)
+
+    advanced = {
+        **payload,
+        "artifactProgress": {
+            **payload["artifactProgress"],
+            "done": 3,
+            "bytes": 150,
+            "latestMtimeNs": 20,
+        },
+    }
+    stuck, idle, _ = watchdog.observe(
+        active_phase=4,
+        progress=50,
+        message="references",
+        payload=advanced,
+        now_seconds=599,
+    )
+    assert stuck is False
+    assert idle == 0
+
+
+def test_artifact_progress_counts_files_and_graph_recorded_outputs(tmp_path: Path) -> None:
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir()
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps(
+            {
+                "cast": [
+                    {
+                        "cast_id": "cast_a",
+                        "states": [{"reference_artifact_ids": ["cast/composites/cast_a_ref.png"]}],
+                    }
+                ],
+                "props": [{"prop_id": "prop_a", "states": []}],
+                "locations": [{"location_id": "loc_a", "spatial": {"grid_artifact_ids": []}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "props" / "generated").mkdir(parents=True)
+    (tmp_path / "props" / "generated" / "prop_a.png").write_bytes(b"prop")
+
+    progress = worker._artifact_progress(tmp_path, 4)
+
+    assert progress["expected"] == 3
+    assert progress["done"] == 2
+    assert progress["fileCount"] == 1
 
 
 def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:

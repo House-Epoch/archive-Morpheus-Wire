@@ -200,6 +200,53 @@ def _context_json(prompt: str) -> dict:
     return json.loads(match.group(1))
 
 
+def test_targeted_repair_changes_only_allowlisted_field() -> None:
+    original = {
+        "props": [
+            {"id": "prop_lantern", "name": "Lantern", "states": []},
+        ],
+        "assumptions": ["keep this"],
+    }
+    repair = validate_contract(
+        "targeted_repair_schema",
+        {
+            "patches": [
+                {
+                    "path": "/props/0/states",
+                    "operation": "replace",
+                    "value": [{"tag": "base", "appearance_delta": "intact", "trigger": "scene_start"}],
+                }
+            ],
+            "coverage": ["added the required base prop state"],
+            "logic_checks": ["left the approved prop identity unchanged"],
+        },
+    )
+
+    patched = EnsemblePipeline._apply_targeted_repair_patches(
+        original,
+        repair,
+        [{"path": "/props/0/states", "problem": "missing state"}],
+    )
+
+    assert patched["props"][0]["states"][0]["tag"] == "base"
+    assert patched["props"][0]["id"] == "prop_lantern"
+    assert patched["assumptions"] == ["keep this"]
+    with pytest.raises(ValueError, match="was not listed"):
+        invalid = validate_contract(
+            "targeted_repair_schema",
+            {
+                "patches": [{"path": "/assumptions", "operation": "replace", "value": []}],
+                "coverage": ["bad"],
+                "logic_checks": ["bad"],
+            },
+        )
+        EnsemblePipeline._apply_targeted_repair_patches(
+            original,
+            invalid,
+            [{"path": "/props/0/states", "problem": "missing state"}],
+        )
+
+
 class FakeClient:
     def __init__(self, document_id: str):
         self.document_id = document_id
@@ -258,6 +305,30 @@ class BeatBindingRepairClient(FakeClient):
         self.beat_attempts = 0
 
     def generate_json(self, **kwargs):
+        if kwargs["schema_name"] == "targeted_repair_schema":
+            repair = _context_json(kwargs["prompt"])
+            assert repair["targeted_repair"]["repair_sheet"][0]["path"] == (
+                "/beats/0/cast_states"
+            )
+            return {
+                "patches": [
+                    {
+                        "path": "/beats/0/cast_states",
+                        "operation": "replace",
+                        "value": [
+                            {
+                                "entity_id": "cast_mara",
+                                "state_tag": "base_reset",
+                                "base_reset": True,
+                            }
+                        ],
+                    }
+                ],
+                "coverage": ["repaired the flagged cast state binding"],
+                "logic_checks": ["binding uses the approved base reset state"],
+                "assumptions": [],
+                "missing_dependencies": [],
+            }
         payload = super().generate_json(**kwargs)
         if kwargs["schema_name"] != "beat_schema":
             return payload
@@ -267,10 +338,14 @@ class BeatBindingRepairClient(FakeClient):
         else:
             repair = _context_json(kwargs["prompt"])
             assert (
-                repair["rejected_beat_output"]["beats"][0]["cast_states"][0][
-                    "state_tag"
+                repair["targeted_repair"]["repair_sheet"][0]["current_value"]
+                == [
+                    {
+                        "entity_id": "cast_mara",
+                        "state_tag": "standing",
+                        "base_reset": False,
+                    }
                 ]
-                == "standing"
             )
         return payload
 
@@ -515,9 +590,10 @@ def test_beat_binding_repair_uses_declared_state_catalog(tmp_path: Path) -> None
         approval_actor="test",
     )
 
-    assert client.beat_attempts == 2
+    assert client.beat_attempts == 1
     assert result.completed_phases == (0, 1, 2, 3)
     beat_calls = [item for item in result.agent_calls if item.role == "beat"]
+    assert [item.schema for item in beat_calls] == ["beat_schema", "targeted_repair_schema"]
     assert [item.downstream_validation for item in beat_calls] == ["failed", "passed"]
     assert beat_calls[-1].downstream_validation == "passed"
     report = json.loads(Path(result.report_path).read_text(encoding="utf-8"))

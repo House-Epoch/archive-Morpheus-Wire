@@ -92,6 +92,7 @@ def test_worker_runtime_projects_local_jobs_for_current_project(tmp_path: Path) 
         "lastCompleted": None,
         "completedCount": 0,
         "failedCount": 0,
+        "artifactProgress": None,
         "phaseStartedAt": "2026-07-15T01:00:00+00:00",
         "statusAsOf": "2026-07-15T01:00:00+00:00",
     }
@@ -113,6 +114,22 @@ def test_worker_runtime_projects_supabase_queue_rows() -> None:
     assert payload["name"] == "Frame Generation"
     assert payload["status"] == "queued"
     assert payload["message"] == "Waiting in queue — 1 job ahead"
+
+
+def test_worker_runtime_forwards_artifact_progress() -> None:
+    payload = _runtime(Path("/tmp/project")).supabase_job_to_worker_payload(
+        {
+            "job_key": "reference_build",
+            "status": "running",
+            "progress": 50,
+            "target_phase": 4,
+            "payload": {
+                "artifactProgress": {"phase": 4, "done": 3, "expected": 10},
+            },
+        }
+    )
+
+    assert payload["artifactProgress"] == {"phase": 4, "done": 3, "expected": 10}
 
 
 def test_worker_runtime_prefers_operator_wait_reason_over_slot_copy() -> None:

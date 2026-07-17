@@ -526,6 +526,11 @@ export function WorkerOverlay() {
           {primaryWorker?.completedCount ? (
             <span className="worker-summary-chip">{primaryWorker.completedCount} items done</span>
           ) : null}
+          {primaryWorker?.artifactProgress && primaryWorker.artifactProgress.expected > 0 ? (
+            <span className="worker-summary-chip">
+              {primaryWorker.artifactProgress.done}/{primaryWorker.artifactProgress.expected} artifacts
+            </span>
+          ) : null}
           {primaryWorker?.failedCount ? (
             <span className="worker-summary-chip is-warning">
               {primaryWorker.failedCount} failed

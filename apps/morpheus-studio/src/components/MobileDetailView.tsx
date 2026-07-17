@@ -1,22 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMorpheusStore } from '../store';
 import { useLongPress } from '../hooks/useLongPress';
-import {
-  FileText,
-  Scroll,
-  Users,
-  MapPin,
-  Package,
-  LayoutGrid,
-  Play,
-  MessageSquare,
-  Upload,
-} from 'lucide-react';
+import { Users, MapPin, Package, MessageSquare, Upload } from 'lucide-react';
 import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { OutlineReview } from './OutlineReview';
 import { ShotListView } from './ShotListView';
-import { isReferenceUploadCheckpoint, REFERENCE_UPLOAD_TAB_IDS } from '../lib/projectTabs';
+import {
+  PROJECT_TABS,
+  isReferenceUploadCheckpoint,
+  isTabUnlocked,
+  REFERENCE_UPLOAD_TAB_IDS,
+} from '../lib/projectTabs';
 
 type TabPopCtx = {
   skeletonPlan: {
@@ -58,15 +53,7 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
   }
 }
 
-const tabs: { id: TabType; label: string; icon: React.ElementType }[] = [
-  { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Script', icon: Scroll },
-  { id: 'cast', label: 'Cast', icon: Users },
-  { id: 'locations', label: 'Locs', icon: MapPin },
-  { id: 'props', label: 'Props', icon: Package },
-  { id: 'storyboard', label: 'Board', icon: LayoutGrid },
-  { id: 'video', label: 'Video', icon: Play },
-];
+const tabs = PROJECT_TABS;
 
 interface FocusTarget {
   type: string;
@@ -292,6 +279,9 @@ export function MobileDetailView() {
   // green-highlight the Cast / Locations / Props tabs and surface a compact
   // "Upload references (optional)" nudge.
   const referenceUploadWindow = isReferenceUploadCheckpoint(currentProject?.status);
+  const visibleActiveTab = isTabUnlocked(activeTabState, currentProject?.status)
+    ? activeTabState
+    : 'outline';
   // See LeftPanel.tsx — cast panel includes per-state-tag variant rows.
   const cast = entities.filter(
     (e): e is Entity & { type: 'cast' | 'cast_variant' } =>
@@ -310,7 +300,7 @@ export function MobileDetailView() {
   };
 
   const renderContent = () => {
-    switch (activeTabState) {
+    switch (visibleActiveTab) {
       case 'outline': {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -442,7 +432,7 @@ export function MobileDetailView() {
       default:
         return (
           <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-            <p>Content for {activeTabState} tab</p>
+            <p>Content for {visibleActiveTab} tab</p>
           </div>
         );
     }
@@ -501,7 +491,8 @@ export function MobileDetailView() {
       }}>
         {tabs.map((tab) => {
           const Icon = tab.icon;
-          const isActive = activeTabState === tab.id;
+          const isActive = visibleActiveTab === tab.id;
+          const unlocked = isTabUnlocked(tab.id, currentProject?.status);
           // Mute tabs whose phase hasn't produced anything yet — same
           // logic as the desktop LeftPanel, naturally guiding the user
           // forward instead of into empty surfaces.
@@ -520,12 +511,16 @@ export function MobileDetailView() {
           return (
             <button
               key={tab.id}
-              onClick={() => setActiveTabState(tab.id)}
+              onClick={() => {
+                if (unlocked) setActiveTabState(tab.id);
+              }}
+              disabled={!unlocked}
+              aria-disabled={!unlocked}
               data-populated={populated ? 'true' : 'false'}
               title={
                 isReferenceUploadTarget
                   ? `${tab.label} — upload your own references now (optional)`
-                  : populated
+                  : unlocked
                     ? tab.label
                     : `${tab.label} — not populated yet`
               }
@@ -555,7 +550,7 @@ export function MobileDetailView() {
                 fontSize: '12px',
                 fontWeight: isActive ? 500 : 400,
                 whiteSpace: 'nowrap',
-                opacity: isReferenceUploadTarget ? 1 : !populated && !isActive ? 0.42 : 1,
+                opacity: isReferenceUploadTarget ? 1 : !unlocked ? 0.42 : 1,
               }}
             >
               <Icon size={14} />

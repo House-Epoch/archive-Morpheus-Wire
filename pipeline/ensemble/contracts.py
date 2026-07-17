@@ -36,6 +36,25 @@ class AgentQualityReport(ContractModel):
         return value
 
 
+class TargetedRepairPatch(ContractModel):
+    """One surgical JSON-Pointer edit against an already accepted draft."""
+
+    path: str = Field(
+        min_length=1,
+        description="JSON Pointer to the field explicitly listed in the repair sheet.",
+    )
+    operation: Literal["replace", "add", "remove"] = "replace"
+    value: Any = None
+
+
+class TargetedRepairOutput(AgentQualityReport):
+    """Repair response containing only the fields that failed validation."""
+
+    patches: list[TargetedRepairPatch] = Field(min_length=1)
+    assumptions: list[str] = Field(default_factory=list)
+    missing_dependencies: list[str] = Field(default_factory=list)
+
+
 class SourceEvidence(ContractModel):
     document_id: str
     excerpt: str
@@ -300,6 +319,7 @@ class PageBatchOutput(AgentQualityReport):
 
 
 CONTRACTS: dict[str, type[ContractModel]] = {
+    "targeted_repair_schema": TargetedRepairOutput,
     "world_schema": WorldAgentOutput,
     "story_schema": StoryAgentOutput,
     "scene_schema": SceneAgentOutput,

@@ -68,6 +68,20 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     "dead_lettered",
     "dead_lettered_at",
     "dead_lettered_by",
+    # Bounded semantic-stall recovery state. Heartbeats replace JSONB payloads
+    # wholesale, so this counter must survive every ownership-conditional
+    # update between recovery attempts.
+    "stuckRecoveryCount",
+    "stuckRecoveryLimit",
+    "stuck_recovery_count",
+    "stuck_recovery_limit",
+    "stuck_recovery_exhausted",
+    "stuck_requeued_at",
+    "stuck_requeued_by",
+    "stuck_requeue_reason",
+    "stuck_idle_seconds",
+    "stuck_threshold_seconds",
+    "stuck_signature",
 )
 
 _PIPELINE_DISPATCH_REVISION_KEYS = {

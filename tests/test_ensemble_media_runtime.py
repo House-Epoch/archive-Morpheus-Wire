@@ -79,6 +79,21 @@ def _runtime(pipeline: EnsemblePipeline) -> EnsembleMediaRuntime:
     )
 
 
+def test_reference_render_emits_item_progress_markers(tmp_path: Path, capsys) -> None:
+    pipeline = _built_pipeline(tmp_path)
+
+    import asyncio
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+    output = capsys.readouterr().out
+
+    assert not report.failures
+    assert "[SUBSTAGE] phase=4 stage=references" in output
+    assert "[ACTIVITY] kind=cast" in output
+    assert "[CHECKPOINT] kind=prop" in output
+    assert "done=3" in output
+
+
 def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     import asyncio

@@ -10,7 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import type { Entity } from '../types';
-import { PROJECT_TABS, isTabPopulated, tabUnlockHint } from '../lib/projectTabs';
+import { PROJECT_TABS, isTabPopulated, isTabUnlocked, tabUnlockHint } from '../lib/projectTabs';
 
 type CastPanelEntity = Entity & { type: 'cast' | 'cast_variant' };
 
@@ -501,7 +501,7 @@ export function LeftPanel() {
             finalExport: reports?.finalExport ?? null,
           });
           const isActive = activeTab === tab.id;
-          const interactive = populated || isActive;
+          const interactive = isTabUnlocked(tab.id, currentProject?.status);
           const className = `tab${isActive ? ' active' : ''}${interactive ? '' : ' is-muted'}`;
           return (
             <button

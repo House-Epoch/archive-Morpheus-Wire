@@ -304,6 +304,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_job_stale_requeued",
     "worker_job_start",
     "worker_job_stuck_progress_detected",
+    "worker_artifact_progress_probe_failed",
     "worker_list_failed",
     "worker_local_queue_claims_blocked",
     "worker_mid_phase_sync_failed",

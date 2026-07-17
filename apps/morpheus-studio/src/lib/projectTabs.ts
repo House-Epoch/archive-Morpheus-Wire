@@ -36,10 +36,10 @@ export interface ProjectTabDef {
 
 export const PROJECT_TABS: ProjectTabDef[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
-  { id: 'script', label: 'Script', icon: Scroll },
   { id: 'cast', label: 'Cast', icon: Users },
-  { id: 'locations', label: 'Locations', icon: MapPin },
   { id: 'props', label: 'Props', icon: Package },
+  { id: 'locations', label: 'Locations', icon: MapPin },
+  { id: 'script', label: 'Script', icon: Scroll },
   { id: 'storyboard', label: 'Frames', icon: LayoutGrid },
   { id: 'video', label: 'Video', icon: Play },
 ];
@@ -71,6 +71,66 @@ const REFERENCE_UPLOAD_READY_STATUSES = new Set<ProjectStatus>([
   'generating_video',
   'complete',
 ]);
+
+const OUTLINE_APPROVED_STATUSES = new Set<ProjectStatus>([
+  'generating_assets',
+  'entity_review',
+  'generating_references',
+  'reference_review',
+  'generating_script',
+  'script_review',
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+const SCRIPT_UNLOCKED_STATUSES = new Set<ProjectStatus>([
+  'generating_script',
+  'script_review',
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+const STORYBOARD_UNLOCKED_STATUSES = new Set<ProjectStatus>([
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+const VIDEO_UNLOCKED_STATUSES = new Set<ProjectStatus>([
+  'generating_video',
+  'complete',
+]);
+
+const REFERENCE_GENERATION_COMPLETE_STATUSES = new Set<ProjectStatus>([
+  'reference_review',
+  'generating_script',
+  'script_review',
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): boolean {
+  if (tabId === 'outline') return true;
+  if (!status) return false;
+  if (tabId === 'cast' || tabId === 'props' || tabId === 'locations') {
+    return OUTLINE_APPROVED_STATUSES.has(status);
+  }
+  if (tabId === 'script') return SCRIPT_UNLOCKED_STATUSES.has(status);
+  if (tabId === 'storyboard') return STORYBOARD_UNLOCKED_STATUSES.has(status);
+  if (tabId === 'video') return VIDEO_UNLOCKED_STATUSES.has(status);
+  return false;
+}
+
+export function isReferenceGenerationComplete(status?: ProjectStatus | null): boolean {
+  return Boolean(status && REFERENCE_GENERATION_COMPLETE_STATUSES.has(status));
+}
 
 export function isReferenceUploadReady(status?: ProjectStatus | null): boolean {
   return Boolean(status && REFERENCE_UPLOAD_READY_STATUSES.has(status));
@@ -121,13 +181,13 @@ export function tabUnlockHint(tabId: TabType): string {
     case 'outline':
       return 'Outline is available as soon as the project opens.';
     case 'script':
-      return 'Script unlocks after approved references are used to author scene beats.';
+      return 'Script unlocks after entity approval and reference generation.';
     case 'cast':
-      return 'Cast unlocks after the script setup, before reference assets are generated.';
+      return 'Cast unlocks after Outline approval. Optional reference upload is available during Entity Review.';
     case 'locations':
-      return 'Locations unlocks after the script setup, before reference assets are generated.';
+      return 'Locations unlocks after Outline approval. Optional reference upload is available during Entity Review.';
     case 'props':
-      return 'Props unlocks after the script setup, before reference assets are generated.';
+      return 'Props unlocks after Outline approval. Optional reference upload is available during Entity Review.';
     case 'storyboard':
       return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':

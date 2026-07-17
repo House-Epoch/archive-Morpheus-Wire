@@ -22,9 +22,13 @@ from typing import Any, Protocol
 from pipeline.ensemble.continuity import ContinuityIssue, apply_state_continuity
 from pipeline.ensemble.contracts import (
     ContractModel,
+    BeatAgentOutput,
     FrameValidatorOutput,
     PageBatchOutput,
+    PropAgentOutput,
+    TargetedRepairOutput,
     TrailerCutOutput,
+    schema_for,
     validate_contract,
 )
 from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan, narrative_beat_order
@@ -548,20 +552,13 @@ class EnsemblePipeline:
             self._mark_call_downstream(prop, "failed", error)
             if prop_attempt >= prop_attempt_limit:
                 raise error
-            prop = self._call(
+            prop = self._call_targeted_repair(
                 "prop",
-                {
-                    **parent_context,
-                    "rejected_prop_output": prop.model_dump(mode="json"),
-                    "contract_repair": {
-                        "attempt": prop_attempt,
-                        "error": str(error),
-                        "directive_path": "shared/G_directives/prop_repair.md",
-                        "directive": read_prompt_module(
-                            "shared/G_directives/prop_repair.md"
-                        ),
-                    },
-                },
+                parent_context,
+                prop,
+                self._prop_repair_diagnostics(prop),
+                attempt=prop_attempt,
+                directive_path="shared/G_directives/prop_repair.md",
             )
         self._mark_call_downstream(prop, "passed")
         parent_context = {
@@ -584,20 +581,13 @@ class EnsemblePipeline:
                 )
                 self._mark_call_downstream(scene, "failed", error)
                 raise error
-            scene = self._call(
+            scene = self._call_targeted_repair(
                 "scene",
-                {
-                    **phase_context,
-                    **parent_context,
-                    "rejected_scene_output": scene.model_dump(mode="json"),
-                    "contract_repair": {
-                        "errors": scene_errors,
-                            "directive_path": "shared/G_directives/scene_reference_repair.md",
-                            "directive": read_prompt_module(
-                                "shared/G_directives/scene_reference_repair.md"
-                            ),
-                    },
-                },
+                {**phase_context, **parent_context},
+                scene,
+                self._scene_repair_diagnostics(scene.model_dump(mode="json"), scene_errors),
+                attempt=1,
+                directive_path="shared/G_directives/scene_reference_repair.md",
             )
             remaining = self._phase1_scene_reference_errors(
                 scene.model_dump(mode="json"),
@@ -786,23 +776,18 @@ class EnsemblePipeline:
                     else [{"message": str(exc)}]
                 )
                 repair_registry = load_registry()
-                spatial_output = self._call(
+                spatial_output = self._call_targeted_repair(
                     "spatial",
                     {
                         **context,
-                        "rejected_spatial_output": spatial_output.model_dump(mode="json"),
-                        "contract_repair": {
-                            "attempt": attempt,
-                            "engine_diagnostics": diagnostics,
-                            "valid_object_codes": sorted(repair_registry.objects),
-                            "valid_assembly_rules": sorted(repair_registry.rules),
-                            "valid_materials": sorted(repair_registry.materials),
-                            "directive_path": "shared/G_directives/spatial_build_repair.md",
-                            "directive": read_prompt_module(
-                                "shared/G_directives/spatial_build_repair.md"
-                            ),
-                        },
+                        "valid_object_codes": sorted(repair_registry.objects),
+                        "valid_assembly_rules": sorted(repair_registry.rules),
+                        "valid_materials": sorted(repair_registry.materials),
                     },
+                    spatial_output,
+                    self._spatial_repair_diagnostics(spatial_output, graph, diagnostics),
+                    attempt=attempt,
+                    directive_path="shared/G_directives/spatial_build_repair.md",
                 )
         refs = {}
         updated_locations: list[LocationNode] = []
@@ -1118,20 +1103,13 @@ class EnsemblePipeline:
                     raise ValueError(
                         "Beat Agent contract repair failed: " + "; ".join(errors)
                     )
-                output = self._call(
+                output = self._call_targeted_repair(
                     "beat",
-                    {
-                        **scene_context,
-                        "rejected_beat_output": output.model_dump(mode="json"),
-                        "contract_repair": {
-                            "attempt": repair_attempt,
-                            "errors": errors,
-                            "directive_path": "shared/G_directives/beat_repair.md",
-                            "directive": read_prompt_module(
-                                "shared/G_directives/beat_repair.md"
-                            ),
-                        },
-                    },
+                    scene_context,
+                    output,
+                    self._beat_repair_diagnostics(output, errors),
+                    attempt=repair_attempt,
+                    directive_path="shared/G_directives/beat_repair.md",
                 )
             repaired_outputs.append((output, compiled_acts))
         beats: list[BeatNode] = []
@@ -1390,20 +1368,13 @@ class EnsemblePipeline:
                             self._mark_call_downstream(output, "failed", exc)
                             if attempt >= page_attempt_limit:
                                 raise
-                            output = self._call(
+                            output = self._call_targeted_repair(
                                 "page_batch",
-                                {
-                                    **self._phase5_page_context(graph, scene_id),
-                                    "rejected_page_batch_output": output.model_dump(mode="json"),
-                                    "contract_repair": {
-                                        "attempt": attempt,
-                                        "error": str(exc),
-                                        "directive_path": "shared/G_directives/page_batch_repair.md",
-                                        "directive": read_prompt_module(
-                                            "shared/G_directives/page_batch_repair.md"
-                                        ),
-                                    },
-                                },
+                                self._phase5_page_context(graph, scene_id),
+                                output,
+                                self._page_repair_diagnostics(output, exc),
+                                attempt=attempt,
+                                directive_path="shared/G_directives/page_batch_repair.md",
                             )
                     page_outputs.append(output)
                     authoring[scene_id] = output.model_dump(mode="json")
@@ -1418,12 +1389,24 @@ class EnsemblePipeline:
         elif graph.project.scope == "trailer":
             output = self._call("trailer_cut", self._phase5_trailer_context(graph))
             assert isinstance(output, TrailerCutOutput)
-            try:
-                selected_beats = self._validate_trailer_cut_output(output, graph)
-            except ValueError as exc:
-                self._mark_call_downstream(output, "failed", exc)
-                raise
-            self._mark_call_downstream(output, "passed")
+            trailer_attempt_limit = self._attempt_limit(3)
+            for trailer_attempt in range(1, trailer_attempt_limit + 1):
+                try:
+                    selected_beats = self._validate_trailer_cut_output(output, graph)
+                    self._mark_call_downstream(output, "passed")
+                    break
+                except ValueError as exc:
+                    self._mark_call_downstream(output, "failed", exc)
+                    if trailer_attempt >= trailer_attempt_limit:
+                        raise
+                    output = self._call_targeted_repair(
+                        "trailer_cut",
+                        self._phase5_trailer_context(graph),
+                        output,
+                        self._trailer_repair_diagnostics(output, exc),
+                        attempt=trailer_attempt,
+                        directive_path="shared/G_directives/trailer_cut_repair.md",
+                    )
             authoring = output.model_dump(mode="json")
             clips_by_beat = {item.beat_id: item for item in plan.clips}
             plan = replace(
@@ -1532,6 +1515,37 @@ class EnsemblePipeline:
         return tuple(seen_beats)
 
     @staticmethod
+    def _page_repair_diagnostics(output: PageBatchOutput, error: Exception) -> list[dict[str, Any]]:
+        payload = output.model_dump(mode="json")
+        message = str(error)
+        match = re.search(r"page ([a-z0-9_]+)", message, flags=re.IGNORECASE)
+        page_index = next(
+            (
+                index for index, item in enumerate(payload.get("pages") or [])
+                if isinstance(item, dict) and str(item.get("id") or "") == (match.group(1) if match else "")
+            ),
+            None,
+        )
+        lowered = message.lower()
+        if "number" in lowered or "order" in lowered:
+            field = "number"
+        elif "frame" in lowered:
+            field = "frames"
+        elif "beat" in lowered:
+            field = "beats"
+        else:
+            field = "pages"
+        return [
+            {
+                "path": f"/pages/{page_index}/{field}" if page_index is not None else "/pages",
+                "node_id": match.group(1) if match else "page_collection",
+                "field": field,
+                "problem": message,
+                "expected": "Preserve valid page assignments and cover every approved scene beat exactly once.",
+            }
+        ]
+
+    @staticmethod
     def _page_nodes_from_output(output: PageBatchOutput) -> tuple[PageNode, ...]:
         return tuple(
             PageNode(
@@ -1585,6 +1599,39 @@ class EnsemblePipeline:
                 )
             selected.append(beat.beat_id)
         return tuple(selected)
+
+    @staticmethod
+    def _trailer_repair_diagnostics(output: TrailerCutOutput, error: Exception) -> list[dict[str, Any]]:
+        payload = output.model_dump(mode="json")
+        message = str(error)
+        match = re.search(r"slot ([a-z0-9_]+)", message, flags=re.IGNORECASE)
+        slot_index = next(
+            (
+                index for index, item in enumerate(payload.get("slots") or [])
+                if isinstance(item, dict) and str(item.get("role") or "") == (match.group(1) if match else "")
+            ),
+            None,
+        )
+        lowered = message.lower()
+        if "dialogue" in lowered:
+            field = "dialogue_ids"
+        elif "frame" in lowered:
+            field = "reuse_frames"
+        elif "beat" in lowered:
+            field = "beat"
+        elif "source_project" in lowered:
+            field = "source_project"
+        else:
+            field = "slots"
+        return [
+            {
+                "path": f"/slots/{slot_index}/{field}" if slot_index is not None else "/slots",
+                "node_id": match.group(1) if match else "slot_collection",
+                "field": field,
+                "problem": message,
+                "expected": "Preserve approved beat/frame/dialogue IDs and the required three trailer roles.",
+            }
+        ]
 
     def approve_gate(self, name: str, actor: str) -> None:
         graph = self._graph()
@@ -1733,6 +1780,35 @@ class EnsemblePipeline:
             self.client = SyncXAIClient(provider="xai")
         return self.client
 
+    @staticmethod
+    def _evidence_repair_diagnostics(payload: dict[str, Any], error: Exception) -> list[dict[str, Any]]:
+        requested_document = re.search(r"source ([A-Za-z0-9_.:-]+)", str(error))
+        diagnostics: list[dict[str, Any]] = []
+
+        def visit(value: Any, path: str) -> None:
+            if isinstance(value, dict):
+                if "document_id" in value and "excerpt" in value:
+                    document_id = str(value.get("document_id") or "")
+                    if requested_document is None or document_id == requested_document.group(1):
+                        diagnostics.append(
+                            {
+                                "path": f"{path}/excerpt",
+                                "node_id": document_id,
+                                "field": "excerpt",
+                                "problem": str(error),
+                                "expected": "An exact contiguous substring of the frozen source document.",
+                            }
+                        )
+                for key, nested in value.items():
+                    token = str(key).replace("~", "~0").replace("/", "~1")
+                    visit(nested, f"{path}/{token}")
+            elif isinstance(value, list):
+                for index, nested in enumerate(value):
+                    visit(nested, f"{path}/{index}")
+
+        visit(payload, "")
+        return diagnostics
+
     def _call(self, role: str, context: dict[str, Any]) -> ContractModel:
         stack = self._stack(role)
         request_context = context
@@ -1812,6 +1888,18 @@ class EnsemblePipeline:
                     call_stack_hash=call_stack_hash,
                     extra_prompt_paths=extra_prompt_paths,
                 )
+                if attempt >= attempt_limit:
+                    continue
+                diagnostics = self._evidence_repair_diagnostics(payload, exc)
+                if diagnostics:
+                    return self._call_targeted_repair(
+                        role,
+                        context,
+                        result,
+                        diagnostics,
+                        attempt=attempt,
+                        directive_path="shared/G_directives/evidence_repair.md",
+                    )
                 request_context = {
                     **context,
                     "rejected_output": payload,
@@ -1843,6 +1931,208 @@ class EnsemblePipeline:
         assert last_error is not None
         raise last_error
 
+    @staticmethod
+    def _json_pointer_tokens(path: str) -> list[str]:
+        if not isinstance(path, str) or not path.startswith("/"):
+            raise ValueError(f"repair path must be an absolute JSON Pointer: {path!r}")
+        return [token.replace("~1", "/").replace("~0", "~") for token in path[1:].split("/")]
+
+    @classmethod
+    def _json_pointer_get(cls, value: Any, path: str) -> Any:
+        current = value
+        for token in cls._json_pointer_tokens(path):
+            if isinstance(current, list):
+                current = current[int(token)]
+            elif isinstance(current, dict):
+                current = current[token]
+            else:
+                raise KeyError(path)
+        return current
+
+    @classmethod
+    def _apply_targeted_repair_patches(
+        cls,
+        original: dict[str, Any],
+        repair: TargetedRepairOutput,
+        diagnostics: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        allowed_paths = {
+            str(item.get("path") or "")
+            for item in diagnostics
+            if str(item.get("path") or "").startswith("/")
+        }
+        if not allowed_paths:
+            raise ValueError("targeted repair has no machine-addressable field paths")
+        result = json.loads(json.dumps(original, ensure_ascii=False))
+        for patch in repair.patches:
+            if patch.path not in allowed_paths:
+                raise ValueError(
+                    f"targeted repair path {patch.path!r} was not listed in the repair sheet"
+                )
+            tokens = cls._json_pointer_tokens(patch.path)
+            if not tokens:
+                raise ValueError("targeted repair cannot replace the entire output")
+            parent: Any = result
+            for token in tokens[:-1]:
+                if isinstance(parent, list):
+                    parent = parent[int(token)]
+                elif isinstance(parent, dict) and token in parent:
+                    parent = parent[token]
+                else:
+                    raise ValueError(f"targeted repair parent path is missing: {patch.path}")
+            leaf = tokens[-1]
+            if patch.operation == "replace":
+                if isinstance(parent, list):
+                    parent[int(leaf)] = patch.value
+                elif isinstance(parent, dict) and leaf in parent:
+                    parent[leaf] = patch.value
+                else:
+                    raise ValueError(f"targeted repair replace path is missing: {patch.path}")
+            elif patch.operation == "add":
+                if isinstance(parent, list):
+                    if leaf == "-":
+                        parent.append(patch.value)
+                    else:
+                        parent.insert(int(leaf), patch.value)
+                elif isinstance(parent, dict):
+                    parent[leaf] = patch.value
+                else:
+                    raise ValueError(f"targeted repair add parent is invalid: {patch.path}")
+            elif patch.operation == "remove":
+                if isinstance(parent, list):
+                    parent.pop(int(leaf))
+                elif isinstance(parent, dict) and leaf in parent:
+                    del parent[leaf]
+                else:
+                    raise ValueError(f"targeted repair remove path is invalid: {patch.path}")
+        return result
+
+    @classmethod
+    def _repair_sheet(
+        cls,
+        output: ContractModel,
+        diagnostics: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        serialized = output.model_dump(mode="json")
+        sheet: list[dict[str, Any]] = []
+        for item in diagnostics:
+            entry = dict(item)
+            path = str(entry.get("path") or "")
+            if path.startswith("/"):
+                try:
+                    entry["current_value"] = cls._json_pointer_get(serialized, path)
+                except (KeyError, IndexError, TypeError, ValueError):
+                    entry["current_value"] = None
+            sheet.append(entry)
+        return sheet
+
+    def _call_targeted_repair(
+        self,
+        role: str,
+        base_context: dict[str, Any],
+        output: ContractModel,
+        diagnostics: list[dict[str, Any]],
+        *,
+        attempt: int,
+        directive_path: str,
+    ) -> ContractModel:
+        """Ask for and apply only explicitly diagnosed JSON-pointer edits."""
+        if not diagnostics:
+            raise ValueError("targeted repair requires at least one diagnostic")
+        stack = self._stack(role)
+        repair_contract = "targeted_repair_schema"
+        repair_schema = schema_for(repair_contract)
+        repair_directive = read_prompt_module("shared/G_directives/targeted_field_repair.md")
+        stage_directive = read_prompt_module(directive_path)
+        request_context = {
+            **base_context,
+            "targeted_repair": {
+                "attempt": attempt,
+                "original_contract": stack.contract_name,
+                "directive_path": directive_path,
+                "directive": stage_directive,
+                "repair_protocol_path": "shared/G_directives/targeted_field_repair.md",
+                "repair_sheet": self._repair_sheet(output, diagnostics),
+            },
+        }
+        with self._call_lock:
+            self._call_sequence += 1
+            sequence = self._call_sequence
+        artifact_relative = f"reports/agent_outputs/{sequence:03d}_{role}_targeted-repair-{attempt}.json"
+        usage: dict[str, Any] = {}
+        extra_prompt_paths = self._context_prompt_paths(request_context) + (
+            "shared/G_directives/targeted_field_repair.md",
+        )
+        extra_prompt_paths = tuple(dict.fromkeys(extra_prompt_paths))
+        call_stack_hash = _sha(
+            {
+                "base": stack.stack_hash,
+                "contract": repair_contract,
+                "extraModules": [
+                    (path, prompt_module_hash(path)) for path in extra_prompt_paths
+                ],
+            }
+        )
+
+        def capture_usage(value: dict[str, Any]) -> None:
+            usage.update(value)
+
+        project = self._graph().project
+        with activate_usage_context(
+            project_id=project.project_id,
+            team_id=str(self.config.get("teamId") or os.getenv("MORPHEUSWIRE_CURRENT_TEAM_ID") or "") or None,
+            user_id=str(self.config.get("ownerUserId") or os.getenv("MORPHEUSWIRE_CURRENT_USER_ID") or "") or None,
+            run_id=str(self.config.get("runId") or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID") or "") or None,
+            phase=ROLE_PHASES[role],
+            handler=f"ensemble.{role}.targeted_repair",
+            tier=project.creativity,
+        ), generation_ledger(output_asset_path=artifact_relative, phase=ROLE_PHASES[role]):
+            payload = self._client().generate_json(
+                schema=repair_schema,
+                prompt=(
+                    f"{stack.context_preamble}\n\n"
+                    "<context_json>\n"
+                    f"{json.dumps(request_context, ensure_ascii=False, separators=(',', ':'))}\n"
+                    "</context_json>\n\n"
+                    f"{repair_directive}\n\n{stage_directive}"
+                ),
+                system_prompt=(
+                    f"{stack.system_prompt}\n\n"
+                    "The original response contract remains the authority for field values, "
+                    "but this call must emit only targeted_repair_schema patches."
+                ),
+                model=self.model,
+                task_hint=f"ensemble.{role}.targeted_repair",
+                temperature=0.0,
+                max_tokens=8192,
+                cache_key=f"{project.project_id}:{role}:targeted-repair:{attempt}:{_sha(diagnostics)[:16]}",
+                schema_name=repair_contract,
+                usage_callback=capture_usage,
+            )
+        repair = validate_contract(repair_contract, payload)
+        assert isinstance(repair, TargetedRepairOutput)
+        patched_payload = self._apply_targeted_repair_patches(
+            output.model_dump(mode="json"), repair, diagnostics
+        )
+        patched = validate_contract(stack.contract_name, patched_payload)
+        self._validate_source_evidence(patched.model_dump(mode="json"))
+        self._record_call(
+            stack,
+            sequence=sequence,
+            artifact_relative=artifact_relative,
+            role=role,
+            attempt=attempt,
+            accepted=True,
+            payload=payload,
+            usage=usage,
+            call_stack_hash=call_stack_hash,
+            extra_prompt_paths=extra_prompt_paths,
+            schema_name=repair_contract,
+        )
+        with self._call_lock:
+            self._result_call_sequences[id(patched)] = sequence
+        return patched
+
     def _record_call(
         self,
         stack: PromptStack,
@@ -1856,11 +2146,13 @@ class EnsemblePipeline:
         usage: dict[str, Any],
         call_stack_hash: str,
         extra_prompt_paths: tuple[str, ...],
+        schema_name: str | None = None,
     ) -> None:
+        recorded_schema = schema_name or stack.contract_name
         call = AgentCall(
             sequence=sequence,
             role=role,
-            schema=stack.contract_name,
+            schema=recorded_schema,
             stack_hash=call_stack_hash,
             model=str(usage.get("model") or self.model),
             attempt=attempt,
@@ -1902,7 +2194,7 @@ class EnsemblePipeline:
                     for path in (*stack.source_paths, *extra_prompt_paths)
                 ],
                 "validation": {
-                    "schema": stack.contract_name,
+                    "schema": recorded_schema,
                     "contractAccepted": accepted,
                     "exactSourceEvidenceChecked": True,
                 },
@@ -2241,6 +2533,188 @@ class EnsemblePipeline:
         if problems:
             raise ValueError("Spatial BUILD coverage: " + "; ".join(problems))
         return records, documents
+
+    @staticmethod
+    def _prop_repair_diagnostics(output: PropAgentOutput) -> list[dict[str, Any]]:
+        payload = output.model_dump(mode="json")
+        props = payload.get("props") if isinstance(payload.get("props"), list) else []
+        diagnostics: list[dict[str, Any]] = []
+        ids = [str(item.get("id") or "") for item in props if isinstance(item, dict)]
+        for index, item in enumerate(props):
+            if not isinstance(item, dict):
+                continue
+            prop_id = str(item.get("id") or f"props[{index}]")
+            if not item.get("states"):
+                diagnostics.append({
+                    "path": f"/props/{index}/states",
+                    "node_id": prop_id,
+                    "field": "states",
+                    "problem": "Every prop requires at least one explicit state.",
+                    "expected": "A non-empty list of PropStateOutput objects.",
+                })
+            if ids.count(str(item.get("id") or "")) > 1 or not re.fullmatch(r"prop_[a-z0-9_]+", str(item.get("id") or "")):
+                diagnostics.append({
+                    "path": f"/props/{index}/id",
+                    "node_id": prop_id,
+                    "field": "id",
+                    "problem": "Prop ID must be unique and match prop_[a-z0-9_]+.",
+                    "expected": "A unique lowercase prop_* ID.",
+                })
+        return diagnostics
+
+    @staticmethod
+    def _scene_repair_diagnostics(
+        output: dict[str, Any],
+        errors: list[str],
+    ) -> list[dict[str, Any]]:
+        scenes = output.get("scenes") if isinstance(output.get("scenes"), list) else []
+        diagnostics: list[dict[str, Any]] = []
+        for error in errors:
+            lowered = error.lower()
+            match = re.search(r"(scene_[a-z0-9_]+)", error)
+            index = next(
+                (
+                    position
+                    for position, item in enumerate(scenes)
+                    if isinstance(item, dict) and str(item.get("id") or "") == (match.group(1) if match else "")
+                ),
+                None,
+            )
+            if "dialogue speaker" in lowered:
+                field = "dialogue"
+            elif "sublocation" in lowered:
+                field = "sublocations"
+            elif "location" in lowered:
+                field = "locations"
+            elif "event" in lowered:
+                field = "events"
+            elif "narrative" in lowered:
+                field = "narrative"
+            elif "prop" in lowered:
+                field = "props_present"
+            elif "cast" in lowered:
+                field = "cast_present"
+            else:
+                field = "events" if "coverage" in lowered else "narrative"
+            path = f"/scenes/{index}/{field}" if index is not None else "/scenes"
+            diagnostics.append({
+                "path": path,
+                "node_id": match.group(1) if match else "scene_collection",
+                "field": field,
+                "problem": error,
+                "expected": "Use only approved IDs and preserve valid neighboring fields.",
+            })
+        return diagnostics
+
+    @staticmethod
+    def _beat_repair_diagnostics(output: BeatAgentOutput, errors: list[str]) -> list[dict[str, Any]]:
+        payload = output.model_dump(mode="json")
+        beats = payload.get("beats") if isinstance(payload.get("beats"), list) else []
+        diagnostics: list[dict[str, Any]] = []
+        for error in errors:
+            lowered = error.lower()
+            beat_match = re.search(r"beat ([a-z0-9_]+)", error, flags=re.IGNORECASE)
+            beat_id = beat_match.group(1) if beat_match else ""
+            index = next(
+                (
+                    position for position, item in enumerate(beats)
+                    if isinstance(item, dict) and str(item.get("id") or "") == beat_id
+                ),
+                None,
+            )
+            if "spatiallang" in lowered or "act" in lowered:
+                field = "act/lines"
+            elif "dialogue" in lowered:
+                field = "dialogue_ids"
+            elif "cast" in lowered:
+                field = "cast_states"
+            elif "prop" in lowered:
+                field = "prop_states"
+            elif "sublocation" in lowered:
+                field = "sublocation_id"
+            elif "location" in lowered:
+                field = "location_id"
+            elif "order" in lowered:
+                field = "order"
+            else:
+                field = "beats"
+            path = f"/beats/{index}/{field.replace('/', '/') }" if index is not None else "/beats"
+            diagnostics.append({
+                "path": path,
+                "node_id": beat_id or "beat_collection",
+                "field": field,
+                "problem": error,
+                "expected": "Preserve approved scene scope, IDs, and compilable A statements.",
+            })
+        return diagnostics
+
+    @staticmethod
+    def _spatial_repair_diagnostics(
+        output: ContractModel,
+        graph: NarrativeGraphV5,
+        diagnostics: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        records = output.model_dump(mode="json").get("locations_3d") or []
+        result: list[dict[str, Any]] = []
+        for diagnostic in diagnostics:
+            message = str(diagnostic.get("message") or diagnostic.get("error") or diagnostic)
+            location_id = next(
+                (
+                    location.location_id
+                    for location in graph.locations
+                    if location.location_id in message
+                ),
+                "",
+            )
+            index = next(
+                (
+                    position for position, item in enumerate(records)
+                    if isinstance(item, dict) and str(item.get("location_id") or "") == location_id
+                ),
+                None,
+            )
+            if "critical prop" in message.lower() and index is not None:
+                prop_match = re.search(r"critical prop ([a-z0-9_]+)", message, flags=re.IGNORECASE)
+                prop_id = prop_match.group(1) if prop_match else "critical_prop"
+                result.extend(
+                    [
+                        {
+                            "path": f"/locations_3d/{index}/prop_placements/-",
+                            "node_id": location_id,
+                            "field": "prop_placements",
+                            "problem": message,
+                            "expected": f"Add a placement for approved prop {prop_id}.",
+                        },
+                        {
+                            "path": f"/locations_3d/{index}/build_source",
+                            "node_id": location_id,
+                            "field": "build_source",
+                            "problem": message,
+                            "expected": f"Declare a P entity for approved prop {prop_id} in the BUILD source.",
+                        },
+                    ]
+                )
+            elif index is not None:
+                result.append(
+                    {
+                        "path": f"/locations_3d/{index}/build_source",
+                        "node_id": location_id,
+                        "field": "build_source",
+                        "problem": message,
+                        "expected": "A compilable BUILD source using the approved graph IDs.",
+                    }
+                )
+            else:
+                result.append(
+                    {
+                        "path": "/locations_3d",
+                        "node_id": "location_collection",
+                        "field": "locations_3d",
+                        "problem": message,
+                        "expected": "Exactly one valid record for every approved location.",
+                    }
+                )
+        return result
 
     @staticmethod
     def _phase1_scene_reference_errors(

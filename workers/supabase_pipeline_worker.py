@@ -201,6 +201,18 @@ STUCK_PROGRESS_PHASES = _parse_int_set_csv(
     os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_PHASES") or "3,4,5,6",
     default={3, 4, 5, 6},
 )
+STUCK_PROGRESS_RECOVERY_LIMIT = max(
+    0,
+    int(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_RECOVERY_LIMIT") or "2"),
+)
+STUCK_PROGRESS_REQUEUE_DELAY_SECONDS = max(
+    10.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_DELAY_SECONDS") or "30"),
+)
+ARTIFACT_PROGRESS_PROBE_INTERVAL_SECONDS = max(
+    1.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_ARTIFACT_PROGRESS_PROBE_INTERVAL_SECONDS") or "5"),
+)
 
 
 def _build_worker_name() -> str:
@@ -1078,6 +1090,122 @@ def _read_json_file(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
+    """Return durable artifact evidence for a running media phase.
+
+    Markers are the fastest signal, but they are not the only signal: native
+    handlers can be inside a provider call while already-written files are the
+    only observable progress. This bounded, phase-specific probe gives the
+    watchdog an independent semantic signal and survives a marker regression.
+    """
+    graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
+    expected_paths: list[str] = []
+    recorded_paths: set[str] = set()
+    if target_phase == 3:
+        expected_paths.append("graph/narrative_graph.v5.json")
+    elif target_phase == 4:
+        for cast in graph.get("cast") or []:
+            if not isinstance(cast, dict):
+                continue
+            cast_id = str(cast.get("cast_id") or cast.get("castId") or "").strip()
+            states = cast.get("states") if isinstance(cast.get("states"), list) else []
+            if cast_id:
+                expected_paths.append(f"cast/composites/{cast_id}_ref.png")
+                if states and isinstance(states[0], dict):
+                    recorded_paths.update(str(item) for item in states[0].get("reference_artifact_ids") or [])
+                for state in states[1:]:
+                    if isinstance(state, dict):
+                        state_id = str(state.get("state_id") or state.get("stateId") or "").strip()
+                        if state_id:
+                            expected_paths.append(f"cast/variants/{cast_id}_{state_id}.png")
+                            recorded_paths.update(str(item) for item in state.get("reference_artifact_ids") or [])
+        for prop in graph.get("props") or []:
+            if isinstance(prop, dict):
+                prop_id = str(prop.get("prop_id") or prop.get("propId") or "").strip()
+                if prop_id:
+                    expected_paths.append(f"props/generated/{prop_id}.png")
+                    states = prop.get("states") if isinstance(prop.get("states"), list) else []
+                    if states and isinstance(states[0], dict):
+                        recorded_paths.update(str(item) for item in states[0].get("reference_artifact_ids") or [])
+        for location in graph.get("locations") or []:
+            if isinstance(location, dict):
+                location_id = str(location.get("location_id") or location.get("locationId") or "").strip()
+                if location_id:
+                    expected_paths.append(f"locations/primary/{location_id}.png")
+                    spatial = location.get("spatial") if isinstance(location.get("spatial"), dict) else {}
+                    recorded_paths.update(str(item) for item in spatial.get("grid_artifact_ids") or [])
+    elif target_phase == 5:
+        for beat in graph.get("beats") or []:
+            if not isinstance(beat, dict):
+                continue
+            slot = beat.get("timeline_slot") or beat.get("timelineSlot") or {}
+            for frame in (slot.get("frames") or []) if isinstance(slot, dict) else []:
+                if isinstance(frame, dict):
+                    frame_id = str(frame.get("frame_id") or frame.get("frameId") or "").strip()
+                    if frame_id:
+                        expected_paths.append(f"frames/composed/{frame_id}_gen.png")
+                        recorded = str(frame.get("image_artifact_id") or frame.get("imageArtifactId") or "").strip()
+                        if recorded:
+                            recorded_paths.add(recorded)
+    elif target_phase >= 6:
+        for clip in graph.get("video_clips") or []:
+            if isinstance(clip, dict):
+                artifact = str(clip.get("video_artifact_id") or clip.get("videoArtifactId") or "").strip()
+                hero = str(clip.get("hero_frame_id") or clip.get("heroFrameId") or "").strip()
+                if artifact:
+                    recorded_paths.add(artifact)
+                if hero:
+                    expected_paths.append(f"video/clips/{hero}.mp4")
+
+    expected_paths = list(dict.fromkeys(expected_paths))
+    done = 0
+    bytes_total = 0
+    latest_mtime_ns = 0
+    expected_absolute = {project_dir / relative for relative in expected_paths}
+    for relative in expected_paths:
+        path = project_dir / relative
+        if not path.is_file() and relative not in recorded_paths:
+            continue
+        done += 1
+        try:
+            if path.is_file():
+                stat = path.stat()
+                bytes_total += int(stat.st_size)
+                latest_mtime_ns = max(latest_mtime_ns, int(stat.st_mtime_ns))
+        except OSError:
+            continue
+
+    roots = {
+        3: ("graph",),
+        4: ("cast", "props", "locations"),
+        5: ("frames/composed",),
+        6: ("video/clips",),
+    }.get(target_phase, ())
+    file_count = 0
+    for root in roots:
+        directory = project_dir / root
+        if not directory.is_dir():
+            continue
+        try:
+            for path in directory.rglob("*"):
+                if not path.is_file() or path.name.startswith((".", "tmp", ".tmp")):
+                    continue
+                file_count += 1
+                stat = path.stat()
+                bytes_total += int(stat.st_size) if path not in expected_absolute else 0
+                latest_mtime_ns = max(latest_mtime_ns, int(stat.st_mtime_ns))
+        except OSError:
+            continue
+    return {
+        "phase": int(target_phase),
+        "done": done,
+        "expected": len(expected_paths),
+        "fileCount": file_count,
+        "bytes": bytes_total,
+        "latestMtimeNs": latest_mtime_ns,
+    }
+
+
 def _worker_project_frame_budget(project_dir: Path) -> int | None:
     config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
     manifest = _read_json_file(project_dir / "project_manifest.json")
@@ -1475,6 +1603,8 @@ class JobProgressState:
             "action": fields.get("action", ""),
             "model": fields.get("model", ""),
             "detail": fields.get("detail", ""),
+            "done": _safe_marker_int(fields.get("done"), 0),
+            "total": _safe_marker_int(fields.get("total"), 0),
             "startedAt": _utc_iso(),
         }
         self.dirty = True
@@ -1589,6 +1719,8 @@ class StuckProgressWatchdog:
             "status": str(value.get("status") or ""),
             "path": str(value.get("path") or ""),
             "attempts": value.get("attempts"),
+            "done": value.get("done"),
+            "total": value.get("total"),
         }
 
     def signature(
@@ -1617,6 +1749,7 @@ class StuckProgressWatchdog:
             "lastCompleted": self._stable_activity(payload.get("lastCompleted")),
             "completedCount": int(payload.get("completedCount") or 0),
             "failedCount": int(payload.get("failedCount") or 0),
+            "artifactProgress": payload.get("artifactProgress") if isinstance(payload, dict) else None,
         }
         return json.dumps(stable, sort_keys=True, separators=(",", ":"))
 
@@ -4147,6 +4280,8 @@ async def _run_claimed_job_body(
     next_sync_not_before = 0.0
     sync_failures = 0
     last_hosted_stage_heartbeat = 0.0
+    artifact_progress: dict[str, Any] = {}
+    next_artifact_probe_at = 0.0
     try:
         while not wait_task.done():
             current = await _current_job_row(persistence, project_id, job_key)
@@ -4225,6 +4360,28 @@ async def _run_claimed_job_body(
 
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
             payload = progress_state.snapshot_payload(target_phase=target_phase)
+            probe_now = time.monotonic()
+            if probe_now >= next_artifact_probe_at:
+                try:
+                    artifact_progress = _artifact_progress(project_dir, target_phase)
+                except Exception as artifact_exc:  # pragma: no cover - defensive observability path
+                    log_exception(
+                        LOGGER,
+                        "worker_artifact_progress_probe_failed",
+                        artifact_exc,
+                        level=logging.WARNING,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                    )
+                    artifact_progress = {}
+                next_artifact_probe_at = probe_now + ARTIFACT_PROGRESS_PROBE_INTERVAL_SECONDS
+            if artifact_progress:
+                payload["artifactProgress"] = artifact_progress
+                payload["completedCount"] = max(
+                    int(payload.get("completedCount") or 0),
+                    int(artifact_progress.get("done") or 0),
+                )
             # Promote the most useful runtime context into the visible message
             # so the UI's primary line stays informative without forcing the
             # frontend to dig through the payload. Falls back to the
@@ -4237,6 +4394,11 @@ async def _run_claimed_job_body(
                 display_message = f"{message} · {action} {target_label}".strip(" ·")
             elif progress_state.sub_stage and progress_state.sub_stage.get("label"):
                 display_message = f"{message} · {progress_state.sub_stage['label']}".strip(" ·")
+            if not progress_state.current_activity and not progress_state.sub_stage and artifact_progress and artifact_progress.get("expected"):
+                display_message = (
+                    f"{message} - artifacts "
+                    f"{artifact_progress.get('done', 0)}/{artifact_progress.get('expected', 0)}"
+                )
             is_stuck, stuck_idle_seconds, stuck_signature = stuck_watchdog.observe(
                 active_phase=active_phase,
                 progress=progress,
@@ -4261,6 +4423,24 @@ async def _run_claimed_job_body(
                 with suppress(Exception):
                     await asyncio.gather(stdout_task, stderr_task)
 
+                prior_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                prior_stuck_recoveries = _safe_marker_int(
+                    str(prior_payload.get("stuckRecoveryCount") or prior_payload.get("stuck_recovery_count") or "0"),
+                    0,
+                )
+                stuck_recovery_count = prior_stuck_recoveries + 1
+                stuck_recovery_exhausted = stuck_recovery_count > STUCK_PROGRESS_RECOVERY_LIMIT
+                stuck_status = "error" if stuck_recovery_exhausted else "queued"
+                stuck_message = (
+                    "Pipeline stopped after "
+                    f"{stuck_recovery_count} stalled progress recoveries; "
+                    "check provider and worker health before retrying."
+                    if stuck_recovery_exhausted
+                    else (
+                        "Recovered stalled job; queued to hydrate checkpoints and resume "
+                        f"(recovery {stuck_recovery_count}/{STUCK_PROGRESS_RECOVERY_LIMIT})."
+                    )
+                )
                 stuck_payload = _clear_dispatch_revision_metadata(dict(payload))
                 stuck_payload.update(
                     {
@@ -4270,6 +4450,11 @@ async def _run_claimed_job_body(
                         "stuck_idle_seconds": int(stuck_idle_seconds),
                         "stuck_threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
                         "stuck_signature": stuck_signature,
+                        "stuckRecoveryCount": stuck_recovery_count,
+                        "stuckRecoveryLimit": STUCK_PROGRESS_RECOVERY_LIMIT,
+                        "stuck_recovery_count": stuck_recovery_count,
+                        "stuck_recovery_limit": STUCK_PROGRESS_RECOVERY_LIMIT,
+                        "stuck_recovery_exhausted": stuck_recovery_exhausted,
                         "rehydrate_hint": (
                             "Next claim will hydrate checkpointed project state "
                             "and resume missing work."
@@ -4285,15 +4470,21 @@ async def _run_claimed_job_body(
                     await persistence.update_pipeline_job(
                         project_id=project_id,
                         job_key=job_key,
-                        status="queued",
+                        status=stuck_status,
                         progress=progress,
-                        message="Recovered stalled job; queued to hydrate checkpoints and resume.",
+                        message=stuck_message,
                         active_phase=active_phase,
                         target_phase=target_phase,
                         payload=stuck_payload,
                         worker_name=None,
                         owner_user_id=owner_user_id,
                         owner_email=str(job.get("owner_email") or "").strip() or None,
+                        next_eligible_at=(
+                            datetime.now(timezone.utc)
+                            + timedelta(seconds=STUCK_PROGRESS_REQUEUE_DELAY_SECONDS)
+                        ).isoformat()
+                        if not stuck_recovery_exhausted
+                        else None,
                     )
                 except Exception as queue_exc:
                     log_exception(
@@ -4367,7 +4558,7 @@ async def _run_claimed_job_body(
                         event="worker_job_stuck_requeued",
                         level="warning",
                         job_key=job_key,
-                        message="Recovered job after semantic progress heartbeat went stale.",
+                        message=stuck_message,
                         details={
                             "active_phase": active_phase,
                             "target_phase": target_phase,
@@ -4375,8 +4566,28 @@ async def _run_claimed_job_body(
                             "idle_seconds": int(stuck_idle_seconds),
                             "threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
                             "worker_name": WORKER_NAME,
+                            "recovery_count": stuck_recovery_count,
+                            "recovery_limit": STUCK_PROGRESS_RECOVERY_LIMIT,
+                            "recovery_exhausted": stuck_recovery_exhausted,
+                            "artifact_progress": artifact_progress,
                         },
                     )
+                if usage_handle is not None and tracker is not None:
+                    with suppress(Exception):
+                        await tracker.complete_job(
+                            usage_handle,
+                            status="failed" if stuck_recovery_exhausted else "interrupted",
+                            metadata={
+                                "reason": (
+                                    "stuck_progress_limit_exceeded"
+                                    if stuck_recovery_exhausted
+                                    else "stuck_progress_requeued"
+                                ),
+                                "recovery_count": stuck_recovery_count,
+                                "recovery_limit": STUCK_PROGRESS_RECOVERY_LIMIT,
+                                "artifact_progress": artifact_progress,
+                            },
+                        )
                 return
             # Ownership-conditional heartbeat (filtered PATCH on
             # worker_name + status='running'). A blind upsert here used to

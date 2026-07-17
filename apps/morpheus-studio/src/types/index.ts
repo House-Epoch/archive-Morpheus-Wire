@@ -601,6 +601,15 @@ export interface WorkerLastCompleted {
   completedAt?: string;
 }
 
+export interface WorkerArtifactProgress {
+  phase: number;
+  done: number;
+  expected: number;
+  fileCount?: number;
+  bytes?: number;
+  latestMtimeNs?: number;
+}
+
 // CONCURRENCY_ROADMAP F3 — structured counter emitted alongside the
 // opaque `message` string. Rendered as "17/26 frames" next to the
 // progress bar so the UI doesn't have to regex the message.
@@ -657,6 +666,10 @@ export interface WorkerStatus {
   lastCompleted?: WorkerLastCompleted | null;
   completedCount?: number;
   failedCount?: number;
+  // Durable filesystem/graph evidence used when a provider call emits no
+  // marker. This is independent from the worker heartbeat and helps the UI
+  // distinguish live artifact progress from a merely alive process.
+  artifactProgress?: WorkerArtifactProgress | null;
   phaseStartedAt?: string | null;
   // F3: structured {kind, done, expected} counter for enumerable
   // phases. Null for non-enumerable phases (verify, export).

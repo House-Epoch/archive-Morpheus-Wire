@@ -8568,6 +8568,10 @@ button.nav-credits-badge:hover {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.entity-grid.entity-grid-locations-base {
+  grid-template-columns: 1fr;
+}
+
 /* ──────────────────────────────────────────────────────────────────────
    Location cardinal-cell grid — the four dissected directional views
    (north, east, west, south) surfaced per location AND per sub-location.

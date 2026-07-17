@@ -21,6 +21,11 @@ from typing import Any, Callable
 from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan, narrative_beat_order
 from pipeline.ensemble.prompt_stack import read_prompt_module
 from pipeline.graph.v5.models import NarrativeGraphV5, VideoClipNode
+from pipeline.graph.progress_markers import (
+    emit_activity,
+    emit_checkpoint,
+    emit_substage,
+)
 from pipeline.handlers import get_handler
 from pipeline.handlers.models import (
     CastImageInput,
@@ -53,6 +58,49 @@ class MediaRenderReport:
 
 def _fields_line(values: dict[str, str]) -> str:
     return ", ".join(f"{key} {value}" for key, value in values.items() if value)
+
+
+@dataclass
+class _RenderProgress:
+    """Emit durable item-level progress for the worker bridge."""
+
+    phase: int
+    stage: str
+    label: str
+    total: int
+    done: int = 0
+
+    def __post_init__(self) -> None:
+        emit_substage(phase=self.phase, stage=self.stage, label=self.label, total=self.total)
+
+    def start(self, *, kind: str, item_id: str, action: str) -> None:
+        emit_activity(
+            kind=kind,
+            id=item_id,
+            action=action,
+            done=self.done,
+            total=self.total,
+        )
+
+    def finish(
+        self,
+        *,
+        kind: str,
+        item_id: str,
+        status: str,
+        path: str = "",
+        error_type: str = "",
+    ) -> None:
+        self.done += 1
+        emit_checkpoint(
+            kind=kind,
+            id=item_id,
+            status=status,
+            path=path,
+            error_type=error_type,
+            done=self.done,
+            total=self.total,
+        )
 
 
 class EnsembleMediaRuntime:
@@ -117,6 +165,7 @@ class EnsembleMediaRuntime:
             for slot in (authoring.get("slots") or [])
             if isinstance(slot, dict) and str(slot.get("beat") or "").strip()
         }
+
         if not selected_beats:
             return plan
         return replace(
@@ -138,9 +187,13 @@ class EnsembleMediaRuntime:
 
     async def render_references(self) -> MediaRenderReport:
         report = MediaRenderReport(operation="reference_build")
-        await self._render_cast_references(report)
-        await self._render_prop_references(report)
-        await self._render_location_references(report)
+        graph = self._graph()
+        total = sum(max(1, len(cast.states)) for cast in graph.cast)
+        total += len(graph.props) + len(graph.locations)
+        progress = _RenderProgress(4, "references", "Rendering entity references", total)
+        await self._render_cast_references(report, progress)
+        await self._render_prop_references(report, progress)
+        await self._render_location_references(report, progress)
         self.pipeline._save_graph()
         return report
 
@@ -162,11 +215,17 @@ class EnsembleMediaRuntime:
         )
         return "\n".join(lines)
 
-    async def _render_cast_references(self, report: MediaRenderReport) -> None:
+    async def _render_cast_references(
+        self,
+        report: MediaRenderReport,
+        progress: _RenderProgress | None = None,
+    ) -> None:
         graph = self._graph()
         media_style, _ = self._style()
         for cast in graph.cast:
             base_state = cast.states[0] if cast.states else None
+            if progress:
+                progress.start(kind="cast", item_id=cast.cast_id, action="reference")
             composite_rel = f"cast/composites/{cast.cast_id}_ref.png"
             composite = self.project_dir / composite_rel
             # The graph record is the idempotency authority: the worker's
@@ -189,16 +248,27 @@ class EnsembleMediaRuntime:
                     )
                 if not output.image_path:
                     report.failures.append(f"cast:{cast.cast_id}")
+                    if progress:
+                        progress.finish(kind="cast", item_id=cast.cast_id, status="failed", error_type="empty_output")
                     continue
                 report.rendered.append(composite_rel)
             else:
                 report.skipped.append(composite_rel)
             if base_state is not None and composite_rel not in base_state.reference_artifact_ids:
                 base_state.reference_artifact_ids.append(composite_rel)
+            if progress:
+                progress.finish(
+                    kind="cast",
+                    item_id=cast.cast_id,
+                    status="succeeded",
+                    path=composite_rel,
+                )
             # Per-state wardrobe variants beyond the base state.
             for state in cast.states[1:]:
                 variant_rel = f"cast/variants/{cast.cast_id}_{state.state_id}.png"
                 variant = self.project_dir / variant_rel
+                if progress:
+                    progress.start(kind="cast_state", item_id=f"{cast.cast_id}:{state.state_id}", action="reference")
                 if not variant.exists() and variant_rel not in state.reference_artifact_ids:
                     handler = self._handler("cast_image")
                     async with handler:
@@ -212,6 +282,13 @@ class EnsembleMediaRuntime:
                         )
                     if not output.image_path:
                         report.failures.append(f"cast:{cast.cast_id}:{state.state_id}")
+                        if progress:
+                            progress.finish(
+                                kind="cast_state",
+                                item_id=f"{cast.cast_id}:{state.state_id}",
+                                status="failed",
+                                error_type="empty_output",
+                            )
                         continue
                     self._relocate(Path(output.image_path), variant)
                     report.rendered.append(variant_rel)
@@ -219,14 +296,27 @@ class EnsembleMediaRuntime:
                     report.skipped.append(variant_rel)
                 if variant_rel not in state.reference_artifact_ids:
                     state.reference_artifact_ids.append(variant_rel)
+                if progress:
+                    progress.finish(
+                        kind="cast_state",
+                        item_id=f"{cast.cast_id}:{state.state_id}",
+                        status="succeeded",
+                        path=variant_rel,
+                    )
 
-    async def _render_prop_references(self, report: MediaRenderReport) -> None:
+    async def _render_prop_references(
+        self,
+        report: MediaRenderReport,
+        progress: _RenderProgress | None = None,
+    ) -> None:
         graph = self._graph()
         media_style, style = self._style()
         template = read_prompt_module("shared/R_templates/ref_prop.md")
         for prop in graph.props:
             target_rel = f"props/generated/{prop.prop_id}.png"
             target = self.project_dir / target_rel
+            if progress:
+                progress.start(kind="prop", item_id=prop.prop_id, action="reference")
             already_recorded = bool(
                 prop.states and target_rel in prop.states[0].reference_artifact_ids
             )
@@ -251,11 +341,15 @@ class EnsembleMediaRuntime:
                     )
                 if not output.image_path:
                     report.failures.append(f"prop:{prop.prop_id}")
+                    if progress:
+                        progress.finish(kind="prop", item_id=prop.prop_id, status="failed", error_type="empty_output")
                     continue
                 self._relocate(Path(output.image_path), target)
                 report.rendered.append(target_rel)
             if prop.states and target_rel not in prop.states[0].reference_artifact_ids:
                 prop.states[0].reference_artifact_ids.append(target_rel)
+            if progress:
+                progress.finish(kind="prop", item_id=prop.prop_id, status="succeeded", path=target_rel)
 
     def _construct_env(self, location: Any) -> tuple[dict[str, Any] | None, str]:
         ref = location.spatial_construct
@@ -269,14 +363,27 @@ class EnsembleMediaRuntime:
         env = payload.get("engine_env")
         return (env if isinstance(env, dict) else None), ref.construct_hash
 
-    async def _render_location_references(self, report: MediaRenderReport) -> None:
+    async def _render_location_references(
+        self,
+        report: MediaRenderReport,
+        progress: _RenderProgress | None = None,
+    ) -> None:
         graph = self._graph()
         media_style, _ = self._style()
         for location in graph.locations:
+            if progress:
+                progress.start(kind="location", item_id=location.location_id, action="reference")
             if location.camera_views and all(
                 view.asset_path for view in location.camera_views
             ):
                 report.skipped.append(f"location:{location.location_id}")
+                if progress:
+                    progress.finish(
+                        kind="location",
+                        item_id=location.location_id,
+                        status="succeeded",
+                        path=f"locations/primary/{location.location_id}.png",
+                    )
                 continue
             env, construct_hash = self._construct_env(location)
             handler = self._handler("location_grid")
@@ -301,6 +408,13 @@ class EnsembleMediaRuntime:
                 )
             if not output.image_path:
                 report.failures.append(f"location:{location.location_id}")
+                if progress:
+                    progress.finish(
+                        kind="location",
+                        item_id=location.location_id,
+                        status="failed",
+                        error_type="empty_output",
+                    )
                 continue
             report.rendered.append(self._rel(Path(output.image_path)))
             grid_artifact = self._rel(Path(output.image_path))
@@ -321,6 +435,13 @@ class EnsembleMediaRuntime:
                 else:
                     view.asset_path = grid_artifact
                 view.untagged_asset_path = rough_rel or view.asset_path
+            if progress:
+                progress.finish(
+                    kind="location",
+                    item_id=location.location_id,
+                    status="succeeded",
+                    path=grid_artifact,
+                )
 
     # ── frames (mechanical 2x3 solve -> timeline-selected renders) ──────
 
@@ -360,16 +481,36 @@ class EnsembleMediaRuntime:
         report = MediaRenderReport(operation="frame_generation")
         graph = self._graph()
         frames_by_id = {frame.frame_id: frame for frame in graph.frames}
+        selections = [
+            selection
+            for beat in narrative_beat_order(graph)
+            for selection in beat.timeline_slot.frames
+        ]
+        progress = _RenderProgress(5, "frames", "Rendering composed frames", len(selections))
         for beat in narrative_beat_order(graph):
             for selection in beat.timeline_slot.frames:
                 frame = frames_by_id.get(selection.frame_id)
+                if progress:
+                    progress.start(kind="frame", item_id=selection.frame_id, action="generate")
                 if frame is None:
                     report.failures.append(f"frame:{selection.frame_id}:missing")
+                    progress.finish(
+                        kind="frame",
+                        item_id=selection.frame_id,
+                        status="failed",
+                        error_type="missing_graph_node",
+                    )
                     continue
                 target_rel = f"frames/composed/{frame.frame_id}_gen.png"
                 if frame.image_artifact_id or (self.project_dir / target_rel).exists():
                     frame.image_artifact_id = frame.image_artifact_id or target_rel
                     report.skipped.append(target_rel)
+                    progress.finish(
+                        kind="frame",
+                        item_id=frame.frame_id,
+                        status="succeeded",
+                        path=target_rel,
+                    )
                     continue
                 references = self._frame_reference_images(graph, frame)
                 handler = self._handler("frame")
@@ -384,9 +525,21 @@ class EnsembleMediaRuntime:
                     )
                 if not output.image_path:
                     report.failures.append(f"frame:{frame.frame_id}")
+                    progress.finish(
+                        kind="frame",
+                        item_id=frame.frame_id,
+                        status="failed",
+                        error_type="empty_output",
+                    )
                     continue
                 frame.image_artifact_id = self._rel(Path(output.image_path))
                 report.rendered.append(frame.image_artifact_id)
+                progress.finish(
+                    kind="frame",
+                    item_id=frame.frame_id,
+                    status="succeeded",
+                    path=frame.image_artifact_id,
+                )
         self.pipeline._save_graph()
         return report
 
@@ -401,15 +554,29 @@ class EnsembleMediaRuntime:
         dialogue = {item.dialogue_id: item for item in graph.dialogue}
         beats = {beat.beat_id: beat for beat in graph.beats}
         existing_clips = {clip.clip_id: clip for clip in graph.video_clips}
+        progress = _RenderProgress(6, "clips", "Rendering video clips", len(plan.clips))
         for clip_plan in plan.clips:
+            progress.start(kind="clip", item_id=clip_plan.beat_id, action="generate")
             beat = beats.get(clip_plan.beat_id)
             if beat is None or not clip_plan.frame_ids:
                 report.failures.append(f"clip:{clip_plan.beat_id}:no-frames")
+                progress.finish(
+                    kind="clip",
+                    item_id=clip_plan.beat_id,
+                    status="failed",
+                    error_type="no_frames",
+                )
                 continue
             hero_frame_id = clip_plan.frame_ids[0]
             frame_image = self.project_dir / f"frames/composed/{hero_frame_id}_gen.png"
             if not frame_image.exists():
                 report.failures.append(f"clip:{clip_plan.beat_id}:hero-frame-missing")
+                progress.finish(
+                    kind="clip",
+                    item_id=clip_plan.beat_id,
+                    status="failed",
+                    error_type="hero_frame_missing",
+                )
                 continue
             clip_id = f"clip_{clip_plan.beat_id}"
             target_rel = f"video/clips/{hero_frame_id}.mp4"
@@ -441,6 +608,12 @@ class EnsembleMediaRuntime:
                     )
                 if not output.video_path:
                     report.failures.append(f"clip:{clip_plan.beat_id}")
+                    progress.finish(
+                        kind="clip",
+                        item_id=clip_plan.beat_id,
+                        status="failed",
+                        error_type="empty_output",
+                    )
                     continue
                 report.rendered.append(self._rel(Path(output.video_path)))
             beat.timeline_slot.clip_id = clip_id
@@ -457,6 +630,12 @@ class EnsembleMediaRuntime:
                 )
             else:
                 existing_clips[clip_id].video_artifact_id = target_rel
+            progress.finish(
+                kind="clip",
+                item_id=clip_plan.beat_id,
+                status="succeeded",
+                path=target_rel,
+            )
         self.pipeline._save_graph()
         return report
 

@@ -254,6 +254,7 @@ def local_project_workers_payload(
                 "lastCompleted": None,
                 "completedCount": 0,
                 "failedCount": 0,
+                "artifactProgress": None,
                 # Local job ids are reused on retry. The attempt start is the
                 # stable generation marker that lets the Studio distinguish a
                 # freshly failed retry from the failure it just acknowledged.
@@ -317,6 +318,7 @@ def supabase_job_to_worker_payload(
     sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
     current_activity = payload.get("currentActivity") if isinstance(payload, dict) else None
     last_completed = payload.get("lastCompleted") if isinstance(payload, dict) else None
+    artifact_progress = payload.get("artifactProgress") if isinstance(payload, dict) else None
 
     if worker_status == "queued":
         progress_value = 0
@@ -401,6 +403,7 @@ def supabase_job_to_worker_payload(
         "lastCompleted": last_completed if isinstance(last_completed, dict) else None,
         "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
         "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
+        "artifactProgress": artifact_progress if isinstance(artifact_progress, dict) else None,
         "phaseStartedAt": phase_started_at_raw,
         "subProgress": sub_progress,
         "etaSeconds": eta_seconds,
