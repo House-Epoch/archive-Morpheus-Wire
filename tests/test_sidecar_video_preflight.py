@@ -30,6 +30,57 @@ class FakeGraphStore:
         return self.graph
 
 
+def _write_direct_v5_graph(project_dir: Path) -> None:
+    import json
+
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "project": {"pipeline_engine": "ensemble_v0_2_1", "gates": []},
+                "scenes": [{"scene_id": "scene_1", "ordinal": 1}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_video_generation_preflight_skips_direct_v5_projects(tmp_path: Path) -> None:
+    """Ensemble projects have no legacy narrative_graph.json; the legacy
+    preflight must not fail them (it would spawn a doomed repair job)."""
+    _write_direct_v5_graph(tmp_path)
+
+    error = video_generation_preflight_error(
+        tmp_path,
+        graph_store_factory=lambda _project_dir: FakeGraphStore(None, load_error=RuntimeError("missing graph")),
+    )
+
+    assert error is None
+
+
+def test_repair_video_preflight_blockers_noops_for_direct_v5_projects(tmp_path: Path) -> None:
+    _write_direct_v5_graph(tmp_path)
+    calls: list[str] = []
+
+    async def run_project_script(*args: Any, **kwargs: Any) -> None:
+        calls.append(str(args[0]))
+
+    asyncio.run(
+        repair_video_preflight_blockers(
+            tmp_path,
+            skills_dir=tmp_path / "skills",
+            app_dir=tmp_path / "app",
+            run_project_script=run_project_script,
+            video_generation_preflight_error=lambda: None,
+            graph_store_factory=lambda _project_dir: FakeGraphStore(None, exists=False),
+        )
+    )
+
+    assert calls == []
+
+
 def test_video_generation_preflight_error_reports_graph_load_failure(tmp_path: Path) -> None:
     error = video_generation_preflight_error(
         tmp_path,
