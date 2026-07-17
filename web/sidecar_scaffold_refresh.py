@@ -41,7 +41,22 @@ async def refresh_project_scaffold(
 ) -> None:
     """Hydrate small project files and overlay indexed asset pointers."""
     if single_project_dir is not None and not spawn_owner_user_id:
-        return
+        # Flat-layout local runs (project dir directly under projects_root)
+        # have no cloud counterpart to refresh from — keep the historical
+        # skip. A per-user layout (parent dir is an owner id) means this is
+        # a hosted spawn whose MORPHEUSWIRE_OWNER_USER_ID env went missing;
+        # hydration only needs the parent root (asset rows carry their full
+        # storage paths), and silently skipping here left workspace reads
+        # permanently stale on multi-pod deploys (worker wrote new graph,
+        # web pod never re-pulled). Proceed, but say so.
+        if single_project_dir.parent == projects_root:
+            return
+        (logger or logging.getLogger("ScaffoldRefresh")).warning(
+            "Scaffold refresh proceeding without spawn owner id for %s; "
+            "MORPHEUSWIRE_OWNER_USER_ID missing on a per-user layout spawn",
+            project_id,
+            extra={"event": "scaffold_refresh_missing_owner", "project_id": project_id},
+        )
     persistence = get_assets_persistence(http_client)
     if persistence is None:
         return

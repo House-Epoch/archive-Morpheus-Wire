@@ -1481,8 +1481,17 @@ async def _hydrate_project_assets_for_replica(
             # _WEB_SCAFFOLD_ASSET_KINDS). project_manifest.json /
             # onboarding_config.json are still guaranteed by
             # hydrate_project_tree's required-scaffolds re-download pass.
+            # force_refresh: scaffold files (manifest, graph) are MUTABLE —
+            # the worker rewrites them every phase. Presence-based hydration
+            # froze this replica's copies at first pull, so status/summary
+            # derivations here trailed the pipeline until pod restart. The
+            # mtime-vs-updated_at check inside keeps the per-call cost to
+            # O(changed files).
             hydrate_coro = persistence.hydrate_project_tree(
-                project_id, owner_root, asset_kinds=_WEB_SCAFFOLD_ASSET_KINDS
+                project_id,
+                owner_root,
+                asset_kinds=_WEB_SCAFFOLD_ASSET_KINDS,
+                force_refresh=True,
             )
         await asyncio.wait_for(hydrate_coro, timeout=10.0)
         if not targeted:

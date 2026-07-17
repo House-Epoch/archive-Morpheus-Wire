@@ -208,6 +208,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "required_asset_sync_failed",
     "required_env_missing",
     "scaffold_refresh_failed",
+    "scaffold_refresh_missing_owner",
     "schema_refresh_persist_failed",
     "schema_refresh_snapshot_upsert_failed",
     "server_identity_unverified",
