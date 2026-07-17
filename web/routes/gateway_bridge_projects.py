@@ -236,6 +236,10 @@ async def bridge_create_project(
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Project name is required.")
 
+    requested_scope = str(payload.projectScope or "film").strip().lower()
+    if requested_scope == "comic":
+        raise HTTPException(status_code=400, detail="Comic projects are coming soon.")
+
     project_ulid = new_ulid()
     project_id = f"{deps.slugify_project_id(payload.name)}_{project_ulid.lower()}"
     owner_root = (deps.projects_root / owner_user_id).resolve()
@@ -252,8 +256,8 @@ async def bridge_create_project(
         deps.normalize_creativity(payload.creativityLevel),
         "--project-scope",
         (
-            str(payload.projectScope).strip().lower()
-            if str(payload.projectScope).strip().lower() in {"film", "comic", "trailer"}
+            requested_scope
+            if requested_scope in {"film", "trailer"}
             else "film"
         ),
         "--beat-budget",

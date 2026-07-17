@@ -165,6 +165,28 @@ def test_bridge_create_project_rejects_blank_name(tmp_path: Path) -> None:
         raise AssertionError("blank project names should be rejected")
 
 
+def test_bridge_create_project_rejects_comic_scope_while_coming_soon(tmp_path: Path) -> None:
+    deps = _deps(tmp_path, {})
+    payload = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="Comic project",
+        projectScope="comic",
+    )
+
+    try:
+        asyncio.run(
+            gateway_bridge_projects.bridge_create_project(
+                payload,
+                object(),
+                deps=deps,
+            )
+        )
+    except HTTPException as exc:
+        assert exc.status_code == 400
+        assert exc.detail == "Comic projects are coming soon."
+    else:
+        raise AssertionError("comic projects should remain unavailable")
+
+
 def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
 

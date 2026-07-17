@@ -99,7 +99,7 @@ const projectScopes: Array<{
     id: 'comic',
     name: 'Comic',
     description: 'Frames become designed 2–4 page scene batches and PDF/PNG exports.',
-    enabled: true,
+    enabled: false,
     icon: BookOpen,
   },
   {

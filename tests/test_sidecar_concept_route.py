@@ -79,6 +79,18 @@ def test_concept_route_returns_creative_concept_payload() -> None:
     assert seen == ["demo"]
 
 
+def test_concept_update_rejects_comic_scope_while_coming_soon(tmp_path: Path) -> None:
+    client = _client_for(_deps(tmp_path / "project-a"))
+
+    response = client.post(
+        "/api/projects/project-a/concept",
+        json={"projectScope": "comic"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Comic projects are coming soon."
+
+
 def test_concept_update_writes_onboarding_pitch_and_runs_followups(tmp_path: Path) -> None:
     project_dir = tmp_path / "project-a"
     onboarding_path = project_dir / "source_files" / "onboarding_config.json"

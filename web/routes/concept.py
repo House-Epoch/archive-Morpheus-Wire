@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from core.visual_references import (
     IMAGE_SUFFIXES,
@@ -179,9 +179,11 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             onboarding["framesPerBeat"] = 6
         if payload.get("projectScope") is not None:
             requested_scope = str(payload.get("projectScope") or "film").strip().lower()
+            if requested_scope == "comic":
+                raise HTTPException(status_code=400, detail="Comic projects are coming soon.")
             onboarding["projectScope"] = (
                 requested_scope
-                if requested_scope in {"film", "comic", "trailer"}
+                if requested_scope in {"film", "trailer"}
                 else "film"
             )
         from pipeline.ensemble.spec import PIPELINE_ENGINE
