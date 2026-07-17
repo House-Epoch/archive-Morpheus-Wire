@@ -10,6 +10,16 @@ with declared states, Locations, and Sublocations. `scene` is the scoped child
 slice. Bind every Beat reference to these exact parent IDs and state tags; do
 not mint aliases or rely on names when an ID is present.
 
+WORLD GRAPH INPUT: `world_graph` is the authoritative structured projection of
+the already-compiled Spatial BUILD for this scene's locations. It contains the
+location nodes, existing BUILD entity IDs, existing prop geometry, existing
+cast spawn names, rules, world hash, and registry hash. Use it to author
+cast-only A-line placements and poses against the existing world. A Beat may
+move, pose, face, or relate a cast spawn in `A` statements; it must not create,
+move, rename, or delete props, structures, materials, or BUILD geometry.
+`world_serializations` remains the executable canonical source for compilation;
+`world_graph` is the structured identity and coverage index for that source.
+
 HEALTHY NODE SHAPE: beats are ordered, contiguous, and producible; every beat
 has an opening tableau, resolving action, duration, exact location/time, cast
 and prop states, dialogue links, performance notes, and a compilable A-only

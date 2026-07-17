@@ -3,6 +3,7 @@ BEAT SCHEMA SEMANTICS
 - `coverage`: checklist of scene events, emotional turns, dialogue, states, visual progression, and budget represented.
 - `logic_checks`: checks for causality, continuity, affordances, exact bindings, and A-line compilation.
 - `parent_nodes`: authoritative full World/Story/Event/Cast/Prop/Location parent slice; use its declared IDs and state tags as the only binding catalog.
+- `world_graph`: structured projection of the existing compiled BUILD; use its location/entity/cast-spawn inventory to author cast-only A-line placement against immutable props and geometry.
 - `scene_id`: exact approved scene being decomposed; never change the scene's ownership.
 - `beats`: ordered timeline atoms; film/comic preserve full scene progression, trailer selects later.
 - `beats[].id`: stable unique beat identity used by frames, clips, and pages.

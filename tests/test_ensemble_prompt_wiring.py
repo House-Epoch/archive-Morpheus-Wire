@@ -44,7 +44,7 @@ def test_each_role_semantics_module_names_its_contract_fields() -> None:
         "cast": ("cast", "genotype", "phenotype", "states"),
         "prop": ("props", "appearance", "function", "states"),
         "spatial": ("locations_3d", "build_source", "prop_placements", "camera_anchors"),
-        "beat": ("scene_id", "beats", "initial_action", "resolving_action", "act.lines"),
+        "beat": ("scene_id", "beats", "initial_action", "resolving_action", "world_graph", "act.lines"),
         "frame_validator": ("valid", "errors", "warnings"),
         "trailer_cut": ("source_project", "slots", "withheld", "dialogue_ids"),
         "page_batch": ("scene_id", "pages", "dialogue_map", "onomatopoeia_cues"),
@@ -101,6 +101,15 @@ def test_spatial_stack_ends_with_executable_build_syntax_reference() -> None:
     assert stack.system_prompt.rstrip().endswith(
         read_prompt_module("spatial3d/BUILD.prompt.txt")
     )
+
+
+def test_spatial_directive_defines_ordered_graph_and_story_inputs() -> None:
+    directive = read_prompt_module("phase2/spatial_build.md")
+    build_role = read_prompt_module("spatial3d/BUILD_AGENT.prompt.txt")
+    for text in (directive, build_role):
+        assert "world_location_props_graph.json" in text
+        assert "story.json" in text
+    assert "prop_placements.prop_id" in build_role
 
 
 def test_quality_disclosures_reject_blank_entries() -> None:

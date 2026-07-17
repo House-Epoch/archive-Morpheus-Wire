@@ -631,6 +631,39 @@ def test_spatial_spawn_token_flattens_names_to_one_token() -> None:
         spatial_spawn_token("--")
 
 
+def test_spatial_inputs_are_ordered_world_graph_then_story(tmp_path: Path) -> None:
+    project, document_id = _project(tmp_path)
+    result = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3").run(
+        through_phase=1,
+        auto_approve=True,
+        approval_actor="test",
+    )
+    graph = NarrativeGraphV5.model_validate_json(
+        Path(result.graph_path).read_text(encoding="utf-8")
+    )
+
+    inputs = EnsemblePipeline._spatial_input_files(graph)
+
+    assert [item["name"] for item in inputs] == [
+        "world_location_props_graph.json",
+        "story.json",
+    ]
+    graph_input = inputs[0]["content"]
+    location_slice = graph_input["location_slices"][0]
+    assert graph_input["world"]["era"] == "near future"
+    assert location_slice["location"]["location_id"] == "loc_observatory"
+    assert location_slice["scene_requirements"] == [
+        {
+            "scene_id": "scene_observatory_arrival",
+            "cast_ids": ["cast_mara"],
+            "prop_ids": ["prop_lantern"],
+        }
+    ]
+    assert [item["prop_id"] for item in location_slice["props"]] == ["prop_lantern"]
+    assert [item["cast_id"] for item in location_slice["visible_cast"]] == ["cast_mara"]
+    assert inputs[1]["content"]["synopsis"] == "Mara lights a lantern at an observatory."
+
+
 class MultiWordCastClient(FakeClient):
     """Fixture cast is renamed 'Maren Voss'; spatial and beats use the spawn token."""
 
@@ -647,6 +680,15 @@ class MultiWordCastClient(FakeClient):
         elif schema_name == "beat_schema":
             context = _context_json(kwargs["prompt"])
             assert context["cast_spawn_map"] == {"cast_mara": "Maren_Voss"}
+            assert context["world_graph"]["mode"] == "existing_build_cast_only_acts"
+            world_location = context["world_graph"]["locations"][0]
+            assert world_location["location"]["location_id"] == "loc_observatory"
+            assert "prop_lantern" in {
+                item["id"] for item in world_location["entities"]
+            }
+            assert "Maren_Voss" in {
+                item["name"] for item in world_location["cast_spawns"]
+            }
             for beat in payload["beats"]:
                 beat["act"]["lines"] = [
                     line.replace(" Mara ", " Maren_Voss ") for line in beat["act"]["lines"]

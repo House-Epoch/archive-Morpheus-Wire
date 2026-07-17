@@ -759,8 +759,7 @@ class EnsemblePipeline:
     def phase2_entities_and_spatial(self) -> NarrativeGraphV5:
         graph = self._canonicalize_checkpoint_prop_ids(self._graph())
         context = {
-            "graph": self._phase_context(graph),
-            "sources": self._source_context,
+            "input_files": self._spatial_input_files(graph),
             "cast_spawn_tokens": {
                 cast.cast_id: spatial_spawn_token(cast.name) for cast in graph.cast
             },
@@ -888,6 +887,110 @@ class EnsemblePipeline:
         self._save_graph(phase=2)
         return self._graph()
 
+    @staticmethod
+    def _beat_world_graph(
+        graph: NarrativeGraphV5,
+        documents: dict[str, CompiledSpatialDocument],
+        scene: SceneNode,
+    ) -> dict[str, Any]:
+        """Expose the existing spatial world as a structured Beat input."""
+        locations: list[dict[str, Any]] = []
+        for location_id in scene.location_ids:
+            document = documents[location_id]
+            scene_ir = document.scene_ir
+            location = next(
+                item for item in graph.locations if item.location_id == location_id
+            )
+            locations.append(
+                {
+                    "location": location.model_dump(mode="json"),
+                    "build_source": document.canonical_source,
+                    "world_hash": document.world_hash,
+                    "registry_hash": document.registry_hash,
+                    "entities": list(scene_ir.get("entities") or []),
+                    "cast_spawns": list(scene_ir.get("cast") or []),
+                    "rules": list(scene_ir.get("rules") or []),
+                }
+            )
+        return {
+            "mode": "existing_build_cast_only_acts",
+            "world": graph.world.model_dump(mode="json"),
+            "locations": locations,
+        }
+
+    @staticmethod
+    def _spatial_input_files(graph: NarrativeGraphV5) -> list[dict[str, Any]]:
+        """Build the ordered graph/story inputs for the Spatial Agent.
+
+        Spatial authoring needs a compact, location-scoped handoff rather than
+        the full mixed graph. The first input is the mechanical world/location/
+        prop graph slice; the second is the approved story narrative. Scene
+        requirements remain in the first input so prop coverage can be traced
+        without making the story responsible for graph identity.
+        """
+        props_by_id = {item.prop_id: item for item in graph.props}
+        cast_by_id = {item.cast_id: item for item in graph.cast}
+        location_slices: list[dict[str, Any]] = []
+        for location in graph.locations:
+            scene_requirements = [
+                scene
+                for scene in graph.scenes
+                if location.location_id in scene.location_ids
+            ]
+            prop_ids = list(
+                dict.fromkeys(
+                    prop_id
+                    for scene in scene_requirements
+                    for prop_id in scene.prop_ids
+                )
+            )
+            cast_ids = list(
+                dict.fromkeys(
+                    cast_id
+                    for scene in scene_requirements
+                    for cast_id in scene.cast_ids
+                )
+            )
+            location_slices.append(
+                {
+                    "location": location.model_dump(mode="json"),
+                    "scene_requirements": [
+                        {
+                            "scene_id": scene.scene_id,
+                            "cast_ids": list(scene.cast_ids),
+                            "prop_ids": list(scene.prop_ids),
+                        }
+                        for scene in scene_requirements
+                    ],
+                    "props": [
+                        props_by_id[prop_id].model_dump(mode="json")
+                        for prop_id in prop_ids
+                        if prop_id in props_by_id
+                    ],
+                    "visible_cast": [
+                        cast_by_id[cast_id].model_dump(mode="json")
+                        for cast_id in cast_ids
+                        if cast_id in cast_by_id
+                    ],
+                }
+            )
+        return [
+            {
+                "name": "world_location_props_graph.json",
+                "role": "approved_world_location_props_graph",
+                "content": {
+                    "schema_version": graph.schema_version,
+                    "world": graph.world.model_dump(mode="json"),
+                    "location_slices": location_slices,
+                },
+            },
+            {
+                "name": "story.json",
+                "role": "approved_story",
+                "content": graph.story.model_dump(mode="json"),
+            },
+        ]
+
     def phase3_beats_and_acts(self) -> NarrativeGraphV5:
         graph = self._graph()
         documents: dict[str, CompiledSpatialDocument] = dict(self._build_documents)
@@ -952,6 +1055,7 @@ class EnsemblePipeline:
                     for item in graph.cast
                     if item.cast_id in scene.cast_ids
                 },
+                "world_graph": self._beat_world_graph(graph, documents, scene),
                 "world_serializations": {
                     location_id: documents[location_id].canonical_source
                     for location_id in scene.location_ids
