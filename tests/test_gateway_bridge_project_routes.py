@@ -496,3 +496,41 @@ def test_cascade_delete_project_state_skips_user_row_delete_without_owner(tmp_pa
 
     assert result["user_projects_deleted"] is False
     assert "deleted_user_rows" not in calls
+
+
+def test_summary_checkpoint_patch_never_regresses_workflow_checkpoint() -> None:
+    """A cold-pod local derivation (multi-pod deploy: worker ran the phases,
+    this web pod only holds intake files) must not stomp the reconciled
+    checkpoint back to an earlier phase on list refresh."""
+    row = {
+        "status": "skeleton_review",
+        "progress": 20,
+        "current_gate": "outline",
+        "description": "Old description",
+        "manifest_summary": {"description": "Old description"},
+    }
+    cold_summary = {
+        "status": "onboarding",
+        "progress": 2,
+        "currentGate": None,
+        "description": "New description",
+    }
+
+    patch = gateway_bridge_projects._summary_checkpoint_patch(row, cold_summary)
+
+    assert "status" not in patch
+    assert "progress" not in patch
+    assert "current_gate" not in patch
+    # Non-checkpoint listing fields still refresh.
+    assert patch["description"] == "New description"
+
+
+def test_summary_checkpoint_patch_still_moves_checkpoint_forward() -> None:
+    row = {"status": "skeleton_review", "progress": 20, "current_gate": "outline"}
+    summary = {"status": "entity_review", "progress": 42, "currentGate": "entity"}
+
+    patch = gateway_bridge_projects._summary_checkpoint_patch(row, summary)
+
+    assert patch["status"] == "entity_review"
+    assert patch["progress"] == 42
+    assert patch["current_gate"] == "entity"
