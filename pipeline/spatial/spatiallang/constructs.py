@@ -17,6 +17,7 @@ from pipeline.spatial.constructs import (
     persist_location_construct,
 )
 from pipeline.spatial.spatiallang.compiler import CompiledSpatialDocument
+from pipeline.spatial.spatiallang.native_env import compile_native_engine_env
 
 
 def compile_location_construct(
@@ -28,6 +29,7 @@ def compile_location_construct(
 ) -> LocationConstruct:
     if document.profile != "BUILD":
         raise ValueError("LocationConstruct requires a compiled BUILD document")
+    engine_env = compile_native_engine_env(location_id, document)
     base = {
         "schema_version": LOCATION_CONSTRUCT_SCHEMA,
         "construct_id": f"construct:{location_id}:r{revision}",
@@ -59,11 +61,10 @@ def compile_location_construct(
             "canonical_source": document.canonical_source,
             "scene_ir": document.scene_ir,
         },
-        "engine_env": {
-            "provider": "spatiallang",
-            "scene_ir": document.scene_ir,
-        },
-        "location_views": {},
+        "engine_env": engine_env,
+        "location_views": __import__(
+            "pipeline.spatial.native3d.engine", fromlist=["build_location"]
+        ).build_location(engine_env),
         "source_hash": document.source_hash,
         "artifacts": {},
         "provenance": {

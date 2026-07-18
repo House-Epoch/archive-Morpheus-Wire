@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+from PIL import Image, ImageDraw
+
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, run_render_operation
 from pipeline.ensemble.runner import EnsemblePipeline
 from pipeline.graph.v5.models import NarrativeGraphV5
@@ -49,7 +51,16 @@ class _FakeHandler:
         if self.name == "frame":
             path = output_dir / "frames" / "composed" / f"{inp.frame_id}_gen.png"
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(b"frame")
+            image = Image.new("RGB", (800, 400), "black")
+            draw = ImageDraw.Draw(image)
+            colors = ("red", "green", "blue", "yellow", "magenta", "cyan", "orange", "white")
+            for index, color in enumerate(colors):
+                row, column = divmod(index, 4)
+                draw.rectangle(
+                    (column * 200, row * 200, (column + 1) * 200 - 1, (row + 1) * 200 - 1),
+                    fill=color,
+                )
+            image.save(path, format="PNG")
             return SimpleNamespace(image_path=path, refs_used=[str(p) for p in inp.reference_images])
         if self.name == "video_clip":
             path = output_dir / "video" / "clips" / f"{inp.frame_id}.mp4"
@@ -142,6 +153,9 @@ def test_frame_render_writes_all_six_composed_frames_per_beat(tmp_path: Path) ->
         if frame.image_artifact_id
     }
     assert set(rendered) == all_frame_ids
+    assert len(graph.frame_grids) == 1
+    assert len(graph.frame_grids[0].tiles) == 8
+    assert graph.frame_grids[0].provider_request_count == 1
     for artifact in rendered.values():
         assert (pipeline.project_dir / artifact).exists()
 
@@ -208,6 +222,7 @@ def test_trailer_clip_render_honors_scope_authoring_selection(tmp_path: Path) ->
 def test_run_render_operation_is_idempotent(monkeypatch, tmp_path: Path) -> None:
     import pipeline.ensemble.media_runtime as media_runtime
 
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION", "0")
     monkeypatch.setattr(media_runtime, "get_handler", _fake_factory)
     pipeline = _built_pipeline(tmp_path)
 

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { OperationsHub } from './OperationsHub';
 import { SystemHealthHub } from './SystemHealthHub';
 
@@ -8,9 +9,11 @@ type LiveOpsTab = 'operations' | 'system_health';
  * under one sidebar entry (admin console redesign §2.3). */
 export function LiveOpsHub({
   accessToken,
+  supabaseClient,
   initialTab = 'operations',
 }: {
   accessToken: string | null;
+  supabaseClient: SupabaseClient | null;
   initialTab?: LiveOpsTab;
 }) {
   const [tab, setTab] = useState<LiveOpsTab>(initialTab);
@@ -33,7 +36,7 @@ export function LiveOpsHub({
         </button>
       </div>
       {tab === 'operations'
-        ? <OperationsHub accessToken={accessToken} />
+        ? <OperationsHub accessToken={accessToken} supabaseClient={supabaseClient} />
         : <SystemHealthHub accessToken={accessToken} />}
     </div>
   );

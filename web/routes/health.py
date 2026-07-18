@@ -20,6 +20,7 @@ class HealthRouteDependencies:
     xai_configured: bool
     internal_secret_required: bool = False
     internal_secret_configured: bool = False
+    get_observability_dropped_count: Callable[[], int] = lambda: 0
 
 
 def create_health_router(deps: HealthRouteDependencies) -> APIRouter:
@@ -58,8 +59,19 @@ def create_health_router(deps: HealthRouteDependencies) -> APIRouter:
             else "error: not_configured"
         )
         overall_ok = supabase_status == "ok" and internal_auth_status == "ok"
+        if overall_ok:
+            readiness_state = "ready"
+        elif not supabase_configured and internal_auth_status == "ok":
+            readiness_state = "initializing"
+        else:
+            readiness_state = "degraded"
+        try:
+            dropped_events = max(0, int(deps.get_observability_dropped_count()))
+        except Exception:
+            dropped_events = 0
         body = {
             "status": "ok" if overall_ok else "degraded",
+            "readinessState": readiness_state,
             "service": "web",
             "dependencies": {
                 "supabase": supabase_status,
@@ -70,6 +82,7 @@ def create_health_router(deps: HealthRouteDependencies) -> APIRouter:
             "supabaseConfigured": supabase_configured,
             "replicateConfigured": deps.replicate_configured,
             "xaiConfigured": deps.xai_configured,
+            "observability": {"droppedEvents": dropped_events},
         }
         return JSONResponse(status_code=200 if overall_ok else 503, content=body)
 

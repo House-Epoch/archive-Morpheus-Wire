@@ -82,6 +82,14 @@ count, schema size, message count, and image count. Replicate and xAI image /
 video generation rows stamp media kind, prompt size, reference-image counts,
 resolution, duration, and output asset path metadata.
 
+Paid media requires the current immutable spend plan to be authorized and
+audited before provider construction. Never run `scripts/live_media_canary.py`
+without an explicitly selected project directory and actor UUID; its total
+ceiling is USD 10. Staff pipeline invalidations use the private Supabase
+Broadcast topic `staff:pipeline` with role-gated `realtime.messages` RLS and a
+durable outbox publisher. `Polling fallback` is an intentional healthy degraded
+mode and must remain active whenever private Realtime is unavailable.
+
 For v0.2.1, `reports/ensemble_run.json` and
 `reports/ensemble_artifacts.json` add per-call prompt hashes, validation,
 artifact hashes/sizes, token buckets, and cost provenance. Prefer an exact

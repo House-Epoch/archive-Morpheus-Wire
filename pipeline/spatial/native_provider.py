@@ -292,6 +292,7 @@ def _resolved_placements(
             "screen_projection": {
                 "position": solved.get("screen_position") or "",
                 "x_norm": solved.get("screen_x_norm"),
+                "vertical_screen": solved.get("vertical_screen") or "level",
                 "depth": solved.get("depth") or "",
                 "forward_distance_m": solved.get("forward_distance"),
                 "off_screen": bool(solved.get("off_screen")),
@@ -411,6 +412,212 @@ def resolve_authored_frame_scene(
             f"frame {getattr(frame, 'frame_id', '')} required targets are off screen: "
             + ", ".join(required_offscreen)
         )
+    return {
+        "env": env,
+        "entities": entities,
+        "input_camera": input_camera,
+        "solve": solve,
+        "render_camera": render_camera,
+        "canonical_camera": canonical_camera,
+        "placements": placements,
+        "intent_hash": content_hash(intent_payload),
+        "solve_hash": content_hash(solve),
+        "validation": validation,
+    }
+
+
+def _spawn_token(value: str) -> str:
+    import re
+
+    return re.sub(r"[^A-Za-z0-9]+", "_", str(value or "")).strip("_")
+
+
+def _structure_position(env: Mapping[str, Any], identifier: str) -> dict[str, float] | None:
+    for item in env.get("structures") or []:
+        if isinstance(item, Mapping) and str(item.get("id") or "") == identifier:
+            pos = item.get("pos") or {}
+            return {"x": float(pos.get("x") or 0.0), "z": float(pos.get("z") or 0.0)}
+    return None
+
+
+def _camera_position_clear(env: Mapping[str, Any], x: float, z: float) -> bool:
+    grid = env.get("grid") or {}
+    half_w = max(1.0, float(grid.get("width") or 8.0) / 2.0) - 0.35
+    half_d = max(1.0, float(grid.get("depth") or 8.0) / 2.0) - 0.35
+    if abs(x) > half_w or abs(z) > half_d:
+        return False
+    for item in env.get("structures") or []:
+        if not isinstance(item, Mapping):
+            continue
+        pos = item.get("pos") or {}
+        size = item.get("size") or {}
+        width = float(size.get("w") or size.get("width") or 0.0)
+        depth = float(size.get("d") or size.get("depth") or 0.0)
+        height = float(size.get("h") or size.get("height") or 0.0)
+        # Floors and paths are not camera-volume collisions.
+        if height <= 0.25:
+            continue
+        if (
+            abs(x - float(pos.get("x") or 0.0)) <= width / 2.0 + 0.35
+            and abs(z - float(pos.get("z") or 0.0)) <= depth / 2.0 + 0.35
+        ):
+            return False
+    return True
+
+
+def resolve_graph_v5_frame_scene(
+    construct: LocationConstruct,
+    graph: Any,
+    beat: Any,
+    frame: Any,
+    *,
+    provider: Optional[NativeSpatialProvider] = None,
+) -> dict[str, Any]:
+    """Resolve one graph-v5 camera against its compiled native construct.
+
+    Graph-v5 ACTS intentionally omit camera statements.  Cast spawn anchors
+    come from BUILD ``C`` statements, beat positions override those anchors,
+    and the six camera intents are solved mechanically with collision checks.
+    """
+    provider = provider or NativeSpatialProvider()
+    env = dict(construct.engine_env or {})
+    if not isinstance(env.get("grid"), Mapping) or not isinstance(env.get("structures"), list):
+        raise SpatialContractError(
+            f"construct {construct.construct_hash[:12]} has no native3d geometry"
+        )
+
+    casts = {str(item.cast_id): item for item in getattr(graph, "cast", [])}
+    props = {str(item.prop_id): item for item in getattr(graph, "props", [])}
+    positions = {
+        str(item.entity_id): item for item in (getattr(beat, "entity_positions", None) or [])
+    }
+    spawn_anchors = dict(env.get("spawn_anchors") or {})
+    visible_ids = list(dict.fromkeys(str(item) for item in (frame.visible_entity_ids or []) if str(item)))
+    entities: list[dict[str, Any]] = []
+    anchor_counts: dict[str, int] = {}
+    for index, entity_id in enumerate(visible_ids):
+        authored = positions.get(entity_id)
+        if authored is not None:
+            pos = {
+                "x": float(authored.x),
+                "z": -float(authored.z),
+            }
+            facing_degrees = float(authored.facing_degrees)
+        elif entity_id in props and (structure_pos := _structure_position(env, entity_id)) is not None:
+            pos = structure_pos
+            facing_degrees = 0.0
+        elif entity_id in casts:
+            token = _spawn_token(str(casts[entity_id].name or entity_id))
+            anchor_id = str(spawn_anchors.get(token) or "")
+            anchor = _structure_position(env, anchor_id) or {"x": 0.0, "z": 0.0}
+            serial = anchor_counts.get(anchor_id, 0)
+            anchor_counts[anchor_id] = serial + 1
+            # Multiple cast may share one authored anchor; a deterministic
+            # shoulder-width offset prevents coincident meshes.
+            pos = {"x": anchor["x"] + (serial % 3 - 1) * 0.65, "z": anchor["z"] + (serial // 3) * 0.65}
+            facing_degrees = 0.0
+        else:
+            raise SpatialContractError(
+                f"frame {frame.frame_id} entity {entity_id} has no authored position or BUILD anchor"
+            )
+        facing_cardinal = ("north", "east", "south", "west")[
+            int((facing_degrees + 45.0) // 90.0) % 4
+        ]
+        state = next(
+            (item.state_id for item in frame.bound_states if item.entity_id == entity_id),
+            "",
+        )
+        label = (
+            str(casts[entity_id].name or entity_id)
+            if entity_id in casts
+            else str(props[entity_id].name or entity_id)
+        )
+        entities.append(
+            {
+                "id": entity_id,
+                "kind": "cast" if entity_id in casts else "prop",
+                "label": label,
+                "pos": pos,
+                "elevation": float(getattr(authored, "y", 0.0) or 0.0),
+                "facing": facing_cardinal,
+                "posture": "standing",
+                "surface": "floor",
+                "pose": {"state_id": state},
+            }
+        )
+
+    targets = [item for item in frame.camera.target_entity_ids if item in visible_ids]
+    if not targets:
+        targets = visible_ids[:]
+    points = [item["pos"] for item in entities if item["id"] in targets]
+    target = {
+        "x": sum(float(item["x"]) for item in points) / len(points) if points else 0.0,
+        "z": sum(float(item["z"]) for item in points) / len(points) if points else 0.0,
+    }
+    distance_by_scale = {
+        "establishing": 10.0, "wide": 7.5, "medium": 5.0,
+        "close": 3.0, "detail": 2.2,
+    }
+    grid = env.get("grid") or {}
+    room_limit = max(
+        1.5,
+        min(float(grid.get("width") or 8.0), float(grid.get("depth") or 8.0)) * 0.40,
+    )
+    distance = min(distance_by_scale.get(str(frame.camera.shot_scale), 5.0), room_limit)
+    authored_azimuth = float(frame.camera.azimuth_degrees)
+    chosen: tuple[float, float, float] | None = None
+    for step in range(24):
+        azimuth = (authored_azimuth + step * 15.0) % 360.0
+        radians = math.radians(azimuth)
+        x = target["x"] + math.sin(radians) * distance
+        z = target["z"] + math.cos(radians) * distance
+        if _camera_position_clear(env, x, z):
+            chosen = (x, z, azimuth)
+            break
+    if chosen is None:
+        raise SpatialContractError(f"frame {frame.frame_id} has no collision-free camera position")
+    x, z, solved_azimuth = chosen
+    height = 4.0 if frame.camera.elevation == "high" else 0.65 if frame.camera.elevation == "low" else 1.6
+    fov = 58.0 if frame.camera.shot_scale in {"establishing", "wide"} else 46.0 if frame.camera.shot_scale == "medium" else 35.0
+    input_camera = {
+        "mode": "rig",
+        "position_authored": True,
+        "position": {"x": x, "z": z},
+        "pos": {"x": x, "z": z},
+        "targets": targets,
+        "height_m": height,
+        "fov_deg": fov,
+        "authored_azimuth_degrees": authored_azimuth,
+        "solved_azimuth_degrees": solved_azimuth,
+    }
+    solve = provider.solve_frame(env, entities, input_camera)
+    render_camera, canonical_camera = _resolved_camera(
+        env=env,
+        entities=entities,
+        input_camera=input_camera,
+        solve=solve,
+    )
+    placements = _resolved_placements(entities, solve)
+    required_offscreen = [
+        item["entity_id"]
+        for item in placements
+        if item["entity_id"] in targets and bool((item.get("screen_projection") or {}).get("off_screen"))
+    ]
+    if required_offscreen:
+        raise SpatialContractError(
+            f"frame {frame.frame_id} required targets are off screen: {', '.join(required_offscreen)}"
+        )
+    intent_payload = frame.camera.model_dump(mode="json")
+    canonical_camera["authored_intent"] = intent_payload
+    validation = {
+        "construct_hash_matches": True,
+        "collision_free": True,
+        "required_targets_visible": True,
+        "authored_azimuth_degrees": authored_azimuth,
+        "solved_azimuth_degrees": solved_azimuth,
+        "camera_adjusted_for_collision": abs(solved_azimuth - authored_azimuth) > 1e-6,
+        "resolved_placement_count": len(placements),
+    }
     return {
         "env": env,
         "entities": entities,
@@ -627,4 +834,5 @@ __all__ = [
     "native3d_health",
     "render_native_frame_artifacts",
     "resolve_authored_frame_scene",
+    "resolve_graph_v5_frame_scene",
 ]

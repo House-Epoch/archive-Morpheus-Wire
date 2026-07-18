@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   Activity,
   AlertTriangle,
@@ -106,6 +107,7 @@ interface AdminConsoleWorkspaceProps {
   viewer: AuthViewerState;
   supportEmail: string;
   accessToken?: string | null;
+  supabaseClient?: SupabaseClient | null;
   onBack(): void;
   onOpenLanding(): void;
   onSignOut(): void;
@@ -115,6 +117,7 @@ export function AdminConsoleWorkspace({
   viewer,
   supportEmail,
   accessToken = null,
+  supabaseClient = null,
   onBack,
   onOpenLanding,
   onSignOut,
@@ -273,6 +276,7 @@ export function AdminConsoleWorkspace({
               tab={currentTab.id}
               teamId={teamId}
               accessToken={accessToken}
+              supabaseClient={supabaseClient}
               canSeeAdminOnly={canSeeAdminOnly}
               viewer={viewer}
               supportEmail={supportEmail}
@@ -308,6 +312,7 @@ function TabContent({
   tab,
   teamId,
   accessToken,
+  supabaseClient,
   canSeeAdminOnly,
   viewer,
   supportEmail,
@@ -316,6 +321,7 @@ function TabContent({
   tab: ConsoleTabId;
   teamId: string | null;
   accessToken: string | null;
+  supabaseClient: SupabaseClient | null;
   canSeeAdminOnly: boolean;
   viewer: AuthViewerState;
   supportEmail: string;
@@ -348,7 +354,7 @@ function TabContent({
         />
       );
     case 'health_it':
-      return <LiveOpsHub accessToken={accessToken} />;
+      return <LiveOpsHub accessToken={accessToken} supabaseClient={supabaseClient} />;
     case 'analytics':
       return (
         <ObservabilityHub

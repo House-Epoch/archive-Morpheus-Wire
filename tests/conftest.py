@@ -21,16 +21,35 @@ _ALLOW_NETWORK = (os.getenv("MORPHEUSWIRE_ALLOW_NETWORK_TESTS") or "").strip().l
     "on",
 }
 
+# Prevent later imports from rehydrating real credentials from the repository's
+# dotenv files. Socket monkeypatching alone does not cover every async resolver
+# path used by httpx. Live suites must opt in before pytest starts.
+if not _ALLOW_NETWORK:
+    for _credential_key in (
+        "SUPABASE_URL",
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_ANON_KEY",
+        "DATABASE_URL",
+        "REPLICATE_API_TOKEN",
+        "XAI_API_KEY",
+        "STRIPE_SECRET_KEY",
+    ):
+        os.environ.pop(_credential_key, None)
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
 
 @pytest.fixture(autouse=True)
 def _deny_network_by_default(request, monkeypatch):
     """Block outbound sockets for unit tests unless live-test flag is set."""
     if _ALLOW_NETWORK:
+        yield
         return
     # Live / e2e markers opt out
     if request.node.get_closest_marker("live") or request.node.get_closest_marker("network"):
+        yield
         return
     if request.node.get_closest_marker("e2e"):
+        yield
         return
 
     real_connect = socket.socket.connect

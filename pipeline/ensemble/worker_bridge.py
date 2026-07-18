@@ -108,6 +108,8 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     render = RENDER_BY_OPERATION[operation]
     if render is not None:
         plan.append((f"Native_media_render_{render}", _render_command(args, render)))
+        if render == "clips" and args.compat_through_export:
+            plan.append(("Graph-v5_final_export", _render_command(args, "export")))
     return plan
 
 

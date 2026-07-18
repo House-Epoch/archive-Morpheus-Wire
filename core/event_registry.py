@@ -2,6 +2,8 @@ from __future__ import annotations
 
 
 KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
+    "staff_outbox_publisher_scheduler_failed",
+    "staff_outbox_publisher_shutdown_exception",
     "agent_events_jsonl_tail",
     "agent_stderr_dump",
     "alerts_breaker_listener_attach_failed",

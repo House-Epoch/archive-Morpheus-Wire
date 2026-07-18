@@ -15,8 +15,9 @@ def _client() -> SupabasePersistence:
             signed_url_ttl_seconds=3600,
         )
     )
-    client._EVENT_BUFFER = []
-    client._EVENT_BUFFER_MAX = 1
+    PipelineEvents._EVENT_BUFFER = []
+    PipelineEvents._EVENT_BUFFER_MAX = 1
+    PipelineEvents._EVENT_FLUSH_TASK = None
     return client
 
 
@@ -97,6 +98,27 @@ def test_append_pipeline_event_defaults_repeat_count_to_one():
 
     row = calls[0][2]["json"][0]
     assert row["repeat_count"] == 1
+
+
+def test_append_pipeline_event_redacts_before_database_write():
+    client = _client()
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+
+    client._request = fake_request
+    asyncio.run(
+        client.append_pipeline_event(
+            project_id="project_123",
+            event="provider_failed",
+            message="contact person@example.com with Bearer " + "x" * 30,
+            details={"email": "person@example.com", "token": "secret-value"},
+        )
+    )
+    row = calls[0][2]["json"][0]
+    assert row["message"] == "contact [EMAIL] with Bearer [TOKEN]"
+    assert row["details"] == {"email": "[EMAIL]", "token": "[REDACTED]"}
 
 
 def test_list_pipeline_events_builds_filters():

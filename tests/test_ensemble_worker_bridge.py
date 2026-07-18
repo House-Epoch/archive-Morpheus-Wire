@@ -12,7 +12,7 @@ import pipeline.ensemble.worker_bridge as worker_bridge
 from pipeline.ensemble.worker_bridge import build_command_plan, parse_args
 
 
-def _args(operation: str | None, target_phase: int = 5):
+def _args(operation: str | None, target_phase: int = 5, *, compat_export: bool = False):
     argv = [
         "--project-dir",
         str(Path("/projects/project_1")),
@@ -25,6 +25,8 @@ def _args(operation: str | None, target_phase: int = 5):
     ]
     if operation:
         argv.extend(["--operation", operation])
+    if compat_export:
+        argv.append("--compat-through-export")
     return parse_args(argv)
 
 
@@ -84,6 +86,16 @@ def test_video_operation_runs_phase_five_then_native_clips() -> None:
         "Native_media_render_clips",
     ]
     assert _flag_value(plan[1][1], "--render") == "clips"
+
+
+def test_video_compat_flag_runs_verified_graph_v5_export() -> None:
+    plan = build_command_plan(_args("video_generation", target_phase=6, compat_export=True))
+    assert [label for label, _ in plan] == [
+        "Graph-v5_authoring_phase_5",
+        "Native_media_render_clips",
+        "Graph-v5_final_export",
+    ]
+    assert _flag_value(plan[2][1], "--render") == "export"
 
 
 def test_ui_target_phase_fallback_maps_to_operations() -> None:

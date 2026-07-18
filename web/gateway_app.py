@@ -2134,6 +2134,25 @@ async def startup_event() -> None:
             error=str(exc)[:300],
         )
 
+    # Publish transactional stage-commit outbox evidence to the staff-only
+    # Supabase Broadcast channel. The RPC locks and marks each row atomically;
+    # this loop only selects IDs and retries dependency outages.
+    try:
+        from persistence.outbox_publisher import outbox_publisher_loop
+
+        bundle = get_persistence_bundle(http_client)
+        if bundle is not None:
+            app.state.outbox_publisher_task = asyncio.create_task(
+                outbox_publisher_loop(bundle.client),
+                name="morpheuswire_staff_outbox_publisher",
+            )
+    except Exception as exc:  # pragma: no cover - fail-open at boot, visible in logs
+        gateway_log(
+            logging.WARNING,
+            "staff_outbox_publisher_scheduler_failed",
+            error_type=type(exc).__name__,
+        )
+
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
@@ -2155,6 +2174,20 @@ async def shutdown_event() -> None:
                 error=str(exc)[:300],
             )
         app.state.stalled_sweep_task = None
+    outbox_task = getattr(app.state, "outbox_publisher_task", None)
+    if outbox_task is not None:
+        outbox_task.cancel()
+        try:
+            await outbox_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:  # noqa: BLE001 - shutdown remains best-effort
+            gateway_log(
+                logging.WARNING,
+                "staff_outbox_publisher_shutdown_exception",
+                error_type=type(exc).__name__,
+            )
+        app.state.outbox_publisher_task = None
     await runtime_manager.stop()
     if http_client is not None:
         await http_client.aclose()

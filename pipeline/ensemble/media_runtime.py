@@ -20,7 +20,21 @@ from typing import Any, Callable
 
 from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan, narrative_beat_order
 from pipeline.ensemble.prompt_stack import read_prompt_module
-from pipeline.graph.v5.models import NarrativeGraphV5, VideoClipNode
+from pipeline.ensemble.spend import (
+    build_spend_plan,
+    persist_spend_plan,
+    require_spend_authorization,
+    spend_authorization_required,
+)
+from pipeline.frame_grid import FrameGridError, build_beat_grid_packet, slice_beat_grid
+from pipeline.graph.v5.models import (
+    ExportNode,
+    FrameGridArtifact,
+    GridTileArtifact,
+    NarrativeGraphV5,
+    VideoClipNode,
+)
+from pipeline.spatial.constructs import file_hash
 from pipeline.graph.progress_markers import (
     emit_activity,
     emit_checkpoint,
@@ -45,14 +59,28 @@ class MediaRenderReport:
     rendered: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     failures: list[str] = field(default_factory=list)
+    expected: list[str] = field(default_factory=list)
+    completed: list[str] = field(default_factory=list)
+    item_errors: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def complete(self) -> bool:
+        return not self.failures and set(self.expected).issubset(self.completed)
+
+    def fail(self, item_id: str, error: str) -> None:
+        self.failures.append(item_id)
+        self.item_errors[item_id] = error
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "operation": self.operation,
+            "expectedCount": len(self.expected),
             "renderedCount": len(self.rendered),
             "rendered": self.rendered,
             "skipped": self.skipped,
             "failures": self.failures,
+            "itemErrors": self.item_errors,
+            "complete": self.complete,
         }
 
 
@@ -113,6 +141,7 @@ class EnsembleMediaRuntime:
         replicate_token: str | None = None,
         xai_key: str | None = None,
         handler_factory: Callable[..., Any] | None = None,
+        require_spend: bool | None = None,
     ) -> None:
         self.pipeline = pipeline
         self.project_dir = Path(pipeline.project_dir)
@@ -124,6 +153,11 @@ class EnsembleMediaRuntime:
         self.xai_key = xai_key if xai_key is not None else str(os.getenv("XAI_API_KEY") or "")
         # Resolved at call time so tests can monkeypatch the module factory.
         self.handler_factory = handler_factory or get_handler
+        self.require_spend = (
+            bool(require_spend)
+            if require_spend is not None
+            else handler_factory is None and spend_authorization_required()
+        )
 
     # ── shared helpers ──────────────────────────────────────────────────
 
@@ -136,6 +170,21 @@ class EnsembleMediaRuntime:
             replicate_token=self.replicate_token,
             xai_key=self.xai_key,
         )
+
+    def _check_spend(
+        self,
+        stage: str,
+        *,
+        multi_frame_r2v_verified: bool = False,
+    ) -> None:
+        plan = build_spend_plan(
+            self._graph(),
+            stage,
+            multi_frame_r2v_verified=multi_frame_r2v_verified,
+        )
+        persist_spend_plan(self.project_dir, plan)
+        if self.require_spend:
+            require_spend_authorization(self.project_dir, plan)
 
     def _style(self) -> tuple[str, str]:
         project = self._graph().project
@@ -160,18 +209,22 @@ class EnsembleMediaRuntime:
             authoring = json.loads(selection_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return plan
-        selected_beats = {
+        selected_beats = [
             str(slot.get("beat") or "").strip()
             for slot in (authoring.get("slots") or [])
             if isinstance(slot, dict) and str(slot.get("beat") or "").strip()
-        }
+        ]
 
         if not selected_beats:
             return plan
-        return replace(
-            plan,
-            clips=tuple(item for item in plan.clips if item.beat_id in selected_beats),
-        )
+        clips_by_beat = {item.beat_id: item for item in plan.clips}
+        ordered: list[Any] = []
+        seen: set[str] = set()
+        for beat_id in selected_beats:
+            if beat_id in clips_by_beat and beat_id not in seen:
+                ordered.append(clips_by_beat[beat_id])
+                seen.add(beat_id)
+        return replace(plan, clips=tuple(ordered))
 
     def _rel(self, path: Path) -> str:
         return path.relative_to(self.project_dir).as_posix()
@@ -186,6 +239,7 @@ class EnsembleMediaRuntime:
     # ── references (R-REF-CAST / R-REF-PROP / R-REF-LOC) ────────────────
 
     async def render_references(self) -> MediaRenderReport:
+        self._check_spend("references")
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
         total = sum(max(1, len(cast.states)) for cast in graph.cast)
@@ -486,18 +540,12 @@ class EnsembleMediaRuntime:
         graph: NarrativeGraphV5,
         beat: Any,
         frames: list[Any],
-    ) -> dict[str, str] | None:
-        """Generate and slice one 2x4 contact sheet for a six-frame beat.
-
-        The individual-frame path remains a compatibility fallback for older
-        projects without a native previs image or for a handler returning an
-        invalid grid. A valid direct run therefore makes one image request per
-        beat and persists the six authored cells plus two alternates.
-        """
+    ) -> dict[str, str]:
+        """Generate and slice the one required 2x4 contact sheet for a beat."""
         if len(frames) != 6:
-            return None
-        from pipeline.frame_grid import FrameGridError, build_beat_grid_packet, slice_beat_grid
-
+            raise MediaRuntimeError(
+                f"beat {beat.beat_id} requires exactly six native frames; received {len(frames)}"
+            )
         packets = [
             (
                 frame.frame_id,
@@ -508,10 +556,7 @@ class EnsembleMediaRuntime:
             )
             for frame in frames
         ]
-        try:
-            grid_packet = build_beat_grid_packet(beat.beat_id, packets)
-        except FrameGridError:
-            return None
+        grid_packet = build_beat_grid_packet(beat.beat_id, packets)
         grid_path = self.project_dir / f"frames/grids/{beat.beat_id}_4k_grid.png"
         if not grid_path.exists():
             handler = self._handler("frame")
@@ -526,22 +571,58 @@ class EnsembleMediaRuntime:
                     )
                 )
             if not output.image_path:
-                return None
-            try:
-                self._relocate(Path(output.image_path), grid_path)
-            except OSError:
-                return None
+                raise MediaRuntimeError(f"beat {beat.beat_id} image provider returned no grid")
+            self._relocate(Path(output.image_path), grid_path)
         try:
-            return slice_beat_grid(
+            sliced = slice_beat_grid(
                 grid_path,
                 beat_id=beat.beat_id,
                 frame_ids=[frame.frame_id for frame in frames],
                 project_dir=self.project_dir,
             )
-        except (FrameGridError, OSError):
-            return None
+        except (FrameGridError, OSError) as exc:
+            raise MediaRuntimeError(f"beat {beat.beat_id} grid validation failed: {exc}") from exc
+
+        index_path = self.project_dir / "frames" / "grids" / f"{beat.beat_id}.json"
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+        alternates = [str(item) for item in index.get("alternatePaths") or []]
+        tiles = [
+            GridTileArtifact(
+                index=index,
+                role="authored",
+                frame_id=frame.frame_id,
+                artifact_id=sliced[frame.frame_id],
+                content_hash=file_hash(self.project_dir / sliced[frame.frame_id]),
+            )
+            for index, frame in enumerate(frames)
+        ]
+        tiles.extend(
+            GridTileArtifact(
+                index=index,
+                role="alternate",
+                artifact_id=artifact_id,
+                content_hash=file_hash(self.project_dir / artifact_id),
+            )
+            for index, artifact_id in enumerate(alternates, start=6)
+        )
+        artifact = FrameGridArtifact(
+            beat_id=beat.beat_id,
+            grid_artifact_id=self._rel(grid_path),
+            grid_content_hash=file_hash(grid_path),
+            index_artifact_id=self._rel(index_path),
+            tiles=tiles,
+        )
+        existing = {item.beat_id: item for item in graph.frame_grids}
+        existing[beat.beat_id] = artifact
+        graph.frame_grids = [
+            existing[item.beat_id]
+            for item in narrative_beat_order(graph)
+            if item.beat_id in existing
+        ]
+        return sliced
 
     async def render_frames(self) -> MediaRenderReport:
+        self._check_spend("frames")
         report = MediaRenderReport(operation="frame_generation")
         graph = self._graph()
         # Render every deterministic camera candidate in beat order. The
@@ -553,75 +634,46 @@ class EnsembleMediaRuntime:
             for beat in narrative_beat_order(graph)
         }
         frames = [frame for beat in narrative_beat_order(graph) for frame in frames_by_beat[beat.beat_id]]
+        report.expected = [f"frame:{frame.frame_id}" for frame in frames]
         progress = _RenderProgress(5, "frames", "Rendering composed frames", len(frames))
         for beat in narrative_beat_order(graph):
             beat_frames = frames_by_beat[beat.beat_id]
-            grid_output = await self._render_beat_grid(graph, beat, beat_frames)
-            if grid_output is not None:
+            try:
+                grid_output = await self._render_beat_grid(graph, beat, beat_frames)
                 for frame in beat_frames:
                     progress.start(kind="frame", item_id=frame.frame_id, action="generate")
                     frame.image_artifact_id = grid_output[frame.frame_id]
                     report.rendered.append(frame.image_artifact_id)
+                    report.completed.append(f"frame:{frame.frame_id}")
                     progress.finish(
                         kind="frame",
                         item_id=frame.frame_id,
                         status="succeeded",
                         path=frame.image_artifact_id,
                     )
-                continue
-            for frame in beat_frames:
-                if progress:
-                    progress.start(kind="frame", item_id=frame.frame_id, action="generate")
-                target_rel = f"frames/composed/{frame.frame_id}_gen.png"
-                if frame.image_artifact_id or (self.project_dir / target_rel).exists():
-                    frame.image_artifact_id = frame.image_artifact_id or target_rel
-                    report.skipped.append(target_rel)
-                    progress.finish(
-                        kind="frame",
-                        item_id=frame.frame_id,
-                        status="succeeded",
-                        path=target_rel,
-                    )
-                    continue
-                references = self._frame_reference_images(graph, frame)
-                handler = self._handler("frame")
-                async with handler:
-                    output = await handler.generate(
-                        FrameInput(
-                            frame_id=frame.frame_id,
-                            prompt=frame.image_prompt,
-                            reference_images=references,
-                            output_dir=self.project_dir,
-                        )
-                    )
-                if not output.image_path:
-                    report.failures.append(f"frame:{frame.frame_id}")
+            except (MediaRuntimeError, FrameGridError, OSError, ValueError) as exc:
+                for frame in beat_frames:
+                    item_id = f"frame:{frame.frame_id}"
+                    report.fail(item_id, str(exc))
                     progress.finish(
                         kind="frame",
                         item_id=frame.frame_id,
                         status="failed",
-                        error_type="empty_output",
+                        error_type="grid_contract",
                     )
-                    continue
-                frame.image_artifact_id = self._rel(Path(output.image_path))
-                report.rendered.append(frame.image_artifact_id)
-                progress.finish(
-                    kind="frame",
-                    item_id=frame.frame_id,
-                    status="succeeded",
-                    path=frame.image_artifact_id,
-                )
         self.pipeline._save_graph()
         return report
 
     # ── clips (Phase 5 plan execution) ──────────────────────────────────
 
     async def render_clips(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
+        self._check_spend("clips", multi_frame_r2v_verified=multi_frame_r2v_verified)
         report = MediaRenderReport(operation="video_generation")
         graph = self._graph()
         plan = self._phase5_render_plan(
             multi_frame_r2v_verified=multi_frame_r2v_verified,
         )
+        report.expected = [f"clip:{item.beat_id}" for item in plan.clips]
         dialogue = {item.dialogue_id: item for item in graph.dialogue}
         beats = {beat.beat_id: beat for beat in graph.beats}
         existing_clips = {clip.clip_id: clip for clip in graph.video_clips}
@@ -630,7 +682,7 @@ class EnsembleMediaRuntime:
             progress.start(kind="clip", item_id=clip_plan.beat_id, action="generate")
             beat = beats.get(clip_plan.beat_id)
             if beat is None or not clip_plan.frame_ids:
-                report.failures.append(f"clip:{clip_plan.beat_id}:no-frames")
+                report.fail(f"clip:{clip_plan.beat_id}", "no curated frames")
                 progress.finish(
                     kind="clip",
                     item_id=clip_plan.beat_id,
@@ -641,7 +693,7 @@ class EnsembleMediaRuntime:
             hero_frame_id = clip_plan.frame_ids[0]
             frame_image = self.project_dir / f"frames/composed/{hero_frame_id}_gen.png"
             if not frame_image.exists():
-                report.failures.append(f"clip:{clip_plan.beat_id}:hero-frame-missing")
+                report.fail(f"clip:{clip_plan.beat_id}", "hero frame is missing")
                 progress.finish(
                     kind="clip",
                     item_id=clip_plan.beat_id,
@@ -678,7 +730,7 @@ class EnsembleMediaRuntime:
                         )
                     )
                 if not output.video_path:
-                    report.failures.append(f"clip:{clip_plan.beat_id}")
+                    report.fail(f"clip:{clip_plan.beat_id}", "provider returned no video")
                     progress.finish(
                         kind="clip",
                         item_id=clip_plan.beat_id,
@@ -697,21 +749,101 @@ class EnsembleMediaRuntime:
                         beat_id=clip_plan.beat_id,
                         hero_frame_id=hero_frame_id,
                         video_artifact_id=target_rel,
+                        content_hash=(
+                            file_hash(self.project_dir / target_rel)
+                            if (self.project_dir / target_rel).is_file()
+                            else ""
+                        ),
+                        status="complete",
                     )
                 )
             else:
                 existing_clips[clip_id].video_artifact_id = target_rel
+                existing_clips[clip_id].content_hash = (
+                    file_hash(self.project_dir / target_rel)
+                    if (self.project_dir / target_rel).is_file()
+                    else existing_clips[clip_id].content_hash
+                )
+                existing_clips[clip_id].status = "complete"
             progress.finish(
                 kind="clip",
                 item_id=clip_plan.beat_id,
                 status="succeeded",
                 path=target_rel,
             )
+            report.completed.append(f"clip:{clip_plan.beat_id}")
         self.pipeline._save_graph()
         return report
 
+    async def render_export(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
+        """Assemble the authoritative film/trailer MP4 in authored order."""
+        from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
 
-RENDER_OPERATIONS = ("references", "frames", "clips")
+        report = MediaRenderReport(operation="final_export")
+        graph = self._graph()
+        if graph.project.scope not in {"film", "trailer"}:
+            report.fail("export:final", f"scope {graph.project.scope!r} is not available in the beta")
+            return report
+        plan = self._phase5_render_plan(
+            multi_frame_r2v_verified=multi_frame_r2v_verified,
+        )
+        ordered_clip_ids = [f"clip_{item.beat_id}" for item in plan.clips]
+        report.expected = ["export:final"]
+        clips = {item.clip_id: item for item in graph.video_clips}
+        missing = [
+            clip_id
+            for clip_id in ordered_clip_ids
+            if clip_id not in clips
+            or clips[clip_id].status != "complete"
+            or not clips[clip_id].video_artifact_id
+        ]
+        if missing:
+            report.fail("export:final", "missing complete clips: " + ", ".join(missing))
+            return report
+        paths = [self.project_dir / clips[clip_id].video_artifact_id for clip_id in ordered_clip_ids]
+        export_id = f"export_{graph.project.scope}"
+        try:
+            result = export_ordered_clips(
+                self.project_dir,
+                project_id=graph.project.project_id,
+                ordered_clip_paths=paths,
+            )
+        except ExportRuntimeError as exc:
+            graph.exports = [item for item in graph.exports if item.export_id != export_id]
+            graph.exports.append(
+                ExportNode(
+                    export_id=export_id,
+                    scope=graph.project.scope,
+                    ordered_clip_ids=ordered_clip_ids,
+                    status="failed",
+                    error=str(exc)[:1000],
+                )
+            )
+            self.pipeline._save_graph()
+            report.fail("export:final", str(exc))
+            return report
+        node = ExportNode(
+            export_id=export_id,
+            scope=graph.project.scope,
+            ordered_clip_ids=ordered_clip_ids,
+            artifact_id=result.artifact_id,
+            content_hash=result.content_hash,
+            size_bytes=result.size_bytes,
+            duration_seconds=result.duration_seconds,
+            video_codec=result.video_codec,
+            audio_codec=result.audio_codec,
+            resolution=result.resolution,
+            status="complete",
+        )
+        graph.exports = [item for item in graph.exports if item.export_id != export_id]
+        graph.exports.append(node)
+        self.pipeline._save_graph()
+        (report.skipped if result.reused else report.rendered).append(result.artifact_id)
+        report.completed.append("export:final")
+        return report
+
+
+RENDER_OPERATIONS = ("references", "frames", "clips", "export")
 
 
 def run_render_operation(pipeline: Any, operation: str, **kwargs: Any) -> MediaRenderReport:
@@ -724,6 +856,12 @@ def run_render_operation(pipeline: Any, operation: str, **kwargs: Any) -> MediaR
     if operation == "clips":
         return asyncio.run(
             runtime.render_clips(
+                multi_frame_r2v_verified=bool(kwargs.get("multi_frame_r2v_verified", False))
+            )
+        )
+    if operation == "export":
+        return asyncio.run(
+            runtime.render_export(
                 multi_frame_r2v_verified=bool(kwargs.get("multi_frame_r2v_verified", False))
             )
         )

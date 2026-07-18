@@ -21,6 +21,10 @@ The operating invariants are:
    seven days.
 7. Staff may inspect eligible samples, suppress capture, and purge data; staff
    cannot opt a user in.
+8. No billable media provider is constructed until an exact immutable spend
+   plan has an auditable authorization for its current authored hash.
+9. Staff pipeline push uses a private, role-gated Supabase Broadcast channel;
+   polling remains the safe availability fallback.
 
 ## Runtime and data flow
 
@@ -161,6 +165,47 @@ so repeated failures can still be correlated. Failure classification,
 heartbeats, fence state, commit state, and anomaly codes provide the staff
 debug path.
 
+## Paid media authorization and export
+
+References, 2x4 frame grids, and clips each derive a deterministic spend plan
+before provider construction. The plan binds the project, stage-specific
+authored hash, provider/model, exact item count, unit ceiling, and worst-case
+USD. Approval records are immutable and idempotent; stale hashes, underfunded
+amounts, missing audit persistence, and authoring changes all fail closed.
+
+The Studio gate displays the exact plan and maximum before the authenticated
+authorization API records it. Automated live media checks use
+`scripts/live_media_canary.py` with an explicitly selected project directory
+and actor UUID. `MORPHEUSWIRE_CANARY_MAX_USD` defaults to and may never exceed
+USD 10. A canary must not guess either target and must not run without the
+provider keys required for the selected stages.
+
+Final graph-v5 export is deterministic and strict: ffmpeg/ffprobe normalize
+ordered clips to 1280x720, 24 fps, H.264/yuv420p with AAC 48 kHz stereo,
+validate the produced streams and duration, and content-address the result.
+Missing tools, partial clip generation, or failed validation are terminal
+instead of a false-complete export.
+
+## Staff pipeline streaming
+
+Stage commits continue to write the durable outbox. A gateway publisher claims
+pending rows through a service-role RPC, sends only minimal job/event
+invalidation identifiers to the private `staff:pipeline` topic, and marks the
+row published only after broadcast succeeds. Raw queue rows, prompt bodies,
+provider payloads, credentials, and user content are never broadcast.
+
+`realtime.messages` RLS allows that topic only when `current_app_role()` is
+`promoter`, `admin`, or `super_admin`. Studio refreshes the Realtime JWT before
+subscribing to the private channel, debounces invalidations into the existing
+authoritative fetches, and visibly reports `Live stream` or `Polling fallback`.
+The existing adaptive poller remains enabled, so Broadcast loss affects
+freshness rather than correctness or staff access control.
+
+Gateway/sidecar health responses expose additive readiness state and dropped
+event-buffer counts. Pipeline event persistence redacts PII before either
+database writes or buffered retry, and tracing helpers propagate W3C trace and
+span identifiers for browser-to-worker correlation.
+
 ## Admin Console staff hubs
 
 | Hub | Authoritative inputs | Primary operator questions |
@@ -206,7 +251,9 @@ database consent decision; operators must not use it as a global enable switch.
    `20260710090000_workflow_ledger_baseline.sql`,
    `20260710193000_workflow_observability_extensions.sql`,
    `20260711120000_improvement_consent_and_capture.sql`, and
-   `20260711130000_fenced_transactional_stage_commits.sql`.
+   `20260711130000_fenced_transactional_stage_commits.sql`,
+   `20260717120000_media_spend_authorizations.sql`, and
+   `20260717123000_staff_private_pipeline_broadcast.sql`.
 3. Verify RLS and that consent, sample, stage-control, claim, and requeue RPCs
    are executable only by the service role where specified.
 4. Configure the internal shared secret on both service roles.
@@ -221,6 +268,8 @@ database consent decision; operators must not use it as a global enable switch.
    closed and appear in Pipeline/Health views.
 10. Continue to Stage 3 and verify v4 graph plus overlap audit before broad
     traffic.
+11. Run `supabase test db`; the staff stream/spend pgTAP suite must pass before
+    enabling Broadcast or paid graph-v5 media in the shared backend.
 
 Because dev and production currently share the backend, run database canaries
 with clearly labeled test projects and never use destructive global cleanup as

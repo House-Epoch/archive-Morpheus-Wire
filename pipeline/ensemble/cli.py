@@ -50,7 +50,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--render",
-        choices=("references", "frames", "clips"),
+        choices=("references", "frames", "clips", "export"),
         help="Execute a native media render against the existing graph-v5 instead of an authoring phase",
     )
     return parser.parse_args(argv)
@@ -101,7 +101,10 @@ def main(argv: list[str] | None = None) -> int:
             multi_frame_r2v_verified=args.multi_frame_r2v_verified,
         )
         print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False), flush=True)
-        return 1 if report.failures and not report.rendered and not report.skipped else 0
+        # A required item failure is an operation failure even when sibling
+        # items rendered successfully.  The worker must never mark a partial
+        # media plan complete from a zero process exit.
+        return 0 if report.complete else 1
 
     result = pipeline.run(
         from_phase=args.from_phase,

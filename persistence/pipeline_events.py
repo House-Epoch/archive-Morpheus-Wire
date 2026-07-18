@@ -56,12 +56,14 @@ class PipelineEvents(PipelineJobs):
     _EVENT_BUFFER_MAX = 20
     _EVENT_FLUSH_INTERVAL = 2.0
     _EVENT_FLUSH_TASK: asyncio.Task[None] | None = None
+    _EVENTS_DROPPED = 0
 
     async def _flush_event_buffer(self) -> None:
-        if not self._EVENT_BUFFER:
+        cls = PipelineEvents
+        if not cls._EVENT_BUFFER:
             return
-        batch = self._EVENT_BUFFER[:self._EVENT_BUFFER_MAX]
-        self._EVENT_BUFFER = self._EVENT_BUFFER[self._EVENT_BUFFER_MAX:]
+        batch = cls._EVENT_BUFFER[:cls._EVENT_BUFFER_MAX]
+        del cls._EVENT_BUFFER[:cls._EVENT_BUFFER_MAX]
         try:
             await self._request(
                 "POST",
@@ -79,7 +81,8 @@ class PipelineEvents(PipelineJobs):
                     "log writes for %ds (self-heals after migration).",
                     _PIPELINE_EVENTS_COOLDOWN_SECONDS,
                 )
-                self._EVENT_BUFFER.clear()
+                cls._EVENTS_DROPPED += len(batch) + len(cls._EVENT_BUFFER)
+                cls._EVENT_BUFFER.clear()
                 return
             if "agent_context" in text and ("column" in text or "schema cache" in text.lower()):
                 downgraded = [dict(row) for row in batch]
@@ -95,21 +98,24 @@ class PipelineEvents(PipelineJobs):
                     return
                 except Exception as retry_exc:  # noqa: BLE001
                     LOGGER.warning("flush_pipeline_events_agent_context_retry_failed: %s", retry_exc)
+            cls._EVENTS_DROPPED += len(batch)
             LOGGER.warning("flush_pipeline_events_failed: %s", text)
         except Exception as exc:  # noqa: bare-except-ok
+            cls._EVENTS_DROPPED += len(batch)
             LOGGER.warning("flush_pipeline_events_exception: %s", exc)
 
     async def _schedule_event_flush(self) -> None:
         await asyncio.sleep(self._EVENT_FLUSH_INTERVAL)
         await self._flush_event_buffer()
-        self._EVENT_FLUSH_TASK = None
+        PipelineEvents._EVENT_FLUSH_TASK = None
 
     def _ensure_flush_scheduled(self) -> None:
-        if self._EVENT_FLUSH_TASK is not None and not self._EVENT_FLUSH_TASK.done():
+        cls = PipelineEvents
+        if cls._EVENT_FLUSH_TASK is not None and not cls._EVENT_FLUSH_TASK.done():
             return
         try:
             loop = asyncio.get_running_loop()
-            self._EVENT_FLUSH_TASK = loop.create_task(self._schedule_event_flush())
+            cls._EVENT_FLUSH_TASK = loop.create_task(self._schedule_event_flush())
         except RuntimeError:
             pass
 
@@ -153,6 +159,20 @@ class PipelineEvents(PipelineJobs):
             except Exception:
                 agent_context = {}
         safe_agent_context = dict(agent_context or {})
+        from observability.pii_redactor import redact_payload
+
+        redacted = redact_payload(
+            {
+                "details": safe_details,
+                "agent_context": safe_agent_context,
+                "message": message or "",
+                "owner_email": owner_email or "",
+            }
+        )
+        safe_details = dict(redacted.get("details") or {})
+        safe_agent_context = dict(redacted.get("agent_context") or {})
+        safe_message = str(redacted.get("message") or "")
+        safe_owner_email = str(redacted.get("owner_email") or "")
         try:
             serialised = json.dumps(safe_details, default=str)
         except Exception:  # noqa: bare-except-ok
@@ -164,7 +184,7 @@ class PipelineEvents(PipelineJobs):
                 "preview": serialised[:_PIPELINE_EVENTS_MAX_DETAILS_LEN],
             }
         owner_user_id_clean = (owner_user_id or "").strip() or None
-        owner_email_clean = (owner_email or "").strip() or None
+        owner_email_clean = safe_owner_email.strip() or None
         repeat_count_value = 1
         if repeat_count is not None:
             repeat_count_value = max(1, int(repeat_count))
@@ -178,7 +198,7 @@ class PipelineEvents(PipelineJobs):
             "level": level_norm,
             "kind": kind,
             "item_id": item_id,
-            "message": (message or "")[:2000] or None,
+            "message": safe_message[:2000] or None,
             "error_type": error_type,
             "details": safe_details,
             "agent_context": safe_agent_context,
@@ -189,8 +209,8 @@ class PipelineEvents(PipelineJobs):
             "dedup_key": str(dedup_key)[:200] if dedup_key else None,
         }
 
-        self._EVENT_BUFFER.append(row)
-        if len(self._EVENT_BUFFER) >= self._EVENT_BUFFER_MAX:
+        PipelineEvents._EVENT_BUFFER.append(row)
+        if len(PipelineEvents._EVENT_BUFFER) >= PipelineEvents._EVENT_BUFFER_MAX:
             await self._flush_event_buffer()
         else:
             self._ensure_flush_scheduled()
@@ -234,6 +254,10 @@ class PipelineEvents(PipelineJobs):
             return []
         except Exception:  # noqa: bare-except-ok
             return []
+
+    @classmethod
+    def events_dropped_count(cls) -> int:
+        return cls._EVENTS_DROPPED
 
 
 __all__ = [

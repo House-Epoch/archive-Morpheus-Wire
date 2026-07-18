@@ -40,6 +40,7 @@ def test_health_route_reports_ok_after_dependency_probe() -> None:
     assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
+        "readinessState": "ready",
         "service": "web",
         "dependencies": {"supabase": "ok", "internalApiAuthentication": "ok"},
         "mode": "hosted",
@@ -47,6 +48,7 @@ def test_health_route_reports_ok_after_dependency_probe() -> None:
         "supabaseConfigured": True,
         "replicateConfigured": True,
         "xaiConfigured": False,
+        "observability": {"droppedEvents": 0},
     }
     assert persistence.calls == [
         {"table": "pipeline_jobs", "filters": {"limit": "1"}, "columns": "id"}
@@ -70,6 +72,7 @@ def test_health_route_reports_degraded_without_persistence() -> None:
 
     assert response.status_code == 503
     assert response.json()["status"] == "degraded"
+    assert response.json()["readinessState"] == "initializing"
     assert response.json()["dependencies"] == {
         "supabase": "error: not_configured",
         "internalApiAuthentication": "ok",

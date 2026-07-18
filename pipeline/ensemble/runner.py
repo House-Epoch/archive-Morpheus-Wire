@@ -53,6 +53,8 @@ from pipeline.graph.v5.models import (
     ActRef,
     BeatNode,
     CameraIntent,
+    CameraFrustum,
+    CameraPose,
     CastNode,
     DialogueLine,
     EntityState,
@@ -105,6 +107,12 @@ from pipeline.spatial.spatiallang.constructs import (
     world_hash,
 )
 from pipeline.spatial.spatiallang.registry import load_registry
+from pipeline.spatial.act_frame import act_frame_path
+from pipeline.spatial.constructs import load_location_construct
+from pipeline.spatial.native_provider import (
+    render_native_frame_artifacts,
+    resolve_graph_v5_frame_scene,
+)
 from pipeline.llm.xai_client import StructuredOutputValidationError
 
 
@@ -1335,18 +1343,6 @@ class EnsemblePipeline:
             beat_frames: list[FrameNode] = []
             location = locations[beat.location_id]
             for candidate in candidates:
-                intent_payload = candidate.to_dict()
-                intent_hash = _sha(intent_payload)
-                solve_hash = _sha({"beat": beat.beat_id, "candidate": intent_payload})
-                act_frame_hash = _sha(
-                    {
-                        "world": graph.spatial_world.world_hash,
-                        "construct": beat.act.construct_hash,
-                        "act": beat.act.act_hash,
-                        "intent": intent_hash,
-                        "solve": solve_hash,
-                    }
-                )
                 selected = select_location_views(
                     candidate.role,
                     location.camera_views,
@@ -1354,16 +1350,6 @@ class EnsemblePipeline:
                     max_k=4,
                 )
                 frame_id = f"frame_{beat.beat_id}_{candidate.ordinal:02d}"
-                annotations = [
-                    FrameAnnotation(
-                        entity_id=entity_id,
-                        text=entity_id,
-                        screen_x=round((index + 1) / (len(entity_ids) + 1), 4),
-                        screen_y=0.72,
-                        leader_line=len(entity_ids) > 2,
-                    )
-                    for index, entity_id in enumerate(entity_ids)
-                ]
                 frame = FrameNode(
                     frame_id=frame_id,
                     beat_id=beat.beat_id,
@@ -1380,21 +1366,151 @@ class EnsemblePipeline:
                     location_id=beat.location_id,
                     visible_entity_ids=entity_ids,
                     bound_states=[*beat.cast_states, *beat.prop_states],
-                    annotations=annotations,
+                    annotations=[],
                     selected_location_view_ids=[item.view.view_id for item in selected],
-                    act_frame=ActFrameRef(
-                        world_version=graph.spatial_world.world_version,
-                        construct_hash=beat.act.construct_hash,
-                        intent_hash=intent_hash,
-                        solve_hash=solve_hash,
-                        act_hash=beat.act.act_hash,
-                        status="validated",
-                    ),
-                    act_frame_hash=act_frame_hash,
                     image_prompt=(
                         f"{graph.project.media_style_prefix} {beat.resolving_action} "
                         f"{candidate.shot_scale} {candidate.role}"
                     ).strip(),
+                )
+                construct_ref = location.spatial_construct
+                construct = load_location_construct(
+                    self.project_dir,
+                    location_id=location.location_id,
+                    ref={
+                        "location_id": location.location_id,
+                        "construct_id": construct_ref.construct_id,
+                        "construct_path": construct_ref.canonical_path,
+                        "construct_hash": construct_ref.construct_hash,
+                        "revision": construct_ref.revision,
+                        "status": construct_ref.status,
+                    },
+                )
+                if construct is None:
+                    raise ValueError(
+                        f"Phase 4 requires native construct {construct_ref.canonical_path!r} "
+                        f"for {location.location_id}"
+                    )
+                scene = resolve_graph_v5_frame_scene(construct, graph, beat, frame)
+                rendered = render_native_frame_artifacts(
+                    self.project_dir,
+                    frame_id=frame_id,
+                    scene=scene,
+                )
+                artifacts = dict(rendered["artifacts"])
+                clean = artifacts["clean_pov"]
+                review = artifacts["review_pov"]
+                plan_artifact = artifacts["plan"]
+                canonical_camera = dict(scene["canonical_camera"])
+                eye = canonical_camera.get("eye") or {}
+                look_at = canonical_camera.get("look_at") or {}
+                up = canonical_camera.get("up") or {}
+                labels: dict[str, str] = {
+                    item.cast_id: str(item.name or item.cast_id) for item in graph.cast
+                }
+                labels.update({item.prop_id: str(item.name or item.prop_id) for item in graph.props})
+                states = {item.entity_id: item.state_id for item in frame.bound_states}
+                performance = {item.cast_id: item.note for item in beat.performance}
+                annotations: list[FrameAnnotation] = []
+                for placement in scene["placements"]:
+                    projection = placement.get("screen_projection") or {}
+                    if projection.get("off_screen"):
+                        continue
+                    x_norm = projection.get("x_norm")
+                    screen_x = 0.5 if x_norm is None else max(0.02, min(0.98, (float(x_norm) + 1.0) / 2.0))
+                    vertical = str(projection.get("vertical_screen") or "level")
+                    screen_y = 0.28 if vertical == "high" else 0.72 if vertical == "low" else 0.52
+                    entity_id = str(placement["entity_id"])
+                    detail = labels.get(entity_id, entity_id)
+                    if states.get(entity_id):
+                        detail += f" · state={states[entity_id]}"
+                    if performance.get(entity_id):
+                        detail += f" · {performance[entity_id]}"
+                    annotations.append(
+                        FrameAnnotation(
+                            entity_id=entity_id,
+                            text=detail,
+                            screen_x=round(screen_x, 4),
+                            screen_y=screen_y,
+                            leader_line=len(entity_ids) > 2,
+                        )
+                    )
+                act_payload = {
+                    "schema_version": 2,
+                    "frame_id": frame_id,
+                    "beat_id": beat.beat_id,
+                    "scene_id": beat.scene_id,
+                    "world_version": graph.spatial_world.world_version,
+                    "world_hash": graph.spatial_world.world_hash,
+                    "location_id": location.location_id,
+                    "location_construct_path": construct_ref.canonical_path,
+                    "location_construct_hash": construct.construct_hash,
+                    "act_hash": beat.act.act_hash,
+                    "intent_hash": scene["intent_hash"],
+                    "solve_hash": scene["solve_hash"],
+                    "camera": canonical_camera,
+                    "placements": scene["placements"],
+                    "annotations": [item.model_dump(mode="json") for item in annotations],
+                    "clean_pov_path": clean["path"],
+                    "review_pov_path": review["path"],
+                    "plan_path": plan_artifact["path"],
+                    "artifacts": artifacts,
+                    "validation": scene["validation"],
+                    "source": "native3d_graph_v5",
+                }
+                act_target = act_frame_path(
+                    self.project_dir,
+                    scene_id=beat.scene_id,
+                    beat_id=beat.beat_id,
+                    frame_id=frame_id,
+                )
+                act_target.parent.mkdir(parents=True, exist_ok=True)
+                act_target.write_text(
+                    json.dumps(act_payload, indent=2, ensure_ascii=False) + "\n",
+                    encoding="utf-8",
+                )
+                act_rel = act_target.relative_to(self.project_dir).as_posix()
+                act_hash = hashlib.sha256(act_target.read_bytes()).hexdigest()
+                frame = frame.model_copy(
+                    update={
+                        "annotations": annotations,
+                        "previs_artifact_id": clean["path"],
+                        "act_frame": ActFrameRef(
+                            world_version=graph.spatial_world.world_version,
+                            construct_hash=construct.construct_hash,
+                            intent_hash=scene["intent_hash"],
+                            solve_hash=scene["solve_hash"],
+                            act_hash=beat.act.act_hash,
+                            artifact_id=act_rel,
+                            content_hash=act_hash,
+                            clean_pov_artifact_id=clean["path"],
+                            clean_pov_hash=clean["sha256"],
+                            review_pov_artifact_id=review["path"],
+                            review_pov_hash=review["sha256"],
+                            plan_artifact_id=plan_artifact["path"],
+                            plan_hash=plan_artifact["sha256"],
+                            camera=CameraPose(
+                                eye=(float(eye.get("x") or 0.0), float(eye.get("y") or 0.0), float(eye.get("z") or 0.0)),
+                                target=(float(look_at.get("x") or 0.0), float(look_at.get("y") or 0.0), float(look_at.get("z") or 0.0)),
+                                fov_degrees=float(canonical_camera.get("fov_deg") or 48.0),
+                                basis=(float(up.get("x") or 0.0), float(up.get("y") or 1.0), float(up.get("z") or 0.0)),
+                            ),
+                            frustum=CameraFrustum(
+                                near=0.1,
+                                far=1000.0,
+                                horizontal_fov_degrees=float(canonical_camera.get("fov_deg") or 48.0),
+                                vertical_fov_degrees=float(canonical_camera.get("fov_deg") or 48.0) * 9.0 / 16.0,
+                            ),
+                            validation=dict(scene["validation"]),
+                            status="validated",
+                        ),
+                        "act_frame_hash": act_hash,
+                        "image_prompt": (
+                            frame.image_prompt
+                            + "\nNative blocking annotations: "
+                            + "; ".join(item.text for item in annotations)
+                        ).strip(),
+                    }
                 )
                 beat_frames.append(frame)
                 frames.append(frame)
@@ -1420,7 +1536,15 @@ class EnsemblePipeline:
                 )
             )
         self.graph = graph.model_copy(
-            update={"beats": updated_beats, "frames": frames, "video_clips": [], "pages": [], "dirty": []}
+            update={
+                "beats": updated_beats,
+                "frames": frames,
+                "video_clips": [],
+                "frame_grids": [],
+                "exports": [],
+                "pages": [],
+                "dirty": [],
+            }
         )
         self._save_graph(phase=4)
         if run_validator:

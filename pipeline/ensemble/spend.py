@@ -1,0 +1,340 @@
+"""Immutable media plans and explicit spend authorization records."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Literal
+
+from pipeline.ensemble.media_plan import build_phase5_plan, narrative_beat_order
+from pipeline.graph.v5.models import NarrativeGraphV5, content_hash_payload, stamp_content_hash
+
+
+MediaStage = Literal["references", "frames", "clips"]
+
+
+class SpendAuthorizationError(RuntimeError):
+    """A paid media plan is absent, stale, or exceeds its authorization."""
+
+
+@dataclass(frozen=True, slots=True)
+class MediaSpendPlan:
+    schema_version: int
+    project_id: str
+    stage: MediaStage
+    authoring_hash: str
+    expected_items: tuple[str, ...]
+    provider: str
+    model: str
+    unit_max_usd: float
+    estimated_max_usd: float
+    plan_hash: str
+
+
+def _truthy(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def spend_authorization_required() -> bool:
+    return _truthy("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION", default=True)
+
+
+def _price(stage: MediaStage) -> float:
+    defaults = {"references": 1.0, "frames": 0.75, "clips": 4.0}
+    key = f"MORPHEUSWIRE_{stage.upper()}_WORST_CASE_USD"
+    try:
+        value = float(os.getenv(key) or defaults[stage])
+    except ValueError as exc:
+        raise SpendAuthorizationError(f"{key} must be a numeric worst-case price") from exc
+    if value <= 0:
+        raise SpendAuthorizationError(f"{key} must be greater than zero")
+    return round(value, 6)
+
+
+def _expected(graph: NarrativeGraphV5, stage: MediaStage, *, multi_frame_r2v_verified: bool) -> tuple[str, ...]:
+    if stage == "references":
+        return tuple(
+            [
+                *(f"cast:{cast.cast_id}:{state.state_id}" for cast in graph.cast for state in cast.states),
+                *(f"prop:{prop.prop_id}" for prop in graph.props),
+                *(f"location:{location.location_id}" for location in graph.locations),
+            ]
+        )
+    if stage == "frames":
+        return tuple(f"grid:{beat.beat_id}" for beat in narrative_beat_order(graph))
+    plan = build_phase5_plan(graph, multi_frame_r2v_verified=multi_frame_r2v_verified)
+    return tuple(f"clip:{item.beat_id}" for item in plan.clips)
+
+
+def _without_generated_media(value: Any) -> Any:
+    """Return authored plan input without provider-produced paths or hashes."""
+    if isinstance(value, list):
+        return [_without_generated_media(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    generated = {
+        "content_hash",
+        "authoring_hash",
+        "reference_artifact_ids",
+        "previs_artifact_id",
+        "image_artifact_id",
+        "video_artifact_id",
+        "asset_path",
+        "revision_history",
+        "frame_grids",
+        "exports",
+        "video_clips",
+    }
+    return {
+        key: _without_generated_media(item)
+        for key, item in value.items()
+        if key not in generated
+    }
+
+
+def _stage_authoring_hash(graph: NarrativeGraphV5, stage: MediaStage) -> str:
+    """Hash only inputs known before the selected paid stage starts."""
+    payload = _without_generated_media(graph.model_dump(mode="json"))
+    common = {
+        "project": payload.get("project"),
+        "cast": payload.get("cast"),
+        "props": payload.get("props"),
+        "locations": payload.get("locations"),
+    }
+    if stage == "references":
+        selected = common
+    elif stage == "frames":
+        selected = {
+            **common,
+            "story": payload.get("story"),
+            "scenes": payload.get("scenes"),
+            "beats": [
+                {
+                    key: value
+                    for key, value in beat.items()
+                    if key not in {"timeline_slot", "clip"}
+                }
+                for beat in payload.get("beats") or []
+            ],
+            "spatial_world": payload.get("spatial_world"),
+        }
+    else:
+        selected = {
+            **common,
+            "beats": payload.get("beats"),
+            "frames": payload.get("frames"),
+            "dialogue": payload.get("dialogue"),
+        }
+    return content_hash_payload(selected)
+
+
+def build_spend_plan(
+    graph: NarrativeGraphV5,
+    stage: MediaStage,
+    *,
+    multi_frame_r2v_verified: bool = False,
+) -> MediaSpendPlan:
+    graph = stamp_content_hash(graph)
+    items = _expected(graph, stage, multi_frame_r2v_verified=multi_frame_r2v_verified)
+    if not items:
+        raise SpendAuthorizationError(f"{stage} plan has no payable items")
+    unit = _price(stage)
+    provider = "xai" if stage in {"references", "frames"} else "replicate"
+    model = str(
+        os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL" if stage in {"references", "frames"} else "MORPHEUSWIRE_VIDEO_MODEL")
+        or ("grok-imagine-image" if stage in {"references", "frames"} else "configured-video-model")
+    )
+    unsigned = {
+        "schemaVersion": 2,
+        "projectId": graph.project.project_id,
+        "stage": stage,
+        "authoringHash": _stage_authoring_hash(graph, stage),
+        "expectedItems": items,
+        "provider": provider,
+        "model": model,
+        "unitMaxUsd": unit,
+        "estimatedMaxUsd": round(unit * len(items), 6),
+    }
+    plan_hash = hashlib.sha256(
+        json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return MediaSpendPlan(
+        schema_version=2,
+        project_id=graph.project.project_id,
+        stage=stage,
+        authoring_hash=unsigned["authoringHash"],
+        expected_items=items,
+        provider=provider,
+        model=model,
+        unit_max_usd=unit,
+        estimated_max_usd=unsigned["estimatedMaxUsd"],
+        plan_hash=plan_hash,
+    )
+
+
+def _plan_payload(plan: MediaSpendPlan) -> dict[str, Any]:
+    return {
+        "schemaVersion": plan.schema_version,
+        "projectId": plan.project_id,
+        "stage": plan.stage,
+        "authoringHash": plan.authoring_hash,
+        "expectedItems": list(plan.expected_items),
+        "provider": plan.provider,
+        "model": plan.model,
+        "unitMaxUsd": plan.unit_max_usd,
+        "estimatedMaxUsd": plan.estimated_max_usd,
+        "planHash": plan.plan_hash,
+    }
+
+
+def persist_spend_plan(project_dir: Path | str, plan: MediaSpendPlan) -> Path:
+    target = Path(project_dir) / "reports" / "media_plans" / f"{plan.stage}.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(_plan_payload(plan), indent=2) + "\n", encoding="utf-8")
+    return target
+
+
+def authorize_spend_plan(
+    project_dir: Path | str,
+    plan: MediaSpendPlan,
+    *,
+    actor_id: str,
+    max_usd: float,
+    idempotency_key: str,
+) -> dict[str, Any]:
+    if not str(actor_id or "").strip():
+        raise SpendAuthorizationError("spend authorization requires an authenticated actor")
+    if not str(idempotency_key or "").strip() or len(idempotency_key.strip()) > 200:
+        raise SpendAuthorizationError("spend authorization requires an Idempotency-Key of at most 200 characters")
+    authorized = round(float(max_usd), 6)
+    if authorized < plan.estimated_max_usd:
+        raise SpendAuthorizationError(
+            f"authorized maximum ${authorized:.2f} is below the plan maximum ${plan.estimated_max_usd:.2f}"
+        )
+    canary_cap = float(os.getenv("MORPHEUSWIRE_CANARY_MAX_USD") or "10")
+    if _truthy("MORPHEUSWIRE_CANARY_RUN"):
+        existing_reserved = 0.0
+        auth_dir = Path(project_dir) / "reports" / "media_spend_authorizations"
+        if auth_dir.is_dir():
+            for path in auth_dir.glob("*.json"):
+                try:
+                    existing = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if existing.get("planHash") != plan.plan_hash:
+                    existing_reserved += float(existing.get("reservedUsd") or 0.0)
+        if existing_reserved + plan.estimated_max_usd > canary_cap:
+            raise SpendAuthorizationError(
+                f"canary plans would reserve ${existing_reserved + plan.estimated_max_usd:.2f}, "
+                f"exceeding the ${canary_cap:.2f} hard ceiling"
+            )
+    authorization_id = str(
+        uuid.uuid5(
+            uuid.NAMESPACE_URL,
+            f"morpheuswire:{plan.project_id}:{plan.stage}:{plan.plan_hash}:{idempotency_key.strip()}",
+        )
+    )
+    record = {
+        "schemaVersion": 1,
+        "authorizationId": authorization_id,
+        "projectId": plan.project_id,
+        "stage": plan.stage,
+        "planHash": plan.plan_hash,
+        "authoringHash": plan.authoring_hash,
+        "approvedBy": actor_id.strip(),
+        "approvedAt": datetime.now(timezone.utc).isoformat(),
+        "currency": "USD",
+        "authorizedMaxUsd": authorized,
+        "estimatedMaxUsd": plan.estimated_max_usd,
+        "reservedUsd": plan.estimated_max_usd,
+        "idempotencyKey": idempotency_key.strip(),
+        "status": "authorized",
+    }
+    auth_dir = Path(project_dir) / "reports" / "media_spend_authorizations"
+    auth_dir.mkdir(parents=True, exist_ok=True)
+    for path in auth_dir.glob("*.json"):
+        try:
+            prior = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if prior.get("idempotencyKey") != record["idempotencyKey"]:
+            continue
+        if (
+            prior.get("planHash") != plan.plan_hash
+            or float(prior.get("authorizedMaxUsd") or 0) != authorized
+        ):
+            raise SpendAuthorizationError(
+                "Idempotency-Key was already used for different spend authorization data"
+            )
+        return prior
+    target = auth_dir / f"{plan.stage}_{plan.plan_hash}.json"
+    if target.is_file():
+        existing = json.loads(target.read_text(encoding="utf-8"))
+        if (
+            existing.get("status") != "authorized"
+            or float(existing.get("authorizedMaxUsd") or 0) < plan.estimated_max_usd
+        ):
+            raise SpendAuthorizationError("plan already has an inactive or insufficient authorization")
+        return existing
+    target.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return record
+
+
+def require_spend_authorization(project_dir: Path | str, plan: MediaSpendPlan) -> dict[str, Any]:
+    persist_spend_plan(project_dir, plan)
+    target = Path(project_dir) / "reports" / "media_spend_authorizations" / f"{plan.stage}_{plan.plan_hash}.json"
+    if not target.is_file():
+        raise SpendAuthorizationError(
+            f"{plan.stage} media plan {plan.plan_hash[:12]} awaits explicit spend authorization"
+        )
+    try:
+        record = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SpendAuthorizationError("spend authorization record is unreadable") from exc
+    if record.get("planHash") != plan.plan_hash or record.get("authoringHash") != plan.authoring_hash:
+        raise SpendAuthorizationError("spend authorization is stale for the current authored graph")
+    if record.get("status") != "authorized":
+        raise SpendAuthorizationError("spend authorization is not active")
+    if float(record.get("authorizedMaxUsd") or 0) < plan.estimated_max_usd:
+        raise SpendAuthorizationError("spend authorization no longer covers the plan maximum")
+    return record
+
+
+def authorization_database_row(record: dict[str, Any]) -> dict[str, Any]:
+    """Map a local immutable record to the service-owned Supabase row."""
+    return {
+        "id": record["authorizationId"],
+        "project_id": record["projectId"],
+        "stage": record["stage"],
+        "plan_hash": record["planHash"],
+        "authoring_hash": record["authoringHash"],
+        "actor_id": record["approvedBy"],
+        "currency": record["currency"],
+        "authorized_max_usd": record["authorizedMaxUsd"],
+        "estimated_max_usd": record["estimatedMaxUsd"],
+        "reserved_usd": record["reservedUsd"],
+        "idempotency_key": record["idempotencyKey"],
+        "status": record["status"],
+        "authorized_at": record["approvedAt"],
+    }
+
+
+__all__ = [
+    "MediaSpendPlan",
+    "MediaStage",
+    "SpendAuthorizationError",
+    "authorize_spend_plan",
+    "authorization_database_row",
+    "build_spend_plan",
+    "persist_spend_plan",
+    "require_spend_authorization",
+    "spend_authorization_required",
+]

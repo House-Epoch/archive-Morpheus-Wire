@@ -124,9 +124,10 @@ from persistence import (
     get_projects_persistence,
 )
 from persistence.assets import should_persist_rel_path
-from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_events import PipelineEvents, MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from persistence.runtime import (
+    get_events_dropped_count,
     prefer_remote_graph_source,
     schedule_manifest_sync,
     sync_graph_snapshot_to_local,
@@ -170,6 +171,10 @@ from web.routes.internal import (
 from web.routes.observability import (
     ObservabilityRouteDependencies,
     create_observability_router,
+)
+from web.routes.media_spend import (
+    MediaSpendRouteDependencies,
+    create_media_spend_router,
 )
 from web.routes.project_files import (
     ProjectFileRouteDependencies,
@@ -715,6 +720,9 @@ app.include_router(
             in {"1", "true", "yes", "on"},
             internal_secret_configured=bool(
                 str(os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
+            ),
+            get_observability_dropped_count=lambda: (
+                get_events_dropped_count() + PipelineEvents.events_dropped_count()
             ),
         )
     )
@@ -2130,11 +2138,26 @@ def _record_checkpoint_approval_revocations(
 
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
-    _assert_project(project_id)
+    project_dir = _assert_project(project_id)
     state = _workspace_state()
+
+    def require_media_spend(stage: str) -> None:
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return
+        from pipeline.ensemble.spend import build_spend_plan, require_spend_authorization
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+            plan = build_spend_plan(graph, stage)
+            require_spend_authorization(project_dir, plan)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     normalized_gate = str(gate or "").strip().lower()
     if normalized_gate == "timeline":
+        require_media_spend("clips")
         # Validate gate name explicitly (raises HTTPException on unknown gates).
         _approval_key(gate)
         approvals = _apply_gate_approval(state, gate)
@@ -2160,6 +2183,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             display_name="Spatial Scene Plan",
         )
     elif normalized_gate in {"script", "script_review"}:
+        require_media_spend("frames")
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
@@ -2237,6 +2261,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 ),
             )
         elif pre_asset_gate or not phase4_manifest_complete:
+            require_media_spend("references")
             approvals = dict(existing_approvals)
             timestamp = datetime.now(timezone.utc).isoformat()
             for implied_key in _implied_approval_keys("pre_assets"):
@@ -3068,6 +3093,16 @@ app.include_router(
 app.include_router(
     create_observability_router(
         ObservabilityRouteDependencies(assert_project=_assert_project)
+    )
+)
+app.include_router(
+    create_media_spend_router(
+        MediaSpendRouteDependencies(
+            assert_project=_assert_project,
+            current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
+            get_persistence_bundle=get_persistence_bundle,
+            get_http_client=lambda: http_client,
+        )
     )
 )
 app.include_router(

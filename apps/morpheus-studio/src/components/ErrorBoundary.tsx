@@ -137,30 +137,25 @@ interface ClientErrorPayload {
 }
 
 /**
- * Best-effort POST to the gateway's `/auth/telemetry` endpoint. That
- * endpoint already accepts arbitrary JSON payloads from the auth flows;
- * reusing it for client-side error reporting keeps us from having to
- * stand up a new route. Falls back to console-only if the network is
- * unreachable so error reporting never breaks the page further.
+ * Best-effort POST to the gateway's durable client-error sink. Falls back
+ * to console-only if the network is unreachable so reporting cannot make
+ * the original UI failure worse.
  */
 export async function reportClientError(payload: ClientErrorPayload): Promise<void> {
   try {
     const body = JSON.stringify({
-      event: `client_${payload.kind}`,
-      message: payload.message.slice(0, 500),
-      errorMessage: payload.message.slice(0, 500),
-      context: {
+      error_message: payload.message.slice(0, 2000),
+      error_stack: payload.stack ? payload.stack.slice(0, 10000) : null,
+      component_stack: payload.componentStack ? payload.componentStack.slice(0, 5000) : null,
+      url: typeof window !== 'undefined' ? window.location.href : null,
+      metadata: {
         kind: payload.kind,
-        stack: payload.stack ? payload.stack.slice(0, 4000) : null,
-        componentStack: payload.componentStack ? payload.componentStack.slice(0, 2000) : null,
         source: payload.source ?? null,
         lineno: payload.lineno ?? null,
         colno: payload.colno ?? null,
-        href: typeof window !== 'undefined' ? window.location.href : null,
-        userAgent: typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 200) : null,
       },
     });
-    await fetch('/auth/telemetry', {
+    await fetch('/api/client-errors', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body,

@@ -1474,11 +1474,30 @@ export const SkeletonAPI = {
 };
 
 export const WorkflowAPI = {
-  approve: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> =>
-    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
+  approve: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> => {
+    const paidStage = ({
+      entity_review: 'references',
+      script: 'frames',
+      timeline: 'clips',
+    } as const)[gate as 'entity_review' | 'script' | 'timeline'];
+    if (paidStage) {
+      const { plan } = await MediaSpendAPI.getPlan(projectId, paidStage);
+      const confirmed = typeof window === 'undefined' || window.confirm(
+        `Authorize ${paidStage} generation?\n\n`
+        + `${plan.expectedItems.length} provider item(s) via ${plan.provider}/${plan.model}.\n`
+        + `Worst-case authorized maximum: $${plan.estimatedMaxUsd.toFixed(2)} USD.\n\n`
+        + 'No provider request will start until you authorize this exact plan.',
+      );
+      if (!confirmed) {
+        throw new Error('Media spend authorization was cancelled.');
+      }
+      await MediaSpendAPI.authorize(projectId, plan);
+    }
+    return fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
       method: 'POST',
       body: JSON.stringify({ gate }),
-    }).then(normalizeWorkspace),
+    }).then(normalizeWorkspace);
+  },
 
   // I2 fix: /request-changes now returns the full workspace snapshot
   // (parity with /approve). Callers can drop the follow-up
@@ -1490,6 +1509,37 @@ export const WorkflowAPI = {
       method: 'POST',
       body: JSON.stringify({ gate, feedback }),
     }).then(normalizeWorkspace),
+};
+
+export type MediaSpendStage = 'references' | 'frames' | 'clips';
+
+export interface MediaSpendPlan {
+  schemaVersion: number;
+  projectId: string;
+  stage: MediaSpendStage;
+  authoringHash: string;
+  expectedItems: string[];
+  provider: string;
+  model: string;
+  unitMaxUsd: number;
+  estimatedMaxUsd: number;
+  planHash: string;
+  currency: 'USD';
+}
+
+export const MediaSpendAPI = {
+  getPlan: (projectId: string, stage: MediaSpendStage): Promise<{ plan: MediaSpendPlan }> =>
+    fetchApi(`/api/projects/${projectId}/media-spend-plans/${stage}`),
+
+  authorize: (projectId: string, plan: MediaSpendPlan): Promise<unknown> =>
+    fetchApi(`/api/projects/${projectId}/media-spend-authorizations`, {
+      method: 'POST',
+      body: JSON.stringify({
+        stage: plan.stage,
+        planHash: plan.planHash,
+        maxUsd: plan.estimatedMaxUsd,
+      }),
+    }),
 };
 
 // ============================================================================
@@ -2333,6 +2383,7 @@ export const API = {
   chat: AgentChatAPI,
   feedback: AlphaFeedbackAPI,
   workflow: WorkflowAPI,
+  mediaSpend: MediaSpendAPI,
   workers: WorkersAPI,
   ws: wsService,
 };

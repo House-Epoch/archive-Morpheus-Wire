@@ -393,6 +393,17 @@ class ActFrameRef(_Strict):
     intent_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
     solve_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
     act_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
+    artifact_id: str = ""
+    content_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
+    clean_pov_artifact_id: str = ""
+    clean_pov_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
+    review_pov_artifact_id: str = ""
+    review_pov_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
+    plan_artifact_id: str = ""
+    plan_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
+    camera: CameraPose | None = None
+    frustum: CameraFrustum = Field(default_factory=CameraFrustum)
+    validation: dict[str, Any] = Field(default_factory=dict)
     status: Literal["pending", "validated", "failed", "stale"] = "pending"
 
 
@@ -435,6 +446,40 @@ class VideoClipNode(_Strict):
     beat_id: str = Field(min_length=1)
     hero_frame_id: str = Field(min_length=1)
     video_artifact_id: str = ""
+    content_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
+    status: Literal["pending", "rendering", "complete", "failed", "stale"] = "pending"
+
+
+class GridTileArtifact(_Strict):
+    index: Annotated[int, Field(ge=0, le=7)]
+    role: Literal["authored", "alternate"]
+    frame_id: str = ""
+    artifact_id: str = Field(min_length=1)
+    content_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class FrameGridArtifact(_Strict):
+    beat_id: str = Field(min_length=1)
+    grid_artifact_id: str = Field(min_length=1)
+    grid_content_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    index_artifact_id: str = Field(min_length=1)
+    tiles: list[GridTileArtifact] = Field(default_factory=list, min_length=8, max_length=8)
+    provider_request_count: Literal[1] = 1
+
+
+class ExportNode(_Strict):
+    export_id: str = Field(min_length=1)
+    scope: Literal["film", "trailer"]
+    ordered_clip_ids: list[str] = Field(default_factory=list)
+    artifact_id: str = ""
+    content_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
+    size_bytes: int = Field(default=0, ge=0)
+    duration_seconds: float = Field(default=0.0, ge=0)
+    video_codec: str = ""
+    audio_codec: str = ""
+    resolution: str = ""
+    status: Literal["pending", "rendering", "complete", "failed", "stale"] = "pending"
+    error: str = ""
 
 
 class PageNode(_Strict):
@@ -472,6 +517,7 @@ class NarrativeGraphV5(_Strict):
     schema_version: Literal[5] = GRAPH_SCHEMA_VERSION_V5
     revision: int = Field(default=1, ge=1)
     content_hash: str = ""
+    authoring_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
     project: ProjectNode
     sources: list[SourceDocumentRef] = Field(default_factory=list)
     story: StoryNode = Field(default_factory=StoryNode)
@@ -487,6 +533,8 @@ class NarrativeGraphV5(_Strict):
     beats: list[BeatNode] = Field(default_factory=list)
     frames: list[FrameNode] = Field(default_factory=list)
     video_clips: list[VideoClipNode] = Field(default_factory=list)
+    frame_grids: list[FrameGridArtifact] = Field(default_factory=list)
+    exports: list[ExportNode] = Field(default_factory=list)
     pages: list[PageNode] = Field(default_factory=list)
     dirty: list[DirtyRecord] = Field(default_factory=list)
 
@@ -504,6 +552,7 @@ class NarrativeGraphV5(_Strict):
             "beat": [item.beat_id for item in self.beats],
             "frame": [item.frame_id for item in self.frames],
             "clip": [item.clip_id for item in self.video_clips],
+            "export": [item.export_id for item in self.exports],
             "page": [item.page_id for item in self.pages],
         }
         for label, values in groups.items():
@@ -610,6 +659,16 @@ class NarrativeGraphV5(_Strict):
                 raise ValueError(f"page {page.page_id} references unknown scene {page.scene_id}")
             _require_subset(page.beat_ids, beat_ids, f"page {page.page_id} beats")
             _require_subset(page.frame_ids, frame_ids, f"page {page.page_id} frames")
+        for grid in self.frame_grids:
+            if grid.beat_id not in beat_ids:
+                raise ValueError(f"frame grid references unknown beat {grid.beat_id}")
+            _require_subset(
+                [item.frame_id for item in grid.tiles if item.frame_id],
+                frame_ids,
+                f"frame grid {grid.beat_id} frames",
+            )
+        for export in self.exports:
+            _require_subset(export.ordered_clip_ids, set(groups["clip"]), f"export {export.export_id} clips")
         _require_subset(self.story.key_events, event_ids, "story events")
         for frame in self.frames:
             _require_subset(frame.visible_entity_ids, entity_ids, f"frame {frame.frame_id} entities")
@@ -636,8 +695,26 @@ def content_hash_payload(payload: dict[str, Any]) -> str:
 
 
 def stamp_content_hash(graph: NarrativeGraphV5) -> NarrativeGraphV5:
-    digest = content_hash_payload(graph.model_dump(mode="json"))
-    return graph.model_copy(update={"content_hash": digest})
+    payload = graph.model_dump(mode="json")
+    authored = json.loads(json.dumps(payload))
+    authored.pop("content_hash", None)
+    authored.pop("authoring_hash", None)
+    authored.pop("frame_grids", None)
+    authored.pop("exports", None)
+    for frame in authored.get("frames") or []:
+        for key in (
+            "act_frame", "act_frame_hash", "reference_artifact_ids",
+            "previs_artifact_id", "image_artifact_id", "revision_history",
+        ):
+            frame.pop(key, None)
+    for clip in authored.get("video_clips") or []:
+        clip.pop("video_artifact_id", None)
+        clip.pop("content_hash", None)
+        clip.pop("status", None)
+    authoring_hash = content_hash_payload(authored)
+    stamped = graph.model_copy(update={"authoring_hash": authoring_hash})
+    digest = content_hash_payload(stamped.model_dump(mode="json"))
+    return stamped.model_copy(update={"content_hash": digest})
 
 
 __all__ = [
@@ -657,12 +734,15 @@ __all__ = [
     "EntityStateBinding",
     "EventNode",
     "FrameAnnotation",
+    "FrameGridArtifact",
     "FrameNode",
+    "GridTileArtifact",
     "LocationNode",
     "LocationCameraView",
     "NarrativeGraphV5",
     "NarrativeNode",
     "PageNode",
+    "ExportNode",
     "PerformanceNote",
     "ProjectNode",
     "PropNode",

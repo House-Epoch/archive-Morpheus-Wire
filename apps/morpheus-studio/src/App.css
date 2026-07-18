@@ -2011,6 +2011,11 @@
   transform-origin: center;
 }
 
+/* The tour panel is scaled to 70%, so preserve a 32px rendered hit target. */
+.featured-demo-tour-onboarding-panel .story-upload-btn {
+  min-height: 46px;
+}
+
 .featured-demo-onboarding-mini.onboarding-wizard {
   min-height: 0;
   padding: 18px;

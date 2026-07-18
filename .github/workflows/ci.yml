@@ -21,6 +21,8 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
+      - name: Install media tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Install test / audit tools
@@ -33,11 +35,11 @@ jobs:
           MORPHEUSWIRE_PREFERRED_SPATIAL: '1'
           MORPHEUSWIRE_SPATIAL_BACKEND: native3d
           MORPHEUSWIRE_NATIVE3D_REQUIRED: '1'
+          MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE: '0'
+          MORPHEUSWIRE_ALLOW_NETWORK_TESTS: '0'
         run: |
           mkdir -p /tmp/projects /tmp/logs
-          # Live/network smoke tests are explicitly marked and skip without
-          # provisioned credentials, so they remain visible in the test report.
-          python -m pytest tests/ --tb=short -q
+          python -m pytest tests/ -m "not live and not network and not e2e" --tb=short -q
       - name: Dependency audit
         # Was silently neutered with "|| true"; surface audit results instead.
         # Kept non-blocking for now so a freshly-published CVE can't wedge the
@@ -67,6 +69,8 @@ jobs:
         run: npx eslint .
       - name: Typecheck
         run: npx tsc -b
+      - name: Unit tests
+        run: npm test
       - name: Build
         run: npm run build
 

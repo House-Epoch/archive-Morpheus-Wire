@@ -49,15 +49,15 @@ source of truth; local project directories are cache only after cloud
 authorization succeeds. The old flat `PROJECTS_ROOT/{project_id}` layout and
 read-side local asset/media backfills are no longer supported.
 Bare `pytest` is configured by `pytest.ini` to collect the canonical `tests/`
-suite only; local `experimenting/` worktrees are not default check inputs. Live
-smoke and probe harnesses must use the same Supabase-backed auth path. The live
-pipeline smoke is always active in the default suite; that run loads repo `.env`
-then `.env.local`, requires
-`TEST_ACCOUNT_USER` / `TEST_USER_PASSWORD` or the
-`MORPHEUSWIRE_DEV_USER_EMAIL` / `MORPHEUSWIRE_DEV_USER_PASSWORD` aliases, signs
-in through Supabase Auth, and bootstraps through the gateway before any local
-sidecar operation. Missing auth or live-stack readiness is a failing live test,
-not a local-only fallback.
+suite only; local `experimenting/` worktrees are not default check inputs. The
+default harness removes live Supabase/provider credentials and blocks outbound
+sockets so ordinary unit/integration tests cannot mutate the shared backend.
+Live smoke and probe harnesses must use the same Supabase-backed auth path and
+require an explicit opt-in such as
+`MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE=1`. An opted-in run loads repo `.env` then
+`.env.local`, signs in through Supabase Auth, and bootstraps through the gateway
+before any sidecar operation. Missing auth or live-stack readiness is a failing
+live test, never a local-only fallback.
 
 Pipeline snapshot rule: `docs/morpheus_wire_v0.2.1.md` controls. New projects use
 the direct graph-v5 named-agent engine documented in
@@ -150,3 +150,12 @@ Pipeline, Health & IT, Costs & Finance, Users & Access, Analytics, and
 Administration. These are read/repair surfaces over authoritative queue,
 workflow, cost, access, and consent records; project debug toggles must never
 become capture authority.
+
+Paid-media and staff-stream rule: provider construction is gated by an exact,
+immutable spend plan covering authored hash, provider/model, item count, and
+worst-case USD. Stale or underfunded authorizations fail closed, and live
+canaries have a hard maximum of USD 10. Pipeline invalidations reach staff only
+through private Supabase Broadcast topic `staff:pipeline`; the database emits
+minimal identifiers from the durable outbox, and Studio retains adaptive
+polling whenever the private channel is unavailable. See
+`docs/Architecture/PRODUCTION_OPERATIONS.md`.

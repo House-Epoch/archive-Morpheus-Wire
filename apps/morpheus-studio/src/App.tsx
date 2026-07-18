@@ -1556,6 +1556,7 @@ function App() {
             viewer={bootstrap.viewer}
             supportEmail={supportEmail}
             accessToken={session.access_token}
+            supabaseClient={supabaseClient}
             onBack={() => moveToSurface('studio')}
             onOpenLanding={() => moveToSurface('landing')}
             onSignOut={() => {
