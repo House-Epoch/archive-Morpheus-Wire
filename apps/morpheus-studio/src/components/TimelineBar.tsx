@@ -405,8 +405,15 @@ export function TimelineBar() {
   const resolvedBeatFrameSets = useMemo<BeatFrameSet[]>(() => {
     if (beatFrameSets.length > 0) return beatFrameSets;
     const grouped = new Map<string, TimelineFrame[]>();
+    const legacyCounts = new Map<string, number>();
     timelineFrames.forEach((frame, index) => {
-      const beatId = frame.beatId || frame.sceneId || `legacy_beat_${Math.floor(index / 6) + 1}`;
+      let beatId = frame.beatId;
+      if (!beatId) {
+        const sceneKey = frame.sceneId || 'unknown';
+        const sceneIndex = legacyCounts.get(sceneKey) || 0;
+        legacyCounts.set(sceneKey, sceneIndex + 1);
+        beatId = `legacy_beat_${sceneKey}_${Math.floor(sceneIndex / 6) + 1}`;
+      }
       const bucket = grouped.get(beatId) || [];
       bucket.push(frame);
       grouped.set(beatId, bucket);

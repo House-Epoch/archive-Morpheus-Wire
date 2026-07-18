@@ -445,6 +445,7 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "number": int(scene.get("ordinal") or len(items) + 1),
                 "heading": scene.get("title") or scene_id,
                 "title": scene.get("title") or "",
+                "summary": synopsis,
                 "description": synopsis,
                 "synopsis": synopsis,
                 "location": location_names.get(location_id, location_id),

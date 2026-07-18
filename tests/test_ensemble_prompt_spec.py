@@ -16,7 +16,7 @@ SPEC_TEMPLATE_FILES = {
     "R-GRID-FRAME": "grid_frame.md",
     "R-REPLACE-EDIT": "replace_edit.md",
     "R-COMIC-PAGE": "comic_page.md",
-    "R-VIDEO-BEAT": "clip.md",
+    "R-VIDEO-BEAT": "video_beat.md",
 }
 
 

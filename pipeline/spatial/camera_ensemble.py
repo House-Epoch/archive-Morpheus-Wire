@@ -38,7 +38,7 @@ def solve_six_camera_ensemble(
     entity_ids: Iterable[str] = (),
     blocked_azimuths: Iterable[float] = (),
 ) -> tuple[CameraCandidate, ...]:
-    """Return six stable shots arranged as a 2x3 contact sheet.
+    """Return six stable shots arranged in the authored cells of a 2x4 grid.
 
     Blocked azimuths represent walls/occluders reported by native 3D. Each
     candidate rotates in 30-degree steps until it is at least 20 degrees away.
@@ -66,8 +66,8 @@ def solve_six_camera_ensemble(
             CameraCandidate(
                 ordinal=index + 1,
                 role=role,
-                grid_column=index % 2,
-                grid_row=index // 2,
+                grid_column=index % 4,
+                grid_row=index // 4,
                 azimuth_degrees=azimuth,
                 elevation=elevations[index],
                 shot_scale=scales[index],

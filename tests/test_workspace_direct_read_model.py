@@ -190,6 +190,7 @@ def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
     first = items[0]
     assert first["number"] == 1
     assert first["heading"] == "Rooftop Launch"
+    assert first["summary"] == "Juno prepares the kite while the storm closes in."
     assert first["synopsis"] == "Juno prepares the kite while the storm closes in."
     assert first["location"] == "Rooftop Garden"
     assert first["characters"] == ["cast_juno"]

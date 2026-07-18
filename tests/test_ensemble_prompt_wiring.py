@@ -21,13 +21,17 @@ def test_each_named_role_assembles_its_own_scope_and_directive(role: str, scope:
         media_style="live_clear",
         media_style_prefix="cinematic live action",
     )
-    role_path, contract_name = ROLE_CONTRACTS[role]
+    role_path, directive_path, contract_name = ROLE_CONTRACTS[role]
     semantic_path = ROLE_SEMANTICS[role]
 
     assert role_path in stack.source_paths
+    assert stack.role_path == role_path
+    assert stack.directive_path == directive_path
     assert semantic_path in stack.source_paths
     assert stack.contract_name == contract_name
-    assert stack.directive == read_prompt_module(role_path)
+    assert stack.directive == read_prompt_module(directive_path)
+    assert read_prompt_module(role_path) in stack.system_prompt
+    assert read_prompt_module(directive_path) not in stack.system_prompt
     assert stack.context_preamble.startswith("MODULE F")
     assert "MODULE D" in stack.system_prompt
     assert "MODULE H - ROLE QUALITY CONTRACT" in stack.system_prompt
@@ -67,6 +71,7 @@ def test_prompt_stack_matches_mindmap_assembly_order() -> None:
 
     positions = [
         stack.system_prompt.index("FILM COVERAGE POLICY"),
+        stack.system_prompt.index("MODULE ROLE - STORY"),
         stack.system_prompt.index("FIDELITY MODE: STRICT"),
         stack.system_prompt.index("OPERATING RULES - NON-NEGOTIABLE"),
         stack.system_prompt.index("MODULE D1"),
@@ -75,14 +80,28 @@ def test_prompt_stack_matches_mindmap_assembly_order() -> None:
         stack.system_prompt.index("STYLE TOKEN"),
     ]
     assert positions == sorted(positions)
-    assert stack.source_paths[:6] == (
+    assert stack.source_paths[:7] == (
         "shared/A_scope/film.md",
+        "roles/story.md",
         "shared/B_fidelity/strict.md",
         "shared/C_rationality.md",
         "shared/D_schema_semantics/story.md",
         "shared/H_role_quality.md",
         "shared/E_style.md",
     )
+
+
+def test_role_module_changes_invalidate_prompt_stack_hash() -> None:
+    first = assemble_prompt_stack(
+        "scene",
+        scope="film",
+        creativity="balanced",
+        media_style="live_clear",
+        media_style_prefix="cinematic live action",
+    )
+    assert first.role_path == "roles/scene.md"
+    assert first.role_path in first.source_hashes
+    assert first.directive_path in first.source_hashes
 
 
 def test_spatial_stack_ends_with_executable_build_syntax_reference() -> None:

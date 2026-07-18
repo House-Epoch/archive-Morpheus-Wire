@@ -104,7 +104,7 @@ def _clip_prompt(graph: NarrativeGraphV5, beat_id: str, frame_ids: list[str]) ->
         )
     )
     duration = max(1.0, min(10.0, beat.duration_target))
-    prompt = read_prompt_module("shared/R_templates/clip.md").format(
+    prompt = read_prompt_module("shared/R_templates/video_beat.md").format(
         beat=beat,
         beat_id=beat.beat_id,
         cast_visible=", ".join(cast_names.get(item, item) for item in visible_cast) or "none",

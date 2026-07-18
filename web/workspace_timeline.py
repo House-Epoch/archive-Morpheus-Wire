@@ -162,7 +162,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
             {
                 "frameId": frame_id,
                 "sceneId": frame.get("scene_id"),
-                "beatId": frame.get("parent_beat_id") or frame.get("beat_id") or frame.get("scene_id"),
+                "beatId": frame.get("parent_beat_id") or frame.get("beat_id"),
                 "sceneOrdinal": frame.get("scene_ordinal") or scene.get("ordinal") or 0,
                 "beatOrdinal": frame.get("beat_ordinal") or (beat_registry.get(str(frame.get("beat_id") or "")) or {}).get("ordinal") or 0,
                 "cameraOrdinal": frame.get("camera_ordinal") or 0,
@@ -321,13 +321,21 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
     # scene identity fall back to deterministic six-frame buckets.
     hero_by_beat = dict(overrides.get("heroFrameByBeat") or {})
     grouped: dict[str, list[dict[str, Any]]] = {}
+    legacy_counts: dict[str, int] = {}
     for frame in timeline:
-        beat_id = str(frame.get("beatId") or frame.get("sceneId") or "").strip()
+        beat_id = str(frame.get("beatId") or "").strip()
         if not beat_id:
-            beat_id = f"legacy_beat_{((int(frame.get('sequence') or 1) - 1) // 6) + 1:04d}"
+            scene_key = str(frame.get("sceneId") or "unknown").strip() or "unknown"
+            scene_index = legacy_counts.get(scene_key, 0)
+            legacy_counts[scene_key] = scene_index + 1
+            beat_id = f"legacy_beat_{scene_key}_{(scene_index // 6) + 1:02d}"
             frame["beatId"] = beat_id
         grouped.setdefault(beat_id, []).append(frame)
     for beat_id, beat_frames in grouped.items():
+        beat_frames.sort(key=lambda item: (
+            int(item.get("cameraOrdinal") or 0) or 999,
+            int(item.get("sequence") or 0),
+        ))
         selected_id = str(hero_by_beat.get(beat_id) or "").strip()
         candidate_ids = {str(item.get("id") or "") for item in beat_frames}
         if selected_id not in candidate_ids:
@@ -352,7 +360,19 @@ def _build_beat_frame_sets(timeline: list[dict[str, Any]]) -> list[dict[str, Any
         grouped.setdefault(beat_id, []).append(frame)
 
     result: list[dict[str, Any]] = []
-    for sequence, (beat_id, frames) in enumerate(grouped.items(), start=1):
+    ordered_groups = sorted(
+        grouped.items(),
+        key=lambda item: (
+            int(next((frame.get("sceneOrdinal") for frame in item[1] if frame.get("sceneOrdinal")), 0) or 0),
+            int(next((frame.get("beatOrdinal") for frame in item[1] if frame.get("beatOrdinal")), 0) or 0),
+            int(next((frame.get("sequence") for frame in item[1] if frame.get("sequence")), 0) or 0),
+        ),
+    )
+    for sequence, (beat_id, frames) in enumerate(ordered_groups, start=1):
+        frames = sorted(frames, key=lambda item: (
+            int(item.get("cameraOrdinal") or 0) or 999,
+            int(item.get("sequence") or 0),
+        ))
         selected = next((frame for frame in frames if frame.get("isHero")), None)
         ready_count = sum(
             1 for frame in frames

@@ -14,18 +14,19 @@ from pipeline.ensemble.contracts import schema_for
 
 PROMPT_ROOT = Path(__file__).resolve().parents[2] / "agent_prompts"
 
-ROLE_CONTRACTS: dict[str, tuple[str, str]] = {
-    "world": ("phase1/world.md", "world_schema"),
-    "story": ("phase1/story.md", "story_schema"),
-    "scene": ("phase1/scene.md", "scene_schema"),
-    "cast": ("phase1/cast.md", "cast_schema"),
-    "prop": ("phase2/prop.md", "prop_schema"),
-    "spatial": ("phase2/spatial_build.md", "spatial_3d_location_schema"),
-    "beat": ("phase3/beat.md", "beat_schema"),
-    "spatial_act": ("phase3/act_operation.md", "spatial_act_schema"),
-    "frame_validator": ("phase4/frame_validator.md", "frame_validator_schema"),
-    "trailer_cut": ("phase5/trailer_cut.md", "trailer_cut_schema"),
-    "page_batch": ("phase5/page_batch.md", "page_batch_schema"),
+ROLE_CONTRACTS: dict[str, tuple[str, str, str]] = {
+    # role module, per-call directive, response contract
+    "world": ("roles/world.md", "phase1/world.md", "world_schema"),
+    "story": ("roles/story.md", "phase1/story.md", "story_schema"),
+    "scene": ("roles/scene.md", "phase1/scene.md", "scene_schema"),
+    "cast": ("roles/cast.md", "phase1/cast.md", "cast_schema"),
+    "prop": ("roles/prop.md", "phase2/prop.md", "prop_schema"),
+    "spatial": ("roles/spatial.md", "phase2/spatial_build.md", "spatial_3d_location_schema"),
+    "beat": ("roles/beat.md", "phase3/beat.md", "beat_schema"),
+    "spatial_act": ("roles/spatial_act.md", "phase3/act_operation.md", "spatial_act_schema"),
+    "frame_validator": ("roles/frame_validator.md", "phase4/frame_validator.md", "frame_validator_schema"),
+    "trailer_cut": ("roles/trailer_cut.md", "phase5/trailer_cut.md", "trailer_cut_schema"),
+    "page_batch": ("roles/page_batch.md", "phase5/page_batch.md", "page_batch_schema"),
 }
 
 ROLE_SEMANTICS: dict[str, str] = {
@@ -47,6 +48,8 @@ ROLE_SEMANTICS: dict[str, str] = {
 class PromptStack:
     role: str
     contract_name: str
+    role_path: str
+    directive_path: str
     system_prompt: str
     context_preamble: str
     directive: str
@@ -89,7 +92,7 @@ def assemble_prompt_stack(
 ) -> PromptStack:
     if role not in ROLE_CONTRACTS:
         raise KeyError(f"unknown ensemble role: {role}")
-    role_path, contract_name = ROLE_CONTRACTS[role]
+    role_path, directive_path, contract_name = ROLE_CONTRACTS[role]
     semantic_path = ROLE_SEMANTICS[role]
     scope_key = "film" if scope == "music_video" else scope
     if scope_key not in {"film", "comic", "trailer"}:
@@ -113,19 +116,23 @@ def assemble_prompt_stack(
     ]
     role_quality_path = "shared/H_role_quality.md"
     core = [
-        *(_read(path) for path in general_paths),
+        _read(general_paths[0]),
+        _read(role_path),
+        *(_read(path) for path in general_paths[1:]),
         "MODULE D1 — FIELD SEMANTICS:\n" + _read(semantic_path),
         _read(role_quality_path),
         schema_block,
         style,
     ]
     source_paths = [
-        *general_paths,
+        general_paths[0],
+        role_path,
+        *general_paths[1:],
         semantic_path,
         role_quality_path,
         "shared/E_style.md",
         "shared/F_context.md",
-        role_path,
+        directive_path,
     ]
     if role == "spatial":
         # The compact role directive gives the agent its production mandate.
@@ -149,7 +156,7 @@ def assemble_prompt_stack(
         parts = core
     system_prompt = "\n\n".join(parts)
     context_preamble = _read("shared/F_context.md")
-    directive = _read(role_path)
+    directive = _read(directive_path)
     stack_hash = _hash(
         [
             system_prompt,
@@ -161,6 +168,8 @@ def assemble_prompt_stack(
     return PromptStack(
         role=role,
         contract_name=contract_name,
+        role_path=role_path,
+        directive_path=directive_path,
         system_prompt=system_prompt,
         context_preamble=context_preamble,
         directive=directive,

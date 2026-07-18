@@ -1,11 +1,13 @@
 SCENE SCHEMA SEMANTICS
 
+- `scenes[].title`: canonical outline identity and useful production label.
+- `scenes[].summary`: concise production synopsis shown with the title; it
+  must not replace ordered events or detailed scene fields.
 - `coverage`: checklist proving every approved event is assigned and every scene dependency is declared.
 - `logic_checks`: checks for scene order, opening/ending causality, parent locations, and exact references.
 - `scenes`: producible units of action; preserve approved story/world facts rather than rewriting them.
 - `scenes[].id`: stable unique `scene_*` graph identity.
 - `scenes[].number`: one-based story order; no duplicate or skipped scene numbers.
-- `scenes[].title`: useful production label, not a replacement for the narrative.
 - `scenes[].start`: visible opening condition that can be staged.
 - `scenes[].events`: ordered exact `evt_*` IDs; collectively cover every approved event.
 - `scenes[].end_fulfillment`: condition achieved or intentionally set up at scene end.

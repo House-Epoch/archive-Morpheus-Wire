@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import base64
+import hashlib
 import mimetypes
 import os
 import re
 import shlex
 import shutil
 import subprocess
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -192,6 +194,12 @@ def _format_storyboard_edit_prompt(value: Any) -> str:
 
 
 _MUTATING_PROJECT_TOOLS = {
+    "graph_write",
+    "graph_add",
+    "graph_delete",
+    "plan_commit",
+    "approve",
+    "upload_request",
     "update_graph_node",
     "update_graph_nodes",
     "update_manifest_frame_blocks",
@@ -229,6 +237,172 @@ _MUTATING_PROJECT_TOOLS = {
     # Composite workflow: entity reference refresh + frame propagation
     "update_entity_reference_and_propagate",
 }
+
+
+def _morpheus_operation_tool_specs() -> list[dict[str, Any]]:
+    """Stable operation names used by the Morpheus conversational surface.
+
+    These are deliberately thin contracts over the existing project tools and
+    workflow services. Keeping the names stable lets the prompt library and a
+    future MCP adapter use one operation vocabulary without removing the older
+    granular names used by current projects.
+    """
+    return [
+        {
+            "type": "function",
+            "name": "graph_read",
+            "description": "Read one graph node or a bounded graph collection through the validated graph API.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string"},
+                    "node_id": {"type": "string"},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["node_type"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "graph_search",
+            "description": "Search graph nodes, frame text, and relations without mutating the project.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "node_type": {"type": "string"},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["query"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "graph_write",
+            "description": "Submit validated graph patch operations; application requires plan_commit confirmation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "operation": {"type": "object"},
+                    "expected_graph_hash": {"type": "string"},
+                    "idempotency_key": {"type": "string"},
+                },
+                "required": ["operation"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "graph_add",
+            "description": "Propose creation of one validated cast, location, or prop graph node.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "data": {"type": "object"},
+                },
+                "required": ["node_type", "data"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "graph_delete",
+            "description": "Propose deletion of one validated cast, location, or prop graph node.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "node_id": {"type": "string"},
+                },
+                "required": ["node_type", "node_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "source_excerpt",
+            "description": "Read an exact excerpt from a project's frozen normalized source document.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "document_id": {"type": "string"},
+                    "start": {"type": "integer", "minimum": 0},
+                    "end": {"type": "integer", "minimum": 0},
+                    "excerpt": {"type": "string"},
+                },
+                "required": ["document_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "plan_preview",
+            "description": "Resolve targets and estimate the downstream impact of a proposed operation without mutation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "request": {"type": "string"},
+                    "target_refs": {"type": "array", "items": {"type": "string"}},
+                    "operation": {"type": "object"},
+                },
+                "required": ["target_refs"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "plan_commit",
+            "description": "Apply a previously previewed operation only after explicit confirmation and hash validation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "preview_id": {"type": "string"},
+                    "idempotency_key": {"type": "string"},
+                    "confirmed": {"type": "boolean"},
+                },
+                "required": ["preview_id", "idempotency_key", "confirmed"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "job_status",
+            "description": "Read normalized status for a background operation or pipeline job.",
+            "parameters": {
+                "type": "object",
+                "properties": {"job_id": {"type": "string"}},
+                "required": ["job_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "phase_state",
+            "description": "Read the graph-derived active phase, gate, progress, and blocking state.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+        {
+            "type": "function",
+            "name": "approve",
+            "description": "Approve a workflow gate through the authoritative approval service and ledger.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "gate": {"type": "string"},
+                    "idempotency_key": {"type": "string"},
+                },
+                "required": ["gate", "idempotency_key"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "upload_request",
+            "description": "Validate a media-upload target and return the existing authenticated upload route and requirements.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_type": {"type": "string"},
+                    "target_id": {"type": "string"},
+                    "media_kind": {"type": "string"},
+                },
+                "required": ["target_type", "target_id"],
+            },
+        },
+    ]
 
 
 def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool = True) -> list[dict[str, Any]]:
@@ -1213,6 +1387,7 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
     # below — read tools stay regardless.
     from pipeline.llm.media_tools_agent import build_media_tools_agent_tools
     tools.extend(build_media_tools_agent_tools())
+    tools.extend(_morpheus_operation_tool_specs())
     if not allow_mutations:
         tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
     return tools
@@ -1229,6 +1404,8 @@ def make_project_tool_executor(
     project_root = project_root.resolve()
     repo_root = repo_root.resolve()
     skills_dir = skills_dir.resolve()
+    preview_store: dict[str, dict[str, Any]] = {}
+    idempotency_results: dict[str, str] = {}
 
     def _resolve_read_path(raw_path: str) -> Path:
         if not raw_path:
@@ -1289,6 +1466,38 @@ def make_project_tool_executor(
         if is_direct_graph(graph_v5):
             return graph_v5
         return _load_graph_store().model_dump(mode="json")
+
+    def _graph_content_hash() -> str:
+        payload = json.dumps(
+            _authoritative_graph_payload(),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def _record_operation_event(event_type: str, details: dict[str, Any]) -> None:
+        """Best-effort operation audit using the existing workflow ledger run."""
+        try:
+            from pipeline.kernel.workflow_ledger import LEDGER_REL_PATH, LocalWorkflowLedger
+
+            db_path = project_root / LEDGER_REL_PATH
+            if not db_path.is_file():
+                return
+            import sqlite3
+
+            with sqlite3.connect(str(db_path), timeout=5.0) as connection:
+                row = connection.execute(
+                    "SELECT run_id FROM pipeline_runs ORDER BY started_at DESC LIMIT 1"
+                ).fetchone()
+            if row:
+                LocalWorkflowLedger(
+                    project_root,
+                    run_id=str(row[0]),
+                    project_id=project_root.name,
+                ).record_event(event_type, details=details)
+        except Exception:  # noqa: BLE001 - audit must not block the operation surface
+            logging.getLogger(__name__).debug("morpheus_operation_event_failed", exc_info=True)
 
     def _project_relative(path: Path) -> str:
         return path.resolve().relative_to(project_root).as_posix()
@@ -3296,6 +3505,286 @@ def make_project_tool_executor(
             indent=2,
         )
 
+    def _graph_read(node_type: str, node_id: str | None = None, max_results: int | None = None) -> str:
+        if node_id:
+            normalized = str(node_type or "").strip().lower().rstrip("s")
+            collections = {
+                "event": "event" + "s",
+                "cast": "cast",
+                "location": "locations",
+                "prop": "props",
+                "scene": "scenes",
+                "beat": "beats",
+                "frame": "frames",
+                "dialogue": "dialogue",
+            }
+            payload = _authoritative_graph_payload()
+            collection = payload.get(collections.get(normalized, normalized))
+            candidates = collection.values() if isinstance(collection, dict) else collection or []
+            id_keys = {"id", f"{normalized}_id", "node_id"}
+            for candidate in candidates:
+                if isinstance(candidate, dict) and str(next((candidate.get(key) for key in id_keys if candidate.get(key)), "")) == str(node_id):
+                    return json.dumps(candidate, ensure_ascii=False, indent=2)
+            raise FileNotFoundError(f"graph node not found: {node_type}:{node_id}")
+        return _query_graph_database(node_type, max_results=max_results)
+
+    def _graph_search(query: str, node_type: str | None = None, max_results: int | None = None) -> str:
+        needle = str(query or "").strip().lower()
+        if not needle:
+            raise ValueError("query is required")
+        types = [str(node_type).strip()] if node_type else [
+            "cast", "location", "prop", "scene", "beat", "frame", "dialogue"
+        ]
+        matches: list[dict[str, Any]] = []
+        for current_type in types:
+            try:
+                rows = json.loads(_query_graph_database(current_type))
+            except Exception:
+                rows = []
+            if not isinstance(rows, list):
+                rows = [rows] if isinstance(rows, dict) else []
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                haystack = json.dumps(row, ensure_ascii=False, sort_keys=True).lower()
+                if needle in haystack:
+                    matches.append({"node_type": current_type, "node": row})
+        if max_results:
+            matches = matches[: max(1, int(max_results))]
+        return json.dumps({"query": query, "matches": matches}, ensure_ascii=False, indent=2)
+
+    def _source_excerpt(
+        document_id: str,
+        start: int | None = None,
+        end: int | None = None,
+        excerpt: str | None = None,
+    ) -> str:
+        index_path = project_root / "source_files" / "source_index.json"
+        try:
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise FileNotFoundError("source index not found") from exc
+        record = (index.get("documents") or {}).get(str(document_id))
+        if not isinstance(record, dict):
+            raise FileNotFoundError(f"source document not found: {document_id}")
+        normalized_path = str(record.get("normalized_path") or "").replace("\\", "/")
+        path = _resolve_read_path(normalized_path)
+        text_value = path.read_text(encoding="utf-8")
+        if excerpt:
+            needle = str(excerpt)
+            start_offset = text_value.find(needle)
+            if start_offset < 0:
+                raise ValueError("excerpt is not present in normalized source")
+            end_offset = start_offset + len(needle)
+        else:
+            start_offset = max(0, int(start or 0))
+            end_offset = len(text_value) if end is None else int(end)
+        if end_offset < start_offset or end_offset > len(text_value):
+            raise ValueError("source excerpt bounds are invalid")
+        value = text_value[start_offset:end_offset]
+        return json.dumps(
+            {
+                "document_id": document_id,
+                "normalized_sha256": record.get("normalized_sha256") or "",
+                "start": start_offset,
+                "end": end_offset,
+                "excerpt": value,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _plan_preview(
+        request: str = "",
+        target_refs: list[str] | None = None,
+        operation: dict[str, Any] | None = None,
+    ) -> str:
+        refs = [str(item).strip() for item in (target_refs or []) if str(item).strip()]
+        try:
+            resolved = json.loads(_plan_edit(request=request, target_refs=refs))
+        except Exception as exc:  # noqa: BLE001 - preview should report unresolved targets
+            resolved = {"target_refs": refs, "resolved_frame_ids": [], "missing_refs": [str(exc)]}
+        preview_id = "preview_" + uuid.uuid4().hex[:16]
+        operation_payload = dict(operation or {})
+        current_graph_hash = _graph_content_hash()
+        expected_graph_hash = str(operation_payload.get("expected_graph_hash") or "").strip()
+        if expected_graph_hash and expected_graph_hash != current_graph_hash:
+            raise ValueError("expected_graph_hash does not match the current graph")
+        affected_ids = list(dict.fromkeys([
+            *(str(item) for item in resolved.get("resolved_frame_ids") or []),
+            *(str(item) for item in operation_payload.get("target_ids") or []),
+        ]))
+        payload = {
+            "preview_id": preview_id,
+            "project_id": project_root.name,
+            "graph_content_hash": current_graph_hash,
+            "request": str(request or ""),
+            "target_refs": refs,
+            "resolved_frame_ids": resolved.get("resolved_frame_ids") or [],
+            "missing_refs": resolved.get("missing_refs") or [],
+            "affected_ids": affected_ids,
+            "operation": operation_payload,
+            "estimated_provider_calls": int(operation_payload.get("estimated_provider_calls") or (1 if operation_payload else 0)),
+            "estimated_asset_count": len(affected_ids),
+            "estimated_cost_units": operation_payload.get("estimated_cost_units"),
+            "status": "ready" if not resolved.get("missing_refs") else "needs_review",
+        }
+        preview_store[preview_id] = payload
+        _record_operation_event("morpheus_plan_preview", {"preview_id": preview_id, "affected_ids": affected_ids})
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    def _apply_operation(operation: dict[str, Any]) -> str:
+        kind = str(operation.get("kind") or operation.get("type") or "").strip().lower()
+        if kind in {"update_graph_node", "graph_write"}:
+            patches = operation.get("patches")
+            if isinstance(patches, list):
+                return _update_graph_nodes(patches, verify=True)
+            return _update_graph_node(
+                str(operation.get("node_type") or ""),
+                str(operation.get("node_id") or ""),
+                dict(operation.get("updates") or {}),
+            )
+        if kind in {"create_graph_node", "graph_add"}:
+            return _create_graph_node(str(operation.get("node_type") or ""), dict(operation.get("data") or {}))
+        if kind in {"delete_graph_node", "graph_delete"}:
+            return _delete_graph_node(str(operation.get("node_type") or ""), str(operation.get("node_id") or ""))
+        raise ValueError(f"unsupported plan operation: {kind or 'missing kind'}")
+
+    def _plan_commit(preview_id: str, idempotency_key: str, confirmed: bool) -> str:
+        if not confirmed:
+            raise PermissionError("plan_commit requires explicit confirmed=true")
+        key = str(idempotency_key or "").strip()
+        if not key:
+            raise ValueError("idempotency_key is required")
+        if key in idempotency_results:
+            return idempotency_results[key]
+        preview = preview_store.get(str(preview_id or "").strip())
+        if not preview:
+            raise KeyError("preview not found or expired")
+        current_hash = _graph_content_hash()
+        if current_hash != preview.get("graph_content_hash"):
+            raise ValueError("graph changed after preview; create a new plan_preview")
+        operation = dict(preview.get("operation") or {})
+        result = json.loads(_apply_operation(operation)) if operation else {"applied": False, "detail": "preview had no mutation operation"}
+        payload = {
+            "committed": bool(operation),
+            "preview_id": preview_id,
+            "idempotency_key": key,
+            "graph_content_hash_before": current_hash,
+            "result": result,
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, indent=2)
+        idempotency_results[key] = encoded
+        _record_operation_event("morpheus_plan_commit", {"preview_id": preview_id, "idempotency_key": key})
+        return encoded
+
+    def _job_status(job_id: str) -> str:
+        payload = json.loads(_get_operation_status(job_id))
+        if not payload.get("found"):
+            try:
+                import asyncio
+                from persistence import get_pipeline_jobs_persistence
+
+                persistence = get_pipeline_jobs_persistence()
+                getter = getattr(persistence, "get_pipeline_job", None) if persistence is not None else None
+                row = asyncio.run(getter(project_root.name, str(job_id))) if getter else None
+                if row:
+                    job_payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+                    payload = {
+                        "found": True,
+                        "status": row.get("status"),
+                        "progress": job_payload.get("progress") or row.get("progress") or 0,
+                        "message": job_payload.get("message") or row.get("message") or "",
+                        "result": job_payload.get("result") or row.get("result"),
+                        "error": row.get("error") or job_payload.get("error"),
+                    }
+            except Exception:  # noqa: BLE001 - job polling remains best-effort
+                logging.getLogger(__name__).debug("pipeline_job_status_unavailable", exc_info=True)
+        return json.dumps(
+            {
+                "job_id": job_id,
+                "found": bool(payload.get("found")),
+                "status": payload.get("status") or "unknown",
+                "progress": payload.get("progress") or 0,
+                "message": payload.get("message") or payload.get("detail") or "",
+                "result": payload.get("result"),
+                "failure": payload.get("error") or payload.get("failure"),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _phase_state() -> str:
+        from web.workspace_progress_v5 import ensemble_runtime_progress
+        from web.workspace_state import load_workspace_state
+
+        state = load_workspace_state(project_root)
+        progress = ensemble_runtime_progress(project_root, dict(state.get("approvals") or {}))
+        if progress is None:
+            return json.dumps({"project_id": project_root.name, "status": "unknown"}, indent=2)
+        return json.dumps(
+            {"project_id": project_root.name, **progress, "approvals": dict(state.get("approvals") or {})},
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _approve(gate: str, idempotency_key: str) -> str:
+        normalized_gate = str(gate or "").strip().lower()
+        key = str(idempotency_key or "").strip()
+        if not normalized_gate or not key:
+            raise ValueError("gate and idempotency_key are required")
+        if key in idempotency_results:
+            return idempotency_results[key]
+        from web.sidecar_identity_context import current_request_user_ctx
+
+        actor = current_request_user_ctx()
+        if os.getenv("RAILWAY_ENVIRONMENT_NAME") and not str(actor.get("id") or "").strip():
+            raise PermissionError("authenticated actor is required for workflow approval")
+        import asyncio
+        from web.sidecar_app import _continue_workflow_gate
+
+        result = asyncio.run(_continue_workflow_gate(project_root.name, normalized_gate))
+        payload = json.dumps(
+            {"approved": True, "gate": normalized_gate, "idempotency_key": key, "actor_id": actor.get("id") or "", "workspace": result},
+            ensure_ascii=False,
+            indent=2,
+        )
+        idempotency_results[key] = payload
+        _record_operation_event("morpheus_approval", {"gate": normalized_gate, "actor_id": actor.get("id") or ""})
+        return payload
+
+    def _upload_request(target_type: str, target_id: str, media_kind: str | None = None) -> str:
+        kind = str(target_type or "").strip().lower()
+        target = str(target_id or "").strip()
+        if not kind or not target:
+            raise ValueError("target_type and target_id are required")
+        if kind in {"cast", "location", "prop", "entity"}:
+            entity_type = kind if kind != "entity" else "entity"
+            if kind != "entity" and get_graph_node(project_root, entity_type, target) is None:
+                raise FileNotFoundError(f"graph node not found: {entity_type}:{target}")
+            route = f"/api/projects/{project_root.name}/entities/{target}/upload"
+        elif kind in {"cover", "project"}:
+            route = f"/api/projects/{project_root.name}/cover"
+        elif kind in {"frame", "storyboard"}:
+            route = f"/api/projects/{project_root.name}/storyboard/{target}/upload"
+        elif kind == "timeline":
+            route = f"/api/projects/{project_root.name}/timeline/{target}/upload"
+        else:
+            raise ValueError("unsupported upload target_type")
+        request_id = "upload_" + uuid.uuid4().hex[:16]
+        payload = {
+            "request_id": request_id,
+            "target_type": kind,
+            "target_id": target,
+            "media_kind": str(media_kind or "image"),
+            "method": "POST",
+            "route": route,
+            "requirements": {"content_type": "image/*", "binary_upload": True},
+            "graph_mutation": False,
+        }
+        _record_operation_event("morpheus_upload_request", {"request_id": request_id, "target_type": kind, "target_id": target})
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
     def _ledger_record(tool_name: str, target_ids: list[str], result_json: str) -> str:
         """Append a compact ledger entry for a graph/manifest mutation and return
         the original tool result JSON unchanged."""
@@ -4054,6 +4543,56 @@ def make_project_tool_executor(
             frame_id=kwargs.get("frame_id"),
         ),
         "get_operation_status": lambda **kwargs: _get_operation_status(kwargs["job_id"]),
+        "graph_read": lambda **kwargs: _graph_read(
+            kwargs["node_type"],
+            node_id=kwargs.get("node_id"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "graph_search": lambda **kwargs: _graph_search(
+            kwargs["query"],
+            node_type=kwargs.get("node_type"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "graph_write": lambda **kwargs: _plan_preview(
+            request="graph_write",
+            target_refs=list(kwargs.get("operation", {}).get("target_refs") or []),
+            operation={
+                **dict(kwargs.get("operation") or {}),
+                "kind": "graph_write",
+                "expected_graph_hash": kwargs.get("expected_graph_hash"),
+                "idempotency_key": kwargs.get("idempotency_key"),
+            },
+        ),
+        "graph_add": lambda **kwargs: _plan_preview(
+            request="graph_add",
+            target_refs=[],
+            operation={"kind": "graph_add", "node_type": kwargs["node_type"], "data": kwargs["data"]},
+        ),
+        "graph_delete": lambda **kwargs: _plan_preview(
+            request="graph_delete",
+            target_refs=[],
+            operation={"kind": "graph_delete", "node_type": kwargs["node_type"], "node_id": kwargs["node_id"]},
+        ),
+        "source_excerpt": lambda **kwargs: _source_excerpt(
+            kwargs["document_id"],
+            start=kwargs.get("start"),
+            end=kwargs.get("end"),
+            excerpt=kwargs.get("excerpt"),
+        ),
+        "plan_preview": lambda **kwargs: _plan_preview(
+            request=kwargs.get("request") or "",
+            target_refs=kwargs.get("target_refs") or [],
+            operation=kwargs.get("operation"),
+        ),
+        "plan_commit": lambda **kwargs: _plan_commit(
+            kwargs["preview_id"], kwargs["idempotency_key"], bool(kwargs.get("confirmed")),
+        ),
+        "job_status": lambda **kwargs: _job_status(kwargs["job_id"]),
+        "phase_state": lambda **kwargs: _phase_state(),
+        "approve": lambda **kwargs: _approve(kwargs["gate"], kwargs["idempotency_key"]),
+        "upload_request": lambda **kwargs: _upload_request(
+            kwargs["target_type"], kwargs["target_id"], kwargs.get("media_kind"),
+        ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
         "update_manifest_frame_blocks": lambda **kwargs: _ledger_record(
             "update_manifest_frame_blocks",

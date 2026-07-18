@@ -716,6 +716,7 @@ class EnsemblePipeline:
                     ordinal=item.number,
                     number=item.number,
                     title=item.title,
+                    summary=item.summary,
                     start=item.start,
                     event_ids=item.events,
                     end_fulfillment=item.end_fulfillment,
@@ -3092,7 +3093,7 @@ class EnsemblePipeline:
                 if isinstance(item, dict) and item.get("path") and item.get("sha256"):
                     prompt_modules[str(item["path"])] = str(item["sha256"])
         if self.phase5_plan and self.phase5_plan.clips:
-            clip_template = "shared/R_templates/clip.md"
+            clip_template = "shared/R_templates/video_beat.md"
             prompt_modules[clip_template] = prompt_module_hash(clip_template)
         report = {
             "schemaVersion": 2,

@@ -126,6 +126,7 @@ class SceneOutput(ContractModel):
     id: str
     number: int = Field(ge=1)
     title: str
+    summary: str = ""
     start: str
     events: list[str]
     end_fulfillment: str

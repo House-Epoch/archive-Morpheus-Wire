@@ -261,6 +261,7 @@ def v3_to_v5(graph: Any) -> NarrativeGraphV5:
                 scene_id=scene_id,
                 ordinal=scene_ordinal,
                 title=str(_get(old_scene, "title") or ""),
+                summary=str(_get(old_scene, "summary") or _get(old_scene, "synopsis") or ""),
                 start=events[0].summary if events else "",
                 event_ids=[event.event_id for event in events],
                 events=events,

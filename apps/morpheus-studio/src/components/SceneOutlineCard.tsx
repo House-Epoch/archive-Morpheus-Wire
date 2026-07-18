@@ -85,9 +85,13 @@ export function SceneOutlineCard({
     eventSummaries.push(...(frameEvents.length ? frameEvents.slice(0, 5) : [scene.description?.trim() || 'Not specified in source.']));
   }
   const excerpt = dialogueExcerpt(scene);
+  const sceneTitle =
+    textValue(scene.title) ||
+    textValue(scene.heading) ||
+    `Scene ${scene.number}`;
   const sceneSynopsis =
-    textValue(scene.synopsis) ||
     textValue(scene.summary) ||
+    textValue(scene.synopsis) ||
     textValue(scene.description) ||
     textValue(scene.start) ||
     textValue(scene.events?.[0]);
@@ -156,10 +160,7 @@ export function SceneOutlineCard({
         </div>
       </div>
 
-      {scene.heading && <div className="skeleton-scene-heading">{scene.heading}</div>}
-      {scene.title && scene.title !== scene.heading && (
-        <div className="skeleton-scene-title">{scene.title}</div>
-      )}
+      <div className="skeleton-scene-heading">{sceneTitle}</div>
       {sceneSynopsis && (
         <p className="skeleton-scene-description">
           <span className="scene-card-label">Synopsis</span>

@@ -48,6 +48,20 @@ def test_agent_tool_list_exposes_current_schema_actions() -> None:
     assert "regenerate_cast_composite" in names
     assert "regenerate_location_reference" in names
     assert "regenerate_prop_reference" in names
+    assert {
+        "graph_read",
+        "graph_search",
+        "graph_write",
+        "graph_add",
+        "graph_delete",
+        "source_excerpt",
+        "plan_preview",
+        "plan_commit",
+        "job_status",
+        "phase_state",
+        "approve",
+        "upload_request",
+    } <= names
 
 
 def test_storyboard_audit_tool_accepts_rep_context_arguments() -> None:
@@ -69,6 +83,70 @@ def test_read_only_tool_list_excludes_mutations() -> None:
     assert "update_manifest_frame_blocks" not in names
     assert "update_graph_node" not in names
     assert "regenerate_frame_image" not in names
+    assert "graph_read" in names
+    assert "graph_search" in names
+    assert "plan_preview" in names
+    assert "graph_write" not in names
+    assert "plan_commit" not in names
+    assert "approve" not in names
+    assert "upload_request" not in names
+
+
+def test_morpheus_operation_aliases_preview_without_mutation(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    node = json.loads(executor("graph_read", json.dumps({"node_type": "cast", "node_id": "cast_nova"})))
+    assert node["cast_id"] == "cast_nova"
+    search = json.loads(executor("graph_search", json.dumps({"query": "nova"})))
+    assert search["matches"]
+    preview = json.loads(
+        executor(
+            "plan_preview",
+            json.dumps({"request": "inspect scene", "target_refs": ["scene 1"]}),
+        )
+    )
+    assert preview["preview_id"].startswith("preview_")
+    assert preview["graph_content_hash"]
+    assert preview["status"] == "ready"
+
+    mutation_preview = json.loads(
+        executor(
+            "plan_preview",
+            json.dumps(
+                {
+                    "request": "update cast name",
+                    "target_refs": ["cast_nova"],
+                    "operation": {
+                        "kind": "update_graph_node",
+                        "node_type": "cast",
+                        "node_id": "cast_nova",
+                        "updates": {"name": "Nova Prime"},
+                    },
+                }
+            ),
+        )
+    )
+    committed = json.loads(
+        executor(
+            "plan_commit",
+            json.dumps(
+                {
+                    "preview_id": mutation_preview["preview_id"],
+                    "idempotency_key": "test-operation-1",
+                    "confirmed": True,
+                }
+            ),
+        )
+    )
+    assert committed["committed"] is True
+    updated = json.loads(executor("graph_read", json.dumps({"node_type": "cast", "node_id": "cast_nova"})))
+    assert updated["name"] == "Nova Prime"
 
 
 def test_find_frames_with_cast_resolves_ordered_presence(tmp_path: Path, monkeypatch) -> None:

@@ -443,7 +443,7 @@ class EnsembleMediaRuntime:
                     path=grid_artifact,
                 )
 
-    # ── frames (mechanical 2x3 solve -> timeline-selected renders) ──────
+    # ── frames (mechanical 2x4 solve -> timeline-selected renders) ──────
 
     def _frame_reference_images(self, graph: NarrativeGraphV5, frame: Any) -> list[Path]:
         refs: list[Path] = []

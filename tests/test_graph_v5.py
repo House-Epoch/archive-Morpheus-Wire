@@ -62,13 +62,13 @@ def test_v5_rejects_unknown_entity_reference() -> None:
         )
 
 
-def test_camera_ensemble_is_stable_unique_and_2x3() -> None:
+def test_camera_ensemble_is_stable_unique_and_2x4() -> None:
     first = solve_six_camera_ensemble("beat_42", blocked_azimuths=[0, 90])
     second = solve_six_camera_ensemble("beat_42", blocked_azimuths=[0, 90])
     assert first == second
     assert tuple(item.role for item in first) == CAMERA_ROLES
     assert {(item.grid_column, item.grid_row) for item in first} == {
-        (0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2)
+        (0, 0), (1, 0), (2, 0), (3, 0), (0, 1), (1, 1)
     }
     assert len({item.azimuth_degrees for item in first}) == 6
 

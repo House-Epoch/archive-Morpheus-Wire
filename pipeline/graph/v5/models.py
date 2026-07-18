@@ -270,6 +270,7 @@ class SceneNode(_Strict):
     ordinal: int = Field(ge=1)
     number: int | None = Field(default=None, ge=1)
     title: str = ""
+    summary: str = ""
     start: str = ""
     event_ids: list[str] = Field(default_factory=list)
     events: list[SceneEvent] = Field(default_factory=list)
