@@ -37,8 +37,8 @@ new ensemble writes must not depend on them.
 | Phase | Authored operations | Mechanical boundaries | Gate |
 |---|---|---|---|
 | 0 | none | normalize/freeze multi-document sources; pin registry and prompt hashes | — |
-| 1 | World + Story in parallel; Scene + Cast in parallel | JSON/evidence/reference validation; bounded repair | Outline |
-| 2 | Prop + Spatial in parallel | compile BUILD, persist LocationConstruct/SpatialWorld, plan nine location views | Entity, References |
+| 1 | World + Story in parallel; then Cast, Prop, and Scene dependency waves | JSON/evidence/reference validation; bounded repair | Outline |
+| 2 | Spatial per location | compile BUILD, persist LocationConstruct/SpatialWorld, plan nine location views | Entity, References |
 | 3 | one Beat call per scene; Beat also authors each beat's A statements | state forward-fill/flicker check; compile ACTS with at most three Beat repairs | Script |
 | 4 | none | six collision-aware camera roles, annotations, ActFrame hashes, ordered beat slots | Timeline |
 | 5 | trailer/comic/film scope plan | seven-reference priority and per-frame R2V fallback | Video after render |
@@ -46,6 +46,33 @@ new ensemble writes must not depend on them.
 Story is the sole author of `evt_*` nodes. Scenes reference those IDs. Beat is
 the timeline atom and maps 1:1 to a compiled act. There is no required second
 neighbor/coherence LLM pass; continuity is a deterministic state-binding check.
+
+## Canonical directing graph and continuation contracts
+
+`pipeline/ensemble/spec.py` is the executable directing graph shared by the
+runner, Studio progression, approval routes, reports, and Morpheus
+`phase_state`. It adopts the Story Atom directing shape while retaining the
+Morpheus graph-v5 and native-spatial build:
+
+`source_freeze -> story_foundation (World || Story) -> entity_enrichment
+(Cast -> Prop) -> scene_outline (Scene) -> spatial_build (Spatial) ->
+reference_render -> scene_beats (Beat x scene + bounded Spatial Act repair) ->
+camera_frames (mechanical six-camera solve) -> scope_media`.
+
+Every human stop is a `GateContinueContract`. The contract names the graph node
+that must be complete, the evidence that makes the stop reviewable, all prior
+approvals required, the one next worker operation, and the exact graph-v5 phase
+used when that operation resumes authoring. An entity approval continues into
+the render-only reference operation, so its `resume_phase` is intentionally
+null. Morpheus receives the active contract from `phase_state` and can direct a
+user without reconstructing the ladder from prompt memory.
+
+The canonical ladder remains:
+
+`outline -> entity -> references -> script -> timeline -> video`.
+
+Do not add local copies of this order or of the Studio approval-key mapping.
+Extend the directing graph and its contract tests instead.
 
 ## SpatialLang boundary
 
@@ -59,6 +86,47 @@ pin and upstream commit are recorded in `VENDOR.md`.
   Morpheus Wire wrapper. Cameras are always Phase-4 mechanical output.
 - Compiled sources, registry hash, construct hashes, world hash, and ActFrame
   hashes are persisted and independently reproducible.
+
+### Spatial graph slices
+
+`pipeline/ensemble/spatial_slices.py` owns the typed input and handoff schemas
+between graph-v5 and Spatial3D. These are projections of canonical nodes, not a
+second graph:
+
+- `spatial_world_build`: world/story plus per-location scene, cast, and prop
+  requirements consumed by the Spatial BUILD agent.
+- `spatial_scene_acts`: one Scene Agent result with its events, dialogue,
+  entities, spawn map, canonical BUILD sources, and world hashes for Beat.
+- `spatial_beat_acts`: one beat, scene, spawn map, existing act, and exact
+  location serialization consumed by the Spatial Act agent.
+- `spatial_frame_acts`: the compiled Beat ACTS plus one mechanical camera
+  intent, visible entities, state bindings, and world/construct/act lineage.
+
+Every slice is strict, versioned, and content-hashed. Phase 4 validates the
+frame slice before native solving. Native Spatial3D applies the compiled A-line
+tableau (pose, facing, and supported `sit/lay/kne/on/adj/sep/dep` relations) to
+entity placement, then solves the six cameras mechanically. The persisted
+ActFrame contains the slice and its hash so a rendered camera can be traced to
+the exact world, beat, bindings, and ACTS input.
+
+### Description-backed spatial degradation
+
+A Spatial Agent, BUILD compiler, construct, ACTS, or native solve failure does
+not discard approved narrative work. Phase 2 commits `spatial_world.status =
+failed`, writes a content-free diagnostic at `reports/spatial_degraded.json`,
+and creates nine stable semantic view slots per Location from its approved name,
+description, scene usage, and critical props. Empty construct hashes explicitly
+distinguish those slots from solved Spatial3D views.
+
+The reference renderer then generates the location grid from Location node
+details, World era/advancement, relevant Scene summaries, and Prop appearance.
+Beat continues from the approved scene slice without asserting geometry. Phase
+4 retains six editorial camera intents and produces detailed frame prompts from
+location, initial/resolving action, performance, scale, elevation, and azimuth.
+The media grid accepts this lane only when `spatial_world.status == failed` and
+approved location/entity references exist; ordinary runs still reject missing
+native previs. Degraded frames carry empty ActFrame lineage and never claim a
+native solve.
 
 ## Cost and media boundary
 

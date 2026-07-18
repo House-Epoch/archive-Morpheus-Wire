@@ -16,17 +16,17 @@ import signal
 import sys
 from pathlib import Path
 
-from pipeline.ensemble.spec import PIPELINE_ENGINE
+from pipeline.ensemble.spec import GATE_CONTRACTS_BY_NAME, PIPELINE_ENGINE
 from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree
 
 # Authoring phase (ensemble 0-5) per operation; None = render-only operation.
 DIRECT_PHASE_BY_OPERATION = {
     "skeleton_generation": 1,
-    "preproduction_build": 2,
-    "reference_build": None,
-    "script_generation": 3,
-    "frame_generation": 4,
-    "video_generation": 5,
+    **{
+        contract.continue_operation: contract.resume_phase
+        for contract in GATE_CONTRACTS_BY_NAME.values()
+        if contract.continue_operation != "export"
+    },
 }
 # Native media render executed after (or instead of) the authoring phase.
 RENDER_BY_OPERATION = {

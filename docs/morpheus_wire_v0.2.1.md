@@ -258,6 +258,29 @@
 
 #### Frame agent adds: parent beat + scene
 
+#### Spatial3D graph-slice inheritance
+
+Spatial handoffs use strict graph-v5 projections from
+`pipeline/ensemble/spatial_slices.py`. BUILD receives a `spatial_world_build`
+slice containing the approved world and every location's scene/cast/prop
+requirements. Beat receives `spatial_scene_acts`; Spatial Act receives
+`spatial_beat_acts`; each mechanical camera solve receives
+`spatial_frame_acts` with the compiled A-line tableau and pinned
+world/construct/act hashes.
+
+Native Spatial3D applies Beat ACTS interactions and poses before solving frame
+cameras. Cameras remain deterministic mechanical output and are never authored
+inside ACTS.
+
+If Spatial3D cannot produce a valid BUILD/ACTS/native solve after bounded
+repair, the project continues in an explicitly degraded description-backed
+mode. Location reference grids use approved Location details, World context,
+Scene usage, and required Props. Frames use detailed Beat action/performance and
+editorial camera descriptions plus the approved location/entity references.
+This lane keeps approval and paid-media gates, records the degradation, leaves
+construct/ActFrame hashes empty, and never presents prose-derived composition
+as solved spatial truth.
+
 
 ### Dirty propagation (trickle-down edits) — normalized to a dependency DAG
 
@@ -402,6 +425,20 @@ LIMITS: You do not run renders directly, reveal other projects or users, disclos
 
 
 #### Phase gates: AWAITING_APPROVAL → approve (UI or chat) → next phase; changes → scoped re-approval
+
+#### Directing graph and stop/continue contract
+
+The executable pipeline map lives in `pipeline/ensemble/spec.py`. It adapts the
+Story Atom authoring sequence to Morpheus rather than introducing a second
+runtime: source freeze -> World/Story foundation -> Cast/Prop enrichment ->
+Scene plan -> Spatial BUILD/reference rendering -> per-scene Beat/ACTS ->
+mechanical six-camera frames -> scope media.
+
+Each review gate declares its completed node, required evidence, prerequisite
+approvals, next worker operation, and graph-v5 resume phase. Studio, the runner,
+approval routes, run reports, and Morpheus `phase_state` consume this same
+contract. A gate approval is therefore a continuation command over a verified
+checkpoint, not an inferred phase jump.
 
 
 ## 4b. Prompt Module Library v0.2

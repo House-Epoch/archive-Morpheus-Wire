@@ -440,6 +440,76 @@ def _structure_position(env: Mapping[str, Any], identifier: str) -> dict[str, fl
     return None
 
 
+def _selector_position(env: Mapping[str, Any], identifier: str) -> dict[str, float] | None:
+    """Resolve an exact BUILD id or the stable first match for ``prefix*``."""
+
+    exact = _structure_position(env, identifier)
+    if exact is not None or not identifier.endswith("*"):
+        return exact
+    prefix = identifier[:-1]
+    candidates = sorted(
+        str(item.get("id") or "")
+        for item in env.get("structures") or []
+        if isinstance(item, Mapping) and str(item.get("id") or "").startswith(prefix)
+    )
+    return _structure_position(env, candidates[0]) if candidates else None
+
+
+def _act_tableau(lines: list[str]) -> dict[str, dict[str, str]]:
+    """Parse the operational subset of compiled SpatialLang A statements."""
+
+    tableau: dict[str, dict[str, str]] = {}
+    for raw in lines:
+        line = str(raw or "").strip()
+        if not line.startswith("A "):
+            continue
+        for clause in line[1:].strip().split(";"):
+            tokens = [token for token in clause.strip().split() if not token.startswith("@t=")]
+            if not tokens:
+                continue
+            subject = tokens[0]
+            fields = tableau.setdefault(subject, {})
+            for token in tokens[1:]:
+                if "=" in token:
+                    key, value = token.split("=", 1)
+                    if key and value:
+                        fields[key] = value
+    return tableau
+
+
+def _validate_spatial_slice(
+    spatial_slice: Mapping[str, Any],
+    *,
+    construct: LocationConstruct,
+    graph: Any,
+    beat: Any,
+    frame: Any,
+) -> None:
+    expected = {
+        "slice_kind": "spatial_frame_acts",
+        "scene_id": str(beat.scene_id),
+        "beat_id": str(beat.beat_id),
+        "frame_id": str(frame.frame_id),
+        "location_id": str(beat.location_id),
+        "world_hash": str(graph.spatial_world.world_hash),
+        "construct_hash": str(construct.construct_hash),
+        "act_hash": str(beat.act.act_hash),
+    }
+    mismatches = [
+        f"{key}={spatial_slice.get(key)!r} expected {value!r}"
+        for key, value in expected.items()
+        if str(spatial_slice.get(key) or "") != value
+    ]
+    if list(spatial_slice.get("act_lines") or []) != list(beat.act.lines):
+        mismatches.append("act_lines differ from the compiled beat ACTS")
+    if list(spatial_slice.get("visible_entity_ids") or []) != list(frame.visible_entity_ids):
+        mismatches.append("visible_entity_ids differ from the mechanical frame")
+    if mismatches:
+        raise SpatialContractError(
+            f"frame {frame.frame_id} rejected spatial ACTS slice: " + "; ".join(mismatches)
+        )
+
+
 def _camera_position_clear(env: Mapping[str, Any], x: float, z: float) -> bool:
     grid = env.get("grid") or {}
     half_w = max(1.0, float(grid.get("width") or 8.0) / 2.0) - 0.35
@@ -472,6 +542,7 @@ def resolve_graph_v5_frame_scene(
     frame: Any,
     *,
     provider: Optional[NativeSpatialProvider] = None,
+    spatial_slice: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Resolve one graph-v5 camera against its compiled native construct.
 
@@ -485,6 +556,14 @@ def resolve_graph_v5_frame_scene(
         raise SpatialContractError(
             f"construct {construct.construct_hash[:12]} has no native3d geometry"
         )
+    if spatial_slice is not None:
+        _validate_spatial_slice(
+            spatial_slice,
+            construct=construct,
+            graph=graph,
+            beat=beat,
+            frame=frame,
+        )
 
     casts = {str(item.cast_id): item for item in getattr(graph, "cast", [])}
     props = {str(item.prop_id): item for item in getattr(graph, "props", [])}
@@ -493,33 +572,75 @@ def resolve_graph_v5_frame_scene(
     }
     spawn_anchors = dict(env.get("spawn_anchors") or {})
     visible_ids = list(dict.fromkeys(str(item) for item in (frame.visible_entity_ids or []) if str(item)))
-    entities: list[dict[str, Any]] = []
+    tableau = _act_tableau(list(getattr(beat.act, "lines", None) or []))
+    token_to_cast_id = {
+        _spawn_token(str(item.name or item.cast_id)): cast_id for cast_id, item in casts.items()
+    }
+    base_positions: dict[str, dict[str, float]] = {}
+    base_facing: dict[str, float] = {}
     anchor_counts: dict[str, int] = {}
-    for index, entity_id in enumerate(visible_ids):
+    for entity_id in visible_ids:
         authored = positions.get(entity_id)
         if authored is not None:
-            pos = {
-                "x": float(authored.x),
-                "z": -float(authored.z),
-            }
-            facing_degrees = float(authored.facing_degrees)
+            base_positions[entity_id] = {"x": float(authored.x), "z": -float(authored.z)}
+            base_facing[entity_id] = float(authored.facing_degrees)
         elif entity_id in props and (structure_pos := _structure_position(env, entity_id)) is not None:
-            pos = structure_pos
-            facing_degrees = 0.0
+            base_positions[entity_id] = structure_pos
+            base_facing[entity_id] = 0.0
         elif entity_id in casts:
             token = _spawn_token(str(casts[entity_id].name or entity_id))
             anchor_id = str(spawn_anchors.get(token) or "")
             anchor = _structure_position(env, anchor_id) or {"x": 0.0, "z": 0.0}
             serial = anchor_counts.get(anchor_id, 0)
             anchor_counts[anchor_id] = serial + 1
-            # Multiple cast may share one authored anchor; a deterministic
-            # shoulder-width offset prevents coincident meshes.
-            pos = {"x": anchor["x"] + (serial % 3 - 1) * 0.65, "z": anchor["z"] + (serial // 3) * 0.65}
-            facing_degrees = 0.0
+            base_positions[entity_id] = {
+                "x": anchor["x"] + (serial % 3 - 1) * 0.65,
+                "z": anchor["z"] + (serial // 3) * 0.65,
+            }
+            base_facing[entity_id] = 0.0
         else:
             raise SpatialContractError(
                 f"frame {frame.frame_id} entity {entity_id} has no authored position or BUILD anchor"
             )
+
+    entities: list[dict[str, Any]] = []
+    for index, entity_id in enumerate(visible_ids):
+        authored = positions.get(entity_id)
+        pos = dict(base_positions[entity_id])
+        facing_degrees = base_facing[entity_id]
+        act = tableau.get(_spawn_token(str(casts[entity_id].name or entity_id)), {}) if entity_id in casts else {}
+        relation = next(
+            ((key, act[key]) for key in ("sit", "lay", "kne", "on", "adj", "sep", "dep") if act.get(key)),
+            None,
+        )
+        if relation is not None and authored is None:
+            relation_name, target_name = relation
+            target_id = token_to_cast_id.get(target_name, target_name)
+            target_pos = base_positions.get(target_id) or _selector_position(env, target_name)
+            if target_pos is None:
+                raise SpatialContractError(
+                    f"frame {frame.frame_id} ACTS relation {relation_name} references "
+                    f"unresolved target {target_name}"
+                )
+            offsets = {
+                "sit": (0.0, 0.15),
+                "lay": (0.0, 0.0),
+                "kne": (0.0, 0.35),
+                "on": (0.0, 0.25),
+                "adj": (0.8, 0.0),
+                "sep": (1.8, 0.0),
+                "dep": (0.0, 1.5),
+            }
+            offset_x, offset_z = offsets[relation_name]
+            pos = {"x": target_pos["x"] + offset_x, "z": target_pos["z"] + offset_z}
+        face_target = act.get("face")
+        if face_target:
+            target_id = token_to_cast_id.get(face_target, face_target)
+            target_pos = base_positions.get(target_id) or _selector_position(env, face_target)
+            if target_pos is not None:
+                facing_degrees = math.degrees(
+                    math.atan2(target_pos["x"] - pos["x"], target_pos["z"] - pos["z"])
+                ) % 360.0
         facing_cardinal = ("north", "east", "south", "west")[
             int((facing_degrees + 45.0) // 90.0) % 4
         ]
@@ -532,6 +653,9 @@ def resolve_graph_v5_frame_scene(
             if entity_id in casts
             else str(props[entity_id].name or entity_id)
         )
+        posture = act.get("pose") or (
+            "seated" if "sit" in act else "lying" if "lay" in act else "kneeling" if "kne" in act else "standing"
+        )
         entities.append(
             {
                 "id": entity_id,
@@ -540,8 +664,9 @@ def resolve_graph_v5_frame_scene(
                 "pos": pos,
                 "elevation": float(getattr(authored, "y", 0.0) or 0.0),
                 "facing": facing_cardinal,
-                "posture": "standing",
+                "posture": posture,
                 "surface": "floor",
+                "looking_at": face_target or "",
                 "pose": {"state_id": state},
             }
         )
@@ -617,6 +742,8 @@ def resolve_graph_v5_frame_scene(
         "solved_azimuth_degrees": solved_azimuth,
         "camera_adjusted_for_collision": abs(solved_azimuth - authored_azimuth) > 1e-6,
         "resolved_placement_count": len(placements),
+        "spatial_acts_slice_valid": spatial_slice is not None,
+        "act_tableau_subject_count": len(tableau),
     }
     return {
         "env": env,

@@ -1,8 +1,8 @@
 """Single-request spatial camera grids for Phase 5.
 
-Each beat is rendered once as a 2x4 4K contact sheet conditioned on the
-native 3D camera-previs inputs. The first six cells are the deterministic
-camera candidates exposed to the beat picker; the last two remain alternates.
+Each beat is rendered once as a 2x4 4K contact sheet. Native runs are
+conditioned on solved camera-previs inputs. Explicitly degraded Spatial3D runs
+use approved location/entity references plus detailed frame descriptions.
 """
 
 from __future__ import annotations
@@ -28,7 +28,12 @@ def is_native_previs_reference(path: str) -> bool:
     return any(token in value for token in ("previs", "grounding", "camview", "camera_plate"))
 
 
-def build_beat_grid_packet(beat_id: str, frame_packets: list[tuple[str, dict[str, Any]]]) -> dict[str, Any]:
+def build_beat_grid_packet(
+    beat_id: str,
+    frame_packets: list[tuple[str, dict[str, Any]]],
+    *,
+    allow_description_fallback: bool = False,
+) -> dict[str, Any]:
     """Build one image-generation packet for a beat's camera coverage.
 
     The grid asks for eight equal panels in row-major 2x4 order. Six panels
@@ -58,9 +63,13 @@ def build_beat_grid_packet(beat_id: str, frame_packets: list[tuple[str, dict[str
                 references.append(normalized)
 
     previs_refs = [ref for ref in references if is_native_previs_reference(ref)]
-    if not previs_refs:
+    if not previs_refs and not allow_description_fallback:
         raise FrameGridError(
             f"Beat {beat_id} has no native 3D camera-previs reference; refusing text-only grid generation"
+        )
+    if not previs_refs and not references:
+        raise FrameGridError(
+            f"Beat {beat_id} degraded spatial generation requires location or entity references"
         )
 
     # A 2x4 layout provides six authored angles plus two alternate shots.
@@ -69,22 +78,37 @@ def build_beat_grid_packet(beat_id: str, frame_packets: list[tuple[str, dict[str
         "Panels 7-8: create coherent alternate camera coverage for this same beat "
         "(one wider and one contrasting angle), preserving identities, blocking, and set geometry."
     )
+    if previs_refs:
+        authority = (
+            "The attached native 3D camera previs images are the composition authority: preserve their "
+            "camera placement, scene geometry, subject blocking, and facing."
+        )
+        sheet_note = "Spatial 2x4 camera grid; native previs is mandatory composition input."
+        mode = "native_previs"
+    else:
+        authority = (
+            "Spatial3D is unavailable for this beat. Use the attached approved location grid and entity "
+            "references as identity and set-detail authority. Use each panel's detailed action and camera "
+            "description as the composition authority; do not imply that geometry was spatially solved."
+        )
+        sheet_note = "Descriptive 2x4 camera grid; approved references plus frame prose are authoritative."
+        mode = "description_fallback"
     prompt = (
-        "Render ONE 3840x2160 cinematic spatial camera-contact sheet, exactly a 2x4 grid of eight equal "
-        "panels in row-major order. The attached native 3D camera previs images are the composition authority: preserve "
-        "their camera placement, scene geometry, subject blocking, and facing. Keep all eight panels in the "
+        "Render ONE 3840x2160 cinematic camera-contact sheet, exactly a 2x4 grid of eight equal "
+        f"panels in row-major order. {authority} Keep all eight panels in the "
         "same beat, world, lighting, cast identity, wardrobe, props, and location. Use thin neutral gutters "
         "only; no labels, letters, numbers, captions, UI, watermark, or panel borders inside the image.\n\n"
         f"Beat: {beat_id}\n{authored}\n{alternates}"
     )
     return {
         "prompt": prompt,
-        "prompt_sheet_nodes_text": "Spatial 2x4 camera grid; native previs is mandatory composition input.",
+        "prompt_sheet_nodes_text": sheet_note,
         "reference_images": references,
         "size": "landscape_16_9",
         "grid_columns": GRID_COLUMNS,
         "grid_rows": GRID_ROWS,
         "native_previs_references": previs_refs,
+        "spatial_mode": mode,
     }
 
 

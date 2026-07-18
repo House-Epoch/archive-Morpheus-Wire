@@ -46,7 +46,19 @@ from pipeline.ensemble.prompt_stack import (
     prompt_module_hash,
     read_prompt_module,
 )
-from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_SPEC_VERSION
+from pipeline.ensemble.spec import (
+    GATE_ORDER,
+    PIPELINE_ENGINE,
+    PIPELINE_SPEC_VERSION,
+    pipeline_graph_payload,
+)
+from pipeline.ensemble.spatial_slices import (
+    SpatialSceneActsSlice,
+    build_spatial_beat_acts_slice,
+    build_spatial_frame_acts_slice,
+    build_spatial_scene_acts_slice,
+    build_spatial_world_slice,
+)
 from pipeline.graph.v5.models import (
     ApprovalGate,
     ActFrameRef,
@@ -93,7 +105,11 @@ from pipeline.project_cover import (
     run_project_cover_subprocess,
 )
 from pipeline.spatial.camera_ensemble import solve_six_camera_ensemble
-from pipeline.spatial.location_views import build_walkthrough_views, select_location_views
+from pipeline.spatial.location_views import (
+    build_descriptive_views,
+    build_walkthrough_views,
+    select_location_views,
+)
 from pipeline.spatial.spatiallang.compiler import (
     CompiledSpatialDocument,
     SpatialLangCompileError,
@@ -108,7 +124,7 @@ from pipeline.spatial.spatiallang.constructs import (
 )
 from pipeline.spatial.spatiallang.registry import load_registry
 from pipeline.spatial.act_frame import act_frame_path
-from pipeline.spatial.constructs import load_location_construct
+from pipeline.spatial.constructs import SpatialContractError, load_location_construct
 from pipeline.spatial.native_provider import (
     render_native_frame_artifacts,
     resolve_graph_v5_frame_scene,
@@ -391,9 +407,13 @@ class EnsemblePipeline:
         phases = [0]
         if self.graph.scenes:
             phases.append(1)
-        if self.graph.spatial_world.status == "built":
+        if self.graph.spatial_world.status in {"built", "failed"}:
             phases.append(2)
-        if self.graph.beats and all(item.act.status == "compiled" for item in self.graph.beats):
+        if self.graph.beats and all(
+            item.act.status == "compiled"
+            or (self.graph.spatial_world.status == "failed" and item.act.status == "failed")
+            for item in self.graph.beats
+        ):
             phases.append(3)
         if self.graph.frames:
             phases.append(4)
@@ -769,8 +789,19 @@ class EnsemblePipeline:
         return self._graph()
 
     def phase2_entities_and_spatial(self) -> NarrativeGraphV5:
+        """Build Spatial3D, or commit a description-backed degraded checkpoint."""
+
+        try:
+            return self._phase2_native_spatial()
+        except Exception as exc:  # noqa: BLE001 - this is the explicit product fallback boundary
+            return self._phase2_descriptive_fallback(exc)
+
+    def _phase2_native_spatial(self) -> NarrativeGraphV5:
         graph = self._canonicalize_checkpoint_prop_ids(self._graph())
+        spatial_graph_slice = build_spatial_world_slice(graph)
         context = {
+            "spatial_graph_slice": spatial_graph_slice.model_dump(mode="json"),
+            "spatial_graph_slice_hash": spatial_graph_slice.content_hash,
             "input_files": self._spatial_input_files(graph),
             "cast_spawn_tokens": {
                 cast.cast_id: spatial_spawn_token(cast.name) for cast in graph.cast
@@ -894,6 +925,80 @@ class EnsemblePipeline:
         self._save_graph(phase=2)
         return self._graph()
 
+    def _phase2_descriptive_fallback(self, error: Exception) -> NarrativeGraphV5:
+        """Preserve graph authoring when BUILD/compile/native construction fails."""
+
+        graph = self._canonicalize_checkpoint_prop_ids(self._graph())
+        scenes_by_location = {
+            location.location_id: [
+                scene for scene in graph.scenes if location.location_id in scene.location_ids
+            ]
+            for location in graph.locations
+        }
+        locations: list[LocationNode] = []
+        refs: dict[str, Any] = {}
+        for location in graph.locations:
+            scenes = scenes_by_location[location.location_id]
+            prop_ids = list(dict.fromkeys(value for scene in scenes for value in scene.prop_ids))
+            failed_ref = location.spatial_construct.model_copy(
+                update={
+                    "construct_id": f"degraded:{location.location_id}",
+                    "construct_hash": "",
+                    "canonical_path": "",
+                    "status": "failed",
+                }
+            )
+            refs[location.location_id] = failed_ref
+            locations.append(
+                location.model_copy(
+                    update={
+                        "spatial": LocationSpatialSpec(
+                            navigable_areas=["description_backed_unsolved"],
+                            build_source="",
+                        ),
+                        "spatial_construct": failed_ref,
+                        "camera_views": build_descriptive_views(
+                            location.location_id,
+                            label=location.name or location.location_id,
+                            description=location.description,
+                        ),
+                        "critical_prop_ids": prop_ids,
+                    }
+                )
+            )
+        diagnostic = str(error)
+        report = {
+            "schemaVersion": 1,
+            "mode": "description_fallback",
+            "errorType": type(error).__name__,
+            "diagnosticSha256": hashlib.sha256(diagnostic.encode("utf-8")).hexdigest(),
+            "locationIds": [item.location_id for item in locations],
+            "continued": True,
+            "failedAt": "phase2_build",
+            "generatedAt": _utc_now(),
+        }
+        report_path = self.project_dir / "reports" / "spatial_degraded.json"
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        self._build_documents = {}
+        self.graph = graph.model_copy(
+            update={
+                "locations": locations,
+                "spatial_world": SpatialWorldNode(
+                    registry_hash=load_registry().sha256,
+                    construct_ref_map=refs,
+                    status="failed",
+                ),
+                "beats": [],
+                "frames": [],
+                "video_clips": [],
+                "pages": [],
+                "dirty": [],
+            }
+        )
+        self._save_graph(phase=2)
+        return self._graph()
+
     @staticmethod
     def _beat_world_graph(
         graph: NarrativeGraphV5,
@@ -903,11 +1008,33 @@ class EnsemblePipeline:
         """Expose the existing spatial world as a structured Beat input."""
         locations: list[dict[str, Any]] = []
         for location_id in scene.location_ids:
-            document = documents[location_id]
-            scene_ir = document.scene_ir
             location = next(
                 item for item in graph.locations if item.location_id == location_id
             )
+            document = documents.get(location_id)
+            if document is None:
+                locations.append(
+                    {
+                        "location": location.model_dump(mode="json"),
+                        "build_source": "",
+                        "world_hash": "",
+                        "registry_hash": graph.spatial_world.registry_hash,
+                        "entities": [
+                            {"id": item.prop_id, "source": "location_description_fallback"}
+                            for item in graph.props
+                            if item.prop_id in scene.prop_ids
+                        ],
+                        "cast_spawns": [
+                            {"name": spatial_spawn_token(item.name), "source": "graph_cast_fallback"}
+                            for item in graph.cast
+                            if item.cast_id in scene.cast_ids
+                        ],
+                        "rules": [],
+                        "degraded": True,
+                    }
+                )
+                continue
+            scene_ir = document.scene_ir
             locations.append(
                 {
                     "location": location.model_dump(mode="json"),
@@ -935,61 +1062,16 @@ class EnsemblePipeline:
         requirements remain in the first input so prop coverage can be traced
         without making the story responsible for graph identity.
         """
-        props_by_id = {item.prop_id: item for item in graph.props}
-        cast_by_id = {item.cast_id: item for item in graph.cast}
-        location_slices: list[dict[str, Any]] = []
-        for location in graph.locations:
-            scene_requirements = [
-                scene
-                for scene in graph.scenes
-                if location.location_id in scene.location_ids
-            ]
-            prop_ids = list(
-                dict.fromkeys(
-                    prop_id
-                    for scene in scene_requirements
-                    for prop_id in scene.prop_ids
-                )
-            )
-            cast_ids = list(
-                dict.fromkeys(
-                    cast_id
-                    for scene in scene_requirements
-                    for cast_id in scene.cast_ids
-                )
-            )
-            location_slices.append(
-                {
-                    "location": location.model_dump(mode="json"),
-                    "scene_requirements": [
-                        {
-                            "scene_id": scene.scene_id,
-                            "cast_ids": list(scene.cast_ids),
-                            "prop_ids": list(scene.prop_ids),
-                        }
-                        for scene in scene_requirements
-                    ],
-                    "props": [
-                        props_by_id[prop_id].model_dump(mode="json")
-                        for prop_id in prop_ids
-                        if prop_id in props_by_id
-                    ],
-                    "visible_cast": [
-                        cast_by_id[cast_id].model_dump(mode="json")
-                        for cast_id in cast_ids
-                        if cast_id in cast_by_id
-                    ],
-                }
-            )
+        spatial_slice = build_spatial_world_slice(graph).model_dump(mode="json")
+        # Preserve the pre-contract field name for existing prompt caches while
+        # the typed slice uses the canonical ``cast`` collection internally.
+        for location_slice in spatial_slice["location_slices"]:
+            location_slice["visible_cast"] = location_slice.pop("cast")
         return [
             {
                 "name": "world_location_props_graph.json",
                 "role": "approved_world_location_props_graph",
-                "content": {
-                    "schema_version": graph.schema_version,
-                    "world": graph.world.model_dump(mode="json"),
-                    "location_slices": location_slices,
-                },
+                "content": spatial_slice,
             },
             {
                 "name": "story.json",
@@ -999,10 +1081,20 @@ class EnsemblePipeline:
         ]
 
     def phase3_beats_and_acts(self) -> NarrativeGraphV5:
+        """Author beats and ACTS, retaining prose beats if ACTS cannot compile."""
+
+        try:
+            return self._phase3_beats_and_acts_impl()
+        except (SpatialLangCompileError, SpatialContractError) as exc:
+            self._degrade_existing_spatial(exc, failed_at="phase3_acts")
+            return self._phase3_beats_and_acts_impl()
+
+    def _phase3_beats_and_acts_impl(self) -> NarrativeGraphV5:
         graph = self._graph()
+        degraded_spatial = graph.spatial_world.status == "failed"
         documents: dict[str, CompiledSpatialDocument] = dict(self._build_documents)
         for location in graph.locations:
-            if location.location_id not in documents:
+            if location.location_id not in documents and location.spatial.build_source:
                 documents[location.location_id] = compile_build(location.spatial.build_source)
 
         numeric_beat_budget: int | None = None
@@ -1020,6 +1112,17 @@ class EnsemblePipeline:
             base, remainder = divmod(numeric_beat_budget, scene_count)
             allocations = [base + (1 if index < remainder else 0) for index in range(scene_count)]
         for index, scene in enumerate(graph.scenes):
+            cast_spawn_map = {
+                item.cast_id: spatial_spawn_token(item.name)
+                for item in graph.cast
+                if item.cast_id in scene.cast_ids
+            }
+            spatial_scene_slice = build_spatial_scene_acts_slice(
+                graph,
+                scene,
+                documents,
+                cast_spawn_map=cast_spawn_map,
+            )
             parent_nodes = {
                 "project": graph.project.model_dump(mode="json"),
                 "story": graph.story.model_dump(mode="json"),
@@ -1057,14 +1160,16 @@ class EnsemblePipeline:
                     for item in graph.dialogue
                     if item.dialogue_id in scene.dialogue_ids
                 ],
-                "cast_spawn_map": {
-                    item.cast_id: spatial_spawn_token(item.name)
-                    for item in graph.cast
-                    if item.cast_id in scene.cast_ids
-                },
+                "cast_spawn_map": cast_spawn_map,
+                "spatial_acts_slice": spatial_scene_slice.model_dump(mode="json"),
+                "spatial_acts_slice_hash": spatial_scene_slice.content_hash,
                 "world_graph": self._beat_world_graph(graph, documents, scene),
                 "world_serializations": {
-                    location_id: documents[location_id].canonical_source
+                    location_id: (
+                        documents[location_id].canonical_source
+                        if location_id in documents
+                        else ""
+                    )
                     for location_id in scene.location_ids
                 },
             })
@@ -1102,9 +1207,10 @@ class EnsemblePipeline:
                         continue
                     document = documents.get(beat.location_id)
                     if document is None:
-                        errors.append(
-                            f"beat {beat.id} has no canonical world for {beat.location_id}"
-                        )
+                        if not degraded_spatial:
+                            errors.append(
+                                f"beat {beat.id} has no canonical world for {beat.location_id}"
+                            )
                         continue
                     try:
                         compiled_acts[beat.id] = compile_acts(
@@ -1146,9 +1252,14 @@ class EnsemblePipeline:
             # compatibility fallback for old clients/checkpoints, but make a
             # successful spatial_act result authoritative.
             scene_context = scene_context_by_id[str(output.scene_id)]  # type: ignore[attr-defined]
+            scene_slice = SpatialSceneActsSlice.model_validate(scene_context["spatial_acts_slice"])
             for beat in output.beats:  # type: ignore[attr-defined]
+                if degraded_spatial:
+                    continue
+                beat_payload = beat.model_dump(mode="json")
+                spatial_beat_slice = build_spatial_beat_acts_slice(scene_slice, beat_payload)
                 act_context = {
-                    "beat": beat.model_dump(mode="json"),
+                    "beat": beat_payload,
                     "scene": scene_context["scene"],
                     "world_graph": self._beat_world_graph(
                         graph, documents, next(
@@ -1162,6 +1273,8 @@ class EnsemblePipeline:
                         "t": beat.act.t,
                         "lines": list(beat.act.lines),
                     },
+                    "spatial_acts_slice": spatial_beat_slice.model_dump(mode="json"),
+                    "spatial_acts_slice_hash": spatial_beat_slice.content_hash,
                 }
                 try:
                     spatial_act = self._call("spatial_act", act_context)
@@ -1173,7 +1286,7 @@ class EnsemblePipeline:
                     if "spatial_act" not in str(exc):
                         raise
                     if beat.id not in compiled_acts:
-                        raise ValueError(
+                        raise SpatialContractError(
                             f"Beat act for {beat.id} is not valid ACTS and the client "
                             "does not provide spatial_act fallback"
                         ) from exc
@@ -1217,7 +1330,7 @@ class EnsemblePipeline:
                         ValueError("; ".join(errors)),
                     )
                     if act_attempt >= act_attempt_limit:
-                        raise ValueError(
+                        raise SpatialContractError(
                             "Spatial Act contract repair failed: " + "; ".join(errors)
                         )
                     repair_diagnostics = [
@@ -1237,8 +1350,8 @@ class EnsemblePipeline:
         seen_beat_ids: set[str] = set()
         for output, compiled_acts in repaired_outputs:
             for item in output.beats:  # type: ignore[attr-defined]
-                compiled = compiled_acts[item.id]
-                document = documents[item.location_id]
+                compiled = compiled_acts.get(item.id)
+                document = documents.get(item.location_id)
                 # Beat agents run one call per scene with no shared id
                 # namespace; de-collide mechanically so one scene's minted id
                 # cannot invalidate the whole graph at save time.
@@ -1283,18 +1396,30 @@ class EnsemblePipeline:
                         ],
                         duration_target=item.duration_target,
                         narration=item.narration,
-                        act=ActRef(
-                            timestamp=item.act.t,
-                            lines=list(compiled.statements),
-                            source=compiled.canonical_source,
-                            source_hash=compiled.source_hash,
-                            act_hash=compiled.world_hash,
-                            construct_hash=graph.spatial_world.construct_hashes[
-                                item.sublocation_id or item.location_id
-                            ],
-                            world_hash=graph.spatial_world.world_hash,
-                            world_version=graph.spatial_world.world_version,
-                            status="compiled",
+                        act=(
+                            ActRef(
+                                timestamp=item.act.t,
+                                lines=list(compiled.statements),
+                                source=compiled.canonical_source,
+                                source_hash=compiled.source_hash,
+                                act_hash=compiled.world_hash,
+                                construct_hash=graph.spatial_world.construct_hashes[
+                                    item.sublocation_id or item.location_id
+                                ],
+                                world_hash=graph.spatial_world.world_hash,
+                                world_version=graph.spatial_world.world_version,
+                                status="compiled",
+                            )
+                            if compiled is not None and document is not None
+                            else ActRef(
+                                timestamp=item.act.t,
+                                lines=list(item.act.lines),
+                                source="\n".join(item.act.lines) + "\n",
+                                source_hash=hashlib.sha256(
+                                    ("\n".join(item.act.lines) + "\n").encode("utf-8")
+                                ).hexdigest(),
+                                status="failed",
+                            )
                         ),
                     )
                 )
@@ -1324,8 +1449,94 @@ class EnsemblePipeline:
         auto_curate_timeline: bool = True,
         run_validator: bool = False,
     ) -> NarrativeGraphV5:
+        """Solve native frames, degrading to description coverage on spatial failure."""
+
+        try:
+            return self._phase4_frames_impl(
+                auto_curate_timeline=auto_curate_timeline,
+                run_validator=run_validator,
+            )
+        except (SpatialContractError, OSError) as exc:
+            self._degrade_existing_spatial(exc, failed_at="phase4_native_solve")
+            return self._phase4_frames_impl(
+                auto_curate_timeline=auto_curate_timeline,
+                run_validator=False,
+            )
+
+    def _degrade_existing_spatial(self, error: Exception, *, failed_at: str) -> None:
+        graph = self._graph()
+        refs: dict[str, Any] = {}
+        locations: list[LocationNode] = []
+        for location in graph.locations:
+            failed_ref = location.spatial_construct.model_copy(
+                update={"construct_hash": "", "canonical_path": "", "status": "failed"}
+            )
+            refs[location.location_id] = failed_ref
+            descriptive_views = build_descriptive_views(
+                location.location_id,
+                label=location.name or location.location_id,
+                description=location.description,
+            )
+            # If references were already rendered before a later native solve
+            # failed, retain their cell attachments on the semantic slots.
+            for index, view in enumerate(descriptive_views):
+                if index < len(location.camera_views):
+                    view.asset_path = location.camera_views[index].asset_path
+                    view.untagged_asset_path = location.camera_views[index].untagged_asset_path
+            locations.append(
+                location.model_copy(
+                    update={
+                        "spatial_construct": failed_ref,
+                        "camera_views": descriptive_views,
+                    }
+                )
+            )
+        diagnostic = str(error)
+        report_path = self.project_dir / "reports" / "spatial_degraded.json"
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "mode": "description_fallback",
+                    "errorType": type(error).__name__,
+                    "diagnosticSha256": hashlib.sha256(diagnostic.encode("utf-8")).hexdigest(),
+                    "locationIds": [item.location_id for item in locations],
+                    "continued": True,
+                    "failedAt": failed_at,
+                    "generatedAt": _utc_now(),
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.graph = graph.model_copy(
+            update={
+                "locations": locations,
+                "spatial_world": graph.spatial_world.model_copy(
+                    update={
+                        "world_hash": "",
+                        "construct_hashes": {},
+                        "construct_ref_map": refs,
+                        "canonical_serialization_path": "",
+                        "status": "failed",
+                    }
+                ),
+                "frames": [],
+            }
+        )
+        self._save_graph()
+
+    def _phase4_frames_impl(
+        self,
+        *,
+        auto_curate_timeline: bool = True,
+        run_validator: bool = False,
+    ) -> NarrativeGraphV5:
         self._ensure_project_cover_at_frame_generation_start()
         graph = self._graph()
+        degraded_spatial = graph.spatial_world.status == "failed"
         locations = {item.location_id: item for item in graph.locations}
         frames: list[FrameNode] = []
         updated_beats: list[BeatNode] = []
@@ -1342,6 +1553,9 @@ class EnsemblePipeline:
             candidates = solve_six_camera_ensemble(beat.beat_id, entity_ids=entity_ids)
             beat_frames: list[FrameNode] = []
             location = locations[beat.location_id]
+            performance_detail = "; ".join(
+                f"{item.cast_id}: {item.note}" for item in beat.performance
+            )
             for candidate in candidates:
                 selected = select_location_views(
                     candidate.role,
@@ -1369,10 +1583,20 @@ class EnsemblePipeline:
                     annotations=[],
                     selected_location_view_ids=[item.view.view_id for item in selected],
                     image_prompt=(
-                        f"{graph.project.media_style_prefix} {beat.resolving_action} "
-                        f"{candidate.shot_scale} {candidate.role}"
+                        f"{graph.project.media_style_prefix} {beat.initial_action} "
+                        f"Then: {beat.resolving_action}. {location.name}: {location.description}. "
+                        f"Performance: {performance_detail or 'follow the beat action'}. "
+                        f"Camera: {candidate.shot_scale} {candidate.role}, "
+                        f"{candidate.elevation} elevation, azimuth {candidate.azimuth_degrees:g} degrees."
                     ).strip(),
                 )
+                if degraded_spatial:
+                    # The six camera intents remain useful editorial coverage,
+                    # but are explicitly prose-level rather than solved native
+                    # geometry. Location-grid and entity refs drive rendering.
+                    beat_frames.append(frame)
+                    frames.append(frame)
+                    continue
                 construct_ref = location.spatial_construct
                 construct = load_location_construct(
                     self.project_dir,
@@ -1387,11 +1611,23 @@ class EnsemblePipeline:
                     },
                 )
                 if construct is None:
-                    raise ValueError(
+                    raise SpatialContractError(
                         f"Phase 4 requires native construct {construct_ref.canonical_path!r} "
                         f"for {location.location_id}"
                     )
-                scene = resolve_graph_v5_frame_scene(construct, graph, beat, frame)
+                spatial_frame_slice = build_spatial_frame_acts_slice(
+                    graph,
+                    beat,
+                    frame,
+                    construct_hash=construct.construct_hash,
+                )
+                scene = resolve_graph_v5_frame_scene(
+                    construct,
+                    graph,
+                    beat,
+                    frame,
+                    spatial_slice=spatial_frame_slice.model_dump(mode="json"),
+                )
                 rendered = render_native_frame_artifacts(
                     self.project_dir,
                     frame_id=frame_id,
@@ -1457,6 +1693,8 @@ class EnsemblePipeline:
                     "artifacts": artifacts,
                     "validation": scene["validation"],
                     "source": "native3d_graph_v5",
+                    "spatial_acts_slice": spatial_frame_slice.model_dump(mode="json"),
+                    "spatial_acts_slice_hash": spatial_frame_slice.content_hash,
                 }
                 act_target = act_frame_path(
                     self.project_dir,
@@ -1547,7 +1785,7 @@ class EnsemblePipeline:
             }
         )
         self._save_graph(phase=4)
-        if run_validator:
+        if run_validator and not degraded_spatial:
             output = self._call(
                 "frame_validator",
                 {
@@ -1915,7 +2153,7 @@ class EnsemblePipeline:
         graph = self._graph()
         if not actor:
             raise ValueError("gate approval actor is required")
-        order = ["outline", "entity", "references", "script", "timeline", "video"]
+        order = list(GATE_ORDER)
         if name not in order:
             raise ValueError(f"unknown gate: {name}")
         position = order.index(name)
@@ -3270,6 +3508,7 @@ class EnsemblePipeline:
             "schemaVersion": 2,
             "pipeline": "morpheus_wire_v0.2.1_graph_v5",
             "pipelineSpecVersion": PIPELINE_SPEC_VERSION,
+            "directingGraph": pipeline_graph_payload(),
             "executionMode": (
                 "studio_pre_release_bridge"
                 if os.getenv("MORPHEUSWIRE_ENSEMBLE_BRIDGE_ACTIVE") == "1"
@@ -3302,6 +3541,21 @@ class EnsemblePipeline:
             },
             "continuity": [asdict(item) for item in self.continuity_issues],
             "sourceEvidenceSanitized": self._evidence_sanitized_count,
+            "spatialExecution": {
+                "mode": (
+                    "native3d"
+                    if graph.spatial_world.status == "built"
+                    else "description_fallback"
+                    if graph.spatial_world.status == "failed"
+                    else "pending"
+                ),
+                "status": graph.spatial_world.status,
+                "degradedReport": (
+                    "reports/spatial_degraded.json"
+                    if graph.spatial_world.status == "failed"
+                    else ""
+                ),
+            },
             "phase5Blockers": list(self.phase5_plan.blockers if self.phase5_plan else ()),
             "generatedAt": _utc_now(),
         }

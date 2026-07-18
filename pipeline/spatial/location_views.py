@@ -74,6 +74,52 @@ def build_walkthrough_views(
     return views
 
 
+def build_descriptive_views(
+    location_id: str,
+    *,
+    label: str,
+    description: str,
+) -> list[LocationCameraView]:
+    """Build nine semantic grid slots when no native construct is available.
+
+    The camera numbers are stable prompt metadata only; they are not presented
+    as solved Spatial3D truth. Empty construct hashes make that distinction
+    machine-readable while retaining the location-grid contract.
+    """
+
+    digest = hashlib.sha256(f"{location_id}\0{description}".encode("utf-8")).hexdigest()
+    seed = int(digest[:16], 16)
+    detail_ids = [
+        f"detail:{location_id}:{index + 1:02d}:{hashlib.sha256(value.encode('utf-8')).hexdigest()[:8]}"
+        for index, value in enumerate(
+            [part.strip() for part in description.replace(";", ".").split(".") if part.strip()]
+            or [label or location_id]
+        )
+    ]
+    views: list[LocationCameraView] = []
+    for index, (view_class, role) in enumerate(WALKTHROUGH_ROLES):
+        angle = math.radians((seed % 360 + index * 40) % 360)
+        radius = 4.0 if view_class == "interior" else 12.0 if view_class == "exterior" else 30.0
+        height = 1.7 if role not in {"high", "skyline"} else radius * 0.65
+        views.append(
+            LocationCameraView(
+                view_id=f"view_{location_id}_{index + 1:02d}",
+                location_id=location_id,
+                view_class=view_class,
+                role=role,
+                camera=CameraPose(
+                    eye=(round(math.cos(angle) * radius, 4), round(height, 4), round(math.sin(angle) * radius, 4)),
+                    target=(0.0, 1.2, 0.0),
+                    fov_degrees=45.0 if role in {"orbital_close", "featured_area"} else 60.0,
+                ),
+                visible_surface_ids=[detail_ids[index % len(detail_ids)]],
+                construct_hash="",
+                label=f"{label} — {role.replace('_', ' ')} — description fallback",
+            )
+        )
+    return views
+
+
 @dataclass(frozen=True, slots=True)
 class ScoredLocationView:
     view: LocationCameraView
@@ -128,5 +174,6 @@ __all__ = [
     "ScoredLocationView",
     "WALKTHROUGH_ROLES",
     "build_walkthrough_views",
+    "build_descriptive_views",
     "select_location_views",
 ]

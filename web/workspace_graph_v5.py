@@ -539,7 +539,12 @@ def direct_script_status(graph: dict[str, Any], approvals: dict[str, Any]) -> st
     ):
         return "generating_script"
     beats = [item for item in graph.get("beats") or [] if isinstance(item, dict)]
-    if beats and all((item.get("act") or {}).get("status") == "compiled" for item in beats):
+    spatial_degraded = str((graph.get("spatial_world") or {}).get("status") or "") == "failed"
+    if beats and all(
+        (item.get("act") or {}).get("status") == "compiled"
+        or (spatial_degraded and (item.get("act") or {}).get("status") == "failed")
+        for item in beats
+    ):
         return "script_review"
     return "generating_script"
 

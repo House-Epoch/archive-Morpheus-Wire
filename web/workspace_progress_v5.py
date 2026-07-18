@@ -14,17 +14,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from pipeline.ensemble.spec import GATE_APPROVAL_KEYS, continue_contract_for_status
 from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
-
-# Studio approval keys per gate, in ladder order.
-GATE_APPROVAL_KEYS = (
-    ("outline", "skeletonApprovedAt"),
-    ("entity", "preAssetsApprovedAt"),
-    ("references", "referencesApprovedAt"),
-    ("script", "scriptApprovedAt"),
-    ("timeline", "timelineApprovedAt"),
-    ("video", "videoApprovedAt"),
-)
 
 # Established checkpoint parks — kept so the Studio percent bands are stable.
 STATUS_PROGRESS = {
@@ -100,10 +91,17 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         str(item.get("frame_id") or ""): item for item in graph.get("frames") or []
     }
 
-    spatial_built = str((graph.get("spatial_world") or {}).get("status") or "") == "built"
+    spatial_status = str((graph.get("spatial_world") or {}).get("status") or "")
+    spatial_built = spatial_status == "built"
+    spatial_ready = spatial_status in {"built", "failed"}
 
     beats_compiled = bool(beats) and all(
-        str((item.get("act") or {}).get("status") or "") == "compiled" for item in beats
+        str((item.get("act") or {}).get("status") or "") == "compiled"
+        or (
+            spatial_status == "failed"
+            and str((item.get("act") or {}).get("status") or "") == "failed"
+        )
+        for item in beats
     )
 
     cast_refs = bool(cast) and all(
@@ -148,6 +146,8 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
     return {
         "has_scenes": bool(scenes),
         "spatial_built": spatial_built,
+        "spatial_ready": spatial_ready,
+        "spatial_degraded": spatial_status == "failed",
         "beats_compiled": beats_compiled,
         "references_rendered": references_rendered,
         "frames_rendered": frames_rendered,
@@ -180,7 +180,7 @@ def ensemble_phase_status(
         status = "onboarding"
     elif not approved("outline"):
         status = "skeleton_review"
-    elif not facts["spatial_built"]:
+    elif not facts["spatial_ready"]:
         status = "generating_assets"
     elif not approved("entity"):
         status = "entity_review"
@@ -213,12 +213,15 @@ def ensemble_runtime_progress(
     if resolved is None:
         return None
     status, progress = resolved
+    spatial_degraded = str((graph.get("spatial_world") or {}).get("status") or "") == "failed"
     return {
         "activePhase": STATUS_ACTIVE_PHASE[status],
         "progress": progress,
         "message": STATUS_MESSAGES[status],
         "subProgress": None,
         "status": status,
+        "spatialDegraded": spatial_degraded,
+        "continueContract": continue_contract_for_status(status),
     }
 
 
@@ -240,7 +243,7 @@ def ensemble_next_operation(
 
     if not facts["has_scenes"]:
         return ("skeleton_generation", 1)
-    if approved("outline") and not facts["spatial_built"]:
+    if approved("outline") and not facts["spatial_ready"]:
         return ("preproduction_build", 3)
     if approved("entity") and not facts["references_rendered"]:
         return ("reference_build", 4)

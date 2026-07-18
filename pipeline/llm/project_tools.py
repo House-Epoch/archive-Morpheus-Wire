@@ -3723,7 +3723,11 @@ def make_project_tool_executor(
         if progress is None:
             return json.dumps({"project_id": project_root.name, "status": "unknown"}, indent=2)
         return json.dumps(
-            {"project_id": project_root.name, **progress, "approvals": dict(state.get("approvals") or {})},
+            {
+                "project_id": project_root.name,
+                **progress,
+                "approvals": dict(state.get("approvals") or {}),
+            },
             ensure_ascii=False,
             indent=2,
         )

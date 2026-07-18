@@ -440,6 +440,20 @@ class EnsembleMediaRuntime:
                     )
                 continue
             env, construct_hash = self._construct_env(location)
+            location_scenes = [
+                scene for scene in graph.scenes if location.location_id in scene.location_ids
+            ]
+            scene_detail = " ".join(
+                f"Scene {scene.ordinal} {scene.title}: {scene.summary or scene.start} "
+                f"Resolve: {scene.end_fulfillment or scene.end}."
+                for scene in location_scenes
+            )
+            prop_ids = {value for scene in location_scenes for value in scene.prop_ids}
+            prop_detail = "; ".join(
+                f"{item.name or item.prop_id}: {item.appearance}"
+                for item in graph.props
+                if item.prop_id in prop_ids
+            )
             handler = self._handler("location_grid")
             async with handler:
                 output = await handler.generate(
@@ -447,7 +461,15 @@ class EnsembleMediaRuntime:
                         location_id=location.location_id,
                         prompt=(
                             f"{location.name or location.location_id} — {location.description} — "
-                            f"era {graph.world.era}, {graph.world.advancements}"
+                            f"era {graph.world.era}, {graph.world.advancements}. "
+                            f"Story use: {scene_detail or 'approved location node only'} "
+                            f"Required physical details: {prop_detail or 'none declared'}. "
+                            + (
+                                "Spatial3D unavailable: derive all nine coherent views from these approved "
+                                "location-node details; preserve layout identity across the grid."
+                                if graph.spatial_world.status == "failed"
+                                else "Preserve the supplied Spatial3D construct across all nine views."
+                            )
                         ),
                         template_type=(
                             "interior"
@@ -556,7 +578,11 @@ class EnsembleMediaRuntime:
             )
             for frame in frames
         ]
-        grid_packet = build_beat_grid_packet(beat.beat_id, packets)
+        grid_packet = build_beat_grid_packet(
+            beat.beat_id,
+            packets,
+            allow_description_fallback=graph.spatial_world.status == "failed",
+        )
         grid_path = self.project_dir / f"frames/grids/{beat.beat_id}_4k_grid.png"
         if not grid_path.exists():
             handler = self._handler("frame")

@@ -1,8 +1,9 @@
 MODULE G - SPATIAL DIRECTIVE
 
 INPUT FILES (ordered): the context contains exactly two named Spatial Agent
-inputs. Read `world_location_props_graph.json` first. It contains the approved
-world plus one location slice per graph location; each slice contains the exact
+inputs. Read `world_location_props_graph.json` first. It contains the binding
+`spatial_world_build` slice: the approved world plus one location slice per
+graph location; each slice contains the exact
 location node, its scene requirements, the union of scene-critical prop nodes,
 and visible cast nodes. Read `story.json` second. It contains the approved Story
 node and supplies narrative purpose and causal context for the physical world.

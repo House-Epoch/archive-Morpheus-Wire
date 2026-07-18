@@ -6,29 +6,23 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
+from pipeline.ensemble.spec import GATE_CONTRACTS
 
 APPROVAL_KEY_BY_GATE = {
-    "skeleton": "skeletonApprovedAt",
-    "entity": "preAssetsApprovedAt",
-    "entity_review": "preAssetsApprovedAt",
-    "pre_asset": "preAssetsApprovedAt",
-    "pre_assets": "preAssetsApprovedAt",
-    "references": "referencesApprovedAt",
-    "reference": "referencesApprovedAt",
-    "script": "scriptApprovedAt",
-    "script_review": "scriptApprovedAt",
-    "timeline": "timelineApprovedAt",
-    "video": "videoApprovedAt",
+    alias: contract.approval_key
+    for contract in GATE_CONTRACTS
+    for alias in {contract.gate, contract.studio_gate}
 }
-
-APPROVAL_LADDER = (
-    "skeletonApprovedAt",
-    "preAssetsApprovedAt",
-    "referencesApprovedAt",
-    "scriptApprovedAt",
-    "timelineApprovedAt",
-    "videoApprovedAt",
+APPROVAL_KEY_BY_GATE.update(
+    {
+        "pre_asset": "preAssetsApprovedAt",
+        "pre_assets": "preAssetsApprovedAt",
+        "reference": "referencesApprovedAt",
+        "script_review": "scriptApprovedAt",
+    }
 )
+
+APPROVAL_LADDER = tuple(contract.approval_key for contract in GATE_CONTRACTS)
 
 IMPLIED_APPROVAL_KEYS_BY_GATE = {
     "skeleton": APPROVAL_LADDER[:1],

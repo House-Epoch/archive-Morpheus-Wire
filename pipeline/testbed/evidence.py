@@ -290,17 +290,21 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
             )
         )
     if phase >= 2:
+        spatial_degraded = graph.spatial_world.status == "failed"
+        degraded_report = project_dir / "reports" / "spatial_degraded.json"
         checks.extend(
             (
                 _check("prop coverage", bool(graph.props), f"count={len(graph.props)}"),
                 _check(
-                    "SpatialLang world built",
-                    graph.spatial_world.status == "built",
+                    "spatial handoff ready",
+                    graph.spatial_world.status == "built"
+                    or (spatial_degraded and degraded_report.is_file()),
                     f"status={graph.spatial_world.status}",
                 ),
                 _check(
-                    "location constructs",
-                    len(graph.spatial_world.construct_ref_map) >= len(graph.locations),
+                    "location spatial coverage",
+                    len(graph.spatial_world.construct_ref_map) >= len(graph.locations)
+                    and all(location.camera_views for location in graph.locations),
                     (
                         f"constructs={len(graph.spatial_world.construct_ref_map)} "
                         f"locations={len(graph.locations)}"
@@ -310,6 +314,8 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
         )
     if phase >= 3:
         compiled = [beat for beat in graph.beats if beat.act.status == "compiled"]
+        descriptive = [beat for beat in graph.beats if beat.act.status == "failed"]
+        degraded = graph.spatial_world.status == "failed"
         a_only = all(
             not line.lstrip().startswith("K ") for beat in graph.beats for line in beat.act.lines
         )
@@ -317,9 +323,16 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
             (
                 _check("beat coverage", bool(graph.beats), f"count={len(graph.beats)}"),
                 _check(
-                    "compiled acts",
-                    len(compiled) == len(graph.beats) and bool(graph.beats),
-                    f"compiled={len(compiled)} beats={len(graph.beats)}",
+                    "compiled or descriptive acts",
+                    bool(graph.beats)
+                    and (
+                        len(compiled) == len(graph.beats)
+                        or (degraded and len(descriptive) == len(graph.beats))
+                    ),
+                    (
+                        f"compiled={len(compiled)} descriptive={len(descriptive)} "
+                        f"beats={len(graph.beats)}"
+                    ),
                 ),
                 _check("ACTS are camera-free", a_only, "no K statements"),
             )
@@ -338,8 +351,12 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
                 _check("six frames per beat", len(graph.frames) == expected, f"frames={len(graph.frames)} expected={expected}"),
                 _check("six unique camera roles", six_unique, f"beatGroups={len(grouped)}"),
                 _check(
-                    "ActFrame lineage",
-                    all(frame.act_frame.content_hash for frame in graph.frames),
+                    "ActFrame or descriptive-frame lineage",
+                    all(
+                        (frame.act_frame is not None and frame.act_frame.content_hash)
+                        or graph.spatial_world.status == "failed"
+                        for frame in graph.frames
+                    ),
                     f"frames={len(graph.frames)}",
                 ),
                 _check(
