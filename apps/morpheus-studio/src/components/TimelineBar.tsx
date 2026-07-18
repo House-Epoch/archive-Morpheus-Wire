@@ -406,7 +406,7 @@ export function TimelineBar() {
     if (beatFrameSets.length > 0) return beatFrameSets;
     const grouped = new Map<string, TimelineFrame[]>();
     const legacyCounts = new Map<string, number>();
-    timelineFrames.forEach((frame, index) => {
+    timelineFrames.forEach((frame) => {
       let beatId = frame.beatId;
       if (!beatId) {
         const sceneKey = frame.sceneId || 'unknown';
