@@ -1,0 +1,1381 @@
+# Story Atom
+
+
+## Main Idea
+
+
+### Atomizes any input story into a  story_graph 
+
+
+### Acculamative Agentic Graph building cloud sandbox
+
+
+#### DAG and Coalesent graphing
+
+
+#### Deterministically mapped graph building
+
+
+### Creates a indepth fun digestive wiki built from the storygraph as a pdf, 
+
+
+### dual ops cloud kotlin sql  and local terminal cli execution
+
+
+## Schema Grpah
+
+
+### nodes
+
+
+#### world
+
+
+##### owns
+
+
+###### species
+
+
+- fields
+
+  - enum
+
+    - expansive ascii charted enum of common fantasy, animal, and human species that are relevant to the story
+
+  - custom
+
+    - name:"the name of the species as it is referred to"
+
+    - description:"general description of the species lore that is known, use short hand excerpt coordinates" 
+
+    - anatomy: "physical traits descrribed of the race and physiology"
+
+- owns
+
+  - cast
+
+    - name:
+
+      - "string"
+
+    - genotype:
+
+      - gender:
+
+        - male
+
+        - female
+
+        - non binary
+
+      - color
+
+        - eyes
+
+        - hair
+
+        - skin
+
+    - ages:
+
+      - state:
+
+        - wardrobe
+
+          - custom
+
+            - headware
+
+            - top
+
+            - bottoms
+
+            - footware
+
+          - enum
+
+            - faction attire
+
+        - physiological
+
+          - hair 
+
+            - style
+
+            - length
+
+          - stature
+
+            - height
+
+            - build
+
+          - facial
+
+            - head shape
+
+            - jaw
+
+            - ears
+
+            - eyes
+
+            - brow
+
+          - voice
+
+            - timbre
+
+            - pitch
+
+            - delivery
+
+    - relations
+
+      - entity:
+
+        - cast_id
+
+        - prop_id
+
+        - location_id
+
+        - faction_id
+
+      - description: "how does this cast relate or edge to the other entities"
+
+###### locations
+
+
+- name:
+
+- description:
+
+  - string
+
+- interior
+
+  - "visual objective description"
+
+- exterior
+
+  - "visual objective description"
+
+- scale:
+
+  - enum
+
+    - world
+
+    - galaxy
+
+    - country
+
+    - building
+
+    - home
+
+    - city
+
+    - region
+
+  - custom
+
+    - name:
+
+    - description of scope"
+
+###### factions
+
+
+- name:
+
+- description:"description of the organizations that accumulate multiple members, (work, teams, armies,...etc"
+
+- optional* logo: "description"
+
+- optional attire:
+
+  - yes 
+
+    - headware
+
+    - top
+
+    - bottoms
+
+    - footware
+
+  - no
+
+    - leave off
+
+###### props
+
+
+- name:
+
+- appearance:
+
+  - states
+
+    - appearance:
+
+    - operation:
+
+    - function:
+
+    - operation:
+
+##### fields
+
+
+###### era: "aethetical description of the time period"
+
+
+###### advancements:"aethetical description of level of technology and advancement as a culture"
+
+
+#### story
+
+
+##### fields
+
+
+###### Logline
+
+
+###### Narratives
+
+
+- title
+
+- synopsis
+
+- edges
+
+  - cast
+
+  - props
+
+  - locations
+
+  - factions
+
+- owns
+
+  - scenes
+
+    - fields
+
+      - title
+
+      - scene_id
+
+      - narrative edges
+
+      - entities present edge
+
+        - cast
+
+        - location
+
+        - props
+
+      - applicable excerpt text ranges
+
+        - dialogue= dg:(coordinate or field)
+
+        - lore= lr: (coordinate or field) 
+
+        - scene=sn: (full range of a scen)
+
+        - description= ds:(coordinate or field)
+
+    - owns
+
+      - beats
+
+        - fields
+
+          - scene_id_beat_id
+
+          - tension
+
+            - emotional description
+
+            - pace
+
+          - time of day
+
+          - events
+
+            - beat_id
+
+            - description
+
+            - entities
+
+              - present
+
+                - cast_age_state
+
+              - interactions
+
+                - per cast
+
+                - environment
+
+            - edges
+
+              - description= ds:(coordinate or field)
+
+              - dialogue
+
+                - edged
+
+                  - entities
+
+              - narratives
+
+        - owns
+
+          - frames
+
+            - fields
+
+              - get
+
+                - description= ds:(coordinate or field)
+
+                - dialogue
+
+                  - edged
+
+                    - entities
+
+                - time of day
+
+              - shot description
+
+###### time span
+
+
+###### dialogue
+
+
+- assign edge
+
+  - cast
+
+##### owns
+
+
+## Agent Pipeline
+
+
+### Phase 1
+
+
+#### World Agent
+
+
+##### model
+
+
+###### grok-latest
+
+
+##### input
+
+
+###### creative freedom
+
+
+###### world_prompt.md
+
+
+###### world_schema_directive
+
+
+###### output_mandate.md
+
+
+- prompt: 
+" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
+
+You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
+
+##### output
+
+
+###### world.json
+
+
+- world
+
+  - era: "aethetical description of the time period"
+
+  - advancements:"aethetical description of level of technology and advancement as a culture"
+
+  - species
+
+    - enum
+
+      - expansive ascii charted enum of common fantasy, animal, and human species that are relevant to the story
+
+    - custom
+
+      - name:"the name of the species as it is referred to"
+
+      - description:"general description of the species lore that is known, use short hand excerpt coordinates" 
+
+      - anatomy: "physical traits descrribed of the race and physiology"
+
+  - locations
+
+    - name:
+
+    - description:
+
+      - string
+
+  - factions
+
+    - name:
+
+    - description:"description of the organizations that accumulate multiple members, (work, teams, armies,...etc"
+
+    - attire
+
+      - boolean
+
+        - yes 
+
+          - headware
+
+          - top
+
+          - bottoms
+
+          - footware
+
+          - Subtopic
+
+  - cast
+
+    - name:
+
+      - "string"
+
+    - genotype:
+
+      - gender:
+
+        - male
+
+        - female
+
+        - non binary
+
+      - color
+
+        - eyes
+
+        - hair
+
+        - skin
+
+    - ages:
+
+    - relations
+
+      - entity:
+
+        - cast_id
+
+        - prop_id
+
+        - location_id
+
+        - faction_id
+
+      - description: "how does this cast relate or edge to the other entities"
+
+  - props
+
+    - name:
+
+    - appearance:
+
+      - states
+
+    - function:
+
+    - operation:
+
+### Phase 2
+
+
+#### Story Agent
+
+
+##### model
+
+
+###### grok-latest
+
+
+##### input
+
+
+###### source + graph
+
+
+###### story_agent.md
+
+
+###### creative freedom
+
+
+###### output_mandate.md
+
+
+- prompt: 
+" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
+
+You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
+
+##### output
+
+
+###### story.json
+
+
+- Logline
+
+- Narratives
+
+  - title
+
+  - synopsis
+
+  - edges
+
+    - cast
+
+    - props
+
+    - locations
+
+    - factions
+
+- time span
+
+- dialogue
+
+  - assign edge
+
+    - cast
+
+### Pahse 3
+
+
+#### entity_enrichment
+
+
+##### inputs
+
+
+###### /entity/field/(field)_prompt.md
+
+
+###### graph slice tree of parents of each node
+
+
+###### source
+
+
+###### output_mandate.md
+
+
+- prompt: 
+" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
+
+You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
+
+##### outputs
+
+
+###### Deepseek v4 flash direct field input from dag slice and source these graphs are auto templated deterministically from the triggers of the graph nodes opening. Every cast graphed gets per age a expande and so on... the fields empty points make calls that feed the context slice of the DAG graph parent tree with a specialize role prompt defining its role for its specific field it is filling for based on provided materials or contexual gap fil if missing. . 
+
+
+- Entities Expansion Parallel
+
+  - Cast Agent
+
+    - per age:
+
+      - state:
+
+        - wardrobe
+
+          - custom
+
+            - headware
+
+            - top
+
+            - bottoms
+
+            - footware
+
+          - enum
+
+            - faction attire
+
+        - physiological
+
+          - hair 
+
+            - style
+
+            - length
+
+          - stature
+
+            - height
+
+            - build
+
+          - facial
+
+            - head shape
+
+            - jaw
+
+            - ears
+
+            - eyes
+
+            - brow
+
+          - voice
+
+            - timbre
+
+            - pitch
+
+            - delivery
+
+  - Location Agent
+
+    - per location
+
+      - interior
+
+        - "visual objective description"
+
+      - exterior
+
+        - "visual objective description"
+
+      - scale:
+
+        - enum
+
+          - world
+
+          - galaxy
+
+          - country
+
+          - building
+
+          - home
+
+          - city
+
+          - region
+
+        - custom
+
+          - name:
+
+          - description of scope"
+
+  - Prop Agent
+
+    - per prop state
+
+      - appearance:
+
+      - operation:
+
+##### model
+
+
+###### deepseek v4 flash
+
+
+### Phase 4
+
+
+#### Scene Agent
+
+
+##### model
+
+
+###### grok-latest
+
+
+##### input
+
+
+###### source
+
+
+###### Scene_Agent.md
+
+
+###### graph
+
+
+###### creative freedom
+
+
+###### output_mandate.md
+
+
+- prompt: 
+" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
+
+You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
+
+##### output
+
+
+###### scenes.json
+
+
+- title
+
+- scene_id
+
+- narrative edges
+
+- entities present
+
+  - cast
+
+  - location
+
+  - props
+
+- applicable excerpt text ranges
+
+  - dialogue= dg:(coordinate or field)
+
+  - lore= lr: (coordinate or field) 
+
+  - scene=sn: (full range of a scen)
+
+  - description= ds:(coordinate or field)
+
+### Phase 5
+
+
+#### Beat Agent
+
+
+##### model
+
+
+###### grok-latest
+
+
+##### input
+
+
+###### slice scene node tree and scene node edges
+
+
+###### Beat_Agent.md
+
+
+###### source
+
+
+###### edge slices
+
+
+- edged narrative
+
+- edged entities
+
+- creative freedom
+
+###### output_mandate.md
+
+
+- prompt: 
+" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
+
+You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
+
+##### per scene parallel
+
+
+###### scene_id_beat.json
+
+
+- scene_id_beat_id
+
+- tension
+
+  - emotional description
+
+  - pace
+
+- time of day
+
+- events
+
+  - beat_id
+
+  - description
+
+  - entities
+
+    - present
+
+      - cast_age_state
+
+    - interactions
+
+      - per cast
+
+      - environment
+
+  - edges
+
+    - description= ds:(coordinate or field)
+
+    - dialogue
+
+      - edged
+
+        - entities
+
+    - narratives
+
+### Phase 6
+
+
+#### Frame Agent
+
+
+##### model
+
+
+###### deepseek v4 flash
+
+
+##### input
+
+
+###### beat parent tree slice
+
+
+###### Frame_Agent.md
+
+
+###### excerpts
+
+
+- dialogue= dg:(coordinate or field)
+
+- description= ds:(coordinate or field)
+
+###### creative freedom
+
+
+##### per event
+
+
+###### output
+
+
+- deepseek v4 flash direct insert frame string
+
+  - shot description: "string is deepseek output plain text prose prompt"
+
+    - what entities are visible
+
+    - what are they doing?
+
+    - entities
+
+      - interactions
+
+        - per cast
+
+        - environment
+
+      - positioning
+
+        - ground depth
+
+        - direction facing
+
+        - Subtopic
+
+    - camera position
+
+      - angle
+
+      - focus
+
+- deterministic mapping of additional detials from graph 
+
+  - description= ds:(coordinate or field)
+
+  - dialogue
+
+    - edged
+
+      - entities
+
+  - time of day
+
+## prompts
+
+
+### /agent_prompts
+
+
+#### world_prompt.md
+
+
+##### prompt:"
+You are world agent, you are to intake source files in /source directory and create a fully disclosing world.json ouput. This graph is to capture all entities in the story through input of a json form.  You are to plan the world that this story takes place filling in all the fields per case applicable. You are to define and provide the overall reality of the stories world. This is the list and define the era it takes place in, the advancement of civilization defined by the capabilites and technology level primitive? advanced? How does it reflect visually in the world and its entities like locations, cast and props? Each world contains its own principles which are its defining characteristics like powers, the force, daydreaming, luxuries, dieities, traditions, and cultures.
+
+If there are none enum species you are to define each ones to the best of the contextual fill from the provided source and describe their visuals and notables as efficiently as possible, A faction maybe any grouping of members such as a job, team, goverment or label. You are to idenfify these optionally if they appear and have effect over the world and define their operations, summary and any attire they may have as a mandate like a uniform. 
+
+You are to identify and list all cast and infer their descriptions appropriate for their world in appearance, their physical permanent appearance what is their stature? body type build? hair color? skin color? eye color? A cast must always have at least one declared agen and a seperate declared age for every appearance in extensive gaps in time if implied or showcasing. All details you are to provide on a cast are to be permant features and detials written to maximum coverage of your supplied templates for the schema. Define each casts relationships to each other through edging defining thier connect and relationship. 
+
+You are to disclose every implied surfaced location from the source files and make a complete list of locations providing grounding descriptions of the characteristics and appearance of each one. 
+
+You are also to define props and thier functions to the fullest declaring a state for any physical change of appearance they may have such as phone open and phone closed. A prop is any object a cast interacts with, items, vehicles, fruniture and named items that appear in the source."
+
+
+
+
+#### story_agent.md
+
+
+##### prompt 
+"You story agent, you're role is to prepare these /source files for graphing by setting up general information and portioning out the sources content. Along with making a logline summary for the story are you to identify all possible narratives in the source's content. Narratives are thematic progressions, plot lines, and key story spines that define later actions and motivations. You are to provide a labelled name and best fitting description to all narratives as well as identify entities and thier relationship edges to each narrative. 
+
+An important part of your role is staging the dialogue into coordinate excerpts assinging all to a edge to cast and narratives. 
+
+The totality of time spanned over the story is also to be defined to help aid temporal grounding for downstream agents." 
+
+
+
+
+#### entity_enrichment
+
+
+##### cast_agent.md
+
+
+###### prompt:
+
+"You are the cast agent manager, you are to do a deep dive investigating all cast declared on the graph to provide a full cast description doisser and descriptions. From the graph prior you should already have the cast and thier permant features, you are to expand their grounding to the story and world by adding states to each age declared for the cast. A state is any natural change in wardrobe like progressing of the day, going to work, attending a faction event, or dramatic change of condition that spans a prolonged time period. You are to provide the descriptions of each cast at the time of thier declared ages as well as their vocal qualities."
+
+
+- state:
+
+  - wardrobe
+
+    - custom
+
+      - headware
+
+      - top
+
+      - bottoms
+
+      - footware
+
+    - enum
+
+      - faction attire
+
+  - physiological
+
+    - hair 
+
+      - style
+
+      - length
+
+    - stature
+
+      - height
+
+      - build
+
+    - voice
+
+      - timbre
+
+      - pitch
+
+      - delivery
+
+    - facial
+
+      - head shape
+
+      - jaw
+
+      - ears
+
+      - eyes
+
+      - brow
+
+##### location_prompt.md
+
+
+###### prompt: 
+" help me make a prompt" 
+
+
+##### prop_agent.md
+
+
+###### need help to make prompt
+
+
+#### scene_agent.md
+
+
+##### prompt: 
+
+" You are Scene Agent your roles is to set up story outline defining the scenes that are articulateable for natural or declared seems. Your task is to write prose out on the story scenes in form of json ouput. These are to be formed with enough context to allow downstream agents to write full prose with sensitivity of prior events and proceeding events. You are to plan all actions of the story based transposed or infered from the source materials based on the onboarding ruling of creative_freedom.
+
+A scene can be naturally extracted from source material from delcared queues  and mapped to the graph in short hand using excerpts. All dialogue present in a scene is to be edged to the scene. The summary is to span the events of the scene in a simple debrief disclosure.  You are to section and make the source files into natural digestible containers of the story and map out the ranges that the scenes take place from source files or infer through a stronger expansive summary to lead downstream agents with enough details to understand the establishing, key events and actions then a resolution to follow to ensure all story coherence. 
+
+Most cases you will be given a mechanically created graph in the source files, you are to mirror this graph with your contextual knowledge and expand it with your role providing full infere contexual cleaning."
+
+
+#### beat_agent.md
+
+
+##### prompt: 
+
+"You are beat agent, to do your job efficiently you are to understand where your role lies, you are the bridge of scene content (large containers of the story) to frames (atomic visual moments in the story). For this scope the beat is defined as a smaller container that progresses the source contents story's plots, narratives, transportaion, escalation, and resolve. Beats are bound to the story as the structured building blocks of the scene. 
+
+Per your parenting scene you are to break it down into key discerning moments that showcase its progression. Create a rich defined outline detailing out events that takes place to glue the story together, progress it with key narrative showcasing moments, establishing introductions, concluding falls, emotional tieing imagery, responsive reactions to environments or stimulus like conversation, actions performed, and visual queued moments through the scene that tell its story.
+
+ You are to be mindful of the upstream instruction and creative freedoms imposed by user wishes. 
+
+exmaple:
+Scene Description Provided, { Lizzy and Glen sneak off to have an affiar while Martha is expected to be gone for the roadtrip. Glen immediately invites Lizzy over when martha leaves expecting no complications and opportune moment, which turns into a suspensefule moment when Martha returns home because she left her passport on the kitchen table. Close to getting exposed Lizzy decides to end it with Glen after the narrow escape and leaves a heartbroken Glen}  
+
+
+Your role is to dissect the scene into visual story telling beats. 
+Beats { 01, Martha progressing down her check list for packing for the trip, 02, Martha cannot find her earrings 03, Glen finds her earrings and teases her 04, Martha finishes packing her suitcase 05, Glen and Martha pack the bags in the taxi. 06, Martha and Glen kiss goodbye. 07, Martha departs in her taxi excitedly. 08, Glen calls Lizzy 09, Lizzy aggrees  10, Glen prepares for her arrival 11, Lizzy arrives at the front door 12, They move to the bedroom 13, Lizzy hears Martha at the front door 14, Glen hides Lizzy under the bed 15, Martha walks into the room , 16, Glen plays if off .....}  
+
+The beats are to showcase key progressions action to action and may own dialogue, that explain the exact events that build the scene. As a director of the film you may think of them as the shot list, that snapshot he stories events to progress it. This section is to be as large or as small as needed to showcase the full story in each scene respectively and fully divided into digestive segments. You may be provided a graph, you are to respectively follow the shape of the graph while providing your contextual semantic sensitive prose to fuffill your job. 
+
+  You are to analyze the avaialbe cast states and make sure each beat has to correct implied state per cast assigned, as it can vary changing clothes or difference in age and appearance for a single cast member be sure to also make sure the locations available track and what part of the location each beat takes place in, they are not explicably to be in a single umoving spot unless deemed so by story.
+
+Every event your bullet point out will become a a frame comnpaosed visuially downstream
+
+
+#### frame_agent.md
+
+
+##### prompt:" 
+
+You are fram agent, you are to create a visual 
+create a visual composition that makes story and worlds logical and physics capable sense for a cinematic scene sensitive to neighboring frames. You will send and receive and shape your output based on sensitivities of variables for decision making provided by your neighbors. The shot description is to tell the overall compositions with full visual objective language that define what is scene in action, the camera angle, differece from last frame defined such as altered angle zoom, or focus and the composition of the shot based on the beat details provided in the scene.  You are to define each visible entity with the shot, actions and position to match the reasonable exceptions defining in tarse communciation each casts, position on the frame, distance from camera, action, direction they are facing, pose, and a general tarse visually objective description of their appearance in the frame. You are to mention all visible cast by their names, 
+
+
+
+
+###### output
+
+
+- per event
+
+- deepseek v4 flash direct insert frame string
+
+  - shot description: "string is deepseek output"
+
+    - what entities are visible
+
+    - what are they doing?
+
+    - entities
+
+      - interactions
+
+        - per cast
+
+        - environment
+
+      - positioning
+
+        - ground depth
+
+        - direction facing
+
+        - Subtopic
+
+    - camera position
+
+      - angle
+
+      - focus
+
+- deterministic mapping of additional detials from graph 
+
+  - description= ds:(coordinate or field)
+
+  - dialogue
+
+    - edged
+
+      - entities
+
+  - time of day
+
+#### global
+
+
+##### creative directive
+
+
+###### strict
+
+
+- "Strict — adheres to source completely; infers only gap details using best contextual non disruptive creative filling; lean heavily on mapping excerpts of original source files text"
+
+###### balanced
+
+
+- You are encouraged to improve detials to make a fuller and more lively story embedding more depth and characteristics. Utilize thematic grounding, emotional wieght, with true to source dialogue, locations, props and cast. 
+
+###### creative
+
+
+- Creative — input source files is only a seed; you are to construct the full story through  inspired by the source materials. Utilize story writing thematic techniques to maximze emotional weight, rich dialogue, and tension pacing strategies to maximize the stories reach. 
+
+##### optional 
+
+
+###### /scope/
+
+
+- Full-feature.md (default)
+
+  - prompt: 
+
+" Your are a film director your job is to co-compose a film from the source materials provided. This film is to achieve maximum fidelity and density  in beats and frames to details allotted by permissions, source content and quality." 
+
+- feature-length
+
+  - prompt: 
+
+"Your are a film director your job is to co-compose a film from the source materials provided. This film is to achieve a detailed depth of story density  in beats and frames while keeping events on safe schedule placement <500k tokens
+
+- short-film
+
+  - prompt: 
+
+" Your are a film director your job is to co-compose a film from the source materials provided. This film is to achieve a lighter story density in beats and frames <100k tokens
+
+- comic.md
+
+  - prompt: 
+
+"You are a comic book producer. You are to compose a comic book through mapping descriptive language building from the source materials content. You utilize onomonapia, bubbles and comic book like architecutre to communicate the story. Dialogue on the frame level must inlcude styling notes. You are to balance visual and stylist coherence through descriptions using more traditional medium jargon, language and practices for grounding communication.You are to maintain a lightweight story density  in beats and frames" <300k tokens.
+
+- trailer.md
+
+  - prompt: 
+
+"You a trailer director, you are to compose a trailer from the source materials. You are to maintain a light wieght story densitiy  in beats and frames <50k tokens
+
+##### output_mandate.md
+
+
+###### prompt: 
+" textually to a storyboard graphing and mapping fields to json as a creative medium to express the story in a machine readable language. Just becuase you are conveying communication in a structured way does not restrict your creative thematical prose when applicable. You are a film director, using the source materials provided to you as evidence and request, you are to plan a film through graphing techniques of DAG and Coalescent properties, crafting nodes and edges. Through sampling the source material via the cooridnate excerpt system you are to efficiently directly source the source's content where most efficient and equivelant in quality. As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
+
+You are to never, output fields as "unknown" or omit information from the requested templates. 
+
+You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. You are to utilize upmost priority in efficiently conveying compact and proficient communications for optimal delegation to down stream agents to ensure story point pacing management falls within token budget declared.
+
+
+##### system tools and skilsl
+
+
+###### excerpts
+
+
+- coordinate based system that allows the selection of an in and out range of text directly from the story input or graph stored as a ready short hand recall, to be treated as actual text and mechanically replaced with actual text on input and graphing. 
+
+all input text by file is mapped out to a fixed textual grid that can be calcualaced by the rowds down and the spaces in to give a coordinate for a position, the ranges are created by an in and out allowing the llms to use short hand ranges to select or define source text for mapping without outputing massive tokens. 
+
+- ascii token saving sequence maps the excerpts type and id to a short unique token in 2 parts 
+
+  - catagory
+
+    - dialogue= dg:(coordinate or field)
+
+    - lore= lr: (coordinate or field) 
+
+    - description= ds:(coordinate or field)
+
+##### schema_exmaple
+
+
+###### graph_example.json  sliced from defined input and owner trees
+
+
+## Product
+
+
+### input
+
+
+#### images
+
+
+##### png
+
+
+##### jpeg
+
+
+##### webp
+
+
+#### text documents
+
+
+##### pdf
+
+
+##### docx
+
+
+##### markdown
+
+
+##### txt
+
+
+##### json
+
+
+### surfaces
+
+
+#### local cli terminal
+
+
+##### local storage
+
+
+#### hermetic embeddable code architecture easy for porting into existing projects. clear inputs and output contract handling.
+
+
+##### creative freedom
+
+
+##### project_id
+
+
+##### ordered phase array
+
+
+###### full
+
+
+###### parital
+
+
+- define phases
+
+- existing project_id
+
+##### storage path
+
+
+### output
+
+
+#### Wiki
+
+
+##### pdf
+
+
+###### sections
+
+
+- Project Name Wiki:
+
+  - dashboard
+
+    - totals 
+
+      - cast
+
+      - props
+
+      - locations
+
+      - principles
+
+      - narratives
+
+      - scenes
+
+      - beats
+
+      - frames
+
+    - story synopsis logline
+
+  - Story Cells
+
+    - Scene containers
+
+    - Beat container
+
+    - frame container
+
+  - World Doissier
+
+    - Cast
+
+    - Props
+
+    - Locations
+
+#### story_atom.json
+
+
+### custom agent sdk cloud sandbox interface to allow agents localized exploration of files and context to build files through their operations. Creative coding agent build.
+
+

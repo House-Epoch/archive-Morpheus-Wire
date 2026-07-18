@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Story Atom — {{ project_id }}</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  {% if status.status not in ['completed', 'failed'] %}
+  <meta http-equiv="refresh" content="5" />
+  {% endif %}
+</head>
+<body>
+  <main class="card">
+    <p><a href="/">← Intake</a></p>
+    <h1>{{ status.name or project_id }}</h1>
+    <p class="mono">{{ project_id }}</p>
+    <dl class="status">
+      <dt>Status</dt><dd>{{ status.status }}</dd>
+      <dt>Phase</dt><dd>{{ status.phase }}</dd>
+      <dt>Progress</dt><dd>{{ status.progress_pct }}%</dd>
+      <dt>Freedom</dt><dd>{{ status.creative_freedom }}</dd>
+      <dt>Scope</dt><dd>{{ status.scope }}</dd>
+      {% if status.usage_summary %}
+      <dt>Tokens</dt>
+      <dd>{{ status.usage_summary.total_tokens or 0 }}
+        (in {{ status.usage_summary.input_tokens or 0 }} / out {{ status.usage_summary.output_tokens or 0 }})
+      </dd>
+      <dt>Est. cost</dt>
+      <dd>${{ '%.6f'|format(status.usage_summary.total_cost_usd or 0) }}
+        {{ status.usage_summary.currency or 'USD' }}
+        · {{ status.usage_summary.calls or 0 }} calls
+      </dd>
+      {% endif %}
+    </dl>
+    {% if status.error %}
+    <pre class="error">{{ status.error }}</pre>
+    {% endif %}
+    <div class="actions">
+      {% if has_graph %}
+      <a class="btn" href="/v1/projects/{{ project_id }}/graph">Download project_graph.json</a>
+      {% endif %}
+      {% if has_wiki %}
+      <a class="btn" href="/v1/projects/{{ project_id }}/wiki.pdf">Download project_wiki.pdf</a>
+      {% endif %}
+      <a class="btn secondary" href="/v1/projects/{{ project_id }}">JSON status</a>
+      <a class="btn secondary" href="/v1/projects/{{ project_id }}/usage">Usage &amp; cost JSON</a>
+    </div>
+    {% if status.status not in ['completed', 'failed'] %}
+    <p class="muted">Running… this page refreshes every 5s.</p>
+    {% endif %}
+  </main>
+</body>
+</html>

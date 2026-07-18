@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Story Atom — Intake</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <main class="card">
+    <h1>Story Atom</h1>
+    <p class="lede">Upload multi-format source materials. The sandbox pipeline builds <code>project_graph.json</code> and <code>project_wiki.pdf</code>.</p>
+    <form action="/submit" method="post" enctype="multipart/form-data">
+      <label>
+        Project name
+        <input type="text" name="name" required placeholder="my-story" />
+      </label>
+      <label>
+        Creative freedom
+        <select name="creative_freedom">
+          <option value="strict">Strict</option>
+          <option value="balanced" selected>Balanced</option>
+          <option value="creative">Creative</option>
+        </select>
+      </label>
+      <label>
+        Scope
+        <select name="scope">
+          <option value="full-feature" selected>Full feature</option>
+          <option value="feature-length">Feature length</option>
+          <option value="short-film">Short film</option>
+          <option value="trailer">Trailer</option>
+          <option value="comic">Comic</option>
+        </select>
+      </label>
+      <label>
+        Source files (txt, md, pdf, docx, png, jpg, webp)
+        <input type="file" name="files" multiple required accept=".txt,.md,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif" />
+      </label>
+      <button type="submit">Start pipeline</button>
+    </form>
+    <p class="foot">API: <code>POST /v1/projects</code> · Health: <code>GET /health</code></p>
+  </main>
+</body>
+</html>

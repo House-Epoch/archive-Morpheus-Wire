@@ -1,0 +1,185 @@
+"""Agent runner: assemble prompts, call LLM, validate JSON, one repair retry."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from storyatom.config import Config
+from storyatom.llm.xai_client import LlmResult, OpenAICompatClient, parse_json_loose
+from storyatom.sandbox.project import SandboxProject
+
+
+class AgentError(RuntimeError):
+    pass
+
+
+class AgentBase:
+    def __init__(self, config: Config, project: SandboxProject):
+        self.config = config
+        self.project = project
+        self.prompts_dir = config.prompts_dir
+        self.xai = OpenAICompatClient(
+            api_key=config.xai_api_key,
+            base_url=config.xai_base_url,
+            model=config.xai_model,
+            provider="xai",
+        )
+        self.deepseek = OpenAICompatClient(
+            api_key=config.deepseek_api,
+            base_url=config.deepseek_base_url,
+            model=config.deepseek_model,
+            provider="deepseek",
+        )
+
+    def read_prompt(self, name: str) -> str:
+        path = self.prompts_dir / name
+        if not path.is_file():
+            raise AgentError(f"Missing prompt file: {path}")
+        return path.read_text(encoding="utf-8").strip()
+
+    def freedom_text(self, freedom: str) -> str:
+        key = freedom.strip().lower()
+        mapping = {
+            "strict": "creative/strict.md",
+            "balanced": "creative/balanced.md",
+            "creative": "creative/creative.md",
+        }
+        return self.read_prompt(mapping.get(key, "creative/balanced.md"))
+
+    def scope_text(self, scope: str) -> str:
+        key = scope.strip().lower().replace("_", "-")
+        fname = f"scope/{key}.md"
+        path = self.prompts_dir / fname
+        if path.is_file():
+            return path.read_text(encoding="utf-8").strip()
+        return self.read_prompt("scope/full-feature.md")
+
+    def build_system(self, role_prompt: str, freedom: str, scope: str) -> str:
+        return "\n\n".join(
+            [
+                self.read_prompt("output_mandate.md"),
+                self.freedom_text(freedom),
+                self.scope_text(scope),
+                role_prompt.strip(),
+            ]
+        )
+
+    def client_for(self, provider: str) -> OpenAICompatClient:
+        if provider == "deepseek":
+            return self.deepseek
+        return self.xai
+
+    async def run_json(
+        self,
+        *,
+        role: str,
+        provider: str,
+        role_prompt_file: str,
+        source_grid: str,
+        context_block: str = "",
+        freedom: str = "balanced",
+        scope: str = "full-feature",
+        temperature: float = 0.5,
+        max_tokens: int = 8192,
+        images: list[tuple[Path, str]] | None = None,
+        phase_dir_rel: str | None = None,
+        extra_role_prompt: str = "",
+    ) -> dict[str, Any]:
+        role_prompt = self.read_prompt(role_prompt_file)
+        if extra_role_prompt:
+            role_prompt = role_prompt + "\n\n" + extra_role_prompt
+        system = self.build_system(role_prompt, freedom, scope)
+        user = ""
+        if context_block.strip():
+            user += "## GRAPH / AGENT CONTEXT\n" + context_block.strip() + "\n\n"
+        user += "## SOURCE GRID\n" + source_grid + "\n\nReturn the JSON object now."
+
+        if phase_dir_rel:
+            self.project.write_text(
+                f"{phase_dir_rel}/prompt_bundle.md",
+                f"# {role}\n\n## SYSTEM\n\n{system}\n\n## USER (truncated)\n\n{user[:12000]}\n",
+            )
+
+        client = self.client_for(provider)
+        result = await client.chat_json(
+            system,
+            user,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            images=images,
+        )
+        self._record_usage(role, result)
+
+        try:
+            data = parse_json_loose(result.content)
+            if not isinstance(data, dict):
+                raise AgentError("Top-level JSON must be an object")
+            return data
+        except Exception as first_err:
+            repaired = await self._repair(
+                client,
+                role=role,
+                system=system,
+                bad_content=result.content,
+                error=str(first_err),
+                max_tokens=max_tokens,
+            )
+            self._record_usage(f"{role}_repair", repaired)
+            data = parse_json_loose(repaired.content)
+            if not isinstance(data, dict):
+                raise AgentError(f"{role}: repair still not an object") from first_err
+            return data
+
+    async def _repair(
+        self,
+        client: OpenAICompatClient,
+        *,
+        role: str,
+        system: str,
+        bad_content: str,
+        error: str,
+        max_tokens: int,
+    ) -> LlmResult:
+        repair_system = (
+            f"You are a repair agent for {role}. Fix the JSON to be valid and complete. "
+            "Return ONLY a JSON object. Do not omit required fields."
+        )
+        repair_user = (
+            f"Parse/validation error:\n{error}\n\n"
+            f"Broken content (may be truncated):\n{bad_content[:60000]}\n\n"
+            "Return corrected JSON only."
+        )
+        return await client.chat_json(
+            repair_system,
+            repair_user,
+            temperature=0.1,
+            max_tokens=max_tokens,
+        )
+
+    def _record_usage(self, role: str, result: LlmResult) -> None:
+        from storyatom.usage.calculator import enrich_call_record
+        from storyatom.usage.pricing import PricingTable
+
+        usage_raw = result.usage_raw or {
+            "prompt_tokens": result.input_tokens,
+            "completion_tokens": result.output_tokens,
+        }
+        record = enrich_call_record(
+            role=role,
+            provider=result.provider,
+            model=result.model,
+            usage_raw=usage_raw,
+            finish_reason=result.finish_reason,
+            pricing=PricingTable.from_env(),
+        )
+        self.project.append_usage(record)
+
+    def dump_phase(self, phase_key: str, data: dict[str, Any], graph_rel: str | None = None) -> None:
+        from storyatom.sandbox import paths as P
+
+        out_rel = P.phase_output(phase_key)
+        self.project.write_json(out_rel, data)
+        if graph_rel:
+            self.project.write_json(graph_rel, data)
