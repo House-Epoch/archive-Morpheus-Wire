@@ -97,6 +97,164 @@ def _clean_present(present: list[Any], remarks: list[dict[str, Any]], path: str)
     return cast_present, props_found
 
 
+def normalize_dialogue_block(
+    raw: Any,
+    remarks: list[dict[str, Any]] | None = None,
+    path: str = "dialogue_block",
+    cast_name_by_id: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """
+    Normalize dialogue into ordered speaker-blocked lines:
+      {order, speaker_id, speaker_name, line, direction?, excerpt?}
+    Accepts legacy shapes: plain strings, {speaker,line}, {speaker_id,line}, etc.
+    """
+    remarks = remarks if remarks is not None else []
+    cast_name_by_id = cast_name_by_id or {}
+    if raw is None:
+        return []
+    if isinstance(raw, dict):
+        # single line object
+        raw = [raw]
+    if not isinstance(raw, list):
+        remarks.append(
+            {
+                "code": "dialogue_block_invalid_type",
+                "path": path,
+                "message": f"dialogue must be a list, got {type(raw).__name__}",
+                "severity": "warning",
+            }
+        )
+        return []
+
+    out: list[dict[str, Any]] = []
+    for i, entry in enumerate(raw, start=1):
+        if entry is None:
+            continue
+        if isinstance(entry, str):
+            text = entry.strip()
+            if not text:
+                continue
+            # "NAME: line" heuristic
+            speaker_name = ""
+            line = text
+            if ":" in text[:80]:
+                left, right = text.split(":", 1)
+                if left.strip() and right.strip() and len(left) < 48:
+                    speaker_name = left.strip()
+                    line = right.strip()
+            out.append(
+                {
+                    "order": i,
+                    "speaker_id": "",
+                    "speaker_name": speaker_name or "UNKNOWN",
+                    "line": line,
+                    "direction": "",
+                    "excerpt": None,
+                }
+            )
+            if not speaker_name:
+                remarks.append(
+                    {
+                        "code": "dialogue_line_missing_speaker",
+                        "path": f"{path}[{i-1}]",
+                        "message": "Plain string dialogue without NAME: prefix; speaker set UNKNOWN",
+                        "severity": "warning",
+                    }
+                )
+            continue
+
+        if not isinstance(entry, dict):
+            remarks.append(
+                {
+                    "code": "dialogue_line_invalid",
+                    "path": f"{path}[{i-1}]",
+                    "message": "Dialogue entry must be object or string",
+                    "severity": "warning",
+                }
+            )
+            continue
+
+        speaker_id = str(
+            entry.get("speaker_id")
+            or entry.get("cast_id")
+            or entry.get("speaker")
+            or ""
+        ).strip()
+        # If speaker looks like a name not cast_*, keep as name
+        speaker_name = str(
+            entry.get("speaker_name")
+            or entry.get("name")
+            or entry.get("character")
+            or ""
+        ).strip()
+        if speaker_id and not is_cast_id(speaker_id) and not speaker_name:
+            speaker_name = speaker_id
+            speaker_id = ""
+        if is_cast_id(speaker_id) and not speaker_name:
+            speaker_name = cast_name_by_id.get(speaker_id, speaker_id)
+
+        line = str(
+            entry.get("line")
+            or entry.get("text")
+            or entry.get("dialogue")
+            or entry.get("content")
+            or ""
+        ).strip()
+        if not line:
+            remarks.append(
+                {
+                    "code": "dialogue_line_empty",
+                    "path": f"{path}[{i-1}]",
+                    "message": "Dialogue entry missing spoken line text",
+                    "severity": "warning",
+                }
+            )
+            continue
+
+        direction = str(entry.get("direction") or entry.get("parenthetical") or "").strip()
+        excerpt = entry.get("excerpt") or entry.get("source_excerpt")
+        if excerpt is not None and not isinstance(excerpt, dict):
+            excerpt = None
+
+        order = entry.get("order")
+        try:
+            order_i = int(order) if order is not None else i
+        except (TypeError, ValueError):
+            order_i = i
+
+        out.append(
+            {
+                "order": order_i,
+                "speaker_id": speaker_id if is_cast_id(speaker_id) else speaker_id,
+                "speaker_name": speaker_name or (speaker_id if speaker_id else "UNKNOWN"),
+                "line": line,
+                "direction": direction,
+                "excerpt": excerpt,
+            }
+        )
+
+    out.sort(key=lambda x: int(x.get("order") or 0))
+    for i, row in enumerate(out, start=1):
+        row["order"] = i
+    return out
+
+
+def format_dialogue_block_text(block: list[dict[str, Any]]) -> str:
+    """Human-readable speaker-blocked dialogue for wiki/PDF."""
+    lines: list[str] = []
+    for row in block or []:
+        name = str(row.get("speaker_name") or row.get("speaker_id") or "UNKNOWN").upper()
+        direction = str(row.get("direction") or "").strip()
+        line = str(row.get("line") or "").strip()
+        if not line:
+            continue
+        if direction:
+            lines.append(f"{name} ({direction}): {line}")
+        else:
+            lines.append(f"{name}: {line}")
+    return "\n".join(lines)
+
+
 def normalize_beats_for_scene(
     parent_scene_id: str,
     beats_doc: dict[str, Any],
@@ -151,7 +309,16 @@ def normalize_beats_for_scene(
         b["id"] = bid
         b["parent_scene_id"] = parent_scene_id
 
+        # Beat-level dialogue block
+        beat_dg_raw = b.get("dialogue_block")
+        if beat_dg_raw is None:
+            beat_dg_raw = b.get("dialogue") or []
+        beat_dg = normalize_dialogue_block(
+            beat_dg_raw, remarks, path=f"beats[{i-1}].dialogue_block"
+        )
+
         events_out: list[dict[str, Any]] = []
+        event_dg_accum: list[dict[str, Any]] = []
         for j, ev in enumerate(b.get("events") or [], start=1):
             e = dict(ev)
             eid = event_id(bid, j)
@@ -190,7 +357,48 @@ def normalize_beats_for_scene(
                         props_present.append(pid)
                 entities["props_present"] = props_present
             e["entities"] = entities
+
+            edges = dict(e.get("edges") or {})
+            ev_dg_raw = e.get("dialogue_block")
+            if ev_dg_raw is None:
+                ev_dg_raw = edges.get("dialogue")
+            if ev_dg_raw is None:
+                ev_dg_raw = e.get("dialogue") or []
+            ev_dg = normalize_dialogue_block(
+                ev_dg_raw, remarks, path=f"beats[{i-1}].events[{j-1}].dialogue_block"
+            )
+            e["dialogue_block"] = ev_dg
+            edges["dialogue"] = ev_dg
+            e["edges"] = edges
+            event_dg_accum.extend(ev_dg)
             events_out.append(e)
+
+        # If beat-level block empty but events have lines, roll up for PDF coverage
+        if not beat_dg and event_dg_accum:
+            beat_dg = normalize_dialogue_block(
+                event_dg_accum, remarks, path=f"beats[{i-1}].dialogue_block.rollup"
+            )
+            remarks.append(
+                {
+                    "code": "dialogue_block_rolled_up",
+                    "path": f"beats[{i-1}].dialogue_block",
+                    "message": "Beat dialogue_block filled by rolling up event dialogue",
+                    "severity": "info",
+                }
+            )
+        b["dialogue_block"] = beat_dg
+        b["dialogue_present"] = bool(beat_dg) if b.get("dialogue_present") is None else bool(
+            b.get("dialogue_present") or beat_dg
+        )
+        if b.get("dialogue_present") and not beat_dg:
+            remarks.append(
+                {
+                    "code": "dialogue_present_without_block",
+                    "path": f"beats[{i-1}].dialogue_block",
+                    "message": "dialogue_present true but dialogue_block empty",
+                    "severity": "warning",
+                }
+            )
 
         b["events"] = events_out
         beats_out.append(b)
@@ -289,6 +497,16 @@ def normalize_frame(
         visible.append(ent)
     f["entities_visible"] = visible
     f["props_visible"] = props_visible
+
+    # Speaker-blocked dialogue on frames
+    dg_raw = f.get("dialogue_block")
+    if dg_raw is None:
+        dg_raw = f.get("dialogue_edges") or f.get("dialogue") or []
+    dg = normalize_dialogue_block(
+        dg_raw, remarks, path=f"frame.{event_id_str}.dialogue_block"
+    )
+    f["dialogue_block"] = dg
+    f["dialogue_edges"] = dg
     return f
 
 

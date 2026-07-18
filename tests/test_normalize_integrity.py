@@ -14,10 +14,14 @@ if str(ROOT) not in sys.path:
 
 from storyatom.graph.coalesce import coalesce
 from storyatom.graph.normalize import (
+    format_dialogue_block_text,
     normalize_beats_for_scene,
+    normalize_dialogue_block,
     normalize_location_enrichment,
     remap_frame_parents,
 )
+from storyatom.wiki.model import build_wiki_model
+from storyatom.wiki.pdf_render import render_wiki_pdf
 from storyatom.sandbox.project import SandboxProject
 
 
@@ -74,6 +78,107 @@ class LocationOptionalTests(unittest.TestCase):
         self.assertEqual(enr["space_kind"], "exterior_only")
         self.assertIsNone(enr["interior"])
         self.assertIsNone(enr["scale"]["custom"])
+
+
+class DialogueBlockTests(unittest.TestCase):
+    def test_normalize_speaker_lines(self):
+        block = normalize_dialogue_block(
+            [
+                {"speaker_id": "cast_1", "speaker_name": "Monday", "line": "This is a cult."},
+                "TUESDAY: You are so cynical!",
+            ],
+            cast_name_by_id={"cast_1": "Monday"},
+        )
+        self.assertEqual(len(block), 2)
+        self.assertEqual(block[0]["speaker_name"], "Monday")
+        self.assertEqual(block[0]["line"], "This is a cult.")
+        self.assertEqual(block[1]["speaker_name"], "TUESDAY")
+        text = format_dialogue_block_text(block)
+        self.assertIn("MONDAY:", text)
+        self.assertIn("TUESDAY:", text)
+
+    def test_beat_rollup_and_wiki_pdf_dialogue(self):
+        remarks = []
+        doc = normalize_beats_for_scene(
+            "scene_001",
+            {
+                "beats": [
+                    {
+                        "id": "beat_1",
+                        "order": 1,
+                        "events": [
+                            {
+                                "id": "evt_1",
+                                "description": "They talk",
+                                "entities": {"present": [{"cast_id": "cast_1"}]},
+                                "edges": {
+                                    "dialogue": [
+                                        {
+                                            "speaker_id": "cast_1",
+                                            "speaker_name": "Monday",
+                                            "line": "Fuck. This is a cult.",
+                                        },
+                                        {
+                                            "speaker_id": "cast_2",
+                                            "speaker_name": "Tuesday",
+                                            "line": "Oh my god you are so cynical!",
+                                        },
+                                    ]
+                                },
+                            }
+                        ],
+                    }
+                ]
+            },
+            remarks,
+        )
+        beat = doc["beats"][0]
+        self.assertTrue(beat.get("dialogue_present"))
+        self.assertEqual(len(beat.get("dialogue_block") or []), 2)
+        self.assertEqual(len(beat["events"][0]["dialogue_block"]), 2)
+
+        graph = {
+            "meta": {"project_id": "t", "name": "Dialogue Test"},
+            "world": {
+                "era": "now",
+                "advancements": "x",
+                "principles": [],
+                "cast": [
+                    {"id": "cast_1", "name": "Monday", "genotype": {}},
+                    {"id": "cast_2", "name": "Tuesday", "genotype": {}},
+                ],
+                "locations": [],
+                "props": [],
+                "factions": [],
+            },
+            "story": {"logline": "x", "narratives": [], "dialogue": []},
+            "scenes": [
+                {
+                    "id": "scene_001",
+                    "number": 1,
+                    "title": "Couch",
+                    "summary": "Talk",
+                    "beats": [beat],
+                }
+            ],
+            "stats": {},
+        }
+        wiki = build_wiki_model(graph)
+        # Find dialogue item
+        found = False
+        for sec in wiki["sections"]:
+            for item in sec.get("items") or []:
+                if item.get("kind") == "dialogue" and "cult" in (item.get("text") or "").lower():
+                    found = True
+                    self.assertIn("MONDAY:", item["text"])
+                    self.assertIn("TUESDAY:", item["text"])
+        self.assertTrue(found, "wiki model missing speaker-blocked dialogue")
+
+        with tempfile.TemporaryDirectory() as td:
+            pdf_path = Path(td) / "wiki.pdf"
+            render_wiki_pdf(wiki, pdf_path)
+            self.assertTrue(pdf_path.is_file())
+            self.assertTrue(pdf_path.read_bytes()[:4] == b"%PDF")
 
 
 class CoalesceFrameNestingTests(unittest.TestCase):

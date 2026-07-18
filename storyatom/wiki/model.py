@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from storyatom.graph.normalize import format_dialogue_block_text, normalize_dialogue_block
+
 
 def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
     meta = graph.get("meta") or {}
@@ -11,6 +13,12 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
     story = graph.get("story") or {}
     scenes = graph.get("scenes") or []
     stats = graph.get("stats") or {}
+
+    cast_name_by_id = {
+        str(c.get("id")): str(c.get("name") or c.get("id") or "")
+        for c in (world.get("cast") or [])
+        if c.get("id")
+    }
 
     sections: list[dict[str, Any]] = []
 
@@ -111,26 +119,109 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         }
     )
 
+    # Story-level dialogue index (speaker-blocked when possible)
+    story_dg = normalize_dialogue_block(
+        [
+            {
+                "speaker_id": d.get("cast_id") or d.get("speaker_id"),
+                "speaker_name": cast_name_by_id.get(str(d.get("cast_id") or ""), d.get("speaker_name")),
+                "line": d.get("line") or d.get("note") or "",
+                "excerpt": d.get("excerpt"),
+            }
+            for d in (story.get("dialogue") or [])
+        ],
+        cast_name_by_id=cast_name_by_id,
+    )
+    # Keep only entries that have real lines; notes alone still ok as line
+    story_dg = [x for x in story_dg if x.get("line")]
+    if story_dg:
+        sections.append(
+            {
+                "id": "story_dialogue",
+                "heading": "Story dialogue (index)",
+                "body": [format_dialogue_block_text(story_dg)],
+                "items": [],
+                "kind": "dialogue",
+            }
+        )
+
     for sc in scenes:
         scene_items: list[dict[str, Any]] = [
-            {"title": "Summary", "text": sc.get("summary") or ""},
+            {"title": "Summary", "text": sc.get("summary") or "", "kind": "body"},
         ]
         for beat in sc.get("beats") or []:
-            events = beat.get("events") or []
-            ev_text = "; ".join(e.get("description") or "" for e in events)
+            order = beat.get("order")
+            bid = beat.get("id")
+            tension = (beat.get("tension") or {}).get("emotional", "")
+            tod = beat.get("time_of_day") or ""
+            loc = beat.get("location_id") or ""
             scene_items.append(
                 {
-                    "title": f"Beat {beat.get('order')}: {beat.get('id')}",
-                    "text": f"Tension: {(beat.get('tension') or {}).get('emotional', '')}. {ev_text}",
+                    "title": f"Beat {order}: {bid}",
+                    "text": f"Tension: {tension}. Time: {tod}. Location: {loc}.",
+                    "kind": "beat_header",
                 }
             )
+
+            # Beat-level dialogue block (primary coverage for PDF)
+            beat_dg = _extract_dialogue(beat, cast_name_by_id)
+            if beat_dg:
+                scene_items.append(
+                    {
+                        "title": "Dialogue",
+                        "text": format_dialogue_block_text(beat_dg),
+                        "kind": "dialogue",
+                        "dialogue_block": beat_dg,
+                    }
+                )
+            else:
+                scene_items.append(
+                    {
+                        "title": "Dialogue",
+                        "text": "(no spoken lines blocked for this beat)",
+                        "kind": "dialogue_empty",
+                    }
+                )
+
+            for ev in beat.get("events") or []:
+                scene_items.append(
+                    {
+                        "title": f"Event {ev.get('id')}",
+                        "text": ev.get("description") or "",
+                        "kind": "event",
+                    }
+                )
+                ev_dg = _extract_dialogue(ev, cast_name_by_id)
+                # Only print event dialogue if it differs / is the only source and beat was empty
+                if ev_dg and not beat_dg:
+                    scene_items.append(
+                        {
+                            "title": "Event dialogue",
+                            "text": format_dialogue_block_text(ev_dg),
+                            "kind": "dialogue",
+                            "dialogue_block": ev_dg,
+                        }
+                    )
+
             for fr in beat.get("frames") or []:
                 scene_items.append(
                     {
                         "title": f"Frame {fr.get('event_id') or fr.get('parent_beat_id')}",
                         "text": fr.get("shot_description") or "",
+                        "kind": "frame",
                     }
                 )
+                fr_dg = _extract_dialogue(fr, cast_name_by_id)
+                if fr_dg and not beat_dg:
+                    scene_items.append(
+                        {
+                            "title": "Frame dialogue",
+                            "text": format_dialogue_block_text(fr_dg),
+                            "kind": "dialogue",
+                            "dialogue_block": fr_dg,
+                        }
+                    )
+
         sections.append(
             {
                 "id": sc.get("id") or "scene",
@@ -148,11 +239,31 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
     )
 
     return {
-        "format": "storyatom.wiki_model/v1",
+        "format": "storyatom.wiki_model/v2",
         "title": meta.get("name") or "Story Atom Wiki",
         "project_id": meta.get("project_id"),
         "sections": sections,
     }
+
+
+def _extract_dialogue(node: dict[str, Any], cast_name_by_id: dict[str, str]) -> list[dict[str, Any]]:
+    """Pull speaker-blocked dialogue from beat/event/frame node."""
+    raw = node.get("dialogue_block")
+    if raw is None:
+        edges = node.get("edges") if isinstance(node.get("edges"), dict) else {}
+        raw = edges.get("dialogue")
+    if raw is None:
+        raw = node.get("dialogue_edges")
+    if raw is None:
+        raw = node.get("dialogue")
+    block = normalize_dialogue_block(raw, cast_name_by_id=cast_name_by_id)
+    # Resolve names
+    for row in block:
+        sid = str(row.get("speaker_id") or "")
+        if sid and cast_name_by_id.get(sid):
+            if not row.get("speaker_name") or row.get("speaker_name") in (sid, "UNKNOWN"):
+                row["speaker_name"] = cast_name_by_id[sid]
+    return block
 
 
 def _cast_blurb(c: dict[str, Any]) -> str:

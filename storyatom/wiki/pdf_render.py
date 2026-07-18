@@ -1,4 +1,7 @@
-"""Deterministic US Letter PDF from wiki_model (no LLM)."""
+"""Deterministic US Letter PDF from wiki_model (no LLM).
+
+Renders speaker-blocked dialogue as script-style lines under each beat.
+"""
 
 from __future__ import annotations
 
@@ -40,6 +43,14 @@ def render_wiki_pdf(wiki_model: dict[str, Any], dest: Path) -> Path:
         spaceAfter=6,
         spaceBefore=10,
     )
+    h3 = ParagraphStyle(
+        "SA_H3",
+        parent=styles["Heading3"],
+        fontName="Helvetica-Bold",
+        fontSize=10.5,
+        spaceAfter=4,
+        spaceBefore=8,
+    )
     body = ParagraphStyle(
         "SA_Body",
         parent=styles["BodyText"],
@@ -54,6 +65,33 @@ def render_wiki_pdf(wiki_model: dict[str, Any], dest: Path) -> Path:
         fontName="Helvetica-Bold",
         spaceBefore=4,
     )
+    dialogue_label = ParagraphStyle(
+        "SA_DialogueLabel",
+        parent=body,
+        fontName="Helvetica-Bold",
+        fontSize=9,
+        textColor="#333333",
+        spaceBefore=6,
+        spaceAfter=2,
+    )
+    dialogue_line = ParagraphStyle(
+        "SA_DialogueLine",
+        parent=body,
+        fontName="Helvetica",
+        fontSize=10,
+        leading=13,
+        leftIndent=12,
+        spaceAfter=2,
+    )
+    dialogue_empty = ParagraphStyle(
+        "SA_DialogueEmpty",
+        parent=body,
+        fontName="Helvetica-Oblique",
+        fontSize=9,
+        textColor="#666666",
+        leftIndent=12,
+        spaceAfter=4,
+    )
 
     story: list[Any] = []
     story.append(Paragraph(_esc(wiki_model.get("title") or "Story Atom Wiki"), h1))
@@ -66,18 +104,76 @@ def render_wiki_pdf(wiki_model: dict[str, Any], dest: Path) -> Path:
         story.append(Paragraph(_esc(section.get("heading") or "Section"), h2))
         for line in section.get("body") or []:
             if str(line).strip():
-                story.append(Paragraph(_esc(str(line)), body))
+                # Multi-line dialogue bodies
+                for part in str(line).split("\n"):
+                    if part.strip():
+                        if section.get("kind") == "dialogue" or _looks_like_dialogue_line(part):
+                            story.append(Paragraph(_esc(part), dialogue_line))
+                        else:
+                            story.append(Paragraph(_esc(part), body))
+
         for item in section.get("items") or []:
+            kind = str(item.get("kind") or "")
             title = item.get("title") or ""
             text = item.get("text") or ""
+            block = item.get("dialogue_block")
+
+            if kind == "dialogue" or (title and str(title).lower() == "dialogue"):
+                if title:
+                    story.append(Paragraph(_esc(str(title)), dialogue_label))
+                if block and isinstance(block, list) and block:
+                    for row in block:
+                        story.append(Paragraph(_esc(_format_row(row)), dialogue_line))
+                elif text:
+                    if "(no spoken lines" in str(text).lower():
+                        story.append(Paragraph(_esc(str(text)), dialogue_empty))
+                    else:
+                        for part in str(text).split("\n"):
+                            if part.strip():
+                                story.append(Paragraph(_esc(part), dialogue_line))
+                continue
+
+            if kind == "dialogue_empty":
+                if title:
+                    story.append(Paragraph(_esc(str(title)), dialogue_label))
+                story.append(Paragraph(_esc(str(text) or "(no spoken lines)"), dialogue_empty))
+                continue
+
+            if kind == "beat_header":
+                if title:
+                    story.append(Paragraph(_esc(str(title)), h3))
+                if text:
+                    story.append(Paragraph(_esc(str(text)), body))
+                continue
+
             if title:
                 story.append(Paragraph(_esc(str(title)), item_title))
             if text:
-                story.append(Paragraph(_esc(str(text)), body))
+                for part in str(text).split("\n"):
+                    if part.strip():
+                        story.append(Paragraph(_esc(part), body))
+
         story.append(Spacer(1, 0.08 * inch))
 
     doc.build(story)
     return dest
+
+
+def _format_row(row: dict[str, Any]) -> str:
+    name = str(row.get("speaker_name") or row.get("speaker_id") or "UNKNOWN").upper()
+    direction = str(row.get("direction") or "").strip()
+    line = str(row.get("line") or "").strip()
+    if direction:
+        return f"{name} ({direction}): {line}"
+    return f"{name}: {line}"
+
+
+def _looks_like_dialogue_line(text: str) -> bool:
+    t = text.strip()
+    if not t or ":" not in t[:64]:
+        return False
+    left = t.split(":", 1)[0].strip()
+    return bool(left) and left.upper() == left and len(left) < 48
 
 
 def _esc(text: str) -> str:

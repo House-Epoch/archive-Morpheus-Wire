@@ -95,3 +95,73 @@ class SourceGrid:
     def resolve_range(self, start_line: int, end_line: int) -> str:
         chunks = [gl.text for gl in self.lines if start_line <= gl.line <= end_line]
         return "\n".join(chunks)
+
+    def format_slice(
+        self,
+        start_line: int,
+        end_line: int,
+        *,
+        pad: int = 0,
+        header: str = "",
+    ) -> str:
+        """Format a line-range slice of the grid for prompts (not the full manuscript)."""
+        if not self.lines:
+            return "(empty source grid)"
+        lo = max(1, int(start_line) - int(pad))
+        hi = min(self.lines[-1].line, int(end_line) + int(pad))
+        if hi < lo:
+            lo, hi = hi, lo
+        parts: list[str] = []
+        if header:
+            parts.append(header)
+        parts.append(f"# grid_slice L{lo}-L{hi} (of {len(self.lines)} lines)")
+        current_file = None
+        for gl in self.lines:
+            if gl.line < lo or gl.line > hi:
+                continue
+            if gl.file != current_file:
+                current_file = gl.file
+                parts.append(f"# file: {current_file}")
+            parts.append(f"L{gl.line}|i{gl.indent}| {gl.text}")
+        if len(parts) <= 2:
+            return f"(no lines in range L{lo}-L{hi})"
+        return "\n".join(parts)
+
+    def format_for_prompt_capped(self, max_chars: int = 200_000) -> str:
+        """Full grid when small; head+tail when huge to avoid silent context bloat."""
+        full = self.format_for_prompt()
+        if len(full) <= max_chars:
+            return full
+        head = max_chars * 2 // 3
+        tail = max_chars - head - 80
+        return (
+            full[:head]
+            + f"\n\n... [{len(full) - head - tail} chars omitted from mid-grid] ...\n\n"
+            + full[-tail:]
+        )
+
+    @staticmethod
+    def excerpt_line_bounds(excerpt: Any) -> tuple[int, int] | None:
+        """Parse {"in":[line,indent],"out":[line,indent]} → (start_line, end_line)."""
+        if not isinstance(excerpt, dict):
+            return None
+        try:
+            inn = excerpt.get("in")
+            out = excerpt.get("out")
+            if isinstance(inn, list) and inn:
+                a = int(inn[0])
+            elif isinstance(inn, (int, float)):
+                a = int(inn)
+            else:
+                return None
+            if isinstance(out, list) and out:
+                b = int(out[0])
+            elif isinstance(out, (int, float)):
+                b = int(out)
+            else:
+                b = a
+            if a <= 0 and b <= 0:
+                return None
+            return (min(a, b), max(a, b))
+        except (TypeError, ValueError, IndexError):
+            return None

@@ -419,7 +419,10 @@ class PipelineOrchestrator:
                         f"Beat ids MUST be beat_{sid}_001 form. "
                         "Cast-only in entities.present; props go in entities.props_present. "
                         f"Target at least ~{target_beats} beats for this scene with dense events. "
-                        "Prefer over-segmentation of moments."
+                        "Prefer over-segmentation of moments. "
+                        "MANDATORY: fully block dialogue by speaker on every beat "
+                        "(dialogue_block with order, speaker_id cast_*, speaker_name, full line). "
+                        "Do not summarize speech — quote/block every spoken line for the beat."
                     )
                     if committed:
                         extra += (
@@ -550,7 +553,9 @@ class PipelineOrchestrator:
                         extra_role_prompt=(
                             f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
                             "entities_visible is cast-only; props go in props_visible. "
-                            "Write a full multi-sentence previz shot_description — not a stub."
+                            "Write a full multi-sentence previz shot_description — not a stub. "
+                            "Copy parent event dialogue_block fully blocked by speaker "
+                            "(speaker_id, speaker_name, line) when speech is present."
                         ),
                     )
                 except Exception as e:
@@ -572,7 +577,7 @@ class PipelineOrchestrator:
                         ),
                         "error": str(e)[:500],
                     }
-                from storyatom.graph.normalize import normalize_frame
+                from storyatom.graph.normalize import normalize_dialogue_block, normalize_frame
 
                 remarks: list = []
                 data = normalize_frame(
@@ -582,10 +587,17 @@ class PipelineOrchestrator:
                     event_id_str=eid,
                     remarks=remarks,
                 )
-                # Copy event edges when model left them empty
+                # Copy event / beat dialogue when model left them empty
                 edges = ev.get("edges") or {}
-                if not data.get("dialogue_edges") and edges.get("dialogue"):
-                    data["dialogue_edges"] = edges.get("dialogue")
+                if not data.get("dialogue_block"):
+                    src_dg = (
+                        ev.get("dialogue_block")
+                        or edges.get("dialogue")
+                        or beat.get("dialogue_block")
+                        or []
+                    )
+                    data["dialogue_block"] = normalize_dialogue_block(src_dg)
+                data["dialogue_edges"] = data.get("dialogue_block") or []
                 if not data.get("description_edges") and edges.get("description"):
                     data["description_edges"] = [edges["description"]]
                 data.setdefault("time_of_day", beat.get("time_of_day") or "day")
