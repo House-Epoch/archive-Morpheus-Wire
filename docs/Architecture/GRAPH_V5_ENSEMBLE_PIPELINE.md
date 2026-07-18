@@ -9,6 +9,11 @@ conflict with this guide or v0.2.1, the active graph-v5 contract wins.
 ## Runtime entrypoints
 
 - `python -m pipeline.ensemble.cli --project-dir <path> --through-phase <0..5>`
+- `python -m pipeline.testbed --project-dir <path> --through-phase <0..5>` wraps
+  that runner with terminal-only staged evidence and an automatic PDF. Its
+  SQLite local envelope mirrors job/event/gate/writer-fence mechanics while
+  stripping all hosted persistence credentials. Live providers are the default;
+  `--smoke`/`-smoke` creates a fully network-blocked isolated fixture.
 - `scripts/create_project.py` writes `pipelineEngine: ensemble_v0_2_1` by default.
 - `pipeline/ensemble/runner.py` writes `graph/narrative_graph.v5.json` directly.
   It never invokes the legacy stage2 node-REP orchestrator and never builds v5

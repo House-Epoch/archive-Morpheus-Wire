@@ -59,6 +59,16 @@ require an explicit opt-in such as
 before any sidecar operation. Missing auth or live-stack readiness is a failing
 live test, never a local-only fallback.
 
+Terminal testbed rule: `python -m pipeline.testbed` is the local terminal-only
+driver for the active graph-v5 path. Live is the default and requires an
+explicit project directory; `--smoke`/`-smoke` selects a newly isolated,
+credential-free, network-blocked Phase 0-5 fixture run. Every invocation writes
+stage evidence plus a local PDF under `reports/cli_runs/<run-id>/` and a
+content-free Central-Docs process log. Paid media remains a separate live-only
+`--render` operation subject to existing spend authorization. Exact live model
+I/O remains consent-gated. See
+`../AGENT_READ_HERE_FIRST/TERMINAL_PIPELINE_TESTBED.md`.
+
 Pipeline snapshot rule: `docs/morpheus_wire_v0.2.1.md` controls. New projects use
 the direct graph-v5 named-agent engine documented in
 `docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md`. The legacy hermetic manifest
