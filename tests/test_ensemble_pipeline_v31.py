@@ -11,6 +11,7 @@ from pipeline.ensemble.runner import EnsemblePipeline
 from pipeline.ensemble.contracts import validate_contract
 from pipeline.ensemble.cli import main as ensemble_cli_main
 from pipeline.graph.v5.models import NarrativeGraphV5
+from pipeline.source_normalization import read_source_document_text
 from pipeline.spatial.spatiallang.compiler import (
     SpatialLangCompileError,
     compile_acts,
@@ -378,6 +379,38 @@ def _project(tmp_path: Path) -> tuple[Path, str]:
     return project, document_id
 
 
+def test_phase0_freezes_pdf_sources_via_document_extraction(tmp_path: Path) -> None:
+    project, _ = _project(tmp_path)
+    pdf_path = project / "source_files" / "story.pdf"
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    with pdf_path.open("wb") as handle:
+        writer.write(handle)
+
+    config_path = project / "source_files" / "onboarding_config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["sourceFiles"] = ["source_files/story.pdf"]
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    pipeline = EnsemblePipeline(project)
+    pipeline.phase0_freeze_sources()
+
+    extracted = read_source_document_text(pdf_path)
+    freeze = json.loads(
+        (project / "source_files" / "source_freeze.v1.json").read_text(encoding="utf-8")
+    )
+    record = freeze["sources"][0]
+    assert extracted == ""
+    assert record["sourcePath"] == "source_files/story.pdf"
+    index = json.loads(
+        (project / "source_files" / "source_index.json").read_text(encoding="utf-8")
+    )
+    normalized_path = index["documents"][record["document_id"]]["normalized_path"]
+    assert (project / normalized_path).is_file()
+
+
 def test_v31_runner_builds_direct_graph_and_stops_before_paid_media(tmp_path: Path):
     project, document_id = _project(tmp_path)
     client = FakeClient(document_id)
@@ -694,6 +727,27 @@ def test_ui_approval_ladder_is_mirrored_before_resume(tmp_path: Path) -> None:
     assert [item.sequence for item in resumed.agent_calls] == list(
         range(1, len(resumed.agent_calls) + 1)
     )
+
+
+def test_missing_ui_workspace_state_preserves_persisted_approval(tmp_path: Path) -> None:
+    project, document_id = _project(tmp_path)
+    pipeline = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    pipeline.run(through_phase=1)
+    pipeline.approve_gate("outline", "studio-test")
+
+    resumed = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    resumed.run(
+        from_phase=2,
+        through_phase=2,
+        sync_ui_approvals=True,
+        approval_actor="studio-test",
+    )
+
+    graph = NarrativeGraphV5.model_validate_json(
+        (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
+    )
+    outline = next(item for item in graph.project.gates if item.name == "outline")
+    assert outline.status == "approved"
 
 
 def test_spatial_spawn_token_flattens_names_to_one_token() -> None:

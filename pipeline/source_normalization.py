@@ -15,6 +15,47 @@ from pipeline.graph.v5.models import SourceDocumentRef, SourcePoint, SourceSpan
 DEFAULT_TAB_WIDTH = 4
 
 
+def read_source_document_text(path: Path) -> str:
+    """Read one authored source document as deterministic text.
+
+    Onboarding declarations may point at uploaded PDF/DOCX files as well as
+    plain-text files.  Treating every declared path as UTF-8 text corrupts
+    binary document headers (and, on Windows, surfaced as a misleading
+    ``UnicodeDecodeError`` before graph construction).  Keep document
+    extraction at the normalization boundary so phase 0 and resume use the
+    same source representation and hashes.
+    """
+    source = Path(path)
+    suffix = source.suffix.lower()
+    if suffix == ".pdf":
+        try:
+            from pypdf import PdfReader
+        except Exception as exc:  # pragma: no cover - dependency packaging
+            raise RuntimeError("PDF source extraction requires pypdf") from exc
+        try:
+            reader = PdfReader(str(source))
+            return "\n\n".join(
+                (page.extract_text() or "").strip() for page in reader.pages
+            ).strip()
+        except Exception as exc:
+            raise ValueError(
+                f"unable to extract text from PDF source: {source.name}"
+            ) from exc
+    if suffix == ".docx":
+        try:
+            from docx import Document
+        except Exception as exc:  # pragma: no cover - dependency packaging
+            raise RuntimeError("DOCX source extraction requires python-docx") from exc
+        try:
+            document = Document(str(source))
+            return "\n".join(paragraph.text for paragraph in document.paragraphs).strip()
+        except Exception as exc:
+            raise ValueError(
+                f"unable to extract text from DOCX source: {source.name}"
+            ) from exc
+    return source.read_text(encoding="utf-8")
+
+
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
@@ -141,4 +182,5 @@ __all__ = [
     "NormalizedSource",
     "normalize_source_text",
     "persist_normalized_source",
+    "read_source_document_text",
 ]

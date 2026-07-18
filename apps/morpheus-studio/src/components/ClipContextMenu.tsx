@@ -19,6 +19,15 @@ interface Position {
   y: number;
 }
 
+export interface ClipShotOption {
+  id: string;
+  label: string;
+  imageUrl?: string;
+  thumbnailUrl?: string;
+  status?: string;
+  selected?: boolean;
+}
+
 interface MenuItem {
   action: ClipMenuAction;
   key: string;
@@ -34,6 +43,8 @@ interface Props {
   hasRevisions: boolean;          // only show Revert when revisions exist
   variant?: ClipMenuVariant;
   canTransitionAfter?: boolean;
+  shotOptions?: ClipShotOption[];
+  onShotChoose?: (frameId: string) => void;
   onChoose: (action: ClipMenuAction) => void;
   onDismiss: () => void;
 }
@@ -64,6 +75,8 @@ export function ClipContextMenu({
   hasRevisions,
   variant = 'frame',
   canTransitionAfter = false,
+  shotOptions = [],
+  onShotChoose,
   onChoose,
   onDismiss,
 }: Props) {
@@ -133,6 +146,37 @@ export function ClipContextMenu({
           </button>
         );
       })}
+      {variant === 'frame' && shotOptions.length > 1 && onShotChoose ? (
+        <div className="clip-context-menu-shot-options" data-testid="clip-context-menu-shot-options">
+          <div className="clip-context-menu-shot-options-title">Additional shots</div>
+          <div className="clip-context-menu-shot-options-grid">
+            {shotOptions.map((option, index) => {
+              const imageUrl = option.thumbnailUrl || option.imageUrl;
+              const isReady = option.status === 'complete' || option.status === 'approved' || Boolean(imageUrl);
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  className={`clip-context-menu-shot-option ${option.selected ? 'is-selected' : ''} ${isReady ? 'is-ready' : 'is-pending'}`.trim()}
+                  data-testid={`clip-context-menu-shot-option-${option.id}`}
+                  title={option.label}
+                  aria-label={`Use ${option.label}`}
+                  aria-pressed={option.selected}
+                  disabled={!isReady}
+                  onClick={() => onShotChoose(option.id)}
+                >
+                  {imageUrl ? (
+                    <img src={imageUrl} alt="" loading="lazy" />
+                  ) : (
+                    <span className="clip-context-menu-shot-option-placeholder">{index + 1}</span>
+                  )}
+                  <span className="clip-context-menu-shot-option-label">{index + 1}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

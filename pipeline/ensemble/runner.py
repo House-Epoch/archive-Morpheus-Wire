@@ -80,7 +80,11 @@ from pipeline.graph.v5.models import (
     WorldPrinciple,
     stamp_content_hash,
 )
-from pipeline.source_normalization import NormalizedSource, persist_normalized_source
+from pipeline.source_normalization import (
+    NormalizedSource,
+    persist_normalized_source,
+    read_source_document_text,
+)
 from pipeline.project_cover import (
     build_project_cover_context,
     ensure_project_cover_art,
@@ -101,6 +105,7 @@ from pipeline.spatial.spatiallang.constructs import (
     world_hash,
 )
 from pipeline.spatial.spatiallang.registry import load_registry
+from pipeline.llm.xai_client import StructuredOutputValidationError
 
 
 class StructuredClient(Protocol):
@@ -356,7 +361,7 @@ class EnsemblePipeline:
             if record is None:
                 raise RuntimeError(f"source is not in the frozen set: {rel}")
             source_path = (self.project_dir / rel).resolve()
-            text = source_path.read_text(encoding="utf-8")
+            text = read_source_document_text(source_path)
             normalized = NormalizedSource.create(
                 str(record.get("document_id") or ""), text, name=source_path.name
             )
@@ -438,7 +443,7 @@ class EnsemblePipeline:
                 raise ValueError(f"source escapes project directory: {relative}") from exc
             if not source_path.is_file():
                 raise FileNotFoundError(f"declared source does not exist: {source_path}")
-            text = source_path.read_text(encoding="utf-8")
+            text = read_source_document_text(source_path)
             record = persist_normalized_source(self.project_dir, source_path, text)
             relative_path = source_path.relative_to(self.project_dir).as_posix()
             prior = prior_by_path.get(relative_path)
@@ -1099,10 +1104,14 @@ class EnsemblePipeline:
                             canonical_world=document.canonical_source,
                         )
                     except SpatialLangCompileError as exc:
-                        diagnostics = "; ".join(
-                            str(item.message) for item in exc.diagnostics
-                        ) or str(exc)
-                        errors.append(f"beat {beat.id} SpatialLang: {diagnostics}")
+                        # Beat owns dramatic intent, while spatial_act owns
+                        # executable cast staging.  Beat output may therefore
+                        # contain prop interaction shorthand (for example
+                        # ``gra=prop_*``) that is not valid ACTS.  Keep the
+                        # diagnostic for fallback clients, but do not reject a
+                        # production run before spatial_act gets its chance to
+                        # emit the authoritative cast-only tableau.
+                        continue
                 if not errors:
                     self._mark_call_downstream(output, "passed")
                     break
@@ -1155,6 +1164,11 @@ class EnsemblePipeline:
                     # production client always has the active contract.
                     if "spatial_act" not in str(exc):
                         raise
+                    if beat.id not in compiled_acts:
+                        raise ValueError(
+                            f"Beat act for {beat.id} is not valid ACTS and the client "
+                            "does not provide spatial_act fallback"
+                        ) from exc
                     continue
 
                 act_attempt_limit = self._attempt_limit(3)
@@ -1164,12 +1178,14 @@ class EnsemblePipeline:
                         errors = [
                             f"spatial act beat_id {spatial_act.beat_id} does not match {beat.id}"
                         ]
+                        repair_paths = ["/beat_id"]
                     else:
                         errors = [
                             f"beat {beat.id} spatial_act may contain A statements only: {line}"
                             for line in spatial_act.lines
                             if line.strip() and not line.lstrip().startswith("A ")
                         ]
+                        repair_paths = ["/lines"] * len(errors)
                     compiled_act: CompiledSpatialDocument | None = None
                     if not errors:
                         try:
@@ -1182,6 +1198,7 @@ class EnsemblePipeline:
                                 f"beat {beat.id} SpatialLang ACTS: "
                                 + ("; ".join(str(item.message) for item in exc.diagnostics) or str(exc))
                             ]
+                            repair_paths = ["/lines"]
                     if not errors and compiled_act is not None:
                         compiled_acts[beat.id] = compiled_act
                         self._mark_call_downstream(spatial_act, "passed")
@@ -1195,11 +1212,15 @@ class EnsemblePipeline:
                         raise ValueError(
                             "Spatial Act contract repair failed: " + "; ".join(errors)
                         )
+                    repair_diagnostics = [
+                        {"message": error, "path": repair_paths[index] if index < len(repair_paths) else "/lines"}
+                        for index, error in enumerate(errors)
+                    ]
                     spatial_act = self._call_targeted_repair(
                         "spatial_act",
                         act_context,
                         spatial_act,
-                        [{"message": error} for error in errors],
+                        repair_diagnostics,
                         attempt=act_attempt,
                         directive_path="shared/G_directives/spatial_act_repair.md",
                     )
@@ -1801,9 +1822,13 @@ class EnsemblePipeline:
 
     def sync_ui_approvals(self, actor: str) -> tuple[str, ...]:
         """Mirror the Studio approval ladder, including explicit revocations."""
-        state = _read_json(self.project_dir / "logs" / "ui_workspace_state.json") if (
-            self.project_dir / "logs" / "ui_workspace_state.json"
-        ).is_file() else {}
+        state_path = self.project_dir / "logs" / "ui_workspace_state.json"
+        # A resumed worker may have persisted graph approvals before the UI has
+        # written its first workspace snapshot.  Absence of that snapshot is
+        # not an explicit revocation; preserve the graph's approval ladder.
+        if not state_path.is_file():
+            return ()
+        state = _read_json(state_path)
         approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
         mapping = (
             ("skeletonApprovedAt", "outline"),
@@ -1982,27 +2007,49 @@ class EnsemblePipeline:
                 output_asset_path=artifact_relative,
                 phase=phase,
             ):
-                payload = self._client().generate_json(
-                    schema=stack.schema,
-                    prompt=(
-                        f"{stack.context_preamble}\n\n"
-                        "<context_json>\n"
-                        f"{json.dumps(request_context, ensure_ascii=False, separators=(',', ':'))}\n"
-                        "</context_json>\n\n"
-                        f"{stack.directive}"
-                    ),
-                    system_prompt=stack.system_prompt,
-                    model=self.model,
-                    task_hint=f"ensemble.{role}",
-                    temperature=0.0,
-                    max_tokens=16384,
-                    cache_key=(
-                        f"{project.project_id}:{role}:"
-                        f"{stack.stack_hash[:16]}:attempt-{attempt}"
-                    ),
-                    schema_name=stack.contract_name,
-                    usage_callback=capture_usage,
-                )
+                try:
+                    payload = self._client().generate_json(
+                        schema=stack.schema,
+                        prompt=(
+                            f"{stack.context_preamble}\n\n"
+                            "<context_json>\n"
+                            f"{json.dumps(request_context, ensure_ascii=False, separators=(',', ':'))}\n"
+                            "</context_json>\n\n"
+                            f"{stack.directive}"
+                        ),
+                        system_prompt=stack.system_prompt,
+                        model=self.model,
+                        task_hint=f"ensemble.{role}",
+                        temperature=0.0,
+                        max_tokens=16384,
+                        cache_key=(
+                            f"{project.project_id}:{role}:"
+                            f"{stack.stack_hash[:16]}:attempt-{attempt}"
+                        ),
+                        schema_name=stack.contract_name,
+                        usage_callback=capture_usage,
+                    )
+                except (StructuredOutputValidationError, ValueError) as exc:
+                    # Provider responses can be truncated or malformed even
+                    # when the request itself succeeded.  Treat that as a
+                    # failed, retryable agent attempt so the phase remains
+                    # resumable and observability records the failure.
+                    last_error = exc
+                    self._record_call(
+                        stack,
+                        sequence=sequence,
+                        artifact_relative=artifact_relative,
+                        role=role,
+                        attempt=attempt,
+                        accepted=False,
+                        payload={},
+                        usage=usage,
+                        call_stack_hash=call_stack_hash,
+                        extra_prompt_paths=extra_prompt_paths,
+                    )
+                    if attempt >= attempt_limit:
+                        raise
+                    continue
             self._repair_source_evidence_whitespace(payload)
             result = validate_contract(stack.contract_name, payload)
             try:

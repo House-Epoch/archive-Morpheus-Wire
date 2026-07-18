@@ -19,7 +19,7 @@ import type { TimelineFrame, DialogueBlock, BeatFrameSet } from '../types';
 import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { TimelineToolbar } from './TimelineToolbar';
-import { ClipContextMenu, type ClipMenuAction, type ClipMenuVariant } from './ClipContextMenu';
+import { ClipContextMenu, type ClipMenuAction, type ClipMenuVariant, type ClipShotOption } from './ClipContextMenu';
 import { EditMediaModal } from './EditMediaModal';
 import { AddFrameModal } from './AddFrameModal';
 import { ExtendClipModal } from './ExtendClipModal';
@@ -109,12 +109,6 @@ interface VideoClipActionContext {
   afterFrameId: string | null;
   beforeFrameId: string | null;
   nextClipFrameId: string | null;
-}
-
-interface BeatRolodexAnchor {
-  beatSetId: string;
-  left: number;
-  top: number;
 }
 
 function roundTiming(value: number): number {
@@ -372,7 +366,6 @@ export function TimelineBar() {
     intensity: 0,
   });
   const [activeClipFrameId, setActiveClipFrameId] = useState<string | null>(null);
-  const [beatRolodexAnchor, setBeatRolodexAnchor] = useState<BeatRolodexAnchor | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const timelineScrollRef = useRef<HTMLDivElement>(null);
   const scrollRafRef = useRef<number | null>(null);
@@ -388,7 +381,6 @@ export function TimelineBar() {
   const draftTimingsRef = useRef<Record<string, FrameTimingDraft>>({});
   const resizeStateRef = useRef<ResizeState | null>(null);
   const heroPersistTimersRef = useRef<Map<string, number>>(new Map());
-  const beatRolodexHideTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     draftTimingsRef.current = draftTimings;
@@ -439,6 +431,15 @@ export function TimelineBar() {
       };
     });
   }, [beatFrameSets, timelineFrames]);
+  const primaryTimelineFrames = useMemo(() => {
+    if (resolvedBeatFrameSets.length === 0) return timelineFrames;
+    const primaryIds = new Set(
+      resolvedBeatFrameSets
+        .map((beatSet) => beatSet.selectedFrameId || beatSet.frames[0]?.id)
+        .filter((frameId): frameId is string => Boolean(frameId)),
+    );
+    return timelineFrames.filter((frame) => primaryIds.has(frame.id));
+  }, [resolvedBeatFrameSets, timelineFrames]);
   const readyBeatCount = resolvedBeatFrameSets.filter((beatSet) => beatSet.ready).length;
   // When collapsed, the timeline shrinks to a header-only bar so the outline,
   // script, and agent panes can grow. The chevron button is the single toggle
@@ -508,36 +509,6 @@ export function TimelineBar() {
       setTimelineWindowCenterIndex(frameIndex);
     }
   }, [setSelectedFrameId, timelineFrames]);
-
-  const openBeatRolodex = useCallback((beatSet: BeatFrameSet, element: HTMLElement) => {
-    if (beatRolodexHideTimerRef.current !== null) {
-      window.clearTimeout(beatRolodexHideTimerRef.current);
-      beatRolodexHideTimerRef.current = null;
-    }
-    const rect = element.getBoundingClientRect();
-    setBeatRolodexAnchor({
-      beatSetId: beatSet.beatId,
-      left: rect.left + rect.width / 2,
-      top: rect.top,
-    });
-  }, []);
-
-  const scheduleBeatRolodexClose = useCallback(() => {
-    if (beatRolodexHideTimerRef.current !== null) {
-      window.clearTimeout(beatRolodexHideTimerRef.current);
-    }
-    beatRolodexHideTimerRef.current = window.setTimeout(() => {
-      beatRolodexHideTimerRef.current = null;
-      setBeatRolodexAnchor(null);
-    }, 180);
-  }, []);
-
-  const keepBeatRolodexOpen = useCallback(() => {
-    if (beatRolodexHideTimerRef.current !== null) {
-      window.clearTimeout(beatRolodexHideTimerRef.current);
-      beatRolodexHideTimerRef.current = null;
-    }
-  }, []);
 
   const scrollTimelineToIndex = useCallback((index: number, behavior: ScrollBehavior = 'auto') => {
     const rail = timelineScrollRef.current;
@@ -1796,15 +1767,33 @@ export function TimelineBar() {
     if (frame.status === 'complete' && frame.imageUrl) persistHeroFrame(beatSet, frame);
   }, [persistHeroFrame]);
 
+  const handleShotOptionChoose = useCallback((frameId: string) => {
+    const beatSet = resolvedBeatFrameSets.find((candidate) => candidate.frames.some((frame) => frame.id === frameId));
+    const frame = beatSet?.frames.find((candidate) => candidate.id === frameId);
+    if (!beatSet || !frame) return;
+    setClipMenu(null);
+    centerBeatFrame(beatSet, frame);
+  }, [centerBeatFrame, resolvedBeatFrameSets]);
+
+  const clipMenuShotOptions = useMemo<ClipShotOption[]>(() => {
+    if (!clipMenu || clipMenu.variant !== 'frame') return [];
+    const beatSet = resolvedBeatFrameSets.find((candidate) => candidate.frames.some((frame) => frame.id === clipMenu.frameId));
+    return (beatSet?.frames || []).map((frame) => ({
+      id: frame.id,
+      label: frame.cameraRole || `Camera ${frame.cameraOrdinal || 1}`,
+      imageUrl: frame.imageUrl,
+      thumbnailUrl: frame.thumbnailUrl,
+      status: frame.status,
+      selected: frame.id === beatSet?.selectedFrameId,
+    }));
+  }, [clipMenu, resolvedBeatFrameSets]);
+
   useEffect(() => () => {
     heroPersistTimersRef.current.forEach((timer) => window.clearTimeout(timer));
     heroPersistTimersRef.current.clear();
-    if (beatRolodexHideTimerRef.current !== null) {
-      window.clearTimeout(beatRolodexHideTimerRef.current);
-      beatRolodexHideTimerRef.current = null;
-    }
   }, []);
 
+  /* Legacy hover picker removed; shot options now live in the frame context menu.
   const renderBeatPicker = (beatSet: BeatFrameSet) => {
     const hero = beatSet.frames.find((frame) => frame.id === beatSet.selectedFrameId) || beatSet.frames[0];
     if (!hero) return null;
@@ -1921,6 +1910,8 @@ export function TimelineBar() {
       document.body,
     );
   };
+
+  */
 
   const renderVideoClipSegment = (segment: VideoClipSegment) => {
     const isSelected = selectedFrameId ? segment.frameIds.includes(selectedFrameId) : false;
@@ -2366,9 +2357,10 @@ export function TimelineBar() {
                     ? videoClipSegments.map((segment) => renderVideoClipSegment(segment))
                     : <div className="timeline-empty-slot">No generated clips yet</div>
                 )
-              : resolvedBeatFrameSets.length > 0
-                ? resolvedBeatFrameSets.map((beatSet) => renderBeatPicker(beatSet))
-                : timelineFrames.map((frame, index) => renderFrame(frame, index))}
+              : primaryTimelineFrames.map((frame) => renderFrame(
+                frame,
+                timelineFrames.findIndex((item) => item.id === frame.id),
+              ))}
             {timelineToolMode === 'gap' && gapSnap ? (
               <div
                 className="timeline-gap-snap-line"
@@ -2381,7 +2373,6 @@ export function TimelineBar() {
           </div>
         </div>
       )}
-      {renderBeatRolodex()}
       {clipModal}
       <MediaLightbox
         items={timelineLightboxItems}
@@ -2396,6 +2387,8 @@ export function TimelineBar() {
           hasRevisions={hasClipMenuRevisions}
           variant={clipMenu.variant}
           canTransitionAfter={Boolean(clipMenuVideoContext?.nextClipFrameId)}
+          shotOptions={clipMenuShotOptions}
+          onShotChoose={handleShotOptionChoose}
           onChoose={handleClipMenuChoose}
           onDismiss={dismissClipMenu}
         />
