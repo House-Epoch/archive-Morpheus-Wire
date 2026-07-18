@@ -20,11 +20,16 @@ class AgentBase:
         self.config = config
         self.project = project
         self.prompts_dir = config.prompts_dir
+        # Stable conv id per project → better xAI prompt-cache hit rates (accurate cache billing)
+        conv_id = f"storyatom-{project.project_id}"
+        tier = getattr(config, "xai_service_tier", None) or "standard"
         self.xai = OpenAICompatClient(
             api_key=config.xai_api_key,
             base_url=config.xai_base_url,
             model=config.xai_model,
             provider="xai",
+            conv_id=conv_id,
+            service_tier=tier if tier in ("standard", "priority") else "standard",
         )
         self.deepseek = OpenAICompatClient(
             api_key=config.deepseek_api,
@@ -71,6 +76,9 @@ class AgentBase:
             return self.deepseek
         return self.xai
 
+    # Fixed sampling for all primary + repair LLM calls
+    TEMPERATURE = 0.65
+
     async def run_json(
         self,
         *,
@@ -81,8 +89,8 @@ class AgentBase:
         context_block: str = "",
         freedom: str = "balanced",
         scope: str = "full-feature",
-        temperature: float = 0.5,
-        max_tokens: int = 8192,
+        temperature: float | None = None,
+        max_tokens: int = 32_768,
         images: list[tuple[Path, str]] | None = None,
         phase_dir_rel: str | None = None,
         extra_role_prompt: str = "",
@@ -94,19 +102,29 @@ class AgentBase:
         user = ""
         if context_block.strip():
             user += "## GRAPH / AGENT CONTEXT\n" + context_block.strip() + "\n\n"
-        user += "## SOURCE GRID\n" + source_grid + "\n\nReturn the JSON object now."
+        user += (
+            "## SOURCE GRID\n"
+            + source_grid
+            + "\n\n"
+            + "## OUTPUT INSTRUCTION\n"
+            + "Return ONE complete JSON object now. Prefer fuller lists and richer prose fields "
+            + "over short stubs when creative freedom/scope allow. Close all brackets.\n"
+        )
+
+        # Always 0.65 unless an explicit override is passed (tests only)
+        effective_temp = self.TEMPERATURE if temperature is None else temperature
 
         if phase_dir_rel:
             self.project.write_text(
                 f"{phase_dir_rel}/prompt_bundle.md",
-                f"# {role}\n\n## SYSTEM\n\n{system}\n\n## USER (truncated)\n\n{user[:12000]}\n",
+                f"# {role}\n\n## SYSTEM\n\n{system}\n\n## USER (head)\n\n{user[:20000]}\n",
             )
 
         client = self.client_for(provider)
         result = await client.chat_json(
             system,
             user,
-            temperature=temperature,
+            temperature=effective_temp,
             max_tokens=max_tokens,
             images=images,
         )
@@ -154,7 +172,7 @@ class AgentBase:
         return await client.chat_json(
             repair_system,
             repair_user,
-            temperature=0.1,
+            temperature=self.TEMPERATURE,
             max_tokens=max_tokens,
         )
 

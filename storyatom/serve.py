@@ -103,7 +103,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             report = project.recompute_usage()
         else:
             report = project.read_json(P.USAGE)
-            if report.get("format") != "storyatom.usage/v2":
+            if report.get("format") not in ("storyatom.usage/v3", "storyatom.usage/v2"):
                 report = project.recompute_usage()
         return JSONResponse(report)
 

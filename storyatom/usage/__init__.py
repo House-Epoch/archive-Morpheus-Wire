@@ -1,10 +1,18 @@
-from storyatom.usage.calculator import build_usage_report, enrich_call_record, format_usage_summary, price_call
-from storyatom.usage.pricing import PricingTable
+from storyatom.usage.calculator import (
+    build_usage_report,
+    enrich_call_record,
+    format_usage_summary,
+    normalize_provider_usage,
+    price_call,
+)
+from storyatom.usage.pricing import BillingSurface, PricingTable
 
 __all__ = [
+    "BillingSurface",
     "PricingTable",
     "build_usage_report",
     "enrich_call_record",
     "format_usage_summary",
+    "normalize_provider_usage",
     "price_call",
 ]

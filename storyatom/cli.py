@@ -162,8 +162,8 @@ def cmd_usage(cfg, args) -> int:
         report = project.recompute_usage()
     else:
         report = project.read_json("usage.json")
-        # ensure v2 fields present
-        if report.get("format") != "storyatom.usage/v2":
+        # ensure v3 billing surface fields present
+        if report.get("format") not in ("storyatom.usage/v3", "storyatom.usage/v2"):
             report = project.recompute_usage()
 
     totals = report.get("totals") or {}

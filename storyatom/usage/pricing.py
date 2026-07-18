@@ -1,4 +1,9 @@
-"""Provider list prices (USD per 1M tokens). Overridable via env."""
+"""Provider list prices (USD per 1M tokens) + billing-surface config.
+
+Defaults match official docs (verified against):
+  https://docs.x.ai/developers/pricing
+  https://api-docs.deepseek.com/quick_start/pricing
+"""
 
 from __future__ import annotations
 
@@ -18,6 +23,13 @@ def _i(name: str, default: int) -> int:
     if raw is None or str(raw).strip() == "":
         return default
     return int(raw)
+
+
+def _s(name: str, default: str) -> str:
+    raw = os.getenv(name)
+    if raw is None or str(raw).strip() == "":
+        return default
+    return str(raw).strip().lower()
 
 
 @dataclass(frozen=True)
@@ -67,9 +79,64 @@ class DeepSeekRates:
 
 
 @dataclass(frozen=True)
+class BillingSurface:
+    """
+    Full billing surface knobs beyond raw token list prices.
+
+    xAI:
+      - service_tier standard | priority | batch
+      - batch: 20% off all token types for grok-4.3 (docs)
+      - priority: 2x after cache discount when response confirms priority
+      - tool fees: USD per 1k invocations (server-side tools)
+    """
+
+    xai_service_tier: str  # standard | priority | batch
+    xai_batch_discount: float  # 0.20 = 20% off
+    xai_priority_multiplier: float  # 2.0
+    # Only apply priority 2x when response service_tier == priority (safer)
+    xai_priority_only_when_confirmed: bool
+    tool_web_search_usd_per_1k: float
+    tool_x_search_usd_per_1k: float
+    tool_code_execution_usd_per_1k: float
+    tool_attachment_search_usd_per_1k: float
+    tool_collections_search_usd_per_1k: float
+
+    @classmethod
+    def from_env(cls) -> "BillingSurface":
+        return cls(
+            xai_service_tier=_s("STORYATOM_XAI_SERVICE_TIER", "standard"),
+            xai_batch_discount=_f("STORYATOM_XAI_BATCH_DISCOUNT", 0.20),
+            xai_priority_multiplier=_f("STORYATOM_XAI_PRIORITY_MULTIPLIER", 2.0),
+            xai_priority_only_when_confirmed=_s(
+                "STORYATOM_XAI_PRIORITY_ONLY_WHEN_CONFIRMED", "true"
+            )
+            in ("1", "true", "yes", "on"),
+            tool_web_search_usd_per_1k=_f("STORYATOM_TOOL_WEB_SEARCH_USD_PER_1K", 5.0),
+            tool_x_search_usd_per_1k=_f("STORYATOM_TOOL_X_SEARCH_USD_PER_1K", 5.0),
+            tool_code_execution_usd_per_1k=_f("STORYATOM_TOOL_CODE_EXEC_USD_PER_1K", 5.0),
+            tool_attachment_search_usd_per_1k=_f("STORYATOM_TOOL_ATTACHMENT_USD_PER_1K", 10.0),
+            tool_collections_search_usd_per_1k=_f("STORYATOM_TOOL_COLLECTIONS_USD_PER_1K", 2.5),
+        )
+
+    def tool_rate(self, tool_name: str) -> float:
+        key = (tool_name or "").strip().lower()
+        table = {
+            "web_search": self.tool_web_search_usd_per_1k,
+            "x_search": self.tool_x_search_usd_per_1k,
+            "code_execution": self.tool_code_execution_usd_per_1k,
+            "code_interpreter": self.tool_code_execution_usd_per_1k,
+            "attachment_search": self.tool_attachment_search_usd_per_1k,
+            "collections_search": self.tool_collections_search_usd_per_1k,
+            "file_search": self.tool_collections_search_usd_per_1k,
+        }
+        return table.get(key, 0.0)
+
+
+@dataclass(frozen=True)
 class PricingTable:
     grok: GrokRates
     deepseek: DeepSeekRates
+    billing: BillingSurface
     currency: str = "USD"
 
     @classmethod
@@ -77,6 +144,7 @@ class PricingTable:
         return cls(
             grok=GrokRates.from_env(os.getenv("XAI_MODEL", "grok-4.3")),
             deepseek=DeepSeekRates.from_env(os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash")),
+            billing=BillingSurface.from_env(),
         )
 
 
@@ -85,6 +153,13 @@ def tokens_to_usd(tokens: int | float | None, usd_per_1m: float) -> float:
     if n <= 0:
         return 0.0
     return (n / 1_000_000.0) * usd_per_1m
+
+
+def invocations_to_usd(count: int | float | None, usd_per_1k: float) -> float:
+    n = float(count or 0)
+    if n <= 0 or usd_per_1k <= 0:
+        return 0.0
+    return (n / 1000.0) * usd_per_1k
 
 
 def round_usd(value: float) -> float:

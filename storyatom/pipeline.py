@@ -22,6 +22,18 @@ log = logging.getLogger("storyatom.pipeline")
 
 
 class PipelineOrchestrator:
+    """Completion budgets are intentionally large so agents are not silently truncated."""
+
+    # Phase completion ceilings (tokens) — not scope soft-mass guides
+    TOK_WORLD = 48_000
+    TOK_STORY = 40_000
+    TOK_ENRICH_CAST = 16_000
+    TOK_ENRICH_LOC = 10_000
+    TOK_ENRICH_PROP = 10_000
+    TOK_SCENE = 65_536
+    TOK_BEAT = 40_000
+    TOK_FRAME = 8_192
+
     def __init__(self, config: Config, project: SandboxProject):
         self.config = config
         self.project = project
@@ -37,6 +49,45 @@ class PipelineOrchestrator:
             st.get("creative_freedom") or self.config.creative_freedom,
             st.get("scope") or self.config.scope,
         )
+
+    def _line_count(self) -> int:
+        try:
+            grid = self.project.read_json(P.SOURCE_GRID_JSON)
+            return int(grid.get("line_count") or len(grid.get("lines") or []))
+        except Exception:
+            return 0
+
+    def _scene_target(self, freedom: str, scope: str, story: dict[str, Any]) -> int:
+        """Minimum scenes before we stop continuation (outside optional scope soft mass)."""
+        lines = self._line_count()
+        key_events = len(story.get("key_events") or [])
+        base = max(key_events, max(1, lines // 50), 8)
+        scope_l = (scope or "").lower()
+        if "trailer" in scope_l:
+            base = max(4, min(base, 12))
+        elif "short" in scope_l:
+            base = max(8, min(base, 40))
+        elif "comic" in scope_l:
+            base = max(12, base)
+        else:
+            # full-feature / feature-length: push high coverage
+            base = max(base, 16 if lines >= 200 else 10)
+            if lines >= 1500:
+                base = max(base, 40)
+            if lines >= 4000:
+                base = max(base, 80)
+        free = (freedom or "").lower()
+        if free == "creative":
+            base = int(base * 1.25)
+        elif free == "strict":
+            base = max(key_events, max(1, lines // 80), 6)
+        return base
+
+    def _beat_target(self, scene: dict[str, Any], freedom: str) -> int:
+        summary = scene.get("summary") or ""
+        floor = 5 if (freedom or "").lower() != "strict" else 3
+        by_len = max(floor, len(summary) // 120)
+        return min(max(by_len, floor), 40)
 
     def _images(self, grid: SourceGrid) -> list[tuple[Path, str]]:
         out: list[tuple[Path, str]] = []
@@ -101,9 +152,13 @@ class PipelineOrchestrator:
             source_grid=grid_text,
             freedom=freedom,
             scope=scope,
-            max_tokens=16000,
+            max_tokens=self.TOK_WORLD,
             images=images or None,
             phase_dir_rel=P.PHASE_DIRS["world"],
+            extra_role_prompt=(
+                "Exhaust entities. Prefer many precise locations and full cast/props. "
+                "Write multi-sentence grounding descriptions — no one-line stubs."
+            ),
         )
         self.agents.dump_phase("world", data, P.GRAPH_WORLD)
         self.project.update_status(progress_pct=22)
@@ -118,7 +173,7 @@ class PipelineOrchestrator:
     ) -> dict[str, Any]:
         self.project.update_status(status="running", phase="story", progress_pct=28)
         world = self.project.read_json(P.GRAPH_WORLD)
-        ctx = "## UPSTREAM WORLD\n" + json.dumps(world, ensure_ascii=False)[:80000]
+        ctx = "## UPSTREAM WORLD\n" + json.dumps(world, ensure_ascii=False)[:120_000]
         data = await self.agents.run_json(
             role="STORY",
             provider="xai",
@@ -127,9 +182,13 @@ class PipelineOrchestrator:
             context_block=ctx,
             freedom=freedom,
             scope=scope,
-            max_tokens=12000,
+            max_tokens=self.TOK_STORY,
             images=images or None,
             phase_dir_rel=P.PHASE_DIRS["story"],
+            extra_role_prompt=(
+                "High key_event density. Multiple narratives. Stage dialogue thoroughly. "
+                "Do not collapse acts into single events."
+            ),
         )
         self.agents.dump_phase("story", data, P.GRAPH_STORY)
         self.project.update_status(progress_pct=38)
@@ -159,9 +218,9 @@ class PipelineOrchestrator:
                     context_block=ctx,
                     freedom=freedom,
                     scope=scope,
-                    max_tokens=6000,
-                    temperature=0.4,
+                    max_tokens=self.TOK_ENRICH_CAST,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/cast",
+                    extra_role_prompt="Multiple wardrobe states when justified; fully fill facial/voice/wardrobe prose.",
                 )
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/cast/{cid}.json", data)
                 entities["cast"][cid] = data
@@ -178,12 +237,12 @@ class PipelineOrchestrator:
                     context_block=ctx,
                     freedom=freedom,
                     scope=scope,
-                    max_tokens=4000,
-                    temperature=0.4,
+                    max_tokens=self.TOK_ENRICH_LOC,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                     extra_role_prompt=(
                         "Set space_kind exterior_only|interior_only|mixed. "
-                        "Outdoor places: interior=null. When scale.enum is set, scale.custom=null."
+                        "Outdoor places: interior=null. When scale.enum is set, scale.custom=null. "
+                        "Write rich multi-sentence visual descriptions."
                     ),
                 )
                 from storyatom.graph.normalize import normalize_location_enrichment
@@ -204,9 +263,9 @@ class PipelineOrchestrator:
                     context_block=ctx,
                     freedom=freedom,
                     scope=scope,
-                    max_tokens=4000,
-                    temperature=0.4,
+                    max_tokens=self.TOK_ENRICH_PROP,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/props",
+                    extra_role_prompt="Fill every appearance state with concrete operation/function detail.",
                 )
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/props/{pid}.json", data)
                 entities["props"][pid] = data
@@ -240,7 +299,10 @@ class PipelineOrchestrator:
         world = self.project.read_json(P.GRAPH_WORLD)
         story = self.project.read_json(P.GRAPH_STORY)
         entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
-        ctx = (
+        from storyatom.graph.normalize import normalize_scene_ids
+
+        target = self._scene_target(freedom, scope, story)
+        base_ctx = (
             "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
@@ -252,31 +314,76 @@ class PipelineOrchestrator:
                     "props": world.get("props"),
                 },
                 ensure_ascii=False,
-            )[:60000]
+            )[:100_000]
             + "\n## STORY\n"
-            + json.dumps(story, ensure_ascii=False)[:40000]
+            + json.dumps(story, ensure_ascii=False)[:80_000]
             + "\n## ENRICHMENT KEYS\n"
-            + json.dumps({k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)}, ensure_ascii=False)
+            + json.dumps(
+                {k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)},
+                ensure_ascii=False,
+            )
+            + f"\n## DENSITY TARGET\nPrefer at least ~{target} scenes for this manuscript "
+            f"(line_count={self._line_count()}, freedom={freedom}, scope={scope}). "
+            "Over-segment rather than mega-summarize.\n"
         )
-        data = await self.agents.run_json(
-            role="SCENE",
-            provider="xai",
-            role_prompt_file="scene_agent.md",
-            source_grid=grid_text,
-            context_block=ctx,
-            freedom=freedom,
-            scope=scope,
-            max_tokens=20000,
-            images=images or None,
-            phase_dir_rel=P.PHASE_DIRS["scenes"],
-        )
-        from storyatom.graph.normalize import normalize_scene_ids
 
-        scenes = normalize_scene_ids(list(data.get("scenes") or []))
-        data["scenes"] = scenes
-        self.agents.dump_phase("scenes", data, P.GRAPH_SCENES)
+        collected: list[dict[str, Any]] = []
+        max_passes = 10
+        for pass_i in range(max_passes):
+            prior = "\n".join(
+                f"- {s.get('id')} #{s.get('number')} {s.get('title')}" for s in collected
+            )
+            ctx = base_ctx
+            if collected:
+                ctx += (
+                    f"\n## ALREADY CAPTURED SCENES ({len(collected)}) — do not duplicate\n"
+                    f"{prior}\n"
+                    f"CONTINUATION pass {pass_i}: continue AFTER the last scene only. "
+                    f"Start numbering at {len(collected) + 1}.\n"
+                )
+            wave = "section_scenes" if pass_i == 0 else f"section_scenes_continue_{pass_i}"
+            data = await self.agents.run_json(
+                role=f"SCENE:{wave}",
+                provider="xai",
+                role_prompt_file="scene_agent.md",
+                source_grid=grid_text,
+                context_block=ctx,
+                freedom=freedom,
+                scope=scope,
+                max_tokens=self.TOK_SCENE,
+                images=images or None if pass_i == 0 else None,
+                phase_dir_rel=P.PHASE_DIRS["scenes"],
+                extra_role_prompt=(
+                    "Full scene debriefs. Prefer over-segmentation. "
+                    "Set has_more=true if the source is not fully covered."
+                ),
+            )
+            batch = list(data.get("scenes") or [])
+            if not batch:
+                break
+            # renumber continuously
+            for j, sc in enumerate(batch):
+                num = len(collected) + j + 1
+                sc["number"] = num
+                sc["id"] = f"scene_{num:03d}"
+            collected.extend(batch)
+            has_more = bool(data.get("has_more"))
+            log.info(
+                "SCENES pass=%s +%s total=%s has_more=%s target=%s",
+                pass_i, len(batch), len(collected), has_more, target,
+            )
+            if not has_more and len(collected) >= target:
+                break
+            if not has_more and pass_i >= 2 and len(collected) >= max(8, target // 2):
+                break
+            if len(batch) < 2 and pass_i > 0:
+                break
+
+        collected = normalize_scene_ids(collected)
+        out = {"scenes": collected, "assumptions": [], "target_scenes": target, "passes": pass_i + 1}
+        self.agents.dump_phase("scenes", out, P.GRAPH_SCENES)
         self.project.update_status(progress_pct=68)
-        return data
+        return out
 
     async def phase_beats(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
         self.project.update_status(status="running", phase="beats", progress_pct=72)
@@ -285,6 +392,7 @@ class PipelineOrchestrator:
         scenes_doc = self.project.read_json(P.GRAPH_SCENES)
         scenes = scenes_doc.get("scenes") or []
         by_scene: dict[str, Any] = {}
+        from storyatom.graph.normalize import normalize_beats_for_scene
 
         base_ctx = (
             "## GRAPH CONTEXT\n"
@@ -296,45 +404,85 @@ class PipelineOrchestrator:
                     "narratives": story.get("narratives"),
                 },
                 ensure_ascii=False,
-            )[:50000]
+            )[:80_000]
         )
 
         async def one_scene(sc: dict[str, Any]) -> None:
             sid = sc.get("id") or "scene_unknown"
+            target_beats = self._beat_target(sc, freedom)
             async with self.sem:
-                ctx = base_ctx + f"\n## TARGET SCENE\n{json.dumps(sc, ensure_ascii=False)}"
-                data = await self.agents.run_json(
-                    role=f"BEAT:{sid}",
-                    provider="xai",
-                    role_prompt_file="beat_agent.md",
-                    source_grid=grid_text,
-                    context_block=ctx,
-                    freedom=freedom,
-                    scope=scope,
-                    max_tokens=12000,
-                    phase_dir_rel=P.PHASE_DIRS["beats"],
-                    extra_role_prompt=(
+                committed: list[dict[str, Any]] = []
+                max_passes = 4
+                for pass_i in range(max_passes):
+                    extra = (
                         f"parent_scene_id MUST be {sid}. Expand ONLY this scene. "
-                        f"Beat ids MUST be beat_{sid}_001, beat_{sid}_002, … "
-                        f"Event ids MUST be evt_beat_{sid}_001_01, … "
-                        "Cast-only in entities.present; props go in entities.props_present."
-                    ),
-                )
-                from storyatom.graph.normalize import normalize_beats_for_scene
+                        f"Beat ids MUST be beat_{sid}_001 form. "
+                        "Cast-only in entities.present; props go in entities.props_present. "
+                        f"Target at least ~{target_beats} beats for this scene with dense events. "
+                        "Prefer over-segmentation of moments."
+                    )
+                    if committed:
+                        extra += (
+                            f"\n{len(committed)} beats already committed — do not repeat. "
+                            f"Return ONLY additional beats starting at order {len(committed) + 1}. "
+                            f"Set has_more if still incomplete."
+                        )
+                    ctx = (
+                        base_ctx
+                        + f"\n## TARGET SCENE\n{json.dumps(sc, ensure_ascii=False)}\n"
+                        + (f"\n## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n" if committed else "")
+                    )
+                    data = await self.agents.run_json(
+                        role=f"BEAT:{sid}:p{pass_i}",
+                        provider="xai",
+                        role_prompt_file="beat_agent.md",
+                        source_grid=grid_text,
+                        context_block=ctx,
+                        freedom=freedom,
+                        scope=scope,
+                        max_tokens=self.TOK_BEAT,
+                        phase_dir_rel=P.PHASE_DIRS["beats"],
+                        extra_role_prompt=extra,
+                    )
+                    remarks: list = []
+                    # Temporarily assign orders relative to committed for normalize
+                    batch = list(data.get("beats") or [])
+                    for i, b in enumerate(batch, start=1):
+                        b["order"] = len(committed) + i
+                    partial_doc = normalize_beats_for_scene(
+                        sid, {"beats": batch, "parent_scene_id": sid}, remarks
+                    )
+                    new_beats = partial_doc.get("beats") or []
+                    if not new_beats:
+                        break
+                    committed.extend(new_beats)
+                    has_more = bool(data.get("has_more"))
+                    log.info(
+                        "BEATS scene=%s pass=%s +%s total=%s target=%s has_more=%s",
+                        sid, pass_i, len(new_beats), len(committed), target_beats, has_more,
+                    )
+                    if not has_more and len(committed) >= target_beats:
+                        break
+                    if not has_more and pass_i >= 1 and len(committed) >= max(3, target_beats // 2):
+                        break
 
-                remarks: list = []
-                data = normalize_beats_for_scene(sid, data, remarks)
-                if remarks:
-                    data["normalize_remarks"] = remarks
-                self.project.write_json(f"{P.PHASE_DIRS['beats']}/by_scene/{sid}.json", data)
-                by_scene[sid] = data
+                # re-normalize whole scene once for clean sequential ids
+                final_remarks: list = []
+                for i, b in enumerate(committed, start=1):
+                    b["order"] = i
+                final = normalize_beats_for_scene(
+                    sid, {"beats": committed, "parent_scene_id": sid}, final_remarks
+                )
+                if final_remarks:
+                    final["normalize_remarks"] = final_remarks
+                self.project.write_json(f"{P.PHASE_DIRS['beats']}/by_scene/{sid}.json", final)
+                by_scene[sid] = final
 
         if scenes:
             results = await asyncio.gather(*[one_scene(sc) for sc in scenes], return_exceptions=True)
             for r in results:
                 if isinstance(r, Exception):
                     log.warning("Beat scene failure: %s", r)
-                    # re-raise if nothing succeeded
             if not by_scene and results:
                 first_err = next((r for r in results if isinstance(r, Exception)), None)
                 if first_err:
@@ -397,12 +545,12 @@ class PipelineOrchestrator:
                         context_block=ctx,
                         freedom=freedom,
                         scope=scope,
-                        max_tokens=4000,
-                        temperature=0.45,
+                        max_tokens=self.TOK_FRAME,
                         phase_dir_rel=P.PHASE_DIRS["frames"],
                         extra_role_prompt=(
                             f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
-                            "entities_visible is cast-only; props go in props_visible."
+                            "entities_visible is cast-only; props go in props_visible. "
+                            "Write a full multi-sentence previz shot_description — not a stub."
                         ),
                     )
                 except Exception as e:

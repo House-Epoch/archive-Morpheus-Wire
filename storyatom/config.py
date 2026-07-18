@@ -25,6 +25,7 @@ class Config:
     xai_api_key: str
     xai_base_url: str
     xai_model: str
+    xai_service_tier: str
     deepseek_api: str
     deepseek_base_url: str
     deepseek_model: str
@@ -52,6 +53,7 @@ def load_config() -> Config:
         xai_api_key=os.getenv("XAI_API_KEY", "").strip(),
         xai_base_url=os.getenv("XAI_BASE_URL", "https://api.x.ai/v1").rstrip("/"),
         xai_model=os.getenv("XAI_MODEL", "grok-4.3"),
+        xai_service_tier=os.getenv("STORYATOM_XAI_SERVICE_TIER", "standard").strip().lower(),
         deepseek_api=os.getenv("DEEPSEEK_API", "").strip(),
         deepseek_base_url=os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/"),
         deepseek_model=os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash"),

@@ -41,6 +41,10 @@ class OpenAICompatClient:
         model: str,
         provider: str,
         timeout: float = 600.0,
+        # xAI: stable conversation id improves prompt-cache hit rate (x-grok-conv-id)
+        conv_id: str | None = None,
+        # xAI service tier request hint: standard | priority (batch is async API)
+        service_tier: str | None = None,
     ):
         if not api_key:
             raise LlmError(f"{provider} API key is not set")
@@ -49,13 +53,15 @@ class OpenAICompatClient:
         self.model = model
         self.provider = provider
         self.timeout = timeout
+        self.conv_id = conv_id
+        self.service_tier = (service_tier or "").strip().lower() or None
 
     async def chat_json(
         self,
         system: str,
         user: str,
         *,
-        temperature: float = 0.5,
+        temperature: float = 0.65,
         max_tokens: int = 8192,
         images: list[tuple[Path, str]] | None = None,
     ) -> LlmResult:
@@ -76,7 +82,7 @@ class OpenAICompatClient:
         else:
             user_content = user
 
-        body = {
+        body: dict[str, Any] = {
             "model": self.model,
             "messages": [
                 {"role": "system", "content": system},
@@ -86,10 +92,18 @@ class OpenAICompatClient:
             "max_tokens": max_tokens,
             "response_format": {"type": "json_object"},
         }
+        # DeepSeek: prefer non-thinking for structured JSON agents unless overridden
+        if self.provider == "deepseek":
+            body["thinking"] = {"type": "disabled"}
+
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+        # Maximize xAI prompt-cache hits across multi-phase pipeline calls
+        if self.provider == "xai" and self.conv_id:
+            headers["x-grok-conv-id"] = self.conv_id
+
         url = f"{self.base_url}/chat/completions"
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             resp = await client.post(url, headers=headers, json=body)
@@ -112,12 +126,17 @@ class OpenAICompatClient:
         usage = data.get("usage") or {}
         # Prefer OpenAI-style fields; keep entire block for cost calculator
         usage_raw = dict(usage) if isinstance(usage, dict) else {}
+        # Attach response-level service_tier when present (priority confirmation)
+        if data.get("service_tier"):
+            usage_raw["service_tier"] = data.get("service_tier")
+        elif self.service_tier:
+            usage_raw.setdefault("requested_service_tier", self.service_tier)
         return LlmResult(
             content=cleaned,
             model=data.get("model") or self.model,
             finish_reason=choice.get("finish_reason"),
-            input_tokens=usage_raw.get("prompt_tokens"),
-            output_tokens=usage_raw.get("completion_tokens"),
+            input_tokens=usage_raw.get("prompt_tokens") or usage_raw.get("input_tokens"),
+            output_tokens=usage_raw.get("completion_tokens") or usage_raw.get("output_tokens"),
             provider=self.provider,
             usage_raw=usage_raw,
         )

@@ -70,7 +70,7 @@ class SandboxProject:
         proj.write_json(
             P.USAGE,
             {
-                "format": "storyatom.usage/v2",
+                "format": "storyatom.usage/v3",
                 "calls": [],
                 "totals": {
                     "calls": 0,
