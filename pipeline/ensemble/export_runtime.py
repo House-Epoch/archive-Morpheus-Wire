@@ -113,8 +113,13 @@ def export_ordered_clips(
     *,
     project_id: str,
     ordered_clip_paths: list[Path],
+    variant: str = "final",
 ) -> ExportResult:
-    """Normalize, concatenate, loudness-process, and verify ordered clips."""
+    """Normalize, concatenate, loudness-process, and verify ordered clips.
+
+    ``variant`` names the deliverable in the output filename so multi-scope
+    projects (film final + trailer) never overwrite each other's MP4.
+    """
     project_dir = Path(project_dir)
     if not ordered_clip_paths:
         raise ExportRuntimeError("final export requires at least one ordered clip")
@@ -130,8 +135,8 @@ def export_ordered_clips(
     work_dir = export_dir / ".work"
     export_dir.mkdir(parents=True, exist_ok=True)
     work_dir.mkdir(parents=True, exist_ok=True)
-    final_path = export_dir / f"project_{_safe(project_id)}_final.mp4"
-    manifest_path = export_dir / f"project_{_safe(project_id)}_final.json"
+    final_path = export_dir / f"project_{_safe(project_id)}_{_safe(variant)}.mp4"
+    manifest_path = export_dir / f"project_{_safe(project_id)}_{_safe(variant)}.json"
     signature, source_records = _signature(ordered_clip_paths)
     cached = _cached_result(project_dir, final_path, manifest_path, signature)
     if cached is not None:

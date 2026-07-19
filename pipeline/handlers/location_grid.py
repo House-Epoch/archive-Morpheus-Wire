@@ -1,8 +1,10 @@
 """
 Location Grid Handler — Generate multi-cell location reference images.
 
-Model: openai/gpt-image-2 (direct, NO fallback chain per spec).
-Aspect: 3:2 | Quality: high.
+Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro
+(northstar: the location grid generates on nano banana, consistent with
+the frame chain).
+Aspect: 16:9 | Resolution: 1K.
 
 Grid modes (control variable 1 — ``MORPHEUSWIRE_LOCATION_GRID_MODE``):
   * ``shot_spectrum_3x3`` (default) — interior shot spectrum
@@ -44,7 +46,7 @@ from pipeline.spatial.location_contract import (
     normalize_location_grid_mode,
 )
 
-from .base import BaseHandler, _replicate_cost_shape, adapt_input_for_model, classify_replicate_error
+from .base import BaseHandler, classify_replicate_error
 from .models import (
     MODEL_ROUTES,
     RESOLUTION_SPECS,
@@ -1831,7 +1833,7 @@ def build_grid_prompt(
 
 
 class LocationGridHandler(BaseHandler):
-    """Generate location grid (spectrum 3×3 or cardinal 2×2) via gpt-image-2."""
+    """Generate location grid (spectrum 3×3 or cardinal 2×2) via the nano-banana chain."""
 
     handler_name = "location_grid"
 
@@ -1839,7 +1841,7 @@ class LocationGridHandler(BaseHandler):
         t0 = time.monotonic()
         route = MODEL_ROUTES[self.handler_name]
         spec = RESOLUTION_SPECS[self.handler_name]
-        model = route.primary  # openai/gpt-image-2
+        model = route.primary  # reported on pre-chain failures
         grid_mode = location_grid_mode(getattr(inp, "template_type", "") or "")
 
         # ── Output path ───────────────────────────────────────
@@ -1938,27 +1940,23 @@ class LocationGridHandler(BaseHandler):
             grid_prompt,
         )
 
-        # ── Build prediction input — direct to gpt-image-2, no chain ──
-        # gpt-image-2 takes a quality tier (not a 1K/2K resolution) and a
-        # `moderation` knob instead of safety_filter_level; "low" mirrors the
-        # permissive "block_only_high" posture the grid used before.
-        # adapt_input_for_model drops anything gpt-image-2 won't accept (seed)
-        # and renames image_input -> input_images.
+        # ── Build prediction input — nano-banana chain (frame-style knobs) ──
+        # Same input shape as the frame chain: literal "1K" resolution +
+        # 16:9 (matching the stitched skeleton canvas). Per-model parameter
+        # adaptation happens inside _run_model_chain.
         pred_input: dict = {
             "prompt": grid_prompt,
-            "aspect_ratio": spec.aspect_ratio,      # "3:2"
-            "quality": spec.quality,                 # "high"
+            "aspect_ratio": spec.aspect_ratio,      # "16:9"
+            "resolution": spec.resolution,           # "1K"
             "output_format": inp.output_format,
-            "moderation": "low",
         }
         if inp.seed is not None:
             pred_input["seed"] = inp.seed
 
-        # Pass the rough directional grid as a CONDITIONING reference image so the
-        # model anchors each cardinal panel to the intended geometry. We stage it
-        # under `image_input`; adapt_input_for_model renames it to gpt-image-2's
-        # `input_images` (a list of image URIs). Best effort: an upload failure
-        # degrades gracefully to text-only conditioning.
+        # Pass the rough directional grid as a CONDITIONING reference image so
+        # the model anchors each panel to the intended geometry. nano-banana
+        # takes `image_input` (a list of image URIs) natively. Best effort: an
+        # upload failure degrades gracefully to text-only conditioning.
         if rough_grid_path is not None and rough_grid_path.exists():
             try:
                 image_uris = await self.upload_many([rough_grid_path])
@@ -1974,14 +1972,24 @@ class LocationGridHandler(BaseHandler):
                     inp.location_id, exc,
                 )
 
-        adapted = adapt_input_for_model(model, pred_input)
         request_headers = self._build_request_headers(
             run_id=inp.run_id or "",
             phase=inp.phase,
             asset_id=inp.location_id,
         )
+        generation_metadata = {
+            "asset_kind": "location_grid",
+            "generation_stage": "base",
+            "location_id": inp.location_id,
+            "template_type": inp.template_type,
+            "grid_mode": grid_mode,
+            "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+            "media_style": inp.media_style,
+        }
 
-        # ── Call Replicate ────────────────────────────────────
+        # ── Call Replicate (nano-banana-2 -> nano-banana-pro) ──
+        # _run_model_chain adapts the input per model and records the cost
+        # row for whichever chain member succeeds.
         ledger_assets: list[dict] = []
         if rough_grid_path is not None and rough_grid_path.exists() and pred_input.get("image_input"):
             ledger_assets.append({
@@ -1996,10 +2004,11 @@ class LocationGridHandler(BaseHandler):
                 prompt_text=grid_prompt,
                 output_asset_path=str(output_path.relative_to(inp.output_dir)),
             ):
-                prediction = await self._replicate_predict_with_safety_retries(
-                    model,
-                    adapted,
+                prediction, model = await self._run_model_chain(
+                    self.handler_name,
+                    pred_input,
                     extra_headers=request_headers,
+                    generation_metadata=generation_metadata,
                 )
         except Exception as exc:
             return LocationGridOutput(
@@ -2044,25 +2053,8 @@ class LocationGridHandler(BaseHandler):
                     elapsed_s=time.monotonic() - t0,
                 )
 
-        if not prediction.get("local_output_path"):
-            multiplier, kind = _replicate_cost_shape(model, adapted)
-            self._track_replicate_cost(
-                model=model,
-                prediction=prediction,
-                extra_headers=request_headers,
-                per_call_multiplier=multiplier,
-                request_kind=kind,
-                billing_input=adapted,
-                generation_metadata={
-                    "asset_kind": "location_grid",
-                    "generation_stage": "base",
-                    "location_id": inp.location_id,
-                    "template_type": inp.template_type,
-                    "grid_mode": grid_mode,
-                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
-                    "media_style": inp.media_style,
-                },
-            )
+        # Cost accounting: the Replicate chain records inside _run_model_chain;
+        # the xAI rescue (local_output_path set) records via _track_xai_image_cost.
 
         local_output_path = prediction.get("local_output_path")
         if local_output_path:
@@ -2094,12 +2086,13 @@ class LocationGridHandler(BaseHandler):
             / Path(location_grid_provenance_path(inp.location_id)).name
         )
         logger.info(
-            "Location grid generated for %s mode=%s template=%s at %s quality=%s rough=%s",
+            "Location grid generated for %s mode=%s template=%s via %s at %s resolution=%s rough=%s",
             inp.location_id,
             grid_mode,
             inp.template_type,
+            model,
             spec.aspect_ratio,
-            spec.quality,
+            spec.resolution,
             bool(rough_grid_path and Path(rough_grid_path).exists()),
         )
 

@@ -14,13 +14,15 @@ import asyncio
 import json
 import os
 import shutil
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan, narrative_beat_order
+from pipeline.ensemble.media_plan import Phase5Plan, narrative_beat_order, scoped_render_plan
 from pipeline.ensemble.prompt_stack import read_prompt_module
+from pipeline.project_runtime_config import active_project_scopes
 from pipeline.ensemble.spend import (
+    SpendAuthorizationError,
     build_spend_plan,
     persist_spend_plan,
     require_spend_authorization,
@@ -177,14 +179,47 @@ class EnsembleMediaRuntime:
         *,
         multi_frame_r2v_verified: bool = False,
     ) -> None:
+        graph = self._graph()
+        scoped: dict[str, Any] = (
+            {"scopes": self._active_scopes(), "project_dir": self.project_dir}
+            if stage == "clips"
+            else {}
+        )
         plan = build_spend_plan(
-            self._graph(),
+            graph,
             stage,
             multi_frame_r2v_verified=multi_frame_r2v_verified,
+            **scoped,
         )
         persist_spend_plan(self.project_dir, plan)
-        if self.require_spend:
+        if not self.require_spend:
+            return
+        try:
             require_spend_authorization(self.project_dir, plan)
+        except SpendAuthorizationError as exc:
+            if stage != "clips":
+                raise
+            # The timeline gate authorizes clips before phase 5 authors the
+            # trailer_cut selection, so its plan can price the film clip
+            # superset. That superset strictly contains this render set, so
+            # accept it — then restore the actual (smaller) plan as the
+            # persisted spend record.
+            fallback = build_spend_plan(
+                graph,
+                stage,
+                multi_frame_r2v_verified=multi_frame_r2v_verified,
+                scopes=self._active_scopes(),
+            )
+            if fallback.plan_hash == plan.plan_hash or not (
+                set(plan.expected_items) <= set(fallback.expected_items)
+            ):
+                raise
+            try:
+                require_spend_authorization(self.project_dir, fallback)
+            except SpendAuthorizationError:
+                persist_spend_plan(self.project_dir, plan)
+                raise exc from None
+            persist_spend_plan(self.project_dir, plan)
 
     def _style(self) -> tuple[str, str]:
         project = self._graph().project
@@ -192,39 +227,18 @@ class EnsembleMediaRuntime:
             project.media_style_prefix or project.media_style or "the approved project style token"
         )
 
+    def _active_scopes(self) -> tuple[str, ...]:
+        """Active scope passes: the graph's primary scope plus config extras."""
+        return active_project_scopes(self.pipeline.config, self._graph().project.scope)
+
     def _phase5_render_plan(self, *, multi_frame_r2v_verified: bool = False) -> Phase5Plan:
         """Load the scope-authoring selection before spending on media."""
-        graph = self._graph()
-        plan = build_phase5_plan(
-            graph,
+        return scoped_render_plan(
+            self._graph(),
             multi_frame_r2v_verified=multi_frame_r2v_verified,
+            scopes=self._active_scopes(),
+            project_dir=self.project_dir,
         )
-        if graph.project.scope != "trailer":
-            return plan
-
-        selection_path = self.project_dir / "reports" / "scope_authoring.json"
-        if not selection_path.is_file():
-            return plan
-        try:
-            authoring = json.loads(selection_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return plan
-        selected_beats = [
-            str(slot.get("beat") or "").strip()
-            for slot in (authoring.get("slots") or [])
-            if isinstance(slot, dict) and str(slot.get("beat") or "").strip()
-        ]
-
-        if not selected_beats:
-            return plan
-        clips_by_beat = {item.beat_id: item for item in plan.clips}
-        ordered: list[Any] = []
-        seen: set[str] = set()
-        for beat_id in selected_beats:
-            if beat_id in clips_by_beat and beat_id not in seen:
-                ordered.append(clips_by_beat[beat_id])
-                seen.add(beat_id)
-        return replace(plan, clips=tuple(ordered))
 
     def _rel(self, path: Path) -> str:
         return path.relative_to(self.project_dir).as_posix()
@@ -332,6 +346,14 @@ class EnsembleMediaRuntime:
                                 prompt=self._cast_prompt(cast, state),
                                 media_style=media_style,
                                 output_dir=self.project_dir,
+                                # Northstar Stage 2: states render img2img from
+                                # the approved base composite. A published/
+                                # unlinked base falls back to text-to-image
+                                # inside the handler. output_path keeps the
+                                # variant from clobbering the base it is
+                                # conditioned on.
+                                base_image=composite if composite.exists() else None,
+                                output_path=variant,
                             )
                         )
                     if not output.image_path:
@@ -391,6 +413,9 @@ class EnsembleMediaRuntime:
                             prompt=prompt,
                             media_style=media_style,
                             output_dir=self.project_dir,
+                            # Render straight to the prop path instead of
+                            # bouncing through cast/composites/.
+                            output_path=target,
                         )
                     )
                 if not output.image_path:
@@ -693,12 +718,15 @@ class EnsembleMediaRuntime:
     # ── clips (Phase 5 plan execution) ──────────────────────────────────
 
     async def render_clips(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
-        self._check_spend("clips", multi_frame_r2v_verified=multi_frame_r2v_verified)
         report = MediaRenderReport(operation="video_generation")
         graph = self._graph()
         plan = self._phase5_render_plan(
             multi_frame_r2v_verified=multi_frame_r2v_verified,
         )
+        # Scope mixes with no video deliverable (comic-only) render no clips,
+        # so they must not demand — or persist — a clip spend plan.
+        if plan.clips:
+            self._check_spend("clips", multi_frame_r2v_verified=multi_frame_r2v_verified)
         report.expected = [f"clip:{item.beat_id}" for item in plan.clips]
         dialogue = {item.dialogue_id: item for item in graph.dialogue}
         beats = {beat.beat_id: beat for beat in graph.beats}
@@ -802,70 +830,103 @@ class EnsembleMediaRuntime:
         return report
 
     async def render_export(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
-        """Assemble the authoritative film/trailer MP4 in authored order."""
+        """Assemble the authoritative film/trailer MP4 deliverables in authored order."""
         from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
 
         report = MediaRenderReport(operation="final_export")
         graph = self._graph()
-        if graph.project.scope not in {"film", "trailer"}:
-            report.fail("export:final", f"scope {graph.project.scope!r} is not available in the beta")
+        scopes = self._active_scopes()
+        # The exportable deliverable comes from the active scope list, not the
+        # scalar primary: a comic-primary project with film or trailer active
+        # still ships that video deliverable.
+        export_scope = next((item for item in ("film", "trailer") if item in scopes), None)
+        if export_scope is None:
+            report.fail(
+                "export:final",
+                f"scopes {list(scopes)!r} have no video deliverable available in the beta",
+            )
             return report
         plan = self._phase5_render_plan(
             multi_frame_r2v_verified=multi_frame_r2v_verified,
         )
-        ordered_clip_ids = [f"clip_{item.beat_id}" for item in plan.clips]
-        report.expected = ["export:final"]
+        # A film-led export additionally assembles the authored trailer
+        # selection when trailer is active; a trailer-led export already
+        # renders the cut as plan.clips.
+        trailer_pass = export_scope != "trailer" and "trailer" in scopes
+        report.expected = ["export:final"] + (["export:trailer"] if trailer_pass else [])
         clips = {item.clip_id: item for item in graph.video_clips}
-        missing = [
-            clip_id
-            for clip_id in ordered_clip_ids
-            if clip_id not in clips
-            or clips[clip_id].status != "complete"
-            or not clips[clip_id].video_artifact_id
-        ]
-        if missing:
-            report.fail("export:final", "missing complete clips: " + ", ".join(missing))
-            return report
-        paths = [self.project_dir / clips[clip_id].video_artifact_id for clip_id in ordered_clip_ids]
-        export_id = f"export_{graph.project.scope}"
-        try:
-            result = export_ordered_clips(
-                self.project_dir,
-                project_id=graph.project.project_id,
-                ordered_clip_paths=paths,
-            )
-        except ExportRuntimeError as exc:
+        graph_dirty = False
+
+        def export_pass(scope: str, clip_plans: tuple[Any, ...], item_key: str, variant: str) -> bool:
+            nonlocal graph_dirty
+            export_id = f"export_{scope}"
+            ordered_clip_ids = [f"clip_{item.beat_id}" for item in clip_plans]
+            missing = [
+                clip_id
+                for clip_id in ordered_clip_ids
+                if clip_id not in clips
+                or clips[clip_id].status != "complete"
+                or not clips[clip_id].video_artifact_id
+            ]
+            if missing:
+                report.fail(item_key, "missing complete clips: " + ", ".join(missing))
+                return False
+            paths = [self.project_dir / clips[clip_id].video_artifact_id for clip_id in ordered_clip_ids]
+            try:
+                result = export_ordered_clips(
+                    self.project_dir,
+                    project_id=graph.project.project_id,
+                    ordered_clip_paths=paths,
+                    variant=variant,
+                )
+            except ExportRuntimeError as exc:
+                graph.exports = [item for item in graph.exports if item.export_id != export_id]
+                graph.exports.append(
+                    ExportNode(
+                        export_id=export_id,
+                        scope=scope,
+                        ordered_clip_ids=ordered_clip_ids,
+                        status="failed",
+                        error=str(exc)[:1000],
+                    )
+                )
+                graph_dirty = True
+                report.fail(item_key, str(exc))
+                return False
             graph.exports = [item for item in graph.exports if item.export_id != export_id]
             graph.exports.append(
                 ExportNode(
                     export_id=export_id,
-                    scope=graph.project.scope,
+                    scope=scope,
                     ordered_clip_ids=ordered_clip_ids,
-                    status="failed",
-                    error=str(exc)[:1000],
+                    artifact_id=result.artifact_id,
+                    content_hash=result.content_hash,
+                    size_bytes=result.size_bytes,
+                    duration_seconds=result.duration_seconds,
+                    video_codec=result.video_codec,
+                    audio_codec=result.audio_codec,
+                    resolution=result.resolution,
+                    status="complete",
                 )
             )
+            graph_dirty = True
+            (report.skipped if result.reused else report.rendered).append(result.artifact_id)
+            report.completed.append(item_key)
+            return True
+
+        primary_ok = export_pass(export_scope, plan.clips, "export:final", "final")
+        if trailer_pass and primary_ok:
+            if not plan.trailer_clips:
+                report.fail(
+                    "export:trailer",
+                    "trailer scope is active but the trailer_cut selected no clips",
+                )
+            else:
+                # The trailer reuses clips the film pass already rendered — a
+                # second assembly, never additional provider spend.
+                export_pass("trailer", plan.trailer_clips, "export:trailer", "trailer")
+        if graph_dirty:
             self.pipeline._save_graph()
-            report.fail("export:final", str(exc))
-            return report
-        node = ExportNode(
-            export_id=export_id,
-            scope=graph.project.scope,
-            ordered_clip_ids=ordered_clip_ids,
-            artifact_id=result.artifact_id,
-            content_hash=result.content_hash,
-            size_bytes=result.size_bytes,
-            duration_seconds=result.duration_seconds,
-            video_codec=result.video_codec,
-            audio_codec=result.audio_codec,
-            resolution=result.resolution,
-            status="complete",
-        )
-        graph.exports = [item for item in graph.exports if item.export_id != export_id]
-        graph.exports.append(node)
-        self.pipeline._save_graph()
-        (report.skipped if result.reused else report.rendered).append(result.artifact_id)
-        report.completed.append("export:final")
         return report
 
 

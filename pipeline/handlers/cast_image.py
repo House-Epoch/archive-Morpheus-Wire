@@ -2,10 +2,14 @@
 Cast Image Handler — Generate cast member reference composites.
 
 Model: prunaai/p-image (sub-1s, always outputs JPG)
+Img2img: when ``base_image`` is supplied (state variants conditioned on the
+    approved base composite) the render runs the ``cast_state_img2img`` route
+    (google/nano-banana-2 -> google/nano-banana-pro) with the base as
+    ``image_input``. Base absent/missing -> text-to-image chain unchanged.
 Post-process: IF live-action style -> prunaai/p-image-upscale
     with enhance_realism=true, enhance_details=true, target 2 MP, output PNG.
 Aspect: 1:1 | No reference images (root asset)
-Output: cast/composites/{cast_id}_ref.png
+Output: cast/composites/{cast_id}_ref.png (or ``output_path`` when set)
 
 @AI_STATUS:COMPLETE
 @AI_DEPENDS: handlers/base.py:BaseHandler
@@ -62,7 +66,9 @@ class CastImageHandler(BaseHandler):
     Generate full-body cast member reference composites.
 
     Two-step pipeline:
-    1. Generate base image with prunaai/p-image at 1:1
+    1. Generate base image with prunaai/p-image at 1:1 — or, when
+       ``base_image`` is supplied, img2img on the nano-banana chain
+       conditioned on that composite (``cast_state_img2img`` route)
     2. If media_style is live-action, upscale with prunaai/p-image-upscale
        to 2 megapixels with enhance_realism + enhance_details
     """
@@ -71,21 +77,62 @@ class CastImageHandler(BaseHandler):
 
     async def generate(self, inp: CastImageInput) -> CastImageOutput:
         t0 = time.monotonic()
-        route = MODEL_ROUTES[self.handler_name]
-        spec = RESOLUTION_SPECS[self.handler_name]
+        route_key = self.handler_name
 
-        # Build output path
-        output_path = inp.output_dir / cast_composite_path(inp.cast_id)
+        # Build output path. State variants pass an explicit target so they
+        # never overwrite the base composite they are conditioned on.
+        output_path = (
+            Path(inp.output_path)
+            if inp.output_path is not None
+            else inp.output_dir / cast_composite_path(inp.cast_id)
+        )
         output_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            rel_output = str(output_path.relative_to(inp.output_dir))
+        except ValueError:
+            rel_output = str(output_path)
 
-        # ── Step 1: Generate with p-image at 1:1 ──────────────
+        # ── Step 1: Generate (text-to-image, or img2img from the base) ──
 
         pred_input: dict = {
             "prompt": inp.prompt,
-            "aspect_ratio": spec.aspect_ratio,  # "1:1"
+            "aspect_ratio": RESOLUTION_SPECS[self.handler_name].aspect_ratio,
         }
         if inp.seed is not None:
             pred_input["seed"] = inp.seed
+
+        # Img2img: condition on the approved base composite via the
+        # nano-banana chain. The base is read/uploaded BEFORE any output is
+        # written, and a missing file or failed upload degrades gracefully to
+        # the text-to-image route (never blocks the render).
+        ledger_assets: list[dict] = []
+        base_image = Path(inp.base_image) if inp.base_image is not None else None
+        if base_image is not None and base_image.is_file():
+            try:
+                base_uri = await self.upload_to_replicate(base_image)
+            except Exception:  # noqa: BLE001 - conditioning is additive
+                logger.warning(
+                    "base image upload failed for %s — falling back to text-to-image",
+                    inp.cast_id,
+                    exc_info=True,
+                )
+            else:
+                route_key = "cast_state_img2img"
+                img2img_spec = RESOLUTION_SPECS[route_key]
+                pred_input["aspect_ratio"] = img2img_spec.aspect_ratio
+                pred_input["resolution"] = img2img_spec.resolution
+                pred_input["output_format"] = inp.output_format
+                pred_input["image_input"] = [base_uri]
+                ledger_assets = [
+                    {
+                        "position": 1,
+                        "label": base_image.stem,
+                        "kind": "cast_base_composite",
+                        "source": str(base_image),
+                    }
+                ]
+        route = MODEL_ROUTES[route_key]
+        spec = RESOLUTION_SPECS[route_key]
         request_headers = self._build_request_headers(
             run_id=inp.run_id or "",
             phase=inp.phase,
@@ -93,23 +140,22 @@ class CastImageHandler(BaseHandler):
         )
 
         try:
-            # Cast composites are root assets (no input images) — the ledger
-            # records the assembled prompt + output path with an empty
-            # input-asset list.
             with generation_ledger(
-                input_assets=[],
+                input_assets=ledger_assets,
                 prompt_text=inp.prompt,
-                output_asset_path=str(output_path.relative_to(inp.output_dir)),
+                output_asset_path=rel_output,
             ):
                 prediction, model_used = await self._run_model_chain(
-                    self.handler_name,
+                    route_key,
                     pred_input,
                     extra_headers=request_headers,
                     generation_metadata={
                         "asset_kind": "cast_reference",
-                        "generation_stage": "base",
+                        "generation_stage": (
+                            "state_img2img" if route_key == "cast_state_img2img" else "base"
+                        ),
                         "cast_id": inp.cast_id,
-                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                        "output_asset_path": rel_output,
                         "media_style": inp.media_style,
                     },
                 )
@@ -227,7 +273,7 @@ class CastImageHandler(BaseHandler):
                                 "asset_kind": "cast_reference",
                                 "generation_stage": "upscale",
                                 "cast_id": inp.cast_id,
-                                "output_asset_path": str(output_path.relative_to(inp.output_dir)),
+                                "output_asset_path": rel_output,
                                 "media_style": inp.media_style,
                             },
                         )

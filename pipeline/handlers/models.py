@@ -33,14 +33,32 @@ class ModelRoute(BaseModel):
 
 
 MODEL_ROUTES: dict[str, ModelRoute] = {
+    # SEAM — pending operator decision (docs/REBUILD_PLAN.md Decision 4): the
+    # northstar names "replicate-zimage" as the cast/prop base generator, but
+    # no verifiable Replicate slug exists anywhere in the tree. Until the
+    # operator pins the exact slug, `primary` stays on prunaai/p-image. When
+    # swapping, add the matching pricing row to core/usage_tracking.py AND a
+    # supabase *model_pricing* migration in the same change.
     "cast_image": ModelRoute(
         primary="prunaai/p-image",
         fallback=["google/nano-banana-2", "google/nano-banana-pro"],
         upscale="prunaai/p-image-upscale",
     ),
+    # img2img lane for cast/prop STATE variants conditioned on the approved
+    # base composite (northstar Stage 2: states generate from the base image
+    # on nano banana). p-image is deliberately absent: its input schema is
+    # text-only (adapt_input_for_model drops image_input), which would
+    # silently regress states to unconditioned re-prompts.
+    "cast_state_img2img": ModelRoute(
+        primary="google/nano-banana-2",
+        fallback=["google/nano-banana-pro"],
+        upscale="prunaai/p-image-upscale",
+    ),
+    # Northstar Stage 2: the location grid generates on nano banana; pro
+    # fallback keeps the chain consistent with the frame route below.
     "location_grid": ModelRoute(
-        primary="openai/gpt-image-2",
-        # No fallback — direct to gpt-image-2 per spec
+        primary="google/nano-banana-2",
+        fallback=["google/nano-banana-pro"],
     ),
     "frame": ModelRoute(
         primary="google/nano-banana-2",
@@ -85,12 +103,15 @@ class ResolutionSpec(BaseModel):
 # contact sheets instead of one isolated character.
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
-    # location_grid runs on openai/gpt-image-2, which has no 1K/2K resolution
-    # knob and can't do 16:9 — it takes a quality tier plus a 1:1/3:2/2:3 aspect.
-    # 3:2 is the closest landscape to the old 16:9; quality "high" stands in for
-    # the previous 1K. `resolution` is kept nominal so cost/output reporting that
-    # records the per-handler resolution string stays populated.
-    "location_grid": ResolutionSpec(aspect_ratio="3:2", resolution="1K", quality="high"),
+    # State variants keep the cast portrait aspect; "1K" is nano-banana's
+    # literal resolution knob (see the 1K note above).
+    "cast_state_img2img": ResolutionSpec(aspect_ratio="9:16", resolution="1K", target_megapixels=1.0),
+    # location_grid runs on the nano-banana chain: 16:9 matches the stitched
+    # previs-skeleton canvas geometry (the _GRID_*/_SS_* constants in
+    # location_grid.py target ~16:9 exactly so cells survive the model's
+    # aspect), and "1K" is the literal resolution knob shared with the frame
+    # chain.
+    "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
@@ -164,6 +185,10 @@ class CastImageInput(HandlerInput):
     Input for cast member reference image generation.
 
     Model chain: prunaai/p-image -> google/nano-banana-2 -> google/nano-banana-pro.
+    With ``base_image`` set: google/nano-banana-2 -> google/nano-banana-pro
+    img2img conditioned on that composite (the ``cast_state_img2img`` route),
+    so state variants stay anchored to the approved base instead of drifting
+    on text-only re-prompts.
     Post-process: live-action styles -> prunaai/p-image-upscale to 2 MP.
     Aspect: 9:16.
     Content: one full-body cast member, head-to-toes, one pose.
@@ -173,6 +198,13 @@ class CastImageInput(HandlerInput):
     prompt: str  # Full assembled prompt including media-style prefix
     media_style: str  # e.g. "live_clear" — triggers upscale when live-action
     output_dir: Path  # Handler writes to {output_dir}/cast/composites/
+    # Approved base composite to condition this render on (img2img). Absent
+    # or missing on disk -> the text-to-image chain above, unchanged.
+    base_image: Optional[Path] = None
+    # Explicit render target under output_dir. State variants render straight
+    # to their variant path so they never overwrite the base composite they
+    # are conditioned on. Absent -> cast/composites/{cast_id}_ref.png.
+    output_path: Optional[Path] = None
 
 
 class CastImageOutput(HandlerOutput):
@@ -193,8 +225,8 @@ class LocationGridInput(HandlerInput):
     """
     Input for location reference image generation.
 
-    Model: openai/gpt-image-2 (direct, NO fallback chain).
-    Aspect: 3:2 | Quality: high.
+    Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
+    Aspect: 16:9 | Resolution: 1K.
 
     Grid mode (env ``MORPHEUSWIRE_LOCATION_GRID_MODE`` or template aliases):
       * shot_spectrum_3x3 (default) — wide/mid/close × high/eye/low
