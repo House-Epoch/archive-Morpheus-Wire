@@ -25,6 +25,7 @@ OUTPUT JSON shape:
   "entities_visible": [{
     "cast_id": "cast_*",
     "action": "string",
+    "interactions": {"per_cast": ["string"], "environment": "string"},
     "position": {"ground_depth": "string", "facing": "string", "pose": "string"},
     "appearance_note": "string"
   }],

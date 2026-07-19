@@ -8,10 +8,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from reportlab.lib import colors
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 
 def render_wiki_pdf(wiki_model: dict[str, Any], dest: Path) -> Path:
@@ -92,6 +94,16 @@ def render_wiki_pdf(wiki_model: dict[str, Any], dest: Path) -> Path:
         leftIndent=12,
         spaceAfter=4,
     )
+    stat_cell = ParagraphStyle(
+        "SA_StatCell",
+        parent=body,
+        fontName="Helvetica-Bold",
+        fontSize=14,
+        leading=12,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#17324D"),
+        spaceAfter=0,
+    )
 
     story: list[Any] = []
     story.append(Paragraph(_esc(wiki_model.get("title") or "Story Atom Wiki"), h1))
@@ -102,6 +114,34 @@ def render_wiki_pdf(wiki_model: dict[str, Any], dest: Path) -> Path:
 
     for section in wiki_model.get("sections") or []:
         story.append(Paragraph(_esc(section.get("heading") or "Section"), h2))
+        if section.get("kind") == "stats_grid":
+            stat_values = list(section.get("stats") or [])
+            if stat_values:
+                cells = [
+                    Paragraph(
+                        f"{_esc(str(stat.get('value', 0)))}<br/><font size=\"7\" color=\"#526577\">{_esc(str(stat.get('label') or 'Total').upper())}</font>",
+                        stat_cell,
+                    )
+                    for stat in stat_values
+                ]
+                table = Table([cells], colWidths=[doc.width / len(cells)] * len(cells))
+                table.setStyle(
+                    TableStyle(
+                        [
+                            ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#EEF3F7")),
+                            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#B8C6D1")),
+                            ("INNERGRID", (0, 0), (-1, -1), 0.35, colors.HexColor("#CCD6DE")),
+                            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                            ("LEFTPADDING", (0, 0), (-1, -1), 2),
+                            ("RIGHTPADDING", (0, 0), (-1, -1), 2),
+                            ("TOPPADDING", (0, 0), (-1, -1), 7),
+                            ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                        ]
+                    )
+                )
+                story.append(table)
+            story.append(Spacer(1, 0.08 * inch))
+            continue
         for line in section.get("body") or []:
             if str(line).strip():
                 # Multi-line dialogue bodies

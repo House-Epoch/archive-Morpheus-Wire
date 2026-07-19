@@ -74,6 +74,9 @@ python -m storyatom run samples\short_story.txt --name blue-door --freedom balan
 python -m storyatom intake samples\short_story.txt --name blue-door
 python -m storyatom run --project blue-door
 
+# Ordered partial plan (omitted dependencies must already exist for an existing project)
+python -m storyatom run --project blue-door --phases scenes beats frames package
+
 # Rebuild graph + wiki without LLM
 python -m storyatom package --project <project_id>
 
@@ -90,7 +93,7 @@ python -m storyatom serve
 
 API:
 
-- `POST /v1/projects` multipart (`name`, `creative_freedom`, `scope`, `files`)
+- `POST /v1/projects` multipart (`name`, `creative_freedom`, `scope`, `phases`, `files`); `phases` is `full` or a comma-separated canonical phase plan
 - `GET /v1/projects/{id}`
 - `GET /v1/projects/{id}/graph`
 - `GET /v1/projects/{id}/wiki.pdf`

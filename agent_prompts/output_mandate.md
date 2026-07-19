@@ -12,6 +12,8 @@ RULES:
   - BALANCED / CREATIVE: expand details greatly and write to the **full target range** of the selected scope. Prefer rich, multi-sentence stageable prose in description/summary/shot fields. Prefer longer lists of entities, key_events, scenes, beats, and events over sparse sketches.
 - Do not self-limit output size for cost, politeness, or “being concise.” Completeness and fullness outrank brevity outside STRICT mapping.
 - Stay structurally sound: valid complete JSON, stable unique ids, no duplicate whole-source dumps when an excerpt works.
+- Type every excerpt edge by purpose: `dg` dialogue, `lr` lore, `sn` full scene range, or `ds` visual description/action. Dialogue excerpt edges must identify their `cast_*` speaker.
+- In sliced phases, act only on `DIRECT TARGET`. Treat `ANCESTORS`, `PARTICIPATING ENTITIES`, and `ADJACENT CONTINUITY` as binding read-only context.
 
 ## GLOBAL ID DISCIPLINE (mandatory)
 - Every node id must be **globally unique** across the entire project graph.

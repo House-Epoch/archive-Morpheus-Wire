@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import json
+import logging
 from pathlib import Path
 from typing import Any
 
 from storyatom.config import Config
-from storyatom.llm.xai_client import LlmResult, OpenAICompatClient, parse_json_loose
+from storyatom.llm.xai_client import LlmError, LlmResult, OpenAICompatClient, parse_json_loose
 from storyatom.sandbox.project import SandboxProject
+
+log = logging.getLogger("storyatom.agents")
 
 
 class AgentError(RuntimeError):
@@ -20,6 +22,8 @@ class AgentBase:
         self.config = config
         self.project = project
         self.prompts_dir = config.prompts_dir
+        # Once DeepSeek reports insufficient balance, skip it for the rest of the job.
+        self._deepseek_disabled_reason: str | None = None
         # Stable conv id per project → better xAI prompt-cache hit rates (accurate cache billing)
         conv_id = f"storyatom-{project.project_id}"
         tier = getattr(config, "xai_service_tier", None) or "standard"
@@ -67,14 +71,24 @@ class AgentBase:
                 self.read_prompt("output_mandate.md"),
                 self.freedom_text(freedom),
                 self.scope_text(scope),
+                self.read_prompt("context_contract.md"),
                 role_prompt.strip(),
             ]
         )
 
     def client_for(self, provider: str) -> OpenAICompatClient:
-        if provider == "deepseek":
+        if provider == "deepseek" and not self._deepseek_disabled_reason:
             return self.deepseek
         return self.xai
+
+    def _resolve_provider(self, requested: str) -> str:
+        req = (requested or "xai").strip().lower()
+        if req == "deepseek" and self._deepseek_disabled_reason:
+            return "xai"
+        if req == "deepseek" and not self.config.deepseek_api:
+            self._deepseek_disabled_reason = "DEEPSEEK_API not set"
+            return "xai"
+        return req
 
     # Fixed sampling for all primary + repair LLM calls
     TEMPERATURE = 0.65
@@ -94,6 +108,7 @@ class AgentBase:
         images: list[tuple[Path, str]] | None = None,
         phase_dir_rel: str | None = None,
         extra_role_prompt: str = "",
+        source_label: str = "SOURCE GRID",
     ) -> dict[str, Any]:
         role_prompt = self.read_prompt(role_prompt_file)
         if extra_role_prompt:
@@ -103,7 +118,7 @@ class AgentBase:
         if context_block.strip():
             user += "## GRAPH / AGENT CONTEXT\n" + context_block.strip() + "\n\n"
         user += (
-            "## SOURCE GRID\n"
+            f"## {source_label}\n"
             + source_grid
             + "\n\n"
             + "## OUTPUT INSTRUCTION\n"
@@ -120,14 +135,56 @@ class AgentBase:
                 f"# {role}\n\n## SYSTEM\n\n{system}\n\n## USER (head)\n\n{user[:20000]}\n",
             )
 
-        client = self.client_for(provider)
-        result = await client.chat_json(
-            system,
-            user,
-            temperature=effective_temp,
-            max_tokens=max_tokens,
-            images=images,
-        )
+        effective_provider = self._resolve_provider(provider)
+        if effective_provider != provider:
+            log.warning(
+                "provider.fallback role=%s requested=%s using=%s reason=%s",
+                role,
+                provider,
+                effective_provider,
+                self._deepseek_disabled_reason,
+            )
+
+        client = self.client_for(effective_provider)
+        try:
+            result = await client.chat_json(
+                system,
+                user,
+                temperature=effective_temp,
+                max_tokens=max_tokens,
+                images=images,
+            )
+        except LlmError as e:
+            # DeepSeek out of credit / hard billing fail → switch job to xAI
+            if (
+                effective_provider == "deepseek"
+                and (e.is_insufficient_balance or e.status_code == 402)
+                and self.config.xai_api_key
+            ):
+                self._deepseek_disabled_reason = (
+                    f"DeepSeek HTTP {e.status_code}: insufficient balance "
+                    f"(top up at https://platform.deepseek.com). Falling back to xAI for this job."
+                )
+                log.error("deepseek.disabled %s", self._deepseek_disabled_reason)
+                self.project.update_status(
+                    provider_note=self._deepseek_disabled_reason,
+                )
+                client = self.xai
+                result = await client.chat_json(
+                    system,
+                    user,
+                    temperature=effective_temp,
+                    max_tokens=max_tokens,
+                    images=images,
+                )
+            elif e.is_insufficient_balance:
+                raise AgentError(
+                    f"{e.provider or effective_provider} insufficient balance / payment required. "
+                    f"Top up the provider account and retry. Detail: {e}"
+                ) from e
+            else:
+                raise
+
         self._record_usage(role, result)
 
         try:

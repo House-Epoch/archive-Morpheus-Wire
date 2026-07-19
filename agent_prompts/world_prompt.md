@@ -12,26 +12,4 @@ You are World Agent. Intake the source grid and create a **fully disclosing** wo
 ## Efficiency note
 Excerpt coordinates may compress quotes from source; field prose itself should still be complete.
 
-OUTPUT JSON shape:
-{
-  "world": {
-    "era": "string (rich aesthetic)",
-    "advancements": "string (capability/tech culture in visual terms)",
-    "principles": [{"tag": "string", "description": "string"}],
-    "species": {
-      "enum": ["string"],
-      "custom": [{"name": "string", "description": "string", "anatomy": "string"}]
-    }
-  },
-  "locations": [{"id": "loc_*", "name": "string", "description": "string", "source_excerpt": {"in": [line, indent], "out": [line, indent]}}],
-  "factions": [{"id": "fac_*", "name": "string", "description": "string", "attire": null or {"headware": "", "top": "", "bottoms": "", "footware": ""}}],
-  "cast": [{
-    "id": "cast_*",
-    "name": "string",
-    "genotype": {"gender": "male|female|non_binary", "eyes": "", "hair": "", "skin": "", "species": ""},
-    "ages": [{"id": "age_*", "label": "string", "approx": "string"}],
-    "relations": [{"entity_id": "string", "entity_type": "cast|prop|location|faction", "description": "string"}]
-  }],
-  "props": [{"id": "prop_*", "name": "string", "appearance": {"states": [{"id": "state_*", "label": "string", "appearance": "string"}]}, "function": "string", "operation": "string"}],
-  "assumptions": ["string"]
-}
+The separate WORLD SCHEMA DIRECTIVE supplied with this call is the binding output contract.

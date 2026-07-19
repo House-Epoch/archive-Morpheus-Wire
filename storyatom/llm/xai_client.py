@@ -25,9 +25,35 @@ class LlmResult:
 
 
 class LlmError(RuntimeError):
-    def __init__(self, message: str, *, status_code: int | None = None):
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        provider: str | None = None,
+        body: str | None = None,
+    ):
         super().__init__(message)
         self.status_code = status_code
+        self.provider = provider
+        self.body = body or ""
+
+    @property
+    def is_insufficient_balance(self) -> bool:
+        code = self.status_code or 0
+        blob = f"{self} {self.body}".lower()
+        return code in (402, 403) and (
+            "insufficient" in blob
+            or "balance" in blob
+            or "payment required" in blob
+            or "quota" in blob
+            or "billing" in blob
+        )
+
+    @property
+    def is_retryable_transport(self) -> bool:
+        code = self.status_code or 0
+        return code in (408, 429) or code >= 500
 
 
 class OpenAICompatClient:
@@ -108,9 +134,12 @@ class OpenAICompatClient:
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             resp = await client.post(url, headers=headers, json=body)
             if resp.status_code >= 400:
+                body = (resp.text or "")[:800]
                 raise LlmError(
-                    f"{self.provider} HTTP {resp.status_code}: {resp.text[:800]}",
+                    f"{self.provider} HTTP {resp.status_code}: {body}",
                     status_code=resp.status_code,
+                    provider=self.provider,
+                    body=body,
                 )
             data = resp.json()
 

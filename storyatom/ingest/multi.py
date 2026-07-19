@@ -15,9 +15,10 @@ from storyatom.ingest.text import extract_text as extract_text_file
 from storyatom.sandbox import paths as P
 from storyatom.sandbox.project import SandboxProject
 
-TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".csv", ".json"}
+TEXT_SUFFIXES = {".txt", ".md", ".markdown", ".json"}
 PDF_SUFFIXES = {".pdf"}
 DOCX_SUFFIXES = {".docx"}
+SUPPORTED_SUFFIXES = TEXT_SUFFIXES | PDF_SUFFIXES | DOCX_SUFFIXES | IMAGE_SUFFIXES
 
 
 def _hash_bytes(data: bytes) -> str:
@@ -40,13 +41,16 @@ def ingest_files(
         src = Path(src)
         if not src.is_file():
             raise FileNotFoundError(f"Not a file: {src}")
+        suffix = src.suffix.lower()
+        if suffix not in SUPPORTED_SUFFIXES and suffix != "":
+            allowed = ", ".join(sorted(SUPPORTED_SUFFIXES))
+            raise ValueError(f"Unsupported source type {suffix or '(none)'}; allowed: {allowed}")
         data = src.read_bytes()
         total += len(data)
         if total > max_bytes:
             raise ValueError(f"Upload exceeds max size ({max_bytes} bytes)")
         rel = project.copy_into_intake(src, src.name)
         digest = _hash_bytes(data)
-        suffix = src.suffix.lower()
         mime = mime_for(src) if suffix in IMAGE_SUFFIXES else (
             "application/pdf" if suffix == ".pdf" else
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document" if suffix == ".docx" else
@@ -87,13 +91,6 @@ def ingest_files(
                 )
             )
             grid.add_text(src.name, f"[image {asset_id}] visual source: {src.name} (see multimodal asset)")
-        else:
-            # best-effort text
-            try:
-                text = extract_text_file(project.resolve(rel))
-                grid.add_text(src.name, text)
-            except Exception:
-                grid.add_text(src.name, f"[unsupported binary {src.name}]")
 
     manifest = {
         "files": entries,

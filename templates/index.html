@@ -34,8 +34,20 @@
         </select>
       </label>
       <label>
-        Source files (txt, md, pdf, docx, png, jpg, webp)
-        <input type="file" name="files" multiple required accept=".txt,.md,.pdf,.docx,.png,.jpg,.jpeg,.webp,.gif" />
+        Ordered phase plan
+        <select name="phases">
+          <option value="full" selected>Full: world through package</option>
+          <option value="world">World only</option>
+          <option value="world,story">Through story</option>
+          <option value="world,story,enrich">Through entity enrichment</option>
+          <option value="world,story,enrich,scenes">Through scenes</option>
+          <option value="world,story,enrich,scenes,beats">Through beats</option>
+          <option value="world,story,enrich,scenes,beats,frames">Through frames</option>
+        </select>
+      </label>
+      <label>
+        Source files (txt, md/markdown, json, pdf, docx, png, jpeg, webp)
+        <input type="file" name="files" multiple required accept=".txt,.md,.markdown,.json,.pdf,.docx,.png,.jpg,.jpeg,.webp" />
       </label>
       <button type="submit">Start pipeline</button>
     </form>

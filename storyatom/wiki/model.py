@@ -36,6 +36,24 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
 
     sections.append(
         {
+            "id": "dashboard",
+            "heading": "Dashboard",
+            "kind": "stats_grid",
+            "stats": [
+                {"label": "Cast", "value": len(world.get("cast") or [])},
+                {"label": "Props", "value": len(world.get("props") or [])},
+                {"label": "Locations", "value": len(world.get("locations") or [])},
+                {"label": "Principles", "value": len(world.get("principles") or [])},
+                {"label": "Narratives", "value": len(story.get("narratives") or [])},
+                {"label": "Scenes", "value": stats.get("scenes", len(scenes))},
+                {"label": "Beats", "value": stats.get("beats", 0)},
+                {"label": "Frames", "value": stats.get("frames", 0)},
+            ],
+        }
+    )
+
+    sections.append(
+        {
             "id": "world",
             "heading": "World",
             "body": [
@@ -48,6 +66,16 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             ],
         }
     )
+
+    species_items = _species_items(world.get("species"))
+    if species_items:
+        sections.append(
+            {
+                "id": "species",
+                "heading": "Species",
+                "items": species_items,
+            }
+        )
 
     sections.append(
         {
@@ -230,14 +258,6 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             }
         )
 
-    sections.append(
-        {
-            "id": "stats",
-            "heading": "Graph stats",
-            "body": [f"{k}: {v}" for k, v in stats.items()],
-        }
-    )
-
     return {
         "format": "storyatom.wiki_model/v2",
         "title": meta.get("name") or "Story Atom Wiki",
@@ -268,12 +288,13 @@ def _extract_dialogue(node: dict[str, Any], cast_name_by_id: dict[str, str]) -> 
 
 def _cast_blurb(c: dict[str, Any]) -> str:
     g = c.get("genotype") or {}
+    color = g.get("color") if isinstance(g.get("color"), dict) else {}
     parts = [
         f"id={c.get('id')}",
         f"gender={g.get('gender')}",
-        f"hair={g.get('hair')}",
-        f"eyes={g.get('eyes')}",
-        f"skin={g.get('skin')}",
+        f"hair={color.get('hair') or g.get('hair')}",
+        f"eyes={color.get('eyes') or g.get('eyes')}",
+        f"skin={color.get('skin') or g.get('skin')}",
         f"species={g.get('species')}",
     ]
     ages = c.get("ages") or []
@@ -286,3 +307,44 @@ def _enrich_loc(loc: dict[str, Any]) -> str:
     e = loc.get("enrichment") or {}
     bits = [e.get("interior") or "", e.get("exterior") or ""]
     return " / ".join(b for b in bits if b)
+
+
+def _species_items(species: Any) -> list[dict[str, str]]:
+    """Normalize the world species graph into wiki display items."""
+    if isinstance(species, list):
+        return [
+            {"title": str(value.get("name") or "Species"), "text": _species_text(value)}
+            if isinstance(value, dict)
+            else {"title": str(value), "text": "Common species classification"}
+            for value in species
+            if value
+        ]
+    if not isinstance(species, dict):
+        return []
+
+    items: list[dict[str, str]] = []
+    enum_values = species.get("enum") or []
+    if isinstance(enum_values, str):
+        enum_values = [enum_values]
+    for value in enum_values:
+        if value:
+            items.append({"title": str(value), "text": "Common species classification"})
+    for value in species.get("custom") or []:
+        if isinstance(value, dict):
+            items.append(
+                {
+                    "title": str(value.get("name") or "Custom species"),
+                    "text": _species_text(value),
+                }
+            )
+        elif value:
+            items.append({"title": str(value), "text": "Custom species classification"})
+    return items
+
+
+def _species_text(value: dict[str, Any]) -> str:
+    description = str(value.get("description") or "").strip()
+    anatomy = str(value.get("anatomy") or "").strip()
+    if description and anatomy:
+        return f"{description}\nAnatomy: {anatomy}"
+    return description or (f"Anatomy: {anatomy}" if anatomy else "")

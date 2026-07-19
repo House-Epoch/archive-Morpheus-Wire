@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     p_intake.add_argument("files", nargs="+", type=Path, help="Source files")
     p_intake.add_argument("--name", required=True, help="Project display name")
     p_intake.add_argument("--freedom", default=None, choices=["strict", "balanced", "creative"])
-    p_intake.add_argument("--scope", default=None)
+    p_intake.add_argument("--scope", default=None, choices=["full-feature", "feature-length", "short-film", "comic", "trailer"])
     p_intake.add_argument("--project-id", default=None)
 
     p_run = sub.add_parser("run", help="Run pipeline on an existing or new project")
@@ -34,8 +34,20 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--name", default=None)
     p_run.add_argument("--project", "--project-id", dest="project_id", default=None)
     p_run.add_argument("--freedom", default=None, choices=["strict", "balanced", "creative"])
-    p_run.add_argument("--scope", default=None)
-    p_run.add_argument("--from-phase", default=None, help="world|story|enrich|scenes|beats|frames|package")
+    p_run.add_argument("--scope", default=None, choices=["full-feature", "feature-length", "short-film", "comic", "trailer"])
+    phase_group = p_run.add_mutually_exclusive_group()
+    phase_group.add_argument(
+        "--from-phase",
+        default=None,
+        choices=["world", "story", "enrich", "scenes", "beats", "frames", "package"],
+        help="Resume from this phase through package",
+    )
+    phase_group.add_argument(
+        "--phases",
+        nargs="+",
+        choices=["world", "story", "enrich", "scenes", "beats", "frames", "package"],
+        help="Ordered full/partial phase plan; dependencies must already exist when omitted",
+    )
 
     p_pkg = sub.add_parser("package", help="Coalesce graph + wiki PDF only (no LLM)")
     p_pkg.add_argument("--project", "--project-id", dest="project_id", required=True)
@@ -108,15 +120,22 @@ def cmd_run(cfg, args) -> int:
         print("Provide files and/or --project", file=sys.stderr)
         return 2
 
-    if not cfg.xai_api_key:
+    if args.from_phase:
+        start = PipelineOrchestrator.PHASE_ORDER.index(args.from_phase)
+        selected_phases = list(PipelineOrchestrator.PHASE_ORDER[start:])
+    else:
+        selected_phases = PipelineOrchestrator.normalize_phase_plan(args.phases)
+    xai_phases = {"world", "story", "scenes", "beats"}
+    deepseek_phases = {"enrich", "frames"}
+    if xai_phases.intersection(selected_phases) and not cfg.xai_api_key:
         print("XAI_API_KEY is not set in .env", file=sys.stderr)
         return 2
-    if not cfg.deepseek_api:
-        print("DEEPSEEK_API is not set in .env", file=sys.stderr)
+    if deepseek_phases.intersection(selected_phases) and not (cfg.deepseek_api or cfg.xai_api_key):
+        print("DEEPSEEK_API or fallback XAI_API_KEY is required for enrich/frames", file=sys.stderr)
         return 2
 
     orch = PipelineOrchestrator(cfg, project)
-    asyncio.run(orch.run(from_phase=args.from_phase))
+    asyncio.run(orch.run(from_phase=args.from_phase, phases=args.phases))
     print(f"Completed: {project.project_id}")
     print(f"Graph: {project.resolve('graph/project_graph.json')}")
     print(f"Wiki:  {project.resolve('wiki/project_wiki.pdf')}")

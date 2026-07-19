@@ -64,7 +64,10 @@ OUTPUT JSON shape:
       "entities": {
         "present": [{"cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*"}],
         "props_present": ["prop_*"],
-        "interactions": "string"
+        "interactions": {
+          "per_cast": [{"cast_id": "cast_*", "with_entity_id": "cast_*|prop_*|loc_*|fac_*", "description": "string"}],
+          "environment": "string"
+        }
       },
       "dialogue_block": [
         {

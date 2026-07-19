@@ -107,12 +107,19 @@ def create_app(config: Config | None = None) -> FastAPI:
                 report = project.recompute_usage()
         return JSONResponse(report)
 
-    async def _run_job(project_id: str) -> None:
+    def _phase_plan(raw: str) -> list[str]:
+        values = [part.strip() for part in (raw or "full").split(",") if part.strip()]
+        try:
+            return PipelineOrchestrator.normalize_phase_plan(values)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+
+    async def _run_job(project_id: str, phases: list[str]) -> None:
         running.add(project_id)
         try:
             project = SandboxProject.open(cfg.sandbox_root, project_id)
             orch = PipelineOrchestrator(cfg, project)
-            await orch.run()
+            await orch.run(phases=phases)
         except Exception:
             log.exception("Background job failed %s", project_id)
         finally:
@@ -124,18 +131,23 @@ def create_app(config: Config | None = None) -> FastAPI:
         name: str = Form(...),
         creative_freedom: str = Form("balanced"),
         scope: str = Form("full-feature"),
+        phases: str = Form("full"),
         files: list[UploadFile] = File(...),
     ) -> JSONResponse:
         if not files:
             raise HTTPException(400, "At least one file required")
         if creative_freedom not in ("strict", "balanced", "creative"):
             raise HTTPException(400, "Invalid creative_freedom")
+        if scope not in ("full-feature", "feature-length", "short-film", "comic", "trailer"):
+            raise HTTPException(400, "Invalid scope")
+        ordered_phases = _phase_plan(phases)
 
         project = SandboxProject.create(
             cfg.sandbox_root,
             name,
             creative_freedom=creative_freedom,
             scope=scope,
+            ordered_phases=ordered_phases,
         )
         tmp_paths: list[Path] = []
         try:
@@ -157,7 +169,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             project.update_status(status="failed", error=str(e)[:1000])
             raise HTTPException(400, str(e)) from e
 
-        background.add_task(_run_job, project.project_id)
+        background.add_task(_run_job, project.project_id, ordered_phases)
         return JSONResponse(
             {
                 "project_id": project.project_id,
@@ -174,9 +186,10 @@ def create_app(config: Config | None = None) -> FastAPI:
         name: str = Form(...),
         creative_freedom: str = Form("balanced"),
         scope: str = Form("full-feature"),
+        phases: str = Form("full"),
         files: list[UploadFile] = File(...),
     ) -> HTMLResponse:
-        resp = await create_project(background, name, creative_freedom, scope, files)
+        resp = await create_project(background, name, creative_freedom, scope, phases, files)
         body = resp.body
         import json as _json
 

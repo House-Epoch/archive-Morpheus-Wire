@@ -24,6 +24,8 @@ log = logging.getLogger("storyatom.pipeline")
 class PipelineOrchestrator:
     """Completion budgets are intentionally large so agents are not silently truncated."""
 
+    PHASE_ORDER = ("world", "story", "enrich", "scenes", "beats", "frames", "package")
+
     # Phase completion ceilings (tokens) — not scope soft-mass guides
     TOK_WORLD = 48_000
     TOK_STORY = 40_000
@@ -39,6 +41,7 @@ class PipelineOrchestrator:
         self.project = project
         self.agents = AgentBase(config, project)
         self.sem = asyncio.Semaphore(config.max_concurrency)
+        self.source_grid: SourceGrid | None = None
 
     def _status(self) -> dict[str, Any]:
         return self.project.read_json(P.STATUS)
@@ -100,37 +103,139 @@ class PipelineOrchestrator:
                 continue
         return out
 
-    async def run(self, *, from_phase: str | None = None) -> dict[str, Any]:
-        order = ["world", "story", "enrich", "scenes", "beats", "frames", "package"]
-        start = 0
+    def _grid(self) -> SourceGrid:
+        if self.source_grid is None:
+            self.source_grid = load_grid(self.project)
+        return self.source_grid
+
+    def _source_excerpt_grid(self, *nodes: Any, pad: int = 1) -> str:
+        """Resolve only coordinate excerpts present in the supplied DAG slice."""
+        grid = self._grid()
+        bounds: list[tuple[int, int]] = []
+
+        def walk(value: Any) -> None:
+            if isinstance(value, dict):
+                parsed = SourceGrid.excerpt_line_bounds(value)
+                if parsed:
+                    bounds.append(parsed)
+                    return
+                for child in value.values():
+                    walk(child)
+            elif isinstance(value, list):
+                for child in value:
+                    walk(child)
+
+        for node in nodes:
+            walk(node)
+        if not bounds:
+            return "(no coordinate excerpt is edged to this target; use graph context and contextual gap-fill only)"
+
+        merged: list[list[int]] = []
+        for start, end in sorted(set(bounds)):
+            if merged and start <= merged[-1][1] + (pad * 2) + 1:
+                merged[-1][1] = max(merged[-1][1], end)
+            else:
+                merged.append([start, end])
+        return "\n\n".join(
+            grid.format_slice(start, end, pad=pad, header=f"## excerpt_{i:02d}")
+            for i, (start, end) in enumerate(merged, start=1)
+        )
+
+    @staticmethod
+    def _world_participants(
+        world: dict[str, Any],
+        *,
+        cast_ids: list[str] | None = None,
+        location_ids: list[str] | None = None,
+        prop_ids: list[str] | None = None,
+        faction_ids: list[str] | None = None,
+        enrichments: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        wanted = {
+            "cast": set(cast_ids or []),
+            "locations": set(location_ids or []),
+            "props": set(prop_ids or []),
+            "factions": set(faction_ids or []),
+        }
+        sliced = {
+            key: [node for node in (world.get(key) or []) if node.get("id") in ids]
+            for key, ids in wanted.items()
+        }
+        if enrichments:
+            sliced["enrichments"] = {
+                key: {node_id: value for node_id, value in (enrichments.get(key) or {}).items() if node_id in ids}
+                for key, ids in wanted.items()
+                if key in ("cast", "locations", "props")
+            }
+        return sliced
+
+    @staticmethod
+    def _adjacent_scenes(scenes: list[dict[str, Any]], index: int) -> dict[str, Any]:
+        def compact(scene: dict[str, Any] | None) -> dict[str, Any] | None:
+            if not scene:
+                return None
+            return {k: scene.get(k) for k in ("id", "number", "title", "summary", "entities")}
+
+        return {
+            "previous": compact(scenes[index - 1]) if index > 0 else None,
+            "next": compact(scenes[index + 1]) if index + 1 < len(scenes) else None,
+        }
+
+    @classmethod
+    def normalize_phase_plan(cls, phases: list[str] | tuple[str, ...] | None) -> list[str]:
+        if not phases or list(phases) == ["full"]:
+            return list(cls.PHASE_ORDER)
+        plan = [str(phase).strip().lower() for phase in phases if str(phase).strip()]
+        invalid = [phase for phase in plan if phase not in cls.PHASE_ORDER]
+        if invalid:
+            raise ValueError(f"Unknown phase(s): {', '.join(invalid)}")
+        if len(set(plan)) != len(plan):
+            raise ValueError("Phase plan cannot contain duplicates")
+        indexes = [cls.PHASE_ORDER.index(phase) for phase in plan]
+        if indexes != sorted(indexes):
+            raise ValueError("Phase plan must follow DAG order: " + ", ".join(cls.PHASE_ORDER))
+        return plan
+
+    async def run(
+        self,
+        *,
+        from_phase: str | None = None,
+        phases: list[str] | tuple[str, ...] | None = None,
+    ) -> dict[str, Any]:
+        if from_phase and phases:
+            raise ValueError("Use either from_phase or phases, not both")
         if from_phase:
             key = from_phase.strip().lower()
-            if key not in order:
+            if key not in self.PHASE_ORDER:
                 raise ValueError(f"Unknown phase: {from_phase}")
-            start = order.index(key)
+            selected = list(self.PHASE_ORDER[self.PHASE_ORDER.index(key):])
+        else:
+            selected = self.normalize_phase_plan(phases)
+        self.project.update_status(ordered_phases=selected)
 
         grid = load_grid(self.project)
+        self.source_grid = grid
         grid_text = grid.format_for_prompt()
         images = self._images(grid)
         freedom, scope = self._freedom_scope()
 
         try:
-            if start <= 0:
+            if "world" in selected:
                 await self.phase_world(grid_text, images, freedom, scope)
-            if start <= 1:
+            if "story" in selected:
                 await self.phase_story(grid_text, images, freedom, scope)
-            if start <= 2:
+            if "enrich" in selected:
                 await self.phase_enrich(grid_text, freedom, scope)
-            if start <= 3:
+            if "scenes" in selected:
                 await self.phase_scenes(grid_text, images, freedom, scope)
-            if start <= 4:
+            if "beats" in selected:
                 await self.phase_beats(grid_text, freedom, scope)
-            if start <= 5:
+            if "frames" in selected:
                 await self.phase_frames(grid_text, freedom, scope)
-            if start <= 6:
+            if "package" in selected:
                 self.package()
 
-            self.project.update_status(status="completed", phase="done", progress_pct=100, error=None)
+            self.project.update_status(status="completed", phase=selected[-1], progress_pct=100, error=None)
             return self.project.read_json(P.STATUS)
         except Exception as e:
             log.exception("Pipeline failed")
@@ -156,7 +261,8 @@ class PipelineOrchestrator:
             images=images or None,
             phase_dir_rel=P.PHASE_DIRS["world"],
             extra_role_prompt=(
-                "Exhaust entities. Prefer many precise locations and full cast/props. "
+                self.agents.read_prompt("world_schema_directive.md")
+                + "\n\nExhaust entities. Prefer many precise locations and full cast/props. "
                 "Write multi-sentence grounding descriptions — no one-line stubs."
             ),
         )
@@ -206,15 +312,19 @@ class PipelineOrchestrator:
         async def one_cast(c: dict[str, Any]) -> None:
             cid = c.get("id") or "cast_unknown"
             async with self.sem:
+                relation_ids = [str(r.get("entity_id")) for r in (c.get("relations") or []) if r.get("entity_id")]
                 ctx = (
-                    f"## TARGET CAST\n{json.dumps(c, ensure_ascii=False)}\n\n"
-                    f"## WORLD SLICE\n{json.dumps({'era': (world.get('world') or {}).get('era'), 'advancements': (world.get('world') or {}).get('advancements')}, ensure_ascii=False)}"
+                    f"## DIRECT TARGET\n{json.dumps(c, ensure_ascii=False)}\n\n"
+                    f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}}, ensure_ascii=False)}\n\n"
+                    f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=[x for x in relation_ids if x.startswith('cast_')], location_ids=[x for x in relation_ids if x.startswith('loc_')], prop_ids=[x for x in relation_ids if x.startswith('prop_')], faction_ids=[x for x in relation_ids if x.startswith('fac_')]), ensure_ascii=False)}\n\n"
+                    "## ADJACENT CONTINUITY\nDeclared ages and relations on the target node are binding."
                 )
                 data = await self.agents.run_json(
                     role=f"CAST_ENRICH:{cid}",
                     provider="deepseek",
                     role_prompt_file="cast_agent.md",
-                    source_grid=grid_text,
+                    source_grid=self._source_excerpt_grid(c),
+                    source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
                     scope=scope,
@@ -228,12 +338,18 @@ class PipelineOrchestrator:
         async def one_loc(loc: dict[str, Any]) -> None:
             lid = loc.get("id") or "loc_unknown"
             async with self.sem:
-                ctx = f"## TARGET LOCATION\n{json.dumps(loc, ensure_ascii=False)}"
+                ctx = (
+                    f"## DIRECT TARGET\n{json.dumps(loc, ensure_ascii=False)}\n\n"
+                    f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}}, ensure_ascii=False)}\n\n"
+                    "## PARTICIPATING ENTITIES\nNo entity edges were declared on this location node.\n\n"
+                    "## ADJACENT CONTINUITY\nPreserve the target's established description and source evidence."
+                )
                 data = await self.agents.run_json(
                     role=f"LOC_ENRICH:{lid}",
                     provider="deepseek",
                     role_prompt_file="location_prompt.md",
-                    source_grid=grid_text,
+                    source_grid=self._source_excerpt_grid(loc),
+                    source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
                     scope=scope,
@@ -254,12 +370,18 @@ class PipelineOrchestrator:
         async def one_prop(p: dict[str, Any]) -> None:
             pid = p.get("id") or "prop_unknown"
             async with self.sem:
-                ctx = f"## TARGET PROP\n{json.dumps(p, ensure_ascii=False)}"
+                ctx = (
+                    f"## DIRECT TARGET\n{json.dumps(p, ensure_ascii=False)}\n\n"
+                    f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}}, ensure_ascii=False)}\n\n"
+                    "## PARTICIPATING ENTITIES\nUse only entity ids already present in the target state/function context.\n\n"
+                    "## ADJACENT CONTINUITY\nTreat existing appearance states as the ordered physical continuity."
+                )
                 data = await self.agents.run_json(
                     role=f"PROP_ENRICH:{pid}",
                     provider="deepseek",
                     role_prompt_file="prop_agent.md",
-                    source_grid=grid_text,
+                    source_grid=self._source_excerpt_grid(p),
+                    source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
                     scope=scope,
@@ -394,22 +516,21 @@ class PipelineOrchestrator:
         by_scene: dict[str, Any] = {}
         from storyatom.graph.normalize import normalize_beats_for_scene
 
-        base_ctx = (
-            "## GRAPH CONTEXT\n"
-            + json.dumps(
-                {
-                    "cast": world.get("cast"),
-                    "locations": world.get("locations"),
-                    "props": world.get("props"),
-                    "narratives": story.get("narratives"),
-                },
-                ensure_ascii=False,
-            )[:80_000]
-        )
-
         async def one_scene(sc: dict[str, Any]) -> None:
             sid = sc.get("id") or "scene_unknown"
             target_beats = self._beat_target(sc, freedom)
+            scene_index = next((i for i, item in enumerate(scenes) if item.get("id") == sid), 0)
+            entity_edges = sc.get("entities") or {}
+            narrative_ids = set(sc.get("narrative_edges") or [])
+            participants = self._world_participants(
+                world,
+                cast_ids=list(entity_edges.get("cast") or []),
+                location_ids=list(entity_edges.get("locations") or []),
+                prop_ids=list(entity_edges.get("props") or []),
+            )
+            narrative_slice = [
+                n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids
+            ]
             async with self.sem:
                 committed: list[dict[str, Any]] = []
                 max_passes = 4
@@ -431,15 +552,18 @@ class PipelineOrchestrator:
                             f"Set has_more if still incomplete."
                         )
                     ctx = (
-                        base_ctx
-                        + f"\n## TARGET SCENE\n{json.dumps(sc, ensure_ascii=False)}\n"
+                        f"## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
+                        f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice}, ensure_ascii=False)}\n\n"
+                        f"## PARTICIPATING ENTITIES\n{json.dumps(participants, ensure_ascii=False)}\n\n"
+                        f"## ADJACENT CONTINUITY\n{json.dumps(self._adjacent_scenes(scenes, scene_index), ensure_ascii=False)}\n"
                         + (f"\n## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n" if committed else "")
                     )
                     data = await self.agents.run_json(
                         role=f"BEAT:{sid}:p{pass_i}",
                         provider="xai",
                         role_prompt_file="beat_agent.md",
-                        source_grid=grid_text,
+                        source_grid=self._source_excerpt_grid(sc),
+                        source_label="ORIGINAL SOURCE EXCERPT GRID",
                         context_block=ctx,
                         freedom=freedom,
                         scope=scope,
@@ -500,17 +624,35 @@ class PipelineOrchestrator:
     async def phase_frames(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
         self.project.update_status(status="running", phase="frames", progress_pct=88)
         world = self.project.read_json(P.GRAPH_WORLD)
+        story = self.project.read_json(P.GRAPH_STORY)
+        scenes_doc = self.project.read_json(P.GRAPH_SCENES)
+        scenes = scenes_doc.get("scenes") or []
+        scene_by_id = {scene.get("id"): scene for scene in scenes}
+        enrichments = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         beats_doc = self.project.read_json(P.GRAPH_BEATS)
         by_scene = beats_doc.get("by_scene") or {}
         frames: list[dict[str, Any]] = []
 
         # Collect events
-        jobs: list[tuple[str, str, dict[str, Any], dict[str, Any]]] = []
+        jobs: list[tuple[str, str, dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]] = []
         for sid, scene_beats in by_scene.items():
+            ordered: list[tuple[dict[str, Any], dict[str, Any]]] = []
             for beat in scene_beats.get("beats") or []:
-                bid = beat.get("id") or ""
                 for ev in beat.get("events") or []:
-                    jobs.append((sid, bid, beat, ev))
+                    ordered.append((beat, ev))
+            for index, (beat, ev) in enumerate(ordered):
+                bid = beat.get("id") or ""
+                jobs.append(
+                    (
+                        sid,
+                        bid,
+                        beat,
+                        ev,
+                        scene_by_id.get(sid) or {"id": sid},
+                        ordered[index - 1][1] if index > 0 else None,
+                        ordered[index + 1][1] if index + 1 < len(ordered) else None,
+                    )
+                )
 
         # If no structured events, synthesize one event per beat
         if not jobs:
@@ -523,28 +665,48 @@ class PipelineOrchestrator:
                         "entities": {},
                         "edges": {},
                     }
-                    jobs.append((sid, bid, beat, synthetic))
+                    jobs.append((sid, bid, beat, synthetic, scene_by_id.get(sid) or {"id": sid}, None, None))
 
         async def one_event(
             sid: str,
             bid: str,
             beat: dict[str, Any],
             ev: dict[str, Any],
+            scene: dict[str, Any],
+            previous_event: dict[str, Any] | None,
+            next_event: dict[str, Any] | None,
         ) -> dict[str, Any] | None:
             eid = ev.get("id") or f"evt_{bid}_001"
             async with self.sem:
+                ev_entities = ev.get("entities") or {}
+                scene_entities = scene.get("entities") or {}
+                cast_ids = [
+                    str(row.get("cast_id"))
+                    for row in (ev_entities.get("present") or [])
+                    if isinstance(row, dict) and row.get("cast_id")
+                ] or list(scene_entities.get("cast") or [])
+                prop_ids = list(ev_entities.get("props_present") or []) or list(scene_entities.get("props") or [])
+                location_ids = [beat.get("location_id")] if beat.get("location_id") else list(scene_entities.get("locations") or [])
+                narrative_ids = set(((ev.get("edges") or {}).get("narratives") or scene.get("narrative_edges") or []))
+                narratives = [n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids]
+                beat_parent = {key: value for key, value in beat.items() if key != "events"}
                 ctx = (
-                    f"## PARENT BEAT\n{json.dumps(beat, ensure_ascii=False)[:20000]}\n"
-                    f"## TARGET EVENT\n{json.dumps(ev, ensure_ascii=False)}\n"
+                    f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
+                    f"## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n\n"
+                    f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
+                    f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
                     f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
-                    f"## CAST/LOC REFS\n{json.dumps({'cast': world.get('cast'), 'locations': world.get('locations'), 'props': world.get('props')}, ensure_ascii=False)[:30000]}"
                 )
+                source_excerpt = self._source_excerpt_grid(ev)
+                if source_excerpt.startswith("(no coordinate excerpt"):
+                    source_excerpt = self._source_excerpt_grid(scene)
                 try:
                     data = await self.agents.run_json(
                         role=f"FRAME:{eid}",
                         provider="deepseek",
                         role_prompt_file="frame_agent.md",
-                        source_grid=grid_text,
+                        source_grid=source_excerpt,
+                        source_label="ORIGINAL SOURCE EXCERPT GRID",
                         context_block=ctx,
                         freedom=freedom,
                         scope=scope,
@@ -608,7 +770,7 @@ class PipelineOrchestrator:
                 return data
 
         results = await asyncio.gather(
-            *[one_event(sid, bid, beat, ev) for sid, bid, beat, ev in jobs],
+            *[one_event(sid, bid, beat, ev, scene, previous_event, next_event) for sid, bid, beat, ev, scene, previous_event, next_event in jobs],
             return_exceptions=True,
         )
         for r in results:

@@ -20,6 +20,7 @@
       <dt>Progress</dt><dd>{{ status.progress_pct }}%</dd>
       <dt>Freedom</dt><dd>{{ status.creative_freedom }}</dd>
       <dt>Scope</dt><dd>{{ status.scope }}</dd>
+      <dt>Phase plan</dt><dd>{{ (status.ordered_phases or [])|join(' → ') }}</dd>
       {% if status.usage_summary %}
       <dt>Tokens</dt>
       <dd>{{ status.usage_summary.total_tokens or 0 }}
@@ -32,6 +33,9 @@
       </dd>
       {% endif %}
     </dl>
+    {% if status.provider_note %}
+    <pre class="error" style="background:#2a2415;color:#ffd28a">{{ status.provider_note }}</pre>
+    {% endif %}
     {% if status.error %}
     <pre class="error">{{ status.error }}</pre>
     {% endif %}

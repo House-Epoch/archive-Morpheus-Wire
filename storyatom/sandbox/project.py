@@ -42,6 +42,7 @@ class SandboxProject:
         *,
         creative_freedom: str = "balanced",
         scope: str = "full-feature",
+        ordered_phases: list[str] | None = None,
         project_id: str | None = None,
     ) -> "SandboxProject":
         sandbox_root = sandbox_root.resolve()
@@ -62,6 +63,7 @@ class SandboxProject:
                 "progress_pct": 0,
                 "creative_freedom": creative_freedom,
                 "scope": scope,
+                "ordered_phases": ordered_phases or ["world", "story", "enrich", "scenes", "beats", "frames", "package"],
                 "created_at": _now(),
                 "updated_at": _now(),
                 "error": None,
