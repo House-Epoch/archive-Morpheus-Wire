@@ -84,22 +84,45 @@ def _expected(
     multi_frame_r2v_verified: bool,
     scopes: Sequence[str] | None = None,
     project_dir: Path | str | None = None,
+    only: Sequence[str] | None = None,
 ) -> tuple[str, ...]:
+    # ``only`` scopes the priced set to the ids a dirty-scoped run will
+    # actually execute, keyed per stage on its natural render unit:
+    # references -> entity ids, frames -> beat ids, pages -> page ids,
+    # clips -> beat ids. ``None`` prices the full stage.
+    wanted = None if only is None else {str(item) for item in only}
+
+    def _in_scope(item_id: str) -> bool:
+        return wanted is None or item_id in wanted
+
     if stage == "references":
         return tuple(
             [
-                *(f"cast:{cast.cast_id}:{state.state_id}" for cast in graph.cast for state in cast.states),
-                *(f"prop:{prop.prop_id}" for prop in graph.props),
-                *(f"location:{location.location_id}" for location in graph.locations),
+                *(
+                    f"cast:{cast.cast_id}:{state.state_id}"
+                    for cast in graph.cast
+                    if _in_scope(cast.cast_id)
+                    for state in cast.states
+                ),
+                *(f"prop:{prop.prop_id}" for prop in graph.props if _in_scope(prop.prop_id)),
+                *(
+                    f"location:{location.location_id}"
+                    for location in graph.locations
+                    if _in_scope(location.location_id)
+                ),
             ]
         )
     if stage == "frames":
-        return tuple(f"grid:{beat.beat_id}" for beat in narrative_beat_order(graph))
+        return tuple(
+            f"grid:{beat.beat_id}"
+            for beat in narrative_beat_order(graph)
+            if _in_scope(beat.beat_id)
+        )
     if stage == "pages":
         # Pages are priced from the same render set media_runtime consumes;
         # empty when comic is not an active scope.
         pages = comic_page_render_set(graph, scopes=_clip_scopes(graph, scopes, project_dir))
-        return tuple(f"page:{page.page_id}" for page in pages)
+        return tuple(f"page:{page.page_id}" for page in pages if _in_scope(page.page_id))
     # Clips are priced from the scope-filtered render selection so spend
     # matches what media_runtime will actually render: empty for mixes with
     # no video deliverable, the trailer_cut subset for film-less trailers.
@@ -109,7 +132,65 @@ def _expected(
         scopes=_clip_scopes(graph, scopes, project_dir),
         project_dir=project_dir,
     )
-    return tuple(f"clip:{item.beat_id}" for item in plan.clips)
+    return tuple(f"clip:{item.beat_id}" for item in plan.clips if _in_scope(item.beat_id))
+
+
+def dirty_only_scope(
+    graph: NarrativeGraphV5,
+    stage: MediaStage,
+    *,
+    multi_frame_r2v_verified: bool = False,
+    scopes: Sequence[str] | None = None,
+    project_dir: Path | str | None = None,
+) -> tuple[str, ...] | None:
+    """The ``only`` id set a ``dirty_only`` render will execute for a stage.
+
+    ``None`` means the run is not dirty-scoped for this stage (no matching
+    records: the runtime either no-ops or degrades to the full operation).
+    Mirrors the per-stage scoping in ``EnsembleMediaRuntime`` so the
+    operator-side plan endpoints price exactly what the runtime demands.
+    """
+    from pipeline.graph.v5.invalidation import dirty_targets
+
+    if stage == "references":
+        records = dirty_targets(graph, "entity")
+        return tuple(sorted(records)) if records else None
+    if stage == "frames":
+        records = dirty_targets(graph, "frame")
+        if not records:
+            return None
+        # The beat is the provider-request unit: one dirty frame prices the
+        # whole beat grid.
+        return tuple(
+            beat.beat_id
+            for beat in narrative_beat_order(graph)
+            if any(
+                frame.beat_id == beat.beat_id and frame.frame_id in records
+                for frame in graph.frames
+            )
+        )
+    if stage == "pages":
+        records = dirty_targets(graph, "page")
+        if not records:
+            return None
+        pages = comic_page_render_set(graph, scopes=_clip_scopes(graph, scopes, project_dir))
+        return tuple(page.page_id for page in pages if page.page_id in records)
+    dirty_frames = dirty_targets(graph, "frame")
+    dirty_clips = dirty_targets(graph, "clip")
+    if not dirty_frames and not dirty_clips:
+        return None
+    plan = scoped_render_plan(
+        graph,
+        multi_frame_r2v_verified=multi_frame_r2v_verified,
+        scopes=_clip_scopes(graph, scopes, project_dir),
+        project_dir=project_dir,
+    )
+    return tuple(
+        item.beat_id
+        for item in plan.clips
+        if f"clip_{item.beat_id}" in dirty_clips
+        or (item.frame_ids and item.frame_ids[0] in dirty_frames)
+    )
 
 
 def stage_spend_required(
@@ -221,12 +302,15 @@ def build_spend_plan(
     multi_frame_r2v_verified: bool = False,
     scopes: Sequence[str] | None = None,
     project_dir: Path | str | None = None,
+    only: Sequence[str] | None = None,
 ) -> MediaSpendPlan:
     """Immutable stage plan; ``scopes``/``project_dir`` scope the clip set.
 
     When ``scopes`` is omitted but ``project_dir`` is given, the active list
     is derived from the on-disk onboarding_config exactly as the media
     runtime derives it, so gate-side and render-side plan hashes agree.
+    ``only`` scopes the priced items to a dirty-scoped run's execution set
+    (see :func:`_expected`); the plan hash covers the scoped expectedItems.
     Check :func:`stage_spend_required` first — a scope mix with no video
     deliverable has no payable clips and raises here.
     """
@@ -237,6 +321,7 @@ def build_spend_plan(
         multi_frame_r2v_verified=multi_frame_r2v_verified,
         scopes=scopes,
         project_dir=project_dir,
+        only=only,
     )
     if not items:
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
@@ -430,6 +515,7 @@ __all__ = [
     "authorize_spend_plan",
     "authorization_database_row",
     "build_spend_plan",
+    "dirty_only_scope",
     "persist_spend_plan",
     "require_spend_authorization",
     "spend_authorization_required",

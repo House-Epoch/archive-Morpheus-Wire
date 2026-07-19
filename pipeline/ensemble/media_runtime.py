@@ -35,7 +35,14 @@ from pipeline.ensemble.spend import (
     spend_authorization_required,
 )
 from pipeline.frame_grid import FrameGridError, build_beat_grid_packet, slice_beat_grid
+from pipeline.graph.v5.dirty import plan_dirty
+from pipeline.graph.v5.invalidation import (
+    clear_legacy_rows,
+    dirty_targets,
+    legacy_rows_present,
+)
 from pipeline.graph.v5.models import (
+    DirtyRecord,
     ExportNode,
     FrameGridArtifact,
     GridTileArtifact,
@@ -71,6 +78,10 @@ class MediaRenderReport:
     expected: list[str] = field(default_factory=list)
     completed: list[str] = field(default_factory=list)
     item_errors: dict[str, str] = field(default_factory=dict)
+    # Dirty-scoped runs: "kind:target_id" records this operation resolved
+    # (report-only — the pydantic graph ledger itself is cleared in place).
+    resolved_dirty: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
     @property
     def complete(self) -> bool:
@@ -89,6 +100,8 @@ class MediaRenderReport:
             "skipped": self.skipped,
             "failures": self.failures,
             "itemErrors": self.item_errors,
+            "resolvedDirty": self.resolved_dirty,
+            "notes": self.notes,
             "complete": self.complete,
         }
 
@@ -185,7 +198,18 @@ class EnsembleMediaRuntime:
         stage: str,
         *,
         multi_frame_r2v_verified: bool = False,
+        only: list[str] | None = None,
     ) -> None:
+        """Demand authorization for exactly the items this run will execute.
+
+        ``only`` threads the dirty-render scope into the plan so a scoped run
+        prices (and records) only its own items. Subset acceptance: an
+        authorization covering a superset of the run's items for the same
+        authoring hash — the full-stage plan for a dirty-scoped run, or the
+        film superset the timeline gate priced for clips — authorizes the
+        run; the scoped plan is then restored as the persisted spend record
+        so reservations reflect actual scope.
+        """
         graph = self._graph()
         scoped: dict[str, Any] = (
             {"scopes": self._active_scopes(), "project_dir": self.project_dir}
@@ -196,6 +220,7 @@ class EnsembleMediaRuntime:
             graph,
             stage,
             multi_frame_r2v_verified=multi_frame_r2v_verified,
+            only=only,
             **scoped,
         )
         persist_spend_plan(self.project_dir, plan)
@@ -203,30 +228,45 @@ class EnsembleMediaRuntime:
             return
         try:
             require_spend_authorization(self.project_dir, plan)
+            return
         except SpendAuthorizationError as exc:
-            if stage != "clips":
-                raise
-            # The timeline gate authorizes clips before phase 5 authors the
-            # trailer_cut selection, so its plan can price the film clip
-            # superset. That superset strictly contains this render set, so
-            # accept it — then restore the actual (smaller) plan as the
-            # persisted spend record.
-            fallback = build_spend_plan(
-                graph,
-                stage,
-                multi_frame_r2v_verified=multi_frame_r2v_verified,
-                scopes=self._active_scopes(),
-            )
-            if fallback.plan_hash == plan.plan_hash or not (
-                set(plan.expected_items) <= set(fallback.expected_items)
-            ):
-                raise
-            try:
-                require_spend_authorization(self.project_dir, fallback)
-            except SpendAuthorizationError:
+            fallbacks: list[Any] = []
+            if only is not None:
+                fallbacks.append(
+                    build_spend_plan(
+                        graph,
+                        stage,
+                        multi_frame_r2v_verified=multi_frame_r2v_verified,
+                        **scoped,
+                    )
+                )
+            if stage == "clips":
+                # The timeline gate authorizes clips before phase 5 authors
+                # the trailer_cut selection, so its plan can price the film
+                # clip superset.
+                fallbacks.append(
+                    build_spend_plan(
+                        graph,
+                        stage,
+                        multi_frame_r2v_verified=multi_frame_r2v_verified,
+                        scopes=self._active_scopes(),
+                    )
+                )
+            for fallback in fallbacks:
+                if fallback.plan_hash == plan.plan_hash:
+                    continue
+                if fallback.authoring_hash != plan.authoring_hash:
+                    continue
+                if not set(plan.expected_items) <= set(fallback.expected_items):
+                    continue
+                try:
+                    require_spend_authorization(self.project_dir, fallback)
+                except SpendAuthorizationError:
+                    continue
                 persist_spend_plan(self.project_dir, plan)
-                raise exc from None
+                return
             persist_spend_plan(self.project_dir, plan)
+            raise exc from None
 
     def _style(self) -> tuple[str, str]:
         project = self._graph().project
@@ -257,19 +297,185 @@ class EnsembleMediaRuntime:
             shutil.move(str(source), str(target))
         return target
 
+    @staticmethod
+    def _version_aside(target: Path) -> None:
+        """Move a superseded artifact to a versioned sibling (never delete)."""
+        if not target.exists():
+            return
+        import time
+
+        stamp = time.strftime("%Y%m%d%H%M%S")
+        sibling = target.with_name(f"{target.stem}_replaced_{stamp}{target.suffix}")
+        counter = 1
+        while sibling.exists():
+            sibling = target.with_name(
+                f"{target.stem}_replaced_{stamp}_{counter}{target.suffix}"
+            )
+            counter += 1
+        shutil.move(str(target), str(sibling))
+
+    def _resolve_dirty_scope(
+        self,
+        report: MediaRenderReport,
+        graph: NarrativeGraphV5,
+        *,
+        operation: str,
+        kind: str,
+        dirty_only: bool,
+    ) -> tuple[dict[str, Any], bool]:
+        """Return (records-in-scope, degrade-to-full) for a dirty_only run.
+
+        Backfill rule for in-flight projects: legacy pipelineInvalidations
+        rows with an empty graph ledger degrade to the full operation (and
+        the caller clears the consumed phase row on success) — no guessing
+        coarse rows into fake node records, no double render.
+        """
+        if not dirty_only:
+            return {}, False
+        records = dirty_targets(graph, kind)
+        if records:
+            return records, False
+        if legacy_rows_present(self.project_dir, operation):
+            report.notes.append(
+                "dirty_only degraded to full render: legacy invalidation rows "
+                "present with an empty graph.dirty ledger"
+            )
+            return {}, True
+        report.notes.append(f"dirty_only: no dirty {kind} records; nothing to render")
+        return {}, False
+
+    def _finalize_dirty_ledger(
+        self,
+        report: MediaRenderReport,
+        graph: NarrativeGraphV5,
+        resolved: list[tuple[str, str]],
+    ) -> None:
+        """union(disk dirty, memory dirty) - resolved, before the closing save.
+
+        A render runs for minutes while concurrent producers mark_dirty
+        against the on-disk graph; the closing ``pipeline._save_graph()``
+        writes the in-memory graph blind, so the on-disk ledger is re-merged
+        here (semantics matching ``invalidation.clear_resolved_records``:
+        subtract exactly the resolved pairs, never wholesale). This shrinks
+        the lost-update window from render-duration to the moment between
+        this read and the atomic write.
+        """
+        disk: list[DirtyRecord] = []
+        graph_path = getattr(self.pipeline, "graph_path", None)
+        try:
+            if graph_path is not None:
+                payload = json.loads(Path(graph_path).read_text(encoding="utf-8"))
+                disk = [
+                    DirtyRecord.model_validate(item)
+                    for item in payload.get("dirty") or []
+                    if isinstance(item, dict)
+                ]
+        except (OSError, ValueError):
+            disk = []
+        drop = set(resolved)
+        merged = {(item.kind, item.target_id): item for item in disk}
+        merged.update({(item.kind, item.target_id): item for item in graph.dirty})
+        graph.dirty = [
+            item for item in merged.values() if (item.kind, item.target_id) not in drop
+        ]
+        if drop:
+            report.resolved_dirty.extend(
+                sorted(f"{kind}:{target}" for kind, target in drop)
+            )
+
+    def _plan_beat_downstream(
+        self, graph: NarrativeGraphV5, beat: Any, beat_frames: list[Any]
+    ) -> None:
+        """Merge clip/page records for a beat whose contact sheet re-rendered.
+
+        The invalidation is a property of what the frames run chose to
+        re-render (beat atomicity), not of the edit graph — plan_dirty stays
+        minimal-downstream. The hero sibling fans out to the beat's clip;
+        pages are matched on their effective panel set
+        (``page_panel_frame_ids``) so fallback-paged comics with empty
+        ``frame_ids`` are reached too. Rides the same mutation the closing
+        save persists.
+        """
+        reason = f"beat_contact_sheet_rerendered:{beat.beat_id}"
+        downstream: dict[tuple[str, str], DirtyRecord] = {}
+        for frame in beat_frames:
+            for record in plan_dirty(
+                graph, kind="frame", target_id=frame.frame_id, reason=reason
+            ):
+                if record.kind != "frame":
+                    downstream[(record.kind, record.target_id)] = record
+        clip_id = f"clip_{beat.beat_id}"
+        clip_planned = (
+            any(clip.beat_id == beat.beat_id for clip in graph.video_clips)
+            or beat.clip.status != "pending"
+            or bool(beat.clip.asset_ref)
+        )
+        if clip_planned:
+            downstream[("clip", clip_id)] = DirtyRecord(
+                kind="clip", target_id=clip_id, reason=reason, source_id=beat.beat_id
+            )
+        rerendered = {frame.frame_id for frame in beat_frames}
+        for page in graph.pages:
+            if rerendered & set(page_panel_frame_ids(graph, page)):
+                downstream[("page", page.page_id)] = DirtyRecord(
+                    kind="page",
+                    target_id=page.page_id,
+                    reason=reason,
+                    source_id=beat.beat_id,
+                )
+        if downstream:
+            merged = {(item.kind, item.target_id): item for item in graph.dirty}
+            merged.update(downstream)
+            graph.dirty = list(merged.values())
+
     # ── references (R-REF-CAST / R-REF-PROP / R-REF-LOC) ────────────────
 
-    async def render_references(self) -> MediaRenderReport:
-        self._check_spend("references")
+    async def render_references(self, *, dirty_only: bool = False) -> MediaRenderReport:
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
-        total = sum(max(1, len(cast.states)) for cast in graph.cast)
-        total += len(graph.props) + len(graph.locations)
+        dirty_entities, degrade = self._resolve_dirty_scope(
+            report, graph, operation="references", kind="entity", dirty_only=dirty_only
+        )
+        if dirty_only and not degrade and not dirty_entities:
+            return report
+        only = set(dirty_entities) if dirty_entities else None
+        self._check_spend("references", only=sorted(only) if only is not None else None)
+        # Degrade means the legacy row declared every output stale: force the
+        # full re-render (version superseded artifacts aside) so consuming
+        # the row is legitimate — never a free clear.
+        force = only is not None or degrade
+        total = sum(
+            max(1, len(cast.states))
+            for cast in graph.cast
+            if only is None or cast.cast_id in only
+        )
+        total += sum(1 for prop in graph.props if only is None or prop.prop_id in only)
+        total += sum(
+            1 for location in graph.locations if only is None or location.location_id in only
+        )
         progress = _RenderProgress(4, "references", "Rendering entity references", total)
-        await self._render_cast_references(report, progress)
-        await self._render_prop_references(report, progress)
-        await self._render_location_references(report, progress)
+        await self._render_cast_references(report, progress, only=only, force=force)
+        await self._render_prop_references(report, progress, only=only, force=force)
+        await self._render_location_references(report, progress, only=only, force=force)
+        resolved: list[tuple[str, str]] = []
+        if only is not None:
+            failed = {
+                item.split(":", 2)[1] for item in report.failures if ":" in item
+            }
+            entity_ids = {
+                *(cast.cast_id for cast in graph.cast),
+                *(prop.prop_id for prop in graph.props),
+                *(location.location_id for location in graph.locations),
+            }
+            resolved = [
+                ("entity", target)
+                for target in only
+                if target in entity_ids and target not in failed
+            ]
+        self._finalize_dirty_ledger(report, graph, resolved)
         self.pipeline._save_graph()
+        if degrade and report.complete:
+            clear_legacy_rows(self.project_dir, "references")
         return report
 
     def _cast_prompt(self, cast: Any, state: Any) -> str:
@@ -294,19 +500,29 @@ class EnsembleMediaRuntime:
         self,
         report: MediaRenderReport,
         progress: _RenderProgress | None = None,
+        *,
+        only: set[str] | None = None,
+        force: bool = False,
     ) -> None:
         graph = self._graph()
         media_style, _ = self._style()
         for cast in graph.cast:
+            if only is not None and cast.cast_id not in only:
+                continue
             base_state = cast.states[0] if cast.states else None
             if progress:
                 progress.start(kind="cast", item_id=cast.cast_id, action="reference")
             composite_rel = f"cast/composites/{cast.cast_id}_ref.png"
             composite = self.project_dir / composite_rel
+            if force:
+                # Dirty re-render: version the superseded base aside, then
+                # rebuild base first so states re-derive img2img from it
+                # (northstar base -> states trickle).
+                self._version_aside(composite)
             # The graph record is the idempotency authority: the worker's
             # unlink-after-sync removes local media once published, so a
             # missing file with a recorded artifact id means "done".
-            already_recorded = bool(
+            already_recorded = not force and bool(
                 base_state is not None
                 and composite_rel in base_state.reference_artifact_ids
             )
@@ -344,7 +560,11 @@ class EnsembleMediaRuntime:
                 variant = self.project_dir / variant_rel
                 if progress:
                     progress.start(kind="cast_state", item_id=f"{cast.cast_id}:{state.state_id}", action="reference")
-                if not variant.exists() and variant_rel not in state.reference_artifact_ids:
+                if force:
+                    self._version_aside(variant)
+                if force or (
+                    not variant.exists() and variant_rel not in state.reference_artifact_ids
+                ):
                     handler = self._handler("cast_image")
                     async with handler:
                         output = await handler.generate(
@@ -391,16 +611,23 @@ class EnsembleMediaRuntime:
         self,
         report: MediaRenderReport,
         progress: _RenderProgress | None = None,
+        *,
+        only: set[str] | None = None,
+        force: bool = False,
     ) -> None:
         graph = self._graph()
         media_style, style = self._style()
         template = read_prompt_module("shared/R_templates/ref_prop.md")
         for prop in graph.props:
+            if only is not None and prop.prop_id not in only:
+                continue
             target_rel = f"props/generated/{prop.prop_id}.png"
             target = self.project_dir / target_rel
             if progress:
                 progress.start(kind="prop", item_id=prop.prop_id, action="reference")
-            already_recorded = bool(
+            if force:
+                self._version_aside(target)
+            already_recorded = not force and bool(
                 prop.states and target_rel in prop.states[0].reference_artifact_ids
             )
             if target.exists() or already_recorded:
@@ -453,13 +680,18 @@ class EnsembleMediaRuntime:
         self,
         report: MediaRenderReport,
         progress: _RenderProgress | None = None,
+        *,
+        only: set[str] | None = None,
+        force: bool = False,
     ) -> None:
         graph = self._graph()
         media_style, _ = self._style()
         for location in graph.locations:
+            if only is not None and location.location_id not in only:
+                continue
             if progress:
                 progress.start(kind="location", item_id=location.location_id, action="reference")
-            if location.camera_views and all(
+            if not force and location.camera_views and all(
                 view.asset_path for view in location.camera_views
             ):
                 report.skipped.append(f"location:{location.location_id}")
@@ -594,6 +826,8 @@ class EnsembleMediaRuntime:
         graph: NarrativeGraphV5,
         beat: Any,
         frames: list[Any],
+        *,
+        force: bool = False,
     ) -> dict[str, str]:
         """Generate and slice the one required 2x4 contact sheet for a beat."""
         if len(frames) != 6:
@@ -616,6 +850,8 @@ class EnsembleMediaRuntime:
             allow_description_fallback=graph.spatial_world.status == "failed",
         )
         grid_path = self.project_dir / f"frames/grids/{beat.beat_id}_4k_grid.png"
+        if force:
+            self._version_aside(grid_path)
         if not grid_path.exists():
             handler = self._handler("frame")
             async with handler:
@@ -679,10 +915,15 @@ class EnsembleMediaRuntime:
         ]
         return sliced
 
-    async def render_frames(self) -> MediaRenderReport:
-        self._check_spend("frames")
+    async def render_frames(self, *, dirty_only: bool = False) -> MediaRenderReport:
         report = MediaRenderReport(operation="frame_generation")
         graph = self._graph()
+        dirty_frames, degrade = self._resolve_dirty_scope(
+            report, graph, operation="frames", kind="frame", dirty_only=dirty_only
+        )
+        scoped = bool(dirty_frames) and not degrade
+        if dirty_only and not degrade and not dirty_frames:
+            return report
         # Render every deterministic camera candidate in beat order. The
         # timeline selection is a playback/hero decision and may contain only
         # two curated frames; it must not reduce the six-frame contact sheet
@@ -691,13 +932,45 @@ class EnsembleMediaRuntime:
             beat.beat_id: [frame for frame in graph.frames if frame.beat_id == beat.beat_id]
             for beat in narrative_beat_order(graph)
         }
-        frames = [frame for beat in narrative_beat_order(graph) for frame in frames_by_beat[beat.beat_id]]
+        target_beats = list(narrative_beat_order(graph))
+        if scoped:
+            # The beat is the provider-request unit: the 2x4 contact sheet is
+            # atomic, so one dirty frame re-renders the whole beat grid and
+            # sibling frames refresh with it.
+            target_beats = [
+                beat
+                for beat in target_beats
+                if any(frame.frame_id in dirty_frames for frame in frames_by_beat[beat.beat_id])
+            ]
+            if not target_beats:
+                report.notes.append(
+                    "dirty_only: no beats match the dirty frame records"
+                )
+                return report
+            for beat in target_beats:
+                dirty_in_beat = sorted(
+                    frame.frame_id
+                    for frame in frames_by_beat[beat.beat_id]
+                    if frame.frame_id in dirty_frames
+                )
+                report.notes.append(
+                    f"beat {beat.beat_id}: full six-frame contact sheet re-rendered "
+                    f"(dirty frames {', '.join(dirty_in_beat)}); sibling frames refresh too"
+                )
+        self._check_spend(
+            "frames",
+            only=[beat.beat_id for beat in target_beats] if scoped else None,
+        )
+        frames = [frame for beat in target_beats for frame in frames_by_beat[beat.beat_id]]
         report.expected = [f"frame:{frame.frame_id}" for frame in frames]
         progress = _RenderProgress(5, "frames", "Rendering composed frames", len(frames))
-        for beat in narrative_beat_order(graph):
+        resolved: list[tuple[str, str]] = []
+        for beat in target_beats:
             beat_frames = frames_by_beat[beat.beat_id]
             try:
-                grid_output = await self._render_beat_grid(graph, beat, beat_frames)
+                grid_output = await self._render_beat_grid(
+                    graph, beat, beat_frames, force=scoped or degrade
+                )
                 for frame in beat_frames:
                     progress.start(kind="frame", item_id=frame.frame_id, action="generate")
                     frame.image_artifact_id = grid_output[frame.frame_id]
@@ -709,6 +982,18 @@ class EnsembleMediaRuntime:
                         status="succeeded",
                         path=frame.image_artifact_id,
                     )
+                if scoped:
+                    # The grid rewrite replaced every sibling image in place
+                    # (including the clip hero), so plan the clip/page
+                    # downstream the beat-atomic re-render actually
+                    # invalidated. Frame records themselves are consumed
+                    # below — siblings refreshed with the grid.
+                    self._plan_beat_downstream(graph, beat, beat_frames)
+                    resolved.extend(
+                        ("frame", frame.frame_id)
+                        for frame in beat_frames
+                        if frame.frame_id in dirty_frames
+                    )
             except (MediaRuntimeError, FrameGridError, OSError, ValueError) as exc:
                 for frame in beat_frames:
                     item_id = f"frame:{frame.frame_id}"
@@ -719,7 +1004,10 @@ class EnsembleMediaRuntime:
                         status="failed",
                         error_type="grid_contract",
                     )
+        self._finalize_dirty_ledger(report, graph, resolved)
         self.pipeline._save_graph()
+        if degrade and report.complete:
+            clear_legacy_rows(self.project_dir, "frames")
         return report
 
     # ── comic pages (Stage 6 comic scope: composed page renders) ────────
@@ -800,22 +1088,39 @@ class EnsembleMediaRuntime:
                     refs.append(path)
         return list(dict.fromkeys(refs))
 
-    async def render_pages(self) -> MediaRenderReport:
+    async def render_pages(self, *, dirty_only: bool = False) -> MediaRenderReport:
         """Compose approved beat frames into rendered comic pages (northstar Stage 6)."""
         report = MediaRenderReport(operation="page_generation")
         graph = self._graph()
         scopes = self._active_scopes()
-        pages = comic_page_render_set(graph, scopes=scopes)
-        if not pages:
+        planned = comic_page_render_set(graph, scopes=scopes)
+        if not planned:
             report.fail(
                 "pages:plan",
                 f"scopes {list(scopes)!r} plan no comic pages; comic scope inactive or unpaged",
             )
             return report
-        self._check_spend("pages")
+        dirty_pages, degrade = self._resolve_dirty_scope(
+            report, graph, operation="pages", kind="page", dirty_only=dirty_only
+        )
+        scoped = dirty_only and not degrade
+        if scoped and not dirty_pages:
+            return report
+        pages = planned
+        if scoped:
+            pages = [page for page in planned if page.page_id in dirty_pages]
+            if not pages:
+                report.notes.append(
+                    "dirty_only: no planned pages match the dirty page records"
+                )
+                return report
+        self._check_spend(
+            "pages",
+            only=[page.page_id for page in pages] if scoped else None,
+        )
         # Zero-panel pages are excluded from the paid render set but never
         # silently: they surface in the report and the export index.
-        rendered_ids = {page.page_id for page in pages}
+        rendered_ids = {page.page_id for page in planned}
         report.skipped.extend(
             f"page:{page.page_id} (no panels)"
             for page in graph.pages
@@ -825,11 +1130,20 @@ class EnsembleMediaRuntime:
         frames = {frame.frame_id: frame for frame in graph.frames}
         graph_pages = {page.page_id: page for page in graph.pages}
         progress = _RenderProgress(6, "pages", "Rendering comic pages", len(pages))
+        resolved: list[tuple[str, str]] = []
         for page in pages:
             progress.start(kind="page", item_id=page.page_id, action="generate")
             target_rel = f"comic/pages/{page.page_id}.png"
             target = self.project_dir / target_rel
             node = graph_pages.get(page.page_id)
+            if scoped or degrade:
+                # Dirty page (or a degrade run consuming a legacy row that
+                # declared every page stale): flip the recorded status stale
+                # and version the old render aside so the skip guard cannot
+                # shortcut it.
+                if node is not None and node.render_status == "complete":
+                    node.render_status = "stale"
+                self._version_aside(target)
             already_recorded = bool(
                 node is not None
                 and node.media_artifact_id == target_rel
@@ -900,33 +1214,75 @@ class EnsembleMediaRuntime:
             node.media_artifact_id = target_rel
             node.render_status = "complete"
             report.completed.append(f"page:{page.page_id}")
+            if scoped and page.page_id in dirty_pages:
+                resolved.append(("page", page.page_id))
             progress.finish(
                 kind="page",
                 item_id=page.page_id,
                 status="succeeded",
                 path=target_rel,
             )
+        self._finalize_dirty_ledger(report, graph, resolved)
         self.pipeline._save_graph()
+        if degrade and report.complete:
+            clear_legacy_rows(self.project_dir, "pages")
         return report
 
     # ── clips (Phase 5 plan execution) ──────────────────────────────────
 
-    async def render_clips(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
+    async def render_clips(
+        self,
+        *,
+        multi_frame_r2v_verified: bool = False,
+        dirty_only: bool = False,
+    ) -> MediaRenderReport:
         report = MediaRenderReport(operation="video_generation")
         graph = self._graph()
+        # A dirty hero frame also invalidates its beat's clip even before the
+        # frame->clip downstream record lands (safety union per the edit tree).
+        dirty_frames = dirty_targets(graph, "frame") if dirty_only else {}
+        dirty_clips: dict[str, Any] = {}
+        degrade = False
+        if dirty_only and dirty_frames:
+            dirty_clips = dirty_targets(graph, "clip")
+        elif dirty_only:
+            dirty_clips, degrade = self._resolve_dirty_scope(
+                report, graph, operation="clips", kind="clip", dirty_only=True
+            )
+        scoped = dirty_only and not degrade
+        if scoped and not dirty_clips and not dirty_frames:
+            return report
         plan = self._phase5_render_plan(
             multi_frame_r2v_verified=multi_frame_r2v_verified,
         )
+        clip_plans = list(plan.clips)
+        if scoped:
+            clip_plans = [
+                item
+                for item in clip_plans
+                if f"clip_{item.beat_id}" in dirty_clips
+                or (item.frame_ids and item.frame_ids[0] in dirty_frames)
+            ]
+            if not clip_plans:
+                report.notes.append(
+                    "dirty_only: no planned clips match the dirty clip/frame records"
+                )
+                return report
         # Scope mixes with no video deliverable (comic-only) render no clips,
         # so they must not demand — or persist — a clip spend plan.
-        if plan.clips:
-            self._check_spend("clips", multi_frame_r2v_verified=multi_frame_r2v_verified)
-        report.expected = [f"clip:{item.beat_id}" for item in plan.clips]
+        if clip_plans:
+            self._check_spend(
+                "clips",
+                multi_frame_r2v_verified=multi_frame_r2v_verified,
+                only=[item.beat_id for item in clip_plans] if scoped else None,
+            )
+        report.expected = [f"clip:{item.beat_id}" for item in clip_plans]
         dialogue = {item.dialogue_id: item for item in graph.dialogue}
         beats = {beat.beat_id: beat for beat in graph.beats}
         existing_clips = {clip.clip_id: clip for clip in graph.video_clips}
-        progress = _RenderProgress(6, "clips", "Rendering video clips", len(plan.clips))
-        for clip_plan in plan.clips:
+        progress = _RenderProgress(6, "clips", "Rendering video clips", len(clip_plans))
+        resolved: list[tuple[str, str]] = []
+        for clip_plan in clip_plans:
             progress.start(kind="clip", item_id=clip_plan.beat_id, action="generate")
             beat = beats.get(clip_plan.beat_id)
             if beat is None or not clip_plan.frame_ids:
@@ -951,6 +1307,14 @@ class EnsembleMediaRuntime:
                 continue
             clip_id = f"clip_{clip_plan.beat_id}"
             target_rel = f"video/clips/{hero_frame_id}.mp4"
+            if scoped or degrade:
+                # Dirty clip (or a degrade run consuming a legacy row that
+                # declared every clip stale): reset the recorded status and
+                # version the old asset aside so the skip guard below cannot
+                # shortcut it.
+                if beat.clip.status == "complete":
+                    beat.clip.status = "stale"
+                self._version_aside(self.project_dir / target_rel)
             if beat.clip.status == "complete" or (self.project_dir / target_rel).exists():
                 report.skipped.append(target_rel)
             else:
@@ -1028,7 +1392,12 @@ class EnsembleMediaRuntime:
                 path=target_rel,
             )
             report.completed.append(f"clip:{clip_plan.beat_id}")
+            if scoped and clip_id in dirty_clips:
+                resolved.append(("clip", clip_id))
+        self._finalize_dirty_ledger(report, graph, resolved)
         self.pipeline._save_graph()
+        if degrade and report.complete:
+            clear_legacy_rows(self.project_dir, "clips")
         return report
 
     async def render_export(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
@@ -1139,6 +1508,7 @@ class EnsembleMediaRuntime:
             # comic outputs and vice versa.
             graph_dirty = await self._export_comic(graph, report, scopes) or graph_dirty
         if graph_dirty:
+            self._finalize_dirty_ledger(report, graph, [])
             self.pipeline._save_graph()
         return report
 
@@ -1230,19 +1600,25 @@ RENDER_OPERATIONS = ("references", "frames", "clips", "pages", "export")
 def run_render_operation(pipeline: Any, operation: str, **kwargs: Any) -> MediaRenderReport:
     """Synchronous entry point used by the ensemble CLI/worker bridge."""
     runtime = EnsembleMediaRuntime(pipeline)
+    # Opt-in dirty scoping: never the default, so the smoke lane's full
+    # renders (and its stage-check/agent-call assertions) are untouched.
+    dirty_only = bool(kwargs.get("dirty_only", False))
     if operation == "references":
-        return asyncio.run(runtime.render_references())
+        return asyncio.run(runtime.render_references(dirty_only=dirty_only))
     if operation == "frames":
-        return asyncio.run(runtime.render_frames())
+        return asyncio.run(runtime.render_frames(dirty_only=dirty_only))
     if operation == "pages":
-        return asyncio.run(runtime.render_pages())
+        return asyncio.run(runtime.render_pages(dirty_only=dirty_only))
     if operation == "clips":
         return asyncio.run(
             runtime.render_clips(
-                multi_frame_r2v_verified=bool(kwargs.get("multi_frame_r2v_verified", False))
+                multi_frame_r2v_verified=bool(kwargs.get("multi_frame_r2v_verified", False)),
+                dirty_only=dirty_only,
             )
         )
     if operation == "export":
+        # Export has no dirty scope: it recomputes from clip status and fails
+        # loudly on missing complete clips when an upstream record is unresolved.
         return asyncio.run(
             runtime.render_export(
                 multi_frame_r2v_verified=bool(kwargs.get("multi_frame_r2v_verified", False))

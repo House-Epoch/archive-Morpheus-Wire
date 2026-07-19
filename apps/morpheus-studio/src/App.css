@@ -17583,6 +17583,33 @@ button.outline-section-item {
   line-height: 1.5;
   overflow: auto;
 }
+.edit-media-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.edit-media-preset-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.edit-media-preset-chip:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+.edit-media-preset-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .edit-media-modal-prompt:focus {
   outline: none;
   border-color: var(--accent-border);

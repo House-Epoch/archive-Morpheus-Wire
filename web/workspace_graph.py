@@ -97,13 +97,19 @@ def patch_graph_node(
     if not isinstance(updates, dict):
         raise ValueError("Graph updates must be an object")
 
+    # The direct-graph choke point plans DirtyRecords AND emits the legacy
+    # workspace phase-row projection; the local mark_pipeline_invalidation
+    # calls below then only run for legacy manifest projects (no double rows).
     direct_updated = patch_direct_graph_node(
         project_dir,
         node_type,
         node_id,
         updates,
         reason=f"{modified_by}_graph_patch",
+        source=modified_by,
+        emit_projection=not suppress_invalidation,
     )
+    direct_projection_emitted = direct_updated is not None and not suppress_invalidation
 
     collection_name = graph_collection_name(node_type)
     from pipeline.graph.runtime_state import save_graph_projection
@@ -137,7 +143,7 @@ def patch_graph_node(
     )
     if collection_name in {"cast", "locations", "props"}:
         record_review_entity_change(project_dir, node_type, node_id, action="updated")
-        if not suppress_invalidation:
+        if not suppress_invalidation and not direct_projection_emitted:
             mark_pipeline_invalidation(
                 project_dir,
                 4,
@@ -147,6 +153,8 @@ def patch_graph_node(
                 subject_id=node_id,
                 clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
             )
+    elif not suppress_invalidation and direct_projection_emitted:
+        pass
     elif not suppress_invalidation and collection_name in {"scenes", "dialogue"}:
         mark_pipeline_invalidation(
             project_dir,

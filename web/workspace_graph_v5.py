@@ -10,6 +10,12 @@ from typing import Any
 
 from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_ENGINE_ALIASES, uses_ensemble_engine
 from pipeline.graph.v5.dirty import plan_dirty
+from pipeline.graph.v5.invalidation import (
+    SPATIAL_FIELD_CASCADE,
+    emit_spatial_projection,
+    emit_workspace_projection,
+    merge_dirty,
+)
 from pipeline.graph.v5.models import (
     CastNode,
     LocationNode,
@@ -623,6 +629,8 @@ def patch_direct_graph_node(
     updates: dict[str, Any],
     *,
     reason: str,
+    source: str = "ui",
+    emit_projection: bool = False,
 ) -> dict[str, Any] | None:
     graph = _direct_model(project_dir)
     if graph is None:
@@ -667,6 +675,7 @@ def patch_direct_graph_node(
     collection[index] = existing.__class__.model_validate(merged)
     updated_graph = graph.model_copy(update={collection_name: collection})
     if collection_name == "dialogue":
+        root_kind = "scene"
         dirty = [
             record
             for scene in updated_graph.scenes
@@ -679,16 +688,41 @@ def patch_direct_graph_node(
             )
         ]
     else:
-        dirty_kind = (
+        root_kind = (
             "entity"
             if collection_name in {"cast", "locations", "props"}
             else collection_name.rstrip("s")
         )
-        dirty = plan_dirty(updated_graph, kind=dirty_kind, target_id=node_id, reason=reason)
-    existing_dirty = {(item.kind, item.target_id): item for item in updated_graph.dirty}
-    existing_dirty.update({(item.kind, item.target_id): item for item in dirty})
-    updated_graph = updated_graph.model_copy(update={"dirty": list(existing_dirty.values())})
+        dirty = plan_dirty(updated_graph, kind=root_kind, target_id=node_id, reason=reason)
+    updated_graph = merge_dirty(updated_graph, dirty)
     saved = _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(updated_graph))
+    if emit_projection:
+        # Legacy reason strings kept verbatim so the phase-row consumers
+        # (phase3_graph_builder, phase6_video_driver, sidecar catchup) see
+        # exactly the rows patch_graph_node emitted before convergence.
+        emit_workspace_projection(
+            project_dir,
+            kind=root_kind,
+            reason="entity_graph_updated" if root_kind == "entity" else "graph_downstream_updated",
+            source=source,
+            subject_type=node_type,
+            subject_id=node_id,
+        )
+    if collection_name == "scenes":
+        before = existing.model_dump(mode="json")
+        for field in sorted(set(authored_updates) & set(SPATIAL_FIELD_CASCADE)):
+            emit_spatial_projection(
+                project_dir,
+                scene_id=node_id,
+                field_hints=(field,),
+                old_value=before.get(field),
+                new_value=authored_updates.get(field),
+                frame_ids=tuple(
+                    frame.frame_id
+                    for frame in updated_graph.frames
+                    if frame.scene_id == node_id
+                ),
+            )
     saved_collection = getattr(saved, collection_name)
     return next(item for item in saved_collection if getattr(item, id_field) == node_id).model_dump(mode="json")
 

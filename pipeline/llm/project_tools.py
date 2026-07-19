@@ -4794,6 +4794,7 @@ def make_project_tool_executor(
         }
 
         # 1. Node property updates (description, state variant text, name...).
+        node_before = get_graph_node(project_root, kind, target) or {}
         if updates:
             patch_graph_node(
                 project_root, kind, target, dict(updates), modified_by="morpheus_apply_mode"
@@ -4881,18 +4882,61 @@ def make_project_tool_executor(
             new_ref_rel = str(node.get(pointer_field) or "").strip()
         report["reference_path"] = new_ref_rel
 
-        # 3. Scope: every frame showing the entity (optionally one state/scene).
-        frames_payload = json.loads(
-            _find_frames_with_entity(kind, target, scene_id=scene_id)
-        )
-        frames = list(frames_payload.get("frames") or [])
+        # 3. Scope: on direct-graph projects the authoritative scope is the
+        # graph-v5 dirty ledger (records planned by the node patch above,
+        # filtered to this entity's provenance). The entity sweep stays as
+        # the legacy-manifest fallback and as the safety net when the ledger
+        # carries no records for this entity.
+        direct_graph_model = None
+        matched_ids: list[str] = []
         wanted_state = str(state_tag or "").strip().lower()
-        if wanted_state:
-            frames = [
-                f for f in frames
-                if wanted_state in str(f.get("detail") or "").strip().lower()
-            ]
-        matched_ids = [str(f.get("frame_id")) for f in frames if f.get("frame_id")]
+        if is_direct_graph(load_graph_v5(project_root)):
+            from pipeline.graph.v5.invalidation import dirty_targets
+            from pipeline.graph.v5.models import NarrativeGraphV5
+
+            try:
+                direct_graph_model = NarrativeGraphV5.model_validate(
+                    load_graph_v5(project_root)
+                )
+            except Exception:  # noqa: BLE001 - fall back to the sweep on any load fault
+                direct_graph_model = None
+            if direct_graph_model is not None:
+                frame_records = dirty_targets(direct_graph_model, "frame")
+                # scene_id filters on the owning beat, matching the legacy
+                # sweep's beat-keyed scope contract. state_tag filters on the
+                # frame's state binding for this entity (mirroring the
+                # sweep's per-frame state semantics; locations bind no states
+                # and correctly match nothing).
+                scene_filter = str(scene_id or "").strip()
+                matched_ids = [
+                    frame.frame_id
+                    for frame in direct_graph_model.frames
+                    if frame.frame_id in frame_records
+                    and frame_records[frame.frame_id].source_id == target
+                    and (not scene_filter or frame.beat_id == scene_filter)
+                    and (
+                        not wanted_state
+                        or any(
+                            binding.entity_id == target
+                            and wanted_state in str(binding.state_id).strip().lower()
+                            for binding in frame.bound_states
+                        )
+                    )
+                ]
+        if matched_ids:
+            report["frame_scope_source"] = "graph_dirty_records"
+        else:
+            frames_payload = json.loads(
+                _find_frames_with_entity(kind, target, scene_id=scene_id)
+            )
+            frames = list(frames_payload.get("frames") or [])
+            if wanted_state:
+                frames = [
+                    f for f in frames
+                    if wanted_state in str(f.get("detail") or "").strip().lower()
+                ]
+            matched_ids = [str(f.get("frame_id")) for f in frames if f.get("frame_id")]
+            report["frame_scope_source"] = "entity_sweep_fallback"
         report["frames_matched"] = matched_ids
         scoped_ids = matched_ids[: max(0, int(max_frames))]
         report["frames_beyond_max"] = matched_ids[len(scoped_ids):]
@@ -4906,10 +4950,16 @@ def make_project_tool_executor(
         edit_handler = tool_map.get("edit_frame")
         if edit_handler is None:
             raise RuntimeError("edit_frame media tool is unavailable in this executor")
-        prompt = str(frame_edit_prompt or "").strip() or (
-            f"Update {target} in this frame to exactly match the attached reference image "
-            f"(the entity's current canonical look). Change nothing else about the composition."
-        )
+        prompt = str(frame_edit_prompt or "").strip()
+        if not prompt:
+            prompt = _default_propagation_prompt(
+                kind,
+                target,
+                node_before=node_before,
+                updates=updates,
+                reference_changed=bool(new_ref_rel)
+                and (bool(str(reference_edit_prompt or "").strip()) or regenerate_reference),
+            )
         edited: list[dict[str, Any]] = []
         failed: list[dict[str, Any]] = []
         for fid in scoped_ids:
@@ -4927,6 +4977,14 @@ def make_project_tool_executor(
                     if result.get("error"):
                         entry["failure"] = str(result["error"])
                 (edited if entry.get("committed") else failed).append(entry)
+                if entry.get("committed") and direct_graph_model is not None:
+                    # Converged consumer: a committed frame edit resolves that
+                    # frame's dirty record so a later dirty-scoped render does
+                    # not edit the same frame twice. The clip/page downstream
+                    # records stay for the video/pages lane.
+                    from pipeline.graph.v5.invalidation import clear_resolved_records
+
+                    clear_resolved_records(project_root, [("frame", fid)])
             except Exception as exc:  # noqa: BLE001 — keep sweeping, report at the end
                 failed.append({"frame_id": fid, "failure": f"{type(exc).__name__}: {exc}"})
         report["frames_edited"] = edited
@@ -4981,6 +5039,67 @@ def make_project_tool_executor(
         return json.dumps(result, ensure_ascii=False)
 
     return _execute
+
+
+def _brief_field_value(value: Any) -> str:
+    if isinstance(value, (dict, list)):
+        try:
+            text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        except (TypeError, ValueError):
+            text = str(value)
+    else:
+        text = str(value if value is not None else "")
+    text = " ".join(text.split())
+    return (text[:157] + "...") if len(text) > 160 else (text or "unset")
+
+
+def _default_propagation_prompt(
+    kind: str,
+    entity_id: str,
+    *,
+    node_before: dict[str, Any],
+    updates: dict[str, Any] | None,
+    reference_changed: bool,
+) -> str:
+    """Canned per-frame edit prompt from the northstar preset catalogue.
+
+    replace_entity when the reference image changed; edit_textual_difference
+    when only node fields changed. Any preset fault falls back to the legacy
+    hardcoded prompt so the sweep never dies on prompt assembly.
+    """
+    from pipeline.ensemble.edit_presets import render_preset
+
+    entity_name = str(
+        node_before.get("name") or node_before.get("display_name") or entity_id
+    )
+    try:
+        if reference_changed:
+            prior = str(
+                node_before.get("description")
+                or node_before.get("appearance")
+                or entity_name
+            )
+            return render_preset(
+                "replace_entity",
+                prior_description=_brief_field_value(prior),
+                entity_name=entity_name,
+            )
+        if updates:
+            difference = "; ".join(
+                f"{field}: {_brief_field_value(node_before.get(field))} -> "
+                f"{_brief_field_value(value)}"
+                for field, value in sorted(updates.items())
+            )
+            return render_preset(
+                "edit_textual_difference", textual_difference=difference
+            )
+    except (KeyError, ValueError, OSError):
+        pass
+    del kind
+    return (
+        f"Update {entity_id} in this frame to exactly match the attached reference image "
+        f"(the entity's current canonical look). Change nothing else about the composition."
+    )
 
 
 def _is_within(path: Path, root: Path) -> bool:

@@ -59,6 +59,7 @@ from pipeline.ensemble.spatial_slices import (
     build_spatial_scene_acts_slice,
     build_spatial_world_slice,
 )
+from pipeline.graph.v5.invalidation import REBUILT_KINDS_BY_PHASE, carry_over_dirty
 from pipeline.graph.v5.models import (
     ApprovalGate,
     ActFrameRef,
@@ -789,7 +790,9 @@ class EnsemblePipeline:
                 "frames": [],
                 "video_clips": [],
                 "pages": [],
-                "dirty": [],
+                # Kind-filtered carry-over: a phase rerun clears only the
+                # records it superseded; user edits on untouched kinds survive.
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[1]),
             }
         )
         self._save_graph(phase=1)
@@ -926,7 +929,7 @@ class EnsemblePipeline:
                 "frames": [],
                 "video_clips": [],
                 "pages": [],
-                "dirty": [],
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[2]),
             }
         )
         self._save_graph(phase=2)
@@ -1000,7 +1003,7 @@ class EnsemblePipeline:
                 "frames": [],
                 "video_clips": [],
                 "pages": [],
-                "dirty": [],
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[2]),
             }
         )
         self._save_graph(phase=2)
@@ -1445,7 +1448,16 @@ class EnsemblePipeline:
             raise ValueError("mechanical continuity validation failed: " + "; ".join(item.message for item in errors))
 
         self.graph = graph.model_copy(
-            update={"beats": beats, "frames": [], "video_clips": [], "pages": [], "dirty": []}
+            update={
+                "beats": beats,
+                "frames": [],
+                "video_clips": [],
+                "pages": [],
+                # scene/beat/act records MUST clear here or direct_script_status
+                # wedges in generating_script; entity records survive to drive
+                # a scoped reference re-render.
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[3]),
+            }
         )
         self._save_graph(phase=3)
         return self._graph()
@@ -1788,7 +1800,7 @@ class EnsemblePipeline:
                 "frame_grids": [],
                 "exports": [],
                 "pages": [],
-                "dirty": [],
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[4]),
             }
         )
         self._save_graph(phase=4)
@@ -3499,13 +3511,31 @@ class EnsemblePipeline:
         return self.graph
 
     def _save_graph(self, *, phase: int | None = None) -> None:
+        import tempfile
+
         graph = NarrativeGraphV5.model_validate(self._graph().model_dump(mode="json"))
         self.graph = stamp_content_hash(graph)
         self.graph_path.parent.mkdir(parents=True, exist_ok=True)
-        self.graph_path.write_text(
-            json.dumps(self.graph.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
+        # Same atomic tempfile+os.replace discipline as the web-side
+        # _write_graph_v5 so a render-side save can never tear the stamped
+        # file under a concurrent reader.
+        descriptor, temporary = tempfile.mkstemp(
+            dir=str(self.graph_path.parent), prefix="graph_v5_", suffix=".tmp"
         )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                stream.write(
+                    json.dumps(
+                        self.graph.model_dump(mode="json"), indent=2, ensure_ascii=False
+                    )
+                    + "\n"
+                )
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.graph_path)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
         if phase is not None and phase not in self.completed_phases:
             self.completed_phases.append(phase)
 

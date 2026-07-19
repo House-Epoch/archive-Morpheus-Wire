@@ -53,6 +53,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=("references", "frames", "clips", "pages", "export"),
         help="Execute a native media render against the existing graph-v5 instead of an authoring phase",
     )
+    parser.add_argument(
+        "--dirty-only",
+        action="store_true",
+        help="Scope the --render operation to graph-v5 DirtyRecords (opt-in; full render otherwise)",
+    )
     return parser.parse_args(argv)
 
 
@@ -99,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
             pipeline,
             args.render,
             multi_frame_r2v_verified=args.multi_frame_r2v_verified,
+            dirty_only=args.dirty_only,
         )
         print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False), flush=True)
         # A required item failure is an operation failure even when sibling

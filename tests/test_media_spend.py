@@ -187,6 +187,56 @@ def test_media_spend_plan_route_reports_no_spend_for_comic_only_clips(
     assert response.json() == {"plan": None, "spendRequired": False}
 
 
+def test_media_spend_plan_route_prices_and_authorizes_dirty_scope(
+    built_pipeline, tmp_path: Path
+) -> None:
+    from pipeline.graph.v5.invalidation import record_graph_dirty
+
+    project_dir = tmp_path / "dirty_scope"
+    shutil.copytree(built_pipeline.project_dir, project_dir)
+    client = _spend_route_client(project_dir)
+
+    # Without dirty records (and no legacy rows) a dirtyOnly plan request
+    # reports nothing to render instead of pricing the full stage.
+    clean = client.get(
+        f"/api/projects/{project_dir.name}/media-spend-plans/references",
+        params={"dirty_only": "true"},
+    )
+    assert clean.status_code == 200
+    assert clean.json() == {"plan": None, "spendRequired": False}
+
+    assert record_graph_dirty(
+        project_dir, kind="entity", target_id="cast_mara", reason="edit"
+    )
+    scoped = client.get(
+        f"/api/projects/{project_dir.name}/media-spend-plans/references",
+        params={"dirty_only": "true"},
+    )
+    full = client.get(f"/api/projects/{project_dir.name}/media-spend-plans/references")
+    assert scoped.status_code == 200 and full.status_code == 200
+    scoped_plan = scoped.json()["plan"]
+    full_plan = full.json()["plan"]
+    # The scoped plan prices only the dirty entity's items.
+    assert scoped_plan["expectedItems"]
+    assert all(":cast_mara:" in item or item.endswith(":cast_mara") for item in scoped_plan["expectedItems"])
+    assert set(scoped_plan["expectedItems"]) < set(full_plan["expectedItems"])
+    assert scoped_plan["estimatedMaxUsd"] < full_plan["estimatedMaxUsd"]
+
+    # The operator can authorize exactly the scoped plan the runtime demands.
+    authorized = client.post(
+        f"/api/projects/{project_dir.name}/media-spend-authorizations",
+        headers={"Idempotency-Key": "dirty-references"},
+        json={
+            "stage": "references",
+            "planHash": scoped_plan["planHash"],
+            "maxUsd": scoped_plan["estimatedMaxUsd"],
+            "dirtyOnly": True,
+        },
+    )
+    assert authorized.status_code == 200
+    assert authorized.json()["authorization"]["planHash"] == scoped_plan["planHash"]
+
+
 def _film_project_with_empty_timeline(built_pipeline, tmp_path: Path) -> Path:
     """Copy the built film project and clear every beat's curated frames."""
     from pipeline.graph.v5.models import NarrativeGraphV5, stamp_content_hash

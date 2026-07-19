@@ -63,6 +63,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     # Comic scope active: schedule the pages render (and the export that
     # assembles the pages zip + PDF) inside the phase-6 job.
     parser.add_argument("--comic-pages", action="store_true")
+    # Opt-in: scope media renders to graph-v5 DirtyRecords instead of the
+    # full operation (full renders remain the default everywhere).
+    parser.add_argument("--dirty-only", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -96,7 +99,10 @@ def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
 
 
 def _render_command(args: argparse.Namespace, render: str) -> list[str]:
-    return [*_base_command(args), "--render", render]
+    command = [*_base_command(args), "--render", render]
+    if getattr(args, "dirty_only", False) and render != "export":
+        command.append("--dirty-only")
+    return command
 
 
 def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
