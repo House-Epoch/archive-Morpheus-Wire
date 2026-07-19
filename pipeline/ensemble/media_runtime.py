@@ -18,7 +18,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from pipeline.ensemble.media_plan import Phase5Plan, narrative_beat_order, scoped_render_plan
+from pipeline.ensemble.media_plan import (
+    Phase5Plan,
+    comic_page_render_set,
+    narrative_beat_order,
+    page_panel_frame_ids,
+    scoped_render_plan,
+)
 from pipeline.ensemble.prompt_stack import read_prompt_module
 from pipeline.project_runtime_config import active_project_scopes
 from pipeline.ensemble.spend import (
@@ -49,6 +55,7 @@ from pipeline.handlers.models import (
     LocationGridInput,
     VideoClipInput,
 )
+from pipeline.handlers.video_clip import video_prompt_sheet_overflow
 
 
 class MediaRuntimeError(RuntimeError):
@@ -182,7 +189,7 @@ class EnsembleMediaRuntime:
         graph = self._graph()
         scoped: dict[str, Any] = (
             {"scopes": self._active_scopes(), "project_dir": self.project_dir}
-            if stage == "clips"
+            if stage in {"clips", "pages"}
             else {}
         )
         plan = build_spend_plan(
@@ -715,6 +722,193 @@ class EnsembleMediaRuntime:
         self.pipeline._save_graph()
         return report
 
+    # ── comic pages (Stage 6 comic scope: composed page renders) ────────
+
+    def _page_prompt(self, graph: NarrativeGraphV5, page: Any, panel_count: int) -> str:
+        # comic_page.md placeholders are prose tokens ("{speaker -> line}") that
+        # str.format cannot parse, so substitution is explicit replace calls.
+        template = read_prompt_module("shared/R_templates/comic_page.md")
+        _, style = self._style()
+        cast_names = {item.cast_id: item.name or item.cast_id for item in graph.cast}
+        lines: list[str] = []
+        for entry in page.dialogue_map:
+            if not isinstance(entry, dict):
+                continue
+            speaker = str(entry.get("speaker") or entry.get("speaker_id") or "").strip()
+            text = str(entry.get("line") or entry.get("text") or "").strip()
+            if text:
+                lines.append(f"{cast_names.get(speaker, speaker) or 'voice'}: {text}")
+        if not lines:
+            dialogue = {item.dialogue_id: item for item in graph.dialogue}
+            beats = {item.beat_id: item for item in graph.beats}
+            for beat_id in page.beat_ids:
+                beat = beats.get(beat_id)
+                for dialogue_id in beat.dialogue_ids if beat else []:
+                    line = dialogue.get(dialogue_id)
+                    if line and line.text:
+                        speaker = cast_names.get(line.speaker_id, line.speaker_id) or "voice"
+                        lines.append(f"{speaker}: {line.text}")
+        prompt = (
+            template.replace("{n}", str(panel_count))
+            .replace("{beat_ids}", ", ".join(page.beat_ids) or "the approved page beats")
+            .replace("{style_token_qualities}", style)
+            .replace(
+                "{compositor_layout}",
+                f"{panel_count} panels in a balanced left-to-right grid",
+            )
+            .replace("{speaker -> line}", "; ".join(lines) or "none")
+        )
+        if page.onomatopoeia_cues:
+            prompt += (
+                "\nOnomatopoeia cues: "
+                + ", ".join(str(cue) for cue in page.onomatopoeia_cues)
+                + "."
+            )
+        return prompt
+
+    def _page_cast_references(self, graph: NarrativeGraphV5, frame_ids: tuple[str, ...]) -> list[Path]:
+        """Cast identity refs for a page: the state image each panel bound.
+
+        Mirrors the frame-render resolution (:meth:`_frame_reference_images`):
+        non-base bound states resolve to their ``cast/variants/`` state image;
+        the base state only exists as the identity composite, which page-mode
+        packs accept (the panels themselves carry state continuity).
+        """
+        frames = {frame.frame_id: frame for frame in graph.frames}
+        cast_by_id = {item.cast_id: item for item in graph.cast}
+        refs: list[Path] = []
+        for frame_id in frame_ids:
+            frame = frames.get(frame_id)
+            if frame is None:
+                continue
+            state_by_entity = {
+                binding.entity_id: binding.state_id for binding in frame.bound_states
+            }
+            for entity_id in frame.visible_entity_ids:
+                cast = cast_by_id.get(entity_id)
+                if cast is None:
+                    continue
+                state_id = state_by_entity.get(entity_id, "")
+                base = cast.states[0].state_id if cast.states else ""
+                rel = (
+                    f"cast/composites/{entity_id}_ref.png"
+                    if not state_id or state_id == base
+                    else f"cast/variants/{entity_id}_{state_id}.png"
+                )
+                path = self.project_dir / rel
+                if path.exists():
+                    refs.append(path)
+        return list(dict.fromkeys(refs))
+
+    async def render_pages(self) -> MediaRenderReport:
+        """Compose approved beat frames into rendered comic pages (northstar Stage 6)."""
+        report = MediaRenderReport(operation="page_generation")
+        graph = self._graph()
+        scopes = self._active_scopes()
+        pages = comic_page_render_set(graph, scopes=scopes)
+        if not pages:
+            report.fail(
+                "pages:plan",
+                f"scopes {list(scopes)!r} plan no comic pages; comic scope inactive or unpaged",
+            )
+            return report
+        self._check_spend("pages")
+        # Zero-panel pages are excluded from the paid render set but never
+        # silently: they surface in the report and the export index.
+        rendered_ids = {page.page_id for page in pages}
+        report.skipped.extend(
+            f"page:{page.page_id} (no panels)"
+            for page in graph.pages
+            if page.page_id not in rendered_ids
+        )
+        report.expected = [f"page:{page.page_id}" for page in pages]
+        frames = {frame.frame_id: frame for frame in graph.frames}
+        graph_pages = {page.page_id: page for page in graph.pages}
+        progress = _RenderProgress(6, "pages", "Rendering comic pages", len(pages))
+        for page in pages:
+            progress.start(kind="page", item_id=page.page_id, action="generate")
+            target_rel = f"comic/pages/{page.page_id}.png"
+            target = self.project_dir / target_rel
+            node = graph_pages.get(page.page_id)
+            already_recorded = bool(
+                node is not None
+                and node.media_artifact_id == target_rel
+                and node.render_status == "complete"
+            )
+            if target.exists() or already_recorded:
+                report.skipped.append(target_rel)
+            else:
+                panel_frame_ids = page_panel_frame_ids(graph, page)
+                frame_refs = [
+                    self.project_dir / frames[frame_id].image_artifact_id
+                    for frame_id in panel_frame_ids
+                    if frame_id in frames and frames[frame_id].image_artifact_id
+                ]
+                frame_refs = [item for item in frame_refs if item.exists()]
+                if not frame_refs:
+                    report.fail(f"page:{page.page_id}", "no rendered beat frames available")
+                    progress.finish(
+                        kind="page",
+                        item_id=page.page_id,
+                        status="failed",
+                        error_type="missing_frames",
+                    )
+                    continue
+                references = [
+                    *frame_refs,
+                    *self._page_cast_references(graph, panel_frame_ids),
+                ]
+                handler = self._handler("frame")
+                try:
+                    async with handler:
+                        output = await handler.generate(
+                            FrameInput(
+                                frame_id=f"{page.page_id}_page",
+                                # Panel count tracks the refs that actually
+                                # ship: page_panels packs every panel frame
+                                # uncapped, so prompt and pack stay in sync.
+                                prompt=self._page_prompt(graph, page, len(frame_refs)),
+                                reference_images=list(dict.fromkeys(references)),
+                                output_dir=self.project_dir,
+                                reference_mode="page_panels",
+                            )
+                        )
+                except Exception as exc:  # noqa: BLE001 - isolate one page's failure from the batch
+                    report.fail(f"page:{page.page_id}", str(exc))
+                    progress.finish(
+                        kind="page",
+                        item_id=page.page_id,
+                        status="failed",
+                        error_type="handler_error",
+                    )
+                    continue
+                if not output.image_path:
+                    report.fail(f"page:{page.page_id}", "provider returned no page image")
+                    progress.finish(
+                        kind="page",
+                        item_id=page.page_id,
+                        status="failed",
+                        error_type="empty_output",
+                    )
+                    continue
+                self._relocate(Path(output.image_path), target)
+                report.rendered.append(target_rel)
+            if node is None:
+                node = page.model_copy(deep=True)
+                graph.pages.append(node)
+                graph_pages[page.page_id] = node
+            node.media_artifact_id = target_rel
+            node.render_status = "complete"
+            report.completed.append(f"page:{page.page_id}")
+            progress.finish(
+                kind="page",
+                item_id=page.page_id,
+                status="succeeded",
+                path=target_rel,
+            )
+        self.pipeline._save_graph()
+        return report
+
     # ── clips (Phase 5 plan execution) ──────────────────────────────────
 
     async def render_clips(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
@@ -779,6 +973,14 @@ class EnsembleMediaRuntime:
                             motion_prompt=clip_plan.prompt,
                             frame_image_path=frame_image,
                             reference_images=references,
+                            # Parity with the legacy phase6 CLI
+                            # (--prompt-sheet-video-text): the handler slims
+                            # these sections out of the text prompt assuming
+                            # they ship in the reserved final r2v slot, so
+                            # they must ride the sheet or they are lost.
+                            prompt_sheet_video_text=video_prompt_sheet_overflow(
+                                clip_plan.prompt
+                            ),
                             suggested_duration=max(1, int(clip_plan.duration_seconds)),
                             output_dir=self.project_dir,
                         )
@@ -830,20 +1032,22 @@ class EnsembleMediaRuntime:
         return report
 
     async def render_export(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
-        """Assemble the authoritative film/trailer MP4 deliverables in authored order."""
+        """Assemble the authoritative Stage 6 deliverables per active scope:
+        film/trailer MP4s in authored order plus the comic pages zip + PDF."""
         from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
 
         report = MediaRenderReport(operation="final_export")
         graph = self._graph()
         scopes = self._active_scopes()
-        # The exportable deliverable comes from the active scope list, not the
+        # The exportable deliverables come from the active scope list, not the
         # scalar primary: a comic-primary project with film or trailer active
-        # still ships that video deliverable.
+        # still ships that video deliverable alongside the comic outputs.
         export_scope = next((item for item in ("film", "trailer") if item in scopes), None)
-        if export_scope is None:
+        comic_pass = "comic" in scopes
+        if export_scope is None and not comic_pass:
             report.fail(
                 "export:final",
-                f"scopes {list(scopes)!r} have no video deliverable available in the beta",
+                f"scopes {list(scopes)!r} have no exportable deliverable available in the beta",
             )
             return report
         plan = self._phase5_render_plan(
@@ -852,8 +1056,12 @@ class EnsembleMediaRuntime:
         # A film-led export additionally assembles the authored trailer
         # selection when trailer is active; a trailer-led export already
         # renders the cut as plan.clips.
-        trailer_pass = export_scope != "trailer" and "trailer" in scopes
-        report.expected = ["export:final"] + (["export:trailer"] if trailer_pass else [])
+        trailer_pass = export_scope is not None and export_scope != "trailer" and "trailer" in scopes
+        report.expected = (
+            (["export:final"] if export_scope is not None else [])
+            + (["export:trailer"] if trailer_pass else [])
+            + (["export:comic"] if comic_pass else [])
+        )
         clips = {item.clip_id: item for item in graph.video_clips}
         graph_dirty = False
 
@@ -914,23 +1122,109 @@ class EnsembleMediaRuntime:
             report.completed.append(item_key)
             return True
 
-        primary_ok = export_pass(export_scope, plan.clips, "export:final", "final")
-        if trailer_pass and primary_ok:
-            if not plan.trailer_clips:
-                report.fail(
-                    "export:trailer",
-                    "trailer scope is active but the trailer_cut selected no clips",
-                )
-            else:
-                # The trailer reuses clips the film pass already rendered — a
-                # second assembly, never additional provider spend.
-                export_pass("trailer", plan.trailer_clips, "export:trailer", "trailer")
+        if export_scope is not None:
+            primary_ok = export_pass(export_scope, plan.clips, "export:final", "final")
+            if trailer_pass and primary_ok:
+                if not plan.trailer_clips:
+                    report.fail(
+                        "export:trailer",
+                        "trailer scope is active but the trailer_cut selected no clips",
+                    )
+                else:
+                    # The trailer reuses clips the film pass already rendered — a
+                    # second assembly, never additional provider spend.
+                    export_pass("trailer", plan.trailer_clips, "export:trailer", "trailer")
+        if comic_pass:
+            # Independent deliverable: a failed video pass must not hide the
+            # comic outputs and vice versa.
+            graph_dirty = await self._export_comic(graph, report, scopes) or graph_dirty
         if graph_dirty:
             self.pipeline._save_graph()
         return report
 
+    async def _export_comic(
+        self,
+        graph: NarrativeGraphV5,
+        report: MediaRenderReport,
+        scopes: tuple[str, ...],
+    ) -> bool:
+        """Assemble the comic deliverables (pages zip + PDF) from rendered pages.
 
-RENDER_OPERATIONS = ("references", "frames", "clips", "export")
+        Local assembly only — no provider spend. Returns whether the graph's
+        export nodes changed. Fails loudly on any unrendered content page.
+        """
+        from pipeline.export_archives import (
+            ExportArchiveError,
+            assemble_comic_pages_zip,
+            write_comic_pdf,
+            zip_safe_name,
+        )
+
+        item_key = "export:comic"
+        export_id = "export_comic"
+        pages = comic_page_render_set(graph, scopes=scopes)
+        if not pages:
+            report.fail(
+                item_key,
+                "comic scope is active but no pages with panels are authored; run the pages render first",
+            )
+            return False
+        missing = [
+            page.page_id
+            for page in pages
+            if page.render_status != "complete"
+            or not page.media_artifact_id
+            or not (self.project_dir / page.media_artifact_id).is_file()
+        ]
+        if missing:
+            report.fail(item_key, "missing rendered pages: " + ", ".join(missing))
+            return False
+        rendered_ids = {page.page_id for page in pages}
+        empty_page_ids = [
+            page.page_id for page in graph.pages if page.page_id not in rendered_ids
+        ]
+        safe = zip_safe_name(graph.project.project_id, "project")
+        export_dir = self.project_dir / "comic" / "export"
+        zip_path = export_dir / f"project_{safe}_comic_pages.zip"
+        pdf_path = export_dir / f"project_{safe}_comic.pdf"
+        graph.exports = [item for item in graph.exports if item.export_id != export_id]
+        try:
+            await assemble_comic_pages_zip(
+                self.project_dir,
+                pages,
+                zip_path,
+                project_id=graph.project.project_id,
+                project_name=graph.project.title,
+                empty_page_ids=empty_page_ids,
+            )
+            write_comic_pdf(self.project_dir, pages, pdf_path)
+        except ExportArchiveError as exc:
+            graph.exports.append(
+                ExportNode(
+                    export_id=export_id,
+                    scope="comic",
+                    status="failed",
+                    error=str(exc)[:1000],
+                )
+            )
+            report.fail(item_key, str(exc))
+            return True
+        graph.exports.append(
+            ExportNode(
+                export_id=export_id,
+                scope="comic",
+                artifact_id=self._rel(pdf_path),
+                content_hash=file_hash(pdf_path),
+                size_bytes=pdf_path.stat().st_size,
+                status="complete",
+            )
+        )
+        report.rendered.extend([self._rel(zip_path), self._rel(pdf_path)])
+        report.completed.append(item_key)
+        return True
+
+
+RENDER_OPERATIONS = ("references", "frames", "clips", "pages", "export")
 
 
 def run_render_operation(pipeline: Any, operation: str, **kwargs: Any) -> MediaRenderReport:
@@ -940,6 +1234,8 @@ def run_render_operation(pipeline: Any, operation: str, **kwargs: Any) -> MediaR
         return asyncio.run(runtime.render_references())
     if operation == "frames":
         return asyncio.run(runtime.render_frames())
+    if operation == "pages":
+        return asyncio.run(runtime.render_pages())
     if operation == "clips":
         return asyncio.run(
             runtime.render_clips(

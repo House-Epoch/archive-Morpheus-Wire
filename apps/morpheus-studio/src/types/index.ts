@@ -23,7 +23,7 @@ export type BeatBudget = 'auto' | number;
 
 export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
 
-export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video';
+export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video' | 'output';
 
 export type GenerationMode = 'guided' | 'assisted' | 'open';
 
@@ -736,11 +736,35 @@ export interface WorkspaceReports {
   projectReport?: string | null;
   videoPromptProjection?: string | null;
   finalExport?: string | null;
+  comicPagesZip?: string | null;
+  comicPdf?: string | null;
   projectCover?: string | null;
   projectCoverSummary?: string | null;
   projectCoverMeta?: string | null;
   greenlightReport?: string | null;
   uiPhaseReport?: string | null;
+}
+
+// GET /api/projects/:id/output — Stage 6 read model (web/workspace_output.py).
+// Every item an active scope can produce is listed; `available`/`url` reflect
+// on-disk truth so pending deliverables render without inventing downloads.
+export interface WorkspaceOutputItem {
+  id: string;
+  form: 'video' | 'comic' | 'images';
+  scope: ProjectScope | null;
+  kind: 'video' | 'archive' | 'document';
+  label: string;
+  description: string;
+  available: boolean;
+  url: string | null;
+  count?: number | null;
+  error?: string | null;
+}
+
+export interface WorkspaceOutput {
+  projectId: string;
+  scopes: ProjectScope[];
+  outputs: WorkspaceOutputItem[];
 }
 
 export interface WorkflowState {

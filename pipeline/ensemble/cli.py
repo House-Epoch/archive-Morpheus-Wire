@@ -50,7 +50,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--render",
-        choices=("references", "frames", "clips", "export"),
+        choices=("references", "frames", "clips", "pages", "export"),
         help="Execute a native media render against the existing graph-v5 instead of an authoring phase",
     )
     return parser.parse_args(argv)

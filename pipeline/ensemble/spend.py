@@ -12,12 +12,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from pipeline.ensemble.media_plan import narrative_beat_order, scoped_render_plan
+from pipeline.ensemble.media_plan import (
+    comic_page_render_set,
+    narrative_beat_order,
+    scoped_render_plan,
+)
 from pipeline.graph.v5.models import NarrativeGraphV5, content_hash_payload, stamp_content_hash
 from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
 
-MediaStage = Literal["references", "frames", "clips"]
+MediaStage = Literal["references", "frames", "clips", "pages"]
 
 
 class SpendAuthorizationError(RuntimeError):
@@ -50,7 +54,7 @@ def spend_authorization_required() -> bool:
 
 
 def _price(stage: MediaStage) -> float:
-    defaults = {"references": 1.0, "frames": 0.75, "clips": 4.0}
+    defaults = {"references": 1.0, "frames": 0.75, "clips": 4.0, "pages": 0.75}
     key = f"MORPHEUSWIRE_{stage.upper()}_WORST_CASE_USD"
     try:
         value = float(os.getenv(key) or defaults[stage])
@@ -91,6 +95,11 @@ def _expected(
         )
     if stage == "frames":
         return tuple(f"grid:{beat.beat_id}" for beat in narrative_beat_order(graph))
+    if stage == "pages":
+        # Pages are priced from the same render set media_runtime consumes;
+        # empty when comic is not an active scope.
+        pages = comic_page_render_set(graph, scopes=_clip_scopes(graph, scopes, project_dir))
+        return tuple(f"page:{page.page_id}" for page in pages)
     # Clips are priced from the scope-filtered render selection so spend
     # matches what media_runtime will actually render: empty for mixes with
     # no video deliverable, the trailer_cut subset for film-less trailers.
@@ -175,6 +184,26 @@ def _stage_authoring_hash(graph: NarrativeGraphV5, stage: MediaStage) -> str:
             ],
             "spatial_world": payload.get("spatial_world"),
         }
+    elif stage == "pages":
+        # Page composition inputs. Beats drop timeline_slot/clip (mirroring
+        # frames) because render_clips mutates both after a pages plan may
+        # already be authorized; graph pages themselves are excluded because
+        # render_pages writes media_artifact_id/render_status back onto them
+        # and an idempotent re-run must not read as a stale authorization.
+        selected = {
+            **common,
+            "scenes": payload.get("scenes"),
+            "beats": [
+                {
+                    key: value
+                    for key, value in beat.items()
+                    if key not in {"timeline_slot", "clip"}
+                }
+                for beat in payload.get("beats") or []
+            ],
+            "frames": payload.get("frames"),
+            "dialogue": payload.get("dialogue"),
+        }
     else:
         selected = {
             **common,
@@ -212,10 +241,12 @@ def build_spend_plan(
     if not items:
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
     unit = _price(stage)
-    provider = "xai" if stage in {"references", "frames"} else "replicate"
+    # Pages ride the frame handler chain, so they share the image bucket.
+    image_stage = stage in {"references", "frames", "pages"}
+    provider = "xai" if image_stage else "replicate"
     model = str(
-        os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL" if stage in {"references", "frames"} else "MORPHEUSWIRE_VIDEO_MODEL")
-        or ("grok-imagine-image" if stage in {"references", "frames"} else "configured-video-model")
+        os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL" if image_stage else "MORPHEUSWIRE_VIDEO_MODEL")
+        or ("grok-imagine-image" if image_stage else "configured-video-model")
     )
     unsigned = {
         "schemaVersion": 2,

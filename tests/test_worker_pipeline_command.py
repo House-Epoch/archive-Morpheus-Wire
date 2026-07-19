@@ -86,7 +86,47 @@ def test_worker_video_command_requests_export_compatibility(tmp_path: Path) -> N
 
     command = worker._build_pipeline_command("project-test", 6, project_dir=project)
 
+    # Missing graph defaults the primary scope to film: export kept, no comic lane.
     assert "--compat-through-export" in command
+    assert "--comic-pages" not in command
+
+
+def test_worker_video_command_schedules_comic_pages_for_comic_scopes(tmp_path: Path) -> None:
+    def _project(name: str, scope: str, project_scopes: list[str] | None = None) -> Path:
+        project = tmp_path / name
+        source_dir = project / "source_files"
+        source_dir.mkdir(parents=True)
+        config: dict[str, object] = {"pipelineEngine": "ensemble_v0_2_1"}
+        if project_scopes is not None:
+            config["projectScopes"] = project_scopes
+        (source_dir / "onboarding_config.json").write_text(json.dumps(config), encoding="utf-8")
+        graph_dir = project / "graph"
+        graph_dir.mkdir(parents=True)
+        (graph_dir / "narrative_graph.v5.json").write_text(
+            json.dumps({"schema_version": 5, "project": {"scope": scope}}),
+            encoding="utf-8",
+        )
+        return project
+
+    comic_only = worker._build_pipeline_command(
+        "project-test", 6, project_dir=_project("comic", "comic")
+    )
+    assert "--comic-pages" in comic_only
+    assert "--compat-through-export" not in comic_only
+
+    film_comic = worker._build_pipeline_command(
+        "project-test",
+        6,
+        project_dir=_project("mix", "film", project_scopes=["film", "comic"]),
+    )
+    assert "--comic-pages" in film_comic
+    assert "--compat-through-export" in film_comic
+
+    film = worker._build_pipeline_command(
+        "project-test", 6, project_dir=_project("film", "film")
+    )
+    assert "--comic-pages" not in film
+    assert "--compat-through-export" in film
 
 
 def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:

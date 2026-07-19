@@ -6,6 +6,7 @@ import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
+import { OutputTab } from './OutputTab';
 import { ShotListView } from './ShotListView';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import {
@@ -1605,6 +1606,9 @@ export function DetailPanel() {
             </div>
           </div>
         );
+
+      case 'output':
+        return <OutputTab />;
 
       default:
         return null;

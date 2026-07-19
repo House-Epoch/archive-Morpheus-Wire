@@ -415,8 +415,12 @@ def test_comic_primary_with_film_scope_exports_the_film_deliverable(tmp_path: Pa
 
     report = asyncio.run(runtime.render_export())
 
-    assert report.complete
+    # The film MP4 ships; the comic deliverable fails LOUDLY because its pages
+    # were never rendered — never a silent partial export.
+    assert not report.complete
     assert report.completed == ["export:final"]
+    assert report.failures == ["export:comic"]
+    assert "missing rendered pages" in report.item_errors["export:comic"]
     exports = {node.export_id: node for node in pipeline._graph().exports}
     assert set(exports) == {"export_film"}
     assert exports["export_film"].scope == "film"
@@ -434,8 +438,10 @@ def test_comic_primary_with_trailer_scope_exports_the_trailer_cut(tmp_path: Path
 
     report = asyncio.run(runtime.render_export())
 
-    assert report.complete
+    # Trailer MP4 ships; unrendered comic pages fail loudly (see film variant).
+    assert not report.complete
     assert report.completed == ["export:final"]
+    assert report.failures == ["export:comic"]
     exports = {node.export_id: node for node in pipeline._graph().exports}
     assert set(exports) == {"export_trailer"}
     assert exports["export_trailer"].scope == "trailer"
@@ -480,7 +486,7 @@ def test_trailer_only_export_behavior_is_unchanged(tmp_path: Path, monkeypatch) 
     assert set(exports) == {"export_trailer"}
 
 
-def test_comic_only_export_fails_gracefully_with_no_spend(tmp_path: Path) -> None:
+def test_comic_only_export_without_rendered_pages_fails_loudly_with_no_spend(tmp_path: Path) -> None:
     pipeline, _client = _run_through_phase5(tmp_path, ["comic"])
     runtime = EnsembleMediaRuntime(
         pipeline, handler_factory=lambda name, **kwargs: None, require_spend=True
@@ -488,8 +494,11 @@ def test_comic_only_export_fails_gracefully_with_no_spend(tmp_path: Path) -> Non
 
     report = asyncio.run(runtime.render_export())
 
+    # Comic-only now has a Stage 6 deliverable (pages zip + PDF); with no
+    # rendered pages the export fails loudly and still never demands clip spend.
     assert not report.complete
-    assert report.failures == ["export:final"]
-    assert "no video deliverable" in report.item_errors["export:final"]
+    assert report.expected == ["export:comic"]
+    assert report.failures == ["export:comic"]
+    assert "missing rendered pages" in report.item_errors["export:comic"]
     assert pipeline._graph().exports == []
     assert not (pipeline.project_dir / "reports" / "media_plans" / "clips.json").exists()

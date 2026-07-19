@@ -60,6 +60,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--orchestrator-path", type=Path, default=None)
     parser.add_argument("--skeleton-only", action="store_true")
     parser.add_argument("--compat-through-export", action="store_true")
+    # Comic scope active: schedule the pages render (and the export that
+    # assembles the pages zip + PDF) inside the phase-6 job.
+    parser.add_argument("--comic-pages", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -106,10 +109,21 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     if phase is not None:
         plan.append((f"Graph-v5_authoring_phase_{phase}", _phase_command(args, phase)))
     render = RENDER_BY_OPERATION[operation]
-    if render is not None:
+    if render is None:
+        return plan
+    if render != "clips":
         plan.append((f"Native_media_render_{render}", _render_command(args, render)))
-        if render == "clips" and args.compat_through_export:
-            plan.append(("Graph-v5_final_export", _render_command(args, "export")))
+        return plan
+    # Phase-6 render ladder per active scope mix: video scopes render clips,
+    # the comic scope renders pages, and the export assembles every active
+    # deliverable (render_export handles comic-only). Comic-only mixes skip
+    # the clip render entirely — the scoped plan has no payable clips.
+    if not (args.comic_pages and not args.compat_through_export):
+        plan.append(("Native_media_render_clips", _render_command(args, "clips")))
+    if args.comic_pages:
+        plan.append(("Native_media_render_pages", _render_command(args, "pages")))
+    if args.compat_through_export or args.comic_pages:
+        plan.append(("Graph-v5_final_export", _render_command(args, "export")))
     return plan
 
 

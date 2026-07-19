@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from pipeline.ensemble.spec import GATE_APPROVAL_KEYS, continue_contract_for_status
+from pipeline.project_runtime_config import read_onboarding_config
 from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
 
 # Established checkpoint parks — kept so the Studio percent bands are stable.
@@ -143,6 +144,23 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         str((beat.get("clip") or {}).get("status") or "") == "complete" for beat in beats
     )
 
+    # Comic deliverable signal: the phase-5 scope-authoring pass lands
+    # PageNodes on the graph and the phase-6 pages render stamps each one
+    # complete (media_runtime.render_pages). Mirroring clips_done, the lane
+    # only closes when every panel-bearing page (non-empty beat_ids/frame_ids
+    # — comic_page_render_set excludes zero-panel pages) carries a rendered
+    # artifact; authored-but-unrendered pages keep the video stage open.
+    content_pages = [
+        item
+        for item in graph.get("pages") or []
+        if item.get("beat_ids") or item.get("frame_ids")
+    ]
+    pages_done = bool(content_pages) and all(
+        str(item.get("render_status") or "") == "complete"
+        and str(item.get("media_artifact_id") or "").strip()
+        for item in content_pages
+    )
+
     return {
         "has_scenes": bool(scenes),
         "spatial_built": spatial_built,
@@ -152,6 +170,7 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         "references_rendered": references_rendered,
         "frames_rendered": frames_rendered,
         "clips_done": clips_done,
+        "pages_done": pages_done,
     }
 
 
@@ -164,9 +183,27 @@ def ensemble_references_rendered(graph: dict[str, Any]) -> bool:
     return _graph_facts(graph)["references_rendered"]
 
 
+def ensemble_renders_video(graph: dict[str, Any], config: dict[str, Any]) -> bool:
+    """Whether the active scope mix renders video clips (film/trailer/etc).
+
+    The strict graph keeps only the scalar primary scope; extra passes live
+    in the onboarding ``projectScopes`` list (``active_project_scopes``). A
+    missing scope defaults to film, so legacy-shaped graphs keep rendering.
+    """
+    from pipeline.ensemble.media_plan import VIDEO_RENDER_SCOPES
+    from pipeline.project_runtime_config import active_project_scopes
+
+    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+    scopes = active_project_scopes(config, str(project.get("scope") or ""))
+    return bool(VIDEO_RENDER_SCOPES & set(scopes))
+
+
 def ensemble_phase_status(
     graph: dict[str, Any],
     approvals: dict[str, Any],
+    *,
+    concept_submitted: bool = False,
+    renders_video: bool = True,
 ) -> tuple[str, int] | None:
     """Return (status, progress) for a direct graph-v5 project, else None."""
     if not is_direct_graph(graph):
@@ -177,7 +214,10 @@ def ensemble_phase_status(
         return _gate_approved(graph, approvals, gate)
 
     if not facts["has_scenes"]:
-        status = "onboarding"
+        # Once the concept is submitted the project sits in the phase-1
+        # authoring window even though no scenes have landed on the graph
+        # yet; reporting "onboarding" here would reopen the wizard.
+        status = "generating_assets" if concept_submitted else "onboarding"
     elif not approved("outline"):
         status = "skeleton_review"
     elif not facts["spatial_ready"]:
@@ -196,7 +236,7 @@ def ensemble_phase_status(
         status = "generating_frames"
     elif not approved("timeline"):
         status = "timeline_review"
-    elif not facts["clips_done"]:
+    elif not (facts["clips_done"] if renders_video else facts["pages_done"]):
         status = "generating_video"
     else:
         status = "complete"
@@ -209,7 +249,13 @@ def ensemble_runtime_progress(
 ) -> dict[str, Any] | None:
     """Runtime-progress payload for ensemble projects (worker + snapshot)."""
     graph = load_graph_v5(project_dir)
-    resolved = ensemble_phase_status(graph, approvals)
+    config = read_onboarding_config(project_dir)
+    resolved = ensemble_phase_status(
+        graph,
+        approvals,
+        concept_submitted=bool(str(config.get("conceptSubmittedAt") or "").strip()),
+        renders_video=ensemble_renders_video(graph, config),
+    )
     if resolved is None:
         return None
     status, progress = resolved
@@ -228,6 +274,8 @@ def ensemble_runtime_progress(
 def ensemble_next_operation(
     graph: dict[str, Any],
     approvals: dict[str, Any],
+    *,
+    renders_video: bool = True,
 ) -> tuple[str, int] | None:
     """Progression check: the next pipeline operation per the gate ladder.
 
@@ -251,7 +299,9 @@ def ensemble_next_operation(
         return ("script_generation", 5)
     if approved("script") and not facts["frames_rendered"]:
         return ("frame_generation", 5)
-    if approved("timeline") and not facts["clips_done"]:
+    if approved("timeline") and not (
+        facts["clips_done"] if renders_video else facts["pages_done"]
+    ):
         return ("video_generation", 6)
     return None
 
@@ -264,5 +314,6 @@ __all__ = [
     "ensemble_next_operation",
     "ensemble_phase_status",
     "ensemble_references_rendered",
+    "ensemble_renders_video",
     "ensemble_runtime_progress",
 ]

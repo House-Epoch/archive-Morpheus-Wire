@@ -182,6 +182,7 @@ def _observer_project_payload(summary: dict[str, Any]) -> dict[str, Any]:
         "updatedAt": summary.get("updatedAt"),
         "creativityLevel": summary.get("creativityLevel"),
         "projectScope": summary.get("projectScope") or "film",
+        "projectScopes": summary.get("projectScopes") or [summary.get("projectScope") or "film"],
         "beatBudget": summary.get("beatBudget") or "auto",
         "generationMode": summary.get("generationMode"),
         "coverSummary": summary.get("coverSummary"),

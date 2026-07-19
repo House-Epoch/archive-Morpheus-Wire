@@ -223,7 +223,7 @@ def test_studio_approval_timestamps_satisfy_gates_before_graph_sync() -> None:
     assert status == "generating_assets"
 
 
-def test_comic_only_ladder_completes_on_authored_pages() -> None:
+def test_comic_only_ladder_completes_on_rendered_pages() -> None:
     graph = _graph(
         gates={
             name: "approved"
@@ -244,21 +244,78 @@ def test_comic_only_ladder_completes_on_authored_pages() -> None:
         "video_generation",
         6,
     )
-    # Authored pages are the comic terminal signal; clips stay pending forever
+    # Authored-but-unrendered pages are NOT the deliverable: the lane must
+    # stay open until every panel-bearing page carries a rendered artifact.
+    graph["pages"] = [
+        {
+            "page_id": "page_scene_1_01",
+            "number": 1,
+            "beat_ids": ["beat_1"],
+            "frame_ids": ["frame_beat_1_01"],
+        }
+    ]
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "generating_video",
+        STATUS_PROGRESS["generating_video"],
+    )
+    assert ensemble_next_operation(graph, {}, renders_video=False) == (
+        "video_generation",
+        6,
+    )
+    # Rendered pages are the comic terminal signal; clips stay pending forever
     # (no video-render scope) yet the project must resolve complete.
-    graph["pages"] = [{"page_id": "page_scene_1_01", "number": 1}]
+    graph["pages"][0].update(
+        {
+            "render_status": "complete",
+            "media_artifact_id": "comic/pages/page_scene_1_01.png",
+        }
+    )
     assert ensemble_phase_status(graph, {}, renders_video=False) == (
         "complete",
         STATUS_PROGRESS["complete"],
     )
     assert ensemble_next_operation(graph, {}, renders_video=False) is None
     # Film scope unchanged: pending clips keep the video stage open even when
-    # pages happen to exist.
+    # rendered pages exist.
     assert ensemble_phase_status(graph, {}) == (
         "generating_video",
         STATUS_PROGRESS["generating_video"],
     )
     assert ensemble_next_operation(graph, {}) == ("video_generation", 6)
+
+
+def test_comic_ladder_ignores_zero_panel_pages() -> None:
+    # comic_page_render_set never renders zero-panel pages, so a lone
+    # panel-less PageNode must not close (or hold open) the comic lane once
+    # the content pages are rendered.
+    graph = _graph(
+        gates={
+            name: "approved"
+            for name in ("outline", "entity", "references", "script", "timeline")
+        },
+        spatial_built=True,
+        references_rendered=True,
+        beats_compiled=True,
+        frames_rendered=True,
+    )
+    graph["pages"] = [{"page_id": "page_scene_1_02", "number": 2}]
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "generating_video",
+        STATUS_PROGRESS["generating_video"],
+    )
+    graph["pages"].append(
+        {
+            "page_id": "page_scene_1_01",
+            "number": 1,
+            "beat_ids": ["beat_1"],
+            "render_status": "complete",
+            "media_artifact_id": "comic/pages/page_scene_1_01.png",
+        }
+    )
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "complete",
+        STATUS_PROGRESS["complete"],
+    )
 
 
 def test_ensemble_renders_video_derives_from_graph_scope_and_config() -> None:

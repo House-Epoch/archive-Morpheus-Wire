@@ -469,7 +469,10 @@ class FrameGridArtifact(_Strict):
 
 class ExportNode(_Strict):
     export_id: str = Field(min_length=1)
-    scope: Literal["film", "trailer"]
+    # Widening this Literal is hash-safe: old graphs serialized "film"/"trailer"
+    # values unchanged, so load -> stamp_content_hash still reproduces their
+    # stored content_hash (proven in tests/test_comic_output_forms.py).
+    scope: Literal["film", "trailer", "comic"]
     ordered_clip_ids: list[str] = Field(default_factory=list)
     artifact_id: str = ""
     content_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")

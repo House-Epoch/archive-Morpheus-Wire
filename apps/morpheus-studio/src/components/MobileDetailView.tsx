@@ -5,6 +5,7 @@ import { Users, MapPin, Package, MessageSquare, Upload } from 'lucide-react';
 import type { TabType, Entity, StoryboardFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { OutlineReview } from './OutlineReview';
+import { OutputTab } from './OutputTab';
 import { ShotListView } from './ShotListView';
 import {
   PROJECT_TABS,
@@ -48,6 +49,12 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
       return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    case 'output':
+      return (
+        Boolean(ctx.finalExport) ||
+        ctx.timelineFrames.some((f) => f.videoUrl) ||
+        ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl)
+      );
     default:
       return true;
   }
@@ -428,6 +435,9 @@ export function MobileDetailView() {
             The film preview appears here once timeline clips are rendered.
           </div>
         );
+
+      case 'output':
+        return <OutputTab />;
 
       default:
         return (

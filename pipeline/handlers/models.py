@@ -16,7 +16,7 @@ resolution specs, and live-action detection for the handler layer.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -304,6 +304,12 @@ class FrameInput(HandlerInput):
     prompt_sheet_nodes_text: str = ""
     reference_images: list[Path] = Field(default_factory=list)
     output_dir: Path
+    # Reference-pack semantics. "frame" is the Stage-4 contract: frames/ refs
+    # are capped, stamped prior-frame continuity guides and a location plate
+    # must ship. "page_panels" is comic page composition: every frames/ ref is
+    # panel artwork to reproduce — shipped first, in order, unstamped and
+    # uncapped — and there is no location plate contract.
+    reference_mode: Literal["frame", "page_panels"] = "frame"
 
 
 class FrameOutput(HandlerOutput):

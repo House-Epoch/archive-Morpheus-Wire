@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pipeline.project_runtime_config import project_scopes_from_config
 from web.workspace_graph_v5 import direct_script_status, load_graph_v5
 
 from fastapi import HTTPException
@@ -177,9 +178,15 @@ def derive_workflow_status(
 
     # Direct v0.2.1 ensemble projects derive workflow status from the
     # graph-v5 gate ladder + native artifact fields.
-    from web.workspace_progress_v5 import ensemble_phase_status
+    from web.workspace_progress_v5 import ensemble_phase_status, ensemble_renders_video
 
-    v5_status = ensemble_phase_status(load_graph_v5(project_dir), approvals)
+    graph_v5 = load_graph_v5(project_dir)
+    v5_status = ensemble_phase_status(
+        graph_v5,
+        approvals,
+        concept_submitted=has_submitted_concept,
+        renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
+    )
     if v5_status is not None:
         return {"status": v5_status[0], "progress": v5_status[1]}
 
@@ -364,6 +371,9 @@ def build_project_summary_from_dir(
         "updatedAt": updated_at,
         "creativityLevel": normalize_creativity(onboarding.get("creativeFreedom")),
         "projectScope": normalize_project_scope(onboarding.get("projectScope")),
+        # Full ordered scope list (primary first) so wizard re-entry never
+        # collapses a multi-scope selection back to the scalar mirror.
+        "projectScopes": project_scopes_from_config(onboarding),
         "beatBudget": normalize_beat_budget(
             onboarding.get("beatBudget"),
             legacy_frame_budget=onboarding.get("frameBudget"),

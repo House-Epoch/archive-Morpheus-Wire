@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from pipeline.project_runtime_config import project_scopes_from_config
 from web.workspace_assets import project_file_url as _project_file_url
 from web.workspace_cover import (
     _load_project_cover_meta,
@@ -74,6 +75,9 @@ def _build_project_summary(
             else onboarding.get("creativeFreedom", "balanced")
         ),
         "projectScope": onboarding.get("projectScope", "film"),
+        # Full ordered scope list (primary first); the scalar above stays the
+        # legacy mirror so pre-multi-scope clients keep working.
+        "projectScopes": project_scopes_from_config(onboarding),
         "beatBudget": onboarding.get("beatBudget", "auto"),
         "generationMode": "assisted",
         "progress": progress,

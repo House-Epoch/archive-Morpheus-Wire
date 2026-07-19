@@ -181,6 +181,87 @@ def test_clip_render_executes_phase5_plan_and_marks_beats(tmp_path: Path) -> Non
         assert beat.timeline_slot.clip_id == f"clip_{beat.beat_id}"
 
 
+class _RecordingFactory:
+    """Handler factory that captures every VideoClipInput the runtime builds."""
+
+    def __init__(self) -> None:
+        self.video_inputs: list = []
+
+    def __call__(self, name: str, **_kwargs) -> _FakeHandler:
+        handler = _FakeHandler(name)
+        if name == "video_clip":
+            inner = handler.generate
+
+            async def generate(inp):  # noqa: ANN001 - mirrors handler duck-type
+                self.video_inputs.append(inp)
+                return await inner(inp)
+
+            handler.generate = generate  # type: ignore[method-assign]
+        return handler
+
+
+def _rendered_clip_inputs(pipeline: EnsemblePipeline) -> list:
+    import asyncio
+
+    factory = _RecordingFactory()
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=factory,
+    )
+    asyncio.run(runtime.render_references())
+    asyncio.run(runtime.render_frames())
+    report = asyncio.run(runtime.render_clips())
+    assert not report.failures
+    return factory.video_inputs
+
+
+def test_clip_render_carries_prompt_sheet_text_when_prompt_overflows(
+    monkeypatch, tmp_path: Path
+) -> None:
+    # A beat prompt with sections the video handler slims out of the text
+    # prompt (assuming they ride prompt_sheet_video.png) must ship them in
+    # prompt_sheet_video_text — parity with the legacy phase6 CLI's
+    # --prompt-sheet-video-text flow.
+    import pipeline.ensemble.media_plan as media_plan
+
+    template = (
+        "Input: active frame for beat {beat_id} (start image), cast references for {cast_visible}.\n"
+        "Motion: {beat.resolving_action}. Duration target: {s}s.\n\n"
+        "CAMERA:\n"
+        "Hold the authored composition; motion belongs to subjects only.\n\n"
+        "NEGATIVE CONSTRAINTS:\n"
+        "No subtitles, captions, watermarks, or UI overlays.\n"
+    )
+    monkeypatch.setattr(media_plan, "read_prompt_module", lambda _name: template)
+
+    pipeline = _built_pipeline(tmp_path)
+    clip_inputs = _rendered_clip_inputs(pipeline)
+
+    assert clip_inputs
+    for inp in clip_inputs:
+        assert inp.prompt_sheet_video_text == (
+            "CAMERA:\nHold the authored composition; motion belongs to subjects only.\n\n"
+            "NEGATIVE CONSTRAINTS:\nNo subtitles, captions, watermarks, or UI overlays."
+        )
+        # The full assembled prompt still travels as motion_prompt; slimming
+        # the overlapping sections back out stays the handler's job.
+        assert "CAMERA:" in inp.motion_prompt
+
+
+def test_clip_render_omits_prompt_sheet_text_without_overflow(tmp_path: Path) -> None:
+    # The stock video_beat template has no sheet-bound sections, so the
+    # reserved final r2v slot must stay empty — matching the legacy CLI when
+    # the assembler ships no sheet text.
+    pipeline = _built_pipeline(tmp_path)
+    clip_inputs = _rendered_clip_inputs(pipeline)
+
+    assert clip_inputs
+    for inp in clip_inputs:
+        assert inp.prompt_sheet_video_text == ""
+
+
 def test_trailer_clip_render_honors_scope_authoring_selection(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     import asyncio

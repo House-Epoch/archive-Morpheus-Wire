@@ -12,7 +12,13 @@ import pipeline.ensemble.worker_bridge as worker_bridge
 from pipeline.ensemble.worker_bridge import build_command_plan, parse_args
 
 
-def _args(operation: str | None, target_phase: int = 5, *, compat_export: bool = False):
+def _args(
+    operation: str | None,
+    target_phase: int = 5,
+    *,
+    compat_export: bool = False,
+    comic_pages: bool = False,
+):
     argv = [
         "--project-dir",
         str(Path("/projects/project_1")),
@@ -27,6 +33,8 @@ def _args(operation: str | None, target_phase: int = 5, *, compat_export: bool =
         argv.extend(["--operation", operation])
     if compat_export:
         argv.append("--compat-through-export")
+    if comic_pages:
+        argv.append("--comic-pages")
     return parse_args(argv)
 
 
@@ -95,6 +103,31 @@ def test_video_compat_flag_runs_verified_graph_v5_export() -> None:
         "Native_media_render_clips",
         "Graph-v5_final_export",
     ]
+    assert _flag_value(plan[2][1], "--render") == "export"
+
+
+def test_film_comic_mix_renders_pages_between_clips_and_export() -> None:
+    plan = build_command_plan(
+        _args("video_generation", target_phase=6, compat_export=True, comic_pages=True)
+    )
+    assert [label for label, _ in plan] == [
+        "Graph-v5_authoring_phase_5",
+        "Native_media_render_clips",
+        "Native_media_render_pages",
+        "Graph-v5_final_export",
+    ]
+    assert _flag_value(plan[2][1], "--render") == "pages"
+    assert _flag_value(plan[3][1], "--render") == "export"
+
+
+def test_comic_only_renders_pages_then_export_without_clips() -> None:
+    plan = build_command_plan(_args("video_generation", target_phase=6, comic_pages=True))
+    assert [label for label, _ in plan] == [
+        "Graph-v5_authoring_phase_5",
+        "Native_media_render_pages",
+        "Graph-v5_final_export",
+    ]
+    assert _flag_value(plan[1][1], "--render") == "pages"
     assert _flag_value(plan[2][1], "--render") == "export"
 
 

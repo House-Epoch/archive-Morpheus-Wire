@@ -234,6 +234,8 @@ interface MorpheusState {
     projectReport?: string | null;
     videoPromptProjection?: string | null;
     finalExport?: string | null;
+    comicPagesZip?: string | null;
+    comicPdf?: string | null;
     projectCover?: string | null;
     projectCoverSummary?: string | null;
     projectCoverMeta?: string | null;
@@ -269,6 +271,8 @@ interface MorpheusState {
       projectReport?: string | null;
       videoPromptProjection?: string | null;
       finalExport?: string | null;
+      comicPagesZip?: string | null;
+      comicPdf?: string | null;
       projectCover?: string | null;
       projectCoverSummary?: string | null;
       projectCoverMeta?: string | null;

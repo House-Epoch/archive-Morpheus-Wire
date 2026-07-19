@@ -166,6 +166,31 @@ def test_build_pipeline_job_command_gates_export_on_video_render_scopes(tmp_path
     assert "--compat-through-export" in no_graph
 
 
+def test_build_pipeline_job_command_schedules_comic_pages_for_comic_scopes(tmp_path: Path) -> None:
+    # Comic-only: the pages render (and comic export) must be scheduled or
+    # the deliverable can never exist; no clip-export compat flag.
+    comic_only = _phase6_command(_ensemble_project(tmp_path / "comic", scope="comic"))
+    assert "--comic-pages" in comic_only
+    assert "--compat-through-export" not in comic_only
+
+    # Film+comic mix: both lanes ship inside the one phase-6 job.
+    film_comic = _phase6_command(
+        _ensemble_project(
+            tmp_path / "mix", scope="film", project_scopes=["film", "comic"]
+        )
+    )
+    assert "--comic-pages" in film_comic
+    assert "--compat-through-export" in film_comic
+
+    # Pure film never schedules the pages render.
+    film = _phase6_command(_ensemble_project(tmp_path / "film", scope="film"))
+    assert "--comic-pages" not in film
+
+    # Missing graph defaults to film: no comic lane for legacy-shaped projects.
+    no_graph = _phase6_command(_ensemble_project(tmp_path / "legacy", scope=None))
+    assert "--comic-pages" not in no_graph
+
+
 def test_build_pipeline_job_command_accepts_v31_migration_alias(tmp_path: Path) -> None:
     project = tmp_path / "project_1"
     source_dir = project / "source_files"

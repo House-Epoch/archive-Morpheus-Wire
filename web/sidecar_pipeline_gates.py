@@ -96,12 +96,17 @@ def next_pipeline_target(
 
     # Direct v0.2.1 ensemble projects: progression derives from the graph-v5
     # gate ladder + native artifact fields, never from manifest phase rows.
+    from pipeline.project_runtime_config import read_onboarding_config
     from web.workspace_graph_v5 import is_direct_graph
-    from web.workspace_progress_v5 import ensemble_next_operation
+    from web.workspace_progress_v5 import ensemble_next_operation, ensemble_renders_video
 
     graph_v5 = load_graph_v5(project_dir)
     if is_direct_graph(graph_v5):
-        return ensemble_next_operation(graph_v5, approvals)
+        return ensemble_next_operation(
+            graph_v5,
+            approvals,
+            renders_video=ensemble_renders_video(graph_v5, read_onboarding_config(project_dir)),
+        )
 
     dirty_phases = dirty_phases_from_invalidations(invalidations)
     skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"

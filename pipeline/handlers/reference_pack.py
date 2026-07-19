@@ -239,7 +239,15 @@ def build_reference_pack(
     reference_images: list[Path],
     prompt_sheet_nodes_text: str = "",
     include_prompt_image: bool = False,
+    reference_mode: str = "frame",
 ) -> PackedReferenceSet:
+    # "page_panels" (comic page composition) re-buckets every frames/ ref as
+    # first-class panel artwork: shipped FIRST in input (panel) order, one
+    # slot per panel with no cap and no "(prior frame)" stamp — path-based
+    # classification alone cannot tell panel artwork from a continuity guide.
+    # Cast identity composites also ship in this mode: the panels carry state
+    # continuity, so the no-composites contract for frame packs does not apply.
+    page_mode = reference_mode == "page_panels"
     pack_dir.mkdir(parents=True, exist_ok=True)
 
     always_include_prompt_image = os.getenv("MORPHEUSWIRE_ENABLE_PROMPT_IMAGE", "").strip().lower() in {
@@ -262,6 +270,7 @@ def build_reference_pack(
         truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
 
     buckets: dict[str, list[Path]] = {
+        "panel": [],
         "previous": [],
         "cast": [],
         "location": [],
@@ -272,7 +281,9 @@ def build_reference_pack(
     for path in reference_images:
         if path.exists():
             bucket = _classify_ref(path)
-            if bucket == "cast" and not _is_cast_state_ref(path):
+            if page_mode and bucket == "previous":
+                bucket = "panel"
+            if bucket == "cast" and not page_mode and not _is_cast_state_ref(path):
                 log_missing_reference(
                     "cast",
                     path,
@@ -320,6 +331,24 @@ def build_reference_pack(
                     "sources": [str(s) for s in sources],
                 }
             )
+
+    # Page-composition packs ship the panel artwork FIRST, in panel order,
+    # one slot per panel (uncapped — the caller passes exactly the page's
+    # panel frames) and never stamped: these are the images to reproduce,
+    # not temporal anchors.
+    for idx, panel_ref in enumerate(buckets["panel"], start=1):
+        packed_refs.append(
+            _prov(
+                _resize_to_box(
+                    panel_ref,
+                    pack_dir / f"panel_{idx:02d}.jpg",
+                    PREVIOUS_MAX,
+                    PREVIOUS_MAX,
+                ),
+                "panel",
+                [panel_ref],
+            )
+        )
 
     # Send order follows the northstar Stage-4 reference contract: the
     # camera-POV spatial plate ships FIRST to lock composition; location views
@@ -480,6 +509,12 @@ def build_reference_pack(
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
+        for panel_idx, _panel_ref in enumerate(buckets["panel"], start=1):
+            protocol_lines.append(
+                f"  {idx}. panel {panel_idx} source frame — reproduce exactly as "
+                f"panel {panel_idx} of the page grid"
+            )
+            idx += 1
         if buckets["directional"]:
             protocol_lines.append(
                 f"  {idx}. clean native 3D camera POV (match camera, architecture, "

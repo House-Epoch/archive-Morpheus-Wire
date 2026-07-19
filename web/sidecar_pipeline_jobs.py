@@ -90,6 +90,42 @@ def stop_phase_and_approvals_for_target_phase(
     return None
 
 
+def _graph_dict(project_dir: Path) -> dict[str, Any]:
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+    try:
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        graph = {}
+    return graph if isinstance(graph, dict) else {}
+
+
+def _video_render_scope_active(project_dir: Path, config: dict[str, Any]) -> bool:
+    """Whether the active scope mix renders video (and so ships a final export).
+
+    Mirrors ``sidecar_app._video_render_scope_active``: the primary scope is
+    the graph-v5 scalar, extra passes come from the onboarding ``projectScopes``
+    list. A missing/unreadable graph defaults the primary to film, keeping the
+    export step for legacy-shaped projects.
+    """
+    from web.workspace_progress_v5 import ensemble_renders_video
+
+    return ensemble_renders_video(_graph_dict(project_dir), config)
+
+
+def _comic_render_scope_active(project_dir: Path, config: dict[str, Any]) -> bool:
+    """Whether the active scope mix ships the comic deliverable (pages + PDF).
+
+    Same scope derivation as :func:`_video_render_scope_active`; a missing
+    graph defaults the primary to film, so legacy-shaped projects never
+    schedule the pages render.
+    """
+    from pipeline.project_runtime_config import active_project_scopes
+
+    graph = _graph_dict(project_dir)
+    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+    return "comic" in active_project_scopes(config, str(project.get("scope") or ""))
+
+
 def build_pipeline_job_command(
     *,
     executable: str,
@@ -124,8 +160,16 @@ def build_pipeline_job_command(
                 command.extend(["--operation", operation])
             if skeleton_only:
                 command.append("--skeleton-only")
+            # Per-scope phase-6 ladder: video scopes render clips and ship the
+            # final export; the comic scope renders pages and ships the comic
+            # export. worker_bridge derives the child plan from these flags —
+            # comic-only mixes drop the clip render but keep the export
+            # (render_export assembles the pages zip + PDF).
             if target_phase == 6:
-                command.append("--compat-through-export")
+                if _video_render_scope_active(project_dir, config):
+                    command.append("--compat-through-export")
+                if _comic_render_scope_active(project_dir, config):
+                    command.append("--comic-pages")
             return command
     cmd = [
         executable,

@@ -1,6 +1,6 @@
 // Shared project-tab definitions and population predicate. Both
 // Desktop and mobile render the same Outline / Script / Cast /
-// Locations / Props / Frames / Video tab strip; centralizing the
+// Locations / Props / Frames / Video / Output tab strip; centralizing the
 // list + the "is this tab populated yet" logic keeps the two surfaces
 // in lockstep so a tab that's clickable in one is clickable in the
 // other.
@@ -25,6 +25,7 @@ import {
   Package,
   LayoutGrid,
   Play,
+  Download,
 } from 'lucide-react';
 import type { ProjectStatus, TabType } from '../types';
 
@@ -42,6 +43,7 @@ export const PROJECT_TABS: ProjectTabDef[] = [
   { id: 'script', label: 'Script', icon: Scroll },
   { id: 'storyboard', label: 'Frames', icon: LayoutGrid },
   { id: 'video', label: 'Video', icon: Play },
+  { id: 'output', label: 'Output', icon: Download },
 ];
 
 export interface TabPopulationContext {
@@ -124,7 +126,10 @@ export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): bo
   }
   if (tabId === 'script') return SCRIPT_UNLOCKED_STATUSES.has(status);
   if (tabId === 'storyboard') return STORYBOARD_UNLOCKED_STATUSES.has(status);
-  if (tabId === 'video') return VIDEO_UNLOCKED_STATUSES.has(status);
+  // Output shares the video unlock window: Stage 6 deliverables (final
+  // video, zips, comic pages/PDF) only start existing once media
+  // generation runs, for every scope mix.
+  if (tabId === 'video' || tabId === 'output') return VIDEO_UNLOCKED_STATUSES.has(status);
   return false;
 }
 
@@ -171,6 +176,15 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
       return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    case 'output':
+      // Any downloadable deliverable: the final video, at least one clip
+      // (clips zip), or at least one frame image (images zip — also the
+      // floor for comic-scope projects, whose pages compose frame renders).
+      return (
+        Boolean(ctx.finalExport) ||
+        ctx.timelineFrames.some((f) => f.videoUrl) ||
+        ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl)
+      );
     default:
       return true;
   }
@@ -192,6 +206,8 @@ export function tabUnlockHint(tabId: TabType): string {
       return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':
       return 'Video unlocks once media generation produces the first clip.';
+    case 'output':
+      return 'Output unlocks once media generation produces downloadable deliverables.';
     default:
       return 'Not available yet.';
   }

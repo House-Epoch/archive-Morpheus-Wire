@@ -102,6 +102,7 @@ from pipeline.source_normalization import (
 )
 from pipeline.project_cover import (
     build_project_cover_context,
+    build_project_cover_summary,
     ensure_project_cover_art,
     run_project_cover_subprocess,
 )
@@ -1848,6 +1849,20 @@ class EnsemblePipeline:
             log_ok=lambda message: None,
             log_warn=lambda message: None,
         )
+        if self.client is not None:
+            # Same determinism contract as stream_subprocess above: injected-
+            # client runs must not construct a live LLM client for the cover
+            # summary either (the attempt trips the process-wide xai.chat
+            # breaker in test runs). The deterministic fallback payload is
+            # byte-identical to what a failed live call produces.
+            context = replace(
+                context,
+                build_project_cover_summary=lambda project_dir: build_project_cover_summary(
+                    project_dir,
+                    log_warn=lambda message: None,
+                    use_llm=False,
+                ),
+            )
         ensure_project_cover_art(
             self.project_dir,
             dry_run=False,

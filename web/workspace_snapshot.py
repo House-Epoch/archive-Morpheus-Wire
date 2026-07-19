@@ -23,6 +23,7 @@ from web.workspace_graph_data import load_workspace_graph_data as _graph_data
 from web.workspace_graph_v5 import is_direct_graph, load_graph_v5, render_script_markdown
 from web.workspace_media import _resolve_existing_rel_path
 from web.workspace_outline import _build_skeleton_plan
+from web.workspace_output import comic_export_rels
 from web.workspace_phase_status import (
     _manifest_export_path,
     derive_pipeline_blocked,
@@ -79,6 +80,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             ],
             _manifest_export_path(manifest),
         )
+        comic_exports = comic_export_rels(project_dir)
         cover_summary = project_dir / "reports" / "project_cover_summary.md"
         cover_meta = project_dir / "reports" / "project_cover_meta.json"
         manifest_cover = _manifest_project_cover(manifest)
@@ -128,6 +130,10 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "projectReport": _project_file_url(project_dir, report_path.relative_to(project_dir)) if report_path.exists() else None,
                 "videoPromptProjection": _project_file_url(project_dir, video_projection.relative_to(project_dir)) if video_projection.exists() else None,
                 "finalExport": _project_file_url(project_dir, final_export),
+                # Comic deliverables (Stage 6 comic scope) — written by the
+                # ensemble export pass to comic/export/; None until exported.
+                "comicPagesZip": _project_file_url(project_dir, comic_exports["pagesZip"]),
+                "comicPdf": _project_file_url(project_dir, comic_exports["pdf"]),
                 "projectCover": _project_file_url(project_dir, cover_image_rel) if cover_known else None,
                 "projectCoverSummary": _project_file_url(project_dir, cover_summary_rel) if cover_known or cover_summary.exists() else None,
                 "projectCoverMeta": _project_file_url(project_dir, cover_meta_rel) if cover_known or cover_meta.exists() else None,
@@ -161,6 +167,8 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
                 "projectReport": None,
                 "videoPromptProjection": None,
                 "finalExport": None,
+                "comicPagesZip": None,
+                "comicPdf": None,
                 "projectCover": None,
                 "projectCoverSummary": None,
                 "projectCoverMeta": None,

@@ -11,10 +11,10 @@ import type {
   BeatFrameSet,
   DialogueBlock,
   WorkerStatus,
-  VideoExport,
   AgentMessage,
   CreativityLevel,
   WorkspaceSnapshot,
+  WorkspaceOutput,
   FrameContext,
   VisualReferenceSeed,
 } from '../types';
@@ -1481,23 +1481,31 @@ export const SkeletonAPI = {
 
 export const WorkflowAPI = {
   approve: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> => {
-    const paidStage = ({
-      entity_review: 'references',
-      script: 'frames',
-      timeline: 'clips',
-    } as const)[gate as 'entity_review' | 'script' | 'timeline'];
-    if (paidStage) {
+    // The timeline gate spawns both phase-6 render lanes: clips (video
+    // scopes) and pages (comic scope). The backend returns plan:null
+    // (spendRequired false) for whichever lane the scope mix does not
+    // render, so requesting both is safe for every mix.
+    const paidStages: readonly MediaSpendStage[] = ({
+      entity_review: ['references'],
+      script: ['frames'],
+      timeline: ['clips', 'pages'],
+    } as const)[gate as 'entity_review' | 'script' | 'timeline'] ?? [];
+    for (const paidStage of paidStages) {
       const { plan } = await MediaSpendAPI.getPlan(projectId, paidStage);
-      const confirmed = typeof window === 'undefined' || window.confirm(
-        `Authorize ${paidStage} generation?\n\n`
-        + `${plan.expectedItems.length} provider item(s) via ${plan.provider}/${plan.model}.\n`
-        + `Worst-case authorized maximum: $${plan.estimatedMaxUsd.toFixed(2)} USD.\n\n`
-        + 'No provider request will start until you authorize this exact plan.',
-      );
-      if (!confirmed) {
-        throw new Error('Media spend authorization was cancelled.');
+      // plan is null when the stage has nothing payable (spendRequired false,
+      // e.g. comic-only clips): skip spend confirmation and approve directly.
+      if (plan) {
+        const confirmed = typeof window === 'undefined' || window.confirm(
+          `Authorize ${paidStage} generation?\n\n`
+          + `${plan.expectedItems.length} provider item(s) via ${plan.provider}/${plan.model}.\n`
+          + `Worst-case authorized maximum: $${plan.estimatedMaxUsd.toFixed(2)} USD.\n\n`
+          + 'No provider request will start until you authorize this exact plan.',
+        );
+        if (!confirmed) {
+          throw new Error('Media spend authorization was cancelled.');
+        }
+        await MediaSpendAPI.authorize(projectId, plan);
       }
-      await MediaSpendAPI.authorize(projectId, plan);
     }
     return fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
       method: 'POST',
@@ -1517,7 +1525,7 @@ export const WorkflowAPI = {
     }).then(normalizeWorkspace),
 };
 
-export type MediaSpendStage = 'references' | 'frames' | 'clips';
+export type MediaSpendStage = 'references' | 'frames' | 'clips' | 'pages';
 
 export interface MediaSpendPlan {
   schemaVersion: number;
@@ -1789,10 +1797,6 @@ export const VideoAPI = {
       body: JSON.stringify(options),
     }),
 
-  // GET /api/projects/:id/video/exports - Get video exports
-  getExports: (projectId: string): Promise<VideoExport[]> =>
-    fetchApi(`/api/projects/${projectId}/video/exports`),
-
   downloadClipsZipUrl: (projectId: string): string =>
     normalizeAssetUrl(`/api/projects/${projectId}/video/clips.zip`) || `/api/projects/${projectId}/video/clips.zip`,
   downloadClipsZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
@@ -1806,10 +1810,26 @@ export const VideoAPI = {
     error?: string;
   }> =>
     fetchApi(`/api/video/jobs/${jobId}/status`),
+};
 
-  // DELETE /api/projects/:id/video/exports/:exportId - Delete export
-  deleteExport: (projectId: string, exportId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/video/exports/${exportId}`, { method: 'DELETE' }),
+// ============================================================================
+// Output API — Stage 6 deliverables per active scope
+// ============================================================================
+
+export const OutputAPI = {
+  // GET /api/projects/:id/output - List available deliverables per scope
+  // (final video, clips/images zips, comic pages zip + PDF). Item URLs are
+  // normalized so file-backed deliverables resolve like other project media.
+  get: async (projectId: string): Promise<WorkspaceOutput> => {
+    const payload = await fetchApi<WorkspaceOutput>(`/api/projects/${projectId}/output`);
+    return {
+      ...payload,
+      outputs: (payload.outputs || []).map((item) => ({
+        ...item,
+        url: item.url ? normalizeAssetUrl(item.url) || item.url : item.url,
+      })),
+    };
+  },
 };
 
 // ============================================================================
@@ -2391,6 +2411,7 @@ export const API = {
   storyboard: StoryboardAPI,
   timeline: TimelineAPI,
   video: VideoAPI,
+  output: OutputAPI,
   chat: AgentChatAPI,
   feedback: AlphaFeedbackAPI,
   workflow: WorkflowAPI,

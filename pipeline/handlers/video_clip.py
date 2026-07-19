@@ -129,6 +129,35 @@ def _slim_motion_prompt(prompt: str, *, drop_dialogue: bool = False) -> str:
     return "\n\n".join(chunk for chunk in rebuilt if chunk.strip())
 
 
+def video_prompt_sheet_overflow(prompt: str) -> str:
+    """Return the sections of an assembled video prompt that overflow to the sheet.
+
+    The exact complement of `_slim_motion_prompt`: every section named in
+    `_SECTIONS_ON_PROMPT_SHEET` is dropped from the outbound text prompt on
+    the assumption it already ships as prompt_sheet_video.png. Callers whose
+    prompt assembly produces no separately authored sheet text (the ensemble
+    render path) derive `prompt_sheet_video_text` from the assembled prompt
+    with this helper so the structured detail survives in the reserved final
+    r2v reference slot instead of being silently discarded. Returns "" when
+    no section overflows, which omits the sheet slot entirely — matching the
+    legacy CLI path when the assembler ships no sheet text.
+    """
+    if not prompt or not prompt.strip():
+        return ""
+    matches = list(_SECTION_RE.finditer(prompt))
+    rebuilt: list[str] = []
+    for index, match in enumerate(matches):
+        title = match.group(1).strip().upper()
+        if title not in _SECTIONS_ON_PROMPT_SHEET:
+            continue
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(prompt)
+        body = prompt[start:end].strip()
+        if body:
+            rebuilt.append(f"{title}:\n{body}")
+    return "\n\n".join(rebuilt)
+
+
 def _strip_prompt_sheet_dialogue_audit(prompt_sheet_text: str) -> str:
     """Remove full authored dialogue from prompt-sheet references.
 

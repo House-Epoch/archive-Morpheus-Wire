@@ -10,11 +10,45 @@ from typing import Literal
 
 from pipeline.graph.v5.models import BeatNode, NarrativeGraphV5, PageNode
 from pipeline.ensemble.prompt_stack import read_prompt_module
+from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
 
 # Scopes whose deliverable requires rendering video clips. Comic pages reuse
 # already-rendered beat frames, so comic never joins this set.
 VIDEO_RENDER_SCOPES = frozenset({"film", "music_video", "trailer"})
+
+
+def video_render_scope_active(
+    graph: NarrativeGraphV5,
+    project_dir: Path | str | None = None,
+) -> bool:
+    """Whether the active scope mix renders video clips (and so spends on them).
+
+    The single shared definition of the comic-only check: scopes are derived
+    exactly as the media runtime derives them — the graph's scalar primary
+    scope plus the onboarding ``projectScopes`` list when ``project_dir`` is
+    given. Callers must not infer comic-only from an empty clip selection; an
+    active video scope with no curated timeline frames is a conflict, not a
+    skip.
+    """
+    config = read_onboarding_config(Path(project_dir)) if project_dir is not None else {}
+    scopes = active_project_scopes(config, graph.project.scope)
+    return bool(VIDEO_RENDER_SCOPES & set(scopes))
+
+
+def comic_render_scope_active(
+    graph: NarrativeGraphV5,
+    project_dir: Path | str | None = None,
+) -> bool:
+    """Whether the active scope mix ships the comic deliverable (pages zip + PDF).
+
+    Mirrors :func:`video_render_scope_active`: scopes are the graph's scalar
+    primary scope plus the onboarding ``projectScopes`` list when
+    ``project_dir`` is given.
+    """
+    config = read_onboarding_config(Path(project_dir)) if project_dir is not None else {}
+    scopes = active_project_scopes(config, graph.project.scope)
+    return "comic" in scopes
 
 
 def narrative_beat_order(graph: NarrativeGraphV5) -> list[BeatNode]:
@@ -172,6 +206,41 @@ def _comic_pages(graph: NarrativeGraphV5) -> tuple[PageNode, ...]:
     return tuple(pages)
 
 
+def page_panel_frame_ids(graph: NarrativeGraphV5, page: PageNode) -> tuple[str, ...]:
+    """Frames composing a page's panels: authored frame_ids, else the page
+    beats' timeline-curated selections."""
+    if page.frame_ids:
+        return tuple(dict.fromkeys(page.frame_ids))
+    beats = {beat.beat_id: beat for beat in graph.beats}
+    return tuple(
+        dict.fromkeys(
+            selection.frame_id
+            for beat_id in page.beat_ids
+            if beat_id in beats
+            for selection in beats[beat_id].timeline_slot.frames
+        )
+    )
+
+
+def comic_page_render_set(
+    graph: NarrativeGraphV5,
+    *,
+    scopes: Sequence[str] | None = None,
+) -> tuple[PageNode, ...]:
+    """The pages the comic deliverable renders and spend prices — one definition.
+
+    Authored ``graph.pages`` (the phase-5 page_batch checkpoint) win over the
+    mechanical scene buckets. Zero-panel pages are excluded here rather than at
+    render time so the paid page count and the spend plan's expected items can
+    never diverge. Empty when comic is not an active scope.
+    """
+    active = _active_scopes(graph, scopes)
+    if "comic" not in active:
+        return ()
+    pages = tuple(graph.pages) or _comic_pages(graph)
+    return tuple(page for page in pages if page_panel_frame_ids(graph, page))
+
+
 def build_phase5_plan(
     graph: NarrativeGraphV5,
     *,
@@ -283,6 +352,10 @@ __all__ = [
     "Phase5Plan",
     "VIDEO_RENDER_SCOPES",
     "build_phase5_plan",
+    "comic_page_render_set",
+    "comic_render_scope_active",
     "narrative_beat_order",
+    "page_panel_frame_ids",
     "scoped_render_plan",
+    "video_render_scope_active",
 ]

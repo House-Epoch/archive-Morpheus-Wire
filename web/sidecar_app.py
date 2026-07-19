@@ -172,6 +172,7 @@ from web.routes.observability import (
     ObservabilityRouteDependencies,
     create_observability_router,
 )
+from web.routes.output import OutputRouteDependencies, create_output_router
 from web.routes.media_spend import (
     MediaSpendRouteDependencies,
     create_media_spend_router,
@@ -2148,28 +2149,72 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         from pipeline.ensemble.spend import build_spend_plan, require_spend_authorization
         from pipeline.graph.v5.models import NarrativeGraphV5
 
+        # The timeline gate only requests clips spend when a video-render
+        # scope is active (_video_render_scope_active) and pages spend when
+        # the comic scope is active, so an empty selection here is a real
+        # conflict (no curated timeline frames / no pageable content), never
+        # the inactive-scope skip — build_spend_plan raises and we 409.
         try:
             graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
-            plan = build_spend_plan(graph, stage)
+            scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
+            plan = build_spend_plan(graph, stage, **scoped)
             require_spend_authorization(project_dir, plan)
         except (OSError, ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    def _video_render_scope_active() -> bool:
+        """Legacy projects (no v5 graph) always render video via phase 6."""
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return True
+        from pipeline.ensemble.media_plan import video_render_scope_active
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        return video_render_scope_active(graph, project_dir)
+
+    def _comic_render_scope_active() -> bool:
+        """Legacy projects (no v5 graph) never ship the comic deliverable."""
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return False
+        from pipeline.ensemble.media_plan import comic_render_scope_active
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return comic_render_scope_active(graph, project_dir)
+
     normalized_gate = str(gate or "").strip().lower()
     if normalized_gate == "timeline":
-        require_media_spend("clips")
+        renders_video = _video_render_scope_active()
+        if renders_video:
+            require_media_spend("clips")
+        # Comic-active mixes render pages inside the same phase-6 job
+        # (worker_bridge --comic-pages), so the spend must be authorized
+        # before the job spawns or the render 409s on missing authorization.
+        if _comic_render_scope_active():
+            require_media_spend("pages")
         # Validate gate name explicitly (raises HTTPException on unknown gates).
         _approval_key(gate)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
-        preflight_error = _video_generation_preflight_error()
-        if preflight_error:
-            await _spawn_video_preflight_repair_job()
-            return await _workspace_snapshot_async(project_id)
+        if renders_video:
+            preflight_error = _video_generation_preflight_error()
+            if preflight_error:
+                await _spawn_video_preflight_repair_job()
+                return await _workspace_snapshot_async(project_id)
+        # Comic-active mixes run the phase-5 authoring pass, then the pages
+        # render and comic export (worker_bridge --comic-pages children).
         await _spawn_pipeline_phase_job(
             "video_generation",
             6,
-            display_name="Film Render",
+            display_name="Film Render" if renders_video else "Page Assembly",
             **_pipeline_spawn_kwargs("video_generation", 6),
         )
         return await _workspace_snapshot_async(project_id)
@@ -3299,6 +3344,16 @@ app.include_router(
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             project_file_url=_project_file_url,
             log_exception=log_exception_with_context,
+        )
+    )
+)
+
+
+app.include_router(
+    create_output_router(
+        OutputRouteDependencies(
+            assert_project=_assert_project,
+            workspace_snapshot=_workspace_snapshot,
         )
     )
 )

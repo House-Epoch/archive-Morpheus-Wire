@@ -53,7 +53,7 @@ from pipeline.testbed.smoke import (
 )
 
 
-MEDIA_OPERATIONS = ("references", "frames", "clips", "export")
+MEDIA_OPERATIONS = ("references", "frames", "clips", "pages", "export")
 PRESENCE_KEYS = (
     "XAI_API_KEY",
     "REPLICATE_API_TOKEN",

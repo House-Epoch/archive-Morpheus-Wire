@@ -10,6 +10,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from pipeline.ensemble.media_plan import comic_render_scope_active, video_render_scope_active
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     authorization_database_row,
@@ -20,7 +21,7 @@ from pipeline.ensemble.spend import (
 from pipeline.graph.v5.models import NarrativeGraphV5
 
 
-MediaStage = Literal["references", "frames", "clips"]
+MediaStage = Literal["references", "frames", "clips", "pages"]
 
 
 class MediaSpendAuthorizationRequest(BaseModel):
@@ -72,16 +73,28 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
         multi_frame_r2v_verified: bool = False,
     ) -> dict[str, Any]:
         project_dir = deps.assert_project(project_id)
+        graph = _graph(project_dir)
         try:
+            if stage == "clips" and not video_render_scope_active(graph, project_dir):
+                # Scope mixes with no video deliverable (comic-only) render no
+                # clips: nothing to authorize, not a conflict. An ACTIVE video
+                # scope with an empty clip selection falls through to
+                # build_spend_plan and surfaces as a 409 instead.
+                return {"plan": None, "spendRequired": False}
+            if stage == "pages" and not comic_render_scope_active(graph, project_dir):
+                # Symmetric skip: page renders only exist for comic scopes. An
+                # ACTIVE comic scope with no pageable content still 409s below.
+                return {"plan": None, "spendRequired": False}
             plan = build_spend_plan(
-                _graph(project_dir),
+                graph,
                 stage,
                 multi_frame_r2v_verified=multi_frame_r2v_verified,
+                project_dir=project_dir,
             )
             persist_spend_plan(project_dir, plan)
         except SpendAuthorizationError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {"plan": _public_plan(plan)}
+        return {"plan": _public_plan(plan), "spendRequired": True}
 
     @router.post("/api/projects/{project_id}/media-spend-authorizations")
     async def authorize(
@@ -98,6 +111,7 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
                 _graph(project_dir),
                 req.stage,
                 multi_frame_r2v_verified=req.multiFrameR2vVerified,
+                project_dir=project_dir,
             )
             if plan.plan_hash != req.planHash:
                 raise SpendAuthorizationError("media spend plan is stale; review the current plan")
