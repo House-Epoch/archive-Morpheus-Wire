@@ -71,7 +71,10 @@ for existing-project migration. During pre-release, the Studio worker bridge
 runs the direct graph-v5 phase first and then invokes the retained renderer only
 for the existing reference/media/export surfaces; reports must disclose that
 compatibility boundary. SpatialLang is vendored in-process; no sibling checkout
-or HTTP service is allowed. ACTS never emits cameras. State continuity and frame
+or HTTP service is allowed. The `vendors/` git submodules (SpatialLang,
+story-atom on their `morpheus` branches) are provenance and update channels
+verified by `python -m pipeline.testbed --doctor` — never runtime dependencies
+(see `docs/VENDORS.md`). ACTS never emits cameras. State continuity and frame
 construction are mechanical validators, not additional authors.
 
 ## Admin Console Reporting

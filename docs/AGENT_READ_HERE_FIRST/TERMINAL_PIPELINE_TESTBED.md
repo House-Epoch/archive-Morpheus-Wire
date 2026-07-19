@@ -158,6 +158,15 @@ Inspect prerequisites without creating an envelope database:
 scripts\pipeline_testbed.bat --doctor --project-dir C:\path\to\project
 ```
 
+Doctor also verifies the `vendors/` submodule pins (`vendor_spatial_pin`,
+`vendor_spatial_artifacts`, `vendor_story_atom`) against
+`pipeline/spatial/spatiallang/VENDOR.md`, and every recorded run repeats the
+same filesystem-only comparison as a `vendor lineage` stage check. An
+uninitialized submodule is a warning, never a failure; an initialized
+submodule that drifted from the recorded pin fails until
+`scripts/sync_spatial_vendor.py` and a matching pin commit reconcile it (see
+`docs/VENDORS.md`).
+
 Inspect recent jobs and the redacted writer-lease state:
 
 ```powershell

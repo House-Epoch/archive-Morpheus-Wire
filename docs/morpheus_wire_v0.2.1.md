@@ -4,7 +4,10 @@
 > Spatial world authoring uses the vendored SpatialLang 3.8 profile and the
 > packaged in-process `native3d` renderer. Legacy MapCog names may remain in
 > serialized compatibility fields, but no external MapCog service, sibling
-> checkout, or remote spatial runtime is part of the product.
+> checkout, or remote spatial runtime is part of the product. The `vendors/`
+> git submodules (SpatialLang and story-atom, each pinned on a `morpheus`
+> branch) are provenance/update channels validated by the terminal testbed,
+> not runtime dependencies — see `docs/VENDORS.md`.
 
 
 ## 1. Product Overview

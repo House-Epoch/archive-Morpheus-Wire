@@ -1,0 +1,309 @@
+"""Vendor submodule pin verification (filesystem-only).
+
+``vendors/`` holds git submodules that track a dedicated ``morpheus`` branch
+on each upstream repository (see ``.gitmodules`` and ``docs/VENDORS.md``).
+Runtime code never imports from ``vendors/``: SpatialLang executes through the
+inline boundary at ``pipeline/spatial/spatiallang/`` and story-atom supplies
+the directing shape encoded natively in ``pipeline/ensemble/spec.py``. The
+submodules exist so vendor code pins and updates independently in git, and so
+the terminal testbed can prove the runtime boundary matches the pinned vendor
+commit.
+
+Every probe here is a pure filesystem read — no git subprocess, no network —
+so the checks remain valid inside the testbed smoke lane, which blocks all
+outbound sockets.
+
+Hash rule: pinned artifacts are compared with CRLF folded to LF so results
+are invariant to ``core.autocrlf`` checkouts on Windows. The recorded values
+equal SHA-256 over the git blob content of the text files.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+SPATIAL_SUBMODULE = "spatial_lang"
+STORY_SUBMODULE = "story_atom"
+
+_INLINE_BOUNDARY = "pipeline/spatial/spatiallang"
+_COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+
+# manifest key -> (path relative to the app dir, path inside the submodule)
+SPATIAL_PINNED_ARTIFACTS: dict[str, tuple[str, str]] = {
+    "registry": (
+        f"{_INLINE_BOUNDARY}/spec/spatiallang-core.registry.json",
+        "spec/spatiallang-core.registry.json",
+    ),
+    "build_prompt": (
+        f"{_INLINE_BOUNDARY}/generated/prompts/spatiallang-build.prompt.txt",
+        "generated/prompts/spatiallang-build.prompt.txt",
+    ),
+    "acts_prompt": (
+        f"{_INLINE_BOUNDARY}/generated/prompts/spatiallang-acts.prompt.txt",
+        "generated/prompts/spatiallang-acts.prompt.txt",
+    ),
+}
+
+# Build artifacts copied beside the agent prompt stack; each must stay equal
+# to its inline pinned source (see pipeline/spatial/spatiallang/VENDOR.md).
+SPATIAL_PROMPT_COPIES: dict[str, str] = {
+    "build_prompt": "agent_prompts/spatial3d/BUILD.prompt.txt",
+    "acts_prompt": "agent_prompts/spatial3d/ACTS.prompt.txt",
+}
+
+_MANIFEST_FIELDS: dict[str, re.Pattern[str]] = {
+    "source_commit": re.compile(r"^- Source commit: `([0-9a-fA-F]{40})`", re.MULTILINE),
+    "registry": re.compile(r"^- Registry SHA-256: `([0-9a-f]{64})`", re.MULTILINE),
+    "build_prompt": re.compile(r"^- BUILD prompt SHA-256: `([0-9a-f]{64})`", re.MULTILINE),
+    "acts_prompt": re.compile(r"^- ACTS prompt SHA-256: `([0-9a-f]{64})`", re.MULTILINE),
+}
+
+
+def default_app_dir() -> Path:
+    """Application root: env override first, else this repo checkout."""
+    return Path(os.getenv("MORPHEUSWIRE_APP_ROOT", Path(__file__).resolve().parents[1])).resolve()
+
+
+def vendors_root(app_dir: Path | None = None) -> Path:
+    override = os.getenv("MORPHEUSWIRE_VENDORS_ROOT")
+    if override:
+        return Path(override).resolve()
+    base = Path(app_dir) if app_dir is not None else default_app_dir()
+    return base / "vendors"
+
+
+def lf_sha256(path: Path) -> str:
+    """SHA-256 of *path* with CRLF folded to LF (git-blob equivalent for text)."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def _safe_lf_sha256(path: Path) -> str:
+    try:
+        return lf_sha256(path) if path.is_file() else ""
+    except OSError:
+        return ""
+
+
+def submodule_initialized(submodule_dir: Path) -> bool:
+    """True when the submodule has been checked out (``.git`` pointer present)."""
+    directory = Path(submodule_dir)
+    try:
+        return directory.is_dir() and (directory / ".git").exists() and any(directory.iterdir())
+    except OSError:
+        return False
+
+
+def read_submodule_head(submodule_dir: Path) -> str:
+    """Resolve HEAD of a checked-out submodule without invoking git.
+
+    Follows the ``.git`` gitdir pointer file, then HEAD -> loose ref or
+    packed-refs. Returns ``""`` whenever the commit cannot be resolved.
+    """
+    pointer = Path(submodule_dir) / ".git"
+    try:
+        if pointer.is_file():
+            text = pointer.read_text(encoding="utf-8", errors="replace").strip()
+            if not text.startswith("gitdir:"):
+                return ""
+            gitdir = Path(text.split(":", 1)[1].strip())
+            if not gitdir.is_absolute():
+                gitdir = (Path(submodule_dir) / gitdir).resolve()
+        elif pointer.is_dir():
+            gitdir = pointer
+        else:
+            return ""
+        head = (gitdir / "HEAD").read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
+    if not head.startswith("ref:"):
+        return head if _COMMIT_RE.fullmatch(head) else ""
+    ref = head.split(":", 1)[1].strip()
+    try:
+        loose = gitdir.joinpath(*ref.split("/"))
+        if loose.is_file():
+            value = loose.read_text(encoding="utf-8", errors="replace").strip()
+            return value if _COMMIT_RE.fullmatch(value) else ""
+        packed = gitdir / "packed-refs"
+        if packed.is_file():
+            for line in packed.read_text(encoding="utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line or line.startswith(("#", "^")):
+                    continue
+                parts = line.split(" ", 1)
+                if len(parts) == 2 and parts[1].strip() == ref:
+                    return parts[0]
+    except OSError:
+        return ""
+    return ""
+
+
+def spatial_manifest_path(app_dir: Path | None = None) -> Path:
+    base = Path(app_dir) if app_dir is not None else default_app_dir()
+    return base / _INLINE_BOUNDARY / "VENDOR.md"
+
+
+def parse_spatial_manifest(app_dir: Path | None = None) -> dict[str, str]:
+    """Pin fields recorded in the inline boundary's VENDOR.md (empty on miss)."""
+    result = {key: "" for key in _MANIFEST_FIELDS}
+    try:
+        text = spatial_manifest_path(app_dir).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return result
+    for key, pattern in _MANIFEST_FIELDS.items():
+        match = pattern.search(text)
+        if match:
+            result[key] = match.group(1).lower()
+    return result
+
+
+def spatial_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
+    base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
+    submodule = vendors_root(base) / SPATIAL_SUBMODULE
+    manifest = parse_spatial_manifest(base)
+    initialized = submodule_initialized(submodule)
+    head = read_submodule_head(submodule) if initialized else ""
+
+    artifacts: list[dict[str, Any]] = []
+    all_aligned = True
+    for name, (inline_rel, vendor_rel) in SPATIAL_PINNED_ARTIFACTS.items():
+        entry: dict[str, Any] = {
+            "name": name,
+            "inlinePath": inline_rel,
+            "vendorPath": vendor_rel,
+            "manifestSha256": manifest.get(name, ""),
+            "inlineSha256": _safe_lf_sha256(base / inline_rel),
+        }
+        entry["inlineMatchesManifest"] = bool(
+            entry["inlineSha256"] and entry["inlineSha256"] == entry["manifestSha256"]
+        )
+        if initialized:
+            entry["vendorSha256"] = _safe_lf_sha256(submodule / vendor_rel)
+            entry["vendorMatchesInline"] = bool(
+                entry["vendorSha256"] and entry["vendorSha256"] == entry["inlineSha256"]
+            )
+        else:
+            entry["vendorSha256"] = None
+            entry["vendorMatchesInline"] = None
+
+        copy_ok = True
+        copy_rel = SPATIAL_PROMPT_COPIES.get(name)
+        if copy_rel is not None:
+            copy_sha = _safe_lf_sha256(base / copy_rel)
+            entry["promptCopyPath"] = copy_rel
+            entry["promptCopySha256"] = copy_sha
+            copy_ok = bool(copy_sha and copy_sha == entry["inlineSha256"])
+            entry["promptCopyMatchesInline"] = copy_ok
+
+        vendor_ok = entry["vendorMatchesInline"] is not False
+        entry["aligned"] = bool(entry["inlineMatchesManifest"] and copy_ok and vendor_ok)
+        all_aligned = all_aligned and entry["aligned"]
+        artifacts.append(entry)
+
+    pin_matches: bool | None = None
+    if initialized:
+        pin_matches = bool(head and manifest["source_commit"] and head == manifest["source_commit"])
+    return {
+        "path": submodule.as_posix(),
+        "initialized": initialized,
+        "head": head,
+        "manifestCommit": manifest["source_commit"],
+        "pinMatchesManifest": pin_matches,
+        "artifacts": artifacts,
+        "artifactsAligned": all_aligned,
+    }
+
+
+def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
+    base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
+    submodule = vendors_root(base) / STORY_SUBMODULE
+    initialized = submodule_initialized(submodule)
+    return {
+        "path": submodule.as_posix(),
+        "initialized": initialized,
+        "head": read_submodule_head(submodule) if initialized else "",
+        "packagePresent": (submodule / "storyatom" / "__init__.py").is_file() if initialized else None,
+        "promptLibraryPresent": (submodule / "agent_prompts").is_dir() if initialized else None,
+    }
+
+
+def vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
+    base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
+    return {
+        "vendorsRoot": vendors_root(base).as_posix(),
+        "spatialLang": spatial_vendor_status(base),
+        "storyAtom": story_vendor_status(base),
+    }
+
+
+def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
+    """(passed, detail) for per-run evidence checks. Never raises.
+
+    Uninitialized submodules pass (fresh clones and cloud deploys run from the
+    inline boundary alone); an initialized submodule that disagrees with the
+    recorded pin or the inline artifacts fails so drift cannot go unnoticed.
+    """
+    try:
+        status = vendor_status(app_dir)
+    except Exception as exc:  # noqa: bare-except-ok - folded into a failed check detail
+        return False, f"vendor status unavailable: {type(exc).__name__}"
+    spatial = status["spatialLang"]
+    story = status["storyAtom"]
+    passed = True
+    parts: list[str] = []
+
+    if not spatial["initialized"]:
+        if spatial["artifactsAligned"]:
+            parts.append("spatial_lang not initialized (inline boundary authoritative)")
+        else:
+            passed = False
+            drifted = ",".join(item["name"] for item in spatial["artifacts"] if not item["aligned"])
+            parts.append(
+                "inline spatial artifacts drifted: %s (vs VENDOR.md pins / agent_prompts copies)"
+                % (drifted or "unknown")
+            )
+    elif spatial["pinMatchesManifest"] and spatial["artifactsAligned"]:
+        parts.append(f"spatial_lang pin {spatial['head'][:12]} aligned")
+    else:
+        passed = False
+        drifted = ",".join(item["name"] for item in spatial["artifacts"] if not item["aligned"])
+        parts.append(
+            "spatial_lang drift: head=%s manifest=%s artifacts=%s"
+            " (run scripts/sync_spatial_vendor.py)"
+            % (
+                spatial["head"][:12] or "?",
+                (spatial["manifestCommit"] or "?")[:12],
+                drifted or "none",
+            )
+        )
+
+    if not story["initialized"]:
+        parts.append("story_atom not initialized")
+    elif story["packagePresent"]:
+        parts.append(f"story_atom pin {story['head'][:12]} present")
+    else:
+        passed = False
+        parts.append("story_atom initialized but storyatom package missing")
+    return passed, "; ".join(parts)
+
+
+__all__ = [
+    "SPATIAL_PINNED_ARTIFACTS",
+    "SPATIAL_PROMPT_COPIES",
+    "SPATIAL_SUBMODULE",
+    "STORY_SUBMODULE",
+    "default_app_dir",
+    "lf_sha256",
+    "parse_spatial_manifest",
+    "read_submodule_head",
+    "spatial_manifest_path",
+    "spatial_vendor_status",
+    "story_vendor_status",
+    "submodule_initialized",
+    "vendor_lineage_summary",
+    "vendor_status",
+    "vendors_root",
+]

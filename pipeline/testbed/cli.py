@@ -34,6 +34,7 @@ if not os.getenv("MORPHEUSWIRE_TESTBED_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env", override=False)
     os.environ["MORPHEUSWIRE_TESTBED_DOTENV_LOADED"] = "1"
 
+from core.vendor_pins import vendor_status
 from observability.api_call_logger import full_pipeline_observability_enabled
 from pipeline.ensemble.runner import EnsemblePipeline, EnsembleRunResult
 from pipeline.testbed.evidence import EvidenceRecorder, default_central_docs_dir, utc_now
@@ -553,6 +554,57 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
         "available" if shutil.which("ffmpeg") else "not found (required for media composition/export)",
         warning=True,
     )
+    vendors = vendor_status(APP_DIR)
+    spatial_vendor = vendors["spatialLang"]
+    if spatial_vendor["initialized"]:
+        check(
+            "vendor_spatial_pin",
+            bool(spatial_vendor["pinMatchesManifest"]),
+            "submodule %s vs VENDOR.md %s"
+            % (
+                str(spatial_vendor["head"] or "?")[:12],
+                str(spatial_vendor["manifestCommit"] or "?")[:12],
+            ),
+        )
+    else:
+        check(
+            "vendor_spatial_pin",
+            True,
+            f"submodule not initialized at {spatial_vendor['path']} (inline boundary is the runtime)",
+            warning=True,
+        )
+    drifted_artifacts = [item["name"] for item in spatial_vendor["artifacts"] if not item["aligned"]]
+    check(
+        "vendor_spatial_artifacts",
+        spatial_vendor["artifactsAligned"],
+        "registry + BUILD/ACTS prompts aligned"
+        if spatial_vendor["artifactsAligned"]
+        else "drifted: %s (run scripts/sync_spatial_vendor.py)" % ", ".join(drifted_artifacts),
+    )
+    story_vendor = vendors["storyAtom"]
+    if story_vendor["initialized"]:
+        check(
+            "vendor_story_atom",
+            bool(story_vendor["packagePresent"]),
+            "submodule %s storyatom package %s"
+            % (
+                str(story_vendor["head"] or "?")[:12],
+                "present" if story_vendor["packagePresent"] else "missing",
+            ),
+        )
+    else:
+        check(
+            "vendor_story_atom",
+            True,
+            f"submodule not initialized at {story_vendor['path']}",
+            warning=True,
+        )
+    check(
+        "node_runtime",
+        shutil.which("node") is not None,
+        "available" if shutil.which("node") else "not found (needed only for vendors/spatial_lang tooling)",
+        warning=True,
+    )
     if args.project_dir is not None:
         project = args.project_dir.resolve()
         check("project_directory", project.is_dir(), str(project))
@@ -566,6 +618,7 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
     presence = remote_key_presence()
     return {
         "status": "passed" if not any(item["status"] == "failed" for item in checks) else "failed",
+        "vendors": vendors,
         "localOnly": True,
         "rootEnvOnly": True,
         "remotePersistenceDuringOperations": "credentials stripped and graph source forced local",

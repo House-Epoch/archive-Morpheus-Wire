@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from pypdf import PdfReader
 
-from pipeline.testbed.cli import parse_args, run_testbed
+from pipeline.testbed.cli import doctor, parse_args, run_testbed
 from pipeline.testbed.evidence import flatten_json, flatten_json_delta
 from pipeline.testbed.envelope import EnvelopeBusyError, LocalEnvelope, local_only_environment
 
@@ -90,6 +90,17 @@ def test_local_envelope_fences_writers_and_records_jobs(tmp_path: Path) -> None:
     status = first.status()
     assert status["remotePersistence"] == "disabled"
     assert status["jobs"][0]["status"] == "passed"
+
+
+def test_doctor_reports_vendor_status_without_failures() -> None:
+    payload = doctor(parse_args(["--doctor"]))
+
+    assert "vendors" in payload
+    assert payload["vendors"]["spatialLang"]["artifacts"]
+    check_names = {check["name"] for check in payload["checks"]}
+    assert {"vendor_spatial_pin", "vendor_spatial_artifacts", "vendor_story_atom"} <= check_names
+    vendor_checks = [check for check in payload["checks"] if check["name"].startswith("vendor_")]
+    assert all(check["status"] != "failed" for check in vendor_checks), vendor_checks
 
 
 def test_full_smoke_writes_stage_evidence_terminal_logs_and_pdf(tmp_path: Path) -> None:

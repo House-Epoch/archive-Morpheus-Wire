@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from core.vendor_pins import vendor_lineage_summary
 from pipeline.graph.v5.models import NarrativeGraphV5, stamp_content_hash
 
 
@@ -280,6 +281,8 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
         freeze = project_dir / "source_files" / "source_freeze.v1.json"
         checks.append(_check("frozen source manifest", freeze.is_file(), freeze.as_posix()))
         checks.append(_check("source references", bool(graph.sources), f"count={len(graph.sources)}"))
+        lineage_passed, lineage_detail = vendor_lineage_summary()
+        checks.append(_check("vendor lineage", lineage_passed, lineage_detail))
     if phase >= 1:
         checks.extend(
             (

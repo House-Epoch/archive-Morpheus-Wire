@@ -78,7 +78,13 @@ Extend the directing graph and its contract tests instead.
 
 SpatialLang 3.8 is vendored at `pipeline/spatial/spatiallang/` with its published
 registry, specification, reference implementation, and generated prompts. The
-pin and upstream commit are recorded in `VENDOR.md`.
+pin and upstream commit are recorded in `VENDOR.md`. The upstream repository is
+also present as the git submodule `vendors/spatial_lang` (branch `morpheus`),
+which is the update channel for that pin: `core/vendor_pins.py` verifies the
+submodule commit and pinned artifact hashes against `VENDOR.md`, and
+`scripts/sync_spatial_vendor.py` refreshes them after a deliberate submodule
+bump (workflow in `docs/VENDORS.md`). Runtime execution never touches
+`vendors/`.
 
 - BUILD accepts one W plus R/P/L/M and required C/X construction statements.
 - ACTS consumes the canonical world and Beat emits only A statements in Morpheus Wire.
