@@ -79,16 +79,39 @@ def test_concept_route_returns_creative_concept_payload() -> None:
     assert seen == ["demo"]
 
 
-def test_concept_update_rejects_comic_scope_while_coming_soon(tmp_path: Path) -> None:
-    client = _client_for(_deps(tmp_path / "project-a"))
+def test_concept_update_accepts_comic_scope(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    client = _client_for(_deps(project_dir))
 
     response = client.post(
         "/api/projects/project-a/concept",
         json={"projectScope": "comic"},
     )
 
-    assert response.status_code == 400
-    assert response.json()["detail"] == "Comic projects are coming soon."
+    assert response.status_code == 200
+    onboarding = json.loads(
+        (project_dir / "source_files" / "onboarding_config.json").read_text(encoding="utf-8")
+    )
+    assert onboarding["projectScope"] == "comic"
+    assert onboarding["projectScopes"] == ["comic"]
+
+
+def test_concept_update_writes_multi_scope_list_with_primary_mirror(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    client = _client_for(_deps(project_dir))
+
+    response = client.post(
+        "/api/projects/project-a/concept",
+        json={"projectScopes": ["comic", "film", "musical"]},
+    )
+
+    assert response.status_code == 200
+    onboarding = json.loads(
+        (project_dir / "source_files" / "onboarding_config.json").read_text(encoding="utf-8")
+    )
+    # Unknown entries coerce away; the primary scope mirrors the first survivor.
+    assert onboarding["projectScopes"] == ["comic", "film"]
+    assert onboarding["projectScope"] == "comic"
 
 
 def test_concept_update_writes_onboarding_pitch_and_runs_followups(tmp_path: Path) -> None:

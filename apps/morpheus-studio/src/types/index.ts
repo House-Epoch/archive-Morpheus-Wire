@@ -31,7 +31,7 @@ export type MediaView = 'prompt' | 'image' | 'video';
 
 export type VisualReferenceType = '' | 'cast' | 'location' | 'prop' | 'aesthetic';
 
-export type MediaStyle = 
+export type MediaStyle =
   | 'new_digital_anime'
   | 'live_retro_grain'
   | 'chiaroscuro_live'
@@ -39,7 +39,10 @@ export type MediaStyle =
   | 'chiaroscuro_anime'
   | 'black_ink_anime'
   | 'live_soft_light'
-  | 'live_clear';
+  | 'live_clear'
+  | 'claymation'
+  | '2d_animation'
+  | 'western_comic';
 
 export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; thumbnailUrl?: string }[] = [
   { id: 'new_digital_anime', name: 'New Digital Anime', description: 'High-fidelity polished anime rendering with clean linework and gradient shading.', thumbnailUrl: '/media-styles/new_digital_anime.jpg' },
@@ -50,6 +53,9 @@ export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; 
   { id: 'black_ink_anime', name: 'Black Ink Anime', description: 'Gritty cel-shaded animation with thick ink lines, stark blacks, and retro broadcast texture.', thumbnailUrl: '/media-styles/black_ink_anime.jpg' },
   { id: 'live_soft_light', name: 'Live Soft Light', description: 'Bright live-action softness with pastel warmth, shallow depth, and polished nostalgic film tone.', thumbnailUrl: '/media-styles/live_soft_light.jpg' },
   { id: 'live_clear', name: 'Live Clear', description: 'Sharp modern live-action clarity with hard directional light and clean digital precision.', thumbnailUrl: '/media-styles/live_clear.jpg' },
+  { id: 'claymation', name: 'Claymation', description: 'Handcrafted stop-motion clay with sculpted plasticine texture, thumbprints, and miniature-set depth.', thumbnailUrl: '/media-styles/claymation.jpg' },
+  { id: '2d_animation', name: '2d Animation', description: 'Clean flat-color cel animation with confident uniform linework and smooth painted backgrounds.', thumbnailUrl: '/media-styles/2d_animation.jpg' },
+  { id: 'western_comic', name: 'Western Comic', description: 'Inked comic-book illustration with bold outlines, expressive hatching, and halftone-accented color.', thumbnailUrl: '/media-styles/western_comic.jpg' },
 ];
 
 export interface Project {
@@ -63,6 +69,9 @@ export interface Project {
   lastOpenedAt?: Date | null;
   creativityLevel: CreativityLevel;
   projectScope: ProjectScope;
+  // Ordered active scopes, primary first. Optional because legacy project
+  // summaries only carry the single projectScope mirror.
+  projectScopes?: ProjectScope[];
   beatBudget: BeatBudget;
   generationMode: GenerationMode;
   progress: number;

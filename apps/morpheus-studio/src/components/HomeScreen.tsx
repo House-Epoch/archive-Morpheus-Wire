@@ -414,7 +414,9 @@ export function HomeScreen() {
         // redundant and often skipped.
         description: '',
         creativityLevel: 'balanced',
-        projectScope: 'film',
+        // No scope here: the onboarding wizard's scope step is the authority
+        // and submits the full projectScopes multi-select; the backend
+        // defaults new projects to film until then.
         beatBudget: 'auto',
         mediaStyle: 'live_clear',
       });

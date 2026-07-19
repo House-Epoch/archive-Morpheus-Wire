@@ -992,6 +992,9 @@ function normalizeProject(project: Project): Project {
     ...project,
     creativityLevel,
     projectScope: project.projectScope ?? 'film',
+    projectScopes: project.projectScopes?.length
+      ? project.projectScopes
+      : [project.projectScope ?? 'film'],
     beatBudget: project.beatBudget ?? 'auto',
     createdAt: new Date(project.createdAt),
     updatedAt: new Date(project.updatedAt),
@@ -1404,7 +1407,10 @@ export const CreativeConceptAPI = {
   set: (projectId: string, data: {
     sourceText: string;
     mediaStyle: string;
+    // projectScope mirrors the primary (first) scope for legacy readers;
+    // projectScopes carries the full ordered multi-select.
     projectScope: Project['projectScope'];
+    projectScopes?: Project['projectScope'][];
     beatCount: number | string;
     creativityLevel: CreativityLevel;
     visualReferences?: VisualReferenceSeed[];
@@ -1528,7 +1534,12 @@ export interface MediaSpendPlan {
 }
 
 export const MediaSpendAPI = {
-  getPlan: (projectId: string, stage: MediaSpendStage): Promise<{ plan: MediaSpendPlan }> =>
+  // plan is null (spendRequired false) when the stage has nothing payable,
+  // e.g. the clips stage on a comic-only project that renders no video.
+  getPlan: (
+    projectId: string,
+    stage: MediaSpendStage,
+  ): Promise<{ plan: MediaSpendPlan | null; spendRequired?: boolean }> =>
     fetchApi(`/api/projects/${projectId}/media-spend-plans/${stage}`),
 
   authorize: (projectId: string, plan: MediaSpendPlan): Promise<unknown> =>

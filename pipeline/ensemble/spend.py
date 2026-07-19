@@ -6,13 +6,15 @@ import hashlib
 import json
 import os
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from pipeline.ensemble.media_plan import build_phase5_plan, narrative_beat_order
+from pipeline.ensemble.media_plan import narrative_beat_order, scoped_render_plan
 from pipeline.graph.v5.models import NarrativeGraphV5, content_hash_payload, stamp_content_hash
+from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
 
 MediaStage = Literal["references", "frames", "clips"]
@@ -59,7 +61,26 @@ def _price(stage: MediaStage) -> float:
     return round(value, 6)
 
 
-def _expected(graph: NarrativeGraphV5, stage: MediaStage, *, multi_frame_r2v_verified: bool) -> tuple[str, ...]:
+def _clip_scopes(
+    graph: NarrativeGraphV5,
+    scopes: Sequence[str] | None,
+    project_dir: Path | str | None,
+) -> tuple[str, ...] | None:
+    if scopes:
+        return tuple(scopes)
+    if project_dir is not None:
+        return active_project_scopes(read_onboarding_config(Path(project_dir)), graph.project.scope)
+    return None
+
+
+def _expected(
+    graph: NarrativeGraphV5,
+    stage: MediaStage,
+    *,
+    multi_frame_r2v_verified: bool,
+    scopes: Sequence[str] | None = None,
+    project_dir: Path | str | None = None,
+) -> tuple[str, ...]:
     if stage == "references":
         return tuple(
             [
@@ -70,8 +91,36 @@ def _expected(graph: NarrativeGraphV5, stage: MediaStage, *, multi_frame_r2v_ver
         )
     if stage == "frames":
         return tuple(f"grid:{beat.beat_id}" for beat in narrative_beat_order(graph))
-    plan = build_phase5_plan(graph, multi_frame_r2v_verified=multi_frame_r2v_verified)
+    # Clips are priced from the scope-filtered render selection so spend
+    # matches what media_runtime will actually render: empty for mixes with
+    # no video deliverable, the trailer_cut subset for film-less trailers.
+    plan = scoped_render_plan(
+        graph,
+        multi_frame_r2v_verified=multi_frame_r2v_verified,
+        scopes=_clip_scopes(graph, scopes, project_dir),
+        project_dir=project_dir,
+    )
     return tuple(f"clip:{item.beat_id}" for item in plan.clips)
+
+
+def stage_spend_required(
+    graph: NarrativeGraphV5,
+    stage: MediaStage,
+    *,
+    multi_frame_r2v_verified: bool = False,
+    scopes: Sequence[str] | None = None,
+    project_dir: Path | str | None = None,
+) -> bool:
+    """Whether the stage has payable items; comic-only clips legitimately do not."""
+    return bool(
+        _expected(
+            graph,
+            stage,
+            multi_frame_r2v_verified=multi_frame_r2v_verified,
+            scopes=scopes,
+            project_dir=project_dir,
+        )
+    )
 
 
 def _without_generated_media(value: Any) -> Any:
@@ -141,9 +190,25 @@ def build_spend_plan(
     stage: MediaStage,
     *,
     multi_frame_r2v_verified: bool = False,
+    scopes: Sequence[str] | None = None,
+    project_dir: Path | str | None = None,
 ) -> MediaSpendPlan:
+    """Immutable stage plan; ``scopes``/``project_dir`` scope the clip set.
+
+    When ``scopes`` is omitted but ``project_dir`` is given, the active list
+    is derived from the on-disk onboarding_config exactly as the media
+    runtime derives it, so gate-side and render-side plan hashes agree.
+    Check :func:`stage_spend_required` first — a scope mix with no video
+    deliverable has no payable clips and raises here.
+    """
     graph = stamp_content_hash(graph)
-    items = _expected(graph, stage, multi_frame_r2v_verified=multi_frame_r2v_verified)
+    items = _expected(
+        graph,
+        stage,
+        multi_frame_r2v_verified=multi_frame_r2v_verified,
+        scopes=scopes,
+        project_dir=project_dir,
+    )
     if not items:
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
     unit = _price(stage)
@@ -337,4 +402,5 @@ __all__ = [
     "persist_spend_plan",
     "require_spend_authorization",
     "spend_authorization_required",
+    "stage_spend_required",
 ]

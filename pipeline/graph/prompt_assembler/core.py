@@ -92,6 +92,9 @@ MEDIA_STYLE_PREFIX = {
     "black_ink_anime":    "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
     "live_soft_light":    "live action, 35mm cinematic film aesthetic with shallow depth of field, gentle film grain, and a vintage studio grade. ",
     "live_clear":         "live action, modern digital photography aesthetic captured with ultra-sharp clinical resolution and pristine clarity. ",
+    "claymation":         "claymation, handcrafted stop-motion clay animation aesthetic with sculpted plasticine surfaces, subtle thumbprint texture, and miniature practical-set depth. ",
+    "2d_animation":       "2D animation, clean flat-color cel animation aesthetic with confident uniform linework, simple graphic shapes, and smooth painted backgrounds. ",
+    "western_comic":      "western comic, inked comic-book illustration aesthetic with bold variable-weight outlines, expressive hatching, and flat halftone-accented color fills. ",
 }
 
 # Media style → kinetic motion physics hint for video lead lines.
@@ -112,6 +115,10 @@ KINETIC_STYLE_HINT: dict[str, str] = {
     # 3D render variants
     "3d_render":          "Motion physics: 3d-render",
     "chiaroscuro_3d":     "Motion physics: 3d-render",
+    # Stop-motion and drawn 2D variants
+    "claymation":         "Motion physics: stop-motion",
+    "2d_animation":       "Motion physics: 2d-cel",
+    "western_comic":      "Motion physics: 2d-cel",
 }
 
 # Native runtime floor/ceiling for grok-video clips.

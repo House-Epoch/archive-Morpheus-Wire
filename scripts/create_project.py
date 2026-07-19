@@ -66,11 +66,23 @@ MEDIA_STYLE_DISPLAY = {
     "black_ink_anime":    "Black Ink Anime",
     "live_soft_light":    "Live Soft Light",
     "live_clear":         "Live Clear",
+    "claymation":         "Claymation",
+    "2d_animation":       "2d Animation",
+    "western_comic":      "Western Comic",
 }
 
 
 def slugify(name: str) -> str:
     return name.lower().replace(" ", "-").replace("'", "").replace('"', "")
+
+
+def normalize_project_scopes(
+    project_scopes: list[str] | tuple[str, ...] | None,
+    project_scope: str = "film",
+) -> list[str]:
+    """Deduped, ordered scope list; the explicit multi list wins over the scalar."""
+    raw = list(project_scopes) if project_scopes else [project_scope]
+    return list(dict.fromkeys(str(item or "").strip().lower() for item in raw if str(item or "").strip()))
 
 
 def create_project(
@@ -80,6 +92,7 @@ def create_project(
     creative_freedom: str = "balanced",
     beat_budget: int | str | None = None,
     project_scope: str = "film",
+    project_scopes: list[str] | tuple[str, ...] | None = None,
     media_style: str = "live_clear",
     pipeline_type: str = "story_upload",
     pipeline_engine: str = PIPELINE_ENGINE,
@@ -101,9 +114,14 @@ def create_project(
         )
         sys.exit(1)
 
-    if project_scope not in PROJECT_SCOPES:
-        print(f"ERROR: project scope must be one of {PROJECT_SCOPES}, got '{project_scope}'")
+    scopes = normalize_project_scopes(project_scopes, project_scope)
+    if not scopes:
+        print(f"ERROR: at least one project scope from {PROJECT_SCOPES} is required")
         sys.exit(1)
+    for scope in scopes:
+        if scope not in PROJECT_SCOPES:
+            print(f"ERROR: project scope must be one of {PROJECT_SCOPES}, got '{scope}'")
+            sys.exit(1)
     raw_beat_budget = beat_budget
     if raw_beat_budget in (None, "", "auto"):
         normalized_beat_budget = None
@@ -154,7 +172,9 @@ def create_project(
         "projectName": project_name,
         "projectId": f"sw_lg_{project_id}",
         "creativeFreedom": creative_freedom,
-        "projectScope": project_scope,
+        # projectScope mirrors the primary scope for pre-multi-scope readers.
+        "projectScope": scopes[0],
+        "projectScopes": scopes,
         "beatBudget": "auto" if normalized_beat_budget is None else normalized_beat_budget,
         "creativeFreedomPermission": freedom["permission"],
         "creativeFreedomFailureModes": freedom["failure_modes"],
@@ -247,6 +267,13 @@ def main():
         ),
     )
     parser.add_argument("--project-scope", default="film", choices=list(PROJECT_SCOPES))
+    parser.add_argument(
+        "--scopes",
+        nargs="+",
+        default=None,
+        choices=list(PROJECT_SCOPES),
+        help="Active project scopes (multi-select); overrides --project-scope when given",
+    )
     parser.add_argument("--media-style", default="live_clear",
                         choices=list(MEDIA_STYLE_PREFIX.keys()),
                         help="Media style determines image generation prefix")
@@ -268,6 +295,7 @@ def main():
         creative_freedom=args.creative_freedom,
         beat_budget=args.beat_budget,
         project_scope=args.project_scope,
+        project_scopes=args.scopes,
         media_style=args.media_style,
         pipeline_type=args.pipeline_type,
         pipeline_engine=args.pipeline_engine,

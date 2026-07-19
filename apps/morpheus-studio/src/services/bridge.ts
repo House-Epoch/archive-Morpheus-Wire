@@ -175,6 +175,9 @@ function toProject(summary: BridgeProjectSummary): Project {
       ? summary.creativityLevel
       : 'balanced',
     projectScope: summary.projectScope ?? 'film',
+    projectScopes: summary.projectScopes?.length
+      ? summary.projectScopes
+      : [summary.projectScope ?? 'film'],
     beatBudget: summary.beatBudget ?? 'auto',
     generationMode: summary.generationMode,
     progress: summary.progress,

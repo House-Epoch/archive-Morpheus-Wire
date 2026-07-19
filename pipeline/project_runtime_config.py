@@ -20,6 +20,46 @@ def read_onboarding_config(base: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def _scope_list(value: Any) -> list[str]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    scopes = [str(item or "").strip().lower() for item in value]
+    return list(dict.fromkeys(item for item in scopes if item))
+
+
+def project_scopes_from_config(config: dict[str, Any]) -> list[str]:
+    """Ordered active scope list; primary first.
+
+    Reads the multi-scope ``projectScopes`` list, falling back to the legacy
+    single ``projectScope`` string so pre-multi-scope configs keep working.
+    Membership validation stays with the callers — legal scope sets differ
+    per surface (the runner additionally accepts ``music_video``).
+    """
+    scopes = _scope_list(config.get("projectScopes"))
+    if scopes:
+        return scopes
+    primary = str(config.get("projectScope") or "film").strip().lower() or "film"
+    return [primary]
+
+
+def read_project_scopes(base: Path) -> list[str]:
+    return project_scopes_from_config(read_onboarding_config(base))
+
+
+def active_project_scopes(config: dict[str, Any], primary: str) -> tuple[str, ...]:
+    """Scope passes for execution, led by the graph's scalar primary scope.
+
+    The strict graph keeps a single ``ProjectNode.scope``; the full list lives
+    only in onboarding_config (adding a defaulted field to the content-hashed
+    model would break stored content hashes on restamp). Extra passes activate
+    only when an explicit ``projectScopes`` list exists — legacy configs stay
+    single-scope on the graph scalar even if their ``projectScope`` disagrees
+    with a graph edited after creation.
+    """
+    lead = str(primary or "film").strip().lower() or "film"
+    return tuple(dict.fromkeys([lead, *_scope_list(config.get("projectScopes"))]))
+
+
 def compact_identifier_token(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", (value or "").lower())
 

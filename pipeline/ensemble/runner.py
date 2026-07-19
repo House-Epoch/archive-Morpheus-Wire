@@ -94,6 +94,7 @@ from pipeline.graph.v5.models import (
     WorldPrinciple,
     stamp_content_hash,
 )
+from pipeline.project_runtime_config import active_project_scopes, project_scopes_from_config
 from pipeline.source_normalization import (
     NormalizedSource,
     persist_normalized_source,
@@ -519,9 +520,14 @@ class EnsemblePipeline:
             json.dumps(self.config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 
-        scope = str(self.config.get("projectScope") or "film")
-        if scope not in {"film", "comic", "trailer", "music_video"}:
-            raise ValueError(f"unsupported project scope: {scope}")
+        scopes = project_scopes_from_config(self.config)
+        for item in scopes:
+            if item not in {"film", "comic", "trailer", "music_video"}:
+                raise ValueError(f"unsupported project scope: {item}")
+        # The strict graph keeps a scalar primary scope; the full active list
+        # stays in onboarding_config and is re-read at execution time (a new
+        # defaulted model field would break stored content hashes on restamp).
+        scope = scopes[0]
         creativity = str(self.config.get("creativeFreedom") or "balanced")
         if creativity not in {"strict", "balanced", "creative"}:
             raise ValueError(f"unsupported creative freedom: {creativity}")
@@ -1849,6 +1855,10 @@ class EnsemblePipeline:
             context=context,
         )
 
+    def _active_scopes(self) -> tuple[str, ...]:
+        """Active scope passes: the graph's primary scope plus config extras."""
+        return active_project_scopes(self.config, self._graph().project.scope)
+
     def phase5_scope_plan(
         self,
         *,
@@ -1856,84 +1866,24 @@ class EnsemblePipeline:
         confirm_media_spend: bool,
     ) -> Phase5Plan:
         graph = self._graph()
+        scopes = self._active_scopes()
         plan = build_phase5_plan(
-            graph, multi_frame_r2v_verified=multi_frame_r2v_verified
+            graph, multi_frame_r2v_verified=multi_frame_r2v_verified, scopes=scopes
         )
         authoring: dict[str, Any] = {}
-        if graph.project.scope == "comic":
-            page_outputs: list[PageBatchOutput] = []
-            with ThreadPoolExecutor(max_workers=min(4, self.max_workers)) as pool:
-                futures = {
-                    pool.submit(
-                        self._call,
-                        "page_batch",
-                        self._phase5_page_context(graph, scene.scene_id),
-                    ): scene.scene_id
-                    for scene in sorted(graph.scenes, key=lambda item: item.ordinal)
-                }
-                for future, scene_id in futures.items():
-                    output = future.result()
-                    assert isinstance(output, PageBatchOutput)
-                    page_attempt_limit = self._attempt_limit(3)
-                    for attempt in range(1, page_attempt_limit + 1):
-                        try:
-                            self._validate_page_batch_output(output, graph, scene_id)
-                            self._mark_call_downstream(output, "passed")
-                            break
-                        except ValueError as exc:
-                            self._mark_call_downstream(output, "failed", exc)
-                            if attempt >= page_attempt_limit:
-                                raise
-                            output = self._call_targeted_repair(
-                                "page_batch",
-                                self._phase5_page_context(graph, scene_id),
-                                output,
-                                self._page_repair_diagnostics(output, exc),
-                                attempt=attempt,
-                                directive_path="shared/G_directives/page_batch_repair.md",
-                            )
-                    page_outputs.append(output)
-                    authoring[scene_id] = output.model_dump(mode="json")
-            page_nodes = tuple(
-                page
-                for output in sorted(page_outputs, key=lambda item: next(
-                    scene.ordinal for scene in graph.scenes if scene.scene_id == item.scene_id
-                ))
-                for page in self._page_nodes_from_output(output)
-            )
-            plan = replace(plan, pages=page_nodes)
-        elif graph.project.scope == "trailer":
-            output = self._call("trailer_cut", self._phase5_trailer_context(graph))
-            assert isinstance(output, TrailerCutOutput)
-            trailer_attempt_limit = self._attempt_limit(3)
-            for trailer_attempt in range(1, trailer_attempt_limit + 1):
-                try:
-                    selected_beats = self._validate_trailer_cut_output(output, graph)
-                    self._mark_call_downstream(output, "passed")
-                    break
-                except ValueError as exc:
-                    self._mark_call_downstream(output, "failed", exc)
-                    if trailer_attempt >= trailer_attempt_limit:
-                        raise
-                    output = self._call_targeted_repair(
-                        "trailer_cut",
-                        self._phase5_trailer_context(graph),
-                        output,
-                        self._trailer_repair_diagnostics(output, exc),
-                        attempt=trailer_attempt,
-                        directive_path="shared/G_directives/trailer_cut_repair.md",
-                    )
-            authoring = output.model_dump(mode="json")
+        if "comic" in scopes:
+            plan = replace(plan, pages=self._phase5_comic_pass(graph, authoring))
+        if "trailer" in scopes:
+            selected_beats = self._phase5_trailer_pass(graph, authoring)
             clips_by_beat = {item.beat_id: item for item in plan.clips}
+            trailer_clips = tuple(clips_by_beat[beat_id] for beat_id in selected_beats)
+            plan = replace(plan, trailer_clips=trailer_clips)
+            if "film" not in scopes:
+                # No film pass: only the selected cut is rendered/exported.
+                plan = replace(plan, clips=trailer_clips)
+        if not confirm_media_spend:
             plan = replace(
                 plan,
-                clips=tuple(clips_by_beat[beat_id] for beat_id in selected_beats),
-            )
-        if not confirm_media_spend:
-            plan = Phase5Plan(
-                scope=plan.scope,
-                clips=plan.clips,
-                pages=plan.pages,
                 blockers=(*plan.blockers, "media generation awaits explicit cost confirmation"),
                 requires_cost_confirmation=True,
             )
@@ -1950,11 +1900,81 @@ class EnsemblePipeline:
         authoring_target.write_text(
             json.dumps(authoring, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-        if graph.project.scope == "comic":
+        if "comic" in scopes:
             self.graph = graph.model_copy(update={"pages": list(plan.pages)})
         self.phase5_plan = plan
         self._save_graph(phase=5)
         return plan
+
+    def _phase5_comic_pass(
+        self, graph: NarrativeGraphV5, authoring: dict[str, Any]
+    ) -> tuple[PageNode, ...]:
+        page_outputs: list[PageBatchOutput] = []
+        with ThreadPoolExecutor(max_workers=min(4, self.max_workers)) as pool:
+            futures = {
+                pool.submit(
+                    self._call,
+                    "page_batch",
+                    self._phase5_page_context(graph, scene.scene_id),
+                ): scene.scene_id
+                for scene in sorted(graph.scenes, key=lambda item: item.ordinal)
+            }
+            for future, scene_id in futures.items():
+                output = future.result()
+                assert isinstance(output, PageBatchOutput)
+                page_attempt_limit = self._attempt_limit(3)
+                for attempt in range(1, page_attempt_limit + 1):
+                    try:
+                        self._validate_page_batch_output(output, graph, scene_id)
+                        self._mark_call_downstream(output, "passed")
+                        break
+                    except ValueError as exc:
+                        self._mark_call_downstream(output, "failed", exc)
+                        if attempt >= page_attempt_limit:
+                            raise
+                        output = self._call_targeted_repair(
+                            "page_batch",
+                            self._phase5_page_context(graph, scene_id),
+                            output,
+                            self._page_repair_diagnostics(output, exc),
+                            attempt=attempt,
+                            directive_path="shared/G_directives/page_batch_repair.md",
+                        )
+                page_outputs.append(output)
+                authoring.setdefault("comic", {})[scene_id] = output.model_dump(mode="json")
+        return tuple(
+            page
+            for output in sorted(page_outputs, key=lambda item: next(
+                scene.ordinal for scene in graph.scenes if scene.scene_id == item.scene_id
+            ))
+            for page in self._page_nodes_from_output(output)
+        )
+
+    def _phase5_trailer_pass(
+        self, graph: NarrativeGraphV5, authoring: dict[str, Any]
+    ) -> tuple[str, ...]:
+        output = self._call("trailer_cut", self._phase5_trailer_context(graph))
+        assert isinstance(output, TrailerCutOutput)
+        trailer_attempt_limit = self._attempt_limit(3)
+        for trailer_attempt in range(1, trailer_attempt_limit + 1):
+            try:
+                selected_beats = self._validate_trailer_cut_output(output, graph)
+                self._mark_call_downstream(output, "passed")
+                break
+            except ValueError as exc:
+                self._mark_call_downstream(output, "failed", exc)
+                if trailer_attempt >= trailer_attempt_limit:
+                    raise
+                output = self._call_targeted_repair(
+                    "trailer_cut",
+                    self._phase5_trailer_context(graph),
+                    output,
+                    self._trailer_repair_diagnostics(output, exc),
+                    attempt=trailer_attempt,
+                    directive_path="shared/G_directives/trailer_cut_repair.md",
+                )
+        authoring["trailer"] = output.model_dump(mode="json")
+        return selected_beats
 
     def _phase5_authoring_context(self, graph: NarrativeGraphV5) -> dict[str, Any]:
         return {
@@ -2260,12 +2280,18 @@ class EnsemblePipeline:
     def _attempt_limit(self, normal_limit: int) -> int:
         return 1 if self._single_call_quality_check() else normal_limit
 
+    # Phase-5 scope passes always carry their own A_scope module: page_batch
+    # only ever authors the comic pass and trailer_cut the trailer pass, even
+    # when the project's primary scope differs under multi-scope onboarding.
+    _ROLE_SCOPE_OVERRIDES = {"page_batch": "comic", "trailer_cut": "trailer"}
+
     def _stack(self, role: str) -> PromptStack:
         project = self.graph.project if self.graph is not None else None
         config = self.config
+        role_scope = self._ROLE_SCOPE_OVERRIDES.get(role)
         return assemble_prompt_stack(
             role,
-            scope=str(project.scope if project else config.get("projectScope") or "film"),
+            scope=str(role_scope or (project.scope if project else config.get("projectScope") or "film")),
             creativity=str(project.creativity if project else config.get("creativeFreedom") or "balanced"),
             media_style=str(project.media_style if project else config.get("mediaStyle") or "live_clear"),
             media_style_prefix=str(

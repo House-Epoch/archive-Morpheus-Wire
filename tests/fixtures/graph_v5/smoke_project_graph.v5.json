@@ -1,0 +1,1444 @@
+{
+  "schema_version": 5,
+  "revision": 1,
+  "content_hash": "a1f4f1a27b485ea442cad4d1df666363e989a877285d209a8b84e92a3f6f08d7",
+  "authoring_hash": "7b4403a3bc3fc0feee11d23dc792bddd55ae4020964aeb4567272b9e4f7c6fcd",
+  "project": {
+    "project_id": "testbed_hash-stability-fixture",
+    "title": "Pipeline Testbed Smoke",
+    "pipeline_engine": "ensemble_v0_2_1",
+    "pipeline_spec_version": "0.2.1",
+    "scope": "film",
+    "creativity": "strict",
+    "media_style": "live_clear",
+    "media_style_prefix": "cinematic live action",
+    "frame_budget": "auto",
+    "aspect_ratio": "16:9",
+    "output_size": "landscape_16_9",
+    "derived_from": "",
+    "trailer_mode": "",
+    "trailer_narrator_voice": "",
+    "audio_track": "",
+    "current_gate": "video",
+    "spatial_registry_hash": "47c2669371954a5e4c33b6911683eb481a3ae4eb278c49774713f65249276923",
+    "prompt_stack_hash": "e4a1b95cb96f01cb4bd5bf25177e7d41e41773962727c5e6cac141f795794594",
+    "gates": [
+      {
+        "name": "outline",
+        "status": "approved",
+        "revision": 1,
+        "approved_by": "fixture-freeze",
+        "approved_at": "2026-07-19T05:57:46.922109+00:00",
+        "evidence_hash": "b25a30f1236f3f5127ba00e5fa230097b33a881355733596ce6505b6b1d191c8"
+      },
+      {
+        "name": "entity",
+        "status": "approved",
+        "revision": 1,
+        "approved_by": "fixture-freeze",
+        "approved_at": "2026-07-19T05:57:46.931907+00:00",
+        "evidence_hash": "fd0feb020c0ae7407e81df37ca991ba3eac98d111547b81ae40729fa6034daf9"
+      },
+      {
+        "name": "references",
+        "status": "approved",
+        "revision": 1,
+        "approved_by": "fixture-freeze",
+        "approved_at": "2026-07-19T05:57:46.933046+00:00",
+        "evidence_hash": "d42e952539e83bec4625595383a0da4566b5b0dcb1bbeeb0fb095bed126dd1dc"
+      },
+      {
+        "name": "script",
+        "status": "approved",
+        "revision": 1,
+        "approved_by": "fixture-freeze",
+        "approved_at": "2026-07-19T05:57:46.940913+00:00",
+        "evidence_hash": "35bcfc4027d39cab23680948ade87186dc7aa998a6348e9a04e537d83bfe6134"
+      },
+      {
+        "name": "timeline",
+        "status": "approved",
+        "revision": 1,
+        "approved_by": "fixture-freeze",
+        "approved_at": "2026-07-19T05:57:59.562368+00:00",
+        "evidence_hash": "129bb6f2a0ab6f74c7b1b647e90df5213db174c7c6d48cfc6833acb09fa73130"
+      },
+      {
+        "name": "video",
+        "status": "pending",
+        "revision": 1,
+        "approved_by": "",
+        "approved_at": "",
+        "evidence_hash": ""
+      }
+    ]
+  },
+  "sources": [
+    {
+      "document_id": "source_2ea3ecb43ef7686b",
+      "name": "pitch.md",
+      "original_sha256": "1fc79721a83a99df0c3c3bbfffc4685b0533ada6bf4023ee509acfef6422fb78",
+      "normalized_sha256": "1fc79721a83a99df0c3c3bbfffc4685b0533ada6bf4023ee509acfef6422fb78",
+      "normalized_path": "source_files/.normalized/pitch_3ef7686b.txt"
+    }
+  ],
+  "story": {
+    "story_id": "story",
+    "synopsis": "Mara lights a lantern at an observatory.",
+    "key_events": [
+      "evt_mara_lights_lantern"
+    ],
+    "possible_narratives": [
+      "Arrival and illumination"
+    ],
+    "narratives": [
+      {
+        "narrative_id": "nar_main",
+        "description": "Arrival and illumination",
+        "event_ids": [
+          "evt_mara_lights_lantern"
+        ]
+      }
+    ],
+    "source_spans": [
+      {
+        "document_id": "source_2ea3ecb43ef7686b",
+        "normalized_sha256": "1fc79721a83a99df0c3c3bbfffc4685b0533ada6bf4023ee509acfef6422fb78",
+        "start": {
+          "line": 1,
+          "column": 1,
+          "offset": 0
+        },
+        "end": {
+          "line": 1,
+          "column": 90,
+          "offset": 89
+        },
+        "excerpt": "Mara enters the observatory carrying a lantern. She lights it beside the brass telescope."
+      }
+    ]
+  },
+  "events": [
+    {
+      "event_id": "evt_mara_lights_lantern",
+      "ordinal": 1,
+      "summary": "Mara enters and lights the lantern.",
+      "source_spans": [
+        {
+          "document_id": "source_2ea3ecb43ef7686b",
+          "normalized_sha256": "1fc79721a83a99df0c3c3bbfffc4685b0533ada6bf4023ee509acfef6422fb78",
+          "start": {
+            "line": 1,
+            "column": 1,
+            "offset": 0
+          },
+          "end": {
+            "line": 1,
+            "column": 90,
+            "offset": 89
+          },
+          "excerpt": "Mara enters the observatory carrying a lantern. She lights it beside the brass telescope."
+        }
+      ]
+    }
+  ],
+  "world": {
+    "world_id": "world",
+    "era": "near future",
+    "advancements": "precision astronomy",
+    "description": "",
+    "principles": [
+      {
+        "principle_id": "principle_observation",
+        "description": "Measure before acting."
+      }
+    ],
+    "species_records": [
+      {
+        "species_id": "species_human",
+        "description": "Human"
+      }
+    ],
+    "source_spans": [
+      {
+        "document_id": "source_2ea3ecb43ef7686b",
+        "normalized_sha256": "1fc79721a83a99df0c3c3bbfffc4685b0533ada6bf4023ee509acfef6422fb78",
+        "start": {
+          "line": 1,
+          "column": 17,
+          "offset": 16
+        },
+        "end": {
+          "line": 1,
+          "column": 28,
+          "offset": 27
+        },
+        "excerpt": "observatory"
+      }
+    ]
+  },
+  "spatial_world": {
+    "world_version": 1,
+    "world_hash": "02052e1a143ad28fdae34e677316c3ac43699c7a0a3d8b15d1118e9cd9b0420f",
+    "registry_hash": "47c2669371954a5e4c33b6911683eb481a3ae4eb278c49774713f65249276923",
+    "construct_hashes": {
+      "loc_observatory": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084"
+    },
+    "construct_ref_map": {
+      "loc_observatory": {
+        "construct_id": "construct:loc_observatory:r1",
+        "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+        "revision": 1,
+        "canonical_path": "spatial/constructs/loc_observatory/location_construct.json",
+        "status": "built"
+      }
+    },
+    "canonical_serialization_path": "spatial/worlds/world_7c0133725ee8a4be.mcg",
+    "status": "built"
+  },
+  "cast": [
+    {
+      "cast_id": "cast_mara",
+      "name": "Mara",
+      "tier": "key",
+      "age": "adult",
+      "genotype": {
+        "gender": "woman",
+        "hair_color": "dark",
+        "eye_color": "brown",
+        "species": "human"
+      },
+      "phenotype": {
+        "hair_length": "shoulder",
+        "height": "average",
+        "stature": "lean"
+      },
+      "states": [
+        {
+          "state_id": "base",
+          "label": "base",
+          "description": "Mara's base appearance.",
+          "trigger": "scene start",
+          "wardrobe": {
+            "headwear": "none",
+            "top": "work coat",
+            "bottom": "trousers",
+            "footwear": "boots",
+            "accessories": "none",
+            "hair_style": "loose"
+          },
+          "appearance_delta": "",
+          "reference_artifact_ids": []
+        }
+      ],
+      "source_spans": [
+        {
+          "document_id": "source_2ea3ecb43ef7686b",
+          "normalized_sha256": "1fc79721a83a99df0c3c3bbfffc4685b0533ada6bf4023ee509acfef6422fb78",
+          "start": {
+            "line": 1,
+            "column": 1,
+            "offset": 0
+          },
+          "end": {
+            "line": 1,
+            "column": 5,
+            "offset": 4
+          },
+          "excerpt": "Mara"
+        }
+      ]
+    }
+  ],
+  "locations": [
+    {
+      "location_id": "loc_observatory",
+      "name": "Observatory",
+      "description": "A brass-telescope observatory.",
+      "classification": "named",
+      "implied": false,
+      "spatial": {
+        "size": "",
+        "structures": [],
+        "navigable_areas": [
+          "main floor"
+        ],
+        "grid_artifact_ids": [],
+        "build_source": "W seed=7 u=m tod=night\nC Mara @prop_lantern\nP bx prop_lantern @0,0,0\n"
+      },
+      "spatial_construct": {
+        "construct_id": "construct:loc_observatory:r1",
+        "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+        "revision": 1,
+        "canonical_path": "spatial/constructs/loc_observatory/location_construct.json",
+        "status": "built"
+      },
+      "camera_views": [
+        {
+          "view_id": "view_loc_observatory_01",
+          "location_id": "loc_observatory",
+          "view_class": "interior",
+          "role": "orbital_close",
+          "camera": {
+            "eye": [
+              -3.4287,
+              1.7,
+              2.0602
+            ],
+            "target": [
+              0.0,
+              1.2,
+              0.0
+            ],
+            "fov_degrees": 45.0,
+            "basis": null
+          },
+          "frustum": {
+            "near": 0.1,
+            "far": 1000.0,
+            "horizontal_fov_degrees": 60.0,
+            "vertical_fov_degrees": 40.0
+          },
+          "visible_surface_ids": [
+            "prop_lantern"
+          ],
+          "asset_path": "",
+          "untagged_asset_path": "",
+          "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+          "label": "Observatory — orbital close"
+        },
+        {
+          "view_id": "view_loc_observatory_02",
+          "location_id": "loc_observatory",
+          "view_class": "interior",
+          "role": "orbital_wide",
+          "camera": {
+            "eye": [
+              -3.9508,
+              1.7,
+              -0.6257
+            ],
+            "target": [
+              0.0,
+              1.2,
+              0.0
+            ],
+            "fov_degrees": 60.0,
+            "basis": null
+          },
+          "frustum": {
+            "near": 0.1,
+            "far": 1000.0,
+            "horizontal_fov_degrees": 60.0,
+            "vertical_fov_degrees": 40.0
+          },
+          "visible_surface_ids": [
+            "prop_lantern"
+          ],
+          "asset_path": "",
+          "untagged_asset_path": "",
+          "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+          "label": "Observatory — orbital wide"
+        },
+        {
+          "view_id": "view_loc_observatory_03",
+          "location_id": "loc_observatory",
+          "view_class": "interior",
+          "role": "structure_focus",
+          "camera": {
+            "eye": [
+              -2.6242,
+              1.7,
+              -3.0188
+            ],
+            "target": [
+              0.0,
+              1.2,
+              0.0
+            ],
+            "fov_degrees": 60.0,
+            "basis": null
+          },
+          "frustum": {
+            "near": 0.1,
+            "far": 1000.0,
+            "horizontal_fov_degrees": 60.0,
+            "vertical_fov_degrees": 40.0
+          },
+          "visible_surface_ids": [
+            "prop_lantern"
+          ],
+          "asset_path": "",
+          "untagged_asset_path": "",
+          "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+          "label": "Observatory — structure focus"
+        },
+        {
+          "view_id": "view_loc_observatory_04",
+          "location_id": "loc_observatory",
+          "view_class": "exterior",
+          "role": "wide",
+          "camera": {
+            "eye": [
+              -0.2094,
+              1.7,
+              -11.9982
+            ],
+            "target": [
+              0.0,
+              1.2,
+              0.0
+            ],
+            "fov_degrees": 60.0,
+            "basis": null
+          },
+          "frustum": {
+            "near": 0.1,
+            "far": 1000.0,
+            "horizontal_fov_degrees": 60.0,
+            "vertical_fov_degrees": 40.0
+          },
+          "visible_surface_ids": [
+            "prop_lantern"
+          ],
+          "asset_path": "",
+          "untagged_asset_path": "",
+          "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+          "label": "Observatory — wide"
+        },
+        {
+          "view_id": "view_loc_observatory_05",
+          "location_id": "loc_observatory",
+          "view_class": "exterior",
+          "role": "high",
+          "camera": {
+            "eye": [
+              7.5518,
+              7.8,
+              -9.3258
+            ],
+            "target": [
+              0.0,
+              1.2,
+              0.0
+            ],
+            "fov_degrees": 60.0,
+            "basis": null
+          },
+          "frustum": {
+            "near": 0.1,
+            "far": 1000.0,
+            "horizontal_fov_degrees": 60.0,
+            "vertical_fov_degrees": 40.0
+          },
+          "visible_surface_ids": [
+            "prop_lantern"
+          ],
+          "asset_path": "",
+          "untagged_asset_path": "",
+          "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+          "label": "Observatory — high"
+        },
+        {
+          "view_id": "view_loc_observatory_06",
+          "location_id": "loc_observatory",
+          "view_class": "exterior",
+          "role": "featured_area",
+          "camera": {
+            "eye": [
+              11.7795,
+              1.7,
+              -2.2897
+            ],
+            "target": [
+              0.0,
+              1.2,
+              0.0
+            ],
+            "fov_degrees": 45.0,
+            "basis": null
+          },
+          "frustum": {
+            "near": 0.1,
+            "far": 1000.0,
+            "horizontal_fov_degrees": 60.0,
+            "vertical_fov_degrees": 40.0
+          },
+          "visible_surface_ids": [
+            "prop_lantern"
+          ],
+          "asset_path": "",
+          "untagged_asset_path": "",
+          "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+          "label": "Observatory — featured area"
+        },
+        {
+          "view_id": "view_loc_observatory_07",
+          "location_id": "loc_observatory",
+          "view_class": "environment",
+          "role": "context",
+          "camera": {
+            "eye": [
+              26.2386,
+              1.7,
+              14.5443
+            ],
+            "target": [
+              0.0,
+              1.2,
+              0.0
+            ],
+            "fov_degrees": 60.0,
+            "basis": null
+          },
+          "frustum": {
+            "near": 0.1,
+            "far": 1000.0,
+            "horizontal_fov_degrees": 60.0,
+            "vertical_fov_degrees": 40.0
+          },
+          "visible_surface_ids": [
+            "prop_lantern"
+          ],
+          "asset_path": "",
+          "untagged_asset_path": "",
+          "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+          "label": "Observatory — context"
+        },
+        {
+          "view_id": "view_loc_observatory_08",
+          "location_id": "loc_observatory",
+          "view_class": "environment",
+          "role": "approach",
+          "camera": {
+            "eye": [
+              10.751,
+              1.7,
+              28.0074
+            ],
+            "target": [
+              0.0,
+              1.2,
+              0.0
+            ],
+            "fov_degrees": 60.0,
+            "basis": null
+          },
+          "frustum": {
+            "near": 0.1,
+            "far": 1000.0,
+            "horizontal_fov_degrees": 60.0,
+            "vertical_fov_degrees": 40.0
+          },
+          "visible_surface_ids": [
+            "prop_lantern"
+          ],
+          "asset_path": "",
+          "untagged_asset_path": "",
+          "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+          "label": "Observatory — approach"
+        },
+        {
+          "view_id": "view_loc_observatory_09",
+          "location_id": "loc_observatory",
+          "view_class": "environment",
+          "role": "skyline",
+          "camera": {
+            "eye": [
+              -9.767,
+              19.5,
+              28.3656
+            ],
+            "target": [
+              0.0,
+              1.2,
+              0.0
+            ],
+            "fov_degrees": 60.0,
+            "basis": null
+          },
+          "frustum": {
+            "near": 0.1,
+            "far": 1000.0,
+            "horizontal_fov_degrees": 60.0,
+            "vertical_fov_degrees": 40.0
+          },
+          "visible_surface_ids": [
+            "prop_lantern"
+          ],
+          "asset_path": "",
+          "untagged_asset_path": "",
+          "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+          "label": "Observatory — skyline"
+        }
+      ],
+      "critical_prop_ids": [
+        "prop_lantern"
+      ],
+      "states": [],
+      "uploaded_base_identity": "",
+      "source_spans": [
+        {
+          "document_id": "source_2ea3ecb43ef7686b",
+          "normalized_sha256": "1fc79721a83a99df0c3c3bbfffc4685b0533ada6bf4023ee509acfef6422fb78",
+          "start": {
+            "line": 1,
+            "column": 17,
+            "offset": 16
+          },
+          "end": {
+            "line": 1,
+            "column": 28,
+            "offset": 27
+          },
+          "excerpt": "observatory"
+        }
+      ]
+    }
+  ],
+  "sublocations": [],
+  "props": [
+    {
+      "prop_id": "prop_lantern",
+      "name": "Lantern",
+      "appearance": "A practical lantern.",
+      "function": "Provides light.",
+      "states": [
+        {
+          "state_id": "base",
+          "label": "base",
+          "description": "",
+          "trigger": "scene start",
+          "wardrobe": {},
+          "appearance_delta": "unlit",
+          "reference_artifact_ids": []
+        }
+      ],
+      "source_spans": [
+        {
+          "document_id": "source_2ea3ecb43ef7686b",
+          "normalized_sha256": "1fc79721a83a99df0c3c3bbfffc4685b0533ada6bf4023ee509acfef6422fb78",
+          "start": {
+            "line": 1,
+            "column": 40,
+            "offset": 39
+          },
+          "end": {
+            "line": 1,
+            "column": 47,
+            "offset": 46
+          },
+          "excerpt": "lantern"
+        }
+      ]
+    }
+  ],
+  "dialogue": [],
+  "scenes": [
+    {
+      "scene_id": "scene_observatory_arrival",
+      "ordinal": 1,
+      "number": 1,
+      "title": "Arrival",
+      "summary": "",
+      "start": "Mara enters carrying an unlit lantern.",
+      "event_ids": [
+        "evt_mara_lights_lantern"
+      ],
+      "events": [],
+      "end": "",
+      "end_fulfillment": "The lantern is lit beside the telescope.",
+      "cast_ids": [
+        "cast_mara"
+      ],
+      "location_ids": [
+        "loc_observatory"
+      ],
+      "sublocation_ids": [],
+      "prop_ids": [
+        "prop_lantern"
+      ],
+      "dialogue_ids": [],
+      "narrative_id": "nar_main",
+      "sound": {},
+      "source_spans": []
+    }
+  ],
+  "beats": [
+    {
+      "beat_id": "beat_light_lantern",
+      "scene_id": "scene_observatory_arrival",
+      "ordinal": 1,
+      "location_id": "loc_observatory",
+      "sublocation_id": "",
+      "time_of_day": "night",
+      "initial_action": "Mara stands beside the unlit lantern.",
+      "resolving_action": "Mara lights the lantern.",
+      "performance": [
+        {
+          "cast_id": "cast_mara",
+          "note": "Careful and deliberate."
+        }
+      ],
+      "duration_target": 5.0,
+      "narration": "",
+      "dialogue_ids": [],
+      "entity_positions": [],
+      "cast_states": [
+        {
+          "entity_id": "cast_mara",
+          "state_id": "base",
+          "base_reset": false
+        }
+      ],
+      "prop_states": [
+        {
+          "entity_id": "prop_lantern",
+          "state_id": "base",
+          "base_reset": false
+        }
+      ],
+      "sensitivities": [],
+      "sensitivity_ledger": [],
+      "act": {
+        "timestamp": 0.0,
+        "lines": [
+          "A @t=0 Mara pose=idle",
+          "A @t=2 Mara pose=idle"
+        ],
+        "source": "A @t=0 Mara pose=idle\nA @t=2 Mara pose=idle\n",
+        "source_hash": "ec83c22ca89f65d21d3e5457e65999763ea1803da7b7388fd363c23c0cec662f",
+        "act_hash": "946e33572e08e40cfd1d2c251b126c7bad033c92d2903d1ba7b18fb0b720167e",
+        "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+        "world_hash": "02052e1a143ad28fdae34e677316c3ac43699c7a0a3d8b15d1118e9cd9b0420f",
+        "world_version": 1,
+        "status": "compiled"
+      },
+      "timeline_slot": {
+        "frames": [
+          {
+            "frame_id": "frame_beat_light_lantern_01",
+            "duration_seconds": 2.5,
+            "trim_start_seconds": 0.0,
+            "trim_end_seconds": 0.0
+          },
+          {
+            "frame_id": "frame_beat_light_lantern_02",
+            "duration_seconds": 2.5,
+            "trim_start_seconds": 0.0,
+            "trim_end_seconds": 0.0
+          }
+        ],
+        "frame_ids": [
+          "frame_beat_light_lantern_01",
+          "frame_beat_light_lantern_02",
+          "frame_beat_light_lantern_03",
+          "frame_beat_light_lantern_04",
+          "frame_beat_light_lantern_05",
+          "frame_beat_light_lantern_06"
+        ],
+        "gap_after_seconds": 0.0,
+        "transition": "hard_cut",
+        "clip_id": ""
+      },
+      "clip": {
+        "asset_ref": "",
+        "status": "pending",
+        "whisper_report": {},
+        "extension": {
+          "required": false,
+          "count": 0,
+          "total_seconds": 0.0,
+          "paths": [],
+          "prompts": []
+        },
+        "transition_refs": []
+      },
+      "source_spans": []
+    }
+  ],
+  "frames": [
+    {
+      "frame_id": "frame_beat_light_lantern_01",
+      "beat_id": "beat_light_lantern",
+      "scene_id": "scene_observatory_arrival",
+      "camera_ordinal": 1,
+      "camera": {
+        "role": "establishing",
+        "shot_scale": "establishing",
+        "elevation": "high",
+        "azimuth_degrees": 60.0,
+        "target_entity_ids": [
+          "cast_mara",
+          "prop_lantern"
+        ],
+        "framing_notes": "mechanical 2x4 cell 0,0"
+      },
+      "location_id": "loc_observatory",
+      "visible_entity_ids": [
+        "cast_mara",
+        "prop_lantern"
+      ],
+      "bound_states": [
+        {
+          "entity_id": "cast_mara",
+          "state_id": "base",
+          "base_reset": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "state_id": "base",
+          "base_reset": false
+        }
+      ],
+      "annotations": [
+        {
+          "entity_id": "cast_mara",
+          "text": "Mara · state=base · Careful and deliberate.",
+          "screen_x": 0.4595,
+          "screen_y": 0.72,
+          "leader_line": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "text": "Lantern · state=base",
+          "screen_x": 0.548,
+          "screen_y": 0.72,
+          "leader_line": false
+        }
+      ],
+      "selected_location_view_ids": [
+        "view_loc_observatory_04",
+        "view_loc_observatory_05",
+        "view_loc_observatory_06",
+        "view_loc_observatory_07"
+      ],
+      "act_frame": {
+        "world_version": 1,
+        "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+        "intent_hash": "e766f89327ea337aa27037389b3eeda0765bd562ea8af39269381780ea0f906d",
+        "solve_hash": "4a549166a6c880e780bdb2e6338c2a845e2bd8014d71cae526395630fb987cd1",
+        "act_hash": "946e33572e08e40cfd1d2c251b126c7bad033c92d2903d1ba7b18fb0b720167e",
+        "artifact_id": "spatial/acts/scene_observatory_arrival/beat_light_lantern/frame_beat_light_lantern_01/act_frame.json",
+        "content_hash": "d6e37e6a9cc1f1e52d6d68c83d75d5b52e7f1d08e6d216de4b4b5e07089a01a4",
+        "clean_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_01_cam.png",
+        "clean_pov_hash": "f3c5c1d1d1053b3f38f7bfc9dcfc07e24d26d1bc34d4fe82891ef50b5af6b2d7",
+        "review_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_01_review.png",
+        "review_pov_hash": "86fa5d8698e85333726cf31109e896a9481fcc17d88cad79be644f065c2c5409",
+        "plan_artifact_id": "frames/grounding/frame_beat_light_lantern_01_plan.png",
+        "plan_hash": "a744f5e6b62b98469a8f7f38187827ed23fc6998bf5c81012de07626f26eccff",
+        "camera": {
+          "eye": [
+            2.446,
+            4.0,
+            -1.6
+          ],
+          "target": [
+            -0.325,
+            1.15,
+            0.0
+          ],
+          "fov_degrees": 58.0,
+          "basis": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "frustum": {
+          "near": 0.1,
+          "far": 1000.0,
+          "horizontal_fov_degrees": 58.0,
+          "vertical_fov_degrees": 32.625
+        },
+        "validation": {
+          "construct_hash_matches": true,
+          "collision_free": true,
+          "required_targets_visible": true,
+          "authored_azimuth_degrees": 60.0,
+          "solved_azimuth_degrees": 60.0,
+          "camera_adjusted_for_collision": false,
+          "resolved_placement_count": 2,
+          "spatial_acts_slice_valid": true,
+          "act_tableau_subject_count": 1
+        },
+        "status": "validated"
+      },
+      "act_frame_hash": "d6e37e6a9cc1f1e52d6d68c83d75d5b52e7f1d08e6d216de4b4b5e07089a01a4",
+      "reference_artifact_ids": [],
+      "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: establishing establishing, high elevation, azimuth 60 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_01_cam.png",
+      "image_artifact_id": "",
+      "revision_history": []
+    },
+    {
+      "frame_id": "frame_beat_light_lantern_02",
+      "beat_id": "beat_light_lantern",
+      "scene_id": "scene_observatory_arrival",
+      "camera_ordinal": 2,
+      "camera": {
+        "role": "wide_action",
+        "shot_scale": "wide",
+        "elevation": "eye",
+        "azimuth_degrees": 15.0,
+        "target_entity_ids": [
+          "cast_mara",
+          "prop_lantern"
+        ],
+        "framing_notes": "mechanical 2x4 cell 0,1"
+      },
+      "location_id": "loc_observatory",
+      "visible_entity_ids": [
+        "cast_mara",
+        "prop_lantern"
+      ],
+      "bound_states": [
+        {
+          "entity_id": "cast_mara",
+          "state_id": "base",
+          "base_reset": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "state_id": "base",
+          "base_reset": false
+        }
+      ],
+      "annotations": [
+        {
+          "entity_id": "cast_mara",
+          "text": "Mara · state=base · Careful and deliberate.",
+          "screen_x": 0.417,
+          "screen_y": 0.52,
+          "leader_line": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "text": "Lantern · state=base",
+          "screen_x": 0.5875,
+          "screen_y": 0.52,
+          "leader_line": false
+        }
+      ],
+      "selected_location_view_ids": [
+        "view_loc_observatory_04",
+        "view_loc_observatory_05",
+        "view_loc_observatory_06",
+        "view_loc_observatory_07"
+      ],
+      "act_frame": {
+        "world_version": 1,
+        "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+        "intent_hash": "5ac100c65b0f01d433231015379ee8fac07c7331338fa98457da1d202e8b2b3e",
+        "solve_hash": "1be5549d3c2c06a44b7093ebf199a5cb8f5e9696852c30225dd180a6b0d3c8e2",
+        "act_hash": "946e33572e08e40cfd1d2c251b126c7bad033c92d2903d1ba7b18fb0b720167e",
+        "artifact_id": "spatial/acts/scene_observatory_arrival/beat_light_lantern/frame_beat_light_lantern_02/act_frame.json",
+        "content_hash": "57ae311bcf39076d3f76eac483d7eeeeb9d1cf18295e20e7ebda97dd6caa2bf7",
+        "clean_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_02_cam.png",
+        "clean_pov_hash": "070060b645fdfab3dc0fa5c9906fd66abf162550c98de2b710fb81f7bb2f4a0f",
+        "review_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_02_review.png",
+        "review_pov_hash": "9773c5a9b4609b66a515a7990ecd7492e574f4a48d069c7e9f8dca292d9fbc2b",
+        "plan_artifact_id": "frames/grounding/frame_beat_light_lantern_02_plan.png",
+        "plan_hash": "ea7ca85e12514ab63a97e32a15966fd5044b6e691b719f557084c98964a2d3b0",
+        "camera": {
+          "eye": [
+            0.503,
+            1.6,
+            -3.091
+          ],
+          "target": [
+            -0.325,
+            1.15,
+            0.0
+          ],
+          "fov_degrees": 58.0,
+          "basis": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "frustum": {
+          "near": 0.1,
+          "far": 1000.0,
+          "horizontal_fov_degrees": 58.0,
+          "vertical_fov_degrees": 32.625
+        },
+        "validation": {
+          "construct_hash_matches": true,
+          "collision_free": true,
+          "required_targets_visible": true,
+          "authored_azimuth_degrees": 15.0,
+          "solved_azimuth_degrees": 15.0,
+          "camera_adjusted_for_collision": false,
+          "resolved_placement_count": 2,
+          "spatial_acts_slice_valid": true,
+          "act_tableau_subject_count": 1
+        },
+        "status": "validated"
+      },
+      "act_frame_hash": "57ae311bcf39076d3f76eac483d7eeeeb9d1cf18295e20e7ebda97dd6caa2bf7",
+      "reference_artifact_ids": [],
+      "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: wide wide_action, eye elevation, azimuth 15 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_02_cam.png",
+      "image_artifact_id": "",
+      "revision_history": []
+    },
+    {
+      "frame_id": "frame_beat_light_lantern_03",
+      "beat_id": "beat_light_lantern",
+      "scene_id": "scene_observatory_arrival",
+      "camera_ordinal": 3,
+      "camera": {
+        "role": "medium_primary",
+        "shot_scale": "medium",
+        "elevation": "eye",
+        "azimuth_degrees": 270.0,
+        "target_entity_ids": [
+          "cast_mara",
+          "prop_lantern"
+        ],
+        "framing_notes": "mechanical 2x4 cell 0,2"
+      },
+      "location_id": "loc_observatory",
+      "visible_entity_ids": [
+        "cast_mara",
+        "prop_lantern"
+      ],
+      "bound_states": [
+        {
+          "entity_id": "cast_mara",
+          "state_id": "base",
+          "base_reset": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "state_id": "base",
+          "base_reset": false
+        }
+      ],
+      "annotations": [
+        {
+          "entity_id": "cast_mara",
+          "text": "Mara · state=base · Careful and deliberate.",
+          "screen_x": 0.5,
+          "screen_y": 0.52,
+          "leader_line": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "text": "Lantern · state=base",
+          "screen_x": 0.5,
+          "screen_y": 0.52,
+          "leader_line": false
+        }
+      ],
+      "selected_location_view_ids": [
+        "view_loc_observatory_01",
+        "view_loc_observatory_02",
+        "view_loc_observatory_03",
+        "view_loc_observatory_04"
+      ],
+      "act_frame": {
+        "world_version": 1,
+        "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+        "intent_hash": "50dc0ef911ce3d9cf7afcaff2d4a2505707ce809a4e014484b45ce46e666dc4e",
+        "solve_hash": "096b1afb9b729bab1b323a8fdede7d0a142a7e1b11dc0cc78725613f36ea4cfe",
+        "act_hash": "946e33572e08e40cfd1d2c251b126c7bad033c92d2903d1ba7b18fb0b720167e",
+        "artifact_id": "spatial/acts/scene_observatory_arrival/beat_light_lantern/frame_beat_light_lantern_03/act_frame.json",
+        "content_hash": "63f9a248d6273e8a0abd031863a2530430447138dfef23e36b634733add91a9b",
+        "clean_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_03_cam.png",
+        "clean_pov_hash": "0d4ee0cb0b18ce15ad2b31148e9873b802b9116c340253254b66f52bb1ceaa51",
+        "review_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_03_review.png",
+        "review_pov_hash": "809f9cda9c1951af77208d49f1fc087bb2760a50dbf763ddd542be72857e1718",
+        "plan_artifact_id": "frames/grounding/frame_beat_light_lantern_03_plan.png",
+        "plan_hash": "9d880ed48e5fca9da388492338d4b5289364e7a70afcc09bf65fb2c6097669e5",
+        "camera": {
+          "eye": [
+            -3.525,
+            1.6,
+            0.0
+          ],
+          "target": [
+            -0.325,
+            1.15,
+            0.0
+          ],
+          "fov_degrees": 46.0,
+          "basis": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "frustum": {
+          "near": 0.1,
+          "far": 1000.0,
+          "horizontal_fov_degrees": 46.0,
+          "vertical_fov_degrees": 25.875
+        },
+        "validation": {
+          "construct_hash_matches": true,
+          "collision_free": true,
+          "required_targets_visible": true,
+          "authored_azimuth_degrees": 270.0,
+          "solved_azimuth_degrees": 270.0,
+          "camera_adjusted_for_collision": false,
+          "resolved_placement_count": 2,
+          "spatial_acts_slice_valid": true,
+          "act_tableau_subject_count": 1
+        },
+        "status": "validated"
+      },
+      "act_frame_hash": "63f9a248d6273e8a0abd031863a2530430447138dfef23e36b634733add91a9b",
+      "reference_artifact_ids": [],
+      "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: medium medium_primary, eye elevation, azimuth 270 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_03_cam.png",
+      "image_artifact_id": "",
+      "revision_history": []
+    },
+    {
+      "frame_id": "frame_beat_light_lantern_04",
+      "beat_id": "beat_light_lantern",
+      "scene_id": "scene_observatory_arrival",
+      "camera_ordinal": 4,
+      "camera": {
+        "role": "medium_secondary",
+        "shot_scale": "medium",
+        "elevation": "eye",
+        "azimuth_degrees": 210.0,
+        "target_entity_ids": [
+          "cast_mara",
+          "prop_lantern"
+        ],
+        "framing_notes": "mechanical 2x4 cell 0,3"
+      },
+      "location_id": "loc_observatory",
+      "visible_entity_ids": [
+        "cast_mara",
+        "prop_lantern"
+      ],
+      "bound_states": [
+        {
+          "entity_id": "cast_mara",
+          "state_id": "base",
+          "base_reset": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "state_id": "base",
+          "base_reset": false
+        }
+      ],
+      "annotations": [
+        {
+          "entity_id": "cast_mara",
+          "text": "Mara · state=base · Careful and deliberate.",
+          "screen_x": 0.58,
+          "screen_y": 0.52,
+          "leader_line": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "text": "Lantern · state=base",
+          "screen_x": 0.4275,
+          "screen_y": 0.52,
+          "leader_line": false
+        }
+      ],
+      "selected_location_view_ids": [
+        "view_loc_observatory_01",
+        "view_loc_observatory_02",
+        "view_loc_observatory_03",
+        "view_loc_observatory_04"
+      ],
+      "act_frame": {
+        "world_version": 1,
+        "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+        "intent_hash": "9157adbb028db100ea2005bf2fc57654e7c93ff7cba0f44cda13dd80d7f49182",
+        "solve_hash": "a6386324556fa9acc7b09e16bf3d6acdaa71783d4c3293bec395e9d32e633926",
+        "act_hash": "946e33572e08e40cfd1d2c251b126c7bad033c92d2903d1ba7b18fb0b720167e",
+        "artifact_id": "spatial/acts/scene_observatory_arrival/beat_light_lantern/frame_beat_light_lantern_04/act_frame.json",
+        "content_hash": "74069d3379722ec0a44c9dd1f17a324d9450d99be2980c5f9d1467dfe8a3370b",
+        "clean_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_04_cam.png",
+        "clean_pov_hash": "81d667c4e7fff74a80583918df90f79afe11d2a89f0408bbe53a09b162d77fe8",
+        "review_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_04_review.png",
+        "review_pov_hash": "8106947f500023fd27581f738032a6921dccbcd73a67551515b05a6c7256e99f",
+        "plan_artifact_id": "frames/grounding/frame_beat_light_lantern_04_plan.png",
+        "plan_hash": "d8a87069546812ef8cf0bc5e630711003185d36cb821ed39e2f0ebfe87c0b6bf",
+        "camera": {
+          "eye": [
+            -1.925,
+            1.6,
+            2.771
+          ],
+          "target": [
+            -0.325,
+            1.15,
+            0.0
+          ],
+          "fov_degrees": 46.0,
+          "basis": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "frustum": {
+          "near": 0.1,
+          "far": 1000.0,
+          "horizontal_fov_degrees": 46.0,
+          "vertical_fov_degrees": 25.875
+        },
+        "validation": {
+          "construct_hash_matches": true,
+          "collision_free": true,
+          "required_targets_visible": true,
+          "authored_azimuth_degrees": 210.0,
+          "solved_azimuth_degrees": 210.0,
+          "camera_adjusted_for_collision": false,
+          "resolved_placement_count": 2,
+          "spatial_acts_slice_valid": true,
+          "act_tableau_subject_count": 1
+        },
+        "status": "validated"
+      },
+      "act_frame_hash": "74069d3379722ec0a44c9dd1f17a324d9450d99be2980c5f9d1467dfe8a3370b",
+      "reference_artifact_ids": [],
+      "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: medium medium_secondary, eye elevation, azimuth 210 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_04_cam.png",
+      "image_artifact_id": "",
+      "revision_history": []
+    },
+    {
+      "frame_id": "frame_beat_light_lantern_05",
+      "beat_id": "beat_light_lantern",
+      "scene_id": "scene_observatory_arrival",
+      "camera_ordinal": 5,
+      "camera": {
+        "role": "close_emotion",
+        "shot_scale": "close",
+        "elevation": "eye",
+        "azimuth_degrees": 240.0,
+        "target_entity_ids": [
+          "cast_mara",
+          "prop_lantern"
+        ],
+        "framing_notes": "mechanical 2x4 cell 1,0"
+      },
+      "location_id": "loc_observatory",
+      "visible_entity_ids": [
+        "cast_mara",
+        "prop_lantern"
+      ],
+      "bound_states": [
+        {
+          "entity_id": "cast_mara",
+          "state_id": "base",
+          "base_reset": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "state_id": "base",
+          "base_reset": false
+        }
+      ],
+      "annotations": [
+        {
+          "entity_id": "cast_mara",
+          "text": "Mara · state=base · Careful and deliberate.",
+          "screen_x": 0.552,
+          "screen_y": 0.52,
+          "leader_line": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "text": "Lantern · state=base",
+          "screen_x": 0.457,
+          "screen_y": 0.52,
+          "leader_line": false
+        }
+      ],
+      "selected_location_view_ids": [
+        "view_loc_observatory_01",
+        "view_loc_observatory_02",
+        "view_loc_observatory_03",
+        "view_loc_observatory_04"
+      ],
+      "act_frame": {
+        "world_version": 1,
+        "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+        "intent_hash": "335a3e52893b4058dd1106e3fcbf78a2601b242792953a1742d98e31bdc40639",
+        "solve_hash": "133ca097a97755a3e746ef8db70d16fc1082fd7b58bd9db162420191255b05f8",
+        "act_hash": "946e33572e08e40cfd1d2c251b126c7bad033c92d2903d1ba7b18fb0b720167e",
+        "artifact_id": "spatial/acts/scene_observatory_arrival/beat_light_lantern/frame_beat_light_lantern_05/act_frame.json",
+        "content_hash": "f5c87bd11bd044ad50fb8788f1a6d68688604e349b35372a0884eecf7f7e30d5",
+        "clean_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_05_cam.png",
+        "clean_pov_hash": "c5eab66d50c3255d1b63b8a91d65cc693776c7be7887696355accbe2a6ae2e91",
+        "review_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_05_review.png",
+        "review_pov_hash": "01b05d20e6a4f87ccc6ce52e5082e13f8bee5ca0f4ad4c011129f131fe528f8b",
+        "plan_artifact_id": "frames/grounding/frame_beat_light_lantern_05_plan.png",
+        "plan_hash": "725297dfd30ae7246b5a7960e1d8a09e7b037bd5b325490f53997d3edb2d3adf",
+        "camera": {
+          "eye": [
+            -2.923,
+            1.6,
+            1.5
+          ],
+          "target": [
+            -0.325,
+            1.15,
+            0.0
+          ],
+          "fov_degrees": 35.0,
+          "basis": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "frustum": {
+          "near": 0.1,
+          "far": 1000.0,
+          "horizontal_fov_degrees": 35.0,
+          "vertical_fov_degrees": 19.6875
+        },
+        "validation": {
+          "construct_hash_matches": true,
+          "collision_free": true,
+          "required_targets_visible": true,
+          "authored_azimuth_degrees": 240.0,
+          "solved_azimuth_degrees": 240.0,
+          "camera_adjusted_for_collision": false,
+          "resolved_placement_count": 2,
+          "spatial_acts_slice_valid": true,
+          "act_tableau_subject_count": 1
+        },
+        "status": "validated"
+      },
+      "act_frame_hash": "f5c87bd11bd044ad50fb8788f1a6d68688604e349b35372a0884eecf7f7e30d5",
+      "reference_artifact_ids": [],
+      "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: close close_emotion, eye elevation, azimuth 240 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_05_cam.png",
+      "image_artifact_id": "",
+      "revision_history": []
+    },
+    {
+      "frame_id": "frame_beat_light_lantern_06",
+      "beat_id": "beat_light_lantern",
+      "scene_id": "scene_observatory_arrival",
+      "camera_ordinal": 6,
+      "camera": {
+        "role": "detail_insert",
+        "shot_scale": "detail",
+        "elevation": "low",
+        "azimuth_degrees": 150.0,
+        "target_entity_ids": [
+          "cast_mara"
+        ],
+        "framing_notes": "mechanical 2x4 cell 1,1"
+      },
+      "location_id": "loc_observatory",
+      "visible_entity_ids": [
+        "cast_mara",
+        "prop_lantern"
+      ],
+      "bound_states": [
+        {
+          "entity_id": "cast_mara",
+          "state_id": "base",
+          "base_reset": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "state_id": "base",
+          "base_reset": false
+        }
+      ],
+      "annotations": [
+        {
+          "entity_id": "cast_mara",
+          "text": "Mara · state=base · Careful and deliberate.",
+          "screen_x": 0.5,
+          "screen_y": 0.28,
+          "leader_line": false
+        },
+        {
+          "entity_id": "prop_lantern",
+          "text": "Lantern · state=base",
+          "screen_x": 0.24,
+          "screen_y": 0.28,
+          "leader_line": false
+        }
+      ],
+      "selected_location_view_ids": [
+        "view_loc_observatory_03",
+        "view_loc_observatory_01",
+        "view_loc_observatory_02",
+        "view_loc_observatory_04"
+      ],
+      "act_frame": {
+        "world_version": 1,
+        "construct_hash": "861ce8470ae019554c30bba5b9d48cce4c0418db5d44d66a9db532bebc613084",
+        "intent_hash": "d13a635003d5e3bd630b40b474231185d2d1dc1eb03484f6b85bbb6bbeb66bef",
+        "solve_hash": "442845349b0bfbea6721667798c1a9dc159b91f1b308a770c77d4d51d830233f",
+        "act_hash": "946e33572e08e40cfd1d2c251b126c7bad033c92d2903d1ba7b18fb0b720167e",
+        "artifact_id": "spatial/acts/scene_observatory_arrival/beat_light_lantern/frame_beat_light_lantern_06/act_frame.json",
+        "content_hash": "d0e3db928477332156c49c2bb705e939079ce626c06bab7dfda61c76f4380cbe",
+        "clean_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_06_cam.png",
+        "clean_pov_hash": "5ec1b04ab5b67c01ff1481e397f1f2526a2836485bbe6ef71b0c6b9d31e30fae",
+        "review_pov_artifact_id": "frames/grounding/frame_beat_light_lantern_06_review.png",
+        "review_pov_hash": "0e15c4ae20db9705923782e67d44799b640e13ed65ff085e72c882cccb6e8fa1",
+        "plan_artifact_id": "frames/grounding/frame_beat_light_lantern_06_plan.png",
+        "plan_hash": "b8ac8ad8182f2d99b62db6286ab83f40e47a60aaa6fffa0d31c44b198eebb1e2",
+        "camera": {
+          "eye": [
+            0.45,
+            0.65,
+            1.905
+          ],
+          "target": [
+            -0.65,
+            1.15,
+            0.0
+          ],
+          "fov_degrees": 35.0,
+          "basis": [
+            0.0,
+            1.0,
+            0.0
+          ]
+        },
+        "frustum": {
+          "near": 0.1,
+          "far": 1000.0,
+          "horizontal_fov_degrees": 35.0,
+          "vertical_fov_degrees": 19.6875
+        },
+        "validation": {
+          "construct_hash_matches": true,
+          "collision_free": true,
+          "required_targets_visible": true,
+          "authored_azimuth_degrees": 150.0,
+          "solved_azimuth_degrees": 150.0,
+          "camera_adjusted_for_collision": false,
+          "resolved_placement_count": 2,
+          "spatial_acts_slice_valid": true,
+          "act_tableau_subject_count": 1
+        },
+        "status": "validated"
+      },
+      "act_frame_hash": "d0e3db928477332156c49c2bb705e939079ce626c06bab7dfda61c76f4380cbe",
+      "reference_artifact_ids": [],
+      "image_prompt": "cinematic live action Mara stands beside the unlit lantern. Then: Mara lights the lantern.. Observatory: A brass-telescope observatory.. Performance: cast_mara: Careful and deliberate.. Camera: detail detail_insert, low elevation, azimuth 150 degrees.\nNative blocking annotations: Mara · state=base · Careful and deliberate.; Lantern · state=base",
+      "previs_artifact_id": "frames/grounding/frame_beat_light_lantern_06_cam.png",
+      "image_artifact_id": "",
+      "revision_history": []
+    }
+  ],
+  "video_clips": [],
+  "frame_grids": [],
+  "exports": [],
+  "pages": [],
+  "dirty": []
+}

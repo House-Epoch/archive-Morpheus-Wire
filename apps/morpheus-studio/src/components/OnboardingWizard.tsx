@@ -81,32 +81,28 @@ const creativityLevels: {
   },
 ];
 
-const projectScopes: Array<{
+const PROJECT_SCOPE_OPTIONS: Array<{
   id: ProjectScope;
   name: string;
   description: string;
-  enabled: boolean;
   icon: React.ElementType;
 }> = [
   {
     id: 'film',
     name: 'Film',
     description: 'Spatial previs, final frames, motion, and an assembled film.',
-    enabled: true,
     icon: Film,
   },
   {
     id: 'comic',
     name: 'Comic',
     description: 'Frames become designed 2–4 page scene batches and PDF/PNG exports.',
-    enabled: false,
     icon: BookOpen,
   },
   {
     id: 'trailer',
     name: 'Trailer',
     description: 'A standalone short-form cut with narration-ready beat slots.',
-    enabled: true,
     icon: Clapperboard,
   },
 ];
@@ -161,6 +157,9 @@ const MEDIA_STYLE_PREVIEWS: Record<MediaStyle, { gradient: string }> = {
   black_ink_anime: { gradient: 'linear-gradient(135deg, #050505 0%, #3b3b3b 100%)' },
   live_soft_light: { gradient: 'linear-gradient(135deg, #f5d8c7 0%, #e9bfa3 100%)' },
   live_clear: { gradient: 'linear-gradient(135deg, #d9d9d9 0%, #f7f7f7 40%, #8a8a8a 100%)' },
+  claymation: { gradient: 'linear-gradient(135deg, #8a4a32 0%, #d08a5e 55%, #b3653f 100%)' },
+  '2d_animation': { gradient: 'linear-gradient(135deg, #2f9be0 0%, #7fd1f0 50%, #ffd166 100%)' },
+  western_comic: { gradient: 'linear-gradient(135deg, #14276b 0%, #c62828 55%, #f4c81f 100%)' },
 };
 
 const TRIAL_BEAT_CAP = 5;
@@ -189,7 +188,12 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
   // overwrites this with the real concept text.
   const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
-  const [projectScope, setProjectScope] = useState<ProjectScope>(currentProject?.projectScope ?? 'film');
+  // Ordered multi-select; the first entry is the primary scope.
+  const [projectScopes, setProjectScopes] = useState<ProjectScope[]>(() =>
+    currentProject?.projectScopes?.length
+      ? currentProject.projectScopes
+      : [currentProject?.projectScope ?? 'film'],
+  );
   const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
   const [useAutoBeatBudget, setUseAutoBeatBudget] = useState(true);
   const [beatCount, setBeatCount] = useState('10');
@@ -320,6 +324,17 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
     ));
   };
 
+  const toggleProjectScope = (scopeId: ProjectScope) => {
+    setProjectScopes((current) => {
+      if (current.includes(scopeId)) {
+        // At least one scope must stay selected.
+        return current.length > 1 ? current.filter((item) => item !== scopeId) : current;
+      }
+      // Selection order is meaningful: the first selected scope is primary.
+      return [...current, scopeId];
+    });
+  };
+
   const handleNext = async () => {
     setSubmitError(null);
     if (step < 2) {
@@ -390,7 +405,9 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
         const savedConcept = await API.concept.set(currentProject.id, {
           sourceText: sourceTextForSubmit,
           mediaStyle: selectedMediaStyle,
-          projectScope,
+          // Legacy single-scope mirror = primary (first selected) scope.
+          projectScope: projectScopes[0],
+          projectScopes,
           beatCount: useAutoBeatBudget
             ? 'auto'
             : Math.max(1, Math.floor(Number(beatCount) || 1)),
@@ -826,31 +843,34 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
             <div className="scope-section" data-testid="onboarding-scope-selector">
               <span className="wizard-field-label">Production scope</span>
               <div className="scope-grid">
-                {projectScopes.map((scope) => {
+                {PROJECT_SCOPE_OPTIONS.map((scope) => {
                   const Icon = scope.icon;
-                  const selected = projectScope === scope.id;
+                  const selected = projectScopes.includes(scope.id);
+                  const isPrimary = projectScopes[0] === scope.id;
                   return (
                     <button
                       key={scope.id}
                       type="button"
-                      className={`scope-card ${selected ? 'selected' : ''} ${scope.enabled ? '' : 'coming-soon'}`.trim()}
-                      disabled={!scope.enabled}
-                      aria-disabled={!scope.enabled}
+                      className={`scope-card ${selected ? 'selected' : ''}`.trim()}
+                      aria-pressed={selected}
                       data-testid={`onboarding-scope-${scope.id}`}
-                      onClick={() => {
-                        if (scope.enabled) setProjectScope(scope.id);
-                      }}
+                      onClick={() => toggleProjectScope(scope.id)}
                     >
                       <span className="scope-card-icon"><Icon size={17} /></span>
                       <span className="scope-card-copy">
                         <strong>{scope.name}</strong>
                         <small>{scope.description}</small>
                       </span>
-                      {!scope.enabled ? <span className="scope-coming-soon">Coming soon</span> : null}
+                      {isPrimary && projectScopes.length > 1 ? (
+                        <span className="scope-primary-badge">Primary</span>
+                      ) : null}
                     </button>
                   );
                 })}
               </div>
+              <p className="wizard-note">
+                Pick every deliverable you want. The first selection is the primary scope; the rest render as additional passes.
+              </p>
             </div>
             
             <div

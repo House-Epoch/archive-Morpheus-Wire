@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -165,26 +166,57 @@ def test_bridge_create_project_rejects_blank_name(tmp_path: Path) -> None:
         raise AssertionError("blank project names should be rejected")
 
 
-def test_bridge_create_project_rejects_comic_scope_while_coming_soon(tmp_path: Path) -> None:
-    deps = _deps(tmp_path, {})
+def test_bridge_normalize_project_scopes_accepts_comic_and_coerces_unknowns() -> None:
+    normalize = gateway_bridge_projects.normalize_project_scopes
+
+    assert normalize([], "comic") == ["comic"]
+    assert normalize(["comic", "film"], "film") == ["comic", "film"]
+    assert normalize(["Film", "film", " TRAILER "], "film") == ["film", "trailer"]
+    assert normalize(["musical"], "unknown") == ["film"]
+    assert normalize([], "") == ["film"]
+
+
+def test_bridge_create_project_accepts_comic_and_forwards_scopes(tmp_path: Path) -> None:
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir(parents=True)
+    # Stand-in for the real create-project subprocess: records its argv.
+    script.write_text(
+        "import json, pathlib, sys\n"
+        "pathlib.Path(sys.argv[0]).with_name('argv.json').write_text(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    summary = {
+        "name": "Comic project",
+        "description": "",
+        "status": "created",
+        "progress": 0,
+        "coverSummary": None,
+        "coverImageUrl": None,
+        "currentGate": None,
+    }
+    deps = _deps(
+        tmp_path,
+        {},
+        build_project_summary_scoped=lambda *_args, **_kwargs: dict(summary),
+    )
     payload = gateway_bridge_projects.BridgeCreateProjectRequest(
         name="Comic project",
-        projectScope="comic",
+        projectScopes=["comic", "film"],
     )
 
-    try:
-        asyncio.run(
-            gateway_bridge_projects.bridge_create_project(
-                payload,
-                object(),
-                deps=deps,
-            )
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_create_project(
+            payload,
+            object(),
+            deps=deps,
         )
-    except HTTPException as exc:
-        assert exc.status_code == 400
-        assert exc.detail == "Comic projects are coming soon."
-    else:
-        raise AssertionError("comic projects should remain unavailable")
+    )
+
+    assert result["name"] == "Comic project"
+    argv = json.loads(script.with_name("argv.json").read_text(encoding="utf-8"))
+    index = argv.index("--scopes")
+    assert argv[index + 1 : index + 3] == ["comic", "film"]
+    assert "--project-scope" not in argv
 
 
 def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
