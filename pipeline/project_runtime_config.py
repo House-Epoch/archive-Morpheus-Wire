@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from core.morpheuswire_contracts import derive_output_size_from_frame_budget, normalize_frame_budget
+
+# Stage-1/stage-3 story authoring engines the ensemble runner can delegate to.
+STORY_ENGINE_ENSEMBLE = "ensemble"
+STORY_ENGINE_STORYATOM = "storyatom"
+STORY_ENGINES: tuple[str, ...] = (STORY_ENGINE_ENSEMBLE, STORY_ENGINE_STORYATOM)
 
 
 def read_onboarding_config(base: Path) -> dict[str, Any]:
@@ -58,6 +64,41 @@ def active_project_scopes(config: dict[str, Any], primary: str) -> tuple[str, ..
     """
     lead = str(primary or "film").strip().lower() or "film"
     return tuple(dict.fromkeys([lead, *_scope_list(config.get("projectScopes"))]))
+
+
+def story_engine_from_config(config: dict[str, Any]) -> str:
+    """Selected stage-1/stage-3 story authoring engine for one project.
+
+    The ``MORPHEUSWIRE_STORY_ENGINE`` environment key overrides the
+    onboarding ``storyEngine`` value; both default to the direct ensemble so
+    no project changes behavior without an explicit selection.  This
+    deliberately does NOT read ``pipelineEngine`` — the Studio read models
+    branch on that key (``pipeline.ensemble.spec.PIPELINE_ENGINE_ALIASES``)
+    and story-atom-translated graphs still stamp the ensemble engine id so
+    the workspace keeps working.  Unrecognized non-empty values raise instead
+    of silently running the wrong engine.
+    """
+    raw = str(os.getenv("MORPHEUSWIRE_STORY_ENGINE") or "").strip().lower()
+    source = "environment key MORPHEUSWIRE_STORY_ENGINE"
+    if not raw:
+        raw = (
+            str(config.get("storyEngine") or config.get("story_engine") or "")
+            .strip()
+            .lower()
+        )
+        source = "onboarding storyEngine"
+    if not raw:
+        return STORY_ENGINE_ENSEMBLE
+    if raw not in STORY_ENGINES:
+        raise ValueError(
+            f"unsupported story engine {raw!r} from {source}; "
+            f"expected one of: {', '.join(STORY_ENGINES)}"
+        )
+    return raw
+
+
+def read_story_engine(base: Path) -> str:
+    return story_engine_from_config(read_onboarding_config(base))
 
 
 def compact_identifier_token(value: str) -> str:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -95,7 +96,25 @@ from pipeline.graph.v5.models import (
     WorldPrinciple,
     stamp_content_hash,
 )
-from pipeline.project_runtime_config import active_project_scopes, project_scopes_from_config
+from pipeline.project_runtime_config import (
+    STORY_ENGINE_STORYATOM,
+    active_project_scopes,
+    project_scopes_from_config,
+    story_engine_from_config,
+)
+from pipeline.storyatom.adapter import (
+    StoryAtomEngine,
+    StoryAtomError,
+    SubprocessStoryAtomEngine,
+    package_wiki,
+    run_stage1,
+    run_stage3,
+)
+from pipeline.storyatom.translate import (
+    translate_stage1,
+    translate_stage3,
+    write_spatial_degraded_report,
+)
 from pipeline.source_normalization import (
     NormalizedSource,
     persist_normalized_source,
@@ -133,6 +152,9 @@ from pipeline.spatial.native_provider import (
     resolve_graph_v5_frame_scene,
 )
 from pipeline.llm.xai_client import StructuredOutputValidationError
+
+
+logger = logging.getLogger(__name__)
 
 
 class StructuredClient(Protocol):
@@ -277,9 +299,14 @@ class EnsemblePipeline:
         client: StructuredClient | None = None,
         model: str = "grok-4.3",
         max_workers: int = 4,
+        storyatom_engine: StoryAtomEngine | None = None,
     ) -> None:
         self.project_dir = Path(project_dir).resolve()
         self.client = client
+        # Injectable story-atom engine (tests/smoke pass the fixture engine;
+        # None defers SubprocessStoryAtomEngine construction until the
+        # storyatom story engine is actually selected).
+        self.storyatom_engine = storyatom_engine
         self.model = model
         self.max_workers = max(1, min(max_workers, 8))
         self.graph_path = self.project_dir / "graph" / "narrative_graph.v5.json"
@@ -561,6 +588,8 @@ class EnsemblePipeline:
         return self.graph
 
     def phase1_outline(self) -> NarrativeGraphV5:
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            return self._phase1_storyatom()
         graph = self._graph()
         base = {"sources": self._source_context, "project": graph.project.model_dump(mode="json")}
         with ThreadPoolExecutor(max_workers=min(2, self.max_workers)) as pool:
@@ -797,6 +826,102 @@ class EnsemblePipeline:
         )
         self._save_graph(phase=1)
         return self._graph()
+
+    # ------------------------------------------------------------------
+    # Story-atom engine delegation (REBUILD_PLAN Tranche 1, decisions 1-3)
+    # ------------------------------------------------------------------
+
+    def _story_engine(self) -> str:
+        """``ensemble`` (default) or ``storyatom``; env key overrides config."""
+        return story_engine_from_config(self.config)
+
+    def _storyatom_engine(self) -> StoryAtomEngine:
+        if self.storyatom_engine is None:
+            self.storyatom_engine = SubprocessStoryAtomEngine()
+        return self.storyatom_engine
+
+    def _phase1_storyatom(self) -> NarrativeGraphV5:
+        """Delegate stage 1 (world/story/enrich/scenes) to story-atom.
+
+        The translated checkpoint preserves the phase-0 project node (gates,
+        registry/prompt-stack hashes, engine id) via ``existing_graph`` and is
+        persisted through the runner's canonical validate + stamp + atomic
+        writer with the same kind-filtered dirty carry-over as the inline
+        ensemble. Engine failure raises — never a silent ensemble fallback.
+        """
+        graph = self._graph()
+        result = run_stage1(self.project_dir, self._storyatom_engine())
+        if not result.ok:
+            raise StoryAtomError(
+                "story-atom stage 1 failed with returncode "
+                f"{result.returncode} (phases: {', '.join(result.phases) or 'intake'}); "
+                f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
+            )
+        translated = translate_stage1(
+            result.sandbox_dir,
+            project_name=graph.project.title,
+            project_id=graph.project.project_id,
+            existing_graph=graph,
+        )
+        self.graph = translated.model_copy(
+            update={"dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[1])}
+        )
+        self._save_graph(phase=1)
+        return self._graph()
+
+    def _phase3_storyatom(self) -> NarrativeGraphV5:
+        """Delegate stage 3 (beats/frames) to story-atom.
+
+        Story-atom authors no SpatialLang acts, so the translated checkpoint
+        is the documented degraded-spatial handoff (REBUILD_PLAN decision 2):
+        translation leaves ``spatial_world.registry_hash`` empty and the
+        runner stamps the real registry hash exactly like
+        ``_phase2_descriptive_fallback``, then persists
+        ``reports/spatial_degraded.json`` for the evidence checks.  Engine
+        failure raises before the spatial-degrade retry wrapper can see it.
+        """
+        graph = self._graph()
+        result = run_stage3(self.project_dir, self._storyatom_engine())
+        if not result.ok:
+            raise StoryAtomError(
+                "story-atom stage 3 failed with returncode "
+                f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
+                f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
+            )
+        translated = translate_stage3(result.sandbox_dir, graph)
+        write_spatial_degraded_report(self.project_dir, translated)
+        self._build_documents = {}
+        self.graph = translated.model_copy(
+            update={
+                "spatial_world": translated.spatial_world.model_copy(
+                    update={"registry_hash": load_registry().sha256}
+                ),
+                # Same carry-over as the inline phase 3: scene/beat/act/frame
+                # records clear with the rerun; entity records survive to
+                # drive a scoped reference re-render.
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[3]),
+            }
+        )
+        self._save_graph(phase=3)
+        self._package_storyatom_wiki()
+        return self._graph()
+
+    def _package_storyatom_wiki(self) -> None:
+        """Best-effort wiki harvest: a wiki failure never fails the phase."""
+        try:
+            result = package_wiki(self.project_dir, self._storyatom_engine())
+        except Exception as exc:  # noqa: BLE001 - wiki harvest is best-effort by contract
+            logger.warning("story-atom wiki packaging failed; continuing: %s", exc)
+            return
+        if not result.ok:
+            logger.warning(
+                "story-atom package exited with returncode %s; continuing without a project wiki",
+                result.returncode,
+            )
+        elif result.wiki_pdf is None:
+            logger.warning("story-atom package produced no wiki PDF; continuing")
+        else:
+            logger.info("story-atom project wiki harvested to %s", result.wiki_pdf)
 
     def phase2_entities_and_spatial(self) -> NarrativeGraphV5:
         """Build Spatial3D, or commit a description-backed degraded checkpoint."""
@@ -1093,6 +1218,8 @@ class EnsemblePipeline:
     def phase3_beats_and_acts(self) -> NarrativeGraphV5:
         """Author beats and ACTS, retaining prose beats if ACTS cannot compile."""
 
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            return self._phase3_storyatom()
         try:
             return self._phase3_beats_and_acts_impl()
         except (SpatialLangCompileError, SpatialContractError) as exc:
