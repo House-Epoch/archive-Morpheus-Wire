@@ -1,0 +1,8 @@
+[submodule "vendors/spatial_lang"]
+	path = vendors/spatial_lang
+	url = https://github.com/houseepoch/SpatialLang.git
+	branch = morpheus
+[submodule "vendors/story_atom"]
+	path = vendors/story_atom
+	url = https://github.com/houseepoch/story-atom.git
+	branch = morpheus
