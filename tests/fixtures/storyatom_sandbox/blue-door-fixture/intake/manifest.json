@@ -1,0 +1,14 @@
+{
+  "files": [
+    {
+      "original_name": "short_story.txt",
+      "sandbox_path": "intake/raw/short_story.txt",
+      "sha256": "6f401d8aefd495bb92f98798aba44ba962993879922225f76119a5b8f4b6ae23",
+      "bytes": 612,
+      "suffix": ".txt",
+      "mime": "text/plain"
+    }
+  ],
+  "total_bytes": 612,
+  "file_count": 1
+}

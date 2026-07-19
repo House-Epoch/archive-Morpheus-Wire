@@ -1,0 +1,15 @@
+{
+  "files": ["short_story.txt"],
+  "lines": [
+    {"line": 1, "indent": 0, "text": "Title: The Blue Door", "file": "short_story.txt"},
+    {"line": 2, "indent": 0, "text": "", "file": "short_story.txt"},
+    {"line": 3, "indent": 0, "text": "In the rain-slicked town of Marrow Bay, cartographer Lila Chen kept a brass compass that pointed toward secrets.", "file": "short_story.txt"},
+    {"line": 4, "indent": 0, "text": "On a Thursday near dusk, Officer Marco Ruiz knocked with news: three fishermen had vanished near the pier.", "file": "short_story.txt"},
+    {"line": 5, "indent": 0, "text": "\"The pier lights failed at 6:12,\" Marco said. \"Same minute your compass spun.\"", "file": "short_story.txt"},
+    {"line": 6, "indent": 0, "text": "", "file": "short_story.txt"},
+    {"line": 7, "indent": 0, "text": "Lila pocketed the compass and followed Marco through fog to the pier where a blue door waited.", "file": "short_story.txt"},
+    {"line": 8, "indent": 0, "text": "\"It points at the door,\" Lila whispered.", "file": "short_story.txt"},
+    {"line": 9, "indent": 0, "text": "\"Then we map what is behind it,\" Marco answered.", "file": "short_story.txt"},
+    {"line": 10, "indent": 0, "text": "", "file": "short_story.txt"}
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "scenes": [
+    {
+      "id": "scene_1",
+      "number": 1,
+      "title": "Compass and Vanishings",
+      "summary": "Marco brings news of vanished fishermen while Lila's compass spins.",
+      "narrative_edges": ["nar_1"],
+      "entities": {
+        "cast": ["cast_1", "cast_2"],
+        "locations": ["loc_1"],
+        "props": ["prop_1"]
+      },
+      "excerpts": {
+        "scene": {"in": [3, 0], "out": [5, 0]},
+        "dialogue": [{"in": [5, 0], "out": [5, 0]}],
+        "lore": [],
+        "description": []
+      }
+    },
+    {
+      "id": "scene_2",
+      "number": 2,
+      "title": "The Blue Door",
+      "summary": "The pair follows the compass through fog to the half-submerged blue door.",
+      "narrative_edges": ["nar_2"],
+      "entities": {
+        "cast": ["cast_1", "cast_2"],
+        "locations": ["loc_1"],
+        "props": ["prop_1"]
+      },
+      "excerpts": {
+        "scene": {"in": [7, 0], "out": [9, 0]},
+        "dialogue": [{"in": [8, 0], "out": [9, 0]}],
+        "lore": [],
+        "description": []
+      }
+    }
+  ],
+  "assumptions": ["blue door connects to hidden realm"]
+}

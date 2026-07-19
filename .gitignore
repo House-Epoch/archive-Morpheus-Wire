@@ -118,7 +118,9 @@ media/__pycache__/
 /scripts/validation/out/
 /.tmp_bench_*.txt
 /_local_*.json
-/tests/fixtures/
+/tests/fixtures/*
+# Checked-in deterministic sandbox fixtures (story-atom adapter tests)
+!/tests/fixtures/storyatom_sandbox/
 
 # Debug-run logs (test38 harness + playwright install helper)
 .test38-*.log

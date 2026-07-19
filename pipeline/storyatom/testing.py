@@ -1,0 +1,211 @@
+"""Deterministic fixture engine for story-atom integration surfaces.
+
+The testbed smoke lane blocks outbound sockets in-process and cannot contain
+a child process, so the live :class:`SubprocessStoryAtomEngine` is never used
+there.  :class:`FixtureStoryAtomEngine` implements the same
+:class:`~pipeline.storyatom.adapter.StoryAtomEngine` contract by copying a
+repository-owned sandbox fixture into place — no subprocess, no network, no
+credentials.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Sequence
+
+from pipeline.storyatom.adapter import (
+    STAGE1_PHASES,
+    STAGE3_PHASES,
+    StoryAtomEngine,
+    StoryAtomRunResult,
+)
+
+
+# Sandbox graph artifact copied per completed phase (mirrors the vendor's
+# phase -> graph/*.json ownership).
+_PHASE_ARTIFACTS: dict[str, tuple[str, ...]] = {
+    "world": ("graph/world.json",),
+    "story": ("graph/story.json",),
+    "enrich": ("graph/entities.json",),
+    "scenes": ("graph/scenes.json",),
+    "beats": ("graph/beats.json",),
+    "frames": ("graph/frames.json",),
+}
+
+_INTAKE_ARTIFACTS: tuple[str, ...] = (
+    "intake/manifest.json",
+    "source/source_grid.json",
+    "source/source_grid.txt",
+)
+
+# Minimal single-page PDF so wiki harvesting is exercised without shipping
+# binary fixture bytes.
+_STUB_WIKI_PDF = (
+    b"%PDF-1.4\n"
+    b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+    b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+    b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n"
+    b"trailer<</Size 4/Root 1 0 R>>\n"
+    b"%%EOF\n"
+)
+
+
+def default_fixture_sandbox() -> Path:
+    """The checked-in minimal sandbox fixture modeled on a real project."""
+    repo_root = Path(__file__).resolve().parents[2]
+    return repo_root / "tests" / "fixtures" / "storyatom_sandbox" / "blue-door-fixture"
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass
+class FixtureStoryAtomEngine(StoryAtomEngine):
+    """Copy the fixture sandbox instead of spawning the vendor."""
+
+    fixture_dir: Path = field(default_factory=default_fixture_sandbox)
+
+    def _copy(self, sandbox_dir: Path, relatives: Sequence[str]) -> None:
+        for relative in relatives:
+            source = Path(self.fixture_dir) / relative
+            if not source.is_file():
+                continue
+            target = sandbox_dir / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+
+    def _write_status(
+        self,
+        sandbox_dir: Path,
+        project_id: str,
+        *,
+        status: str,
+        phase: str,
+        progress_pct: int,
+        name: str = "",
+        freedom: str = "",
+        scope: str = "",
+    ) -> None:
+        status_path = sandbox_dir / "status.json"
+        try:
+            payload = json.loads(status_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = json.loads(
+                (Path(self.fixture_dir) / "status.json").read_text(encoding="utf-8")
+            ) if (Path(self.fixture_dir) / "status.json").is_file() else {}
+        payload.update(
+            {
+                "project_id": project_id,
+                "status": status,
+                "phase": phase,
+                "progress_pct": progress_pct,
+                "updated_at": _utc_now(),
+                "error": None,
+            }
+        )
+        if name:
+            payload["name"] = name
+        if freedom:
+            payload["creative_freedom"] = freedom
+        if scope:
+            payload["scope"] = scope
+        payload.setdefault("created_at", _utc_now())
+        status_path.parent.mkdir(parents=True, exist_ok=True)
+        status_path.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+
+    def _result(
+        self,
+        sandbox_dir: Path,
+        project_id: str,
+        *,
+        phases: tuple[str, ...] = (),
+        ok: bool = True,
+        stderr: str = "",
+        wiki_pdf: Path | None = None,
+    ) -> StoryAtomRunResult:
+        return StoryAtomRunResult(
+            ok=ok,
+            returncode=0 if ok else 2,
+            phases=phases,
+            sandbox_dir=sandbox_dir,
+            project_id=project_id,
+            stdout_tail=f"Fixture sandbox: {sandbox_dir}",
+            stderr_tail=stderr,
+            wiki_pdf=wiki_pdf,
+        )
+
+    def intake(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        name: str,
+        files: Sequence[Path],
+        freedom: str = "",
+        scope: str = "",
+    ) -> StoryAtomRunResult:
+        sandbox_dir = Path(sandbox_root).resolve() / project_id
+        self._copy(sandbox_dir, _INTAKE_ARTIFACTS)
+        self._write_status(
+            sandbox_dir,
+            project_id,
+            status="ingested",
+            phase="ingest",
+            progress_pct=8,
+            name=name,
+            freedom=freedom,
+            scope=scope,
+        )
+        return self._result(sandbox_dir, project_id)
+
+    def run_phases(
+        self,
+        *,
+        sandbox_root: Path,
+        project_id: str,
+        phases: Sequence[str],
+    ) -> StoryAtomRunResult:
+        sandbox_dir = Path(sandbox_root).resolve() / project_id
+        if not (sandbox_dir / "source" / "source_grid.json").is_file():
+            return self._result(
+                sandbox_dir,
+                project_id,
+                phases=tuple(phases),
+                ok=False,
+                stderr="intake has not happened for this project (source/source_grid.json missing)",
+            )
+        for phase in phases:
+            self._copy(sandbox_dir, _PHASE_ARTIFACTS.get(phase, ()))
+        last = list(phases)[-1] if phases else "world"
+        complete = set(phases) >= set(STAGE3_PHASES) or set(phases) >= set(STAGE1_PHASES)
+        self._write_status(
+            sandbox_dir,
+            project_id,
+            status="completed" if complete else "running",
+            phase=last,
+            progress_pct=90 if set(phases) >= set(STAGE3_PHASES) else 55,
+        )
+        return self._result(sandbox_dir, project_id, phases=tuple(phases))
+
+    def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
+        sandbox_dir = Path(sandbox_root).resolve() / project_id
+        wiki_path = sandbox_dir / "wiki" / "project_wiki.pdf"
+        wiki_path.parent.mkdir(parents=True, exist_ok=True)
+        if not wiki_path.is_file():
+            wiki_path.write_bytes(_STUB_WIKI_PDF)
+        self._write_status(
+            sandbox_dir, project_id, status="completed", phase="package", progress_pct=100
+        )
+        return self._result(
+            sandbox_dir, project_id, phases=("package",), wiki_pdf=wiki_path
+        )
+
+
+__all__ = ["FixtureStoryAtomEngine", "default_fixture_sandbox"]
