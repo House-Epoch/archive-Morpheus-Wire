@@ -86,6 +86,65 @@ def test_build_project_cover_context_wires_sync_outputs(tmp_path: Path, monkeypa
     assert calls == [(tmp_path, "generated")]
 
 
+def test_injected_client_pipeline_run_uses_deterministic_cover_summary(tmp_path: Path, monkeypatch) -> None:
+    """Injected-client runs must never dial the live LLM for the cover summary.
+
+    The attempt is swallowed by the summary fallback, but each one feeds the
+    process-wide xai.chat circuit breaker and (with real keys in the env)
+    spends live tokens from unit tests. The runner must route injected-client
+    runs through build_project_cover_summary(use_llm=False).
+    """
+    from pipeline.ensemble.runner import EnsemblePipeline
+    from tests.test_ensemble_pipeline_v31 import FakeClient, _project
+
+    constructed: list[bool] = []
+
+    class _RecordingClient:
+        def __init__(self, *args, **kwargs) -> None:
+            constructed.append(True)
+
+        def generate_text(self, **kwargs) -> str:
+            return "LIVE SUMMARY\nTAGLINE: must never be used"
+
+    monkeypatch.setattr(project_cover_module, "SyncXAIClient", _RecordingClient)
+
+    project, document_id = _project(tmp_path)
+    pipeline = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    pipeline.run(through_phase=4, auto_approve=True, approval_actor="test")
+
+    assert not constructed
+    summary_path = pipeline.project_dir / "reports" / "project_cover_summary.md"
+    assert summary_path.exists()
+    assert "LIVE SUMMARY" not in summary_path.read_text(encoding="utf-8")
+
+
+def test_project_cover_summary_use_llm_false_matches_fallback_shape(tmp_path: Path, monkeypatch) -> None:
+    constructed: list[bool] = []
+
+    class _RecordingClient:
+        def __init__(self, *args, **kwargs) -> None:
+            constructed.append(True)
+
+    monkeypatch.setattr(project_cover_module, "SyncXAIClient", _RecordingClient)
+
+    payload = project_cover_module.build_project_cover_summary(
+        tmp_path, log_warn=lambda _message: None, use_llm=False
+    )
+
+    assert not constructed
+    assert payload["projectName"] == tmp_path.name
+    assert payload["tagline"] == ""
+    assert payload["summary"]  # deterministic fallback prose is still present
+    assert set(payload) == {
+        "projectName",
+        "mediaStyle",
+        "mediaStylePrefix",
+        "summary",
+        "tagline",
+        "topEntities",
+    }
+
+
 def test_project_cover_failure_writes_fallback_png_and_meta(tmp_path: Path, monkeypatch) -> None:
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
         assert "--size" in cmd

@@ -151,12 +151,13 @@ def test_reference_pack_ships_directional_camera_view_first(tmp_path: Path) -> N
     packed_names = [path.name for path in packed.reference_images]
     assert packed_names[0] == "directional.jpg"
     assert packed_names[-1] == "previous_1.jpg"
-    assert packed.prompt_text.find("directional blocking guide") < packed.prompt_text.find(
+    assert 0 <= packed.prompt_text.find("clean native 3D camera POV") < packed.prompt_text.find(
         "previous-frame continuity guide"
     )
 
 
 def test_reference_pack_preserves_unified_spatial_identity_location_order(tmp_path: Path) -> None:
+    # Northstar Stage-4 send order: previs POV -> location -> cast_state -> prop.
     spatial = tmp_path / "frames" / "grounding" / "f_002_cam.png"
     cast_ref = tmp_path / "cast" / "states" / "cast_nova_state_alert.png"
     prop_ref = tmp_path / "props" / "variants" / "prop_key_state_held.png"
@@ -172,14 +173,14 @@ def test_reference_pack_preserves_unified_spatial_identity_location_order(tmp_pa
 
     assert [path.name for path in packed.reference_images] == [
         "directional.jpg",
+        "location.jpg",
         "cast.jpg",
         "prop.jpg",
-        "location.jpg",
     ]
     protocol = packed.prompt_text
-    assert protocol.find("directional blocking guide") < protocol.find("cast state reference")
+    assert 0 <= protocol.find("clean native 3D camera POV") < protocol.find("location view reference")
+    assert protocol.find("location view reference") < protocol.find("cast state reference")
     assert protocol.find("cast state reference") < protocol.find("prop reference")
-    assert protocol.find("prop reference") < protocol.find("location view reference")
 
 
 def test_reference_pack_keeps_multiple_cast_state_refs_separate(tmp_path: Path) -> None:

@@ -223,6 +223,59 @@ def test_studio_approval_timestamps_satisfy_gates_before_graph_sync() -> None:
     assert status == "generating_assets"
 
 
+def test_comic_only_ladder_completes_on_authored_pages() -> None:
+    graph = _graph(
+        gates={
+            name: "approved"
+            for name in ("outline", "entity", "references", "script", "timeline")
+        },
+        spatial_built=True,
+        references_rendered=True,
+        beats_compiled=True,
+        frames_rendered=True,
+    )
+    # Timeline approved, Page Assembly not yet run: the pages deliverable is
+    # still owed, so the video stage stays open and progression schedules it.
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "generating_video",
+        STATUS_PROGRESS["generating_video"],
+    )
+    assert ensemble_next_operation(graph, {}, renders_video=False) == (
+        "video_generation",
+        6,
+    )
+    # Authored pages are the comic terminal signal; clips stay pending forever
+    # (no video-render scope) yet the project must resolve complete.
+    graph["pages"] = [{"page_id": "page_scene_1_01", "number": 1}]
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "complete",
+        STATUS_PROGRESS["complete"],
+    )
+    assert ensemble_next_operation(graph, {}, renders_video=False) is None
+    # Film scope unchanged: pending clips keep the video stage open even when
+    # pages happen to exist.
+    assert ensemble_phase_status(graph, {}) == (
+        "generating_video",
+        STATUS_PROGRESS["generating_video"],
+    )
+    assert ensemble_next_operation(graph, {}) == ("video_generation", 6)
+
+
+def test_ensemble_renders_video_derives_from_graph_scope_and_config() -> None:
+    from web.workspace_progress_v5 import ensemble_renders_video
+
+    assert ensemble_renders_video({"project": {"scope": "comic"}}, {}) is False
+    assert ensemble_renders_video({"project": {"scope": "film"}}, {}) is True
+    assert (
+        ensemble_renders_video(
+            {"project": {"scope": "comic"}}, {"projectScopes": ["comic", "trailer"]}
+        )
+        is True
+    )
+    # Missing scope defaults to film so legacy-shaped graphs keep rendering.
+    assert ensemble_renders_video({}, {}) is True
+
+
 def test_next_operation_follows_gate_ladder() -> None:
     assert ensemble_next_operation(_graph(scenes=False), {}) == ("skeleton_generation", 1)
     assert ensemble_next_operation(_graph(), {}) is None  # parked at outline review

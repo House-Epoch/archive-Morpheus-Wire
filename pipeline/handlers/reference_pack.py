@@ -15,6 +15,11 @@ from ._placeholders import log_missing_reference
 
 CAST_CELL = 748
 LOCATION_MAX = 1024
+# Location is multi-slot (northstar Stage 4: previs -> location(s) -> cast_state
+# -> prop -> prompt_sheet). The cap keeps the image_input payload bounded on a
+# par with the 4-deep prior-frame ladder; refs beyond it are dropped FIRST-N-KEPT
+# in input order and recorded as provenance drop entries, never silently.
+LOCATION_MAX_SLOTS = 4
 DIRECTIONAL_MAX = 1024
 PREVIOUS_MAX = 1024
 PROP_CELL = 512
@@ -39,8 +44,9 @@ class PackedReferenceSet:
     # Mechanical provenance manifest, one entry per packed reference IN SEND
     # ORDER: {packed, packed_sha256, packed_bytes, bucket, sources[],
     # source_sha256[]}. Entries with packed="" record source refs that were
-    # DROPPED by single-slot buckets (location/directional keep only [0]) —
-    # the harness asserts against this instead of guessing what shipped.
+    # DROPPED by capped buckets (directional keeps [0]; location keeps the
+    # first LOCATION_MAX_SLOTS; previous keeps the first 4) — the harness
+    # asserts against this instead of guessing what shipped.
     provenance: list[dict] = field(default_factory=list)
 
 
@@ -48,7 +54,7 @@ def input_asset_manifest(provenance: list[dict]) -> list[dict]:
     """Convert a pack provenance list into the ordered input-image manifest
     recorded on ``morpheuswire_api_call_logs.input_assets``: one entry per
     reference IN SEND ORDER — ``{position, label, kind, sha256, source}`` —
-    plus ``{dropped: true}`` entries for refs dropped by single-slot buckets,
+    plus ``{dropped: true}`` entries for refs dropped by capped buckets,
     so reference-usage faults (wrong/missing/misordered refs) are visible in
     the admin Debug View exactly as the request shipped."""
     manifest: list[dict] = []
@@ -304,7 +310,7 @@ def build_reference_pack(
         return packed
 
     def _prov_dropped(bucket: str, sources: list[Path]) -> None:
-        """Record source refs a single-slot bucket silently dropped."""
+        """Record source refs a capped bucket dropped."""
         if sources:
             provenance.append(
                 {
@@ -315,14 +321,15 @@ def build_reference_pack(
                 }
             )
 
-    # Send order follows the prompt-assembler contract: the camera-POV spatial
-    # plate ships FIRST to lock composition; cast and prop identity follow; the
-    # location view supplies final materials/set identity without overriding the
-    # solved camera. Prompt sheets come next; prior-frame continuity
-    # guides ship LAST so they anchor background/lighting/time-of-day WITHOUT
-    # locking blocking. The prior frame attaches by default and is
-    # center-stamped "(prior frame)"; MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches
-    # it — see pipeline/frame_continuity.py.
+    # Send order follows the northstar Stage-4 reference contract: the
+    # camera-POV spatial plate ships FIRST to lock composition; location views
+    # follow to fix set identity/materials WITHOUT overriding the solved
+    # camera; cast-state and prop identity come next; misc context after them.
+    # Prompt sheets follow; prior-frame continuity guides ship LAST so they
+    # anchor background/lighting/time-of-day WITHOUT locking blocking. The
+    # prior frame attaches by default and is center-stamped "(prior frame)";
+    # MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches it — see
+    # pipeline/frame_continuity.py.
     if buckets["directional"]:
         _prov_dropped("directional", buckets["directional"][1:])
         packed_refs.append(
@@ -337,6 +344,39 @@ def build_reference_pack(
                 [buckets["directional"][0]],
             )
         )
+
+    packed_location_refs: list[Path] = []
+    if buckets["location"]:
+        location_refs = buckets["location"][:LOCATION_MAX_SLOTS]
+        _prov_dropped("location", buckets["location"][LOCATION_MAX_SLOTS:])
+        if len(location_refs) == 1:
+            packed_location_refs.append(
+                _prov(
+                    _resize_to_box(
+                        location_refs[0],
+                        pack_dir / "location.jpg",
+                        LOCATION_MAX,
+                        LOCATION_MAX,
+                    ),
+                    "location",
+                    [location_refs[0]],
+                )
+            )
+        else:
+            for idx, location_ref in enumerate(location_refs, start=1):
+                packed_location_refs.append(
+                    _prov(
+                        _resize_to_box(
+                            location_ref,
+                            pack_dir / f"location_{idx:02d}.jpg",
+                            LOCATION_MAX,
+                            LOCATION_MAX,
+                        ),
+                        "location",
+                        [location_ref],
+                    )
+                )
+        packed_refs.extend(packed_location_refs)
 
     packed_cast_refs: list[Path] = []
     if buckets["cast"]:
@@ -389,21 +429,6 @@ def build_reference_pack(
                 )
             )
 
-    if buckets["location"]:
-        _prov_dropped("location", buckets["location"][1:])
-        packed_refs.append(
-            _prov(
-                _resize_to_box(
-                    buckets["location"][0],
-                    pack_dir / "location.jpg",
-                    LOCATION_MAX,
-                    LOCATION_MAX,
-                ),
-                "location",
-                [buckets["location"][0]],
-            )
-        )
-
     for idx, path in enumerate(buckets["misc"], start=1):
         packed_refs.append(
             _prov(
@@ -444,9 +469,8 @@ def build_reference_pack(
     # sheet. We don't have ip-adapter slots on this model — the
     # next-best lever is a short prompt-text preamble that names the
     # role of each image in the order they're passed. The order matches
-    # packed_refs construction above: native spatial POV → cast states → prop
-    # → location materials → misc → prompt sheets →
-    # previous frames.
+    # packed_refs construction above: native spatial POV → location views →
+    # cast states → prop → misc → prompt sheets → previous frames.
     #
     # Operators can disable the preamble by setting
     # MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
@@ -463,6 +487,12 @@ def build_reference_pack(
                 "not final identity, materials, lighting, or style)"
             )
             idx += 1
+        for location_ref_index, _location_ref in enumerate(packed_location_refs, start=1):
+            protocol_lines.append(
+                f"  {idx}. location view reference {location_ref_index} (architecture, "
+                "materials, lighting; preserve the spatial plate's solved camera)"
+            )
+            idx += 1
         for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):
             protocol_lines.append(
                 f"  {idx}. cast state reference {cast_ref_index} (preserve exact state, face, wardrobe, hair, age, and body continuity)"
@@ -470,12 +500,6 @@ def build_reference_pack(
             idx += 1
         if buckets["prop"]:
             protocol_lines.append(f"  {idx}. prop reference (object identity, condition)")
-            idx += 1
-        if buckets["location"]:
-            protocol_lines.append(
-                f"  {idx}. location view reference (architecture, materials, lighting; "
-                "preserve the spatial plate's solved camera)"
-            )
             idx += 1
         for misc_index, _misc_ref in enumerate(buckets["misc"], start=1):
             protocol_lines.append(f"  {idx}. additional context reference {misc_index}")

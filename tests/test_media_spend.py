@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -111,21 +113,25 @@ def test_real_runtime_never_constructs_provider_without_authorization(
     assert called is False
 
 
-def test_media_spend_route_rejects_stale_hash_and_records_authorization(
-    built_pipeline,
-) -> None:
+def _spend_route_client(project_dir: Path) -> TestClient:
     app = FastAPI()
     app.include_router(
         create_media_spend_router(
             MediaSpendRouteDependencies(
-                assert_project=lambda _project_id: built_pipeline.project_dir,
+                assert_project=lambda _project_id: project_dir,
                 current_actor_id=lambda: "00000000-0000-0000-0000-000000000001",
                 get_persistence_bundle=lambda _client: None,
                 get_http_client=lambda: None,
             )
         )
     )
-    client = TestClient(app)
+    return TestClient(app)
+
+
+def test_media_spend_route_rejects_stale_hash_and_records_authorization(
+    built_pipeline,
+) -> None:
+    client = _spend_route_client(built_pipeline.project_dir)
     response = client.get(
         f"/api/projects/{built_pipeline.project_dir.name}/media-spend-plans/frames"
     )
@@ -150,3 +156,92 @@ def test_media_spend_route_rejects_stale_hash_and_records_authorization(
     )
     assert authorized.status_code == 200
     assert authorized.json()["authorization"]["status"] == "authorized"
+
+
+def test_media_spend_plan_route_reports_no_spend_for_comic_only_clips(
+    built_pipeline, tmp_path: Path
+) -> None:
+    """Comic-only timeline approval consumes this exact {plan: null,
+    spendRequired: false} shape in WorkflowAPI.approve and must skip
+    spend authorization entirely (nothing payable, not a conflict)."""
+    from pipeline.graph.v5.models import NarrativeGraphV5, stamp_content_hash
+
+    project_dir = tmp_path / "comic_only"
+    shutil.copytree(built_pipeline.project_dir, project_dir)
+    config_path = project_dir / "source_files" / "onboarding_config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["projectScope"] = "comic"
+    config["projectScopes"] = ["comic"]
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+    graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+    comic = stamp_content_hash(
+        graph.model_copy(update={"project": graph.project.model_copy(update={"scope": "comic"})})
+    )
+    graph_path.write_text(comic.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+    client = _spend_route_client(project_dir)
+    response = client.get(f"/api/projects/{project_dir.name}/media-spend-plans/clips")
+
+    assert response.status_code == 200
+    assert response.json() == {"plan": None, "spendRequired": False}
+
+
+def _film_project_with_empty_timeline(built_pipeline, tmp_path: Path) -> Path:
+    """Copy the built film project and clear every beat's curated frames."""
+    from pipeline.graph.v5.models import NarrativeGraphV5, stamp_content_hash
+
+    project_dir = tmp_path / "film_empty_timeline"
+    shutil.copytree(built_pipeline.project_dir, project_dir)
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+    graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+    for beat in graph.beats:
+        beat.timeline_slot.frames = []
+        beat.timeline_slot.frame_ids = []
+    graph_path.write_text(
+        stamp_content_hash(graph).model_dump_json(indent=2) + "\n", encoding="utf-8"
+    )
+    return project_dir
+
+
+def test_media_spend_plan_route_conflicts_for_video_scope_with_empty_clip_selection(
+    built_pipeline, tmp_path: Path
+) -> None:
+    """The clips skip is SCOPE-based, never emptiness-based: a film project
+    whose beats have no curated timeline frames is a 409 conflict at the plan
+    route, not the comic-only {plan: null, spendRequired: false} skip."""
+    project_dir = _film_project_with_empty_timeline(built_pipeline, tmp_path)
+
+    client = _spend_route_client(project_dir)
+    response = client.get(f"/api/projects/{project_dir.name}/media-spend-plans/clips")
+
+    assert response.status_code == 409
+    assert "no payable items" in response.json()["detail"]
+
+
+def test_timeline_gate_conflicts_for_empty_film_clip_plan_without_recording_approval(
+    built_pipeline, tmp_path: Path, monkeypatch
+) -> None:
+    """An active video-render scope with an empty clip selection must 409 at
+    the timeline gate BEFORE the approval is recorded — the gate must never
+    treat a broken (frameless) film plan as the comic-only spend skip."""
+    from fastapi import HTTPException
+
+    import web.sidecar_app as server
+
+    project_dir = _film_project_with_empty_timeline(built_pipeline, tmp_path)
+    recorded: list[str] = []
+    monkeypatch.setattr(server, "_assert_project", lambda _project_id: project_dir)
+    monkeypatch.setattr(server, "_workspace_state", lambda: {})
+    monkeypatch.setattr(
+        server,
+        "_apply_gate_approval",
+        lambda _state, gate: recorded.append(gate) or {},
+    )
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(server._continue_workflow_gate(project_dir.name, "timeline"))
+
+    assert excinfo.value.status_code == 409
+    assert "no payable items" in str(excinfo.value.detail)
+    assert recorded == []

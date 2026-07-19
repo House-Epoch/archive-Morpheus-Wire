@@ -109,6 +109,63 @@ def test_build_pipeline_job_command_routes_v021_project_operation_through_worker
     assert command[command.index("--project-dir") + 1] == str(project)
 
 
+def _ensemble_project(
+    tmp_path: Path,
+    *,
+    scope: str | None,
+    project_scopes: list[str] | None = None,
+) -> Path:
+    project = tmp_path / "project_1"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    config: dict[str, object] = {"pipelineEngine": "ensemble_v0_2_1"}
+    if project_scopes is not None:
+        config["projectScopes"] = project_scopes
+    (source_dir / "onboarding_config.json").write_text(json.dumps(config), encoding="utf-8")
+    if scope is not None:
+        graph_dir = project / "graph"
+        graph_dir.mkdir(parents=True)
+        (graph_dir / "narrative_graph.v5.json").write_text(
+            json.dumps({"schema_version": 5, "project": {"scope": scope}}),
+            encoding="utf-8",
+        )
+    return project
+
+
+def _phase6_command(project: Path) -> list[str]:
+    return build_pipeline_job_command(
+        executable="/usr/bin/python",
+        orchestrator_path=Path("/repo/pipeline/orchestrator.py"),
+        project_id="project_1",
+        target_phase=6,
+        operation="video_generation",
+        project_dir=project,
+    )
+
+
+def test_build_pipeline_job_command_gates_export_on_video_render_scopes(tmp_path: Path) -> None:
+    # Comic-only: no video deliverable, so the final-export step (which is
+    # pinned to fail for comic-only) must never be scheduled.
+    comic_only = _phase6_command(_ensemble_project(tmp_path / "comic", scope="comic"))
+    assert comic_only[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
+    assert "--compat-through-export" not in comic_only
+
+    film = _phase6_command(_ensemble_project(tmp_path / "film", scope="film"))
+    assert "--compat-through-export" in film
+
+    # A comic primary with a trailer extra still renders video.
+    trailer_mix = _phase6_command(
+        _ensemble_project(
+            tmp_path / "mix", scope="comic", project_scopes=["comic", "trailer"]
+        )
+    )
+    assert "--compat-through-export" in trailer_mix
+
+    # Missing graph defaults the primary scope to film (export kept).
+    no_graph = _phase6_command(_ensemble_project(tmp_path / "legacy", scope=None))
+    assert "--compat-through-export" in no_graph
+
+
 def test_build_pipeline_job_command_accepts_v31_migration_alias(tmp_path: Path) -> None:
     project = tmp_path / "project_1"
     source_dir = project / "source_files"
