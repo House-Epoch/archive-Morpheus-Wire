@@ -121,6 +121,8 @@ media/__pycache__/
 /tests/fixtures/*
 # Checked-in deterministic sandbox fixtures (story-atom adapter tests)
 !/tests/fixtures/storyatom_sandbox/
+# Frozen graph-v5 checkpoint for the content-hash stability regression test
+!/tests/fixtures/graph_v5/
 
 # Debug-run logs (test38 harness + playwright install helper)
 .test38-*.log

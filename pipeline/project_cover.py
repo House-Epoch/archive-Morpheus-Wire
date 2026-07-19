@@ -486,6 +486,7 @@ def build_project_cover_summary(
     project_dir: Path,
     *,
     log_warn: Callable[[str], None],
+    use_llm: bool = True,
 ) -> dict[str, Any]:
     onboarding = project_runtime_config.read_onboarding_config(project_dir)
     manifest = read_json_file(project_dir / "project_manifest.json", {})
@@ -540,6 +541,17 @@ def build_project_cover_summary(
 
     summary_text = fallback_summary
     tagline = ""
+    if not use_llm:
+        # Deterministic path: same shape as the LLM-failure fallback, with no
+        # client construction (injected-client runs must never dial out).
+        return {
+            "projectName": project_name,
+            "mediaStyle": media_style,
+            "mediaStylePrefix": media_style_prefix,
+            "summary": summary_text,
+            "tagline": tagline,
+            "topEntities": top_entities,
+        }
     try:
         client = SyncXAIClient()
         raw = client.generate_text(

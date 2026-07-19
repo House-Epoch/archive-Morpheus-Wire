@@ -1065,7 +1065,19 @@ def _build_pipeline_command(
         if skeleton_only:
             command.append("--skeleton-only")
         if target_phase == 6:
-            command.append("--compat-through-export")
+            # Same per-scope flags as web/sidecar_pipeline_jobs: video scopes
+            # keep the export step, the comic scope schedules the pages render
+            # (and comic export). Missing graph defaults the primary to film.
+            from pipeline.ensemble.media_plan import VIDEO_RENDER_SCOPES
+            from pipeline.project_runtime_config import active_project_scopes
+
+            graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json") if project_dir else {}
+            project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+            scopes = set(active_project_scopes(config, str(project.get("scope") or "")))
+            if VIDEO_RENDER_SCOPES & scopes:
+                command.append("--compat-through-export")
+            if "comic" in scopes:
+                command.append("--comic-pages")
         return command
     cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
     if skeleton_only:

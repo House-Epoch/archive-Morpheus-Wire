@@ -2886,16 +2886,19 @@ def _frame_reference_images(
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
 
-    # IMAGE-INPUT ORDER (native3d spatial grounding):
+    # IMAGE-INPUT ORDER (northstar Stage-4 contract, mirrored by the send
+    # layer in pipeline/handlers/reference_pack.py so the legend numbering
+    # below matches what actually ships):
     #   1) camera POV previs (angle + layout lock)
-    #   2) cast identity refs
-    #   3) prop identity refs
-    #   4) location cardinal stills last (texture/materials only — do not invent room)
-    # When no previs exists, cast/prop/location still attach; location is never
+    #   2) location cardinal stills (set identity/materials — never override
+    #      a present cam previs' solved camera)
+    #   3) cast identity refs
+    #   4) prop identity refs
+    # When no previs exists, location/cast/prop still attach; location is never
     # promoted ahead of a present cam previs. Legend names each role.
     _ordered: list[str] = []
     _oseen: set[str] = set()
-    for _group in (pov_refs, cast_refs, prop_refs, location_refs):
+    for _group in (pov_refs, location_refs, cast_refs, prop_refs):
         for _r in _group:
             if _r not in _oseen:
                 _oseen.add(_r)

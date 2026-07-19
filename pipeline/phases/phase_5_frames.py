@@ -157,7 +157,7 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        "(cam POV previs first, then cast/prop/location; prior frame last when enabled)..."
+        "(cam POV previs first, then location/cast/prop; prior frame last when enabled)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
