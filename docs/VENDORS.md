@@ -1,0 +1,115 @@
+# Vendored repositories (`vendors/`)
+
+Morpheus Wire vendors its sibling engines as git submodules so each one pins
+and updates independently in git. Every submodule tracks a dedicated
+`morpheus` branch on its upstream repository — upstream development continues
+on its own main line, and the `morpheus` branch is the integration line this
+repo consumes.
+
+| Path | Upstream | Branch | Runtime role |
+| --- | --- | --- | --- |
+| `vendors/spatial_lang` | https://github.com/houseepoch/SpatialLang.git | `morpheus` | Provenance + update channel for the inline runtime boundary at `pipeline/spatial/spatiallang/` |
+| `vendors/story_atom` | https://github.com/houseepoch/story-atom.git | `morpheus` | Reference implementation; the directing shape is encoded natively in `pipeline/ensemble/spec.py` |
+
+## Runtime contract
+
+**No runtime code imports from `vendors/`.** Fresh clones without submodules
+run identically:
+
+- **SpatialLang** executes through the in-process Python boundary at
+  `pipeline/spatial/spatiallang/` feeding the packaged `native3d` engine. The
+  boundary's provenance — source commit plus SHA-256 pins for the registry and
+  generated BUILD/ACTS prompts — is recorded in
+  `pipeline/spatial/spatiallang/VENDOR.md` and must match the submodule.
+  Hashes use LF-normalized content (git blob equivalent), so `core.autocrlf`
+  checkouts compare correctly.
+- **story-atom** supplies the Story-Atom-shaped authoring graph that
+  `pipeline/ensemble/spec.py` encodes as Morpheus-native dataclasses. The
+  submodule is the reference implementation and a standalone local pipeline;
+  Morpheus does not execute it in-process.
+
+Verification lives in `core/vendor_pins.py` and is filesystem-only (no git
+subprocess, no network), so it stays valid inside the testbed smoke lane's
+socket blackout:
+
+- `python -m pipeline.testbed --doctor` — `vendor_spatial_pin`,
+  `vendor_spatial_artifacts`, `vendor_story_atom`, and warning-level
+  `node_runtime` checks, plus a full `vendors` status block in the payload.
+- Every recorded testbed run adds a `vendor lineage` check to its stage
+  evidence (and therefore to the PDF report). Uninitialized submodules pass
+  with a note; an initialized submodule that disagrees with the recorded pin
+  fails the check so drift cannot go unnoticed.
+
+## Getting the code
+
+```
+git clone --recurse-submodules https://github.com/houseepoch/morpheuse-wire.git
+# or, in an existing checkout:
+git submodule update --init
+```
+
+All three repositories are private: CI and deploy targets (Railway, GitHub
+Actions) need explicit access to the vendor repos to clone submodules. Nothing
+at runtime requires them, so deploys without submodule access remain healthy —
+the doctor checks report `warning`, not `failed`, for uninitialized vendors.
+
+## Updating a vendor (pin bump)
+
+1. Land changes upstream, then advance the vendor's `morpheus` branch (for
+   example `git checkout morpheus && git merge main && git push` in the vendor
+   repo — story-atom merges from `v.002`).
+2. In this repo: `git submodule update --remote vendors/<name>` (or
+   `git -C vendors/<name> checkout <sha>` to pin an exact commit).
+3. `vendors/spatial_lang` only:
+   - `python scripts/sync_spatial_vendor.py` (check mode) shows which pinned
+     artifacts drifted.
+   - Review `git -C vendors/spatial_lang diff <old-pin> <new-pin>` and port
+     engine/renderer changes into `pipeline/spatial/spatiallang/` by hand —
+     `src/render/softpng.mjs` and `spec/v38-conformance-matrix.json` carry
+     deliberate wire-side adaptations and are never blind-copied.
+   - `python scripts/sync_spatial_vendor.py --apply` copies the pinned
+     artifacts (registry + BUILD/ACTS prompts), refreshes the
+     `agent_prompts/spatial3d/` copies and prompts manifest, and rewrites the
+     `VENDOR.md` pin block from the new submodule state.
+4. Validate: `python -m pipeline.testbed --doctor` and `python -m pytest`.
+5. Commit the submodule gitlink, synced artifacts, and `VENDOR.md` together in
+   one commit so the pin history stays atomic.
+
+Rolling back is the same flow with an older `<sha>` in step 2.
+
+## Vendor quick reference
+
+### SpatialLang (`vendors/spatial_lang`, Node >= 22)
+
+- `npm ci` inside the submodule is a hard prerequisite (three.js is served
+  from `node_modules`).
+- HTTP surface: `node server.mjs` (default port 4173) — `GET /health`,
+  `GET /api/status` (returns the per-process request token that all
+  `POST /api/*` calls must echo in `x-spatiallang-token`),
+  `POST /api/compile`, `POST /api/storyboard`, `POST /api/bundle`,
+  `POST /api/agent/generate` (needs `XAI_API_KEY`).
+- Library surface (bypasses HTTP size clamps): deep-import
+  `src/mtl/compiler.mjs` (`compileSpatialLang`), `src/registry.mjs`
+  (`loadRegistry`), `src/render/softpng.mjs` (`buildStoryboard`). Internal
+  paths resolve via `import.meta.url`, so submodule placement is safe.
+- GLB export is browser-only (viewer `exportWorldGlb`); there is no
+  server-side GLB path.
+- `scripts/agent-eval-10.mjs` and the xAI bench scripts write evidence inside
+  the repo and will dirty the submodule tree — avoid running them from
+  `vendors/spatial_lang`.
+
+### story-atom (`vendors/story_atom`, Python >= 3.10)
+
+- Script-driven, not pip-installable: run `python -m storyatom ...` with
+  `cwd=vendors/story_atom` (or put the submodule root on `PYTHONPATH`).
+- Phases: `world story enrich scenes beats frames package` — full runs,
+  ordered partial plans (`--phases`), and resume (`--from-phase`) against an
+  existing project id are supported; intake must have happened once per
+  project (`source/source_grid.json`).
+- Set `STORYATOM_SANDBOX_ROOT` to an **absolute path outside the submodule**
+  so project sandboxes never pollute the vendored checkout.
+- Provide `XAI_API_KEY` (phases world/story/scenes/beats and DeepSeek
+  fallback) and `DEEPSEEK_API` (enrich/frames) through the parent process
+  environment — the submodule ships no `.env`, and values are referenced by
+  key name only, never copied into configs or logs.
+- `package`, `status`, and `usage` subcommands are offline and safe anywhere.

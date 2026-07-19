@@ -627,6 +627,7 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
         "providerPresence": {
             "XAI_API_KEY": bool(os.getenv("XAI_API_KEY")),
             "REPLICATE_API_TOKEN": bool(os.getenv("REPLICATE_API_TOKEN")),
+            "DEEPSEEK_API": bool(os.getenv("DEEPSEEK_API")),
         },
         "checks": checks,
     }
