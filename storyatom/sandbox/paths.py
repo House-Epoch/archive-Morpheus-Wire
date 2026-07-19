@@ -6,6 +6,8 @@ from pathlib import PurePosixPath
 
 # Service outputs (fixed contract)
 PROJECT_GRAPH = "graph/project_graph.json"
+# Plan name alias (identical payload to project_graph.json)
+STORY_ATOM = "graph/story_atom.json"
 PROJECT_WIKI_PDF = "wiki/project_wiki.pdf"
 WIKI_MODEL = "wiki/wiki_model.json"
 

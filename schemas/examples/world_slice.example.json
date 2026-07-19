@@ -1,0 +1,62 @@
+{
+  "world": {
+    "era": "contemporary coastal mystery",
+    "advancements": "21st-century tools with anomalous artifacts",
+    "principles": [
+      { "tag": "mapping secrets", "description": "compasses reveal hidden truths" }
+    ],
+    "species": { "enum": ["human"], "custom": [] }
+  },
+  "locations": [
+    {
+      "id": "loc_1",
+      "name": "Marrow Bay pier",
+      "description": "fog-shrouded pier with failing lights",
+      "source_excerpt": { "in": [9, 0], "out": [9, 0] }
+    }
+  ],
+  "factions": [
+    {
+      "id": "fac_1",
+      "name": "Marrow Bay Police",
+      "description": "local law enforcement",
+      "attire": null
+    }
+  ],
+  "cast": [
+    {
+      "id": "cast_1",
+      "name": "Lila Chen",
+      "genotype": {
+        "gender": "female",
+        "eyes": "dark",
+        "hair": "black",
+        "skin": "olive",
+        "species": "human"
+      },
+      "ages": [{ "id": "age_1", "label": "adult", "approx": "30s" }],
+      "relations": [
+        {
+          "entity_id": "cast_2",
+          "entity_type": "cast",
+          "description": "neighbor and collaborator"
+        }
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "prop_1",
+      "name": "brass compass",
+      "function": "points toward the blue door",
+      "operation": "spins when near anomaly",
+      "appearance": {
+        "states": [
+          { "id": "state_1", "label": "closed", "appearance": "brass lid shut" },
+          { "id": "state_2", "label": "open", "appearance": "needle spinning" }
+        ]
+      }
+    }
+  ],
+  "assumptions": []
+}

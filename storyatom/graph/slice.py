@@ -1,0 +1,242 @@
+"""DAG context slices for agent calls.
+
+Plan rule: give each model call only its node, ancestors, participating entities,
+adjacent continuity, and original source excerpt — not the entire graph.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+
+def thin_entity(node: dict[str, Any] | None, *, keys: tuple[str, ...] | None = None) -> dict[str, Any] | None:
+    if not node or not isinstance(node, dict):
+        return None
+    if keys is None:
+        keys = ("id", "name", "description", "genotype", "ages", "function", "operation")
+    return {k: node.get(k) for k in keys if k in node and node.get(k) is not None}
+
+
+def world_participants(
+    world: dict[str, Any],
+    *,
+    cast_ids: list[str] | None = None,
+    location_ids: list[str] | None = None,
+    prop_ids: list[str] | None = None,
+    faction_ids: list[str] | None = None,
+    enrichments: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    wanted = {
+        "cast": set(cast_ids or []),
+        "locations": set(location_ids or []),
+        "props": set(prop_ids or []),
+        "factions": set(faction_ids or []),
+    }
+    sliced: dict[str, Any] = {
+        key: [node for node in (world.get(key) or []) if node.get("id") in ids]
+        for key, ids in wanted.items()
+    }
+    if enrichments:
+        sliced["enrichments"] = {
+            key: {
+                node_id: value
+                for node_id, value in (enrichments.get(key) or {}).items()
+                if node_id in ids
+            }
+            for key, ids in wanted.items()
+            if key in ("cast", "locations", "props")
+        }
+    return sliced
+
+
+def adjacent_scenes(scenes: list[dict[str, Any]], index: int) -> dict[str, Any]:
+    def compact(scene: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not scene:
+            return None
+        return {k: scene.get(k) for k in ("id", "number", "title", "summary", "entities")}
+
+    return {
+        "previous": compact(scenes[index - 1]) if index > 0 else None,
+        "next": compact(scenes[index + 1]) if index + 1 < len(scenes) else None,
+    }
+
+
+def slice_for_cast(
+    world: dict[str, Any],
+    cast: dict[str, Any],
+    *,
+    enrichments: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    relation_ids = [
+        str(r.get("entity_id"))
+        for r in (cast.get("relations") or [])
+        if isinstance(r, dict) and r.get("entity_id")
+    ]
+    return {
+        "direct_target": cast,
+        "ancestors": {
+            "era": (world.get("world") or world).get("era")
+            if isinstance(world.get("world"), dict)
+            else world.get("era"),
+            "advancements": (world.get("world") or world).get("advancements")
+            if isinstance(world.get("world"), dict)
+            else world.get("advancements"),
+        },
+        "participating_entities": world_participants(
+            world,
+            cast_ids=[x for x in relation_ids if x.startswith("cast_")],
+            location_ids=[x for x in relation_ids if x.startswith("loc_")],
+            prop_ids=[x for x in relation_ids if x.startswith("prop_")],
+            faction_ids=[x for x in relation_ids if x.startswith("fac_")],
+            enrichments=enrichments,
+        ),
+        "adjacent_continuity": {},
+    }
+
+
+def slice_for_location(world: dict[str, Any], loc: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "direct_target": loc,
+        "ancestors": {
+            "era": (world.get("world") or world).get("era")
+            if isinstance(world.get("world"), dict)
+            else world.get("era"),
+        },
+        "participating_entities": {},
+        "adjacent_continuity": {},
+    }
+
+
+def slice_for_prop(world: dict[str, Any], prop: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "direct_target": prop,
+        "ancestors": {
+            "era": (world.get("world") or world).get("era")
+            if isinstance(world.get("world"), dict)
+            else world.get("era"),
+        },
+        "participating_entities": {},
+        "adjacent_continuity": {},
+    }
+
+
+def slice_for_beat(
+    scene: dict[str, Any],
+    world: dict[str, Any],
+    story: dict[str, Any],
+    scenes: list[dict[str, Any]],
+    scene_index: int,
+) -> dict[str, Any]:
+    entity_edges = scene.get("entities") or {}
+    narrative_ids = set(scene.get("narrative_edges") or [])
+    narratives = [n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids]
+    return {
+        "direct_target": scene,
+        "ancestors": {
+            "story": {
+                "logline": story.get("logline"),
+                "time_span": story.get("time_span"),
+            },
+            "narratives": narratives,
+        },
+        "participating_entities": world_participants(
+            world,
+            cast_ids=list(entity_edges.get("cast") or []),
+            location_ids=list(entity_edges.get("locations") or []),
+            prop_ids=list(entity_edges.get("props") or []),
+        ),
+        "adjacent_continuity": adjacent_scenes(scenes, scene_index),
+    }
+
+
+def slice_for_frame(
+    *,
+    event: dict[str, Any],
+    beat: dict[str, Any],
+    scene: dict[str, Any],
+    world: dict[str, Any],
+    story: dict[str, Any],
+    previous_event: dict[str, Any] | None,
+    next_event: dict[str, Any] | None,
+    enrichments: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    ev_entities = event.get("entities") or {}
+    scene_entities = scene.get("entities") or {}
+    cast_ids = [
+        str(row.get("cast_id"))
+        for row in (ev_entities.get("present") or [])
+        if isinstance(row, dict) and row.get("cast_id")
+    ] or list(scene_entities.get("cast") or [])
+    prop_ids = list(ev_entities.get("props_present") or []) or list(scene_entities.get("props") or [])
+    location_ids = (
+        [beat.get("location_id")]
+        if beat.get("location_id")
+        else list(scene_entities.get("locations") or [])
+    )
+    narrative_ids = set(
+        ((event.get("edges") or {}).get("narratives") or scene.get("narrative_edges") or [])
+    )
+    narratives = [n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids]
+    beat_parent = {key: value for key, value in beat.items() if key != "events"}
+    return {
+        "direct_target": event,
+        "ancestors": {
+            "scene": scene,
+            "beat": beat_parent,
+            "narratives": narratives,
+        },
+        "participating_entities": world_participants(
+            world,
+            cast_ids=cast_ids,
+            location_ids=[x for x in location_ids if x],
+            prop_ids=prop_ids,
+            enrichments=enrichments,
+        ),
+        "adjacent_continuity": {
+            "previous_event": previous_event,
+            "next_event": next_event,
+        },
+    }
+
+
+def map_frame_from_parents(
+    visual: dict[str, Any],
+    *,
+    event: dict[str, Any],
+    beat: dict[str, Any],
+    parent_scene_id: str,
+    parent_beat_id: str,
+    event_id: str,
+) -> dict[str, Any]:
+    """Hybrid frame: keep LLM visual fields; deterministically map dialogue/tod/edges."""
+    from storyatom.graph.normalize import normalize_dialogue_block
+
+    out = dict(visual or {})
+    out["event_id"] = event_id
+    out["parent_beat_id"] = parent_beat_id
+    out["parent_scene_id"] = parent_scene_id
+
+    # Prefer LLM shot prose; fall back to event description
+    shot = (out.get("shot_description") or "").strip()
+    if not shot:
+        out["shot_description"] = event.get("description") or f"Shot for {event_id}"
+
+    edges = event.get("edges") or {}
+    if not out.get("dialogue_block"):
+        src_dg = (
+            event.get("dialogue_block")
+            or edges.get("dialogue")
+            or beat.get("dialogue_block")
+            or []
+        )
+        out["dialogue_block"] = normalize_dialogue_block(src_dg)
+    out["dialogue_edges"] = out.get("dialogue_block") or []
+
+    if not out.get("description_edges") and edges.get("description"):
+        out["description_edges"] = [edges["description"]]
+
+    out.setdefault("time_of_day", beat.get("time_of_day") or "day")
+    out.setdefault("entities_visible", [])
+    out.setdefault("props_visible", [])
+    out.setdefault("camera", {"angle": "eye level", "focus": "primary action"})
+    return out

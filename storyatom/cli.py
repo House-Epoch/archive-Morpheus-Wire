@@ -11,6 +11,7 @@ from pathlib import Path
 from storyatom.config import load_config
 from storyatom.ingest.multi import ingest_files
 from storyatom.pipeline import PipelineOrchestrator
+from storyatom.sandbox import paths as P
 from storyatom.sandbox.project import SandboxError, SandboxProject
 
 
@@ -137,8 +138,9 @@ def cmd_run(cfg, args) -> int:
     orch = PipelineOrchestrator(cfg, project)
     asyncio.run(orch.run(from_phase=args.from_phase, phases=args.phases))
     print(f"Completed: {project.project_id}")
-    print(f"Graph: {project.resolve('graph/project_graph.json')}")
-    print(f"Wiki:  {project.resolve('wiki/project_wiki.pdf')}")
+    print(f"Graph: {project.resolve(P.PROJECT_GRAPH)}")
+    print(f"Story atom: {project.resolve(P.STORY_ATOM)}")
+    print(f"Wiki:  {project.resolve(P.PROJECT_WIKI_PDF)}")
     return 0
 
 
@@ -152,8 +154,9 @@ def cmd_package(cfg, args) -> int:
     orch.package()
     project.update_status(status="completed", phase="package", progress_pct=100)
     print(f"Packaged: {project.project_id}")
-    print(f"Graph: {project.resolve('graph/project_graph.json')}")
-    print(f"Wiki:  {project.resolve('wiki/project_wiki.pdf')}")
+    print(f"Graph: {project.resolve(P.PROJECT_GRAPH)}")
+    print(f"Story atom: {project.resolve(P.STORY_ATOM)}")
+    print(f"Wiki:  {project.resolve(P.PROJECT_WIKI_PDF)}")
     return 0
 
 

@@ -24,7 +24,7 @@ log = logging.getLogger("storyatom.serve")
 
 def create_app(config: Config | None = None) -> FastAPI:
     cfg = config or load_config()
-    app = FastAPI(title="Story Atom", version="0.1.0")
+    app = FastAPI(title="Lucid Lines / Story Atom", version="0.2.0")
     templates_dir = cfg.workspace_root / "templates"
     static_dir = cfg.workspace_root / "static"
     static_dir.mkdir(exist_ok=True)
@@ -37,31 +37,51 @@ def create_app(config: Config | None = None) -> FastAPI:
     if static_dir.is_dir():
         app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
+    def _load_graph(project: SandboxProject) -> dict[str, Any] | None:
+        if project.exists(P.PROJECT_GRAPH):
+            return project.read_json(P.PROJECT_GRAPH)
+        if project.exists(P.STORY_ATOM):
+            return project.read_json(P.STORY_ATOM)
+        return None
+
     @app.get("/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok", "service": "storyatom"}
+        return {"status": "ok", "service": "storyatom", "surfaces": "lucid-lines"}
 
     @app.get("/", response_class=HTMLResponse)
     async def home() -> HTMLResponse:
+        projects = SandboxProject.list_projects(cfg.sandbox_root)
         tpl = env.get_template("index.html")
-        return HTMLResponse(tpl.render())
+        return HTMLResponse(tpl.render(projects=projects))
 
     @app.get("/projects/{project_id}", response_class=HTMLResponse)
-    async def project_page(project_id: str) -> HTMLResponse:
+    async def project_page(project_id: str, tab: str = "chronograph") -> HTMLResponse:
         try:
             project = SandboxProject.open(cfg.sandbox_root, project_id)
         except SandboxError as e:
             raise HTTPException(404, str(e)) from e
         status = project.read_json(P.STATUS) if project.exists(P.STATUS) else {}
+        graph = _load_graph(project)
+        wiki_model = project.read_json(P.WIKI_MODEL) if project.exists(P.WIKI_MODEL) else None
+        allowed = {"chronograph", "blocks", "agent", "wiki"}
+        if tab not in allowed:
+            tab = "chronograph"
         tpl = env.get_template("project.html")
         return HTMLResponse(
             tpl.render(
                 project_id=project.project_id,
                 status=status,
-                has_graph=project.exists(P.PROJECT_GRAPH),
+                tab=tab,
+                graph=graph,
+                wiki_model=wiki_model,
+                has_graph=graph is not None,
                 has_wiki=project.exists(P.PROJECT_WIKI_PDF),
             )
         )
+
+    @app.get("/v1/projects")
+    async def api_list_projects() -> JSONResponse:
+        return JSONResponse({"projects": SandboxProject.list_projects(cfg.sandbox_root)})
 
     @app.get("/v1/projects/{project_id}")
     async def api_status(project_id: str) -> JSONResponse:
@@ -79,8 +99,25 @@ def create_app(config: Config | None = None) -> FastAPI:
             raise HTTPException(404, str(e)) from e
         path = project.resolve(P.PROJECT_GRAPH)
         if not path.is_file():
+            # fall back to plan alias
+            alt = project.resolve(P.STORY_ATOM)
+            if alt.is_file():
+                return FileResponse(alt, media_type="application/json", filename="story_atom.json")
             raise HTTPException(404, "project_graph.json not ready")
         return FileResponse(path, media_type="application/json", filename="project_graph.json")
+
+    @app.get("/v1/projects/{project_id}/story_atom")
+    async def api_story_atom(project_id: str) -> FileResponse:
+        try:
+            project = SandboxProject.open(cfg.sandbox_root, project_id)
+        except SandboxError as e:
+            raise HTTPException(404, str(e)) from e
+        path = project.resolve(P.STORY_ATOM)
+        if not path.is_file():
+            path = project.resolve(P.PROJECT_GRAPH)
+        if not path.is_file():
+            raise HTTPException(404, "story_atom.json not ready")
+        return FileResponse(path, media_type="application/json", filename="story_atom.json")
 
     @app.get("/v1/projects/{project_id}/wiki.pdf")
     async def api_wiki(project_id: str) -> FileResponse:

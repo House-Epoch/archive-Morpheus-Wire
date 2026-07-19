@@ -1,0 +1,170 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/world.schema.json",
+  "title": "Story Atom World Phase Output",
+  "type": "object",
+  "required": ["world", "cast", "locations", "props"],
+  "properties": {
+    "world": {
+      "type": "object",
+      "required": ["era", "advancements", "species"],
+      "properties": {
+        "era": { "type": "string", "minLength": 1 },
+        "advancements": { "type": "string", "minLength": 1 },
+        "principles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tag", "description"],
+            "properties": {
+              "tag": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          }
+        },
+        "species": {
+          "type": "object",
+          "properties": {
+            "enum": { "type": "array", "items": { "type": "string" } },
+            "custom": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["name", "description", "anatomy"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string" },
+                  "anatomy": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "locations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "description"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^loc_" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "source_excerpt": { "$ref": "#/$defs/excerpt" }
+        }
+      }
+    },
+    "factions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "description"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^fac_" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "logo": { "type": ["string", "null"] },
+          "attire": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "properties": {
+                  "headware": { "type": "string" },
+                  "top": { "type": "string" },
+                  "bottoms": { "type": "string" },
+                  "footware": { "type": "string" }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "cast": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "genotype", "ages"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^cast_" },
+          "name": { "type": "string" },
+          "genotype": {
+            "type": "object",
+            "properties": {
+              "gender": { "type": "string", "enum": ["male", "female", "non_binary"] },
+              "eyes": { "type": "string" },
+              "hair": { "type": "string" },
+              "skin": { "type": "string" },
+              "species": { "type": "string" }
+            }
+          },
+          "ages": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["id", "label"],
+              "properties": {
+                "id": { "type": "string" },
+                "label": { "type": "string" },
+                "approx": { "type": "string" }
+              }
+            }
+          },
+          "relations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "entity_id": { "type": "string" },
+                "entity_type": { "type": "string", "enum": ["cast", "prop", "location", "faction"] },
+                "description": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "props": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^prop_" },
+          "name": { "type": "string" },
+          "function": { "type": "string" },
+          "operation": { "type": "string" },
+          "appearance": {
+            "type": "object",
+            "properties": {
+              "states": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "label": { "type": "string" },
+                    "appearance": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "assumptions": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "excerpt": {
+      "type": "object",
+      "properties": {
+        "in": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
+        "out": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+      }
+    }
+  }
+}

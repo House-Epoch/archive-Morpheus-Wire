@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/frames.schema.json",
+  "title": "Story Atom Frame (hybrid: LLM shot prose + deterministic parent map)",
+  "type": "object",
+  "required": ["event_id", "parent_beat_id", "parent_scene_id", "shot_description"],
+  "properties": {
+    "event_id": { "type": "string" },
+    "parent_beat_id": { "type": "string" },
+    "parent_scene_id": { "type": "string" },
+    "shot_description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "DeepSeek plain-text previz prose (visual composition)"
+    },
+    "entities_visible": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "cast_id": { "type": "string" },
+          "action": { "type": "string" },
+          "position": {
+            "type": "object",
+            "properties": {
+              "ground_depth": { "type": "string" },
+              "facing": { "type": "string" },
+              "pose": { "type": "string" }
+            }
+          },
+          "appearance_note": { "type": "string" }
+        }
+      }
+    },
+    "props_visible": { "type": "array", "items": { "type": "string" } },
+    "camera": {
+      "type": "object",
+      "properties": {
+        "angle": { "type": "string" },
+        "focus": { "type": "string" }
+      }
+    },
+    "time_of_day": {
+      "type": "string",
+      "description": "Deterministically mapped from parent beat when omitted"
+    },
+    "dialogue_block": {
+      "type": "array",
+      "description": "Deterministically copied from parent event/beat"
+    },
+    "dialogue_edges": { "type": "array" },
+    "description_edges": { "type": "array" }
+  }
+}

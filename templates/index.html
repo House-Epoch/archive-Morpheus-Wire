@@ -3,55 +3,110 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Story Atom — Intake</title>
+  <title>Lucid Lines — Project Selection</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
-<body>
-  <main class="card">
-    <h1>Story Atom</h1>
-    <p class="lede">Upload multi-format source materials. The sandbox pipeline builds <code>project_graph.json</code> and <code>project_wiki.pdf</code>.</p>
-    <form action="/submit" method="post" enctype="multipart/form-data">
-      <label>
-        Project name
-        <input type="text" name="name" required placeholder="my-story" />
-      </label>
-      <label>
-        Creative freedom
-        <select name="creative_freedom">
-          <option value="strict">Strict</option>
-          <option value="balanced" selected>Balanced</option>
-          <option value="creative">Creative</option>
-        </select>
-      </label>
-      <label>
-        Scope
-        <select name="scope">
-          <option value="full-feature" selected>Full feature</option>
-          <option value="feature-length">Feature length</option>
-          <option value="short-film">Short film</option>
-          <option value="trailer">Trailer</option>
-          <option value="comic">Comic</option>
-        </select>
-      </label>
-      <label>
-        Ordered phase plan
-        <select name="phases">
-          <option value="full" selected>Full: world through package</option>
-          <option value="world">World only</option>
-          <option value="world,story">Through story</option>
-          <option value="world,story,enrich">Through entity enrichment</option>
-          <option value="world,story,enrich,scenes">Through scenes</option>
-          <option value="world,story,enrich,scenes,beats">Through beats</option>
-          <option value="world,story,enrich,scenes,beats,frames">Through frames</option>
-        </select>
-      </label>
-      <label>
-        Source files (txt, md/markdown, json, pdf, docx, png, jpeg, webp)
-        <input type="file" name="files" multiple required accept=".txt,.md,.markdown,.json,.pdf,.docx,.png,.jpg,.jpeg,.webp" />
-      </label>
-      <button type="submit">Start pipeline</button>
-    </form>
-    <p class="foot">API: <code>POST /v1/projects</code> · Health: <code>GET /health</code></p>
+<body class="shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">LL</span>
+      <div>
+        <strong>Lucid Lines</strong>
+        <span class="brand-sub">Story Atom engine</span>
+      </div>
+    </div>
+    <nav class="topnav">
+      <a class="active" href="/">Projects</a>
+      <a href="#intake">New project</a>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <section class="card wide" id="projects">
+      <h1>Project selection</h1>
+      <p class="lede">Open an existing sandbox or create a new intake. Surfaces: writer (chronograph · story blocks · lucid agent) and wiki.</p>
+      {% if projects %}
+      <table class="project-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Status</th>
+            <th>Phase</th>
+            <th>Progress</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in projects %}
+          <tr>
+            <td>
+              <a href="/projects/{{ p.project_id }}">{{ p.name }}</a>
+              <div class="mono tiny">{{ p.project_id }}</div>
+            </td>
+            <td><span class="pill {{ p.status }}">{{ p.status }}</span></td>
+            <td>{{ p.phase or '—' }}</td>
+            <td>{{ p.progress_pct or 0 }}%</td>
+            <td class="actions-cell">
+              <a class="btn secondary small" href="/projects/{{ p.project_id }}?tab=chronograph">Writer</a>
+              {% if p.has_wiki %}
+              <a class="btn secondary small" href="/projects/{{ p.project_id }}?tab=wiki">Wiki</a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <p class="muted">No projects yet. Create one below.</p>
+      {% endif %}
+    </section>
+
+    <section class="card" id="intake">
+      <h2>New project</h2>
+      <p class="lede">Upload multi-format source materials. Pipeline builds <code>story_atom.json</code> / <code>project_graph.json</code> and <code>project_wiki.pdf</code>.</p>
+      <form action="/submit" method="post" enctype="multipart/form-data">
+        <label>
+          Project name
+          <input type="text" name="name" required placeholder="my-story" />
+        </label>
+        <label>
+          Creative freedom
+          <select name="creative_freedom">
+            <option value="strict">Strict</option>
+            <option value="balanced" selected>Balanced</option>
+            <option value="creative">Creative</option>
+          </select>
+        </label>
+        <label>
+          Scope
+          <select name="scope">
+            <option value="full-feature" selected>Full feature</option>
+            <option value="feature-length">Feature length</option>
+            <option value="short-film">Short film</option>
+            <option value="trailer">Trailer</option>
+            <option value="comic">Comic</option>
+          </select>
+        </label>
+        <label>
+          Ordered phase plan
+          <select name="phases">
+            <option value="full" selected>Full: world through package</option>
+            <option value="world">World only</option>
+            <option value="world,story">Through story</option>
+            <option value="world,story,enrich">Through entity enrichment</option>
+            <option value="world,story,enrich,scenes">Through scenes</option>
+            <option value="world,story,enrich,scenes,beats">Through beats</option>
+            <option value="world,story,enrich,scenes,beats,frames">Through frames</option>
+          </select>
+        </label>
+        <label>
+          Source files (txt, md/markdown, json, pdf, docx, png, jpeg, webp)
+          <input type="file" name="files" multiple required accept=".txt,.md,.markdown,.json,.pdf,.docx,.png,.jpg,.jpeg,.webp" />
+        </label>
+        <button type="submit">Start pipeline</button>
+      </form>
+      <p class="foot">API: <code>POST /v1/projects</code> · Health: <code>GET /health</code> · List: <code>GET /v1/projects</code></p>
+    </section>
   </main>
 </body>
 </html>

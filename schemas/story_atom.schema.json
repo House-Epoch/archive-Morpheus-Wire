@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/story_atom.schema.json",
+  "title": "Story Atom Coalesced Graph (story_atom.json / project_graph.json)",
+  "type": "object",
+  "required": ["format", "meta", "world", "story", "scenes"],
+  "properties": {
+    "format": { "type": "string" },
+    "meta": {
+      "type": "object",
+      "properties": {
+        "project_id": { "type": "string" },
+        "name": { "type": "string" },
+        "creative_freedom": { "type": "string" },
+        "scope": { "type": "string" },
+        "intake": { "type": "object" },
+        "integrity": { "type": "object" }
+      }
+    },
+    "world": {
+      "type": "object",
+      "properties": {
+        "era": { "type": ["string", "null"] },
+        "advancements": { "type": ["string", "null"] },
+        "principles": { "type": "array" },
+        "species": { "type": "object" },
+        "locations": { "type": "array" },
+        "factions": { "type": "array" },
+        "cast": { "type": "array" },
+        "props": { "type": "array" }
+      }
+    },
+    "story": {
+      "type": "object",
+      "properties": {
+        "logline": { "type": ["string", "null"] },
+        "time_span": { "type": ["string", "null"] },
+        "narratives": { "type": "array" },
+        "dialogue": { "type": "array" },
+        "key_events": { "type": "array" }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "beats": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "events": { "type": "array" },
+                "frames": { "type": "array" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "stats": { "type": "object" },
+    "remarks": { "type": "array" }
+  }
+}

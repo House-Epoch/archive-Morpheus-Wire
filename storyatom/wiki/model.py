@@ -52,14 +52,24 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         }
     )
 
+    # --- World Dossier (plan: Cast, Props, Locations + world grounding) ---
     sections.append(
         {
-            "id": "world",
-            "heading": "World",
+            "id": "world_dossier",
+            "heading": "World Dossier",
+            "kind": "part",
             "body": [
                 f"Era: {world.get('era') or ''}",
                 f"Advancements: {world.get('advancements') or ''}",
             ],
+        }
+    )
+
+    sections.append(
+        {
+            "id": "world",
+            "heading": "Principles",
+            "part": "world_dossier",
             "items": [
                 {"title": p.get("tag") or "principle", "text": p.get("description") or ""}
                 for p in (world.get("principles") or [])
@@ -73,6 +83,7 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             {
                 "id": "species",
                 "heading": "Species",
+                "part": "world_dossier",
                 "items": species_items,
             }
         )
@@ -81,6 +92,7 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         {
             "id": "cast",
             "heading": "Cast",
+            "part": "world_dossier",
             "items": [
                 {
                     "title": c.get("name") or c.get("id") or "cast",
@@ -95,6 +107,7 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         {
             "id": "locations",
             "heading": "Locations",
+            "part": "world_dossier",
             "items": [
                 {
                     "title": loc.get("name") or loc.get("id") or "location",
@@ -109,6 +122,7 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         {
             "id": "factions",
             "heading": "Factions",
+            "part": "world_dossier",
             "items": [
                 {
                     "title": f.get("name") or f.get("id") or "faction",
@@ -123,6 +137,7 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         {
             "id": "props",
             "heading": "Props",
+            "part": "world_dossier",
             "items": [
                 {
                     "title": p.get("name") or p.get("id") or "prop",
@@ -137,6 +152,7 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         {
             "id": "narratives",
             "heading": "Narratives",
+            "part": "world_dossier",
             "items": [
                 {
                     "title": n.get("title") or n.get("id") or "narrative",
@@ -144,6 +160,16 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
                 }
                 for n in (story.get("narratives") or [])
             ],
+        }
+    )
+
+    # --- Story Cells (plan: scene → beat → frame containers) ---
+    sections.append(
+        {
+            "id": "story_cells",
+            "heading": "Story Cells",
+            "kind": "part",
+            "body": ["Scene containers with nested beats and frames."],
         }
     )
 
@@ -167,6 +193,7 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             {
                 "id": "story_dialogue",
                 "heading": "Story dialogue (index)",
+                "part": "story_cells",
                 "body": [format_dialogue_block_text(story_dg)],
                 "items": [],
                 "kind": "dialogue",
@@ -254,14 +281,17 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             {
                 "id": sc.get("id") or "scene",
                 "heading": f"Scene {sc.get('number')}: {sc.get('title') or ''}",
+                "part": "story_cells",
+                "kind": "scene_cell",
                 "items": scene_items,
             }
         )
 
     return {
-        "format": "storyatom.wiki_model/v2",
+        "format": "storyatom.wiki_model/v3",
         "title": meta.get("name") or "Story Atom Wiki",
         "project_id": meta.get("project_id"),
+        "parts": ["dashboard", "world_dossier", "story_cells"],
         "sections": sections,
     }
 

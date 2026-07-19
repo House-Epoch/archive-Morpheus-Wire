@@ -272,7 +272,7 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
         by_sev[sev] = by_sev.get(sev, 0) + 1
 
     graph: dict[str, Any] = {
-        "format": "storyatom.project_graph/v1",
+        "format": "storyatom.story_atom/v1",
         "meta": {
             "project_id": project.project_id,
             "name": status.get("name"),
@@ -321,5 +321,7 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
     graph["meta"]["content_sha256"] = hashlib.sha256(body.encode("utf-8")).hexdigest()
 
     project.write_json(P.PROJECT_GRAPH, graph)
+    # Plan contract name (identical payload)
+    project.write_json(P.STORY_ATOM, graph)
     project.write_json("graph/remarks.json", {"remarks": remarks, "by_severity": by_sev})
     return graph

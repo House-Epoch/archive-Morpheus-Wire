@@ -716,8 +716,7 @@ class PipelineOrchestrator:
                             f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
                             "entities_visible is cast-only; props go in props_visible. "
                             "Write a full multi-sentence previz shot_description — not a stub. "
-                            "Copy parent event dialogue_block fully blocked by speaker "
-                            "(speaker_id, speaker_name, line) when speech is present."
+                            "Do not invent dialogue; the pipeline maps dialogue/time_of_day from the parent event."
                         ),
                     )
                 except Exception as e:
@@ -739,7 +738,8 @@ class PipelineOrchestrator:
                         ),
                         "error": str(e)[:500],
                     }
-                from storyatom.graph.normalize import normalize_dialogue_block, normalize_frame
+                from storyatom.graph.normalize import normalize_frame
+                from storyatom.graph.slice import map_frame_from_parents
 
                 remarks: list = []
                 data = normalize_frame(
@@ -749,20 +749,15 @@ class PipelineOrchestrator:
                     event_id_str=eid,
                     remarks=remarks,
                 )
-                # Copy event / beat dialogue when model left them empty
-                edges = ev.get("edges") or {}
-                if not data.get("dialogue_block"):
-                    src_dg = (
-                        ev.get("dialogue_block")
-                        or edges.get("dialogue")
-                        or beat.get("dialogue_block")
-                        or []
-                    )
-                    data["dialogue_block"] = normalize_dialogue_block(src_dg)
-                data["dialogue_edges"] = data.get("dialogue_block") or []
-                if not data.get("description_edges") and edges.get("description"):
-                    data["description_edges"] = [edges["description"]]
-                data.setdefault("time_of_day", beat.get("time_of_day") or "day")
+                # Hybrid: LLM visual fields + deterministic parent dialogue / tod / edges
+                data = map_frame_from_parents(
+                    data,
+                    event=ev,
+                    beat=beat,
+                    parent_scene_id=sid,
+                    parent_beat_id=bid,
+                    event_id=eid,
+                )
                 if remarks:
                     data["normalize_remarks"] = remarks
                 safe = eid.replace("/", "_").replace("\\", "_")
@@ -803,6 +798,7 @@ class PipelineOrchestrator:
             f"# Story Atom Report — {self.project.project_id}",
             "",
             f"- Graph: `{P.PROJECT_GRAPH}`",
+            f"- Story atom (plan alias): `{P.STORY_ATOM}`",
             f"- Wiki PDF: `{P.PROJECT_WIKI_PDF}`",
             f"- Usage: `{P.USAGE}`",
             f"- Stats: {json.dumps(stats)}",

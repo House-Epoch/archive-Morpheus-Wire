@@ -402,11 +402,6 @@
 ###### output_mandate.md
 
 
-- prompt: 
-" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
-
-You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
-
 ##### output
 
 
@@ -591,19 +586,14 @@ You are required to fill all fields unless marked optional and not relevant to t
 ###### /entity/field/(field)_prompt.md
 
 
-###### graph slice tree of parents of each node
-
-
 ###### source
 
 
 ###### output_mandate.md
 
 
-- prompt: 
-" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
+###### Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.
 
-You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
 
 ##### outputs
 
@@ -737,10 +727,10 @@ You are required to fill all fields unless marked optional and not relevant to t
 ###### source
 
 
+###### graph slcie story and world 
+
+
 ###### Scene_Agent.md
-
-
-###### graph
 
 
 ###### creative freedom
@@ -748,11 +738,6 @@ You are required to fill all fields unless marked optional and not relevant to t
 
 ###### output_mandate.md
 
-
-- prompt: 
-" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
-
-You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
 
 ##### output
 
@@ -799,31 +784,14 @@ You are required to fill all fields unless marked optional and not relevant to t
 ##### input
 
 
-###### slice scene node tree and scene node edges
-
-
 ###### Beat_Agent.md
 
-
-###### source
-
-
-###### edge slices
-
-
-- edged narrative
-
-- edged entities
-
-- creative freedom
 
 ###### output_mandate.md
 
 
-- prompt: 
-" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
+###### Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.
 
-You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
 
 ##### per scene parallel
 
@@ -886,9 +854,6 @@ You are required to fill all fields unless marked optional and not relevant to t
 ##### input
 
 
-###### beat parent tree slice
-
-
 ###### Frame_Agent.md
 
 
@@ -900,6 +865,9 @@ You are required to fill all fields unless marked optional and not relevant to t
 - description= ds:(coordinate or field)
 
 ###### creative freedom
+
+
+###### Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.
 
 
 ##### per event

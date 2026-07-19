@@ -123,7 +123,9 @@ class PromptAlignmentTests(unittest.TestCase):
         }
         wiki = build_wiki_model(graph)
         section_ids = [section.get("id") for section in wiki["sections"]]
-        self.assertEqual(section_ids[:4], ["title", "dashboard", "world", "species"])
+        self.assertEqual(section_ids[:4], ["title", "dashboard", "world_dossier", "world"])
+        self.assertIn("species", section_ids)
+        self.assertIn("story_cells", section_ids)
         self.assertNotIn("stats", section_ids)
 
         with tempfile.TemporaryDirectory() as td:

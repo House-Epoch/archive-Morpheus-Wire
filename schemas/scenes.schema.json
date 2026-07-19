@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/scenes.schema.json",
+  "title": "Story Atom Scenes Phase Output",
+  "type": "object",
+  "required": ["scenes"],
+  "properties": {
+    "scenes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^scene_" },
+          "number": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string" },
+          "summary": { "type": "string" },
+          "narrative_edges": { "type": "array", "items": { "type": "string" } },
+          "entities": {
+            "type": "object",
+            "properties": {
+              "cast": { "type": "array", "items": { "type": "string" } },
+              "locations": { "type": "array", "items": { "type": "string" } },
+              "props": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "excerpts": {
+            "type": "object",
+            "properties": {
+              "dialogue": { "type": "array" },
+              "lore": { "type": "array" },
+              "scene": { "type": "object" },
+              "description": { "type": "array" }
+            }
+          },
+          "source_excerpt": { "type": "object" },
+          "has_more": { "type": "boolean" }
+        }
+      }
+    },
+    "has_more": { "type": "boolean" },
+    "assumptions": { "type": "array", "items": { "type": "string" } }
+  }
+}

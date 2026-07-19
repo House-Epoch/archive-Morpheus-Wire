@@ -135,8 +135,9 @@ class SandboxTests(unittest.TestCase):
                 },
             )
             graph = coalesce(proj)
-            self.assertEqual(graph["format"], "storyatom.project_graph/v1")
+            self.assertEqual(graph["format"], "storyatom.story_atom/v1")
             self.assertTrue(proj.exists("graph/project_graph.json"))
+            self.assertTrue(proj.exists("graph/story_atom.json"))
             wiki = build_wiki_model(graph)
             pdf = render_wiki_pdf(wiki, proj.resolve("wiki/project_wiki.pdf"))
             self.assertTrue(pdf.is_file())

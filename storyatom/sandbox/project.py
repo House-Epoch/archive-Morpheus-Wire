@@ -109,6 +109,40 @@ class SandboxProject:
             raise SandboxError("Sandbox path escape rejected")
         return cls(root, project_id)
 
+    @classmethod
+    def list_projects(cls, sandbox_root: Path) -> list[dict[str, Any]]:
+        """List sandboxes under root (newest first) for project selection surface."""
+        root = sandbox_root.resolve()
+        if not root.is_dir():
+            return []
+        rows: list[dict[str, Any]] = []
+        for path in sorted(root.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+            if not path.is_dir():
+                continue
+            status_path = path / "status.json"
+            if not status_path.is_file():
+                continue
+            try:
+                status = json.loads(status_path.read_text(encoding="utf-8"))
+            except Exception:
+                status = {"project_id": path.name, "status": "unknown"}
+            rows.append(
+                {
+                    "project_id": path.name,
+                    "name": status.get("name") or path.name,
+                    "status": status.get("status"),
+                    "phase": status.get("phase"),
+                    "progress_pct": status.get("progress_pct"),
+                    "creative_freedom": status.get("creative_freedom"),
+                    "scope": status.get("scope"),
+                    "updated_at": status.get("updated_at"),
+                    "has_graph": (path / "graph" / "project_graph.json").is_file()
+                    or (path / "graph" / "story_atom.json").is_file(),
+                    "has_wiki": (path / "wiki" / "project_wiki.pdf").is_file(),
+                }
+            )
+        return rows
+
     def _ensure_layout(self) -> None:
         for rel in (
             P.INTAKE_RAW,

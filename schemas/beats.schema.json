@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/beats.schema.json",
+  "title": "Story Atom Beats Phase Output (per scene)",
+  "type": "object",
+  "required": ["beats"],
+  "properties": {
+    "parent_scene_id": { "type": "string" },
+    "has_more": { "type": "boolean" },
+    "beats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^beat_" },
+          "order": { "type": "integer", "minimum": 1 },
+          "parent_scene_id": { "type": "string" },
+          "location_id": { "type": "string" },
+          "time_of_day": { "type": "string" },
+          "tension": {
+            "type": "object",
+            "properties": {
+              "emotional": { "type": "string" },
+              "pace": { "type": "string" }
+            }
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "description": { "type": "string" },
+                "entities": { "type": "object" },
+                "edges": { "type": "object" },
+                "dialogue_block": { "type": "array" }
+              }
+            }
+          },
+          "dialogue_block": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "order": { "type": "integer" },
+                "speaker_id": { "type": "string" },
+                "speaker_name": { "type": "string" },
+                "line": { "type": "string" },
+                "direction": { "type": "string" },
+                "excerpt": { "type": ["object", "null"] }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

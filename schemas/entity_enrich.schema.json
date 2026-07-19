@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/entity_enrich.schema.json",
+  "title": "Story Atom Entity Enrichment Phase Outputs",
+  "description": "Union of cast / location / prop enrichment shapes produced in phase 3",
+  "oneOf": [
+    { "$ref": "#/$defs/cast_enrich" },
+    { "$ref": "#/$defs/location_enrich" },
+    { "$ref": "#/$defs/prop_enrich" }
+  ],
+  "$defs": {
+    "cast_enrich": {
+      "type": "object",
+      "required": ["cast_id", "ages"],
+      "properties": {
+        "cast_id": { "type": "string" },
+        "ages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["age_id", "states"],
+            "properties": {
+              "age_id": { "type": "string" },
+              "states": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "required": ["id", "wardrobe", "physiological"],
+                  "properties": {
+                    "id": { "type": "string" },
+                    "label": { "type": "string" },
+                    "wardrobe": {
+                      "type": "object",
+                      "properties": {
+                        "custom": {
+                          "type": "object",
+                          "properties": {
+                            "headware": { "type": "string" },
+                            "top": { "type": "string" },
+                            "bottoms": { "type": "string" },
+                            "footware": { "type": "string" }
+                          }
+                        },
+                        "faction_attire": { "type": ["boolean", "string"] }
+                      }
+                    },
+                    "physiological": {
+                      "type": "object",
+                      "properties": {
+                        "hair": { "type": "object" },
+                        "stature": { "type": "object" },
+                        "facial": { "type": "object" },
+                        "voice": { "type": "object" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "location_enrich": {
+      "type": "object",
+      "required": ["location_id", "space_kind"],
+      "properties": {
+        "location_id": { "type": "string" },
+        "space_kind": { "type": "string", "enum": ["exterior_only", "interior_only", "mixed"] },
+        "interior": { "type": ["string", "null"] },
+        "exterior": { "type": ["string", "null"] },
+        "scale": {
+          "type": "object",
+          "properties": {
+            "enum": {
+              "type": ["string", "null"],
+              "enum": ["world", "galaxy", "country", "building", "home", "city", "region", null]
+            },
+            "custom": {
+              "oneOf": [
+                { "type": "null" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string" },
+                    "description": { "type": "string" }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "notes": { "type": "string" }
+      }
+    },
+    "prop_enrich": {
+      "type": "object",
+      "required": ["prop_id", "states"],
+      "properties": {
+        "prop_id": { "type": "string" },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "label": { "type": "string" },
+              "appearance": { "type": "string" },
+              "operation": { "type": "string" },
+              "function": { "type": "string" }
+            }
+          }
+        },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}

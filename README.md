@@ -11,9 +11,20 @@ Every successful project sandbox contains:
 | Artifact | Path |
 |----------|------|
 | Full graph | `sandboxes/<id>/graph/project_graph.json` |
+| Story atom (plan alias) | `sandboxes/<id>/graph/story_atom.json` |
 | Wiki PDF | `sandboxes/<id>/wiki/project_wiki.pdf` |
+| Wiki model | `sandboxes/<id>/wiki/wiki_model.json` |
+| Schemas | `schemas/*.schema.json` |
 
 Packaging (graph coalesce + PDF) is **script-only** — no LLM.
+
+## Lucid Lines surfaces
+
+Web UI (`python -m storyatom serve`) exposes:
+
+- **Project selection** — list sandboxes + intake
+- **Writer** — Chronograph (timeline), Story blocks, Lucid agent (status/CLI help)
+- **Wiki** — in-browser dossier + PDF download
 
 ## Pipeline
 
@@ -94,8 +105,10 @@ python -m storyatom serve
 API:
 
 - `POST /v1/projects` multipart (`name`, `creative_freedom`, `scope`, `phases`, `files`); `phases` is `full` or a comma-separated canonical phase plan
+- `GET /v1/projects` — project selection list
 - `GET /v1/projects/{id}`
 - `GET /v1/projects/{id}/graph`
+- `GET /v1/projects/{id}/story_atom` — plan alias of the coalesced graph
 - `GET /v1/projects/{id}/wiki.pdf`
 - `GET /health`
 
