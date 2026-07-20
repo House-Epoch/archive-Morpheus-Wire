@@ -20,16 +20,14 @@ Do **not** list bare cast/prop id strings alone for presence. Point into the gra
 ```json
 { "cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*" }
 ```
-Pick the age/state that matches how the character appears in this scene. If enrich is missing a state, set `state_id` null only as last resort.
 
 ### prop_state (required for each present prop)
 ```json
 { "prop_id": "prop_*", "state_id": "state_*" }
 ```
-Point at the prop appearance mode used in this scene (open/closed/active/etc.).
 
-### locations
-Array of main `loc_*` ids for places the scene occupies.
+### main_locations
+Array of world **main location** `loc_*` ids the scene occupies (not free-text place names).
 
 ## ID RULES
 - Scene ids: `scene_001`, `scene_002`, … (zero-padded). Sequential within this batch; respect continuation offsets when instructed.
@@ -52,7 +50,7 @@ OUTPUT JSON shape:
       "cast_age_state": [
         {"cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*"}
       ],
-      "locations": ["loc_*"],
+      "main_locations": ["loc_*"],
       "prop_state": [
         {"prop_id": "prop_*", "state_id": "state_*"}
       ]

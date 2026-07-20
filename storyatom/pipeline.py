@@ -489,7 +489,7 @@ class PipelineOrchestrator:
                 schema_example="scene_graph_example.json",
                 extra_role_prompt=(
                     "Full scene debriefs. Prefer over-segmentation. "
-                    "Entities use cast_age_state + prop_state pointers. "
+                    "Entities use cast_age_state + prop_state + main_locations pointers. "
                     "Set has_more=true if the source is not fully covered."
                 ),
             )
@@ -547,7 +547,12 @@ class PipelineOrchestrator:
                 if entity_edges.get("prop_state") is not None
                 else entity_edges.get("props")
             )
-            loc_ids = list(entity_edges.get("locations") or entity_edges.get("location") or [])
+            loc_ids = list(
+                entity_edges.get("main_locations")
+                or entity_edges.get("locations")
+                or entity_edges.get("location")
+                or []
+            )
             if isinstance(loc_ids, str):
                 loc_ids = [loc_ids]
             participants = self._world_participants(
@@ -568,6 +573,7 @@ class PipelineOrchestrator:
                         f"Beat ids MUST be beat_{sid}_001 form. "
                         "entities.present must use cast_age_state + prop_state pointers "
                         "({cast_id,age_id,state_id} / {prop_id,state_id}) — never mix prop ids into cast slots. "
+                        "Each event sets interior OR exterior → sub_location under main_location_id. "
                         f"Target at least ~{target_beats} beats for this scene with dense events. "
                         "Prefer over-segmentation of moments. "
                         "MANDATORY: fully block dialogue by speaker on every beat "
@@ -732,9 +738,14 @@ class PipelineOrchestrator:
                 cast_ids = extract_cast_ids(cast_src)
                 prop_ids = extract_prop_ids(prop_src)
                 location_ids = (
-                    [beat.get("location_id")]
-                    if beat.get("location_id")
-                    else list(scene_entities.get("locations") or scene_entities.get("location") or [])
+                    [beat.get("main_location_id") or beat.get("location_id")]
+                    if (beat.get("main_location_id") or beat.get("location_id"))
+                    else list(
+                        scene_entities.get("main_locations")
+                        or scene_entities.get("locations")
+                        or scene_entities.get("location")
+                        or []
+                    )
                 )
                 narrative_ids = set(((ev.get("edges") or {}).get("narratives") or scene.get("narrative_edges") or []))
                 narratives = [n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids]

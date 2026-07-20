@@ -127,9 +127,29 @@ def slice_for_beat(
     scenes: list[dict[str, Any]],
     scene_index: int,
 ) -> dict[str, Any]:
+    from storyatom.graph.normalize import extract_cast_ids, extract_prop_ids
+
     entity_edges = scene.get("entities") or {}
     narrative_ids = set(scene.get("narrative_edges") or [])
     narratives = [n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids]
+    cast_ids = extract_cast_ids(
+        entity_edges.get("cast_age_state")
+        if entity_edges.get("cast_age_state") is not None
+        else entity_edges.get("cast")
+    )
+    prop_ids = extract_prop_ids(
+        entity_edges.get("prop_state")
+        if entity_edges.get("prop_state") is not None
+        else entity_edges.get("props")
+    )
+    loc_ids = list(
+        entity_edges.get("main_locations")
+        or entity_edges.get("locations")
+        or entity_edges.get("location")
+        or []
+    )
+    if isinstance(loc_ids, str):
+        loc_ids = [loc_ids]
     return {
         "direct_target": scene,
         "ancestors": {
@@ -141,9 +161,9 @@ def slice_for_beat(
         },
         "participating_entities": world_participants(
             world,
-            cast_ids=list(entity_edges.get("cast") or []),
-            location_ids=list(entity_edges.get("locations") or []),
-            prop_ids=list(entity_edges.get("props") or []),
+            cast_ids=cast_ids,
+            location_ids=[x for x in loc_ids if isinstance(x, str)],
+            prop_ids=prop_ids,
         ),
         "adjacent_continuity": adjacent_scenes(scenes, scene_index),
     }
@@ -169,9 +189,13 @@ def slice_for_frame(
     ] or list(scene_entities.get("cast") or [])
     prop_ids = list(ev_entities.get("props_present") or []) or list(scene_entities.get("props") or [])
     location_ids = (
-        [beat.get("location_id")]
-        if beat.get("location_id")
-        else list(scene_entities.get("locations") or [])
+        [beat.get("main_location_id") or beat.get("location_id")]
+        if (beat.get("main_location_id") or beat.get("location_id"))
+        else list(
+            scene_entities.get("main_locations")
+            or scene_entities.get("locations")
+            or []
+        )
     )
     narrative_ids = set(
         ((event.get("edges") or {}).get("narratives") or scene.get("narrative_edges") or [])
@@ -208,8 +232,12 @@ def map_frame_from_parents(
     parent_beat_id: str,
     event_id: str,
 ) -> dict[str, Any]:
-    """Hybrid frame: keep LLM visual fields; deterministically map dialogue/tod/edges."""
-    from storyatom.graph.normalize import normalize_dialogue_block
+    """Hybrid frame: keep LLM visual fields; deterministically map dialogue/tod/edges/space."""
+    from storyatom.graph.normalize import (
+        normalize_dialogue_block,
+        normalize_event_space,
+        normalize_space_zone,
+    )
 
     out = dict(visual or {})
     out["event_id"] = event_id
@@ -239,4 +267,17 @@ def map_frame_from_parents(
     out.setdefault("entities_visible", [])
     out.setdefault("props_visible", [])
     out.setdefault("camera", {"angle": "eye level", "focus": "primary action"})
+
+    # Assigned by beat event: main location + interior/exterior sub_location
+    spaced = normalize_event_space(event)
+    out["assigned_by_beat"] = {
+        "main_location_id": beat.get("main_location_id") or beat.get("location_id"),
+        "interior": spaced.get("interior"),
+        "exterior": spaced.get("exterior"),
+    }
+    # Surface on frame root for consumers that expect them
+    out["interior"] = spaced.get("interior")
+    out["exterior"] = spaced.get("exterior")
+    if out["assigned_by_beat"]["main_location_id"]:
+        out["main_location_id"] = out["assigned_by_beat"]["main_location_id"]
     return out

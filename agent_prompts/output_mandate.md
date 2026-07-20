@@ -30,11 +30,13 @@ RULES:
 - Props go in prop_state / prop edges — **never** put a prop id in a cast_id field.
 - Locations go in location slots only (`loc_*`). Sub-locations live under a main location's interior/exterior maps.
 
-## POINTER DISCIPLINE (cast_age_state / prop_state)
+## POINTER DISCIPLINE (cast_age_state / prop_state / main_locations)
 - **cast_age_state** = `{ "cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*"|null }`
   Use for dialogue speakers, narrative cast edges, scene entities, beat present, frame visible, frame dialogue edges.
 - **prop_state** = `{ "prop_id": "prop_*", "state_id": "state_*"|null }`
   Use for scene entities, beat present, frame visible props.
+- **main_locations** = `["loc_*", …]` world main location ids on story narrative edges and scene entities.
+- Beat events set **interior** or **exterior** with `{ "sub_location": { "id", "name" } }`; frames inherit via pipeline.
 - Prefer full pointers over bare id strings. Bare strings are legacy only.
 - `state_id` may be null only when enrich has not yet defined states; once states exist, point precisely.
 - See `schemas/*_graph_example.json` for concrete forms.

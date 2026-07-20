@@ -19,7 +19,7 @@
             "state_id": "state_on_duty"
           }
         ],
-        "locations": ["loc_3"],
+        "main_locations": ["loc_3"],
         "prop_state": [
           {
             "prop_id": "prop_1",

@@ -9,7 +9,7 @@
         "pace": "measured approach"
       },
       "time_of_day": "dusk, fog thickening",
-      "location_id": "loc_3",
+      "main_location_id": "loc_3",
       "dialogue_present": true,
       "dialogue_block": [
         {
@@ -30,6 +30,13 @@
         {
           "id": "evt_beat_scene_001_001_001",
           "description": "Lila opens the compass; needle spins; Marco watches the water line under the pier.",
+          "exterior": {
+            "sub_location": {
+              "id": "subloc_pier_face",
+              "name": "pier face"
+            }
+          },
+          "interior": null,
           "entities": {
             "present": {
               "cast_age_state": [

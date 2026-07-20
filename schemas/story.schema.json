@@ -20,9 +20,49 @@
           "edges": {
             "type": "object",
             "properties": {
-              "cast": { "type": "array", "items": { "type": "string" } },
-              "props": { "type": "array", "items": { "type": "string" } },
-              "locations": { "type": "array", "items": { "type": "string" } },
+              "cast_age_state": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["cast_id"],
+                  "properties": {
+                    "cast_id": { "type": "string" },
+                    "age_id": { "type": ["string", "null"] },
+                    "state_id": { "type": ["string", "null"] }
+                  }
+                }
+              },
+              "cast": {
+                "type": "array",
+                "description": "Legacy bare cast ids; prefer cast_age_state",
+                "items": { "type": "string" }
+              },
+              "props": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    { "type": "string" },
+                    {
+                      "type": "object",
+                      "required": ["prop_id"],
+                      "properties": {
+                        "prop_id": { "type": "string" },
+                        "state_id": { "type": ["string", "null"] }
+                      }
+                    }
+                  ]
+                }
+              },
+              "main_locations": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "World main location loc_* ids"
+              },
+              "locations": {
+                "type": "array",
+                "description": "Legacy alias for main_locations",
+                "items": { "type": "string" }
+              },
               "factions": { "type": "array", "items": { "type": "string" } }
             }
           }
@@ -34,6 +74,14 @@
       "items": {
         "type": "object",
         "properties": {
+          "cast_age_state": {
+            "type": "object",
+            "properties": {
+              "cast_id": { "type": "string" },
+              "age_id": { "type": ["string", "null"] },
+              "state_id": { "type": ["string", "null"] }
+            }
+          },
           "cast_id": { "type": "string" },
           "speaker_id": { "type": "string" },
           "narrative_ids": { "type": "array", "items": { "type": "string" } },

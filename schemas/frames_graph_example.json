@@ -68,6 +68,16 @@
       "state_id": "state_compass_active"
     }
   ],
+  "assigned_by_beat": {
+    "main_location_id": "loc_3",
+    "exterior": {
+      "sub_location": {
+        "id": "subloc_pier_face",
+        "name": "pier face"
+      }
+    },
+    "interior": null
+  },
   "dialogue_block": [
     {
       "order": 1,
@@ -83,7 +93,6 @@
       "excerpt": { "in": [12, 0], "out": [12, 48] }
     }
   ],
-  "dialogue_edges": [],
   "description_edges": [
     { "in": [11, 0], "out": [11, 50] }
   ]

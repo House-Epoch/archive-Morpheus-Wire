@@ -22,7 +22,7 @@
 ### dual ops cloud kotlin sql  and local terminal cli execution
 
 
-## Schema Grpah
+## Schema Graph
 
 
 ### nodes
@@ -294,7 +294,7 @@
 
   - props
 
-  - locations
+  - main_locations
 
   - factions
 
@@ -316,7 +316,7 @@
 
           - cast_age_state
 
-        - location
+        - main locations
 
         - props
 
@@ -376,27 +376,37 @@
 
               - narratives
 
+              - interior/exterior
+
+                - sub_locations
+
         - owns
 
           - frames
 
             - fields
 
-              - get parent
-
-                - description= ds:(coordinate or field)
-
-                - dialogue
-
-                  - edged
-
-                    - cast_age_state
-
-                - time of day
-
               - visible cas_age_state
 
               - shot description
+
+            - inherits parent
+
+              - description= ds:(coordinate or field)
+
+              - dialogue
+
+                - edged
+
+                  - cast_age_state
+
+              - time of day
+
+            - assigned by beat node
+
+              - interior/exterior
+
+                - sub_location
 
 ## Agent Pipeline
 
@@ -963,9 +973,6 @@
 
 
 ###### creative freedom
-
-
-###### Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.
 
 
 ###### frames_graph_example.json
@@ -1648,7 +1655,7 @@ create a visual composition that makes story and worlds logical and physics capa
 
         - cast_age_state
 
-        - location
+        - main_locations
 
         - prop_state
 
@@ -1687,6 +1694,10 @@ create a visual composition that makes story and worlds logical and physics capa
 
         - description
 
+        - interior/exterior
+
+          - sub_location
+
         - entities
 
           - present
@@ -1723,18 +1734,6 @@ create a visual composition that makes story and worlds logical and physics capa
     - frames
 
       - fields
-
-        - get parent
-
-          - description= ds:(coordinate or field)
-
-          - dialogue
-
-            - edged
-
-              - cast_age_state
-
-          - time of day
 
         - shot description
 
@@ -1812,7 +1811,7 @@ You are to never, output fields as "unknown" or omit information from the reques
 You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. You are to utilize upmost priority in efficiently conveying compact and proficient communications for optimal delegation to down stream agents to ensure story point pacing management falls within token budget declared.
 
 
-##### system tools and skilsl
+##### system tools and skills
 
 
 ###### excerpts

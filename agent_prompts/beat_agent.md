@@ -60,7 +60,11 @@ For **every beat** that contains any spoken language (source or authored under f
 
 - Never put a prop id inside cast_age_state.
 - Never put a cast id inside prop_state.
-- Primary place: `location_id` (main loc_* from world).
+- Beat primary place: `main_location_id` (world main `loc_*`).
+- Each **event** must point into that main location’s geography via **exactly one** of:
+  - `"exterior": { "sub_location": { "id": "subloc_*", "name": "…" } }, "interior": null`
+  - `"interior": { "sub_location": { "id": "subloc_*", "name": "…" } }, "exterior": null`
+  Use sub_location ids/names from the enriched location graph when available.
 
 OUTPUT JSON shape:
 {
@@ -70,7 +74,7 @@ OUTPUT JSON shape:
     "order": 1,
     "tension": {"emotional": "string", "pace": "string"},
     "time_of_day": "string",
-    "location_id": "loc_*",
+    "main_location_id": "loc_*",
     "dialogue_present": true,
     "dialogue_block": [
       {
@@ -86,6 +90,10 @@ OUTPUT JSON shape:
     "events": [{
       "id": "evt_beat_scene_001_001_001",
       "description": "string",
+      "interior": null,
+      "exterior": {
+        "sub_location": {"id": "subloc_*", "name": "string"}
+      },
       "entities": {
         "present": {
           "cast_age_state": [{"cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*"}],

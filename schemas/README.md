@@ -13,6 +13,8 @@ Concrete JSON forms for Story Atom graph nodes, derived from the northstar `sche
 | `beat_graph_example.json` | Phase 5 Beat Agent → per-scene beats |
 | `frames_graph_example.json` | Phase 6 Frame Agent → per-event frames |
 
+JSON Schema validators (`*.schema.json`) document machine-checkable shapes for the same phases.
+
 ## Pointer types (graph edges)
 
 ### `cast_age_state`
@@ -42,3 +44,32 @@ Resolves a prop **in a specific appearance/operation state**.
 
 - Used on scene entities, beat event present lists, and frame visible props.
 - Bare `prop_*` strings are accepted for legacy and upgraded to `{prop_id, state_id: null}` when needed.
+
+### `main_locations`
+World **main location** ids (`loc_*`). Used on:
+
+- Story narrative `edges.main_locations`
+- Scene `entities.main_locations`
+
+Legacy field name `locations` is still accepted and normalized to `main_locations`.
+
+### Beat event space (`interior` / `exterior` → `sub_location`)
+Each beat **event** points into a main location’s geography:
+
+```json
+{
+  "interior": { "sub_location": { "id": "subloc_*", "name": "kitchen" } },
+  "exterior": null
+}
+```
+
+or outdoor:
+
+```json
+{
+  "exterior": { "sub_location": { "id": "subloc_*", "name": "pier face" } },
+  "interior": null
+}
+```
+
+Frames **inherit** this space assignment from the parent beat event (`assigned_by_beat`) along with dialogue / time_of_day mapping.

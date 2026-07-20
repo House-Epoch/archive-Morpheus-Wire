@@ -21,12 +21,14 @@ from storyatom.graph.normalize import (
     normalize_beats_for_scene,
     normalize_cast_age_state,
     normalize_dialogue_block,
+    normalize_event_space,
     normalize_frame,
     normalize_location_enrichment,
     normalize_prop_state,
     normalize_scene_entities,
     remap_frame_parents,
 )
+from storyatom.graph.slice import map_frame_from_parents
 from storyatom.wiki.model import build_wiki_model
 from storyatom.wiki.pdf_render import render_wiki_pdf
 from storyatom.sandbox.project import SandboxProject
@@ -91,11 +93,13 @@ class NormalizeBeatsTests(unittest.TestCase):
             {
                 "cast_age_state": [{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_1"}],
                 "prop_state": [{"prop_id": "prop_1", "state_id": "state_a"}],
-                "locations": ["loc_1"],
+                "main_locations": ["loc_1"],
             }
         )
         self.assertEqual(ent["cast_age_state"][0]["state_id"], "state_1")
         self.assertEqual(ent["prop_state"][0]["prop_id"], "prop_1")
+        self.assertEqual(ent["main_locations"], ["loc_1"])
+        self.assertEqual(ent["locations"], ["loc_1"])
         self.assertEqual(extract_cast_ids(ent["cast_age_state"]), ["cast_1"])
         self.assertEqual(extract_prop_ids(ent["prop_state"]), ["prop_1"])
 
@@ -169,6 +173,72 @@ class NormalizeBeatsTests(unittest.TestCase):
         self.assertEqual(frame["visible"]["cast_age_state"][0]["cast_id"], "cast_1")
         self.assertEqual(frame["visible"]["prop_state"][0]["prop_id"], "prop_1")
         self.assertEqual(frame["dialogue_block"][0]["cast_age_state"]["cast_id"], "cast_1")
+
+    def test_event_space_and_frame_assigned_by_beat(self):
+        spaced = normalize_event_space(
+            {
+                "exterior": {
+                    "sub_location": {"id": "subloc_pier_face", "name": "pier face"}
+                },
+                "interior": None,
+            }
+        )
+        self.assertEqual(spaced["exterior"]["sub_location"]["id"], "subloc_pier_face")
+        self.assertIsNone(spaced["interior"])
+
+        remarks = []
+        doc = normalize_beats_for_scene(
+            "scene_003",
+            {
+                "beats": [
+                    {
+                        "order": 1,
+                        "main_location_id": "loc_3",
+                        "events": [
+                            {
+                                "description": "on pier",
+                                "exterior": {
+                                    "sub_location": {
+                                        "id": "subloc_pier_face",
+                                        "name": "pier face",
+                                    }
+                                },
+                                "entities": {
+                                    "present": {
+                                        "cast_age_state": [
+                                            {
+                                                "cast_id": "cast_1",
+                                                "age_id": "age_1",
+                                                "state_id": "state_1",
+                                            }
+                                        ],
+                                        "prop_state": [],
+                                    }
+                                },
+                            }
+                        ],
+                    }
+                ]
+            },
+            remarks,
+        )
+        ev = doc["beats"][0]["events"][0]
+        self.assertEqual(ev["exterior"]["sub_location"]["name"], "pier face")
+        self.assertEqual(doc["beats"][0]["main_location_id"], "loc_3")
+
+        mapped = map_frame_from_parents(
+            {"shot_description": "Wide on fog pier", "visible": {"cast_age_state": [], "prop_state": []}},
+            event=ev,
+            beat=doc["beats"][0],
+            parent_scene_id="scene_003",
+            parent_beat_id=doc["beats"][0]["id"],
+            event_id=ev["id"],
+        )
+        self.assertEqual(mapped["assigned_by_beat"]["main_location_id"], "loc_3")
+        self.assertEqual(
+            mapped["assigned_by_beat"]["exterior"]["sub_location"]["id"],
+            "subloc_pier_face",
+        )
 
 
 class LocationOptionalTests(unittest.TestCase):

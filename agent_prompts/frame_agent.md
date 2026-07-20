@@ -9,7 +9,13 @@ Shape your output from neighbor sensitivities and the beat/event details provide
 Define each visible entity in the shot — actions and position — matching reasonable expectations. In terse communication for each cast: position on the frame, distance from camera (ground depth), action, direction facing, pose, and a general terse visually objective description of their appearance in the frame. Mention all visible cast by their names.
 
 ## Hybrid contract (plan)
-Your job is **visual shot prose only**. The pipeline **deterministically maps** dialogue, description edges, and time_of_day from the parent event/beat after you return. Do not invent dialogue — focus on what the camera sees.
+Your job is **visual shot prose only**. The pipeline **deterministically maps** from the parent beat/event after you return:
+- dialogue (edged to cast_age_state)
+- description edges
+- time_of_day
+- **assigned space**: main_location + interior/exterior → sub_location (from the beat event)
+
+Do not invent dialogue — focus on what the camera sees. Stage blocking consistently with the event’s assigned sub_location.
 
 ## Fullness mandate
 - `shot_description` is a **full previz paragraph** (or more): what is seen, actions, blocking, light/atmosphere, camera move/angle, focus.

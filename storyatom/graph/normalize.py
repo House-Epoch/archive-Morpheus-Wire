@@ -260,8 +260,68 @@ def extract_prop_ids(raw: Any) -> list[str]:
     return out
 
 
+def normalize_space_zone(raw: Any, zone: str) -> dict[str, Any] | None:
+    """Normalize beat-event interior/exterior → sub_location pointer."""
+    if raw is None or raw == "" or raw is False:
+        return None
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return None
+        return {"sub_location": {"id": None, "name": text}}
+    if not isinstance(raw, dict):
+        return None
+    sub = raw.get("sub_location")
+    if sub is None and (raw.get("id") or raw.get("name") or raw.get("sub_location_id")):
+        sub = {
+            "id": raw.get("id") or raw.get("sub_location_id"),
+            "name": raw.get("name") or raw.get("sub_location_name"),
+        }
+    if sub is None:
+        # empty object → null
+        if not any(raw.get(k) for k in ("sub_locations", "name", "id")):
+            return None
+        subs = raw.get("sub_locations")
+        if isinstance(subs, list) and subs:
+            sub = subs[0]
+    if isinstance(sub, str):
+        return {"sub_location": {"id": None, "name": sub}}
+    if isinstance(sub, dict):
+        sid = sub.get("id") or sub.get("sub_location_id")
+        name = sub.get("name") or sub.get("label") or sub.get("sub_location_name")
+        if not sid and not name:
+            return None
+        return {"sub_location": {"id": sid, "name": name}}
+    return None
+
+
+def normalize_event_space(event: dict[str, Any]) -> dict[str, Any]:
+    """Ensure event has normalized interior/exterior sub_location slots (one side typically set)."""
+    e = dict(event or {})
+    interior = normalize_space_zone(e.get("interior"), "interior")
+    exterior = normalize_space_zone(e.get("exterior"), "exterior")
+    # Accept nested space / place blobs
+    space = e.get("space") if isinstance(e.get("space"), dict) else None
+    if space:
+        zone = str(space.get("zone") or "").lower()
+        sub = {
+            "id": space.get("sub_location_id") or (space.get("sub_location") or {}).get("id"),
+            "name": space.get("sub_location_name") or (space.get("sub_location") or {}).get("name"),
+        }
+        if zone == "interior" or (not zone and space.get("interior")):
+            interior = normalize_space_zone({"sub_location": sub}, "interior") or interior
+        elif zone == "exterior" or (not zone and space.get("exterior")):
+            exterior = normalize_space_zone({"sub_location": sub}, "exterior") or exterior
+        elif sub.get("id") or sub.get("name"):
+            # default exterior if only outdoor-ish name
+            exterior = normalize_space_zone({"sub_location": sub}, "exterior") or exterior
+    e["interior"] = interior
+    e["exterior"] = exterior
+    return e
+
+
 def normalize_scene_entities(entities: Any, remarks: list[dict[str, Any]] | None = None, path: str = "entities") -> dict[str, Any]:
-    """Normalize scene/beat entity bags to cast_age_state + prop_state + locations."""
+    """Normalize scene/beat entity bags to cast_age_state + prop_state + main_locations."""
     remarks = remarks if remarks is not None else []
     e = dict(entities or {}) if isinstance(entities, dict) else {}
 
@@ -281,8 +341,10 @@ def normalize_scene_entities(entities: Any, remarks: list[dict[str, Any]] | None
         prop_raw = e.get("props_present")
     prop_list = normalize_prop_state_list(prop_raw, remarks, f"{path}.prop_state")
 
-    # Locations: locations or location
-    loc_raw = e.get("locations")
+    # Main locations: prefer main_locations, fall back to locations / location
+    loc_raw = e.get("main_locations")
+    if loc_raw is None:
+        loc_raw = e.get("locations")
     if loc_raw is None:
         loc_raw = e.get("location")
     locations: list[str] = []
@@ -318,7 +380,8 @@ def normalize_scene_entities(entities: Any, remarks: list[dict[str, Any]] | None
     out = {
         "cast_age_state": cast_list,
         "prop_state": prop_list,
-        "locations": locations,
+        "main_locations": locations,
+        "locations": locations,  # legacy alias
         # Compatibility mirrors for older consumers
         "cast": cast_list,
         "props": prop_list,
@@ -619,6 +682,11 @@ def normalize_beats_for_scene(
         seen_beat_ids.add(bid)
         b["id"] = bid
         b["parent_scene_id"] = parent_scene_id
+        # Prefer main_location_id; keep location_id as legacy alias
+        main_loc = b.get("main_location_id") or b.get("location_id")
+        if main_loc:
+            b["main_location_id"] = main_loc
+            b["location_id"] = main_loc
 
         # Beat-level dialogue block
         beat_dg_raw = b.get("dialogue_block")
@@ -654,6 +722,7 @@ def normalize_beats_for_scene(
             e["id"] = eid
             e["parent_beat_id"] = bid
             e["parent_scene_id"] = parent_scene_id
+            e = normalize_event_space(e)
 
             # Normalize present bags: cast_age_state + prop_state (with legacy present/props_present)
             entities_raw = dict(e.get("entities") or {})
@@ -840,6 +909,22 @@ def normalize_frame(
     # Compatibility mirrors
     f["entities_visible"] = cleaned_cast
     f["props_visible"] = props_visible
+
+    # Space assignment may be present (from beat event or model)
+    if f.get("assigned_by_beat") or f.get("interior") is not None or f.get("exterior") is not None:
+        assigned = dict(f.get("assigned_by_beat") or {})
+        if f.get("interior") is not None and "interior" not in assigned:
+            assigned["interior"] = f.get("interior")
+        if f.get("exterior") is not None and "exterior" not in assigned:
+            assigned["exterior"] = f.get("exterior")
+        if f.get("main_location_id") and "main_location_id" not in assigned:
+            assigned["main_location_id"] = f.get("main_location_id")
+        # normalize nested zones
+        if "interior" in assigned:
+            assigned["interior"] = normalize_space_zone(assigned.get("interior"), "interior")
+        if "exterior" in assigned:
+            assigned["exterior"] = normalize_space_zone(assigned.get("exterior"), "exterior")
+        f["assigned_by_beat"] = assigned
 
     # Speaker-blocked dialogue on frames — attach cast_age_state when speaker_id present
     dg_raw = f.get("dialogue_block")
