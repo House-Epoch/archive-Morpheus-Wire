@@ -109,9 +109,41 @@ def normalize_cast_age_state(raw: Any, remarks: list[dict[str, Any]] | None = No
         "state_id": raw.get("state_id") or raw.get("state") or None,
     }
     # Preserve optional staging fields if present (frames)
-    for k in ("action", "position", "appearance_note", "interactions", "pose", "facing", "ground_depth"):
+    for k in (
+        "action",
+        "position",
+        "appearance_note",
+        "interactions",
+        "interaction_with",
+        "pose",
+        "facing",
+        "ground_depth",
+    ):
         if k in raw and raw[k] is not None:
             out[k] = raw[k]
+    # Promote flat depth/facing/pose into position when only flats were provided
+    pos = out.get("position") if isinstance(out.get("position"), dict) else {}
+    if not isinstance(pos, dict):
+        pos = {}
+    for flat, canon in (("ground_depth", "ground_depth"), ("depth", "ground_depth"), ("facing", "facing"), ("pose", "pose")):
+        if raw.get(flat) is not None and not pos.get(canon):
+            pos[canon] = raw.get(flat)
+    if pos:
+        out["position"] = pos
+    # Normalize interaction_with shape when present
+    iw = out.get("interaction_with")
+    if isinstance(iw, dict):
+        cast_i = iw.get("cast") if iw.get("cast") is not None else iw.get("casts")
+        prop_i = iw.get("prop") if iw.get("prop") is not None else iw.get("props")
+        if isinstance(cast_i, str):
+            cast_i = [cast_i]
+        if isinstance(prop_i, str):
+            prop_i = [prop_i]
+        out["interaction_with"] = {
+            "cast": list(cast_i or []),
+            "environment": iw.get("environment") or iw.get("env") or "",
+            "prop": list(prop_i or []),
+        }
     return out
 
 
@@ -320,8 +352,96 @@ def normalize_event_space(event: dict[str, Any]) -> dict[str, Any]:
     return e
 
 
+def normalize_sub_location_pointer(raw: Any) -> dict[str, Any] | None:
+    """Normalize a scene/beat sub_location pointer under a main location."""
+    if raw is None or raw == "" or raw is False:
+        return None
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return None
+        if text.startswith("subloc_"):
+            return {"id": text, "name": text}
+        return {"id": None, "name": text}
+    if not isinstance(raw, dict):
+        return None
+    # Nested {sub_location: {...}}
+    if isinstance(raw.get("sub_location"), dict):
+        return normalize_sub_location_pointer(raw.get("sub_location"))
+    sid = raw.get("id") or raw.get("sub_location_id")
+    name = raw.get("name") or raw.get("label") or raw.get("sub_location_name")
+    if not sid and not name:
+        return None
+    out: dict[str, Any] = {"id": sid, "name": name}
+    zone = raw.get("zone") or raw.get("space")
+    if zone in ("interior", "exterior"):
+        out["zone"] = zone
+    mid = raw.get("main_location_id") or raw.get("location_id")
+    if mid and str(mid).startswith("loc_"):
+        out["main_location_id"] = str(mid)
+    return out
+
+
+def normalize_scene_sub_locations(
+    raw: Any,
+    *,
+    main_locations: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Normalize scene entities sub_location list (plan: main_location → sub_location)."""
+    out: list[dict[str, Any]] = []
+    if raw is None:
+        return out
+    items = raw if isinstance(raw, list) else [raw]
+    default_main = (main_locations or [None])[0]
+    for item in items:
+        if isinstance(item, dict) and (
+            item.get("main_location_id")
+            or item.get("location_id")
+            or item.get("main_location")
+            or item.get("sub_location")
+            or item.get("zone")
+        ):
+            mid = (
+                item.get("main_location_id")
+                or item.get("location_id")
+                or item.get("main_location")
+                or default_main
+            )
+            if isinstance(mid, dict):
+                mid = mid.get("id") or mid.get("location_id")
+            zone = item.get("zone")
+            sub = normalize_sub_location_pointer(
+                item.get("sub_location") if "sub_location" in item else item
+            )
+            if not sub and (item.get("id") or item.get("name")):
+                sub = normalize_sub_location_pointer(item)
+            if not sub:
+                continue
+            entry: dict[str, Any] = {
+                "main_location_id": str(mid) if mid else None,
+                "sub_location": {"id": sub.get("id"), "name": sub.get("name")},
+            }
+            if zone in ("interior", "exterior"):
+                entry["zone"] = zone
+            elif sub.get("zone") in ("interior", "exterior"):
+                entry["zone"] = sub.get("zone")
+            out.append(entry)
+            continue
+        sub = normalize_sub_location_pointer(item)
+        if not sub:
+            continue
+        entry = {
+            "main_location_id": sub.get("main_location_id") or default_main,
+            "sub_location": {"id": sub.get("id"), "name": sub.get("name")},
+        }
+        if sub.get("zone") in ("interior", "exterior"):
+            entry["zone"] = sub.get("zone")
+        out.append(entry)
+    return out
+
+
 def normalize_scene_entities(entities: Any, remarks: list[dict[str, Any]] | None = None, path: str = "entities") -> dict[str, Any]:
-    """Normalize scene/beat entity bags to cast_age_state + prop_state + main_locations."""
+    """Normalize scene/beat entity bags to cast_age_state + prop_state + main_locations + sub_locations."""
     remarks = remarks if remarks is not None else []
     e = dict(entities or {}) if isinstance(entities, dict) else {}
 
@@ -341,8 +461,10 @@ def normalize_scene_entities(entities: Any, remarks: list[dict[str, Any]] | None
         prop_raw = e.get("props_present")
     prop_list = normalize_prop_state_list(prop_raw, remarks, f"{path}.prop_state")
 
-    # Main locations: prefer main_locations, fall back to locations / location
+    # Main locations: prefer main_locations, fall back to main_location / locations / location
     loc_raw = e.get("main_locations")
+    if loc_raw is None:
+        loc_raw = e.get("main_location")
     if loc_raw is None:
         loc_raw = e.get("locations")
     if loc_raw is None:
@@ -356,6 +478,28 @@ def normalize_scene_entities(entities: Any, remarks: list[dict[str, Any]] | None
                 locations.append(str(item.get("id") or item.get("location_id")))
     elif isinstance(loc_raw, str) and loc_raw.startswith("loc_"):
         locations = [loc_raw]
+
+    # Sub-locations (plan: main_location → sub_location on scene entities)
+    sub_raw = e.get("sub_locations")
+    if sub_raw is None:
+        sub_raw = e.get("sub_location")
+    # Nested under main_location object(s)
+    if sub_raw is None and isinstance(e.get("main_location"), dict):
+        ml = e.get("main_location") or {}
+        if ml.get("sub_location") or ml.get("sub_locations"):
+            sub_raw = ml.get("sub_locations") if ml.get("sub_locations") is not None else {
+                "main_location_id": ml.get("id") or ml.get("location_id") or ml.get("main_location_id"),
+                "sub_location": ml.get("sub_location"),
+                "zone": ml.get("zone"),
+            }
+            if ml.get("id") and str(ml.get("id")).startswith("loc_") and str(ml.get("id")) not in locations:
+                locations.append(str(ml.get("id")))
+    sub_locations = normalize_scene_sub_locations(sub_raw, main_locations=locations)
+    # Pull main ids from sub_location pointers
+    for sub in sub_locations:
+        mid = sub.get("main_location_id")
+        if mid and str(mid).startswith("loc_") and mid not in locations:
+            locations.append(str(mid))
 
     # Legacy present list may mix cast objects and prop ids — already handled if cast_raw was present
     # If props leaked into cast_age_state path via bare prop in present, _clean_present style recovery:
@@ -382,6 +526,7 @@ def normalize_scene_entities(entities: Any, remarks: list[dict[str, Any]] | None
         "prop_state": prop_list,
         "main_locations": locations,
         "locations": locations,  # legacy alias
+        "sub_locations": sub_locations,
         # Compatibility mirrors for older consumers
         "cast": cast_list,
         "props": prop_list,
@@ -910,6 +1055,16 @@ def normalize_frame(
     f["entities_visible"] = cleaned_cast
     f["props_visible"] = props_visible
 
+    # Camera: angle, focus, focal_length (northstar)
+    cam = f.get("camera") if isinstance(f.get("camera"), dict) else {}
+    if not isinstance(cam, dict):
+        cam = {}
+    cam.setdefault("angle", cam.get("angle") or "eye level")
+    cam.setdefault("focus", cam.get("focus") or "primary action")
+    if cam.get("focal_length") is None and f.get("focal_length") is not None:
+        cam["focal_length"] = f.get("focal_length")
+    f["camera"] = cam
+
     # Space assignment may be present (from beat event or model)
     if f.get("assigned_by_beat") or f.get("interior") is not None or f.get("exterior") is not None:
         assigned = dict(f.get("assigned_by_beat") or {})
@@ -1020,10 +1175,41 @@ def _normalize_sub_location(raw: Any, index: int, zone: str) -> dict[str, Any] |
     return out
 
 
+def _zone_absent(raw: Any) -> bool:
+    """True when plan boolean 'no' / n/a / false / empty means no interior or exterior."""
+    if raw is None or raw is False or raw == "" or raw == {} or raw == []:
+        return True
+    if isinstance(raw, str) and raw.strip().lower() in {
+        "n/a",
+        "na",
+        "no",
+        "none",
+        "null",
+        "false",
+        "absent",
+        "not applicable",
+    }:
+        return True
+    if isinstance(raw, dict):
+        # Explicit boolean flag on the zone object
+        flag = raw.get("applicable") if "applicable" in raw else raw.get("present")
+        if flag is False:
+            return True
+        if str(raw.get("boolean") or "").strip().lower() in {"no", "false", "n/a"}:
+            return True
+    return False
+
+
 def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
-    """Normalize interior/exterior to {sub_locations: [...]} or null."""
-    if raw is None or raw == "" or raw == {} or raw == []:
+    """Normalize interior/exterior to {sub_locations: [...]} or null.
+
+    Northstar boolean: yes → sub_locations with N/W/E/S views; no → null ("n/a").
+    """
+    if _zone_absent(raw):
         return None
+    if raw is True:
+        # Boolean yes without content — leave empty shell; callers may fill later
+        return {"sub_locations": []}
     if isinstance(raw, str):
         text = raw.strip()
         if not text:
@@ -1157,6 +1343,172 @@ def apply_location_geography(location: dict[str, Any], enrichment: dict[str, Any
     if enr.get("space_kind"):
         loc["space_kind"] = enr.get("space_kind")
     return loc
+
+
+def normalize_story_narrative_edges(edges: Any) -> dict[str, Any]:
+    """Normalize narrative edges: main_factions, main_locations, excerpt sides."""
+    e = dict(edges or {}) if isinstance(edges, dict) else {}
+
+    # Locations
+    locs = e.get("main_locations")
+    if locs is None:
+        locs = e.get("locations")
+    loc_ids: list[str] = []
+    if isinstance(locs, list):
+        for item in locs:
+            if isinstance(item, str) and item.startswith("loc_"):
+                loc_ids.append(item)
+            elif isinstance(item, dict):
+                lid = item.get("id") or item.get("location_id")
+                if str(lid or "").startswith("loc_"):
+                    loc_ids.append(str(lid))
+    elif isinstance(locs, str) and locs.startswith("loc_"):
+        loc_ids = [locs]
+    e["main_locations"] = loc_ids
+    e["locations"] = loc_ids  # northstar alias
+
+    # Factions — northstar main_factions; factions is legacy alias
+    fac = e.get("main_factions")
+    if fac is None:
+        fac = e.get("factions")
+    fac_ids: list[str] = []
+    if isinstance(fac, list):
+        for item in fac:
+            if isinstance(item, str) and item.startswith("fac_"):
+                fac_ids.append(item)
+            elif isinstance(item, dict):
+                fid = item.get("id") or item.get("faction_id")
+                if str(fid or "").startswith("fac_"):
+                    fac_ids.append(str(fid))
+    elif isinstance(fac, str) and fac.startswith("fac_"):
+        fac_ids = [fac]
+    e["main_factions"] = fac_ids
+    e["factions"] = fac_ids
+
+    # Cast / props pointers
+    if e.get("cast_age_state") is not None or e.get("cast") is not None:
+        e["cast_age_state"] = normalize_cast_age_state_list(
+            e.get("cast_age_state") if e.get("cast_age_state") is not None else e.get("cast")
+        )
+    if e.get("props") is not None:
+        e["props"] = normalize_prop_state_list(e.get("props"))
+
+    # Excerpt edges (dg/lr/sn/ds) — keep if present
+    for key in ("dialogue", "lore", "description"):
+        if key not in e:
+            e[key] = []
+        elif e[key] is None:
+            e[key] = []
+        elif not isinstance(e[key], list):
+            e[key] = [e[key]]
+    if "scene" not in e:
+        e["scene"] = None
+
+    return e
+
+
+def normalize_story_doc(story: dict[str, Any]) -> dict[str, Any]:
+    """Normalize story phase output for northstar field names."""
+    s = dict(story or {})
+    narratives = []
+    for nar in s.get("narratives") or []:
+        if not isinstance(nar, dict):
+            continue
+        n = dict(nar)
+        n["edges"] = normalize_story_narrative_edges(n.get("edges"))
+        narratives.append(n)
+    s["narratives"] = narratives
+    return s
+
+
+def normalize_genotype(genotype: Any) -> dict[str, Any]:
+    """Ensure genotype.color.{eyes,hair,skin} with flat-field back-compat."""
+    g = dict(genotype or {}) if isinstance(genotype, dict) else {}
+    color = g.get("color") if isinstance(g.get("color"), dict) else {}
+    color = dict(color)
+    for key in ("eyes", "hair", "skin"):
+        if not color.get(key) and g.get(key):
+            color[key] = g.get(key)
+    if color:
+        g["color"] = color
+    return g
+
+
+def _scaffold_sub_locations_phase1(zone_raw: Any) -> dict[str, Any] | None:
+    """Phase 1 world output: keep only sub_location id+name scaffolds (strip views)."""
+    if _zone_absent(zone_raw):
+        return None
+    if not isinstance(zone_raw, dict):
+        return None
+    candidates = zone_raw.get("sub_locations")
+    if candidates is None:
+        candidates = zone_raw.get("sub_location")
+    if candidates is None:
+        return None
+    if isinstance(candidates, dict):
+        candidates = [candidates]
+    if not isinstance(candidates, list):
+        return None
+    subs: list[dict[str, Any]] = []
+    for i, item in enumerate(candidates):
+        if isinstance(item, str) and item.strip():
+            name = item.strip()
+            slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or f"space_{i+1}"
+            subs.append({"id": f"subloc_{slug}", "name": name})
+            continue
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or item.get("label") or f"sub_{i+1}").strip()
+        sid = str(item.get("id") or "").strip()
+        if not sid:
+            slug = re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_") or f"space_{i+1}"
+            sid = f"subloc_{slug}"
+        subs.append({"id": sid, "name": name})
+    return {"sub_locations": subs} if subs else None
+
+
+def normalize_world_doc(world_doc: dict[str, Any]) -> dict[str, Any]:
+    """Normalize world phase: genotype colors + location scaffolds (name/id only)."""
+    doc = dict(world_doc or {})
+    cast_out = []
+    for c in doc.get("cast") or []:
+        if not isinstance(c, dict):
+            continue
+        person = dict(c)
+        person["genotype"] = normalize_genotype(person.get("genotype"))
+        cast_out.append(person)
+    doc["cast"] = cast_out
+
+    loc_out = []
+    for loc in doc.get("locations") or []:
+        if not isinstance(loc, dict):
+            continue
+        node = dict(loc)
+        # Phase 1 contract: scaffolds only — do not promote enrich views here
+        if "interior" in node:
+            node["interior"] = _scaffold_sub_locations_phase1(node.get("interior"))
+        if "exterior" in node:
+            node["exterior"] = _scaffold_sub_locations_phase1(node.get("exterior"))
+        # Normalize scale custom empties
+        scale = node.get("scale") if isinstance(node.get("scale"), dict) else {}
+        if scale:
+            enum = scale.get("enum")
+            custom = scale.get("custom")
+            if enum and (
+                custom is None
+                or custom == {}
+                or (
+                    isinstance(custom, dict)
+                    and not (custom.get("name") or "").strip()
+                    and not (custom.get("description") or "").strip()
+                )
+            ):
+                scale = dict(scale)
+                scale["custom"] = None
+                node["scale"] = scale
+        loc_out.append(node)
+    doc["locations"] = loc_out
+    return doc
 
 
 def scan_placeholder_strings(obj: Any, path: str = "") -> list[dict[str, Any]]:

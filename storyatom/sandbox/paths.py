@@ -20,6 +20,7 @@ INTAKE_RAW = "intake/raw"
 SOURCE_GRID_JSON = "source/source_grid.json"
 SOURCE_GRID_TXT = "source/source_grid.txt"
 SOURCE_ASSETS = "source/assets"
+SOURCE_EXCERPTS = "source/excerpts.json"
 
 GRAPH_WORLD = "graph/world.json"
 GRAPH_STORY = "graph/story.json"

@@ -28,11 +28,17 @@ Story **owns**: `narratives[]`
   "cast_age_state": [{"cast_id": "cast_*", "age_id": "age_*", "state_id": null}],
   "props": [{"prop_id": "prop_*", "state_id": null}],
   "main_locations": ["loc_*"],
-  "factions": ["fac_*"]
+  "main_factions": ["fac_*"],
+  "dialogue": [{"in": [line, indent], "out": [line, indent]}],
+  "lore": [],
+  "scene": {"in": [line, indent], "out": [line, indent]},
+  "description": [{"in": [line, indent], "out": [line, indent]}]
 }
 ```
 
-- Use **`main_locations`** (not a vague place list) — these are world main location `loc_*` ids.
+- Use **`main_locations`** (world main location `loc_*` ids). Bare `locations` is accepted as an alias.
+- Use **`main_factions`** (northstar) for organizations that drive the narrative spine. `factions` is accepted as a legacy alias and should mirror `main_factions`.
+- Excerpt edges use the short-hand system: `dg` dialogue, `lr` lore, `sn` scene range, `ds` description.
 - `state_id` may be `null` before cast/prop enrich; never invent fake state ids.
 - Never put `prop_*` in `cast_id`.
 
@@ -59,7 +65,11 @@ OUTPUT JSON shape:
       "cast_age_state": [{"cast_id": "cast_*", "age_id": "age_*", "state_id": null}],
       "props": [{"prop_id": "prop_*", "state_id": null}],
       "main_locations": ["loc_*"],
-      "factions": ["fac_*"]
+      "main_factions": ["fac_*"],
+      "dialogue": [],
+      "lore": [],
+      "scene": {"in": [line, indent], "out": [line, indent]},
+      "description": []
     }
   }],
   "key_events": [{"id": "evt_*", "summary": "string", "source_excerpt": {"in": [line, indent], "out": [line, indent]}}],

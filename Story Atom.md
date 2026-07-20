@@ -19,395 +19,6 @@
 ### Creates a indepth fun digestive wiki built from the storygraph as a pdf, 
 
 
-### dual ops cloud kotlin sql  and local terminal cli execution
-
-
-## Schema Graph
-
-
-### nodes
-
-
-#### world
-
-
-##### owns
-
-
-###### species
-
-
-- fields
-
-  - enum
-
-    - expansive ascii charted enum of common fantasy, animal, and human species that are relevant to the story
-
-  - custom
-
-    - name:"the name of the species as it is referred to"
-
-    - description:"general description of the species lore that is known, use short hand excerpt coordinates" 
-
-    - anatomy: "physical traits descrribed of the race and physiology"
-
-- owns
-
-  - cast
-
-    - name:
-
-      - "string"
-
-    - genotype:
-
-      - gender:
-
-        - male
-
-        - female
-
-        - non binary
-
-      - color
-
-        - eyes
-
-        - hair
-
-        - skin
-
-    - ages:
-
-      - state:
-
-        - label:
-
-        - wardrobe
-
-          - custom
-
-            - headware
-
-            - top
-
-            - bottoms
-
-            - footware
-
-          - enum
-
-            - faction attire
-
-        - physiological
-
-          - hair 
-
-            - style
-
-            - length
-
-          - stature
-
-            - height
-
-            - build
-
-          - facial
-
-            - head shape
-
-            - jaw
-
-            - ears
-
-            - eyes
-
-            - brow
-
-          - voice
-
-            - timbre
-
-            - pitch
-
-            - delivery
-
-    - relations
-
-      - entity:
-
-        - cast_id
-
-        - prop_id
-
-        - location_id
-
-        - faction_id
-
-      - description: "how does this cast relate or edge to the other entities"
-
-###### locations
-
-
-- main_location
-
-  - name:
-
-  - description:
-
-    - string
-
-  - interior
-
-    - sub_location
-
-      - north_view
-
-      - west_view
-
-      - east_view
-
-      - south_view
-
-  - exterior
-
-    - sub_location
-
-      - north_view
-
-      - west_view
-
-      - east_view
-
-      - south_view
-
-  - scale:
-
-    - enum
-
-      - world
-
-      - galaxy
-
-      - country
-
-      - building
-
-      - home
-
-      - city
-
-      - region
-
-    - custom
-
-      - name:
-
-      - description of scope"
-
-###### factions
-
-
-- name:
-
-- description:"description of the organizations that accumulate multiple members, (work, teams, armies,...etc"
-
-- optional* logo: "description"
-
-- optional attire:
-
-  - yes 
-
-    - headware
-
-    - top
-
-    - bottoms
-
-    - footware
-
-  - no
-
-    - leave off
-
-###### props
-
-
-- name:
-
-- appearance:
-
-  - states
-
-    - appearance:
-
-    - operation:
-
-    - function:
-
-    - operation:
-
-##### fields
-
-
-###### era: "aethetical description of the time period"
-
-
-###### advancements:"aethetical description of level of technology and advancement as a culture"
-
-
-#### story
-
-
-##### fields
-
-
-###### Logline
-
-
-###### time span
-
-
-###### dialogue
-
-
-- assign edge
-
-  - cast_age_state
-
-##### owns
-
-
-###### Narratives
-
-
-- title
-
-- synopsis
-
-- edges
-
-  - cast
-
-    - cast_age_state
-
-  - props
-
-  - main_locations
-
-  - factions
-
-- owns
-
-  - scenes
-
-    - fields
-
-      - title
-
-      - scene_id
-
-      - narrative edges
-
-      - entities present edge
-
-        - cast
-
-          - cast_age_state
-
-        - main locations
-
-        - props
-
-      - applicable excerpt text ranges
-
-        - dialogue= dg:(coordinate or field)
-
-        - lore= lr: (coordinate or field) 
-
-        - scene=sn: (full range of a scen)
-
-        - description= ds:(coordinate or field)
-
-    - owns
-
-      - beats
-
-        - fields
-
-          - scene_id_beat_id
-
-          - tension
-
-            - emotional description
-
-            - pace
-
-          - time of day
-
-          - events
-
-            - beat_id
-
-            - description
-
-            - entities
-
-              - present
-
-                - cast_age_state
-
-              - interactions
-
-                - per cast
-
-                - environment
-
-            - edges
-
-              - description= ds:(coordinate or field)
-
-              - dialogue
-
-                - edged
-
-                  - entities
-
-              - narratives
-
-              - interior/exterior
-
-                - sub_locations
-
-        - owns
-
-          - frames
-
-            - fields
-
-              - visible cas_age_state
-
-              - shot description
-
-            - inherits parent
-
-              - description= ds:(coordinate or field)
-
-              - dialogue
-
-                - edged
-
-                  - cast_age_state
-
-              - time of day
-
-            - assigned by beat node
-
-              - interior/exterior
-
-                - sub_location
-
 ## Agent Pipeline
 
 
@@ -551,30 +162,6 @@
 
         - string
 
-      - interior
-
-        - sub_location
-
-          - north_view
-
-          - west_view
-
-          - east_view
-
-          - south_view
-
-      - exterior
-
-        - sub_location
-
-          - north_view
-
-          - west_view
-
-          - east_view
-
-          - south_view
-
       - scale:
 
         - enum
@@ -598,6 +185,38 @@
           - name:
 
           - description of scope"
+
+      - interior
+
+        - boolean
+
+          - yes 
+
+            - sub_location
+
+              - name
+
+              - id
+
+          - no
+
+            - "n/a"
+
+      - exterior
+
+        - boolean
+
+          - yes 
+
+            - sub_location
+
+              - name
+
+              - id
+
+          - no
+
+            - "n/a"
 
 ### Phase 2
 
@@ -651,7 +270,15 @@
 
     - locations
 
-    - factions
+    - main_factions
+
+    - dialogue= dg:(coordinate or field)
+
+    - lore= lr: (coordinate or field) 
+
+    - scene=sn: (full range of a scen)
+
+    - description= ds:(coordinate or field)
 
 - time span
 
@@ -677,13 +304,19 @@
 
   - cast_graph_example.json
 
+  - cast_agent.md
+
 - location
 
   - location_graph_example.json
 
+  - location_agent.md
+
 - prop
 
   - prop_graph_example.json
+
+  - prop_agent.md
 
 ###### source
 
@@ -760,7 +393,7 @@
 
   - Location Agent
 
-    - per location
+    - per sub_location
 
       - interior
 
@@ -794,6 +427,26 @@
 
           - description of scope"
 
+      - interior
+
+        - boolean
+
+          - yes 
+
+          - no
+
+            - "n/a"
+
+      - exterior
+
+        - boolean
+
+          - yes 
+
+          - no
+
+            - "n/a"
+
   - Prop Agent
 
     - per prop state
@@ -823,22 +476,25 @@
 ##### input
 
 
-###### source
-
-
-###### graph slcie story and world 
+###### creative freedom
 
 
 ###### Scene_Agent.md
-
-
-###### creative freedom
 
 
 ###### output_mandate.md
 
 
 ###### scene_graph_example.json
+
+
+###### graph slcie story and world 
+
+
+###### narratives and edges
+
+
+###### source
 
 
 ##### output
@@ -851,25 +507,47 @@
 
 - scene_id
 
+- summary
+
+  - is scene range (sn) supplied?
+
+    - yes
+
+      - scene=sn: (full range of a scen)
+
+    - no
+
+      - create a summary
+
+- dialogue supplied?
+
+  - yes
+
+    - dialogue= dg:(coordinate or field)
+
+      - edge
+
+        - cast_age_state
+
+  - no
+
+    - write dialogue for scene
+
+      - edge
+
+        - cast_age_state
+
 - narrative edges
 
 - entities present
 
-  - cast
+  - cast_age_state
 
-  - location
+  - main_location
+
+    - sub_location
 
   - props
-
-- applicable excerpt text ranges
-
-  - dialogue= dg:(coordinate or field)
-
-  - lore= lr: (coordinate or field) 
-
-  - scene=sn: (full range of a scen)
-
-  - description= ds:(coordinate or field)
 
 ### Phase 5
 
@@ -904,45 +582,51 @@
 ###### scene_id_beat.json
 
 
-- scene_id_beat_id
+- beats
 
-- tension
+  - fields
 
-  - emotional description
+    - scene_id_beat_id
 
-  - pace
+    - tension
 
-- time of day
+      - emotional description
 
-- events
+      - pace
 
-  - beat_id
+    - time of day
 
-  - description
+    - events
 
-  - entities
+      - beat_id_frame_id
 
-    - present
+      - description
 
-      - cast_age_state
+      - entities
 
-    - interactions
+        - present
 
-      - per cast
+          - cast_age_state
 
-      - environment
+        - interactions
 
-  - edges
+          - per cast
 
-    - description= ds:(coordinate or field)
+          - environment
 
-    - dialogue
+      - edges
 
-      - edged
+        - dialogue
 
-        - entities
+          - edged
 
-    - narratives
+            - cast_age_state
+
+        - narratives
+
+        - interior/exterior
+
+          - sub_locations
 
 ### Phase 6
 
@@ -988,31 +672,39 @@
 
   - shot description: "string is deepseek output plain text prose prompt"
 
-    - what entities are visible
+    - what is happening in this shot
 
-    - what are they doing?
+    - what cast are visible in this shot?
 
-    - entities
+      - cast_age_state
 
-      - interactions
+        - per visible cast what are they doing? 
 
-        - per cast
+          - ground depth
 
-        - environment
+          - direction facing
 
-      - positioning
+          - pose
 
-        - ground depth
+          - interaction_with
 
-        - direction facing
+            - cast
 
-        - Subtopic
+            - environment
+
+            - prop
+
+    - what props are visible in this shot?
+
+      - prop_state
 
     - camera position
 
       - angle
 
       - focus
+
+      - focal length
 
 - deterministic mapping of additional detials from graph 
 
@@ -1026,6 +718,432 @@
 
   - time of day
 
+## Schema Graph
+
+
+### what it is?
+
+
+#### the final graph and its shape and DAG hierarchy
+
+
+### nodes
+
+
+#### world
+
+
+##### owns
+
+
+###### species
+
+
+- fields
+
+  - enum
+
+    - expansive ascii charted enum of common fantasy, animal, and human species that are relevant to the story
+
+  - custom
+
+    - name:"the name of the species as it is referred to"
+
+    - description:"general description of the species lore that is known, use short hand excerpt coordinates" 
+
+    - anatomy: "physical traits descrribed of the race and physiology"
+
+- owns
+
+  - cast
+
+    - name:
+
+      - "string"
+
+    - genotype:
+
+      - gender:
+
+        - male
+
+        - female
+
+        - non binary
+
+      - color
+
+        - eyes
+
+        - hair
+
+        - skin
+
+    - ages:
+
+      - state:
+
+        - label:
+
+        - wardrobe
+
+          - custom
+
+            - headware
+
+            - top
+
+            - bottoms
+
+            - footware
+
+          - enum
+
+            - faction attire
+
+        - physiological
+
+          - hair 
+
+            - style
+
+            - length
+
+          - stature
+
+            - height
+
+            - build
+
+          - facial
+
+            - head shape
+
+            - jaw
+
+            - ears
+
+            - eyes
+
+            - brow
+
+          - voice
+
+            - timbre
+
+            - pitch
+
+            - delivery
+
+    - relations
+
+      - entity:
+
+        - cast_id
+
+        - prop_id
+
+        - location_id
+
+        - faction_id
+
+      - description: "how does this cast relate or edge to the other entities"
+
+###### locations
+
+
+- main_location
+
+  - name:
+
+  - description:
+
+    - string
+
+  - scale:
+
+    - enum
+
+      - world
+
+      - galaxy
+
+      - country
+
+      - building
+
+      - home
+
+      - city
+
+      - region
+
+    - custom
+
+      - name:
+
+      - description of scope"
+
+  - interior
+
+    - boolean
+
+      - yes 
+
+        - sub_location
+
+          - name
+
+          - id
+
+          - north_view
+
+          - west_view
+
+          - east_view
+
+          - south_view
+
+      - no
+
+        - "n/a"
+
+  - exterior
+
+    - boolean
+
+      - yes 
+
+        - sub_location
+
+          - name
+
+          - id
+
+          - north_view
+
+          - west_view
+
+          - east_view
+
+          - south_view
+
+      - no
+
+        - "n/a"
+
+###### factions
+
+
+- name:
+
+- description:"description of the organizations that accumulate multiple members, (work, teams, armies,...etc"
+
+- optional* logo: "description"
+
+- optional attire:
+
+  - yes 
+
+    - headware
+
+    - top
+
+    - bottoms
+
+    - footware
+
+  - no
+
+    - leave off
+
+###### props
+
+
+- name:
+
+- appearance:
+
+  - states
+
+    - appearance:
+
+    - operation:
+
+    - function:
+
+    - operation:
+
+##### fields
+
+
+###### era: "aethetical description of the time period"
+
+
+###### advancements:"aethetical description of level of technology and advancement as a culture"
+
+
+#### story
+
+
+##### fields
+
+
+###### Logline
+
+
+###### time span
+
+
+###### dialogue
+
+
+- assign edge
+
+  - cast_age_state
+
+##### owns
+
+
+###### Narratives
+
+
+- title
+
+- synopsis
+
+- edges
+
+  - cast
+
+    - cast_age_state
+
+  - props
+
+  - locations
+
+  - main_factions
+
+  - dialogue= dg:(coordinate or field)
+
+  - lore= lr: (coordinate or field) 
+
+  - scene=sn: (full range of a scen)
+
+  - description= ds:(coordinate or field)
+
+- owns
+
+  - scenes
+
+    - fields
+
+      - title
+
+      - scene_id
+
+      - summary if no sn excerpt
+
+        - scene=sn: (full range of a scen)
+
+      - narrative edges
+
+      - entities present edge
+
+        - cast
+
+          - cast_age_state
+
+        - main locations
+
+        - props
+
+      - dialogue
+
+    - owns
+
+      - beats
+
+        - fields
+
+          - scene_id_beat_id
+
+          - tension
+
+            - emotional description
+
+            - pace
+
+          - time of day
+
+          - events
+
+            - beat_id
+
+            - description
+
+            - entities
+
+              - present
+
+                - cast_age_state
+
+              - interactions
+
+                - per cast
+
+                - environment
+
+            - edges
+
+              - dialogue
+
+                - edged
+
+                  - cast_age_state
+
+              - narratives
+
+              - interior/exterior
+
+                - sub_locations
+
+        - owns
+
+          - frames
+
+            - fields
+
+              - visible cas_age_state
+
+                - depth
+
+                - facing
+
+                - pose
+
+                - interaction
+
+              - shot description
+
+            - inherits parent
+
+              - description= ds:(coordinate or field)
+
+              - time of day
+
+            - assigned by beat node
+
+              - interior/exterior
+
+                - sub_location
+
+              - dialogue
+
+                - edged
+
+                  - cast_age_state
+
 ## prompts
 
 
@@ -1038,7 +1156,7 @@
 ##### prompt:"
 You are world agent, you are to intake source files in /source directory and create a fully disclosing world.json ouput. This graph is to capture all entities in the story through input of a json form.  You are to plan the world that this story takes place filling in all the fields per case applicable. You are to define and provide the overall reality of the stories world. This is the list and define the era it takes place in, the advancement of civilization defined by the capabilites and technology level primitive? advanced? How does it reflect visually in the world and its entities like locations, cast and props? Each world contains its own principles which are its defining characteristics like powers, the force, daydreaming, luxuries, dieities, traditions, and cultures.
 
-You believe a story can be told through expert use of its geography and take great importance to ensure that the locations example the story through crafted location descriptions aimed to paint the full picture of the scene through textual description. Both the interior and exterior will be seperated into logical views. You may not know what north is but you are using it as a relational grounding for the rest of the directions. For all locations are you to claim what is north and describe it's characteristics, whats in it? what is seen when looking at it? if you look right (east) what is seen? and apply the logic to all directions to help paint a full image of the interior and exterior with same treatments. Each location you are to dissect and map out via DAG sensitive hiearchy decomposition. It is easier to assume unless specified for a interior location view from entering is north view exiting is south and for an exterior location view from front is north and from back is south. Sub locations is any rational or existing part of the main location like the main location of a house may have interior sublocations like kitchen, bathroom, rooms, etc... and the exterior sublocations could possibly be an alley way, back yard, front yard, etc... Do your best to describe the location as nuetral as possible to serve as a base state without implying cast, temporary props, story events, or different conditions of the environement. 
+You believe a story can be told through expert use of its geography and take great importance to ensure that the locations example the story through crafted location descriptions aimed to paint the full picture of the scene through textual description.Stating with main_locations as a whole is the identity of the location and its feel texually described with visually physically objective descriptive language to paint the idea of the location in the highest level terms. If  the location can possibly have an interior and exterior they will be described seperately listing only a name and id as an array of sub_locations. Sub locations is any rational or existing part of the main location. For example if the main location is a house it may have interior sublocations like kitchen, bathroom, rooms, etc... and the exterior sublocations could possibly be an alley way, back yard, front yard, etc.. You are to decompose the main location into its story contacted or common sublocations. 
 
 If there are none enum species you are to define each ones to the best of the contextual fill from the provided source and describe their visuals and notables as efficiently as possible, A faction maybe any grouping of members such as a job, team, goverment or label. You are to idenfify these optionally if they appear and have effect over the world and define their operations, summary and any attire they may have as a mandate like a uniform. 
 
@@ -1055,7 +1173,7 @@ You are also to define props and thier functions to the fullest declaring a stat
 
 
 ##### prompt 
-"You story agent, you're role is to prepare these /source files for graphing by setting up general information and portioning out the sources content. Along with making a logline summary for the story are you to identify all possible narratives in the source's content. Narratives are thematic progressions, plot lines, and key story spines that define later actions and motivations. You are to provide a labelled name and best fitting description to all narratives as well as identify entities and thier relationship edges to each narrative. 
+"You story agent, you're role is to prepare these /source files for graphing by setting up general information and portioning out the sources content. Along with making a logline summary for the story are you to identify all possible narratives in the source's content. Narratives are thematic progressions, plot lines, and key story spines that define later actions and motivations. You are to provide a labelled name and best fitting description to all narratives as well as identify entities and thier relationship edges to each narrative.
 
 An important part of your role is staging the dialogue into coordinate excerpts assinging all to a edge to cast and narratives. 
 
@@ -1131,7 +1249,7 @@ The totality of time spanned over the story is also to be defined to help aid te
 
 
 ###### prompt: 
-" help me make a prompt" 
+" You believe a story can be told through expert use of its geography and take great importance to ensure that the locations example the story through crafted location descriptions aimed to paint the full picture of the scene through textual description. You are to analyze and digest the world, main locations, and sublocations provided to you to create logical views of each sublocation of the main location. You may not know what north is but you are using it as a relational grounding for the rest of the directions. For all locations are you to claim what is north and describe it's characteristics, whats in it? what is seen when looking at it? if you look right (east) what is seen? and apply the logic to all directions to help paint a full image of the interior and exterior with same treatments. Each location you are to dissect and map out via DAG sensitive hiearchy decomposition. It is easier to assume unless specified for a interior location view from entering is north view exiting is south and for an exterior location view from front is north and from back is south. Do your best to describe the location as nuetral as possible to serve as a base state without implying cast, temporary props, story events, or different conditions of the environement." By doing this you aim to achieve an established well thought out set design that compliments the world's era and advancements. 
 
 
 ##### prop_agent.md
@@ -1145,9 +1263,9 @@ The totality of time spanned over the story is also to be defined to help aid te
 
 ##### prompt: 
 
-" You are Scene Agent your roles is to set up story outline defining the scenes that are articulateable for natural or declared seems. Your task is to write prose out on the story scenes in form of json ouput. These are to be formed with enough context to allow downstream agents to write full prose with sensitivity of prior events and proceeding events. You are to plan all actions of the story based transposed or infered from the source materials based on the onboarding ruling of creative_freedom.
+" You are Scene Agent your roles is to set up story outline defining the scenes that are articulateable for natural or declared seems. Your task is to write prose out on the story scenes in form of json ouput. These are to be formed with enough context to allow downstream agents to write full prose with sensitivity of prior events and proceeding events. You are to plan all actions of the story based transposed or infered from the source materials based on the onboarding ruling of creative_freedom. If there is not an edged sc ranged that already describes what happens in the scene you must make a scene summary per scene that describes the events in this scene. You must also declare all dialogue that takes place in this scene whether it is supplied or you have to write it.
 
-A scene can be naturally extracted from source material from delcared queues  and mapped to the graph in short hand using excerpts. All dialogue present in a scene is to be edged to the scene. The summary is to span the events of the scene in a simple debrief disclosure.  You are to section and make the source files into natural digestible containers of the story and map out the ranges that the scenes take place from source files or infer through a stronger expansive summary to lead downstream agents with enough details to understand the establishing, key events and actions then a resolution to follow to ensure all story coherence. 
+A scene can be naturally extracted from source material from delcared queues  and mapped to the graph in short hand using excerpts as (sc) ranges.  All dialogue present in a scene is to be edged to the scene if there is no dialogue supplied and the creative freedoms allow it you must write compelling dialogue for the scene and assign its speakers to the cast_age_state. The summary is to span the events of the scene in a simple debrief disclosure.  You are to section and make the source files into natural digestible containers of the story and map out the ranges that the scenes take place from source files or infer through a stronger expansive summary to lead downstream agents with enough details to understand the establishing, key events and actions then a resolution to follow to ensure all story coherence. 
 
 Most cases you will be given a mechanically created graph in the source files, you are to mirror this graph with your contextual knowledge and expand it with your role providing full infere contexual cleaning."
 
@@ -1172,7 +1290,7 @@ Beats { 01, Martha progressing down her check list for packing for the trip, 02,
 
 The beats are to showcase key progressions action to action and may own dialogue, that explain the exact events that build the scene. As a director of the film you may think of them as the shot list, that snapshot he stories events to progress it. This section is to be as large or as small as needed to showcase the full story in each scene respectively and fully divided into digestive segments. You may be provided a graph, you are to respectively follow the shape of the graph while providing your contextual semantic sensitive prose to fuffill your job. 
 
-  You are to analyze the avaialbe cast states and make sure each beat has to correct implied state per cast assigned, as it can vary changing clothes or difference in age and appearance for a single cast member be sure to also make sure the locations available track and what part of the location each beat takes place in, they are not explicably to be in a single umoving spot unless deemed so by story.
+  You are to analyze the avaialbe cast states and make sure each beat has to correct implied state per cast assigned, as it can vary changing clothes or difference in age and appearance for a single cast member be sure to also make sure the locations available track and what part of the location each beat takes place in, they are not explicably to be in a single umoving spot unless deemed so by story. All dialogue provided to you through parent node is to be assigned and divided naturally in the events to cover the dialogue and showcase it. 
 
 Every event your bullet point out will become a a frame comnpaosed visuially downstream
 
@@ -1954,8 +2072,5 @@ all input text by file is mapped out to a fixed textual grid that can be calcual
     - Locations
 
 #### story_atom.json
-
-
-### custom agent sdk cloud sandbox interface to allow agents localized exploration of files and context to build files through their operations. Creative coding agent build.
 
 

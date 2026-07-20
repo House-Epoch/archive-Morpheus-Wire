@@ -1,6 +1,7 @@
-# WORLD SCHEMA DIRECTIVE
+# WORLD SCHEMA DIRECTIVE (Phase 1 output)
 
-Return exactly one world graph object with this shape:
+Return exactly one world graph object with this shape.  
+Note: the top-level **Schema Graph** in the northstar is the **final coalesced graph** (after enrich). Phase 1 locations scaffold sub_locations as **name + id only** — views are filled in Phase 3.
 
 {
   "world": {
@@ -8,7 +9,7 @@ Return exactly one world graph object with this shape:
     "advancements": "string (capability/technology culture in visual terms)",
     "principles": [{"tag": "string", "description": "string"}],
     "species": {
-      "enum": ["relevant common fantasy, animal, or human species"],
+      "enum": ["relevant common single-word species from SPECIES ENUM"],
       "custom": [{
         "name": "string",
         "description": "string (lore; may use excerpt coordinates)",
@@ -20,30 +21,22 @@ Return exactly one world graph object with this shape:
   "locations": [{
     "id": "loc_*",
     "name": "string",
-    "description": "string (grounding overview of the main location)",
+    "description": "string (grounding overview of the main location — highest-level identity/feel)",
+    "scale": {
+      "enum": "world|galaxy|country|building|home|city|region|null",
+      "custom": null | {"name": "string", "description": "string (scope description)"}
+    },
     "interior": null | {
       "sub_locations": [{
         "id": "subloc_*",
-        "name": "string (e.g. kitchen, hallway, shop floor)",
-        "north_view": "string (what is seen / what is there looking north)",
-        "west_view": "string",
-        "east_view": "string",
-        "south_view": "string"
+        "name": "string (e.g. kitchen, hallway, shop floor)"
       }]
     },
     "exterior": null | {
       "sub_locations": [{
         "id": "subloc_*",
-        "name": "string (e.g. front yard, alley, pier face)",
-        "north_view": "string",
-        "west_view": "string",
-        "east_view": "string",
-        "south_view": "string"
+        "name": "string (e.g. front yard, alley, pier face)"
       }]
-    },
-    "scale": {
-      "enum": "world|galaxy|country|building|home|city|region|null",
-      "custom": null | {"name": "string", "description": "string (scope description)"}
     },
     "source_excerpt": {"in": [line, indent], "out": [line, indent]}
   }],
@@ -84,13 +77,23 @@ Return exactly one world graph object with this shape:
   "assumptions": ["string"]
 }
 
-## Location rules (binding)
-- Each entry is a **main_location** (stable `loc_*` id + name + description).
-- Interior and exterior hold **sub_locations**, each with four relational views (N/W/E/S).
-- Default orientation: interior enter=north / exit=south; exterior front=north / back=south.
-- Outdoor-only: `"interior": null`. Indoor-only: `"exterior": null`. Mixed: both objects with at least one sub_location each.
-- When `scale.enum` is set and sufficient, `"custom": null`. Never emit empty custom name/description strings.
-- View strings must be visual and concrete (materials, light, objects, spatial cues) — not stubs.
-- **Neutral base state:** no cast, no temporary props, no story events, no temporary environmental conditions in location descriptions or views. Base architecture and lasting geography only.
+## Location rules (Phase 1 binding)
+- Each entry is a **main_location** (stable `loc_*` id + name + description + scale).
+- Interior/exterior are **boolean-applicable**:
+  - yes → `{ "sub_locations": [ { "id", "name" }, ... ] }` only
+  - no → JSON `null`
+- **Forbidden in Phase 1:** `north_view`, `west_view`, `east_view`, `south_view` on sub_locations (Phase 3 Location Agent fills these **per sub_location**).
+- Decompose main locations into story-contacted or common sub_locations with stable ids.
+- Outdoor-only: `"interior": null`. Indoor-only: `"exterior": null`. Mixed: both with at least one sub_location each.
+- When `scale.enum` is set and sufficient, `"custom": null`.
+- Main `description` is neutral base-state overview only (no cast, temporary props, story events).
 
-All ids are stable graph ids. Source-grounded nodes carry coordinate excerpts so downstream per-node enrichment can receive only its original evidence.
+## Cast ages (binding)
+- Declare ages here (`id`, `label`, optional `years`/`approx`) — permanent timeline anchors.
+- Do **not** emit wardrobe/state dossiers on ages; Phase 3 Cast Agent expands each declared `age_id` into story-implied states.
+
+## Species
+- Prefer common single-word enum values from the SPECIES ENUM directive.
+- Use `custom[]` only when no enum word fits.
+
+All ids are stable graph ids. Source-grounded nodes carry coordinate excerpts (or short tokens `dg:L12-L14`) so downstream enrichment can receive only its original evidence.

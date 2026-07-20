@@ -2,9 +2,11 @@
 
 Concrete JSON forms for Story Atom graph nodes, derived from the northstar `schema_exmaple` section.
 
+The northstar **Schema Graph** section is the **final coalesced graph** shape (after enrich + scenes/beats/frames). Phase examples below are phase-scoped: World scaffolds locations as sub_location **name+id only**; Location enrich fills N/W/E/S views.
+
 | File | Phase / owner |
 |------|----------------|
-| `world_graph_example.json` | Phase 1 World Agent → `graph/world.json` |
+| `world_graph_example.json` | Phase 1 World Agent → `graph/world.json` (sub_location scaffolds: id+name only) |
 | `cast_graph_example.json` | Phase 3 Cast Agent enrich → `agents/phase_03_enrich/cast/*.json` |
 | `location_graph_example.json` | Phase 3 Location Agent enrich |
 | `prop_graph_example.json` | Phase 3 Prop Agent enrich |
@@ -48,10 +50,29 @@ Resolves a prop **in a specific appearance/operation state**.
 ### `main_locations`
 World **main location** ids (`loc_*`). Used on:
 
-- Story narrative `edges.main_locations`
-- Scene `entities.main_locations`
+- Story narrative `edges.main_locations` (northstar also accepts bare `locations`)
+- Scene `entities.main_locations` (singular `main_location` is accepted and normalized)
 
 Legacy field name `locations` is still accepted and normalized to `main_locations`.
+
+### Scene `sub_locations`
+Plan shape: main_location → sub_location for where a scene stages:
+
+```json
+"sub_locations": [{
+  "main_location_id": "loc_*",
+  "zone": "interior|exterior",
+  "sub_location": { "id": "subloc_*", "name": "kitchen" }
+}]
+```
+
+Beat events still assign interior/exterior → sub_location per event; frames inherit via `assigned_by_beat`.
+
+### `main_factions`
+World faction ids (`fac_*`) that drive a narrative. Northstar field on story narrative edges.
+
+- Canonical: `edges.main_factions`
+- Legacy alias: `edges.factions` (normalized to both keys)
 
 ### Beat event space (`interior` / `exterior` → `sub_location`)
 Each beat **event** points into a main location’s geography:
@@ -73,3 +94,23 @@ or outdoor:
 ```
 
 Frames **inherit** this space assignment from the parent beat event (`assigned_by_beat`) along with dialogue / time_of_day mapping.
+
+Location **enrichment** uses the same interior/exterior hierarchy. Plan boolean “no” / `n/a` / `false` normalizes to JSON `null` (no zone). Boolean “yes” is an object with `sub_locations`.
+
+### Frame visible + camera
+- Visible cast: `cast_age_state` with `position.ground_depth` (depth), `facing`, `pose`, and optional `interaction_with.{cast,environment,prop}`
+- Visible props: `prop_state`
+- Camera: `angle`, `focus`, `focal_length`
+- Shot prose answers: what is happening; which cast/props are visible; what each visible cast is doing
+
+### Excerpt tokens (`source/excerpts.json`)
+Categories: `dg` dialogue, `lr` lore, `sn` scene, `ds` description.
+
+Forms:
+- Coordinate object: `{"in":[line,indent],"out":[line,indent],"cat":"dg"}`
+- ASCII: `dg:L12-L14`, `ds:L3`, `lr:[10,0]-[12,5]`, registry `dg:01`
+
+Pipeline harvests edges, assigns short tokens, stamps resolved `text`, and expands tokens at package time.
+
+### Species enum
+`schemas/species_enum.json` + `agent_prompts/species_enum.md` — common single-word humanoid/fantasy classifiers for `world.species.enum`.

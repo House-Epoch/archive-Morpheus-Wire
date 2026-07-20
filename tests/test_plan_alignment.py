@@ -8,6 +8,13 @@ import unittest
 from pathlib import Path
 
 from storyatom.graph.coalesce import coalesce
+from storyatom.graph.normalize import (
+    normalize_frame,
+    normalize_location_enrichment,
+    normalize_scene_entities,
+    normalize_story_doc,
+    normalize_world_doc,
+)
 from storyatom.graph.slice import map_frame_from_parents, slice_for_beat, world_participants
 from storyatom.sandbox import paths as P
 from storyatom.sandbox.project import SandboxProject
@@ -182,6 +189,165 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertEqual(sliced["ancestors"]["narratives"][0]["id"], "nar_1")
         self.assertIsNone(sliced["adjacent_continuity"]["previous"])
         self.assertEqual(sliced["adjacent_continuity"]["next"]["id"], "scene_002")
+
+    def test_story_main_factions_and_excerpt_edges(self) -> None:
+        story = normalize_story_doc(
+            {
+                "logline": "x",
+                "time_span": "day",
+                "narratives": [
+                    {
+                        "id": "nar_1",
+                        "title": "Arc",
+                        "synopsis": "s",
+                        "edges": {
+                            "locations": ["loc_1"],
+                            "factions": ["fac_1"],
+                            "cast": ["cast_1"],
+                            "dialogue": {"in": [1, 0], "out": [1, 10]},
+                        },
+                    }
+                ],
+            }
+        )
+        edges = story["narratives"][0]["edges"]
+        self.assertEqual(edges["main_locations"], ["loc_1"])
+        self.assertEqual(edges["main_factions"], ["fac_1"])
+        self.assertEqual(edges["factions"], ["fac_1"])
+        self.assertEqual(edges["cast_age_state"][0]["cast_id"], "cast_1")
+        self.assertEqual(edges["dialogue"][0]["in"], [1, 0])
+
+    def test_location_boolean_no_becomes_null(self) -> None:
+        enr = normalize_location_enrichment(
+            {
+                "location_id": "loc_9",
+                "interior": "n/a",
+                "exterior": {
+                    "sub_locations": [
+                        {
+                            "id": "subloc_pier",
+                            "name": "pier face",
+                            "north_view": "open water",
+                            "west_view": "shoreline",
+                            "east_view": "bay",
+                            "south_view": "approach planks",
+                        }
+                    ]
+                },
+                "scale": {"enum": "city", "custom": None},
+            }
+        )
+        self.assertIsNone(enr["interior"])
+        self.assertEqual(enr["space_kind"], "exterior_only")
+        self.assertEqual(enr["exterior"]["sub_locations"][0]["name"], "pier face")
+
+        enr_false = normalize_location_enrichment(
+            {"location_id": "loc_8", "interior": False, "exterior": False}
+        )
+        self.assertIsNone(enr_false["interior"])
+        self.assertIsNone(enr_false["exterior"])
+
+    def test_frame_interaction_with_and_focal_length(self) -> None:
+        frame = normalize_frame(
+            {
+                "shot_description": "Wide on the pier.",
+                "camera": {"angle": "low", "focus": "compass", "focal_length": "35mm"},
+                "visible": {
+                    "cast_age_state": [
+                        {
+                            "cast_id": "cast_1",
+                            "age_id": "age_1",
+                            "state_id": "state_1",
+                            "action": "holds compass",
+                            "depth": "foreground",
+                            "facing": "north",
+                            "pose": "leaning",
+                            "interaction_with": {
+                                "cast": "cast_2",
+                                "environment": "fog",
+                                "prop": "prop_1",
+                            },
+                        }
+                    ],
+                    "prop_state": [{"prop_id": "prop_1", "state_id": "state_active"}],
+                },
+            },
+            parent_scene_id="scene_001",
+            parent_beat_id="beat_scene_001_001",
+            event_id_str="evt_beat_scene_001_001_001",
+        )
+        self.assertEqual(frame["camera"]["focal_length"], "35mm")
+        cast = frame["visible"]["cast_age_state"][0]
+        self.assertEqual(cast["position"]["ground_depth"], "foreground")
+        self.assertEqual(cast["interaction_with"]["cast"], ["cast_2"])
+        self.assertEqual(cast["interaction_with"]["prop"], ["prop_1"])
+        self.assertEqual(frame["props_visible"][0]["prop_id"], "prop_1")
+
+    def test_scene_main_location_singular_alias(self) -> None:
+        ent = normalize_scene_entities(
+            {
+                "cast_age_state": [{"cast_id": "cast_1"}],
+                "main_location": "loc_3",
+                "prop_state": [{"prop_id": "prop_1"}],
+            }
+        )
+        self.assertEqual(ent["main_locations"], ["loc_3"])
+
+    def test_world_genotype_color_nesting(self) -> None:
+        doc = normalize_world_doc(
+            {
+                "world": {"era": "now", "advancements": "tech", "species": {"enum": ["human"], "custom": []}},
+                "cast": [
+                    {
+                        "id": "cast_1",
+                        "name": "A",
+                        "genotype": {"gender": "female", "eyes": "brown", "hair": "black", "skin": "olive"},
+                        "ages": [{"id": "age_1", "label": "adult"}],
+                    }
+                ],
+                "locations": [
+                    {
+                        "id": "loc_1",
+                        "name": "Pier",
+                        "description": "wooden pier",
+                        "interior": "n/a",
+                        "exterior": {
+                            "sub_locations": [
+                                {
+                                    "id": "subloc_pier_face",
+                                    "name": "face",
+                                    "north_view": "water",
+                                    "west_view": "town",
+                                    "east_view": "bay",
+                                    "south_view": "street",
+                                }
+                            ]
+                        },
+                        "scale": {"enum": "city", "custom": None},
+                    }
+                ],
+                "props": [],
+                "factions": [],
+            }
+        )
+        color = doc["cast"][0]["genotype"]["color"]
+        self.assertEqual(color["eyes"], "brown")
+        self.assertIsNone(doc["locations"][0]["interior"])
+        # Phase 1 strips views — scaffold is name+id only
+        sub = doc["locations"][0]["exterior"]["sub_locations"][0]
+        self.assertEqual(sub["id"], "subloc_pier_face")
+        self.assertEqual(sub["name"], "face")
+        self.assertNotIn("north_view", sub)
+
+    def test_world_prompt_matches_northstar_scaffold(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        prompt = (root / "agent_prompts" / "world_prompt.md").read_text(encoding="utf-8")
+        self.assertIn("only `name` and `id`", prompt)
+        self.assertIn("Do NOT write", prompt)
+        self.assertIn("north_view", prompt)
+        example = (root / "schemas" / "world_graph_example.json").read_text(encoding="utf-8")
+        self.assertIn("subloc_kitchen", example)
+        self.assertNotIn("north_view", example)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,8 @@ from storyatom.graph.normalize import (
     normalize_prop_state,
     normalize_scene_entities,
     normalize_scene_ids,
+    normalize_story_doc,
+    normalize_world_doc,
 )
 
 __all__ = [
@@ -26,5 +28,6 @@ __all__ = [
     "normalize_prop_state",
     "normalize_scene_entities",
     "normalize_scene_ids",
+    "normalize_story_doc",
+    "normalize_world_doc",
 ]
-

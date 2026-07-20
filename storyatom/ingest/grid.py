@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -142,10 +143,34 @@ class SourceGrid:
 
     @staticmethod
     def excerpt_line_bounds(excerpt: Any) -> tuple[int, int] | None:
-        """Parse {"in":[line,indent],"out":[line,indent]} → (start_line, end_line)."""
+        """Parse excerpt shapes → (start_line, end_line).
+
+        Accepts:
+        - {"in":[line,indent],"out":[line,indent]}
+        - {"start": line, "end": line}
+        - "dg:L12-L14" / "ds:L3" short tokens (coords only; registry ids need ExcerptRegistry)
+        """
+        if isinstance(excerpt, str):
+            s = excerpt.strip()
+            # L12-L14 or dg:L12-L14
+            m = re.search(r"L(\d+)(?:\s*-\s*L(\d+))?", s, re.IGNORECASE)
+            if m:
+                a = int(m.group(1))
+                b = int(m.group(2) or a)
+                return (min(a, b), max(a, b))
+            m2 = re.search(r"\[(\d+)\s*,\s*\d+\]\s*-\s*\[(\d+)\s*,\s*\d+\]", s)
+            if m2:
+                a, b = int(m2.group(1)), int(m2.group(2))
+                return (min(a, b), max(a, b))
+            return None
         if not isinstance(excerpt, dict):
             return None
         try:
+            if excerpt.get("start") is not None and excerpt.get("end") is not None:
+                a, b = int(excerpt["start"]), int(excerpt["end"])
+                if a <= 0 and b <= 0:
+                    return None
+                return (min(a, b), max(a, b))
             inn = excerpt.get("in")
             out = excerpt.get("out")
             if isinstance(inn, list) and inn:
@@ -165,3 +190,12 @@ class SourceGrid:
             return (min(a, b), max(a, b))
         except (TypeError, ValueError, IndexError):
             return None
+
+    def resolve_excerpt(self, excerpt: Any) -> str:
+        """Resolve coordinate excerpt object or L-range token to source text."""
+        bounds = self.excerpt_line_bounds(excerpt)
+        if not bounds:
+            if isinstance(excerpt, dict) and excerpt.get("text"):
+                return str(excerpt["text"])
+            return ""
+        return self.resolve_range(bounds[0], bounds[1])

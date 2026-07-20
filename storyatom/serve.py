@@ -24,7 +24,7 @@ log = logging.getLogger("storyatom.serve")
 
 def create_app(config: Config | None = None) -> FastAPI:
     cfg = config or load_config()
-    app = FastAPI(title="Lucid Lines / Story Atom", version="0.2.0")
+    app = FastAPI(title="Story Atom", version="0.2.0")
     templates_dir = cfg.workspace_root / "templates"
     static_dir = cfg.workspace_root / "static"
     static_dir.mkdir(exist_ok=True)
@@ -46,7 +46,7 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.get("/health")
     async def health() -> dict[str, str]:
-        return {"status": "ok", "service": "storyatom", "surfaces": "lucid-lines"}
+        return {"status": "ok", "service": "storyatom"}
 
     @app.get("/", response_class=HTMLResponse)
     async def home() -> HTMLResponse:
@@ -55,7 +55,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         return HTMLResponse(tpl.render(projects=projects))
 
     @app.get("/projects/{project_id}", response_class=HTMLResponse)
-    async def project_page(project_id: str, tab: str = "chronograph") -> HTMLResponse:
+    async def project_page(project_id: str, tab: str = "timeline") -> HTMLResponse:
         try:
             project = SandboxProject.open(cfg.sandbox_root, project_id)
         except SandboxError as e:
@@ -63,9 +63,9 @@ def create_app(config: Config | None = None) -> FastAPI:
         status = project.read_json(P.STATUS) if project.exists(P.STATUS) else {}
         graph = _load_graph(project)
         wiki_model = project.read_json(P.WIKI_MODEL) if project.exists(P.WIKI_MODEL) else None
-        allowed = {"chronograph", "blocks", "agent", "wiki"}
+        allowed = {"timeline", "story_cells", "pipeline", "wiki"}
         if tab not in allowed:
-            tab = "chronograph"
+            tab = "timeline"
         tpl = env.get_template("project.html")
         return HTMLResponse(
             tpl.render(

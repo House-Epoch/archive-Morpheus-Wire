@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Lucid Lines — Project Selection</title>
+  <title>Story Atom — Project Selection</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body class="shell">
@@ -11,8 +11,8 @@
     <div class="brand">
       <span class="brand-mark">LL</span>
       <div>
-        <strong>Lucid Lines</strong>
-        <span class="brand-sub">Story Atom engine</span>
+        <strong>Story Atom</strong>
+        <span class="brand-sub">Project sandbox</span>
       </div>
     </div>
     <nav class="topnav">
@@ -24,7 +24,7 @@
   <main class="layout">
     <section class="card wide" id="projects">
       <h1>Project selection</h1>
-      <p class="lede">Open an existing sandbox or create a new intake. Surfaces: writer (chronograph · story blocks · lucid agent) and wiki.</p>
+      <p class="lede">Open an existing sandbox or create a new intake.</p>
       {% if projects %}
       <table class="project-table">
         <thead>
@@ -47,7 +47,7 @@
             <td>{{ p.phase or '—' }}</td>
             <td>{{ p.progress_pct or 0 }}%</td>
             <td class="actions-cell">
-              <a class="btn secondary small" href="/projects/{{ p.project_id }}?tab=chronograph">Writer</a>
+              <a class="btn secondary small" href="/projects/{{ p.project_id }}?tab=timeline">Open</a>
               {% if p.has_wiki %}
               <a class="btn secondary small" href="/projects/{{ p.project_id }}?tab=wiki">Wiki</a>
               {% endif %}

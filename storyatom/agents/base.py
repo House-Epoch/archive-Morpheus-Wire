@@ -78,12 +78,15 @@ class AgentBase:
         return self.read_prompt("scope/full-feature.md")
 
     def build_system(self, role_prompt: str, freedom: str, scope: str) -> str:
+        from storyatom.ingest.excerpts import format_excerpt_system_help
+
         return "\n\n".join(
             [
                 self.read_prompt("output_mandate.md"),
                 self.freedom_text(freedom),
                 self.scope_text(scope),
                 self.read_prompt("context_contract.md"),
+                format_excerpt_system_help(),
                 role_prompt.strip(),
             ]
         )

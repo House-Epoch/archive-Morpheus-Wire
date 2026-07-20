@@ -54,6 +54,24 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
     beats = _load(project, P.GRAPH_BEATS) or {}
     frames = _load(project, P.GRAPH_FRAMES) or {}
 
+    # Mechanically expand excerpt tokens / stamp text from source grid
+    try:
+        from storyatom.ingest.excerpts import ExcerptRegistry, harvest_and_expand
+        from storyatom.ingest.multi import load_grid
+
+        grid = load_grid(project)
+        reg = ExcerptRegistry.from_dict(_load(project, P.SOURCE_EXCERPTS) or {})
+        world, reg = harvest_and_expand(world, grid, reg)
+        story, reg = harvest_and_expand(story, grid, reg)
+        scenes, reg = harvest_and_expand(scenes, grid, reg)
+        beats, reg = harvest_and_expand(beats, grid, reg)
+        frames, reg = harvest_and_expand(frames, grid, reg)
+        reg.fill_texts(grid)
+        project.write_json(P.SOURCE_EXCERPTS, reg.to_dict())
+    except Exception:
+        # Packaging must not fail if excerpt expansion is unavailable
+        pass
+
     remarks: list[dict[str, Any]] = []
     id_map: dict[str, str] = {}
 
