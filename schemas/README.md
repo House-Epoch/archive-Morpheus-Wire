@@ -8,7 +8,7 @@ The northstar **Schema Graph** section is the **final coalesced graph** shape (a
 |------|----------------|
 | `world_graph_example.json` | Phase 1 World Agent → `graph/world.json` (sub_location scaffolds: id+name only) |
 | `cast_graph_example.json` | Phase 3 Cast Agent enrich → `agents/phase_03_enrich/cast/*.json` |
-| `location_graph_example.json` | Phase 3 Location Agent enrich |
+| `location_graph_example.json` | Phase 3 Location Agent enrich (**per sub_location** fan-out; assembled main has zone description + N/S/W/E views) |
 | `prop_graph_example.json` | Phase 3 Prop Agent enrich |
 | `story_graph_example.json` | Phase 2 Story Agent → `graph/story.json` |
 | `scene_graph_example.json` | Phase 4 Scene Agent → `graph/scenes.json` |

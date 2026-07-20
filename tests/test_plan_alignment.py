@@ -223,6 +223,7 @@ class PlanAlignmentTests(unittest.TestCase):
                 "location_id": "loc_9",
                 "interior": "n/a",
                 "exterior": {
+                    "description": "Open timber pier over grey water.",
                     "sub_locations": [
                         {
                             "id": "subloc_pier",
@@ -240,12 +241,26 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertIsNone(enr["interior"])
         self.assertEqual(enr["space_kind"], "exterior_only")
         self.assertEqual(enr["exterior"]["sub_locations"][0]["name"], "pier face")
+        self.assertEqual(enr["exterior"]["description"], "Open timber pier over grey water.")
 
         enr_false = normalize_location_enrichment(
             {"location_id": "loc_8", "interior": False, "exterior": False}
         )
         self.assertIsNone(enr_false["interior"])
         self.assertIsNone(enr_false["exterior"])
+
+    def test_phase3_location_prompt_is_per_sublocation(self) -> None:
+        root = Path(__file__).resolve().parents[1]
+        prompt = (root / "agent_prompts" / "location_prompt.md").read_text(encoding="utf-8")
+        self.assertIn("per sub_location", prompt.lower())
+        self.assertIn("north_view", prompt)
+        self.assertIn("south_view", prompt)
+        self.assertIn("visual objective", prompt.lower())
+        agent = (root / "agent_prompts" / "location_agent.md").read_text(encoding="utf-8")
+        self.assertEqual(prompt, agent)
+        plan = (root / "Story Atom.md").read_text(encoding="utf-8")
+        self.assertIn("per sub_location", plan)
+        self.assertIn("north_view", plan)
 
     def test_frame_interaction_with_and_focal_length(self) -> None:
         frame = normalize_frame(

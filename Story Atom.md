@@ -433,6 +433,14 @@
 
           - yes 
 
+            - north_view
+
+            - south_view
+
+            - west_view
+
+            - east_view
+
           - no
 
             - "n/a"
@@ -442,6 +450,14 @@
         - boolean
 
           - yes 
+
+            - north_view
+
+            - south_view
+
+            - west_view
+
+            - east_view
 
           - no
 

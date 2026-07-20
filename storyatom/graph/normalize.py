@@ -1201,9 +1201,10 @@ def _zone_absent(raw: Any) -> bool:
 
 
 def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
-    """Normalize interior/exterior to {sub_locations: [...]} or null.
+    """Normalize interior/exterior to {description?, sub_locations: [...]} or null.
 
-    Northstar boolean: yes → sub_locations with N/W/E/S views; no → null ("n/a").
+    Northstar Phase 3: boolean yes → sub_locations with N/S/W/E visual objective views;
+    optional zone-level visual overview in `description`; boolean no → null ("n/a").
     """
     if _zone_absent(raw):
         return None
@@ -1215,7 +1216,7 @@ def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
         if not text:
             return None
         sub = _normalize_sub_location({"name": "main", "description": text}, 0, zone)
-        return {"sub_locations": [sub]} if sub else None
+        return {"description": text, "sub_locations": [sub]} if sub else None
 
     if isinstance(raw, list):
         subs = []
@@ -1228,6 +1229,10 @@ def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
 
+    zone_description = ""
+    if isinstance(raw.get("description"), str) and raw["description"].strip():
+        zone_description = raw["description"].strip()
+
     # Already hierarchical
     candidates = raw.get("sub_locations")
     if candidates is None:
@@ -1235,8 +1240,9 @@ def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
     if candidates is None and any(k in raw for k in _CARDINAL_VIEWS):
         # Zone itself is a single sub_location-like dict
         candidates = [raw]
-    if candidates is None and isinstance(raw.get("description"), str) and raw["description"].strip():
-        candidates = [{"name": "main", "description": raw["description"]}]
+        zone_description = zone_description or ""
+    if candidates is None and zone_description:
+        candidates = [{"name": "main", "description": zone_description}]
 
     if not isinstance(candidates, list):
         if isinstance(candidates, dict):
@@ -1249,7 +1255,12 @@ def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
         sub = _normalize_sub_location(item, i, zone)
         if sub:
             subs.append(sub)
-    return {"sub_locations": subs} if subs else None
+    if not subs:
+        return None
+    out: dict[str, Any] = {"sub_locations": subs}
+    if zone_description:
+        out["description"] = zone_description
+    return out
 
 
 def normalize_location_enrichment(enr: dict[str, Any], location: dict[str, Any] | None = None) -> dict[str, Any]:

@@ -97,7 +97,7 @@
       "properties": {
         "location_id": { "type": "string" },
         "interior": {
-          "description": "null when no interior (boolean no / n/a); else hierarchical sub_locations with N/W/E/S views",
+          "description": "Phase 3: boolean no → null; yes → optional zone description + sub_locations each with N/S/W/E visual objective views",
           "oneOf": [
             { "type": "null" },
             { "type": "boolean", "const": false },
@@ -105,25 +105,20 @@
             {
               "type": "object",
               "properties": {
+                "description": {
+                  "type": "string",
+                  "description": "Optional visual objective overview of the interior zone as a whole"
+                },
                 "sub_locations": {
                   "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": { "type": "string" },
-                      "name": { "type": "string" },
-                      "north_view": { "type": "string" },
-                      "west_view": { "type": "string" },
-                      "east_view": { "type": "string" },
-                      "south_view": { "type": "string" }
-                    }
-                  }
+                  "items": { "$ref": "#/$defs/sub_location_views" }
                 }
               }
             }
           ]
         },
         "exterior": {
+          "description": "Phase 3: boolean no → null; yes → optional zone description + sub_locations with N/S/W/E views",
           "oneOf": [
             { "type": "null" },
             { "type": "boolean", "const": false },
@@ -131,19 +126,13 @@
             {
               "type": "object",
               "properties": {
+                "description": {
+                  "type": "string",
+                  "description": "Optional visual objective overview of the exterior zone as a whole"
+                },
                 "sub_locations": {
                   "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "id": { "type": "string" },
-                      "name": { "type": "string" },
-                      "north_view": { "type": "string" },
-                      "west_view": { "type": "string" },
-                      "east_view": { "type": "string" },
-                      "south_view": { "type": "string" }
-                    }
-                  }
+                  "items": { "$ref": "#/$defs/sub_location_views" }
                 }
               }
             }
@@ -197,6 +186,18 @@
           }
         },
         "notes": { "type": "string" }
+      }
+    },
+    "sub_location_views": {
+      "type": "object",
+      "required": ["name", "north_view", "south_view", "west_view", "east_view"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "north_view": { "type": "string", "description": "Visual objective description" },
+        "south_view": { "type": "string", "description": "Visual objective description" },
+        "west_view": { "type": "string", "description": "Visual objective description" },
+        "east_view": { "type": "string", "description": "Visual objective description" }
       }
     }
   }
