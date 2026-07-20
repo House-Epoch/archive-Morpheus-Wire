@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 
 _BLOCKED_PHASE_RETRY_TARGETS: dict[int, tuple[str, int]] = {
-    1: ("skeleton_generation", 1),
+    1: ("atom_outline", 1),
     2: ("preproduction_build", 3),
     3: ("preproduction_build", 3),
     4: ("reference_build", 4),

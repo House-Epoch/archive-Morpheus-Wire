@@ -41,10 +41,11 @@ listener and has no Supabase Auth/RLS boundary. Access is therefore the host
 filesystem and organization endpoint policy. Do not place the project on a
 publicly shared directory.
 
-## Execution lanes
+## Execution lane
 
-Live-provider execution is the default. It requires an existing local project,
-uses configured providers, and still keeps all persistence local:
+Live-provider execution is the only authoring lane. It requires an existing
+local project, uses configured providers, and still keeps all persistence
+local. There is no offline/smoke/fixture mode.
 
 ```powershell
 python -m pipeline.testbed `
@@ -61,21 +62,6 @@ python -m pipeline.testbed `
   --auto-approve `
   --approval-actor terminal-test-operator
 ```
-
-Smoke must be selected explicitly with either spelling:
-
-```powershell
-python -m pipeline.testbed --smoke
-python -m pipeline.testbed -smoke
-scripts\pipeline_testbed.bat --smoke
-```
-
-Smoke creates a new isolated project under
-`.test-artifacts/pipeline-testbed/<run-id>/project`. It uses fixed structured
-responses, removes live credentials for the duration, installs a hard outbound
-socket guard, writes a local deterministic project cover, and never invokes
-media providers or shared-backend persistence. Supplying `--project-dir`, a
-nonzero `--from-phase`, or `--render` with smoke fails before pipeline work.
 
 ## Phase and media boundaries
 
@@ -105,6 +91,26 @@ python -m pipeline.testbed `
   --render clips `
   --render export
 ```
+
+## Observability
+
+Every live run rolls agent usage into:
+
+- `reports/agent_outputs/*.json` — per-call metrics envelopes (ensemble roles
+  and harvested Story Atom calls)
+- `reports/ensemble_run.json` — `agentCalls`, `usage` token/cost rollup,
+  `storyEngine`, and `storyAtomObservability` harvest summaries
+- `reports/storyatom_usage_<stage>.json` — stage harvest snapshots
+- `story_atom/<project_id>/usage.json` — vendor-native usage ledger
+- `reports/cli_runs/<run-id>/` — stage evidence, terminal events, PDF
+- Central-Docs content-free process log under the project label
+
+Story Atom stages 1 and 3 never leave empty CLI `agentCallCount` values: the
+runner harvests `usage.json` after each successful stage (and on resume).
+
+Paid media remains a separate `--render` step with `--confirm-media-spend`.
+Phase 5 authoring only writes the media plan and may list intentional
+blockers until spend is confirmed.
 
 ## Evidence layout
 

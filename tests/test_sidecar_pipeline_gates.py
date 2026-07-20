@@ -149,7 +149,7 @@ def test_next_pipeline_target_starts_skeleton_when_no_skeleton_exists(tmp_path: 
         _manifest_with_complete_phases(),
         {},
         phase_complete=_phase_complete(set()),
-    ) == ("skeleton_generation", 1)
+    ) == ("atom_outline", 1)
 
 
 def test_next_pipeline_target_waits_for_skeleton_approval(tmp_path: Path) -> None:

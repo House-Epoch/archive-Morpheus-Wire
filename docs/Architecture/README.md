@@ -60,10 +60,10 @@ before any sidecar operation. Missing auth or live-stack readiness is a failing
 live test, never a local-only fallback.
 
 Terminal testbed rule: `python -m pipeline.testbed` is the local terminal-only
-driver for the active graph-v5 path. Live is the default and requires an
-explicit project directory; `--smoke`/`-smoke` selects a newly isolated,
-credential-free, network-blocked Phase 0-5 fixture run. Every invocation writes
-stage evidence plus a local PDF under `reports/cli_runs/<run-id>/` and a
+driver for the active graph-v5 path. Live provider execution is the only
+authoring lane and requires an explicit project directory. There is no
+credential-free, network-blocked Phase 0-5 fixture/smoke mode. Every invocation
+writes stage evidence plus a local PDF under `reports/cli_runs/<run-id>/` and a
 content-free Central-Docs process log. Paid media remains a separate live-only
 `--render` operation subject to existing spend authorization. Exact live model
 I/O remains consent-gated. See

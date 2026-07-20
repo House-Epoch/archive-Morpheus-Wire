@@ -296,6 +296,11 @@ def test_location_entity_surfaces_versioned_spectrum_bundle(tmp_path):
     assert [cell["key"] for cell in artifact["cells"]] == keys
     assert artifact["buildUp"]["available"] is True
     assert artifact["provenance"]["available"] is True
+    assert "spatialPrevisEnabled" in artifact
+    assert "exterior" in artifact["grids"]
+    assert "interior" in artifact["grids"]
+    assert artifact["grids"]["exterior"]["kind"] == "exterior"
+    assert artifact["grids"]["interior"]["kind"] == "interior"
     assert location["directionalCells"] == []
 
 
@@ -336,6 +341,55 @@ def test_location_grid_available_after_cloud_sync_unlinks_local_files(tmp_path):
     assert artifact["mode"] == "shot_spectrum_3x3"
     assert artifact["status"] == "ready"
     assert artifact["primary"]["available"] is True
-    assert artifact["buildUp"]["available"] is True
+    # No rough/build-up was declared or present — spatial card stays pending.
+    assert artifact["buildUp"]["available"] is False
+    # Legacy single ``*_grid.png`` maps into the interior tour slot.
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == grid_rel
+    assert artifact["grids"]["exterior"]["available"] is False
     assert all(cell["available"] for cell in artifact["cells"])
     assert [cell["key"] for cell in artifact["cells"]] == keys
+
+
+def test_location_entity_surfaces_dual_exterior_interior_grids(tmp_path):
+    location_id = "loc_dual_house"
+    base_rel = f"locations/primary/{location_id}.png"
+    exterior_rel = f"locations/{location_id}_exterior_grid.png"
+    interior_rel = f"locations/{location_id}_interior_grid.png"
+    _touch(tmp_path / base_rel)
+    _touch(tmp_path / exterior_rel)
+    _touch(tmp_path / interior_rel)
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Dual House",
+                    "primary_image_path": base_rel,
+                }
+            }
+        },
+    )
+
+    entities = workspace_entities._build_entities(
+        tmp_path,
+        {
+            "locations": [
+                {
+                    "locationId": location_id,
+                    "name": "Dual House",
+                    "primaryImagePath": base_rel,
+                }
+            ]
+        },
+    )
+    location = next(item for item in entities if item["id"] == location_id)
+    artifact = location["locationGrid"]
+
+    assert artifact["grids"]["exterior"]["available"] is True
+    assert artifact["grids"]["exterior"]["relPath"] == exterior_rel
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == interior_rel
+    # Prefer an available photo-grid composite on the legacy primary slot.
+    assert artifact["primary"]["available"] is True
+    assert artifact["primary"]["relPath"] in {exterior_rel, interior_rel}

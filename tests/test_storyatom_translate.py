@@ -211,6 +211,13 @@ def test_translated_graph_passes_evidence_phase_checks(tmp_path: Path) -> None:
     )
 
     write_graph(project_dir, stage1)
+    # Pure translate fixtures do not run SA LLMs; stub usage so phase-1
+    # observability evidence still has an artifact to inspect.
+    usage_dir = project_dir / "story_atom" / "blue_door_fixture"
+    usage_dir.mkdir(parents=True, exist_ok=True)
+    (usage_dir / "usage.json").write_text(
+        json.dumps({"calls": [], "source": "fixture_stub"}), encoding="utf-8"
+    )
     for phase in (0, 1):
         checks = validate_phase(project_dir, phase)
         failed = [item for item in checks if item["status"] != "passed"]

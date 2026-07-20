@@ -79,7 +79,7 @@ function blockedWorker(
   const phase = Math.max(1, Math.min(7, Number(blocked.phase) || 1));
   const [id, targetPhase, name] =
     phase <= 1
-      ? ['skeleton_generation', 1, PIPELINE_WORKER_NAMES.creativeOutline]
+      ? ['atom_outline', 1, PIPELINE_WORKER_NAMES.atomOutline]
       : phase <= 3
         ? ['preproduction_build', 3, PIPELINE_WORKER_NAMES.creativeBuild]
         : phase === 4

@@ -118,14 +118,11 @@ def test_status_ladder_walks_the_six_gates() -> None:
         (_graph(scenes=False), "onboarding"),
         (_graph(), "skeleton_review"),
         (_graph(gates={"outline": "approved"}), "generating_assets"),
-        (_graph(gates={"outline": "approved"}, spatial_built=True), "entity_review"),
-        (
-            _graph(gates={"outline": "approved", "entity": "approved"}, spatial_built=True),
-            "generating_references",
-        ),
+        # Stage 2: spatial ready → reference rendering without entity_review park.
+        (_graph(gates={"outline": "approved"}, spatial_built=True), "generating_references"),
         (
             _graph(
-                gates={"outline": "approved", "entity": "approved"},
+                gates={"outline": "approved"},
                 spatial_built=True,
                 references_rendered=True,
             ),
@@ -133,7 +130,7 @@ def test_status_ladder_walks_the_six_gates() -> None:
         ),
         (
             _graph(
-                gates={"outline": "approved", "entity": "approved", "references": "approved"},
+                gates={"outline": "approved", "references": "approved"},
                 spatial_built=True,
                 references_rendered=True,
             ),
@@ -141,7 +138,7 @@ def test_status_ladder_walks_the_six_gates() -> None:
         ),
         (
             _graph(
-                gates={"outline": "approved", "entity": "approved", "references": "approved"},
+                gates={"outline": "approved", "references": "approved"},
                 spatial_built=True,
                 references_rendered=True,
                 beats_compiled=True,
@@ -152,7 +149,6 @@ def test_status_ladder_walks_the_six_gates() -> None:
             _graph(
                 gates={
                     "outline": "approved",
-                    "entity": "approved",
                     "references": "approved",
                     "script": "approved",
                 },
@@ -166,7 +162,6 @@ def test_status_ladder_walks_the_six_gates() -> None:
             _graph(
                 gates={
                     "outline": "approved",
-                    "entity": "approved",
                     "references": "approved",
                     "script": "approved",
                 },
@@ -181,7 +176,6 @@ def test_status_ladder_walks_the_six_gates() -> None:
             _graph(
                 gates={
                     "outline": "approved",
-                    "entity": "approved",
                     "references": "approved",
                     "script": "approved",
                     "timeline": "approved",
@@ -196,7 +190,7 @@ def test_status_ladder_walks_the_six_gates() -> None:
         (
             _graph(
                 gates={name: "approved" for name in (
-                    "outline", "entity", "references", "script", "timeline", "video",
+                    "outline", "references", "script", "timeline", "video",
                 )},
                 spatial_built=True,
                 references_rendered=True,
@@ -227,7 +221,7 @@ def test_comic_only_ladder_completes_on_rendered_pages() -> None:
     graph = _graph(
         gates={
             name: "approved"
-            for name in ("outline", "entity", "references", "script", "timeline")
+            for name in ("outline", "references", "script", "timeline")
         },
         spatial_built=True,
         references_rendered=True,
@@ -334,18 +328,19 @@ def test_ensemble_renders_video_derives_from_graph_scope_and_config() -> None:
 
 
 def test_next_operation_follows_gate_ladder() -> None:
-    assert ensemble_next_operation(_graph(scenes=False), {}) == ("skeleton_generation", 1)
+    assert ensemble_next_operation(_graph(scenes=False), {}) == ("atom_outline", 1)
     assert ensemble_next_operation(_graph(), {}) is None  # parked at outline review
     assert ensemble_next_operation(_graph(gates={"outline": "approved"}), {}) == (
         "preproduction_build",
         3,
     )
+    # Stage 2 auto-chain: spatial ready → reference_build without entity gate.
     assert ensemble_next_operation(
-        _graph(gates={"outline": "approved", "entity": "approved"}, spatial_built=True), {}
+        _graph(gates={"outline": "approved"}, spatial_built=True), {}
     ) == ("reference_build", 4)
     assert ensemble_next_operation(
         _graph(
-            gates={"outline": "approved", "entity": "approved", "references": "approved"},
+            gates={"outline": "approved", "references": "approved"},
             spatial_built=True,
             references_rendered=True,
         ),
@@ -355,7 +350,6 @@ def test_next_operation_follows_gate_ladder() -> None:
         _graph(
             gates={
                 "outline": "approved",
-                "entity": "approved",
                 "references": "approved",
                 "script": "approved",
             },
@@ -369,7 +363,6 @@ def test_next_operation_follows_gate_ladder() -> None:
         _graph(
             gates={
                 "outline": "approved",
-                "entity": "approved",
                 "references": "approved",
                 "script": "approved",
                 "timeline": "approved",
@@ -383,7 +376,7 @@ def test_next_operation_follows_gate_ladder() -> None:
     ) == ("video_generation", 6)
     complete = _graph(
         gates={name: "approved" for name in (
-            "outline", "entity", "references", "script", "timeline", "video",
+            "outline", "references", "script", "timeline", "video",
         )},
         spatial_built=True,
         references_rendered=True,

@@ -38,8 +38,22 @@ def demo_overrides_dir() -> Path:
 
 
 def project_template_root(app_dir: Path) -> Path:
-    """Return the checked-in project scaffold template."""
-    return app_dir / "pipeline" / "project_template"
+    """Return the checked-in project scaffold template.
+
+    Prefer ``MORPHEUSWIRE_TEMPLATE_ROOT`` only when it points at an existing
+    directory. A stale/typo path (e.g. an old monorepo checkout) must not win
+    over the template shipped with ``app_dir``.
+    """
+    env_raw = str(os.getenv("MORPHEUSWIRE_TEMPLATE_ROOT") or "").strip()
+    if env_raw:
+        env_path = Path(env_raw).expanduser()
+        try:
+            resolved = env_path.resolve()
+        except (OSError, RuntimeError):
+            resolved = env_path
+        if resolved.is_dir():
+            return resolved
+    return (Path(app_dir) / "pipeline" / "project_template").resolve()
 
 
 def looks_like_auth_user_id(value: str | None) -> bool:

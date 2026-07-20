@@ -20,8 +20,15 @@ from pipeline.ensemble.spec import GATE_CONTRACTS_BY_NAME, PIPELINE_ENGINE
 from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree
 
 # Authoring phase (ensemble 0-5) per operation; None = render-only operation.
+# atom_outline runs ensemble phases 0→1 which execute Story Atom 1–4
+# (world/story/enrich/scenes) under the storyatom story engine.
 DIRECT_PHASE_BY_OPERATION = {
-    "skeleton_generation": 1,
+    "atom_outline": 1,
+    "skeleton_generation": 1,  # deprecated alias for in-flight jobs
+    # Stage 2 auto-chain: spatial job then reference render. reference_build
+    # is no longer a human-gate continue_operation (entity park removed).
+    "preproduction_build": 2,
+    "reference_build": None,
     **{
         contract.continue_operation: contract.resume_phase
         for contract in GATE_CONTRACTS_BY_NAME.values()
@@ -30,7 +37,8 @@ DIRECT_PHASE_BY_OPERATION = {
 }
 # Native media render executed after (or instead of) the authoring phase.
 RENDER_BY_OPERATION = {
-    "skeleton_generation": None,
+    "atom_outline": None,
+    "skeleton_generation": None,  # deprecated alias
     "preproduction_build": None,
     "reference_build": "references",
     "script_generation": None,
@@ -39,12 +47,22 @@ RENDER_BY_OPERATION = {
 }
 # UI target-phase fallback (jobs enqueued without an explicit operation).
 OPERATION_BY_UI_TARGET = {
-    1: "skeleton_generation",
+    1: "atom_outline",
     3: "preproduction_build",
     4: "reference_build",
     5: "frame_generation",
     6: "video_generation",
 }
+
+
+def normalize_pipeline_operation(operation: str | None) -> str | None:
+    """Map legacy job keys onto the canonical product operation names."""
+    raw = str(operation or "").strip()
+    if not raw:
+        return None
+    if raw == "skeleton_generation":
+        return "atom_outline"
+    return raw
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -55,9 +73,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--project-id", required=True)
     parser.add_argument("--target-phase", required=True, type=int)
     parser.add_argument("--operation", choices=tuple(DIRECT_PHASE_BY_OPERATION))
-    # Accepted for worker command compatibility; the legacy orchestrator is
-    # retired and never launched.
-    parser.add_argument("--orchestrator-path", type=Path, default=None)
     parser.add_argument("--skeleton-only", action="store_true")
     parser.add_argument("--compat-through-export", action="store_true")
     # Comic scope active: schedule the pages render (and the export that
@@ -71,7 +86,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def _operation(args: argparse.Namespace) -> str | None:
     if args.operation:
-        return args.operation
+        return normalize_pipeline_operation(args.operation)
     return OPERATION_BY_UI_TARGET.get(args.target_phase)
 
 
@@ -175,7 +190,10 @@ async def _main_async(args: argparse.Namespace) -> int:
             flush=True,
         )
         return 0
+    operation = _operation(args) or ""
     for stage_label, command in plan:
+        if operation == "atom_outline":
+            stage_label = f"{stage_label}_atom_outline_story_atom_1_4"
         print(
             f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} label={stage_label}",
             flush=True,
@@ -201,6 +219,7 @@ __all__ = [
     "OPERATION_BY_UI_TARGET",
     "RENDER_BY_OPERATION",
     "build_command_plan",
+    "normalize_pipeline_operation",
     "main",
     "parse_args",
 ]

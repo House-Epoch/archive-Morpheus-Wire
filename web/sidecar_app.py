@@ -53,7 +53,6 @@ from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
-from pipeline.orchestrator import ORCHESTRATOR_PATH
 from pipeline.ensemble.spec import uses_ensemble_engine
 from pipeline.runtime.processes import isolated_process_kwargs
 from pipeline.kernel.workflow_ledger import (
@@ -1239,7 +1238,8 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
 
 
 def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
-    if job_name == "skeleton_generation":
+    if job_name in {"atom_outline", "skeleton_generation"}:
+        # atom_outline = Story Atom stages 1–4 only (stop after scene outline).
         return {"skeleton_only": True}
     if job_name == "script_generation":
         return {}
@@ -1332,12 +1332,11 @@ def _build_pipeline_job_command(
 ) -> list[str]:
     return _sidecar_pipeline_jobs.build_pipeline_job_command(
         executable=sys.executable,
-        orchestrator_path=ORCHESTRATOR_PATH,
         project_id=_current_project_id(),
         target_phase=target_phase,
         operation=operation,
         skeleton_only=skeleton_only,
-        project_dir=_optional_current_project_dir(),
+        project_dir=_current_project_dir(),
     )
 
 

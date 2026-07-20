@@ -86,15 +86,23 @@ PHASE_INPUT_PATTERNS: dict[int, tuple[str, ...]] = {
         "source_files/source_freeze.v1.json",
         "source_files/normalized/*",
         "graph/narrative_graph.v5.json",
+        "story_atom/**/*",
     ),
-    2: ("graph/narrative_graph.v5.json", "reports/agent_outputs/*.json"),
+    2: (
+        "graph/narrative_graph.v5.json",
+        "reports/agent_outputs/*.json",
+        "reports/storyatom_usage_*.json",
+        "story_atom/**/*",
+    ),
     3: (
         "graph/narrative_graph.v5.json",
         "spatial/**/*",
         "reports/agent_outputs/*.json",
+        "reports/storyatom_usage_*.json",
+        "story_atom/**/*",
     ),
-    4: ("graph/narrative_graph.v5.json", "spatial/**/*"),
-    5: ("graph/narrative_graph.v5.json", "spatial/**/*"),
+    4: ("graph/narrative_graph.v5.json", "spatial/**/*", "reports/agent_outputs/*.json"),
+    5: ("graph/narrative_graph.v5.json", "spatial/**/*", "reports/**/*"),
 }
 
 
@@ -292,6 +300,24 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
                 _check("cast coverage", bool(graph.cast), f"count={len(graph.cast)}"),
             )
         )
+        agent_outputs = list((project_dir / "reports" / "agent_outputs").glob("*.json"))
+        storyatom_usage = list(project_dir.glob("story_atom/*/usage.json"))
+        storyatom_snap = list((project_dir / "reports").glob("storyatom_usage_*.json"))
+        # Observability: either in-process ensemble calls or harvested Story Atom usage.
+        # Note: reports/ensemble_run.json is written after all phases complete, so
+        # stage validation must not require it mid-run.
+        obs_ok = bool(agent_outputs) or bool(storyatom_usage) or bool(storyatom_snap)
+        checks.append(
+            _check(
+                "agent observability artifacts",
+                obs_ok,
+                (
+                    f"agent_outputs={len(agent_outputs)} "
+                    f"storyatom_usage={len(storyatom_usage)} "
+                    f"usage_snapshots={len(storyatom_snap)}"
+                ),
+            )
+        )
     if phase >= 2:
         spatial_degraded = graph.spatial_world.status == "failed"
         degraded_report = project_dir / "reports" / "spatial_degraded.json"
@@ -461,9 +487,7 @@ class EvidenceRecorder:
                 "projectDir": str(self.project_dir),
                 "artifactDir": str(self.artifact_dir),
                 "contentPolicy": (
-                    "isolated_smoke_fixture_exact"
-                    if self.mode == "smoke"
-                    else "consent_backed_exact"
+                    "consent_backed_exact"
                     if self.include_content
                     else "content_free_field_inventory"
                 ),

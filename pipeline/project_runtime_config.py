@@ -70,9 +70,13 @@ def story_engine_from_config(config: dict[str, Any]) -> str:
     """Selected stage-1/stage-3 story authoring engine for one project.
 
     The ``MORPHEUSWIRE_STORY_ENGINE`` environment key overrides the
-    onboarding ``storyEngine`` value; both default to the direct ensemble so
-    no project changes behavior without an explicit selection.  This
-    deliberately does NOT read ``pipelineEngine`` — the Studio read models
+    onboarding ``storyEngine`` value.  When neither is set, the default is
+    Story Atom (``storyatom``) — Morpheuswire.io stages 1 and 3 call the
+    vendor story-atom phases via subprocess, then translate into graph-v5.
+    Set ``storyEngine`` / the env key to ``ensemble`` only for the retained
+    in-process authoring lane (unit FakeClient tests and explicit opt-out).
+
+    This deliberately does NOT read ``pipelineEngine`` — the Studio read models
     branch on that key (``pipeline.ensemble.spec.PIPELINE_ENGINE_ALIASES``)
     and story-atom-translated graphs still stamp the ensemble engine id so
     the workspace keeps working.  Unrecognized non-empty values raise instead
@@ -88,7 +92,7 @@ def story_engine_from_config(config: dict[str, Any]) -> str:
         )
         source = "onboarding storyEngine"
     if not raw:
-        return STORY_ENGINE_ENSEMBLE
+        return STORY_ENGINE_STORYATOM
     if raw not in STORY_ENGINES:
         raise ValueError(
             f"unsupported story engine {raw!r} from {source}; "

@@ -47,6 +47,7 @@
   "frameBudget": "auto",
   "mediaStyle": "live_clear",
   "pipeline": "story_upload",
+  "storyEngine": "storyatom",
   "aspectRatio": "16:9",
   "style": [],
   "genre": [],

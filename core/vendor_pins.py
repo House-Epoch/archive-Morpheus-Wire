@@ -10,7 +10,7 @@ the terminal testbed can prove the runtime boundary matches the pinned vendor
 commit.
 
 Every probe here is a pure filesystem read — no git subprocess, no network —
-so the checks remain valid inside the testbed smoke lane, which blocks all
+so the checks remain valid for offline unit tests that block all
 outbound sockets.
 
 Hash rule: pinned artifacts are compared with CRLF folded to LF so results

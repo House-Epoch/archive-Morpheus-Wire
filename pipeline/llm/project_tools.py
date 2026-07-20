@@ -4794,12 +4794,33 @@ def make_project_tool_executor(
         }
 
         # 1. Node property updates (description, state variant text, name...).
+        # Northstar edit tree: graph dirty is the single cascade authority.
         node_before = get_graph_node(project_root, kind, target) or {}
         if updates:
             patch_graph_node(
                 project_root, kind, target, dict(updates), modified_by="morpheus_apply_mode"
             )
             report["steps"].append({"step": "update_node", "ok": True, "fields": sorted(updates)})
+            try:
+                from pipeline.graph.v5.invalidation import mark_dirty
+
+                if is_direct_graph(load_graph_v5(project_root)):
+                    mark_dirty(
+                        project_root,
+                        kind="entity",
+                        target_id=target,
+                        reason="morpheus_entity_edit",
+                        source="update_entity_reference_and_propagate",
+                    )
+                    report["steps"].append({"step": "mark_dirty", "ok": True, "target_id": target})
+            except Exception as dirty_exc:  # noqa: BLE001
+                report["steps"].append(
+                    {
+                        "step": "mark_dirty",
+                        "ok": False,
+                        "error": f"{type(dirty_exc).__name__}: {dirty_exc}"[:200],
+                    }
+                )
 
         # 2. Reference image refresh.
         new_ref_rel = ""

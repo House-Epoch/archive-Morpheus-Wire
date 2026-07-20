@@ -20,9 +20,22 @@ PIPELINE_ENGINE = "ensemble_v0_2_1"
 # projects are stamped with PIPELINE_ENGINE so the selected product contract is
 # explicit instead of being inferred from the graph schema version.
 PIPELINE_ENGINE_ALIASES = frozenset({PIPELINE_ENGINE, "ensemble_v3_1"})
+# atom_outline = Story Atom phases 1–4 (world, story, enrich, scenes).
+# skeleton_generation is a deprecated alias accepted by the worker bridge only.
 PIPELINE_OPERATIONS = frozenset(
     {
-        "skeleton_generation",
+        "atom_outline",
+        "skeleton_generation",  # legacy alias → atom_outline
+        "preproduction_build",
+        "reference_build",
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+    }
+)
+CANONICAL_PIPELINE_OPERATIONS = frozenset(
+    {
+        "atom_outline",
         "preproduction_build",
         "reference_build",
         "script_generation",
@@ -159,9 +172,17 @@ AGENT_PIPELINE: tuple[AgentPipelineNode, ...] = (
 )
 
 
+# Human gate ladder matches northstar Stages 1–6:
+#   Stage1 stop outline → Stage2 (spatial + refs, auto-chained) stop references
+#   → Stage3 stop script → Stage4 stop timeline → Stage5/6 stop video.
+# Legacy ``entity`` / ``preAssetsApprovedAt`` remains a soft compatibility key
+# (auto-stamped when Stage 2 continues into reference_build) and is not a
+# blocking human park.
 GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
     GateContinueContract(
         gate="outline",
+        # studio_gate kept as "skeleton" only for stored UI gate strings;
+        # operation that produces this stop is atom_outline (SA 1–4).
         studio_gate="skeleton",
         approval_key="skeletonApprovedAt",
         stop_after="scene_outline",
@@ -172,17 +193,6 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         requires_approved=(),
     ),
     GateContinueContract(
-        gate="entity",
-        studio_gate="entity_review",
-        approval_key="preAssetsApprovedAt",
-        stop_after="spatial_build",
-        stop_status="entity_review",
-        evidence=("entity_states", "spatial_world", "location_constructs"),
-        continue_operation="reference_build",
-        resume_phase=None,
-        requires_approved=("outline",),
-    ),
-    GateContinueContract(
         gate="references",
         studio_gate="references",
         approval_key="referencesApprovedAt",
@@ -191,7 +201,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("cast_references", "prop_references", "location_views"),
         continue_operation="script_generation",
         resume_phase=3,
-        requires_approved=("outline", "entity"),
+        requires_approved=("outline",),
     ),
     GateContinueContract(
         gate="script",
@@ -202,7 +212,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("beats", "compiled_acts", "continuity_evidence"),
         continue_operation="frame_generation",
         resume_phase=4,
-        requires_approved=("outline", "entity", "references"),
+        requires_approved=("outline", "references"),
     ),
     GateContinueContract(
         gate="timeline",
@@ -213,7 +223,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("six_camera_frames", "selected_timeline_slots"),
         continue_operation="video_generation",
         resume_phase=5,
-        requires_approved=("outline", "entity", "references", "script"),
+        requires_approved=("outline", "references", "script"),
     ),
     GateContinueContract(
         gate="video",
@@ -224,9 +234,13 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("clips_or_pages", "export_plan"),
         continue_operation="export",
         resume_phase=None,
-        requires_approved=("outline", "entity", "references", "script", "timeline"),
+        requires_approved=("outline", "references", "script", "timeline"),
     ),
 )
+
+# Soft Stage-2 mid key (not in GATE_ORDER). Auto-stamped when spatial is ready
+# and reference_build is enqueued so older clients/checkpoints stay valid.
+LEGACY_ENTITY_APPROVAL_KEY = "preAssetsApprovedAt"
 
 GATE_ORDER = tuple(item.gate for item in GATE_CONTRACTS)
 GATE_APPROVAL_KEYS = tuple((item.gate, item.approval_key) for item in GATE_CONTRACTS)

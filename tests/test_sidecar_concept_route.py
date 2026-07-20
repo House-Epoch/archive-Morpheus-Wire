@@ -156,6 +156,7 @@ def test_concept_update_writes_onboarding_pitch_and_runs_followups(tmp_path: Pat
     assert onboarding["mood"] == ["tense", "luminous"]
     assert onboarding["frameBudget"] == 12
     assert onboarding["pipelineEngine"] == "ensemble_v0_2_1"
+    assert onboarding["storyEngine"] == "storyatom"
     assert onboarding["mediaStyle"] == "live_clear"
     assert onboarding["mediaStylePrefix"]
     assert "conceptSubmittedAt" in onboarding

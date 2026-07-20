@@ -3,10 +3,11 @@
 The legacy percent/label engine reads REP checkpoints, ``manifest.md`` and the
 v3/v4 graph — none of which exist for direct ensemble projects. This module
 derives workspace status, progress, and the next pipeline operation purely
-from the graph-v5 gate ladder (``outline → entity → references → script →
-timeline → video``), graph content, and the native media artifact fields
-(``reference_artifact_ids`` / ``camera_views.asset_path`` /
-``image_artifact_id`` / ``clip.status``).
+from the graph-v5 gate ladder. Northstar Stage 2 is a **single** human wait
+after spatial + reference renders (``outline → references → script →
+timeline → video``). The legacy ``entity`` approval key may still exist for
+compatibility and is auto-implied when spatial is ready / refs start, so
+operators no longer park at ``entity_review``.
 """
 
 from __future__ import annotations
@@ -37,9 +38,9 @@ STATUS_PROGRESS = {
 STATUS_MESSAGES = {
     "onboarding": "Setting up your project...",
     "skeleton_review": "Story outline ready for review.",
-    "generating_assets": "Building entities and the spatial world...",
-    "entity_review": "Entities ready for review.",
-    "generating_references": "Rendering entity references...",
+    "generating_assets": "Building spatial world and preparing references...",
+    "entity_review": "Preparing reference rendering...",  # legacy alias; not a park
+    "generating_references": "Rendering cast, prop, and location references...",
     "reference_review": "References ready for review.",
     "generating_script": "Authoring scene beats...",
     "script_review": "Script ready for review.",
@@ -109,10 +110,24 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         (item.get("states") or [{}])[0].get("reference_artifact_ids")
         for item in cast
     )
+
+    def _location_has_reference(item: dict[str, Any]) -> bool:
+        """True when location identity media is present for gate readiness.
+
+        Prefer camera_views.asset_path (walkthrough cells). Fall back to
+        spatial.grid_artifact_ids — MediaRuntime stamps the grid there even
+        when camera_views was empty (common after spatial degrade without
+        descriptive views surviving hydrate).
+        """
+        views = item.get("camera_views") or []
+        if views and all(str(view.get("asset_path") or "").strip() for view in views):
+            return True
+        spatial = item.get("spatial") if isinstance(item.get("spatial"), dict) else {}
+        grids = spatial.get("grid_artifact_ids") or []
+        return any(str(path or "").strip() for path in grids)
+
     location_refs = bool(locations) and all(
-        item.get("camera_views")
-        and all(str(view.get("asset_path") or "").strip() for view in item["camera_views"])
-        for item in locations
+        _location_has_reference(item) for item in locations if isinstance(item, dict)
     )
     # MediaRuntime.render_references() renders prop references too and
     # back-fills states[0].reference_artifact_ids (media_runtime.py), so the
@@ -221,10 +236,11 @@ def ensemble_phase_status(
     elif not approved("outline"):
         status = "skeleton_review"
     elif not facts["spatial_ready"]:
+        # Stage 2 in flight: spatial world (or degrade) not yet stamped.
         status = "generating_assets"
-    elif not approved("entity"):
-        status = "entity_review"
     elif not facts["references_rendered"]:
+        # Northstar Stage 2 continues straight into reference renders —
+        # do not park at entity_review for a second human approval.
         status = "generating_references"
     elif not approved("references"):
         status = "reference_review"
@@ -290,10 +306,12 @@ def ensemble_next_operation(
         return _gate_approved(graph, approvals, gate)
 
     if not facts["has_scenes"]:
-        return ("skeleton_generation", 1)
+        return ("atom_outline", 1)
     if approved("outline") and not facts["spatial_ready"]:
         return ("preproduction_build", 3)
-    if approved("entity") and not facts["references_rendered"]:
+    # Stage 2 auto-chain: after spatial is ready, enqueue refs without a
+    # separate entity_review human stop (entity gate auto-implied).
+    if approved("outline") and facts["spatial_ready"] and not facts["references_rendered"]:
         return ("reference_build", 4)
     if approved("references") and not facts["beats_compiled"]:
         return ("script_generation", 5)

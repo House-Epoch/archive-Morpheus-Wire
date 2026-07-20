@@ -449,7 +449,11 @@ class EnsembleMediaRuntime:
             for cast in graph.cast
             if only is None or cast.cast_id in only
         )
-        total += sum(1 for prop in graph.props if only is None or prop.prop_id in only)
+        total += sum(
+            max(1, len(prop.states))
+            for prop in graph.props
+            if only is None or prop.prop_id in only
+        )
         total += sum(
             1 for location in graph.locations if only is None or location.location_id in only
         )
@@ -478,18 +482,128 @@ class EnsembleMediaRuntime:
             clear_legacy_rows(self.project_dir, "references")
         return report
 
-    def _cast_prompt(self, cast: Any, state: Any) -> str:
-        template = read_prompt_module("shared/R_templates/ref_cast.md")
+    # Northstar cast_reference_handler base preset (Morpheuswire.io.md).
+    _CAST_BASE_PRESET = (
+        "White gray gradient background fullbody image of this character in "
+        "safe undergarments, neutral pose"
+    )
+
+    def _species_anatomy_line(self, cast: Any) -> str:
+        """Pull species anatomy from world.species_records when available."""
+        graph = self._graph()
+        species = ""
+        genotype = dict(getattr(cast, "genotype", None) or {})
+        phenotype = dict(getattr(cast, "phenotype", None) or {})
+        for key in ("species", "Species"):
+            species = str(genotype.get(key) or phenotype.get(key) or "").strip()
+            if species:
+                break
+        if not species or species.lower() in {"human", "person"}:
+            return ""
+        anatomy = ""
+        for record in getattr(graph.world, "species_records", None) or []:
+            if isinstance(record, dict):
+                tag = str(record.get("tag") or record.get("species") or "").strip()
+                if tag.lower() == species.lower():
+                    anatomy = str(record.get("anatomy") or record.get("description") or "").strip()
+                    break
+            else:
+                tag = str(getattr(record, "tag", "") or getattr(record, "species", "") or "").strip()
+                if tag.lower() == species.lower():
+                    anatomy = str(
+                        getattr(record, "anatomy", "") or getattr(record, "description", "") or ""
+                    ).strip()
+                    break
+        if anatomy:
+            return f"Species: {species} ({anatomy}). Honor this anatomy as the biological baseline."
+        return f"Species: {species}. Treat this as the biological baseline."
+
+    def _most_used_cast_state(self, cast: Any) -> Any | None:
+        """Pick the age/wardrobe state most bound on frames (northstar base_cast_build).
+
+        Falls back to ``states[0]`` when the graph has no frame bindings yet
+        (typical at Stage 2 reference generation before beats exist).
+        """
+        states = list(getattr(cast, "states", None) or [])
+        if not states:
+            return None
+        by_id = {str(state.state_id): state for state in states if getattr(state, "state_id", None)}
+        counts: dict[str, int] = {}
+        for frame in getattr(self._graph(), "frames", None) or []:
+            for binding in getattr(frame, "cast_states", None) or []:
+                if str(getattr(binding, "entity_id", "") or "") != str(cast.cast_id):
+                    continue
+                state_id = str(getattr(binding, "state_id", "") or "").strip()
+                if state_id in by_id:
+                    counts[state_id] = counts.get(state_id, 0) + 1
+        if not counts:
+            return states[0]
+        best_id = max(counts.items(), key=lambda item: (item[1], item[0]))[0]
+        return by_id.get(best_id, states[0])
+
+    def _cast_prompt(
+        self,
+        cast: Any,
+        state: Any,
+        *,
+        kind: str = "base",
+    ) -> str:
+        """Assemble cast reference prompts per image_handlers.cast_reference_handler.
+
+        * ``kind="base"`` — identity-only fullbody undergarments on a white/gray
+          gradient (zimage / p-image chain). Wardrobe is intentionally omitted.
+        * ``kind="state"`` — wardrobe + physiological deltas for one age state,
+          intended for img2img against the approved base composite.
+        """
         _, style = self._style()
-        identity = _fields_line(dict(cast.genotype))
-        phenotype = _fields_line(dict(cast.phenotype))
+        world = self._graph().world
+        identity = _fields_line(dict(cast.genotype or {}))
+        phenotype = _fields_line(dict(cast.phenotype or {}))
+        subject = f"{cast.name or cast.cast_id} — {identity}; {cast.age}; {phenotype}".strip(" —;")
+        species_line = self._species_anatomy_line(cast)
+
+        if kind == "base":
+            lines = [
+                f"{self._CAST_BASE_PRESET}. Style: {style}.",
+                f"Subject: {subject}.",
+            ]
+            if species_line:
+                lines.append(species_line)
+            era = str(getattr(world, "era", "") or "").strip()
+            advancements = str(getattr(world, "advancements", "") or "").strip()
+            if era:
+                lines.append(f"Era: {era}.")
+            if advancements:
+                lines.append(f"Advancements: {advancements}.")
+            lines.append(
+                "Identity pass only: no authored wardrobe state, costume variant, "
+                "injury, dirt, wetness, blood, carried prop, held object, or scene action. "
+                "Single subject, head-to-toe, front three-quarter view, soft even lighting. "
+                "Must read clearly at small sizes."
+            )
+            return "\n".join(lines)
+
+        # State / age-state build — wardrobe + physiological deltas.
         wardrobe = _fields_line(dict(state.wardrobe)) if state is not None else ""
         lines = [
-            template.splitlines()[0].replace("{style_token_qualities}", style),
-            f"Subject: {cast.name or cast.cast_id} — {identity}; {cast.age}; {phenotype}.",
+            f"Character state reference conditioned on the base identity composite. Style: {style}.",
+            f"Subject: {subject}. Preserve identity from the provided base reference image.",
         ]
-        if state is not None and wardrobe:
-            lines.append(f'Wardrobe state "{state.state_id}": {wardrobe}.')
+        if species_line:
+            lines.append(species_line)
+        if state is not None:
+            label = str(getattr(state, "label", "") or state.state_id).strip()
+            if wardrobe:
+                lines.append(f'Wardrobe state "{label}": {wardrobe}.')
+            appearance = str(getattr(state, "appearance_delta", "") or "").strip()
+            if appearance:
+                lines.append(f"Physiological / appearance delta: {appearance}.")
+            description = str(getattr(state, "description", "") or "").strip()
+            if description:
+                lines.append(f"State description: {description}.")
+            trigger = str(getattr(state, "trigger", "") or "").strip()
+            if trigger:
+                lines.append(f"State trigger: {trigger}.")
         lines.append(
             "Neutral pose, full body, front three-quarter view, flat even lighting, "
             "plain neutral background. Must read clearly at small sizes."
@@ -509,7 +623,14 @@ class EnsembleMediaRuntime:
         for cast in graph.cast:
             if only is not None and cast.cast_id not in only:
                 continue
-            base_state = cast.states[0] if cast.states else None
+            # Northstar base_cast_build: identity base uses the most-used age
+            # state for physiology context, then wardrobe states render after.
+            base_state = self._most_used_cast_state(cast)
+            variant_states = [
+                state
+                for state in cast.states
+                if base_state is None or state.state_id != base_state.state_id
+            ]
             if progress:
                 progress.start(kind="cast", item_id=cast.cast_id, action="reference")
             composite_rel = f"cast/composites/{cast.cast_id}_ref.png"
@@ -532,7 +653,7 @@ class EnsembleMediaRuntime:
                     output = await handler.generate(
                         CastImageInput(
                             cast_id=cast.cast_id,
-                            prompt=self._cast_prompt(cast, base_state),
+                            prompt=self._cast_prompt(cast, base_state, kind="base"),
                             media_style=media_style,
                             output_dir=self.project_dir,
                         )
@@ -554,8 +675,8 @@ class EnsembleMediaRuntime:
                     status="succeeded",
                     path=composite_rel,
                 )
-            # Per-state wardrobe variants beyond the base state.
-            for state in cast.states[1:]:
+            # Per-state wardrobe variants after the approved base (img2img).
+            for state in variant_states:
                 variant_rel = f"cast/variants/{cast.cast_id}_{state.state_id}.png"
                 variant = self.project_dir / variant_rel
                 if progress:
@@ -570,7 +691,7 @@ class EnsembleMediaRuntime:
                         output = await handler.generate(
                             CastImageInput(
                                 cast_id=cast.cast_id,
-                                prompt=self._cast_prompt(cast, state),
+                                prompt=self._cast_prompt(cast, state, kind="state"),
                                 media_style=media_style,
                                 output_dir=self.project_dir,
                                 # Northstar Stage 2: states render img2img from
@@ -663,6 +784,69 @@ class EnsembleMediaRuntime:
                 prop.states[0].reference_artifact_ids.append(target_rel)
             if progress:
                 progress.finish(kind="prop", item_id=prop.prop_id, status="succeeded", path=target_rel)
+            # Per-state appearance variants beyond the base prop state — same
+            # trickle pattern as cast: base first, then img2img variants when
+            # the base still exists locally (falls back to text-to-image after
+            # cloud unlink).
+            for state in prop.states[1:]:
+                variant_rel = f"props/variants/{prop.prop_id}_{state.state_id}.png"
+                variant = self.project_dir / variant_rel
+                if progress:
+                    progress.start(
+                        kind="prop_state",
+                        item_id=f"{prop.prop_id}:{state.state_id}",
+                        action="reference",
+                    )
+                if force:
+                    self._version_aside(variant)
+                if force or (
+                    not variant.exists() and variant_rel not in state.reference_artifact_ids
+                ):
+                    delta = str(getattr(state, "appearance_delta", "") or "").strip()
+                    state_desc = str(getattr(state, "description", "") or "").strip()
+                    state_label = str(getattr(state, "label", "") or state.state_id).strip()
+                    prompt = (
+                        template.splitlines()[0].replace("{style_token_qualities}", style)
+                        + f"\nSubject: {prop.name or prop.prop_id} — {prop.appearance}. "
+                        + f"Function: {prop.function}."
+                        + f'\nState "{state_label}": {state_desc or delta or state.state_id}.'
+                        + "\nIsolated on plain neutral background, three-quarter view, even lighting."
+                    )
+                    handler = self._handler("cast_image")
+                    async with handler:
+                        output = await handler.generate(
+                            CastImageInput(
+                                cast_id=prop.prop_id,
+                                prompt=prompt,
+                                media_style=media_style,
+                                output_dir=self.project_dir,
+                                base_image=target if target.exists() else None,
+                                output_path=variant,
+                            )
+                        )
+                    if not output.image_path:
+                        report.failures.append(f"prop:{prop.prop_id}:{state.state_id}")
+                        if progress:
+                            progress.finish(
+                                kind="prop_state",
+                                item_id=f"{prop.prop_id}:{state.state_id}",
+                                status="failed",
+                                error_type="empty_output",
+                            )
+                        continue
+                    self._relocate(Path(output.image_path), variant)
+                    report.rendered.append(variant_rel)
+                else:
+                    report.skipped.append(variant_rel)
+                if variant_rel not in state.reference_artifact_ids:
+                    state.reference_artifact_ids.append(variant_rel)
+                if progress:
+                    progress.finish(
+                        kind="prop_state",
+                        item_id=f"{prop.prop_id}:{state.state_id}",
+                        status="succeeded",
+                        path=variant_rel,
+                    )
 
     def _construct_env(self, location: Any) -> tuple[dict[str, Any] | None, str]:
         ref = location.spatial_construct
@@ -718,35 +902,100 @@ class EnsembleMediaRuntime:
                 for item in graph.props
                 if item.prop_id in prop_ids
             )
-            handler = self._handler("location_grid")
-            async with handler:
-                output = await handler.generate(
-                    LocationGridInput(
-                        location_id=location.location_id,
-                        prompt=(
-                            f"{location.name or location.location_id} — {location.description} — "
-                            f"era {graph.world.era}, {graph.world.advancements}. "
-                            f"Story use: {scene_detail or 'approved location node only'} "
-                            f"Required physical details: {prop_detail or 'none declared'}. "
-                            + (
-                                "Spatial3D unavailable: derive all nine coherent views from these approved "
-                                "location-node details; preserve layout identity across the grid."
-                                if graph.spatial_world.status == "failed"
-                                else "Preserve the supplied Spatial3D construct across all nine views."
-                            )
-                        ),
-                        template_type=(
+            # Text seed for location prompts / optional Media3D rough.
+            location_seed = {
+                "name": location.name or location.location_id,
+                "description": location.description or "",
+                "structures": list(getattr(location.spatial, "structures", None) or []),
+                "size": str(getattr(location.spatial, "size", "") or ""),
+                "classification": location.classification or "",
+            }
+            from pipeline.handlers.location_grid import location_previs_enabled
+            from pipeline.spatial.preferred_path import preferred_spatial_enabled
+
+            spatial_active = preferred_spatial_enabled() and location_previs_enabled()
+            # Non-spatial bypass: base still (p-image) then dual nano-banana
+            # grids (exterior + interior) conditioned on base + grid_guide.
+            base_path = self.project_dir / f"locations/primary/{location.location_id}.png"
+            alt_base = self.project_dir / f"locations/{location.location_id}_base.png"
+            if alt_base.is_file() and not base_path.is_file():
+                base_path = alt_base
+            if not spatial_active and (force or not base_path.is_file()):
+                base_path.parent.mkdir(parents=True, exist_ok=True)
+                base_handler = self._handler("cast_image")
+                async with base_handler:
+                    from pipeline.handlers.models import CastImageInput
+
+                    base_out = await base_handler.generate(
+                        CastImageInput(
+                            cast_id=location.location_id,
+                            prompt=(
+                                f"Empty establishing still of location "
+                                f"{location.name or location.location_id}. "
+                                f"{location.description or ''} "
+                                f"Era {graph.world.era}. {graph.world.advancements}. "
+                                "No people, clear architecture and set dressing, "
+                                "single coherent view, photoreal production design."
+                            ),
+                            media_style=media_style,
+                            output_dir=self.project_dir,
+                            output_path=base_path,
+                        )
+                    )
+                if base_out.image_path and Path(base_out.image_path) != base_path:
+                    self._relocate(Path(base_out.image_path), base_path)
+            base_prompt = (
+                f"{location.name or location.location_id} — {location.description} — "
+                f"era {graph.world.era}, {graph.world.advancements}. "
+                f"Story use: {scene_detail or 'approved location node only'} "
+                f"Required physical details: {prop_detail or 'none declared'}. "
+                + (
+                    "Derive all nine coherent views from these approved location-node "
+                    "details; preserve layout identity across the grid."
+                    if not spatial_active or graph.spatial_world.status == "failed"
+                    else "Preserve the supplied Spatial3D construct across all nine views."
+                )
+            )
+            location_seed = {
+                **location_seed,
+                "description": location.description or "",
+            }
+            # Spatial-off plan: generate exterior then interior photo grids.
+            # Spatial-on: single previs-conditioned composite (legacy path).
+            grid_jobs: list[tuple[str, str]] = (
+                [("exterior", "exterior"), ("interior", "interior")]
+                if not spatial_active
+                else [
+                    (
+                        "",
+                        (
                             "interior"
                             if any(v.view_class == "interior" for v in location.camera_views)
                             else "exterior"
                         ),
-                        media_style=media_style,
-                        output_dir=self.project_dir,
-                        construct_env=env,
-                        construct_hash=construct_hash,
                     )
-                )
-            if not output.image_path:
+                ]
+            )
+            handler = self._handler("location_grid")
+            outputs = []
+            async with handler:
+                for grid_role, template_type in grid_jobs:
+                    output = await handler.generate(
+                        LocationGridInput(
+                            location_id=location.location_id,
+                            prompt=base_prompt,
+                            template_type=template_type,
+                            grid_role=grid_role,
+                            media_style=media_style,
+                            output_dir=self.project_dir,
+                            construct_env=env if spatial_active else None,
+                            construct_hash=construct_hash if spatial_active else "",
+                            location_seed=location_seed,
+                            base_image=base_path if base_path.is_file() else None,
+                        )
+                    )
+                    outputs.append(output)
+            if not any(out.image_path for out in outputs):
                 report.failures.append(f"location:{location.location_id}")
                 if progress:
                     progress.finish(
@@ -756,25 +1005,69 @@ class EnsembleMediaRuntime:
                         error_type="empty_output",
                     )
                 continue
-            report.rendered.append(self._rel(Path(output.image_path)))
-            grid_artifact = self._rel(Path(output.image_path))
-            if grid_artifact not in location.spatial.grid_artifact_ids:
-                location.spatial.grid_artifact_ids.append(grid_artifact)
-            # Deterministic cell -> camera-view attachment: sorted variant cells
-            # cycle across the nine walkthrough views so every view carries a
-            # rendered reference and media_plan._refs stops seeing blanks.
-            variants = [
-                self._rel(Path(path)) for _, path in sorted(output.variant_paths.items())
-            ]
-            rough_rel = (
-                self._rel(Path(output.rough_grid_path)) if output.rough_grid_path else ""
+            for output in outputs:
+                if not output.image_path:
+                    report.failures.append(
+                        f"location:{location.location_id}:{output.grid_role or 'grid'}"
+                    )
+                    continue
+                report.rendered.append(self._rel(Path(output.image_path)))
+                grid_artifact = self._rel(Path(output.image_path))
+                if grid_artifact not in location.spatial.grid_artifact_ids:
+                    location.spatial.grid_artifact_ids.append(grid_artifact)
+            # Prefer interior cells for camera_view attachment (canonical spectrum
+            # keys); fall back to exterior / single-grid variants.
+            interior_out = next(
+                (o for o in outputs if (o.grid_role or "") == "interior" and o.variant_paths),
+                None,
             )
+            exterior_out = next(
+                (o for o in outputs if (o.grid_role or "") == "exterior" and o.variant_paths),
+                None,
+            )
+            primary_out = interior_out or next((o for o in outputs if o.variant_paths), None) or outputs[0]
+            variants = [
+                self._rel(Path(path)) for _, path in sorted(primary_out.variant_paths.items())
+            ]
+            if exterior_out and exterior_out is not primary_out:
+                # Keep exterior cells on the location artifact list for Studio dual cards.
+                for path in exterior_out.variant_paths.values():
+                    rel = self._rel(Path(path))
+                    if rel not in location.spatial.grid_artifact_ids:
+                        location.spatial.grid_artifact_ids.append(rel)
+            rough_rel = (
+                self._rel(Path(primary_out.rough_grid_path))
+                if primary_out.rough_grid_path
+                else ""
+            )
+            # Spatial-degrade / hydrate races can leave camera_views empty even
+            # after a grid render. Seed descriptive views so asset stamps and
+            # the ensemble references gate (camera_views.asset_path) can close.
+            if not location.camera_views:
+                from pipeline.spatial.location_views import build_descriptive_views
+
+                location.camera_views = build_descriptive_views(
+                    location.location_id,
+                    label=location.name or location.location_id,
+                    description=location.description,
+                )
             for index, view in enumerate(location.camera_views):
-                if variants:
-                    view.asset_path = variants[index % len(variants)]
+                view_variants = variants
+                if exterior_out and getattr(view, "view_class", "") == "exterior":
+                    view_variants = [
+                        self._rel(Path(path))
+                        for _, path in sorted(exterior_out.variant_paths.items())
+                    ] or variants
+                if view_variants:
+                    view.asset_path = view_variants[index % len(view_variants)]
                 else:
-                    view.asset_path = grid_artifact
+                    view.asset_path = self._rel(Path(primary_out.image_path)) if primary_out.image_path else ""
                 view.untagged_asset_path = rough_rel or view.asset_path
+            grid_artifact = (
+                self._rel(Path(primary_out.image_path))
+                if primary_out.image_path
+                else f"locations/{location.location_id}_grid.png"
+            )
             if progress:
                 progress.finish(
                     kind="location",
@@ -1600,7 +1893,7 @@ RENDER_OPERATIONS = ("references", "frames", "clips", "pages", "export")
 def run_render_operation(pipeline: Any, operation: str, **kwargs: Any) -> MediaRenderReport:
     """Synchronous entry point used by the ensemble CLI/worker bridge."""
     runtime = EnsembleMediaRuntime(pipeline)
-    # Opt-in dirty scoping: never the default, so the smoke lane's full
+    # Opt-in dirty scoping: never the default, so a full
     # renders (and its stage-check/agent-call assertions) are untouched.
     dirty_only = bool(kwargs.get("dirty_only", False))
     if operation == "references":

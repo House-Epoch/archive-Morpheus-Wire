@@ -5525,6 +5525,8 @@
 .nav-project-meta {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -5535,6 +5537,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: min(280px, 28vw);
 }
 
 .nav-back-btn {
@@ -5565,16 +5568,28 @@
   align-items: center;
   justify-content: center;
   min-height: 34px;
+  max-width: min(420px, 46vw);
   padding: 0 14px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  font-family: 'Geist', 'Manrope', 'Space Grotesk', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Studio center pill shows project name (replaces stage-status copy). */
+.nav-project-name-pill {
+  color: var(--text-primary, #f4f6fa);
+  font-size: 13px;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: 0.01em;
 }
 
 .nav-profile-menu {
@@ -5589,56 +5604,156 @@
   height: 56px;
 }
 
-.nav-credits-badge {
-  min-height: 16px;
-  max-width: 58px;
+/* Top-bar wallet — credits in wallet only (project selection + studio) */
+.nav-credits-wallet {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
   flex: 0 0 auto;
-  padding: 0 6px;
+  min-height: 34px;
+  padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid rgba(52, 211, 153, 0.24);
-  background: rgba(52, 211, 153, 0.055);
-  color: #86efac;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 8.5px;
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.12), rgba(52, 211, 153, 0.05));
+  color: #ecfdf5;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0;
+  letter-spacing: 0.01em;
   line-height: 1;
   white-space: nowrap;
   user-select: none;
   font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 140ms ease, background 140ms ease;
 }
 
-button.nav-credits-badge {
+button.nav-credits-wallet {
   cursor: pointer;
 }
 
-.nav-credits-badge span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+button.nav-credits-wallet:hover {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.18), rgba(52, 211, 153, 0.08));
 }
 
-button.nav-credits-badge:hover {
-  border-color: rgba(52, 211, 153, 0.5);
-  background: rgba(52, 211, 153, 0.11);
-  color: #bbf7d0;
-}
-
-.nav-profile-menu .nav-credits-badge {
-  min-height: 15px;
-  max-width: 52px;
-  margin-top: -8px;
-  position: relative;
-  z-index: 2;
-  transform: translateY(6px);
-}
-
-.nav-credits-badge:focus-visible {
+.nav-credits-wallet:focus-visible {
   outline: 2px solid rgba(52, 211, 153, 0.55);
   outline-offset: 3px;
+}
+
+.nav-credits-wallet.is-low {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.14), rgba(251, 191, 36, 0.05));
+}
+
+.nav-credits-wallet.is-empty {
+  border-color: rgba(248, 113, 113, 0.38);
+  background: linear-gradient(180deg, rgba(248, 113, 113, 0.12), rgba(248, 113, 113, 0.04));
+  color: #fecaca;
+}
+
+.nav-credits-wallet.is-loading {
+  opacity: 0.82;
+}
+
+.nav-credits-wallet-icon {
+  color: #86efac;
+  flex: 0 0 auto;
+}
+
+.nav-credits-wallet-value {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+/* Project studio — running spend tracker for the open project */
+.nav-project-spend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  margin-top: 4px;
+  padding: 4px 10px 4px 5px;
+  border-radius: 12px;
+  border: 1px solid rgba(123, 92, 255, 0.34);
+  background:
+    linear-gradient(135deg, rgba(123, 92, 255, 0.14), transparent 60%),
+    rgba(16, 18, 28, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  color: #e9e4ff;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  line-height: 1.05;
+  white-space: nowrap;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+
+button.nav-project-spend {
+  cursor: pointer;
+}
+
+button.nav-project-spend:hover {
+  border-color: rgba(167, 139, 250, 0.55);
+  transform: translateY(-1px);
+}
+
+.nav-project-spend:focus-visible {
+  outline: 2px solid rgba(167, 139, 250, 0.65);
+  outline-offset: 2px;
+}
+
+.nav-project-spend.has-spend {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.nav-project-spend.is-loading {
+  opacity: 0.85;
+}
+
+.nav-project-spend-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: #ddd6fe;
+}
+
+.nav-project-spend-wallet-icon {
+  /* Match the purple project-spend pill, not the green credits wallet. */
+  color: #ddd6fe;
+  flex: 0 0 auto;
+}
+
+.nav-project-spend.has-spend .nav-project-spend-wallet-icon {
+  color: #fde68a;
+}
+
+.nav-project-spend-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.nav-project-spend-unit {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.78;
+  text-transform: lowercase;
+}
+
+.nav-project-spend-used {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  color: rgba(214, 211, 255, 0.78);
 }
 
 .nav-profile-trigger {
@@ -6077,6 +6192,204 @@ button.nav-credits-badge:hover {
 
 .nav-continue-btn {
   min-width: 132px;
+}
+
+/* ------------------------------------------------------------------ */
+/* ProgressButton — hollow TEXT fills (chrome never paints progress)   */
+/* ------------------------------------------------------------------ */
+
+.progress-button {
+  --progress-button-fill: 0%;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* Wide enough for "~30min wait" when scripting rotates the wait estimate. */
+  min-width: 158px;
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: #f5f5f5;
+  cursor: default;
+  overflow: visible;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease,
+    transform 160ms ease;
+}
+
+.progress-button-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.1em;
+  /* Match site UI / .btn-accent (body inherits Manrope; headings Space Grotesk). */
+  font-family: 'Geist', 'Manrope', 'Space Grotesk', system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* Keep "~10min wait" / "~30min wait" readable (not fully uppercase). */
+.progress-button-label .progress-button-fill-text.is-wait-estimate {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hollow text that fills solid left→right — progress lives only here. */
+.progress-button-fill-text {
+  position: relative;
+  display: inline-block;
+}
+
+.progress-button-fill-text-outline {
+  color: transparent;
+  -webkit-text-stroke: 1.15px rgba(245, 245, 245, 0.62);
+  paint-order: stroke fill;
+}
+
+.progress-button-fill-text-solid {
+  position: absolute;
+  inset: 0 auto 0 0;
+  overflow: hidden;
+  white-space: nowrap;
+  width: 0;
+  transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.progress-button-fill-text-solid > span {
+  display: inline-block;
+  color: #fafafa;
+  -webkit-text-stroke: 0;
+}
+
+.progress-button-solid-text {
+  letter-spacing: 0.06em;
+}
+
+.progress-button-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #f5f5f5;
+}
+
+/* In-progress: quiet transparent chrome; only hollow text fills. */
+.progress-button--progress {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Approve ready — inverted solid pill. */
+.progress-button--approve {
+  border-color: rgba(250, 250, 250, 0.88);
+  background: linear-gradient(180deg, #f7f7f8 0%, #e8e8ea 100%);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.progress-button--approve .progress-button-solid-text {
+  color: #0a0a0b;
+}
+
+.progress-button--approve.is-clickable {
+  cursor: pointer;
+}
+
+.progress-button--approve.is-clickable:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.progress-button--approve.is-clickable:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Failure — red RETRY (prefer not to hit this; pipeline should heal). */
+.progress-button--retry {
+  border-color: rgba(248, 113, 113, 0.72);
+  background: linear-gradient(180deg, rgba(127, 29, 29, 0.92), rgba(69, 10, 10, 0.96));
+  box-shadow: 0 12px 28px rgba(80, 12, 12, 0.35);
+  cursor: pointer;
+}
+
+.progress-button--retry .progress-button-solid-text {
+  color: #fecaca;
+  letter-spacing: 0.06em;
+}
+
+.progress-button--retry.is-clickable:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(252, 165, 165, 0.9);
+  box-shadow: 0 16px 36px rgba(100, 16, 16, 0.42);
+}
+
+.progress-button--retry.is-clickable:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Produce export when film is ready. */
+.progress-button--export.is-clickable {
+  cursor: pointer;
+  border-color: rgba(255, 210, 210, 0.55);
+  background: linear-gradient(180deg, #f6d5d5 0%, #e8a4a4 100%);
+  box-shadow: 0 10px 28px rgba(104, 28, 28, 0.28);
+}
+
+.progress-button--export.is-clickable .progress-button-solid-text {
+  color: #2a1010;
+}
+
+.progress-button--export.is-clickable:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 34px rgba(104, 28, 28, 0.34);
+}
+
+.progress-button.is-idle:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.progress-button.is-busy {
+  cursor: wait;
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(18, 18, 20, 0.55);
+}
+
+.progress-button.is-busy .progress-button-solid-text,
+.progress-button.is-busy .progress-button-busy {
+  color: #f5f5f5;
+}
+
+.progress-button--retry.is-busy {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(69, 10, 10, 0.75);
+}
+
+.progress-button--retry.is-busy .progress-button-busy {
+  color: #fecaca;
+}
+
+.progress-button:focus-visible {
+  outline: 2px solid rgba(250, 250, 250, 0.55);
+  outline-offset: 3px;
+}
+
+.progress-button--retry:focus-visible {
+  outline-color: rgba(252, 165, 165, 0.75);
 }
 
 .nav-export-btn {
@@ -8495,9 +8808,262 @@ button.nav-credits-badge:hover {
 }
 
 .entity-grid-cast {
-  /* Five cast cards per row (smaller cards). minmax(0, 1fr) lets them shrink
-     below their content width so exactly five fit without overflow. */
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* Cast cards are base portrait + side state rail — slightly wider tracks. */
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 14px;
+}
+
+/*
+ * Cast member card: keep the base portrait at the usual 9:16 size, and
+ * park a narrow column of state thumbnails beside it. The outer card must
+ * NOT inherit the global .entity-card-cast / .has-image 9:16 lock — that
+ * would squash the rail inside the portrait box. Base owns the ratio;
+ * rail matches base height and scrolls when states overflow.
+ */
+.entity-card.entity-card-cast.entity-card-cast-with-states,
+.entity-card.entity-card-cast.entity-card-cast-with-states.has-image {
+  aspect-ratio: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  overflow: hidden;
+  padding: 0;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+}
+
+.cast-card-layout {
+  /* Base portrait defines height; state rail is pinned to the full base
+     height so overflow-y scroll works even when many states stack. */
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.cast-card-base {
+  position: relative;
+  /* Leave room for the state rail so the 9:16 base keeps classic size. */
+  width: calc(100% - 56px);
+  max-width: 100%;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at top, rgba(255, 255, 255, 0.1), rgba(8, 12, 18, 0.92) 74%),
+    linear-gradient(180deg, rgba(12, 19, 30, 0.96), rgba(8, 12, 18, 0.98));
+}
+
+/* No state rail: base fills the card like a classic cast portrait. */
+.entity-card-cast-with-states:not(:has(.cast-card-states)) .cast-card-base {
+  width: 100%;
+}
+
+/* Name pill + hover overlay live on the base image, not over the rail. */
+.entity-card-cast-with-states .cast-card-base .entity-card-name-pill {
+  max-width: calc(100% - 20px);
+}
+
+.entity-card-cast-with-states .cast-card-base .entity-card-overlay {
+  /* Keep glass overlay inside the base portrait only. */
+  inset: auto 8px 8px 8px;
+}
+
+/* Media fills the base box (same fill treatment as classic cast cards). */
+.entity-card-cast-with-states .cast-card-base .overflow-media-slot,
+.entity-card-cast-with-states .cast-card-base .media-image-wrapper,
+.entity-card-cast-with-states .cast-card-base .media-image,
+.entity-card-cast-with-states .cast-card-base img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  display: block;
+  object-fit: cover;
+  object-position: center center;
+}
+
+.entity-card-cast-with-states:not(.has-image) .cast-card-base {
+  display: flex;
+  flex-direction: column;
+}
+
+.entity-card-cast-with-states:not(.has-image) .cast-card-base .entity-card-empty-state {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  background: var(--bg-tertiary);
+  padding: 12px;
+}
+
+.cast-card-drop-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(59, 212, 160, 0.14), rgba(59, 212, 160, 0.28));
+  border: 2px dashed var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.cast-card-selected-mark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--success);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 4;
+}
+
+/* State rail — stacked thumbs next to base, overflow-y scroll. */
+.cast-card-states {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 56px;
+  min-width: 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px 4px;
+  border-left: 1px solid var(--border-subtle);
+  background: rgba(0, 0, 0, 0.28);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  z-index: 2;
+}
+
+.cast-card-states::-webkit-scrollbar {
+  width: 3px;
+}
+
+.cast-card-states::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+.cast-card-state-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cast-card-state-thumb:hover,
+.cast-card-state-thumb:focus-visible {
+  border-color: var(--accent-border);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+
+.cast-card-state-thumb.has-image {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.cast-card-state-thumb.is-pending,
+.cast-card-state-thumb.is-skipped {
+  opacity: 0.72;
+}
+
+.cast-card-state-thumb .overflow-media-slot,
+.cast-card-state-thumb .media-image-wrapper,
+.cast-card-state-thumb .media-image,
+.cast-card-state-thumb img,
+.cast-card-state-thumb-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  display: block;
+}
+
+.cast-card-state-thumb-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--text-muted);
+  background:
+    radial-gradient(circle at top, rgba(255, 255, 255, 0.06), transparent 70%),
+    var(--bg-tertiary);
+}
+
+.cast-card-state-thumb-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 10px 2px 2px;
+  font-size: 7px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  text-align: center;
+  color: #fff;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.88));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@media (max-width: 1100px) {
+  .entity-grid-cast {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  }
+}
+
+@media (max-width: 780px) {
+  .entity-grid-cast {
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  }
+
+  .cast-card-base {
+    width: calc(100% - 48px);
+  }
+
+  .cast-card-states {
+    width: 48px;
+    min-width: 48px;
+  }
 }
 
 .cast-state-panel {
@@ -8574,6 +9140,303 @@ button.nav-credits-badge:hover {
 
 .entity-grid.entity-grid-locations-base {
   grid-template-columns: 1fr;
+}
+
+/* ──────────────────────────────────────────────────────────────────────
+   Locations tab — Photo (base + exterior + interior grids) vs optional
+   Spatial previs sub-view when spatial build-ups are enabled/available.
+   ────────────────────────────────────────────────────────────────────── */
+.location-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  width: fit-content;
+}
+
+.location-view-toggle-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.location-view-toggle-btn:hover {
+  color: var(--text-primary);
+}
+
+.location-view-toggle-btn.is-active {
+  background: rgba(99, 102, 241, 0.22);
+  color: #e0e7ff;
+  box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.45);
+}
+
+.location-photo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.location-photo-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.location-photo-row-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.location-photo-row-header .location-sublocation-name {
+  color: var(--text-primary);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.location-photo-row-header .location-grid-status {
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  text-transform: uppercase;
+  font-size: 10px;
+}
+
+/* 2:1 split — base is the large 16:9 hero; exterior + interior stack as
+   smaller plates in the narrow column. Grids column height is locked to the
+   base so top and bottom edges stay flush (the 12px gap between grids is
+   taken out of their shared height, so each stays ~16:9). */
+.location-photo-trio {
+  --location-photo-gap: 12px;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--location-photo-gap);
+  width: min(100%, 1280px);
+}
+
+.location-photo-grids {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--location-photo-gap);
+  min-width: 0;
+  min-height: 0;
+  /* Stretch to the flex line height driven by the base plate. */
+  align-self: stretch;
+}
+
+.location-photo-slot {
+  position: relative;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  text-align: left;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+
+.location-photo-base {
+  flex: 2 1 0;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  cursor: pointer;
+  /* Base owns the row height; do not stretch it taller than 16:9. */
+  align-self: flex-start;
+}
+
+.location-photo-grid {
+  /* Equal share of (base height − gap) → top and bottom flush with base.
+     At 2:1 column ratio each half is ~16:9; the inter-grid gap makes them
+     a hair shorter, which keeps the stack from overshooting the base. */
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  align-self: stretch;
+}
+
+.location-photo-slot.is-available:not(:disabled) {
+  cursor: pointer;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.location-photo-slot.is-available:not(:disabled):hover {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+}
+
+.location-photo-slot.is-pending,
+.location-photo-slot:disabled {
+  border-style: dashed;
+  cursor: default;
+}
+
+.location-photo-slot .overflow-media-slot,
+.location-photo-slot .media-image-wrapper,
+.location-photo-slot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.location-photo-base img,
+.location-photo-base .media-image {
+  object-fit: cover;
+  object-position: center center;
+}
+
+.location-photo-grid img,
+.location-photo-grid .media-image {
+  object-fit: cover;
+  object-position: center;
+}
+
+.location-photo-slot-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 28px 12px 12px;
+  background: linear-gradient(180deg, transparent 0%, rgba(5, 8, 14, 0.88) 55%);
+  pointer-events: none;
+}
+
+.location-photo-slot-title {
+  display: block;
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.location-photo-slot-summary {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.location-spatial-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  width: min(100%, 1280px);
+}
+
+.location-spatial-card {
+  position: relative;
+  display: block;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  text-align: left;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+
+.location-spatial-card.is-available {
+  cursor: pointer;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.location-spatial-card.is-available:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+}
+
+.location-spatial-card.is-pending,
+.location-spatial-card:disabled {
+  border-style: dashed;
+  cursor: default;
+}
+
+.location-spatial-card .overflow-media-slot,
+.location-spatial-card .media-image-wrapper,
+.location-spatial-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.location-spatial-card-name {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(7, 12, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  backdrop-filter: blur(10px);
+}
+
+@media (max-width: 960px) {
+  .location-photo-trio {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .location-photo-base {
+    flex: 0 0 auto;
+    width: 100%;
+    align-self: stretch;
+  }
+
+  .location-photo-grids {
+    flex: 0 0 auto;
+    height: auto;
+    align-self: stretch;
+  }
+
+  .location-photo-grid {
+    flex: 0 0 auto;
+    max-height: none;
+    aspect-ratio: 16 / 9;
+  }
 }
 
 /* ──────────────────────────────────────────────────────────────────────
@@ -16528,7 +17391,8 @@ button.outline-section-item {
   }
 
   .entity-grid-cast {
-    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    /* Base + side rail needs a bit more min track than a bare portrait. */
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
   }
 
   .entity-grid-wide {
@@ -16662,11 +17526,25 @@ button.outline-section-item {
     padding: 0 14px;
   }
 
-  .nav-credits-badge {
-    width: auto;
-    min-width: 42px;
-    padding: 0 6px;
+  .nav-credits-wallet {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 11.5px;
   }
+
+  .nav-project-spend {
+    min-height: 30px;
+    max-width: min(160px, 42vw);
+  }
+
+  .nav-project-spend-value {
+    font-size: 12px;
+  }
+
+  .nav-project-name {
+    max-width: min(140px, 28vw);
+  }
+
 
   .nav-inline-error {
     max-width: min(300px, calc(100vw - 24px));

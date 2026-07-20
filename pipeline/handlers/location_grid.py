@@ -35,9 +35,14 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
-from media.paths import location_grid_provenance_path, location_variant_path
+from media.paths import (
+    location_grid_guide_path,
+    location_grid_provenance_path,
+    location_photo_grid_path,
+    location_variant_path,
+)
 from pipeline.spatial.location_contract import (
     CARDINAL_2X2,
     CARDINAL_SPECS,
@@ -117,30 +122,46 @@ def location_grid_mode(template_type: str = "") -> str:
 
 
 def location_previs_enabled() -> bool:
-    """Control variable 2 — attach solid-lit media3d rough grid when True.
+    """Whether solid-lit Media3D / SpatialLang previs conditions the location grid.
 
-    ``MORPHEUSWIRE_LOCATION_PREVIS``: solid_lit|on|1 (default) | off|0|false.
+    Northstar: ``is spatial active?`` — default **off** until spatial outputs
+    improve. When off, locations use the bypass path (base still + nano-banana
+    grid from graph prose, no rough skeleton).
+
+    ``MORPHEUSWIRE_LOCATION_PREVIS``: off|0|false (default) | solid_lit|on|1.
     """
     import os
 
-    raw = (os.getenv("MORPHEUSWIRE_LOCATION_PREVIS") or "solid_lit").strip().lower()
+    try:
+        from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
+
+        ensure_pipeline_visual_standards()
+    except Exception:  # noqa: BLE001
+        pass
+    raw = (os.getenv("MORPHEUSWIRE_LOCATION_PREVIS") or "off").strip().lower()
     return raw not in {"off", "0", "false", "none", "disabled", "text_only"}
 
 
 def location_previs_layout() -> str:
-    """Layout of the solid-lit build-up skeleton (independent of photo grid mode).
+    """Layout of the solid-lit build-up skeleton.
+
+    Northstar (Morpheuswire.io.md location_reference_handler): one 3×3 previs
+    grid conditions nano-banana, then the same grid is split/tagged. Build-up
+    cell keys/angles must match the photo grid — not a separate orbit product.
 
     ``MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT``:
-      * ``orbit`` (default) — 9 direction-facing orbit cameras
-      * ``spectrum`` — legacy scale×height spectrum cameras
-    Photo grid mode (``shot_spectrum_3x3`` / ``cardinal_2x2``) is unchanged.
+      * ``spectrum`` / ``match_photo`` (default) — same shot-spectrum cameras
+        as the final photo grid (wide/mid/close × high/eye/low)
+      * ``orbit`` — legacy direction-ring skeleton (nw_high…top…se_mid); only
+        for experiments; i2i cell semantics will not match photo tags
     """
     import os
 
-    raw = (os.getenv("MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT") or "orbit").strip().lower()
-    if raw in {"spectrum", "shot_spectrum", "shot_spectrum_3x3", "scale"}:
-        return "spectrum"
-    return "orbit"
+    raw = (os.getenv("MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT") or "spectrum").strip().lower()
+    if raw in {"orbit", "orbit_facing", "orbit_facing_3x3", "direction", "cardinal_ring"}:
+        return "orbit"
+    # spectrum | match_photo | photo | default
+    return "spectrum"
 
 
 def location_prompt_density() -> str:
@@ -388,27 +409,31 @@ def _write_grid_provenance(
     variants_dir: Path,
     out: dict[str, dict[str, str]],
     grid_mode: str,
+    grid_role: str = "",
 ) -> None:
     try:
         from .reference_pack import _sha256
 
         digest = _sha256(grid_path)
         if digest:
-            sidecar = variants_dir / Path(location_grid_provenance_path(location_id)).name
-            sidecar.write_text(
-                json.dumps(
-                    {
-                        "location_id": str(location_id),
-                        "grid_primary": grid_path.name,
-                        "grid_sha256": digest,
-                        "grid_mode": grid_mode,
-                        "cut_at": datetime.now(timezone.utc).isoformat(),
-                        "cells": sorted(info["tag"] for info in out.values()),
-                    },
-                    indent=2,
-                ),
-                encoding="utf-8",
-            )
+            role = str(grid_role or "").strip().lower()
+            payload = {
+                "location_id": str(location_id),
+                "grid_primary": grid_path.name,
+                "grid_sha256": digest,
+                "grid_mode": grid_mode,
+                "grid_role": role or None,
+                "cut_at": datetime.now(timezone.utc).isoformat(),
+                "cells": sorted(info["tag"] for info in out.values()),
+            }
+            # Canonical sidecar (interior/default drives Studio spectrum cells).
+            if role in {"", "interior"}:
+                sidecar = variants_dir / Path(location_grid_provenance_path(location_id)).name
+                sidecar.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            # Role-specific sidecar for dual exterior/interior composites.
+            if role in {"exterior", "interior"}:
+                role_sidecar = variants_dir / f"{location_id}_{role}.grid.json"
+                role_sidecar.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     except Exception:  # noqa: BLE001 - provenance is additive; never break the cut
         logger.warning("grid provenance sidecar write failed for %s", location_id, exc_info=True)
 
@@ -430,6 +455,27 @@ def _detect_grid_mode_from_image(grid_path: Path) -> str:
     return location_grid_mode()
 
 
+def _location_grid_project_layout(grid_path: Path) -> tuple[Path, Path]:
+    """Return ``(variants_dir, contact_dir)`` for a location-grid primary.
+
+    Ensemble writes grids at ``locations/{id}_grid.png``; the legacy primary
+    path is ``locations/primary/{id}.png``. Both must land dissected cells in
+    the canonical ``locations/variants/`` directory (see media.paths).
+    """
+    path = Path(grid_path).resolve()
+    parent = path.parent
+    if parent.name == "primary" and parent.parent.name == "locations":
+        locations_dir = parent.parent
+    elif parent.name == "locations":
+        locations_dir = parent
+    else:
+        # Best-effort: treat parent as locations-like.
+        locations_dir = parent
+    variants_dir = locations_dir / "variants"
+    contact_dir = locations_dir.parent / "logs"
+    return variants_dir, contact_dir
+
+
 def extract_location_variants(
     grid_path: Path, location_id: str, *, grid_mode: str | None = None
 ) -> dict[str, dict[str, str]]:
@@ -449,9 +495,8 @@ def extract_spectrum_location_variants(
     Geometry is the photo-target canvas (``_SS_PHOTO_*``) ratio-scaled to the
     returned image size so writer/reader never desync.
     """
-    variants_dir = grid_path.parent.parent / "variants"
+    variants_dir, contact_dir = _location_grid_project_layout(grid_path)
     variants_dir.mkdir(parents=True, exist_ok=True)
-    contact_dir = grid_path.parent.parent.parent / "logs"
 
     out: dict[str, dict[str, str]] = {}
     with Image.open(grid_path) as grid:
@@ -542,11 +587,8 @@ def extract_directional_location_variants(
     still surfaced in the returned ``tag`` regardless of whether the report dir
     is configured (the tag is the canonical variant filename).
     """
-    variants_dir = grid_path.parent.parent / "variants"
+    variants_dir, contact_dir = _location_grid_project_layout(grid_path)
     variants_dir.mkdir(parents=True, exist_ok=True)
-    # Project logs dir for default-on contact logging: the grid lives at
-    # <project>/locations/primary/<id>.png, so logs is two levels up + /logs.
-    contact_dir = grid_path.parent.parent.parent / "logs"
 
     out: dict[str, dict[str, str]] = {}
     with Image.open(grid_path) as grid:
@@ -890,7 +932,16 @@ def _env_from_location_seed(
         degraded = scene_construction_bypassed()
     except Exception:  # noqa: BLE001
         degraded = False
-    if degraded:
+    # Solid-lit Media3D build-up still needs an env when Spatial3D failed /
+    # storyatom left construct empty. Prefer explicit bypass, but also accept a
+    # text/location_seed room when the seed carries real description material —
+    # otherwise Stage-2 locations never emit rough_location_* and the Studio
+    # "3D spatial build-up" card stays permanently pending.
+    has_seed_material = any(
+        bool(str(seed.get(key) or "").strip())
+        for key in ("name", "description", "architecture_style", "size", "atmosphere")
+    ) or bool(seed.get("structures"))
+    if degraded or has_seed_material:
         try:
             from pipeline.spatial.native_mapcog import room_env_from_location
 
@@ -977,7 +1028,8 @@ def render_rough_floorplan_grid(
             return None
 
         if mode == "shot_spectrum_3x3":
-            # Hybrid: photo mode stays spectrum; skeleton defaults to orbit facings.
+            # Single 3×3 contract: skeleton cell keys/angles == photo grid
+            # (spectrum) unless an explicit orbit override is requested.
             if location_previs_layout() == "orbit":
                 return render_rough_orbit_grid(
                     env,
@@ -1723,6 +1775,251 @@ def build_spectrum_grid_prompt(
     return "\n".join(parts)
 
 
+# Northstar bypass cell map (spatial inactive) — equal 3×3 tour sheet.
+# Spectrum keys kept for frame/UI; semantics follow the plan's compass tour.
+_SPATIAL_BYPASS_CELL_PROMPTS: tuple[str, ...] = (
+    "top left: north view, wide angle",
+    "top center: north view, close angle",
+    "top right: west view, wide angle",
+    "middle left: south view, wide angle",
+    "middle center: south view, close angle",
+    "middle right: east view, wide angle",
+    "bottom left: east view, close angle",
+    "bottom center: west view, close angle",
+    "bottom right: top-down view, wide",
+)
+
+# 4K UHD 16:9 guide sheet (white field + 2px equal dividers).
+_GRID_GUIDE_W = 3840
+_GRID_GUIDE_H = 2160
+_GRID_GUIDE_COLS = 3
+_GRID_GUIDE_ROWS = 3
+_GRID_GUIDE_LINE_PX = 2
+_GRID_GUIDE_BG = (255, 255, 255)
+_GRID_GUIDE_LINE = (0, 0, 0)
+
+
+def equal_grid_cell_boxes(
+    width: int,
+    height: int,
+    *,
+    cols: int = 3,
+    rows: int = 3,
+    line_px: int = 2,
+) -> list[tuple[int, int, int, int, int, int]]:
+    """Return ``(col, row, left, top, right, bottom)`` for equal cells + thin gutters.
+
+    Internal dividers only (no outer border). Remainder pixels go to earlier
+    columns/rows so the boxes tile the full canvas exactly.
+    """
+    line_px = max(1, int(line_px))
+    cols = max(1, int(cols))
+    rows = max(1, int(rows))
+    usable_w = max(cols, int(width) - (cols - 1) * line_px)
+    usable_h = max(rows, int(height) - (rows - 1) * line_px)
+    base_w, rem_w = divmod(usable_w, cols)
+    base_h, rem_h = divmod(usable_h, rows)
+    boxes: list[tuple[int, int, int, int, int, int]] = []
+    y = 0
+    for row in range(rows):
+        cell_h = base_h + (1 if row < rem_h else 0)
+        x = 0
+        for col in range(cols):
+            cell_w = base_w + (1 if col < rem_w else 0)
+            boxes.append((col, row, x, y, x + cell_w, y + cell_h))
+            x += cell_w + (line_px if col < cols - 1 else 0)
+        y += cell_h + (line_px if row < rows - 1 else 0)
+    return boxes
+
+
+def ensure_location_grid_guide(
+    project_dir: Path | str,
+    *,
+    width: int = _GRID_GUIDE_W,
+    height: int = _GRID_GUIDE_H,
+    cols: int = _GRID_GUIDE_COLS,
+    rows: int = _GRID_GUIDE_ROWS,
+    line_px: int = _GRID_GUIDE_LINE_PX,
+    force: bool = False,
+) -> Path:
+    """Write/return ``locations/grid_guide.png`` — 4K 16:9 white + 2px grid lines.
+
+    Second image_input on the spatial-off path so the model only paints inside
+    cells and never moves the gutters (northstar mandates).
+    """
+    project_dir = Path(project_dir)
+    out = project_dir / location_grid_guide_path()
+    if out.is_file() and not force:
+        try:
+            with Image.open(out) as existing:
+                if existing.size == (width, height):
+                    return out
+        except Exception:  # noqa: BLE001 - regenerate on any read failure
+            pass
+    out.parent.mkdir(parents=True, exist_ok=True)
+    img = Image.new("RGB", (width, height), _GRID_GUIDE_BG)
+    draw = ImageDraw.Draw(img)
+    usable_w = width - (cols - 1) * line_px
+    usable_h = height - (rows - 1) * line_px
+    base_w, rem_w = divmod(usable_w, cols)
+    base_h, rem_h = divmod(usable_h, rows)
+    x = 0
+    for col in range(cols - 1):
+        cell_w = base_w + (1 if col < rem_w else 0)
+        x += cell_w
+        draw.rectangle([x, 0, x + line_px - 1, height - 1], fill=_GRID_GUIDE_LINE)
+        x += line_px
+    y = 0
+    for row in range(rows - 1):
+        cell_h = base_h + (1 if row < rem_h else 0)
+        y += cell_h
+        draw.rectangle([0, y, width - 1, y + line_px - 1], fill=_GRID_GUIDE_LINE)
+        y += line_px
+    img.save(out, format="PNG", optimize=True)
+    logger.info(
+        "location grid guide written %s (%sx%s line=%spx 3x3)",
+        out,
+        width,
+        height,
+        line_px,
+    )
+    return out
+
+
+def extract_equal_3x3_location_variants(
+    grid_path: Path,
+    location_id: str,
+    *,
+    line_px: int = _GRID_GUIDE_LINE_PX,
+    grid_role: str = "",
+) -> dict[str, dict[str, str]]:
+    """Split a 3×3 sheet with equal cells + thin gutters (matches grid_guide).
+
+    Maps cells to spectrum keys by column/row so Studio/frame lookup stays stable.
+    Exterior dual grids prefix keys (``exterior_wide_high``) so they do not
+    clobber the interior canonical spectrum cells used by the frame pipeline.
+    """
+    variants_dir, contact_dir = _location_grid_project_layout(grid_path)
+    variants_dir.mkdir(parents=True, exist_ok=True)
+    key_by_pos = {pos: key for key, pos in _SPECTRUM_PANEL_ORDER.items()}
+    role = str(grid_role or "").strip().lower()
+    # Interior (or legacy single) owns unprefixed spectrum keys.
+    key_prefix = "exterior_" if role == "exterior" else ""
+    out: dict[str, dict[str, str]] = {}
+    with Image.open(grid_path) as grid:
+        width, height = grid.size
+        # Scale line width with canvas vs 4K guide so gutters track the guide.
+        scaled_line = max(1, round(line_px * (width / float(_GRID_GUIDE_W))))
+        boxes = equal_grid_cell_boxes(
+            width, height, cols=3, rows=3, line_px=scaled_line
+        )
+        for col, row, left, top, right, bottom in boxes:
+            base_key = key_by_pos.get((col, row))
+            if not base_key:
+                continue
+            shot_key = f"{key_prefix}{base_key}"
+            # Small inset keeps residual gutter pixels out of the cell crop.
+            inset = max(0, min(2, (right - left) // 32, (bottom - top) // 32))
+            crop = grid.crop(
+                (left + inset, top + inset, right - inset, bottom - inset)
+            )
+            out_path = variants_dir / Path(location_variant_path(location_id, shot_key)).name
+            crop.save(out_path)
+            tag = out_path.name
+            try:
+                from observability.continuity_report import (
+                    CP_LOCATION_GRID_CUT,
+                    SRC_MECHANICAL,
+                    record_contact,
+                )
+
+                record_contact(
+                    CP_LOCATION_GRID_CUT,
+                    source=SRC_MECHANICAL,
+                    report_dir=contact_dir,
+                    location_id=str(location_id),
+                    direction=shot_key,
+                    shot_key=shot_key,
+                    grid_mode="shot_spectrum_3x3",
+                    cut_geometry="equal_3x3_guide",
+                    grid_role=role or None,
+                    variant=tag,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            out[shot_key] = {"path": str(out_path), "tag": tag}
+
+    _write_grid_provenance(
+        grid_path=grid_path,
+        location_id=location_id,
+        variants_dir=variants_dir,
+        out=out,
+        grid_mode="shot_spectrum_3x3",
+        grid_role=role,
+    )
+    return out
+
+
+def build_spatial_bypass_grid_prompt(
+    *,
+    base_prompt: str,
+    template_type: str = "exterior",
+    media_style: str = "",
+    location_id: str = "",
+    location_seed: dict | None = None,
+) -> str:
+    """Photo grid prompt when SpatialLang/Media3D is inactive (default product).
+
+    Morpheuswire.io.md location_reference_handler → ``is spatial active? no``:
+    tour prompt + continuity mandates; base still (+ grid_guide when present)
+    attached as image_input.
+    """
+    style = (media_style or "").strip() or "the approved project style"
+    seed = location_seed if isinstance(location_seed, dict) else {}
+    name = str(seed.get("name") or location_id or "location").strip()
+    view_kind = "interior" if str(template_type or "").lower().startswith("int") else "exterior"
+    cells = (
+        "[top left: north view: wide angle], "
+        "[top center: north view: close angle], "
+        "[top right: west view: wide angle], "
+        "[middle left: south view: wide angle], "
+        "[middle center cell: south view: close angle], "
+        "[middle right: east view, wide angle], "
+        "[bottom left: east view, close angle], "
+        "[bottom center: west view, close angle], "
+        "[bottom right: top down view, wide]."
+    )
+    # Verbatim continuity rules from Morpheuswire.io.md (spatial-off path).
+    mandates = (
+        "[Mandates: never label cells, never change grid guidelines or move them, "
+        "only generate inside the grid cells, northern views left should match what "
+        "is seen in west, west view left must match what is seen in south, northern "
+        "view right must match what is seen in east identity, southern view left "
+        "must also match eastern identity.]"
+    )
+    seed_view = str(
+        seed.get(view_kind)
+        or seed.get(f"{view_kind}_description")
+        or seed.get("description")
+        or ""
+    ).strip()
+    view_detail = f" {view_kind} visual: {seed_view}." if seed_view else ""
+    return (
+        f"generate a grid image touring a single location, in {style}. "
+        "The grid cells must be coherent view of the same location, the cardinal "
+        "directions are to be inferred to create grounding, assume topleft cell is "
+        "north and then cycle getting different angles per cell of the same "
+        f"environment. Grid is to generate the view by these following descriptions: "
+        f"{cells} "
+        f"The location is {name}. View class: {view_kind}.{view_detail} "
+        f"{base_prompt.strip()} "
+        f"{mandates} "
+        "If a white grid-guide image is attached, it is the FIXED layout template: "
+        "preserve its 2px gutters and 3×3 cell positions exactly; only generate "
+        "photographic content inside the cells. Empty of people."
+    )
+
+
 def build_grid_prompt(
     base_prompt: str,
     template_type: str = "exterior",
@@ -1847,7 +2144,20 @@ class LocationGridHandler(BaseHandler):
         # ── Output path ───────────────────────────────────────
         out_dir = inp.output_dir / "locations"
         out_dir.mkdir(parents=True, exist_ok=True)
-        output_path = out_dir / f"{inp.location_id}_grid.{inp.output_format}"
+        grid_role = str(getattr(inp, "grid_role", "") or "").strip().lower()
+        if grid_role not in {"exterior", "interior", ""}:
+            grid_role = ""
+        # Dual tour sheets: locations/{id}_exterior_grid.png | _interior_grid.png
+        # Legacy single composite: locations/{id}_grid.png
+        output_path = (
+            inp.output_dir
+            / location_photo_grid_path(
+                inp.location_id,
+                view_class=grid_role,
+                suffix=f".{inp.output_format}",
+            )
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
 
         # ── 3D previs conditioning (solid-lit media3d) ─────────
         # Spectrum: 9-cell ~2K stitched skeleton + location text strip.
@@ -1859,7 +2169,13 @@ class LocationGridHandler(BaseHandler):
             location_seed = None
 
         construct_env = inp.construct_env if isinstance(inp.construct_env, dict) else None
-        if construct_env is not None:
+        # Spatial optional: when previs is off, never build Media3D rough skeletons
+        # (northstar location_reference_handler "is spatial active? → no").
+        spatial_previs = location_previs_enabled()
+        if not spatial_previs:
+            construct_env = None
+            rough_grid_path = None
+        elif construct_env is not None:
             rough_grid_path = render_rough_floorplan_grid(
                 None,
                 inp.location_id,
@@ -1900,8 +2216,8 @@ class LocationGridHandler(BaseHandler):
                 base_prompt=inp.prompt,
                 grid_mode=grid_mode,
             )
-        else:
-            # Root or free-standing location: solid-lit rough grid always
+        elif spatial_previs:
+            # Root or free-standing location: solid-lit rough only when spatial on
             rough_grid_path = render_rough_floorplan_grid(
                 inp.floorplan if isinstance(inp.floorplan, dict) else None,
                 inp.location_id,
@@ -1914,17 +2230,26 @@ class LocationGridHandler(BaseHandler):
 
         # ── Assemble grid prompt from template / floorplan ────
         try:
-            grid_prompt = build_grid_prompt(
-                base_prompt=inp.prompt,
-                template_type=inp.template_type,
-                media_style=inp.media_style,
-                floorplan=prompt_floorplan,
-                rough_grid_path=rough_grid_path,
-                cardinal_views=inp.cardinal_views,
-                location_id=inp.location_id,
-                location_seed=location_seed,
-                grid_mode=grid_mode,
-            )
+            if spatial_previs:
+                grid_prompt = build_grid_prompt(
+                    base_prompt=inp.prompt,
+                    template_type=inp.template_type,
+                    media_style=inp.media_style,
+                    floorplan=prompt_floorplan,
+                    rough_grid_path=rough_grid_path,
+                    cardinal_views=inp.cardinal_views,
+                    location_id=inp.location_id,
+                    location_seed=location_seed,
+                    grid_mode=grid_mode,
+                )
+            else:
+                grid_prompt = build_spatial_bypass_grid_prompt(
+                    base_prompt=inp.prompt,
+                    template_type=inp.template_type,
+                    media_style=inp.media_style,
+                    location_id=inp.location_id,
+                    location_seed=location_seed,
+                )
         except ValueError as exc:
             return LocationGridOutput(
                 success=False,
@@ -1953,22 +2278,39 @@ class LocationGridHandler(BaseHandler):
         if inp.seed is not None:
             pred_input["seed"] = inp.seed
 
-        # Pass the rough directional grid as a CONDITIONING reference image so
-        # the model anchors each panel to the intended geometry. nano-banana
-        # takes `image_input` (a list of image URIs) natively. Best effort: an
-        # upload failure degrades gracefully to text-only conditioning.
-        if rough_grid_path is not None and rough_grid_path.exists():
+        # Conditioning images (nano-banana image_input list), send order:
+        #   * spatial on  → Media3D rough skeleton (+ optional base)
+        #   * spatial off → location base still, then locations/grid_guide.png
+        #     (4K 16:9 white + 2px equal 3×3 lines) — plan image_input order
+        condition_paths: list[Path] = []
+        if spatial_previs and rough_grid_path is not None and rough_grid_path.exists():
+            condition_paths.append(Path(rough_grid_path))
+        base_image = Path(inp.base_image) if getattr(inp, "base_image", None) else None
+        if base_image is not None and base_image.is_file() and base_image not in condition_paths:
+            condition_paths.append(base_image)
+        guide_path: Path | None = None
+        if not spatial_previs:
             try:
-                image_uris = await self.upload_many([rough_grid_path])
+                guide_path = ensure_location_grid_guide(inp.output_dir)
+            except Exception as exc:  # noqa: BLE001 - guide is additive
+                logger.warning("grid_guide generation failed for %s: %s", inp.location_id, exc)
+                guide_path = None
+            if guide_path is not None and guide_path.is_file() and guide_path not in condition_paths:
+                condition_paths.append(guide_path)
+        if condition_paths:
+            try:
+                image_uris = await self.upload_many(condition_paths)
                 if image_uris:
                     pred_input["image_input"] = image_uris
                     logger.info(
-                        "Location grid %s conditioned on rough floorplan grid %s",
-                        inp.location_id, rough_grid_path.name,
+                        "Location grid %s conditioned on %s (spatial_previs=%s)",
+                        inp.location_id,
+                        [p.name for p in condition_paths],
+                        spatial_previs,
                     )
             except Exception as exc:  # noqa: BLE001 — conditioning is additive
                 logger.warning(
-                    "rough grid conditioning upload skipped for %s: %s",
+                    "location grid conditioning upload skipped for %s: %s",
                     inp.location_id, exc,
                 )
 
@@ -2072,9 +2414,18 @@ class LocationGridHandler(BaseHandler):
 
             # ── Download result ───────────────────────────────────
             await self.download_output(output_url, output_path)
-        variants = extract_location_variants(
-            output_path, inp.location_id, grid_mode=grid_mode
-        )
+        # Spatial-off path paints into the equal 3×3 guide gutters — cut with
+        # the same equal-cell geometry. Spatial-on keeps the spectrum cut math.
+        if not spatial_previs:
+            variants = extract_equal_3x3_location_variants(
+                output_path,
+                inp.location_id,
+                grid_role=grid_role,
+            )
+        else:
+            variants = extract_location_variants(
+                output_path, inp.location_id, grid_mode=grid_mode
+            )
         variant_paths = {
             key: Path(str(info.get("path")))
             for key, info in variants.items()
@@ -2085,11 +2436,34 @@ class LocationGridHandler(BaseHandler):
             / "variants"
             / Path(location_grid_provenance_path(inp.location_id)).name
         )
+        # Prefer role-specific provenance when dual grids are written.
+        if grid_role in {"exterior", "interior"}:
+            role_prov = (
+                output_path.parent.parent
+                / "variants"
+                / f"{inp.location_id}_{grid_role}.grid.json"
+            )
+            if role_prov.exists():
+                provenance_path = role_prov
+        # Keep a legacy single-grid alias when interior dual sheet lands so older
+        # readers still resolve locations/{id}_grid.png.
+        if grid_role == "interior" and output_path.is_file():
+            legacy = out_dir / f"{inp.location_id}_grid.{inp.output_format}"
+            try:
+                if legacy.resolve() != output_path.resolve():
+                    import shutil
+
+                    shutil.copy2(output_path, legacy)
+            except Exception:  # noqa: BLE001
+                logger.warning(
+                    "legacy grid alias copy failed for %s", inp.location_id, exc_info=True
+                )
         logger.info(
-            "Location grid generated for %s mode=%s template=%s via %s at %s resolution=%s rough=%s",
+            "Location grid generated for %s mode=%s template=%s role=%s via %s at %s resolution=%s rough=%s",
             inp.location_id,
             grid_mode,
             inp.template_type,
+            grid_role or "legacy",
             model,
             spec.aspect_ratio,
             spec.resolution,
@@ -2103,6 +2477,7 @@ class LocationGridHandler(BaseHandler):
             model_used=model,
             resolution=spec.resolution or "",
             grid_mode=grid_mode,
+            grid_role=grid_role,
             rough_grid_path=rough_grid_path,
             variant_paths=variant_paths,
             provenance_path=provenance_path if provenance_path.exists() else None,

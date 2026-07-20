@@ -1,0 +1,223 @@
+import { useEffect, useState, type CSSProperties } from 'react';
+import { Loader2 } from 'lucide-react';
+import type { ProjectStatus, WorkerStatus } from '../types';
+import {
+  GENERATING_PROJECT_STATUSES,
+  type ProgressWave,
+  type ScriptWaitMinutes,
+  type WorkflowGate,
+  progressButtonState,
+  scriptWaitLabel,
+  scriptWaitMinutesForProjectSize,
+} from '../lib/pipelineDisplay';
+
+/** How often the scripting wave label swaps with the wait estimate. */
+const SCRIPT_LABEL_ROTATE_MS = 2800;
+
+export interface ProgressButtonProps {
+  status?: ProjectStatus | string | null;
+  projectProgress?: number | null;
+  workers?: WorkerStatus[];
+  /** True when a review gate can be approved (maps to continueGate). */
+  canApprove?: boolean;
+  /** Gate used for aria / tooltips when in approve mode. */
+  continueGate?: WorkflowGate | null;
+  /** Pipeline blocked or a worker is in error — surfaces red RETRY. */
+  hasFailed?: boolean;
+  failureMessage?: string | null;
+  isBusy?: boolean;
+  disabled?: boolean;
+  /** Final complete export action. */
+  isExport?: boolean;
+  exportReady?: boolean;
+  /** Optional size signals for scripting wait copy (~10min vs ~30min). */
+  castCount?: number | null;
+  locationCount?: number | null;
+  propCount?: number | null;
+  sceneCount?: number | null;
+  beatBudget?: number | string | null;
+  title?: string;
+  onClick?: () => void;
+  className?: string;
+  'data-testid'?: string;
+}
+
+/**
+ * Unified progress + next control.
+ *
+ * Only the **text** is hollow and fills solid with progress — the button
+ * chrome does not paint a progress bar. At stage completion: APPROVE.
+ * On failure: RETRY in red. Export uses PRODUCE when the film is ready.
+ */
+export function ProgressButton({
+  status,
+  projectProgress = 0,
+  workers = [],
+  canApprove = false,
+  continueGate = null,
+  hasFailed = false,
+  failureMessage = null,
+  isBusy = false,
+  disabled = false,
+  isExport = false,
+  exportReady = false,
+  castCount = null,
+  locationCount = null,
+  propCount = null,
+  sceneCount = null,
+  beatBudget = null,
+  title,
+  onClick,
+  className = '',
+  'data-testid': testId = 'workflow-progress-button',
+}: ProgressButtonProps) {
+  const running = workers.filter((w) => w.status === 'running' || w.status === 'queued');
+  const workerProgress = running.length
+    ? Math.max(...running.map((w) => Math.max(0, Math.min(100, Number(w.progress) || 0))))
+    : null;
+  const isGenerating = GENERATING_PROJECT_STATUSES.includes(
+    (status || 'draft') as ProjectStatus,
+  );
+
+  const state = progressButtonState({
+    status,
+    projectProgress: projectProgress ?? 0,
+    workerProgress,
+    canApprove: canApprove && !isGenerating,
+    isExport,
+    exportReady,
+    hasFailed: hasFailed && !running.length,
+  });
+
+  const scriptWaitMinutes: ScriptWaitMinutes = scriptWaitMinutesForProjectSize({
+    castCount,
+    locationCount,
+    propCount,
+    sceneCount,
+    beatBudget,
+  });
+  // While scripting generates, alternate wave word ↔ "~Nmin wait".
+  const rotateScriptWait =
+    state.mode === 'progress' &&
+    state.wave === 'scripting' &&
+    !isBusy &&
+    String(status || '').toLowerCase() === 'generating_script';
+  const [showScriptWait, setShowScriptWait] = useState(false);
+  useEffect(() => {
+    if (!rotateScriptWait) {
+      setShowScriptWait(false);
+      return;
+    }
+    setShowScriptWait(false);
+    const id = window.setInterval(() => {
+      setShowScriptWait((prev) => !prev);
+    }, SCRIPT_LABEL_ROTATE_MS);
+    return () => window.clearInterval(id);
+  }, [rotateScriptWait, scriptWaitMinutes]);
+
+  const fillPct = state.mode === 'progress' ? state.fillPercent : 100;
+  const clickable =
+    !disabled &&
+    !isBusy &&
+    ((state.mode === 'approve' && canApprove) ||
+      (state.mode === 'export' && exportReady) ||
+      state.mode === 'retry');
+
+  const waitLabel = scriptWaitLabel(scriptWaitMinutes);
+  const baseLabel = isBusy
+    ? state.mode === 'export'
+      ? 'EXPORTING'
+      : state.mode === 'retry'
+        ? 'RETRYING'
+        : 'APPROVING'
+    : state.label;
+  const label =
+    rotateScriptWait && showScriptWait ? waitLabel : baseLabel;
+  const isHollowProgress = state.mode === 'progress' && !isBusy;
+
+  return (
+    <button
+      type="button"
+      className={[
+        'progress-button',
+        `progress-button--${state.mode}`,
+        `progress-button--wave-${state.wave}`,
+        clickable ? 'is-clickable' : 'is-idle',
+        isBusy ? 'is-busy' : '',
+        className,
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      data-testid={testId}
+      data-wave={state.wave}
+      data-mode={state.mode}
+      data-script-wait={rotateScriptWait ? scriptWaitMinutes : undefined}
+      data-script-wait-visible={rotateScriptWait && showScriptWait ? 'true' : undefined}
+      disabled={!clickable}
+      aria-busy={isBusy || undefined}
+      aria-label={
+        state.mode === 'export'
+          ? 'Export film'
+          : state.mode === 'retry'
+            ? failureMessage
+              ? `Retry failed project: ${failureMessage}`
+              : 'Retry failed project'
+            : state.mode === 'approve'
+              ? `Approve ${state.wave} and continue`
+              : rotateScriptWait
+                ? `Scripting in progress, about ${scriptWaitMinutes} minutes, ${fillPct}%`
+                : `${state.wave} in progress, ${fillPct}%`
+      }
+      title={
+        title ||
+        (state.mode === 'retry'
+          ? failureMessage
+            ? `Retry: ${failureMessage}`
+            : 'Retry failed project'
+          : state.mode === 'progress'
+            ? rotateScriptWait
+              ? `Scripting · about ${scriptWaitMinutes} minutes · ${fillPct}%`
+              : `${state.wave} · ${fillPct}%`
+            : state.mode === 'export'
+              ? exportReady
+                ? 'Export the current film output'
+                : 'Export becomes available once the render is ready'
+              : continueGate
+                ? `Approve ${state.wave} and continue`
+                : 'Approve becomes available when the stage is ready')
+      }
+      onClick={() => {
+        if (clickable) onClick?.();
+      }}
+      style={
+        {
+          '--progress-button-fill': `${fillPct}%`,
+        } as CSSProperties
+      }
+    >
+      <span className="progress-button-label">
+        {isBusy ? (
+          <span className="progress-button-busy">
+            <Loader2 size={14} className="btn-spinner" />
+            <span>{label}</span>
+          </span>
+        ) : isHollowProgress ? (
+          <span
+            className={`progress-button-fill-text${
+              rotateScriptWait && showScriptWait ? ' is-wait-estimate' : ''
+            }`}
+          >
+            <span className="progress-button-fill-text-outline">{label}</span>
+            <span className="progress-button-fill-text-solid" style={{ width: `${fillPct}%` }}>
+              <span>{label}</span>
+            </span>
+          </span>
+        ) : (
+          <span className="progress-button-solid-text">{label}</span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+export type { ProgressWave };

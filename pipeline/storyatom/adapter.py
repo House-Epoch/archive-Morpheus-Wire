@@ -8,11 +8,10 @@ with ``cwd`` inside the submodule and an **absolute**
 sandboxes never pollute the vendored checkout (the vendor resolves relative
 sandbox roots against its own workspace).
 
-Engine selection mirrors ``SmokeStructuredClient``: the live
-:class:`SubprocessStoryAtomEngine` spawns the vendor, while the deterministic
-fixture engine in ``pipeline/storyatom/testing.py`` copies repository-owned
-sandbox JSON — the smoke lane's socket guard cannot contain a subprocess, so
-the smoke path never spawns the vendor.
+Engine selection: the live :class:`SubprocessStoryAtomEngine` spawns the
+vendor. Unit tests inject the deterministic fixture engine in
+``pipeline/storyatom/testing.py`` (repository-owned sandbox JSON) so they
+never spawn the vendor.
 
 Provider credentials (``XAI_API_KEY``, ``DEEPSEEK_API``) are forwarded through
 the inherited parent environment; values are never logged or copied — only key
@@ -42,9 +41,11 @@ from pipeline.project_runtime_config import read_onboarding_config
 
 logger = logging.getLogger(__name__)
 
-# Ordered story-atom phase plans for the wire's stage delegation
-# (stage 1 backs the wire's outline authoring, stage 3 the beat/frame plan).
+# Ordered story-atom phase plans for the wire's stage delegation.
+# atom_outline / stage 1 = Story Atom phases 1–4 (world → story → enrich → scenes).
+# stage 3 = beats + frames (post-outline pipeline).
 STAGE1_PHASES: tuple[str, ...] = ("world", "story", "enrich", "scenes")
+ATOM_OUTLINE_PHASES: tuple[str, ...] = STAGE1_PHASES
 STAGE3_PHASES: tuple[str, ...] = ("beats", "frames")
 
 # Wire onboarding vocabulary -> story-atom CLI vocabulary.  The wire's "film"
@@ -355,7 +356,10 @@ def run_stage1(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
 ) -> StoryAtomRunResult:
-    """Stage 1: intake (idempotent) + ``world story enrich scenes``.
+    """Atom outline / stage 1: intake (idempotent) + Story Atom phases 1–4.
+
+    Phases: ``world``, ``story``, ``enrich``, ``scenes``
+    (:data:`ATOM_OUTLINE_PHASES` / :data:`STAGE1_PHASES`).
 
     Intake is skipped when the sandbox already holds
     ``source/source_grid.json`` — the vendor's own once-per-project intake
@@ -384,8 +388,16 @@ def run_stage1(
         if not intake_result.ok:
             return intake_result
     return engine.run_phases(
-        sandbox_root=sandbox, project_id=project_id, phases=STAGE1_PHASES
+        sandbox_root=sandbox, project_id=project_id, phases=ATOM_OUTLINE_PHASES
     )
+
+
+def run_atom_outline(
+    project_dir: Path | str,
+    engine: StoryAtomEngine | None = None,
+) -> StoryAtomRunResult:
+    """Product name for :func:`run_stage1` — Story Atom phases 1–4 only."""
+    return run_stage1(project_dir, engine)
 
 
 def run_stage3(
@@ -440,7 +452,9 @@ def package_wiki(
 __all__ = [
     "DEFAULT_TIMEOUT_SECONDS",
     "INTERNAL_SOURCE_NAMES",
+    "ATOM_OUTLINE_PHASES",
     "STAGE1_PHASES",
+    "run_atom_outline",
     "STAGE3_PHASES",
     "SUPPORTED_SOURCE_SUFFIXES",
     "StoryAtomEngine",

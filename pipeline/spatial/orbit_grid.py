@@ -1,14 +1,15 @@
-"""Orbit-facing 3×3 camera pack for location previs skeletons.
+"""Orbit-facing 3×3 camera pack (legacy / experimental).
+
+Northstar default is **shot-spectrum** for both build-up and photo grid
+(:mod:`pipeline.spatial.spectrum_grid`). This orbit pack remains available via
+``MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT=orbit`` when you want a direction-ring
+skeleton with a birdseye center cell.
 
 Machine-stable cell keys (row-major)::
 
     nw_high | n_eye  | ne_high
     w_eye   | top    | e_eye
     sw_mid  | s_eye  | se_mid
-
-Symbols / frames still use shot-spectrum photo cells; this pack is for solid-lit
-build-up only. Coordinates are engine room space (media3d: +X east, +Y up,
-+Z as used by env grid — eye on rim looking toward focal).
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
 """Frozen-graph hash stability: serialized graph-v5 checkpoints must keep verifying.
 
-The fixture is the testbed smoke-story graph (pipeline/testbed/smoke.py fixtures
-run through phase 5) serialized by the models as they stood when multi-scope
-onboarding landed. The testbed's 'graph content hash' check reloads a stored
-checkpoint, restamps it, and compares hashes — so ANY model change that alters
+The fixture is a frozen phase-5 graph-v5 checkpoint (historically produced by
+the retired deterministic testbed lane) serialized by the models as they stood
+when multi-scope onboarding landed. The 'graph content hash' check reloads a
+stored checkpoint, restamps it, and compares hashes — so ANY model change that alters
 ``model_dump`` output for previously stored graphs (for example adding a new
 defaulted field, which pydantic includes in dumps) breaks every existing
 project. That is why ``ProjectNode`` keeps a scalar ``scope`` and the full

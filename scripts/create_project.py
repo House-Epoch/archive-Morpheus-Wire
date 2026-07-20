@@ -29,14 +29,16 @@ from core.morpheuswire_contracts import (
     default_dialogue_workflow,
 )
 from pipeline.source_normalization import persist_normalized_source
-from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_ENGINE_ALIASES
+from pipeline.ensemble.spec import PIPELINE_ENGINE
 
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env")
     load_dotenv(APP_DIR / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
-TEMPLATE_DIR = Path(os.getenv("MORPHEUSWIRE_TEMPLATE_ROOT", project_template_root(APP_DIR))).resolve()
+# Resolve via project_template_root so a stale MORPHEUSWIRE_TEMPLATE_ROOT path
+# falls back to the checked-in scaffold under this app root (not an external checkout).
+TEMPLATE_DIR = project_template_root(APP_DIR)
 
 # ---------------------------------------------------------------------------
 # Creative freedom tiers
@@ -95,7 +97,6 @@ def create_project(
     project_scopes: list[str] | tuple[str, ...] | None = None,
     media_style: str = "live_clear",
     pipeline_type: str = "story_upload",
-    pipeline_engine: str = PIPELINE_ENGINE,
 ) -> Path:
     project_dir = PROJECTS_DIR / project_id
 
@@ -185,7 +186,10 @@ def create_project(
         "mediaStyle": media_style,
         "mediaStylePrefix": MEDIA_STYLE_PREFIX[media_style],
         "pipeline": pipeline_type,
-        "pipelineEngine": pipeline_engine,
+        "pipelineEngine": PIPELINE_ENGINE,
+        # Morpheuswire.io stages 1/3: Story Atom is the default authoring engine.
+        # Opt into the retained in-process ensemble with storyEngine=ensemble.
+        "storyEngine": "storyatom",
         "aspectRatio": "16:9",
         "style": [],
         "genre": [],
@@ -280,12 +284,6 @@ def main():
     parser.add_argument("--pipeline-type", default="story_upload",
                         choices=["story_upload", "pitch_idea", "music_video"],
                         help="Pipeline entry type")
-    parser.add_argument(
-        "--pipeline-engine",
-        default=PIPELINE_ENGINE,
-        choices=[*sorted(PIPELINE_ENGINE_ALIASES), "legacy_v2"],
-        help="Execution engine; the v0.2.1 direct graph ensemble is the default",
-    )
     args = parser.parse_args()
 
     create_project(
@@ -298,7 +296,6 @@ def main():
         project_scopes=args.scopes,
         media_style=args.media_style,
         pipeline_type=args.pipeline_type,
-        pipeline_engine=args.pipeline_engine,
     )
 
 

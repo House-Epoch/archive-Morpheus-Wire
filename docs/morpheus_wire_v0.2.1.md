@@ -431,11 +431,18 @@ LIMITS: You do not run renders directly, reveal other projects or users, disclos
 
 #### Directing graph and stop/continue contract
 
-The executable pipeline map lives in `pipeline/ensemble/spec.py`. It adapts the
-Story Atom authoring sequence to Morpheus rather than introducing a second
-runtime: source freeze -> World/Story foundation -> Cast/Prop enrichment ->
-Scene plan -> Spatial BUILD/reference rendering -> per-scene Beat/ACTS ->
-mechanical six-camera frames -> scope media.
+The executable pipeline map lives in `pipeline/ensemble/spec.py`. Morpheuswire.io
+stages 1 and 3 **call Story Atom by default** (`storyEngine=storyatom`): the
+ensemble runner freezes sources, shells `python -m storyatom` for
+world/story/enrich/scenes then beats/frames, translates sandbox JSON into
+graph-v5, and harvests `reports/<project-slug>_wiki.pdf`. Stages 2/4/5 stay
+Morpheus-owned (Spatial BUILD, references, mechanical six-camera frames, scope
+media). The retained in-process ensemble author (`storyEngine=ensemble`) reuses
+the same directing graph without the vendor subprocess.
+
+Directing shape: source freeze -> World/Story foundation -> Cast/Prop
+enrichment -> Scene plan -> Spatial BUILD/reference rendering -> per-scene
+Beat/ACTS -> mechanical six-camera frames -> scope media.
 
 Each review gate declares its completed node, required evidence, prerequisite
 approvals, next worker operation, and graph-v5 resume phase. Studio, the runner,

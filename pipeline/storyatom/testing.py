@@ -1,11 +1,9 @@
-"""Deterministic fixture engine for story-atom integration surfaces.
+"""Deterministic fixture engine for story-atom unit/integration tests.
 
-The testbed smoke lane blocks outbound sockets in-process and cannot contain
-a child process, so the live :class:`SubprocessStoryAtomEngine` is never used
-there.  :class:`FixtureStoryAtomEngine` implements the same
+:class:`FixtureStoryAtomEngine` implements the same
 :class:`~pipeline.storyatom.adapter.StoryAtomEngine` contract by copying a
 repository-owned sandbox fixture into place — no subprocess, no network, no
-credentials.
+credentials. Live CLI runs always use :class:`SubprocessStoryAtomEngine`.
 """
 
 from __future__ import annotations
@@ -192,7 +190,53 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
             phase=last,
             progress_pct=90 if set(phases) >= set(STAGE3_PHASES) else 55,
         )
+        self._write_fixture_usage(sandbox_dir, phases=tuple(phases))
         return self._result(sandbox_dir, project_id, phases=tuple(phases))
+
+    def _write_fixture_usage(self, sandbox_dir: Path, *, phases: tuple[str, ...]) -> None:
+        """Deterministic usage.json so observability harvest is exercised in unit tests."""
+
+        role_by_phase = {
+            "world": "WORLD",
+            "story": "STORY",
+            "enrich": "CAST_ENRICH:cast_fixture",
+            "scenes": "SCENE:section_scenes",
+            "beats": "BEAT:scene_1",
+            "frames": "FRAME:beat_1",
+        }
+        calls: list[dict] = []
+        for index, phase in enumerate(phases):
+            role = role_by_phase.get(phase, f"STORYATOM:{phase}")
+            calls.append(
+                {
+                    "role": role,
+                    "provider": "fixture",
+                    "model": "deterministic-storyatom",
+                    "input_tokens": 100 + index,
+                    "output_tokens": 50 + index,
+                    "total_tokens": 150 + 2 * index,
+                    "cache_hit_tokens": 0,
+                    "reasoning_tokens": 0,
+                    "total_cost_usd": 0.001 * (index + 1),
+                    "currency": "USD",
+                    "response_id": f"fixture-{phase}-{index}",
+                }
+            )
+        payload = {
+            "format": "storyatom.usage/v3",
+            "updated_at": _utc_now(),
+            "calls": calls,
+            "totals": {
+                "calls": len(calls),
+                "input_tokens": sum(item["input_tokens"] for item in calls),
+                "output_tokens": sum(item["output_tokens"] for item in calls),
+                "total_tokens": sum(item["total_tokens"] for item in calls),
+                "total_cost_usd": sum(item["total_cost_usd"] for item in calls),
+                "currency": "USD",
+            },
+        }
+        path = sandbox_dir / "usage.json"
+        path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
     def package(self, *, sandbox_root: Path, project_id: str) -> StoryAtomRunResult:
         sandbox_dir = Path(sandbox_root).resolve() / project_id

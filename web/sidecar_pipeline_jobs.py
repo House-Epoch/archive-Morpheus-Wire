@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from pipeline.ensemble.spec import PIPELINE_OPERATIONS, uses_ensemble_engine
+from pipeline.ensemble.spec import PIPELINE_OPERATIONS
 
 
 def pipeline_status_for_phase(phase_number: int, job_name: str = "") -> str:
@@ -21,9 +21,14 @@ def pipeline_status_for_phase(phase_number: int, job_name: str = "") -> str:
     return "generating_video"
 
 
+def _is_atom_outline_job(job_name: str) -> bool:
+    return job_name in {"atom_outline", "skeleton_generation"}
+
+
 def default_job_name(job_name: str, target_phase: int) -> str:
-    if job_name == "skeleton_generation":
-        return "Outline Generation"
+    if _is_atom_outline_job(job_name):
+        # Story Atom stages 1–4 (world → story → enrich → scenes)
+        return "Atom Outline"
     if job_name == "preproduction_build" or target_phase == 3:
         return "Spatial Scene Plan"
     if job_name == "reference_build" or target_phase == 4:
@@ -38,8 +43,8 @@ def default_job_name(job_name: str, target_phase: int) -> str:
 
 
 def default_job_running_message(job_name: str, target_phase: int, active_phase: int) -> str:
-    if job_name == "skeleton_generation":
-        return "Drafting the scene outline..."
+    if _is_atom_outline_job(job_name):
+        return "Running Story Atom outline (world → story → enrich → scenes)..."
     if job_name == "preproduction_build" or target_phase == 3:
         if active_phase <= 0:
             return "Preparing the spatial scene plan..."
@@ -60,8 +65,8 @@ def default_job_running_message(job_name: str, target_phase: int, active_phase: 
 
 
 def default_job_complete_message(job_name: str, target_phase: int) -> str:
-    if job_name == "skeleton_generation":
-        return "Outline completed"
+    if _is_atom_outline_job(job_name):
+        return "Atom outline completed (Story Atom stages 1–4)"
     if job_name == "preproduction_build" or target_phase == 3:
         return "Spatial scene plan completed"
     if job_name == "reference_build" or target_phase == 4:
@@ -129,66 +134,45 @@ def _comic_render_scope_active(project_dir: Path, config: dict[str, Any]) -> boo
 def build_pipeline_job_command(
     *,
     executable: str,
-    orchestrator_path: Path,
     project_id: str,
     target_phase: int,
     operation: str = "",
     skeleton_only: bool = False,
     project_dir: Path | None = None,
 ) -> list[str]:
-    if project_dir is not None:
-        config_path = project_dir / "source_files" / "onboarding_config.json"
-        try:
-            config = json.loads(config_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            config = {}
-        if uses_ensemble_engine(config):
-            command = [
-                executable,
-                "-m",
-                "pipeline.ensemble.worker_bridge",
-                "--project-dir",
-                str(project_dir),
-                "--project-id",
-                project_id,
-                "--target-phase",
-                str(target_phase),
-                "--orchestrator-path",
-                str(orchestrator_path),
-            ]
-            if operation in PIPELINE_OPERATIONS:
-                command.extend(["--operation", operation])
-            if skeleton_only:
-                command.append("--skeleton-only")
-            # Per-scope phase-6 ladder: video scopes render clips and ship the
-            # final export; the comic scope renders pages and ships the comic
-            # export. worker_bridge derives the child plan from these flags —
-            # comic-only mixes drop the clip render but keep the export
-            # (render_export assembles the pages zip + PDF).
-            if target_phase == 6:
-                if _video_render_scope_active(project_dir, config):
-                    command.append("--compat-through-export")
-                if _comic_render_scope_active(project_dir, config):
-                    command.append("--comic-pages")
-            return command
-    cmd = [
+    if project_dir is None:
+        raise ValueError("project_dir is required to build a pipeline job command")
+    config_path = project_dir / "source_files" / "onboarding_config.json"
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        config = {}
+    command = [
         executable,
-        str(orchestrator_path),
-        "--project",
+        "-m",
+        "pipeline.ensemble.worker_bridge",
+        "--project-dir",
+        str(project_dir),
+        "--project-id",
         project_id,
+        "--target-phase",
+        str(target_phase),
     ]
+    if operation in PIPELINE_OPERATIONS:
+        command.extend(["--operation", operation])
     if skeleton_only:
-        cmd.extend(["--phase", "1", "--skeleton-only"])
-    elif target_phase == 6:
-        cmd.extend(["--resume", "--through-phase", "7"])
-    elif target_phase in {3, 4}:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    elif target_phase >= 5:
-        cmd.extend(["--phase", str(target_phase)])
-    else:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    cmd.append("--live")
-    return cmd
+        command.append("--skeleton-only")
+    # Per-scope phase-6 ladder: video scopes render clips and ship the
+    # final export; the comic scope renders pages and ships the comic
+    # export. worker_bridge derives the child plan from these flags —
+    # comic-only mixes drop the clip render but keep the export
+    # (render_export assembles the pages zip + PDF).
+    if target_phase == 6:
+        if _video_render_scope_active(project_dir, config):
+            command.append("--compat-through-export")
+        if _comic_render_scope_active(project_dir, config):
+            command.append("--comic-pages")
+    return command
 
 
 def pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:

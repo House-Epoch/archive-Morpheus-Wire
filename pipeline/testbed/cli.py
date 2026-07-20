@@ -1,15 +1,17 @@
-"""Terminal-only live/default and explicit smoke driver for graph-v5.
+"""Terminal-only live graph-v5 pipeline testbed.
 
 Every invocation writes an append-only event stream, command/result JSON,
 stage artifact hashes, field inventories, validation checks, and a local PDF.
 The driver never uses frontend routes and never relaxes production consent or
 media-spend controls.
+
+Live provider execution is the only authoring lane. There is no offline/smoke
+fixture mode — operators always exercise real models against a local project.
 """
 
 from __future__ import annotations
 
 import argparse
-import contextlib
 import hashlib
 import json
 import os
@@ -17,7 +19,6 @@ import re
 import shutil
 import sqlite3
 import sys
-import socket
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -46,39 +47,18 @@ from pipeline.testbed.envelope import (
 )
 from pipeline.testbed.report import generate_pdf
 from pipeline.testbed.progress import TerminalProgress
-from pipeline.testbed.smoke import (
-    SmokeStructuredClient,
-    create_smoke_project,
-    smoke_document_id,
-)
 
 
 MEDIA_OPERATIONS = ("references", "frames", "clips", "pages", "export")
 PRESENCE_KEYS = (
     "XAI_API_KEY",
     "REPLICATE_API_TOKEN",
+    "DEEPSEEK_API",
     "SUPABASE_URL",
     "SUPABASE_ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
     "TEST_ACCOUNT_USER",
     "TEST_USER_PASSWORD",
-)
-
-SMOKE_SECRET_ENV_KEYS = (
-    "XAI_API_KEY",
-    "REPLICATE_API_TOKEN",
-    "OPENAI_API_KEY",
-    "SUPABASE_URL",
-    "SUPABASE_ANON_KEY",
-    "SUPABASE_SERVICE_ROLE_KEY",
-    "MORPHEUSWIRE_SUPABASE_URL",
-    "MORPHEUSWIRE_SUPABASE_ANON_KEY",
-    "MORPHEUSWIRE_SUPABASE_SERVICE_ROLE_KEY",
-    "DATABASE_URL",
-    "REDIS_URL",
-    "VALKEY_URL",
-    "R2_ACCESS_KEY_ID",
-    "R2_SECRET_ACCESS_KEY",
 )
 
 
@@ -138,72 +118,15 @@ class RecordedEnsemblePipeline(EnsemblePipeline):
     def phase5_scope_plan(self, *args: Any, **kwargs: Any):  # type: ignore[override]
         return self._record(5, lambda: super(RecordedEnsemblePipeline, self).phase5_scope_plan(*args, **kwargs))
 
-    def _ensure_project_cover_at_frame_generation_start(self) -> None:
-        if self.testbed_recorder.mode != "smoke":
-            return super()._ensure_project_cover_at_frame_generation_start()
-        from pipeline.project_cover import (
-            write_project_cover_fallback,
-            write_project_cover_meta,
-            write_project_cover_summary,
-        )
-
-        payload = {
-            "projectName": "Pipeline Testbed Smoke",
-            "mediaStyle": "live_clear",
-            "summary": "Deterministic terminal testbed cover artifact.",
-            "tagline": "",
-            "topEntities": [],
-        }
-        reports_dir = self.project_dir / "reports"
-        reports_dir.mkdir(parents=True, exist_ok=True)
-        summary_path = write_project_cover_summary(self.project_dir, payload)
-        cover_path = reports_dir / "project_cover.png"
-        write_project_cover_fallback(self.project_dir, payload, cover_path)
-        write_project_cover_meta(
-            self.project_dir,
-            payload,
-            summary_path=summary_path,
-            cover_prompt="",
-            model="local/testbed-fallback-poster",
-            status="fallback",
-            error="isolated smoke lane",
-        )
-
-
-@contextlib.contextmanager
-def _smoke_network_guard(enabled: bool):
-    """Remove live credentials and fail any unexpected outbound socket use."""
-
-    if not enabled:
-        yield
-        return
-    saved = {key: os.environ[key] for key in SMOKE_SECRET_ENV_KEYS if key in os.environ}
-    for key in SMOKE_SECRET_ENV_KEYS:
-        os.environ.pop(key, None)
-    original_connect = socket.socket.connect
-    original_create_connection = socket.create_connection
-
-    def blocked_connect(*_args: Any, **_kwargs: Any):
-        raise RuntimeError("outbound network is forbidden in testbed smoke mode")
-
-    socket.socket.connect = blocked_connect  # type: ignore[method-assign]
-    socket.create_connection = blocked_connect  # type: ignore[assignment]
-    try:
-        yield
-    finally:
-        socket.socket.connect = original_connect  # type: ignore[method-assign]
-        socket.create_connection = original_create_connection  # type: ignore[assignment]
-        os.environ.update(saved)
-
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Terminal-only Morpheus Wire graph-v5 testbed. Live provider execution is the "
-            "default; use --smoke (or -smoke) for the isolated deterministic lane."
+            "Terminal-only Morpheus Wire graph-v5 testbed. Live provider "
+            "execution against an existing local project is required."
         )
     )
-    parser.add_argument("--project-dir", type=Path, help="Existing local project (required live)")
+    parser.add_argument("--project-dir", type=Path, help="Existing local project (required for runs)")
     command = parser.add_mutually_exclusive_group()
     command.add_argument("--status", action="store_true", help="Show local envelope jobs and writer lease")
     command.add_argument("--doctor", action="store_true", help="Check the local-only CLI envelope")
@@ -212,7 +135,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=("outline", "entity", "references", "script", "timeline", "video"),
         help="Approve an existing graph checkpoint locally without running a phase",
     )
-    parser.add_argument("-smoke", "--smoke", action="store_true", help="Run isolated no-network smoke fixtures")
     parser.add_argument("--from-phase", type=int, choices=range(0, 6), default=0)
     parser.add_argument("--through-phase", type=int, choices=range(0, 6), default=5)
     parser.add_argument("--model", default=os.getenv("MORPHEUSWIRE_GROK_MODEL", "grok-4.3"))
@@ -233,7 +155,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--artifact-root",
         type=Path,
-        help="Override run artifact root (smoke project is created beneath it)",
+        help="Override run artifact root (default: <project>/reports/cli_runs/<run-id>)",
     )
     parser.add_argument(
         "--central-docs-dir",
@@ -250,22 +172,13 @@ def _validate_args(args: argparse.Namespace) -> None:
     if args.status or args.approve_gate:
         if args.project_dir is None:
             raise ValueError("this local envelope operation requires --project-dir")
-        if args.smoke:
-            raise ValueError("local envelope operations cannot be combined with --smoke")
         if args.approve_gate and not args.approval_actor.strip():
             raise ValueError("--approve-gate requires --approval-actor")
         return
     if args.through_phase < args.from_phase:
         raise ValueError("phase range must satisfy from-phase <= through-phase")
-    if args.smoke:
-        if args.project_dir is not None:
-            raise ValueError("--smoke creates an isolated project; do not pass --project-dir")
-        if args.from_phase != 0:
-            raise ValueError("--smoke starts at Phase 0")
-        if args.render:
-            raise ValueError("--smoke never contacts media providers; --render is live-only")
-    elif args.project_dir is None:
-        raise ValueError("live mode is the default and requires --project-dir; otherwise select --smoke")
+    if args.project_dir is None:
+        raise ValueError("live mode requires --project-dir")
 
 
 def _command_record(args: argparse.Namespace, *, mode: str, run_id: str) -> dict[str, Any]:
@@ -280,8 +193,8 @@ def _command_record(args: argparse.Namespace, *, mode: str, run_id: str) -> dict
             "fromPhase": args.from_phase,
             "throughPhase": args.through_phase,
             "model": args.model,
-            "autoApprove": bool(args.auto_approve or args.smoke),
-            "approvalActor": args.approval_actor or ("terminal-smoke" if args.smoke else ""),
+            "autoApprove": bool(args.auto_approve),
+            "approvalActor": args.approval_actor or "",
             "singleCallQualityCheck": args.single_call_quality_check,
             "autoCurate": not args.no_auto_curate,
             "multiFrameR2vVerified": args.multi_frame_r2v_verified,
@@ -312,32 +225,21 @@ def run_testbed(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
 
     _validate_args(args)
     run_id = _safe_run_id(args.run_id or _run_id())
-    mode = "smoke" if args.smoke else "live"
-    if args.smoke:
-        root = (args.artifact_root or APP_DIR / ".test-artifacts" / "pipeline-testbed" / run_id).resolve()
-        if root.exists():
-            raise FileExistsError(f"smoke artifact root already exists: {root}")
-        root.mkdir(parents=True)
-        project_dir = create_smoke_project(root / "project", run_id=run_id).resolve()
-        artifact_dir = project_dir / "reports" / "cli_runs" / run_id
-        client = SmokeStructuredClient(smoke_document_id())
-        include_content = True
-    else:
-        project_dir = args.project_dir.resolve()
-        if not project_dir.is_dir():
-            raise FileNotFoundError(f"project directory does not exist: {project_dir}")
-        artifact_dir = (
-            args.artifact_root.resolve()
-            if args.artifact_root
-            else project_dir / "reports" / "cli_runs" / run_id
-        )
-        client = None
-        include_content = full_pipeline_observability_enabled()
+    mode = "live"
+    project_dir = args.project_dir.resolve()
+    if not project_dir.is_dir():
+        raise FileNotFoundError(f"project directory does not exist: {project_dir}")
+    artifact_dir = (
+        args.artifact_root.resolve()
+        if args.artifact_root
+        else project_dir / "reports" / "cli_runs" / run_id
+    )
+    include_content = full_pipeline_observability_enabled()
     central_docs = (args.central_docs_dir or default_central_docs_dir()).resolve()
     progress = TerminalProgress(enabled=not args.quiet)
     command = _command_record(args, mode=mode, run_id=run_id)
     envelope = LocalEnvelope(project_dir)
-    actor = args.approval_actor or (f"terminal-smoke:{run_id}" if args.smoke else "terminal-team-member")
+    actor = args.approval_actor or "terminal-team-member"
     lease = envelope.acquire_writer(owner=actor)
     try:
         job_id = envelope.create_job(run_id=run_id, mode=mode, actor=actor, requested=command)
@@ -392,24 +294,24 @@ def run_testbed(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
     heartbeat = LeaseHeartbeat(envelope, lease)
     heartbeat.__enter__()
     try:
-        if mode == "live" and args.through_phase >= 1 and not os.getenv("XAI_API_KEY"):
+        if args.through_phase >= 1 and not os.getenv("XAI_API_KEY"):
             raise RuntimeError("live authoring requires the XAI_API_KEY environment key")
         os.environ["MORPHEUSWIRE_GROK_MODEL"] = str(args.model)
         os.environ["MORPHEUSWIRE_HONOR_PER_CALL_MODEL"] = "1"
         if args.single_call_quality_check:
             os.environ["MORPHEUSWIRE_SINGLE_CALL_QC"] = "1"
-        with local_only_environment(), _smoke_network_guard(args.smoke):
+        with local_only_environment():
             pipeline = RecordedEnsemblePipeline(
                 project_dir,
-                client=client,
-                model=("deterministic-smoke-v1" if args.smoke else args.model),
+                client=None,
+                model=args.model,
                 recorder=recorder,
             )
             result = pipeline.run(
                 from_phase=args.from_phase,
                 through_phase=args.through_phase,
-                auto_approve=bool(args.auto_approve or args.smoke),
-                approval_actor=args.approval_actor or (f"terminal-smoke:{run_id}" if args.smoke else ""),
+                auto_approve=bool(args.auto_approve),
+                approval_actor=args.approval_actor or "",
                 auto_curate_timeline=not args.no_auto_curate,
                 multi_frame_r2v_verified=args.multi_frame_r2v_verified,
                 confirm_media_spend=args.confirm_media_spend,
@@ -592,6 +494,15 @@ def doctor(args: argparse.Namespace) -> dict[str, Any]:
                 "present" if story_vendor["packagePresent"] else "missing",
             ),
         )
+        try:
+            import reportlab  # noqa: F401
+        except ImportError:
+            reportlab_ok = False
+            reportlab_detail = "reportlab missing (required by storyatom wiki/package; pip install -r vendors/story_atom/requirements.txt)"
+        else:
+            reportlab_ok = True
+            reportlab_detail = "reportlab importable"
+        check("storyatom_reportlab", reportlab_ok, reportlab_detail)
     else:
         check(
             "vendor_story_atom",

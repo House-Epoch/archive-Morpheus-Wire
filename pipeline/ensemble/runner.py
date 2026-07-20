@@ -473,6 +473,10 @@ class EnsemblePipeline:
                 calls[call.sequence] = call
         self.agent_calls = [calls[key] for key in sorted(calls)]
         self._call_sequence = max(calls, default=0)
+        # Resume after a Story Atom stage: re-harvest usage.json into the ledger
+        # when agent_outputs were never written (pre-observability runs).
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            self._harvest_storyatom_observability(stage="resume")
 
     def phase0_freeze_sources(self) -> NarrativeGraphV5:
         config_path = self.project_dir / "source_files" / "onboarding_config.json"
@@ -825,6 +829,10 @@ class EnsemblePipeline:
             }
         )
         self._save_graph(phase=1)
+        # Same Studio surface as Story Atom atom_outline: outline from graph.
+        from pipeline.storyatom.outline_artifacts import materialize_atom_outline_artifacts
+
+        materialize_atom_outline_artifacts(self.project_dir, self._graph())
         return self._graph()
 
     # ------------------------------------------------------------------
@@ -832,7 +840,7 @@ class EnsemblePipeline:
     # ------------------------------------------------------------------
 
     def _story_engine(self) -> str:
-        """``ensemble`` (default) or ``storyatom``; env key overrides config."""
+        """``storyatom`` (product default) or ``ensemble``; env key overrides config."""
         return story_engine_from_config(self.config)
 
     def _storyatom_engine(self) -> StoryAtomEngine:
@@ -841,7 +849,12 @@ class EnsemblePipeline:
         return self.storyatom_engine
 
     def _phase1_storyatom(self) -> NarrativeGraphV5:
-        """Delegate stage 1 (world/story/enrich/scenes) to story-atom.
+        """Atom outline: Story Atom phases 1–4 (world/story/enrich/scenes).
+
+        Product operation name: ``atom_outline``. Runs the vendor Story Atom
+        plan through scenes, translates into graph-v5, then materializes Studio
+        outline artifacts (markdown + bible) from that graph only — no separate
+        legacy skeleton authoring path.
 
         The translated checkpoint preserves the phase-0 project node (gates,
         registry/prompt-stack hashes, engine id) via ``existing_graph`` and is
@@ -849,12 +862,15 @@ class EnsemblePipeline:
         writer with the same kind-filtered dirty carry-over as the inline
         ensemble. Engine failure raises — never a silent ensemble fallback.
         """
+        from pipeline.storyatom.outline_artifacts import materialize_atom_outline_artifacts
+
         graph = self._graph()
         result = run_stage1(self.project_dir, self._storyatom_engine())
         if not result.ok:
             raise StoryAtomError(
-                "story-atom stage 1 failed with returncode "
-                f"{result.returncode} (phases: {', '.join(result.phases) or 'intake'}); "
+                "story-atom atom_outline (stages world/story/enrich/scenes) failed "
+                f"with returncode {result.returncode} "
+                f"(phases: {', '.join(result.phases) or 'intake'}); "
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
         translated = translate_stage1(
@@ -867,20 +883,22 @@ class EnsemblePipeline:
             update={"dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[1])}
         )
         self._save_graph(phase=1)
+        # Studio outline/review UI: always project Story Atom 1–4 graph facts.
+        materialize_atom_outline_artifacts(self.project_dir, self._graph())
+        self._harvest_storyatom_observability(stage="stage1")
         return self._graph()
 
     def _phase3_storyatom(self) -> NarrativeGraphV5:
         """Delegate stage 3 (beats/frames) to story-atom.
 
-        Story-atom authors no SpatialLang acts, so the translated checkpoint
-        is the documented degraded-spatial handoff (REBUILD_PLAN decision 2):
-        translation leaves ``spatial_world.registry_hash`` empty and the
-        runner stamps the real registry hash exactly like
-        ``_phase2_descriptive_fallback``, then persists
-        ``reports/spatial_degraded.json`` for the evidence checks.  Engine
-        failure raises before the spatial-degrade retry wrapper can see it.
+        Story-atom authors no SpatialLang acts. When Phase 2 already built a
+        native spatial world, that BUILD is preserved (beat acts still start
+        as ``failed`` until Act repair). Otherwise the translated checkpoint
+        takes the documented degraded-spatial handoff (REBUILD_PLAN decision
+        2) and ``reports/spatial_degraded.json`` is written for evidence.
         """
         graph = self._graph()
+        prior_spatial = graph.spatial_world
         result = run_stage3(self.project_dir, self._storyatom_engine())
         if not result.ok:
             raise StoryAtomError(
@@ -889,13 +907,22 @@ class EnsemblePipeline:
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
         translated = translate_stage3(result.sandbox_dir, graph)
-        write_spatial_degraded_report(self.project_dir, translated)
+        preserve_native = (
+            prior_spatial.status == "built" and bool(prior_spatial.construct_ref_map)
+        )
+        if not preserve_native:
+            write_spatial_degraded_report(self.project_dir, translated)
         self._build_documents = {}
+        spatial_world = translated.spatial_world
+        if preserve_native:
+            spatial_world = prior_spatial
+        elif not spatial_world.registry_hash:
+            spatial_world = spatial_world.model_copy(
+                update={"registry_hash": load_registry().sha256}
+            )
         self.graph = translated.model_copy(
             update={
-                "spatial_world": translated.spatial_world.model_copy(
-                    update={"registry_hash": load_registry().sha256}
-                ),
+                "spatial_world": spatial_world,
                 # Same carry-over as the inline phase 3: scene/beat/act/frame
                 # records clear with the rerun; entity records survive to
                 # drive a scoped reference re-render.
@@ -903,8 +930,26 @@ class EnsemblePipeline:
             }
         )
         self._save_graph(phase=3)
+        self._harvest_storyatom_observability(stage="stage3")
         self._package_storyatom_wiki()
         return self._graph()
+
+    def _harvest_storyatom_observability(self, *, stage: str) -> None:
+        """Pull Story Atom usage.json into ensemble agent_calls + agent_outputs."""
+        from pipeline.storyatom.observability import attach_harvest_to_pipeline
+
+        try:
+            summary = attach_harvest_to_pipeline(self, stage=stage)
+        except Exception as exc:  # noqa: BLE001 - observability must not fail authoring
+            logger.warning("story-atom usage harvest failed for %s: %s", stage, exc)
+            return
+        logger.info(
+            "story-atom usage harvest %s: harvested=%s skipped=%s path=%s",
+            stage,
+            summary.get("harvested"),
+            summary.get("skipped"),
+            summary.get("usagePath") or summary.get("status"),
+        )
 
     def _package_storyatom_wiki(self) -> None:
         """Best-effort wiki harvest: a wiki failure never fails the phase."""
@@ -924,8 +969,24 @@ class EnsemblePipeline:
             logger.info("story-atom project wiki harvested to %s", result.wiki_pdf)
 
     def phase2_entities_and_spatial(self) -> NarrativeGraphV5:
-        """Build Spatial3D, or commit a description-backed degraded checkpoint."""
+        """Build Spatial3D when preferred spatial is on; otherwise skip (optional).
 
+        Northstar: SpatialLang is optional and defaults off. When disabled,
+        commit the description-backed degraded spatial checkpoint immediately
+        so location references use the non-spatial bypass path.
+        """
+        try:
+            from pipeline.spatial.preferred_path import preferred_spatial_enabled
+
+            if not preferred_spatial_enabled():
+                return self._phase2_descriptive_fallback(
+                    RuntimeError(
+                        "spatial optional and disabled "
+                        "(MORPHEUSWIRE_PREFERRED_SPATIAL=0 / location_reference_handler bypass)"
+                    )
+                )
+        except Exception:  # noqa: BLE001 - never block phase2 on flag import
+            pass
         try:
             return self._phase2_native_spatial()
         except Exception as exc:  # noqa: BLE001 - this is the explicit product fallback boundary
@@ -3718,6 +3779,7 @@ class EnsemblePipeline:
                 else None
             ),
             "model": self.model,
+            "storyEngine": self._story_engine(),
             "completedPhases": self.completed_phases,
             "graphHash": graph.content_hash,
             "agentCalls": [asdict(item) for item in calls],
@@ -3731,6 +3793,7 @@ class EnsemblePipeline:
                 "estimatedCalls": sum(item.cost_source == "rate_card_estimate" for item in calls),
                 "unpricedCalls": sum(item.cost_source == "unavailable" for item in calls),
             },
+            "storyAtomObservability": list(getattr(self, "_storyatom_harvests", []) or []),
             "promptInventory": {
                 "root": "agent_prompts",
                 "stackHash": graph.project.prompt_stack_hash,

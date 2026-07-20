@@ -42,12 +42,9 @@ def read_json_if_exists(path: Path, fallback: Any) -> Any:
 
 
 def should_force_cloud_scaffold() -> bool:
-    import os
+    from core.storage_policy import should_force_cloud_scaffold as _policy
 
-    raw = os.getenv("MORPHEUSWIRE_CLOUD_FIRST_SCAFFOLD")
-    if raw is None:
-        return True
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return _policy()
 
 
 def slugify_project_id(name: str) -> str:

@@ -190,10 +190,25 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
                     on_conflict="project_id,stage,plan_hash",
                 )
             except Exception as exc:
-                raise HTTPException(
-                    status_code=503,
-                    detail="Spend authorization audit persistence failed; no provider call was started",
-                ) from exc
+                # Local disk authorization already succeeded above. Treat a
+                # missing audit table (PGRST205) as non-fatal so local-dev /
+                # pre-migration environments can still progress past paid
+                # gates. Any other DB failure stays hard-fail.
+                detail = str(exc)
+                missing_table = (
+                    "PGRST205" in detail
+                    or "morpheuswire_media_spend_authorizations" in detail
+                    and ("schema cache" in detail or "Could not find the table" in detail)
+                )
+                if not missing_table:
+                    raise HTTPException(
+                        status_code=503,
+                        detail=(
+                            "Spend authorization audit persistence failed; "
+                            "no provider call was started"
+                        ),
+                    ) from exc
+                # Local record is authoritative for the runtime spend check.
         return {"authorization": record, "plan": _public_plan(plan)}
 
     return router

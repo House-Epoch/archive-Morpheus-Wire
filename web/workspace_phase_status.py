@@ -10,11 +10,6 @@ from typing import Any
 from web.workspace_graph_v5 import direct_script_status, load_graph_v5
 
 from pipeline.frame_contract import frame_is_ready
-from pipeline.phase6_transitions import (
-    required_transition_pair_ids,
-    transition_record_by_pair,
-    transition_record_is_tracked,
-)
 from web.workspace_entities import (
     _completed_reference_entity_count,
     _expected_reference_entity_count,
@@ -86,31 +81,20 @@ def pipeline_artifact_progress(
         if clip_rel or str(video_path_declared or "").strip():
             clip_count += 1
 
-    frame_ids = [
-        str(frame.get("frameId") or "").strip()
-        for frame in manifest_frames
-        if str(frame.get("frameId") or "").strip()
-    ]
-    transition_pair_ids = required_transition_pair_ids(frame_ids)
-    transition_records_by_pair = transition_record_by_pair(project_dir) if transition_pair_ids else {}
-    transition_count = sum(
-        1
-        for pair_id in transition_pair_ids
-        if transition_record_is_tracked(transition_records_by_pair.get(pair_id))
-    )
-    expected_transition_count = len(transition_pair_ids)
-
+    # Legacy phase6 transition tracking is retired with the manifest lineage;
+    # the graph-v5 clip plan carries no separate transition ledger. Keys stay
+    # for read-model compatibility with zeroed/neutral values.
     return {
         "expectedFrameCount": expected_frame_count,
         "composedFrameCount": composed_frame_count,
         "clipCount": clip_count,
-        "expectedTransitionCount": expected_transition_count,
-        "transitionCount": transition_count,
+        "expectedTransitionCount": 0,
+        "transitionCount": 0,
         "hasAnyComposedFrames": composed_frame_count > 0,
         "hasAnyClips": clip_count > 0,
         "allComposedFramesReady": expected_frame_count > 0 and composed_frame_count >= expected_frame_count,
         "allClipsReady": expected_frame_count > 0 and clip_count >= expected_frame_count,
-        "allTransitionsTracked": expected_transition_count == 0 or transition_count >= expected_transition_count,
+        "allTransitionsTracked": True,
     }
 
 

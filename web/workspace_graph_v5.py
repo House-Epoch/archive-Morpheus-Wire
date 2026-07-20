@@ -78,11 +78,30 @@ def is_direct_graph(graph: dict[str, Any]) -> bool:
 
 
 def _states_by_id(value: Any) -> dict[str, dict[str, Any]]:
-    return {
-        str(item.get("state_id")): dict(item)
-        for item in (value or [])
-        if isinstance(item, dict) and item.get("state_id")
-    }
+    """Index entity states by id for the legacy Studio read model.
+
+    Graph-v5 stores rendered media on ``reference_artifact_ids``. Studio state
+    cards read ``media_path`` / ``image_path``. Project the first artifact onto
+    those keys so cast/prop state variants show as ready after cloud unlink.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for item in value or []:
+        if not isinstance(item, dict) or not item.get("state_id"):
+            continue
+        row = dict(item)
+        media = str(row.get("media_path") or row.get("image_path") or "").strip()
+        if not media:
+            for artifact in row.get("reference_artifact_ids") or []:
+                candidate = str(artifact or "").strip()
+                if candidate:
+                    media = candidate
+                    break
+        if media:
+            row.setdefault("media_path", media)
+            row.setdefault("image_path", media)
+            row.setdefault("storage_object_path", media)
+        out[str(item.get("state_id"))] = row
+    return out
 
 
 def _registry(items: Any, id_key: str, convert: Any) -> dict[str, dict[str, Any]]:
@@ -159,17 +178,22 @@ def project_graph_v5_for_workspace(
         # view. Cell keys are recovered from the canonical variant filename
         # variants/{location_id}_{cell_key}.png.
         direction_variants: dict[str, dict[str, Any]] = {}
+        untagged_assets: list[str] = []
         for view in item.get("camera_views") or []:
             if not isinstance(view, dict):
                 continue
             asset = str(view.get("asset_path") or "").strip()
+            untagged = str(view.get("untagged_asset_path") or "").strip()
+            if untagged:
+                untagged_assets.append(untagged)
             if not asset:
                 continue
             view_assets.append(asset)
             stem = Path(asset).name.rsplit(".", 1)[0]
             if location_id and stem.startswith(f"{location_id}_"):
                 cell_key = stem[len(location_id) + 1 :]
-                if cell_key and cell_key not in direction_variants:
+                # Full composite stamps use "{id}_grid" — not a dissected cell.
+                if cell_key and cell_key not in {"grid", "primary", "ref"} and cell_key not in direction_variants:
                     direction_variants[cell_key] = {"media_path": asset}
         primary = (
             str(item.get("uploaded_base_identity") or "").strip()
@@ -182,6 +206,7 @@ def project_graph_v5_for_workspace(
             "primary_image_path": primary,
             "image_status": "complete" if primary else "",
             "direction_variants": direction_variants,
+            "untagged_asset_paths": list(dict.fromkeys(untagged_assets)),
             "storage_object_path": primary,
         }
 
@@ -307,10 +332,24 @@ def project_graph_v5_for_workspace(
     return output
 
 
+def is_atom_outline_graph(graph: dict[str, Any]) -> bool:
+    """True when graph-v5 holds Story Atom 1–4 / atom_outline scene structure.
+
+    Accepts direct ensemble graphs and any schema-v5 graph with a scenes list
+    so Story Atom translates hydrate Studio outline even if pipeline_engine is
+    briefly missing on a partial snapshot.
+    """
+    if not isinstance(graph, dict) or not graph.get("scenes"):
+        return False
+    if is_direct_graph(graph):
+        return True
+    return int(graph.get("schema_version") or 0) == 5
+
+
 def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
-    """Skeleton-plan scene cards for a direct project: one card per v5 SCENE
+    """Atom-outline scene cards: one card per v5 SCENE from Story Atom 1–4
     (ordinal order), beats folded in as the scene's event flow."""
-    if not is_direct_graph(graph) or not graph.get("scenes"):
+    if not is_atom_outline_graph(graph):
         return []
     cast_names = {
         str(item.get("cast_id")): str(item.get("name") or item.get("cast_id") or "")
@@ -886,6 +925,7 @@ __all__ = [
     "direct_script_status",
     "create_direct_entity",
     "delete_direct_entity",
+    "is_atom_outline_graph",
     "is_direct_graph",
     "load_graph_v5",
     "patch_direct_graph_node",

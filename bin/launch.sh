@@ -54,21 +54,36 @@ for proj_dir in "$PROJECTS_ROOT"/*/; do
 from pathlib import Path
 import json
 
-from pipeline.phase_reuse import project_resume_summary
-
 project_dir = Path(r"$proj_dir").resolve()
-print(json.dumps(project_resume_summary(project_dir, phase_limit=7)))
+graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+name = project_dir.name
+gate = "not started"
+resumable = True
+try:
+    manifest = json.loads((project_dir / "project_manifest.json").read_text(encoding="utf-8"))
+    name = str(manifest.get("projectName") or name)
+except (OSError, ValueError):
+    pass
+if graph_path.exists():
+    try:
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+        project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+        gate = f"at gate {project.get('current_gate') or 'unknown'}"
+        resumable = str(project.get("current_gate") or "") != "video"
+    except (OSError, ValueError):
+        gate = "graph unreadable"
+print(json.dumps({"project_name": name, "reason": gate, "resumable": resumable}))
 PY
 )"
 
-    next_phase="$(python3 - <<PY
+    proj_resumable="$(python3 - <<PY
 import json
 data = json.loads('''$resume_info''')
-print(data["next_phase"])
+print("yes" if data["resumable"] else "no")
 PY
 )"
 
-    if [[ "$next_phase" -lt 7 ]]; then
+    if [[ "$proj_resumable" == "yes" ]]; then
         proj_id="$(basename "$proj_dir")"
         proj_name="$(python3 - <<PY
 import json
@@ -79,16 +94,7 @@ PY
         resume_reason="$(python3 - <<PY
 import json
 data = json.loads('''$resume_info''')
-reason = data["reason"]
-issue = data["issue"]
-if reason == "heal" and issue:
-    print(f"heal Phase {data['next_phase']} ({issue})")
-elif reason == "ready":
-    print(f"Phase {data['next_phase']} ready")
-elif reason == "not_started":
-    print(f"Phase {data['next_phase']} not started")
-else:
-    print(f"Phase {data['next_phase']} ({reason})")
+print(data["reason"])
 PY
 )"
         RESUMABLE+=("$proj_id")
@@ -165,17 +171,17 @@ if [[ "$MODE" == "new" ]]; then
         *) echo -e "${RED}Invalid choice. Pick 1-4.${RESET}"; exit 1 ;;
     esac
 
-    # ── 5. Frame Budget ──
+    # ── 5. Beat Budget ──
     echo ""
-    echo -e "${BOLD}Frame budget:${RESET}"
+    echo -e "${BOLD}Beat budget:${RESET}"
     echo "  Enter ${CYAN}auto${RESET} for uncapped coverage."
-    echo "  Auto means: spare no expense, use as many frames as needed,"
+    echo "  Auto means: spare no expense, use as many beats as needed,"
     echo "  prioritize the richest project quality, and preserve full-story coverage."
-    echo "  Or enter a positive integer frame cap (for example: 60, 180, 320)."
-    read -rp "$(echo -e "${BOLD}Frame budget${RESET} [auto]: ")" FRAME_BUDGET
-    FRAME_BUDGET="${FRAME_BUDGET:-auto}"
-    if [[ ! "$FRAME_BUDGET" =~ ^auto$|^[1-9][0-9]*$ ]]; then
-        echo -e "${RED}Invalid frame budget. Use 'auto' or a positive integer.${RESET}"
+    echo "  Or enter a positive integer beat cap (for example: 10, 30, 55)."
+    read -rp "$(echo -e "${BOLD}Beat budget${RESET} [auto]: ")" BEAT_BUDGET
+    BEAT_BUDGET="${BEAT_BUDGET:-auto}"
+    if [[ ! "$BEAT_BUDGET" =~ ^auto$|^[1-9][0-9]*$ ]]; then
+        echo -e "${RED}Invalid beat budget. Use 'auto' or a positive integer.${RESET}"
         exit 1
     fi
 
@@ -206,7 +212,7 @@ if [[ "$MODE" == "new" ]]; then
     echo -e "${BOLD}  Name:${RESET}            $PROJECT_NAME"
     echo -e "${BOLD}  Source:${RESET}          $SOURCE_PATH"
     echo -e "${BOLD}  Creative Freedom:${RESET} $CREATIVE_FREEDOM"
-    echo -e "${BOLD}  Frame Budget:${RESET}    $FRAME_BUDGET"
+    echo -e "${BOLD}  Beat Budget:${RESET}     $BEAT_BUDGET"
     echo -e "${BOLD}  Style:${RESET}           $MEDIA_STYLE"
     echo -e "${CYAN}────────────────────────────────────────────${RESET}"
     echo ""
@@ -232,7 +238,7 @@ if [[ "$MODE" == "new" ]]; then
         --name "$PROJECT_NAME"
         --id "$PROJECT_ID"
         --creative-freedom "$CREATIVE_FREEDOM"
-        --frame-budget "$FRAME_BUDGET"
+        --beat-budget "$BEAT_BUDGET"
         --media-style "$MEDIA_STYLE"
     )
     if [[ -n "$SEED_FILE" ]]; then
@@ -269,10 +275,9 @@ PY
 fi
 
 # ───────────────────────────────────────────────────────────────
-# RESUME flow — just set the flag
+# RESUME flow
 # ───────────────────────────────────────────────────────────────
 if [[ "$MODE" == "resume" ]]; then
-    PIPELINE_FLAGS="--resume"
     echo ""
     echo -e "${GREEN}▸ Resuming/healing project: ${PROJECT_ID}${RESET}"
 fi
@@ -286,19 +291,35 @@ LOG_FILE="$LOGS_DIR/launch_$(date +%Y%m%d_%H%M%S).log"
 exec > >(tee >(sed 's/\x1b\[[0-9;]*m//g' >> "$LOG_FILE")) 2>&1
 echo -e "${DIM}Log file: ${LOG_FILE}${RESET}"
 
-LIVE_FLAG="--live"
-if [[ "${MORPHEUSWIRE_LIVE:-1}" == "0" ]]; then
-    LIVE_FLAG=""
-fi
-
 # ───────────────────────────────────────────────────────────────
 # Run pipeline (unbuffered so python streams in real-time)
+# The direct graph-v5 ensemble engine is the only pipeline: run the
+# authoring ladder (phases 0-5) end to end with auto-approved gates,
+# then the native media renders when live spend is enabled.
 # ───────────────────────────────────────────────────────────────
+PROJECT_DIR="$PROJECTS_ROOT/$PROJECT_ID"
 echo ""
 echo -e "${GREEN}▸ Starting pipeline...${RESET}"
 echo -e "${CYAN}────────────────────────────────────────────${RESET}"
-PYTHONUNBUFFERED=1 python3 -m pipeline.orchestrator --project "$PROJECT_ID" ${PIPELINE_FLAGS:-} ${LIVE_FLAG}
+PYTHONUNBUFFERED=1 python3 -m pipeline.ensemble.cli \
+    --project-dir "$PROJECT_DIR" \
+    --from-phase 0 --through-phase 5 \
+    --auto-approve --approval-actor launch-cli
 EXIT_CODE=$?
+
+if [[ $EXIT_CODE -eq 0 && "${MORPHEUSWIRE_LIVE:-1}" != "0" ]]; then
+    for RENDER in references frames clips export; do
+        echo ""
+        echo -e "${GREEN}▸ Native media render: ${RENDER}${RESET}"
+        PYTHONUNBUFFERED=1 python3 -m pipeline.ensemble.cli \
+            --project-dir "$PROJECT_DIR" \
+            --render "$RENDER" \
+            --approval-actor launch-cli \
+            --confirm-media-spend
+        EXIT_CODE=$?
+        [[ $EXIT_CODE -ne 0 ]] && break
+    done
+fi
 
 echo ""
 echo -e "${CYAN}────────────────────────────────────────────${RESET}"

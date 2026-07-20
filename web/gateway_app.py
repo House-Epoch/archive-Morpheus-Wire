@@ -195,7 +195,9 @@ except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
 install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = default_projects_root()
 PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
-TEMPLATE_ROOT = Path(os.getenv("MORPHEUSWIRE_TEMPLATE_ROOT", project_template_root(APP_DIR))).resolve()
+# project_template_root ignores a missing/stale MORPHEUSWIRE_TEMPLATE_ROOT and
+# uses the scaffold shipped with this checkout (pipeline/project_template).
+TEMPLATE_ROOT = project_template_root(APP_DIR)
 FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
 SIDECAR_APP_MODULE = os.getenv("MORPHEUSWIRE_SIDECAR_APP_MODULE", "web.sidecar:app")
 CREATE_PROJECT_SCRIPT = APP_DIR / "scripts" / "create_project.py"

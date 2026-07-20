@@ -195,8 +195,13 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             # Legacy single-scope readers keep seeing the primary scope.
             onboarding["projectScope"] = scopes[0]
         from pipeline.ensemble.spec import PIPELINE_ENGINE
+        from pipeline.project_runtime_config import STORY_ENGINE_STORYATOM
 
-        onboarding.setdefault("pipelineEngine", PIPELINE_ENGINE)
+        onboarding["pipelineEngine"] = PIPELINE_ENGINE
+        # Morpheuswire.io stages 1/3 default: Story Atom. Respect an explicit
+        # client/opt-in value when already present on the onboarding payload.
+        if not str(onboarding.get("storyEngine") or onboarding.get("story_engine") or "").strip():
+            onboarding["storyEngine"] = STORY_ENGINE_STORYATOM
         if payload.get("creativityLevel"):
             creativity = str(payload["creativityLevel"]).strip().lower()
             if creativity == "unbounded":

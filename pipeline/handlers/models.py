@@ -266,10 +266,17 @@ class LocationGridInput(HandlerInput):
     sub_anchor: Optional[dict[str, Any]] = None
     # Authoritative native construct supplied by the graph/API handoff. The
     # handler renders its rough grid from ``construct_env`` before considering
-    # any legacy floorplan/text fallback.
+    # any legacy floorplan/text fallback. Ignored when location previs is off.
     spatial_construct: Optional[dict[str, Any]] = None
     construct_env: Optional[dict[str, Any]] = None
     construct_hash: str = ""
+    # Non-spatial bypass: approved/uploaded/p-image location base still used as
+    # image_input when Media3D previs is inactive (northstar location_reference_handler).
+    base_image: Optional[Path] = None
+    # Dual photo-tour role (spatial-off plan): ``exterior`` | ``interior`` |
+    # empty for legacy single composite. Selects output path
+    # ``locations/{id}_{role}_grid.png`` and cell key prefixing.
+    grid_role: str = ""
 
 
 class LocationGridOutput(HandlerOutput):
@@ -279,6 +286,7 @@ class LocationGridOutput(HandlerOutput):
     image_path: Optional[Path] = None
     resolution: str = ""
     grid_mode: str = ""
+    grid_role: str = ""
     rough_grid_path: Optional[Path] = None
     variant_paths: dict[str, Path] = Field(default_factory=dict)
     provenance_path: Optional[Path] = None

@@ -1,0 +1,341 @@
+"""Harvest Story Atom sandbox usage into Morpheus ensemble observability.
+
+The vendor writes ``story_atom/<project_id>/usage.json`` (format
+``storyatom.usage/v3``).  Ensemble agent calls otherwise stay empty for
+stages 1 and 3 when Story Atom authors, so the CLI testbed and
+``reports/ensemble_run.json`` under-report cost and call counts.
+
+This module is pure I/O against the sandbox + ``reports/agent_outputs/`` —
+it never imports ``vendors/``.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from pipeline.project_runtime_config import read_onboarding_config
+from pipeline.storyatom.adapter import storyatom_project_id
+
+
+def usage_path(project_dir: Path | str, *, project_id: str | None = None) -> Path:
+    root = Path(project_dir).resolve()
+    pid = project_id or storyatom_project_id(root, read_onboarding_config(root))
+    return root / "story_atom" / pid / "usage.json"
+
+
+def load_usage(project_dir: Path | str, *, project_id: str | None = None) -> dict[str, Any] | None:
+    path = usage_path(project_dir, project_id=project_id)
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _safe_slug(value: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9._-]+", "_", str(value or "").strip()).strip("._-")
+    return (cleaned or "call")[:80].lower()
+
+
+def _role_and_schema(raw_role: str) -> tuple[str, str]:
+    role = str(raw_role or "storyatom").strip() or "storyatom"
+    head = role.split(":", 1)[0].strip().lower()
+    mapping = {
+        "world": ("world", "storyatom.world"),
+        "story": ("story", "storyatom.story"),
+        "cast_enrich": ("cast", "storyatom.cast_enrich"),
+        "loc_enrich": ("location", "storyatom.location_enrich"),
+        "prop_enrich": ("prop", "storyatom.prop_enrich"),
+        "scene": ("scene", "storyatom.scenes"),
+        "beat": ("beat", "storyatom.beats"),
+        "frame": ("frame", "storyatom.frames"),
+    }
+    if head in mapping:
+        return mapping[head]
+    if head.startswith("cast"):
+        return "cast", "storyatom.cast_enrich"
+    if head.startswith("loc"):
+        return "location", "storyatom.location_enrich"
+    if head.startswith("prop"):
+        return "prop", "storyatom.prop_enrich"
+    return "storyatom", f"storyatom.{_safe_slug(head)}"
+
+
+def call_to_agent_call(
+    raw: dict[str, Any],
+    *,
+    sequence: int,
+    stage: str,
+    index: int,
+) -> Any:
+    """Map one storyatom.usage/v3 call row to an ensemble :class:`AgentCall`."""
+
+    # Deferred import avoids runner <-> storyatom.observability cycles.
+    from pipeline.ensemble.runner import AgentCall
+
+    raw_role = str(raw.get("role") or f"storyatom_{index}")
+    role, schema = _role_and_schema(raw_role)
+    model = str(raw.get("model") or "storyatom")
+    provider = str(raw.get("provider") or "")
+    input_tokens = int(raw.get("input_tokens") or 0)
+    output_tokens = int(raw.get("output_tokens") or 0)
+    reasoning_tokens = int(raw.get("reasoning_tokens") or 0)
+    cached = int(raw.get("cache_hit_tokens") or raw.get("cached_input_tokens") or 0)
+    total_tokens = int(raw.get("total_tokens") or (input_tokens + output_tokens))
+    cost = float(raw.get("total_cost_usd") or 0.0)
+    # Story Atom rates are list-price estimates unless a provider reports a charge.
+    provider_reported: float | None = None
+    if raw.get("provider_reported_cost_usd") is not None:
+        try:
+            provider_reported = float(raw["provider_reported_cost_usd"])
+        except (TypeError, ValueError):
+            provider_reported = None
+    if provider_reported is not None:
+        cost_source = "provider_reported"
+        estimated = 0.0
+    elif cost > 0:
+        cost_source = "rate_card_estimate"
+        estimated = cost
+    else:
+        cost_source = "unavailable"
+        estimated = 0.0
+    response_id = str(
+        raw.get("response_id")
+        or raw.get("request_id")
+        or raw.get("id")
+        or f"storyatom-{stage}-{index:03d}"
+    )
+    artifact = f"reports/agent_outputs/storyatom_{stage}_{sequence:03d}_{_safe_slug(raw_role)}.json"
+    stack_material = {
+        "engine": "storyatom",
+        "stage": stage,
+        "role": raw_role,
+        "provider": provider,
+        "model": model,
+    }
+    stack_hash = hashlib.sha256(
+        json.dumps(stack_material, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return AgentCall(
+        sequence=sequence,
+        role=role,
+        schema=schema,
+        stack_hash=stack_hash,
+        model=model if not provider else f"{provider}/{model}",
+        attempt=1,
+        contract_accepted=True,
+        downstream_validation="storyatom_ingested",
+        output_artifact_path=artifact,
+        output_sha256=hashlib.sha256(
+            json.dumps(raw, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+        ).hexdigest(),
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        reasoning_tokens=reasoning_tokens,
+        cached_input_tokens=cached,
+        total_tokens=total_tokens,
+        estimated_cost_usd=estimated,
+        provider_reported_cost_usd=provider_reported,
+        cost_source=cost_source,
+        response_id=response_id,
+    )
+
+
+def write_agent_output_envelope(
+    project_dir: Path | str,
+    call: Any,
+    *,
+    raw_call: dict[str, Any],
+    stage: str,
+    usage_rel: str,
+) -> Path:
+    """Persist a content-free metrics envelope under ``reports/agent_outputs/``."""
+
+    root = Path(project_dir).resolve()
+    target = root / call.output_artifact_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "schemaVersion": 1,
+        "source": "storyatom",
+        "stage": stage,
+        "usageSource": usage_rel,
+        "call": asdict(call),
+        "promptModules": [
+            {
+                "path": f"vendors/story_atom/agent_prompts/{call.role}",
+                "sha256": call.stack_hash,
+            }
+        ],
+        "validation": {
+            "schema": call.schema,
+            "contractAccepted": call.contract_accepted,
+            "downstream": {"status": call.downstream_validation},
+            "exactSourceEvidenceChecked": False,
+            "note": "Story Atom authored this call in a subprocess; metrics harvested from usage.json",
+        },
+        "outputRetention": "content_free_metrics",
+        "outputMetrics": {
+            "sha256": call.output_sha256,
+            "serializedBytes": len(
+                json.dumps(raw_call, sort_keys=True, separators=(",", ":"), default=str).encode("utf-8")
+            ),
+            "topLevelKeys": sorted(str(k) for k in raw_call.keys()),
+            "provider": str(raw_call.get("provider") or ""),
+            "vendorRole": str(raw_call.get("role") or ""),
+        },
+    }
+    target.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return target
+
+
+def harvest_storyatom_usage(
+    project_dir: Path | str,
+    *,
+    stage: str,
+    next_sequence: int,
+    project_id: str | None = None,
+    already_response_ids: set[str] | None = None,
+) -> tuple[list[Any], dict[str, Any]]:
+    """Ingest new Story Atom usage rows into ensemble call envelopes.
+
+    Returns ``(new_calls, summary)``.  Rows already present in
+    ``already_response_ids`` (or matching existing response_ids) are skipped so
+    resume runs do not double-count.
+    """
+
+    from pipeline.ensemble.runner import AgentCall
+
+    root = Path(project_dir).resolve()
+    usage = load_usage(root, project_id=project_id)
+    summary: dict[str, Any] = {
+        "harvested": 0,
+        "skipped": 0,
+        "usagePath": "",
+        "totals": {},
+        "stage": stage,
+    }
+    if usage is None:
+        summary["status"] = "missing"
+        return [], summary
+
+    pid = project_id or storyatom_project_id(root, read_onboarding_config(root))
+    usage_rel = f"story_atom/{pid}/usage.json"
+    summary["usagePath"] = usage_rel
+    summary["totals"] = usage.get("totals") if isinstance(usage.get("totals"), dict) else {}
+    summary["format"] = str(usage.get("format") or "")
+    summary["status"] = "ok"
+
+    seen = set(already_response_ids or ())
+    calls_out: list[Any] = []
+    raw_calls = usage.get("calls") if isinstance(usage.get("calls"), list) else []
+    sequence = int(next_sequence)
+    for index, raw in enumerate(raw_calls):
+        if not isinstance(raw, dict):
+            summary["skipped"] += 1
+            continue
+        # Stable identity for de-dupe across stage 1 + stage 3 harvests.
+        identity = str(
+            raw.get("response_id")
+            or raw.get("request_id")
+            or raw.get("id")
+            or f"{raw.get('role')}|{raw.get('model')}|{raw.get('input_tokens')}|{raw.get('output_tokens')}|{raw.get('total_cost_usd')}|{index}"
+        )
+        if identity in seen:
+            summary["skipped"] += 1
+            continue
+        seen.add(identity)
+        sequence += 1
+        call = call_to_agent_call(raw, sequence=sequence, stage=stage, index=index)
+        # Force response_id to identity so resume de-dupe works even when vendor
+        # omits ids.
+        call = AgentCall(**{**asdict(call), "response_id": identity})
+        write_agent_output_envelope(
+            root, call, raw_call=raw, stage=stage, usage_rel=usage_rel
+        )
+        calls_out.append(call)
+        summary["harvested"] += 1
+
+    # Copy usage snapshot into reports for testbed field inventory.
+    reports = root / "reports"
+    reports.mkdir(parents=True, exist_ok=True)
+    snapshot = reports / f"storyatom_usage_{stage}.json"
+    snapshot.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "stage": stage,
+                "source": usage_rel,
+                "format": summary.get("format"),
+                "totals": summary.get("totals"),
+                "harvestedCalls": summary["harvested"],
+                "skippedCalls": summary["skipped"],
+                "calls": [
+                    {
+                        "sequence": item.sequence,
+                        "role": item.role,
+                        "schema": item.schema,
+                        "model": item.model,
+                        "total_tokens": item.total_tokens,
+                        "estimated_cost_usd": item.estimated_cost_usd,
+                        "provider_reported_cost_usd": item.provider_reported_cost_usd,
+                        "cost_source": item.cost_source,
+                        "response_id": item.response_id,
+                        "output_artifact_path": item.output_artifact_path,
+                    }
+                    for item in calls_out
+                ],
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    summary["snapshotPath"] = snapshot.relative_to(root).as_posix()
+    return calls_out, summary
+
+
+def attach_harvest_to_pipeline(
+    pipeline: Any,
+    *,
+    stage: str,
+) -> dict[str, Any]:
+    """Append harvested Story Atom calls onto an :class:`EnsemblePipeline`."""
+
+    existing_ids = {str(item.response_id) for item in getattr(pipeline, "agent_calls", []) if item.response_id}
+    next_seq = int(getattr(pipeline, "_call_sequence", 0) or 0)
+    if getattr(pipeline, "agent_calls", None):
+        next_seq = max(next_seq, max(item.sequence for item in pipeline.agent_calls))
+    new_calls, summary = harvest_storyatom_usage(
+        pipeline.project_dir,
+        stage=stage,
+        next_sequence=next_seq,
+        already_response_ids=existing_ids,
+    )
+    if new_calls:
+        pipeline.agent_calls.extend(new_calls)
+        pipeline._call_sequence = max(item.sequence for item in pipeline.agent_calls)
+    # Stash last harvest for the ensemble report.
+    harvests = getattr(pipeline, "_storyatom_harvests", None)
+    if not isinstance(harvests, list):
+        harvests = []
+        pipeline._storyatom_harvests = harvests
+    harvests.append(summary)
+    return summary
+
+
+__all__ = [
+    "attach_harvest_to_pipeline",
+    "call_to_agent_call",
+    "harvest_storyatom_usage",
+    "load_usage",
+    "usage_path",
+    "write_agent_output_envelope",
+]

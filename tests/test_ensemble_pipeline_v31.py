@@ -367,6 +367,9 @@ def _project(tmp_path: Path) -> tuple[Path, str]:
                 "frameBudget": "auto",
                 "mediaStyle": "live_clear",
                 "mediaStylePrefix": "cinematic live action",
+                # FakeClient exercises the retained in-process ensemble author.
+                # Production/new projects default to storyatom (Morpheuswire.io).
+                "storyEngine": "ensemble",
                 "aspectRatio": "16:9",
                 "sourceFiles": ["source_files/pitch.md"],
             }

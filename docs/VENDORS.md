@@ -29,7 +29,7 @@ run identically:
   Morpheus does not execute it in-process.
 
 Verification lives in `core/vendor_pins.py` and is filesystem-only (no git
-subprocess, no network), so it stays valid inside the testbed smoke lane's
+subprocess, no network), so it stays valid for offline unit tests'
 socket blackout:
 
 - `python -m pipeline.testbed --doctor` — `vendor_spatial_pin`,
@@ -100,12 +100,18 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
+- Branch pin: **`morpheus`** @ `61cd20cf9b2ee498f269d94d9ea61e0389e26984`
+  (*Align story graph with main_locations and beat event space pointers.*).
+  Bump only via deliberate submodule update + MW translate tests.
 - Script-driven, not pip-installable: run `python -m storyatom ...` with
   `cwd=vendors/story_atom` (or put the submodule root on `PYTHONPATH`).
 - Phases: `world story enrich scenes beats frames package` — full runs,
   ordered partial plans (`--phases`), and resume (`--from-phase`) against an
   existing project id are supported; intake must have happened once per
   project (`source/source_grid.json`).
+- Contracts MW must honor after this pin: speaker-blocked `dialogue_block`,
+  nested `cast_age_state` / `prop_state`, hierarchical location
+  interior/exterior + scale, scene-scoped beat ids.
 - Set `STORYATOM_SANDBOX_ROOT` to an **absolute path outside the submodule**
   so project sandboxes never pollute the vendored checkout.
 - Provide `XAI_API_KEY` (phases world/story/scenes/beats and DeepSeek

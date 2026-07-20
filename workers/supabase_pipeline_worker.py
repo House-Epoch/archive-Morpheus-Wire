@@ -67,10 +67,8 @@ from pipeline.rep_health_coordinator import (  # noqa: E402
     modulate_local_breaker,
     publish_health_signal,
 )
-from pipeline.orchestrator import ORCHESTRATOR_PATH  # noqa: E402
-from pipeline.ensemble.spec import PIPELINE_OPERATIONS, uses_ensemble_engine  # noqa: E402
+from pipeline.ensemble.spec import PIPELINE_OPERATIONS  # noqa: E402
 from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree  # noqa: E402
-from core.morpheuswire_contracts import normalize_frame_budget  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -193,9 +191,20 @@ STALE_RUNNING_REPAIR_LIMIT = max(
     1,
     int(os.getenv("MORPHEUSWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
 )
+# Default 10 min for most phases. Phase 5 (script / scene-beat authoring) is a
+# long single LLM stretch — UI advertises ~10–30 min — so its default is 35 min
+# unless MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS overrides everything.
 STUCK_PROGRESS_REQUEUE_SECONDS = max(
     0.0,
     float(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
+)
+STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5 = max(
+    0.0,
+    float(
+        os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5")
+        or os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS")
+        or "2100"
+    ),
 )
 STUCK_PROGRESS_PHASES = _parse_int_set_csv(
     os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_PHASES") or "3,4,5,6",
@@ -703,7 +712,7 @@ async def sync_graph_snapshot_to_local(
     force: bool = True,
 ) -> bool:
     """Pull the latest `morpheuswire_project_graph_snapshots` row for project_id
-    and write its payload atomically to `<project_dir>/graph/narrative_graph.json`.
+    and write its payload atomically to local graph files (v5 + legacy).
 
     The workflow ledger and graph snapshot contract is defined in
     docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md. After the worker
@@ -719,7 +728,9 @@ async def sync_graph_snapshot_to_local(
     """
     if persistence is None:
         return False
-    graph_path = project_dir / "graph" / "narrative_graph.json"
+    from persistence.graph_snapshots import write_local_graph_files
+
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
     try:
         snapshot = await persistence.fetch_graph_snapshot(project_id)
     except Exception as exc:  # pragma: no cover - network/transient
@@ -752,29 +763,15 @@ async def sync_graph_snapshot_to_local(
         )
         return False
 
-    # Atomic write — temp+rename; never leave a partial file behind on error.
+    # Atomic dual-write (v5 + legacy) via shared helper.
     try:
-        graph_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = graph_path.with_suffix(graph_path.suffix + ".tmp")
-        try:
-            tmp_path.write_text(
-                json.dumps(graph_payload, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            os.replace(tmp_path, graph_path)
-        finally:
-            # Clean up the temp if the rename never happened (e.g. disk full
-            # mid-write). os.replace is atomic on POSIX so this is rare.
-            if tmp_path.exists():
-                with suppress(OSError):
-                    tmp_path.unlink()
-    except Exception as exc:
+        written = write_local_graph_files(project_dir, graph_payload)
+    except Exception as exc:  # pragma: no cover
         log_event(
             LOGGER,
             logging.WARNING,
             "worker_graph_snapshot_write_failed",
             project_id=project_id,
-            graph_path=str(graph_path),
             error_type=type(exc).__name__,
             error=str(exc)[:200],
         )
@@ -785,7 +782,7 @@ async def sync_graph_snapshot_to_local(
         logging.INFO,
         "worker_graph_snapshot_hydrated",
         project_id=project_id,
-        graph_path=str(graph_path),
+        graph_path=str(written),
         checksum=str(snapshot.get("graph_checksum") or "")[:16],
         forced=bool(force),
     )
@@ -990,6 +987,71 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
     }
 
 
+async def _auto_chain_stage2_reference_build(
+    persistence: Any,
+    *,
+    project_id: str,
+    project_dir: Path,
+    parent_job: dict[str, Any] | None = None,
+) -> None:
+    """Queue ``reference_build`` after successful ``preproduction_build``.
+
+    Northstar Stage 2 is spatial + reference images with a single human wait
+    after references. The legacy ``entity_review`` park is skipped; we soft-
+    stamp ``preAssetsApprovedAt`` when a workspace approvals file exists and
+    enqueue the render job immediately.
+    """
+    parent = parent_job if isinstance(parent_job, dict) else {}
+    owner_user_id = str(parent.get("owner_user_id") or "").strip() or None
+    owner_email = str(parent.get("owner_email") or "").strip() or None
+    # Soft entity stamp for older clients / approval ladders that still look
+    # for preAssetsApprovedAt (not a blocking human gate).
+    try:
+        from web.workspace_state import load_workspace_state, save_workspace_state
+
+        state = load_workspace_state(project_dir)
+        approvals = dict(state.get("approvals") or {})
+        if not str(approvals.get("preAssetsApprovedAt") or "").strip():
+            approvals["preAssetsApprovedAt"] = _utc_iso()
+            state["approvals"] = approvals
+            save_workspace_state(project_dir, state)
+    except Exception as stamp_exc:  # noqa: BLE001
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_stage2_soft_entity_stamp_failed",
+            project_id=project_id,
+            error_type=type(stamp_exc).__name__,
+            error=str(stamp_exc)[:200],
+        )
+    payload = {
+        "phaseNumbers": [4],
+        "worker_origin": WORKER_ORIGIN,
+        "auto_chained_from": "preproduction_build",
+        "stage2_single_wait": True,
+    }
+    await persistence.update_pipeline_job(
+        project_id=project_id,
+        job_key="reference_build",
+        status="queued",
+        progress=0,
+        message="Stage 2 auto-chain: rendering cast, prop, and location references",
+        active_phase=4,
+        target_phase=4,
+        payload=payload,
+        worker_name=None,
+        owner_user_id=owner_user_id,
+        owner_email=owner_email,
+    )
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_stage2_reference_auto_chained",
+        project_id=project_id,
+        job_key="reference_build",
+    )
+
+
 async def _sync_completed_project_listing(
     persistence: Any,
     project_id: str,
@@ -1046,50 +1108,36 @@ def _build_pipeline_command(
     operation: str = "",
 ) -> list[str]:
     config = _read_json_file(project_dir / "source_files" / "onboarding_config.json") if project_dir else {}
-    if uses_ensemble_engine(config):
-        command = [
-            sys.executable,
-            "-m",
-            "pipeline.ensemble.worker_bridge",
-            "--project-dir",
-            str(project_dir),
-            "--project-id",
-            project_id,
-            "--target-phase",
-            str(target_phase),
-            "--orchestrator-path",
-            str(ORCHESTRATOR_PATH),
-        ]
-        if operation in PIPELINE_OPERATIONS:
-            command.extend(["--operation", operation])
-        if skeleton_only:
-            command.append("--skeleton-only")
-        if target_phase == 6:
-            # Same per-scope flags as web/sidecar_pipeline_jobs: video scopes
-            # keep the export step, the comic scope schedules the pages render
-            # (and comic export). Missing graph defaults the primary to film.
-            from pipeline.ensemble.media_plan import VIDEO_RENDER_SCOPES
-            from pipeline.project_runtime_config import active_project_scopes
-
-            graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json") if project_dir else {}
-            project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
-            scopes = set(active_project_scopes(config, str(project.get("scope") or "")))
-            if VIDEO_RENDER_SCOPES & scopes:
-                command.append("--compat-through-export")
-            if "comic" in scopes:
-                command.append("--comic-pages")
-        return command
-    cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
+    command = [
+        sys.executable,
+        "-m",
+        "pipeline.ensemble.worker_bridge",
+        "--project-dir",
+        str(project_dir),
+        "--project-id",
+        project_id,
+        "--target-phase",
+        str(target_phase),
+    ]
+    if operation in PIPELINE_OPERATIONS:
+        command.extend(["--operation", operation])
     if skeleton_only:
-        cmd.extend(["--phase", "1", "--skeleton-only"])
-    elif target_phase in {3, 4}:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    elif target_phase >= 5:
-        cmd.extend(["--phase", str(target_phase)])
-    else:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    cmd.append("--live")
-    return cmd
+        command.append("--skeleton-only")
+    if target_phase == 6:
+        # Same per-scope flags as web/sidecar_pipeline_jobs: video scopes
+        # keep the export step, the comic scope schedules the pages render
+        # (and comic export). Missing graph defaults the primary to film.
+        from pipeline.ensemble.media_plan import VIDEO_RENDER_SCOPES
+        from pipeline.project_runtime_config import active_project_scopes
+
+        graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json") if project_dir else {}
+        project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+        scopes = set(active_project_scopes(config, str(project.get("scope") or "")))
+        if VIDEO_RENDER_SCOPES & scopes:
+            command.append("--compat-through-export")
+        if "comic" in scopes:
+            command.append("--comic-pages")
+    return command
 
 
 def _read_json_file(path: Path) -> dict[str, Any]:
@@ -1218,88 +1266,28 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     }
 
 
-def _worker_project_frame_budget(project_dir: Path) -> int | None:
-    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
-    manifest = _read_json_file(project_dir / "project_manifest.json")
-    raw = (
-        config.get("frameBudget")
-        or config.get("frame_budget")
-        or manifest.get("frameBudget")
-        or manifest.get("frame_budget")
-    )
-    if raw in (None, "", []):
-        return None
-    try:
-        return normalize_frame_budget(raw)
-    except ValueError:
-        return None
-
-
 def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
-    # Ensemble projects author graph-v5 directly; the legacy manifest.md /
-    # outline_skeleton.md artifacts below only ever existed on the retired
-    # REP path, so checking them here failed every ensemble skeleton job.
-    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
-    if uses_ensemble_engine(config):
-        graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
-        if graph.get("schema_version") != 5:
-            return ["narrative_graph.v5.json missing or invalid after Stage 1 success"]
-        # NarrativeGraphV5 defines scenes as a list; any other shape is an
-        # invalid graph, not a countable scene collection.
-        scenes = graph.get("scenes")
-        scene_count = len(scenes) if isinstance(scenes, list) else 0
-        if scene_count == 0:
-            return ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
-        return []
-
-    manifest_path = project_dir / "creative_output" / "manifest.md"
-    if manifest_path.exists() and manifest_path.stat().st_size > 0:
-        text = manifest_path.read_text(encoding="utf-8", errors="replace")
-        issues: list[str] = []
-        required_patterns = {
-            "///World": r"^///World\b",
-            "///Cast": r"^///Cast\b",
-            "///Location(s)": r"^///Locations?\b",
-            "///Prop(s)": r"^///Props?\b",
-            "///Beat(s)": r"^///Beats?\b",
-            "//:Frame(s)": r"^//:Frames?\b",
-        }
-        for label, pattern in required_patterns.items():
-            if not re.search(pattern, text, flags=re.MULTILINE):
-                issues.append(f"manifest.md missing {label} block")
-
-        frame_count = len(re.findall(r"^//:Frames?\b", text, flags=re.MULTILINE))
-        frame_budget = _worker_project_frame_budget(project_dir)
-        if frame_budget is not None and frame_count != frame_budget:
-            issues.append(
-                f"manifest.md has {frame_count} //:Frame blocks; expected exactly {frame_budget}"
-            )
-        return issues
-
-    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    if not skeleton_path.exists() or skeleton_path.stat().st_size == 0:
-        return ["outline_skeleton.md missing after Stage 1 success"]
-
-    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
-    issues: list[str] = []
-    frame_count = len(re.findall(r"^///FRAME:\s*", text, flags=re.MULTILINE))
-    if frame_count == 0:
-        issues.append("outline_skeleton.md has 0 ///FRAME tags")
-    frame_budget = _worker_project_frame_budget(project_dir)
-    if frame_budget is not None and frame_count != frame_budget:
-        issues.append(
-            f"outline_skeleton.md has {frame_count} ///FRAME tags; expected exactly {frame_budget}"
-        )
-
-    scene_count = len(re.findall(r"^///SCENE:\s*", text, flags=re.MULTILINE))
-    scene_map = _read_json_file(project_dir / "source_files" / "scene_map.json")
-    mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
-    mapped_scene_count = len(mapped_scenes) if isinstance(mapped_scenes, list) else 0
-    if mapped_scene_count and scene_count < mapped_scene_count:
-        issues.append(
-            f"outline_skeleton.md has {scene_count} ///SCENE tags; expected {mapped_scene_count} from scene_map.json"
-        )
-    return issues
+    # atom_outline / Stage 1 success = Story Atom 1–4 landed on graph-v5:
+    # schema v5 with at least one scene (scenes phase complete).
+    graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
+    if graph.get("schema_version") != 5:
+        return ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]
+    # NarrativeGraphV5 defines scenes as a list; any other shape is an
+    # invalid graph, not a countable scene collection.
+    scenes = graph.get("scenes")
+    scene_count = len(scenes) if isinstance(scenes, list) else 0
+    if scene_count == 0:
+        return [
+            "narrative_graph.v5.json has 0 scenes after atom_outline "
+            "(Story Atom stages world/story/enrich/scenes incomplete)"
+        ]
+    cast = graph.get("cast") if isinstance(graph.get("cast"), list) else []
+    locations = graph.get("locations") if isinstance(graph.get("locations"), list) else []
+    if not cast:
+        return ["atom_outline missing cast after Story Atom enrich"]
+    if not locations:
+        return ["atom_outline missing locations after Story Atom world/enrich"]
+    return []
 
 
 async def _current_job_row(persistence, project_id: str, job_key: str) -> dict | None:
@@ -3386,153 +3374,6 @@ def _workflow_run_uuid(job: dict[str, Any], project_id: str, job_key: str) -> st
         return str(uuid.uuid5(uuid.NAMESPACE_URL, f"morpheuswire:{project_id}:{job_key}"))
 
 
-async def _begin_hosted_stage2_transaction(
-    persistence,
-    *,
-    job: dict[str, Any],
-    project_dir: Path,
-    project_id: str,
-    job_key: str,
-) -> dict[str, Any]:
-    """Atomically open the hosted Stage 2 attempt and acquire its fence."""
-    run_id = _workflow_run_uuid(job, project_id, job_key)
-    from pipeline.contracts.registry import get_stage
-    from pipeline.contracts.validation import validate_stage_io
-
-    stage_contract = get_stage(2)
-    input_report = validate_stage_io(project_dir, stage_contract, role="inputs")
-    if not input_report.satisfied:
-        codes = sorted({issue.code for issue in input_report.issues})
-        raise RuntimeError(
-            "hosted_stage2_input_contract_failed: " + ",".join(codes[:8])
-        )
-    input_material = {
-        "stage_key": stage_contract.key,
-        "contract_hash": stage_contract.contract_hash,
-        "artifacts": [
-            {
-                "contract_name": artifact.contract_name,
-                "logical_path": artifact.logical_path,
-                "sha256": artifact.sha256,
-                "size_bytes": artifact.size_bytes,
-            }
-            for artifact in input_report.artifacts
-        ],
-    }
-    input_hash = hashlib.sha256(
-        json.dumps(input_material, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-    lease = await persistence.rpc(
-        "morpheuswire_begin_stage",
-        {
-            "p_run_id": run_id,
-            "p_project_id": project_id,
-            "p_job_id": run_id,
-            "p_stage_key": stage_contract.key,
-            "p_phase_number": stage_contract.phase_number,
-            "p_label": stage_contract.label,
-            "p_owner": f"{WORKER_NAME}:{os.getpid()}",
-            "p_ttl_seconds": 180,
-            "p_input_hash": input_hash,
-            "p_contract_hash": stage_contract.contract_hash,
-            "p_metadata": {"jobKey": job_key, "stageContract": stage_contract.key},
-        },
-    )
-    if not isinstance(lease, dict) or not lease.get("lease_token"):
-        raise RuntimeError("hosted_stage2_lease_not_acquired")
-    return {**lease, "run_id": run_id}
-
-
-async def _heartbeat_hosted_stage2_transaction(
-    persistence,
-    lease: dict[str, Any],
-) -> bool:
-    return bool(
-        await persistence.rpc(
-            "morpheuswire_heartbeat_stage_lease",
-            {
-                "p_run_id": lease.get("run_id"),
-                "p_stage_key": "phase_2_writer",
-                "p_lease_token": lease.get("lease_token"),
-                "p_fence_version": lease.get("fence_version"),
-                "p_ttl_seconds": 180,
-            },
-        )
-    )
-
-
-async def _release_hosted_stage2_transaction(
-    persistence,
-    lease: dict[str, Any],
-) -> bool:
-    return bool(
-        await persistence.rpc(
-            "morpheuswire_release_stage_lease",
-            {
-                "p_run_id": lease.get("run_id"),
-                "p_stage_key": "phase_2_writer",
-                "p_lease_token": lease.get("lease_token"),
-                "p_fence_version": lease.get("fence_version"),
-            },
-        )
-    )
-
-
-async def _commit_hosted_stage2_transaction(
-    persistence,
-    *,
-    project_dir: Path,
-    lease: dict[str, Any],
-) -> str:
-    run_id = str(lease.get("run_id") or "")
-    manifest_rel = Path(".pipeline") / "commits" / run_id / "phase_2_writer.json"
-    manifest_path = project_dir / manifest_rel
-    raw = manifest_path.read_bytes()
-    from pipeline.kernel.transactional_stage import StageCommitManifest
-
-    manifest = StageCommitManifest.model_validate_json(raw)
-    if manifest.run_id != run_id:
-        raise RuntimeError("hosted_stage2_manifest_run_mismatch")
-    if manifest.stage_key != "phase_2_writer":
-        raise RuntimeError("hosted_stage2_manifest_stage_mismatch")
-    if manifest.fence_version != int(lease.get("fence_version") or 0):
-        raise RuntimeError("hosted_stage2_manifest_fence_mismatch")
-    if manifest.contract_hash != str(lease.get("contract_hash") or ""):
-        raise RuntimeError("hosted_stage2_manifest_contract_mismatch")
-    root = project_dir.resolve()
-    for artifact in manifest.artifacts:
-        for relative in (artifact.logical_path, artifact.object_path):
-            candidate = (root / relative).resolve()
-            try:
-                candidate.relative_to(root)
-            except ValueError as exc:
-                raise RuntimeError("hosted_stage2_artifact_path_escape") from exc
-            if (
-                not candidate.is_file()
-                or candidate.stat().st_size != artifact.size_bytes
-                or hashlib.sha256(candidate.read_bytes()).hexdigest() != artifact.sha256
-            ):
-                raise RuntimeError("hosted_stage2_artifact_verification_failed")
-    manifest_payload = manifest.model_dump(mode="json")
-    commit_id = await persistence.rpc(
-        "morpheuswire_commit_stage",
-        {
-            "p_run_id": run_id,
-            "p_stage_key": "phase_2_writer",
-            "p_lease_token": lease.get("lease_token"),
-            "p_fence_version": lease.get("fence_version"),
-            "p_contract_hash": manifest.contract_hash,
-            "p_manifest_path": manifest_rel.as_posix(),
-            "p_manifest_sha256": hashlib.sha256(raw).hexdigest(),
-            "p_manifest": manifest_payload,
-            "p_artifacts": manifest_payload.get("artifacts") or [],
-        },
-    )
-    if not commit_id:
-        raise RuntimeError("hosted_stage2_commit_rejected")
-    return str(commit_id)
-
-
 _UI_APPROVAL_COLUMN_MAP = {
     "skeleton_approved_at": "skeletonApprovedAt",
     "pre_assets_approved_at": "preAssetsApprovedAt",
@@ -3617,9 +3458,33 @@ async def _run_claimed_job_body(
     # resolved from morpheuswire_projects. Missing fields stay None and the
     # downstream writes will still succeed (with null attribution) rather
     # than blocking job execution.
+    #
+    # Also resolve layout: Studio/gateway authorize media spend under
+    # PROJECTS_ROOT/{owner}/{project_id}. If the claimed row still has a
+    # null owner (older enqueue paths), fall back to user_projects so the
+    # worker hydrates the same tree the UI just authorized against.
     owner_user_id = str(job.get("owner_user_id") or "").strip() or None
+    if not owner_user_id and persistence is not None:
+        try:
+            fallback = await persistence._project_owner_fallback(project_id)
+        except Exception as exc:  # pragma: no cover - best-effort
+            log_exception(
+                LOGGER,
+                "worker_owner_fallback_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+            )
+            fallback = None
+        if isinstance(fallback, dict):
+            owner_user_id = str(fallback.get("owner_user_id") or "").strip() or None
+            if owner_user_id:
+                job["owner_user_id"] = owner_user_id
+            owner_email_fb = str(fallback.get("owner_email") or "").strip() or None
+            if owner_email_fb and not str(job.get("owner_email") or "").strip():
+                job["owner_email"] = owner_email_fb
     job_started_at = _job_started_at(job)
-    hosted_stage2_lease: dict[str, Any] | None = None
 
     # Circuit breaker: refuse to spawn the subprocess if this (project, job_key)
     # has already failed CIRCUIT_BREAKER_MAX_SAME_FAILURES times in a row with
@@ -3754,8 +3619,13 @@ async def _run_claimed_job_body(
             "claimed_by": str(job.get("claimed_by") or job.get("worker_name") or ""),
         },
     )
+    # Match gateway layout when the job carries an owner: hydrate into
+    # PROJECTS_ROOT/{owner_user_id}/{project_id} so web + worker share one tree
+    # and Supabase assets land where Studio resolves the project.
+    owner_for_layout = str(job.get("owner_user_id") or "").strip()
+    hydrate_root = (PROJECTS_DIR / owner_for_layout) if owner_for_layout else PROJECTS_DIR
     project_dir = await persistence.hydrate_project_tree(
-        project_id, PROJECTS_DIR, force_refresh=True
+        project_id, hydrate_root, force_refresh=True
     )
     try:
         await _hydrate_workspace_state_from_user_projects(
@@ -3868,18 +3738,20 @@ async def _run_claimed_job_body(
     # Product visual standards for location grids + frame cam previs (Phase 4/5).
     # setdefault so operator/Railway overrides still win when explicitly set.
     env.setdefault("MORPHEUSWIRE_LOCATION_GRID_MODE", "shot_spectrum_3x3")
-    env.setdefault("MORPHEUSWIRE_LOCATION_PREVIS", "solid_lit")
+    # Northstar: spatial is optional / default OFF. Location grids use base +
+    # dual exterior/interior sheets without Media3D previs unless the operator
+    # opts in (PREFERRED_SPATIAL=1 + LOCATION_PREVIS=solid_lit).
+    env.setdefault("MORPHEUSWIRE_LOCATION_PREVIS", "off")
     env.setdefault("MORPHEUSWIRE_LOCATION_PROMPT_DENSITY", "skeleton_first")
-    # Native 3D is the product contract; degraded text-only mode must be an
-    # explicit operator choice rather than a worker-side silent default.
     env.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
-    env.setdefault("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
-    env.setdefault("MORPHEUSWIRE_NATIVE3D_REQUIRED", "1")
+    env.setdefault("MORPHEUSWIRE_PREFERRED_SPATIAL", "0")
+    env.setdefault("MORPHEUSWIRE_NATIVE3D_REQUIRED", "0")
     env.setdefault("MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED", "1")
     env.setdefault("MORPHEUSWIRE_WORKFLOW_LEDGER", "shadow")
     env.setdefault("MORPHEUSWIRE_GRAPH_SCHEMA", "5")
-    env.setdefault("MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", "1")
-    env.setdefault("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "1")
+    # Frame spatial refs only required when preferred spatial is on.
+    env.setdefault("MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", "0")
+    env.setdefault("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "0")
     env.setdefault("MORPHEUSWIRE_PRIOR_FRAME_REF", "0")
     env.setdefault("MORPHEUSWIRE_SPATIAL_BACKEND", "native3d")
     # Windows-only: pin the subprocess's stdin/stdout/stderr to utf-8 so
@@ -4170,20 +4042,6 @@ async def _run_claimed_job_body(
             job_key=job_key,
         )
         return
-    if target_phase == 2:
-        hosted_stage2_lease = await _begin_hosted_stage2_transaction(
-            persistence,
-            job=job,
-            project_dir=project_dir,
-            project_id=project_id,
-            job_key=job_key,
-        )
-        env["MORPHEUSWIRE_HOSTED_FENCE_VERSION"] = str(
-            hosted_stage2_lease.get("fence_version") or ""
-        )
-        env["MORPHEUSWIRE_HOSTED_LEASE_TOKEN"] = str(
-            hosted_stage2_lease.get("lease_token") or ""
-        )
     log_event(
         LOGGER,
         logging.INFO,
@@ -4205,9 +4063,15 @@ async def _run_claimed_job_body(
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
+    # Script/beat authoring (phase 5) may sit on one message for 10–30+ minutes.
+    stuck_threshold = (
+        STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5
+        if int(target_phase or 0) >= 5
+        else STUCK_PROGRESS_REQUEUE_SECONDS
+    )
     stuck_watchdog = StuckProgressWatchdog(
         target_phase=target_phase,
-        threshold_seconds=STUCK_PROGRESS_REQUEUE_SECONDS,
+        threshold_seconds=stuck_threshold,
         enabled_phases=STUCK_PROGRESS_PHASES,
     )
     # Rolling stderr/stdout tails for the circuit breaker + classifier.
@@ -4293,7 +4157,6 @@ async def _run_claimed_job_body(
     last_sync_at = time.monotonic()
     next_sync_not_before = 0.0
     sync_failures = 0
-    last_hosted_stage_heartbeat = 0.0
     artifact_progress: dict[str, Any] = {}
     next_artifact_probe_at = 0.0
     try:
@@ -4361,17 +4224,6 @@ async def _run_claimed_job_body(
                 await _abort_for_ownership_loss(current, source="mid_job_poll")
                 return
 
-            if hosted_stage2_lease is not None:
-                heartbeat_now = time.monotonic()
-                if heartbeat_now - last_hosted_stage_heartbeat >= 30:
-                    last_hosted_stage_heartbeat = heartbeat_now
-                    if not await _heartbeat_hosted_stage2_transaction(
-                        persistence,
-                        hosted_stage2_lease,
-                    ):
-                        await terminate_process_tree(proc, grace_seconds=5)
-                        raise RuntimeError("hosted_stage2_fence_lost")
-
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
             payload = progress_state.snapshot_payload(target_phase=target_phase)
             probe_now = time.monotonic()
@@ -4430,7 +4282,7 @@ async def _run_claimed_job_body(
                     active_phase=active_phase,
                     progress=progress,
                     idle_seconds=int(stuck_idle_seconds),
-                    threshold_seconds=int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                    threshold_seconds=int(stuck_watchdog.threshold_seconds),
                     message=display_message[:500],
                 )
                 await terminate_process_tree(proc, grace_seconds=10)
@@ -4462,7 +4314,7 @@ async def _run_claimed_job_body(
                         "stuck_requeued_by": WORKER_NAME,
                         "stuck_requeue_reason": "semantic_progress_heartbeat_stale",
                         "stuck_idle_seconds": int(stuck_idle_seconds),
-                        "stuck_threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                        "stuck_threshold_seconds": int(stuck_watchdog.threshold_seconds),
                         "stuck_signature": stuck_signature,
                         "stuckRecoveryCount": stuck_recovery_count,
                         "stuckRecoveryLimit": STUCK_PROGRESS_RECOVERY_LIMIT,
@@ -4578,7 +4430,7 @@ async def _run_claimed_job_body(
                             "target_phase": target_phase,
                             "progress": progress,
                             "idle_seconds": int(stuck_idle_seconds),
-                            "threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                            "threshold_seconds": int(stuck_watchdog.threshold_seconds),
                             "worker_name": WORKER_NAME,
                             "recovery_count": stuck_recovery_count,
                             "recovery_limit": STUCK_PROGRESS_RECOVERY_LIMIT,
@@ -4730,39 +4582,6 @@ async def _run_claimed_job_body(
                     issues=contract_issues,
                 )
 
-        if effective_returncode == 0 and target_phase == 2:
-            try:
-                if hosted_stage2_lease is None:
-                    raise RuntimeError("hosted_stage2_lease_missing")
-                hosted_commit_id = await _commit_hosted_stage2_transaction(
-                    persistence,
-                    project_dir=project_dir,
-                    lease=hosted_stage2_lease,
-                )
-                log_event(
-                    LOGGER,
-                    logging.INFO,
-                    "hosted_stage2_transaction_committed",
-                    project_id=project_id,
-                    job_key=job_key,
-                    commit_id=hosted_commit_id,
-                    fence_version=hosted_stage2_lease.get("fence_version"),
-                )
-            except Exception as exc:  # noqa: BLE001 - commit is part of success
-                effective_returncode = 1
-                stdout_tail.append(
-                    "FAIL: hosted Stage 2 transaction commit failed: "
-                    f"{type(exc).__name__}"
-                )
-                log_event(
-                    LOGGER,
-                    logging.ERROR,
-                    "hosted_stage2_transaction_failed",
-                    project_id=project_id,
-                    job_key=job_key,
-                    error_type=type(exc).__name__,
-                )
-
         if effective_returncode == 0:
             _clear_successful_job_invalidations(project_dir, target_phase, job_started_at)
             # unlink_uploaded=True keeps the worker's ephemeral disk bounded
@@ -4863,6 +4682,24 @@ async def _run_claimed_job_body(
                     "listing_progress": listing_fields.get("progress"),
                 },
             )
+            # Northstar Stage 2: spatial/preproduction auto-chains into
+            # reference renders — no human park at entity_review.
+            if str(job_key or "").strip() in {"preproduction_build"}:
+                try:
+                    await _auto_chain_stage2_reference_build(
+                        persistence,
+                        project_id=project_id,
+                        project_dir=project_dir,
+                        parent_job=job,
+                    )
+                except Exception as chain_exc:  # noqa: BLE001
+                    log_exception(
+                        LOGGER,
+                        "worker_stage2_reference_auto_chain_failed",
+                        chain_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                    )
 
             # Generate Phase Translation Audit PDF report.
             # The DB row write is decoupled from the PDF subprocess: even
@@ -5604,12 +5441,6 @@ async def _run_claimed_job_body(
             await terminate_process_tree(proc, grace_seconds=5)
         stdout_task.cancel()
         stderr_task.cancel()
-        if hosted_stage2_lease is not None:
-            with suppress(Exception):
-                await _release_hosted_stage2_transaction(
-                    persistence,
-                    hosted_stage2_lease,
-                )
 
 
 async def main() -> None:

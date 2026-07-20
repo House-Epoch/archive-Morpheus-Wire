@@ -80,15 +80,118 @@ def _positive_int_env(*names: str, default: int) -> int:
     return default
 
 
+def _win_long_path(path: Path | str) -> str:
+    """Return a Windows extended-length path (``\\\\?\\…``) when needed.
+
+    Owner-scoped project trees under
+    ``~/.morpheuswire-local-data/projects/<uuid>/<project_id>/story_atom/...``
+    routinely hit the legacy 260-char MAX_PATH limit. Extended paths allow
+    atomic hydrate writes past that ceiling when long-path awareness is off.
+    """
+    raw = str(path)
+    if os.name != "nt":
+        return raw
+    # Already extended / device path.
+    if raw.startswith("\\\\?\\") or raw.startswith("\\\\.\\"):
+        return raw
+    abs_path = os.path.abspath(raw)
+    if abs_path.startswith("\\\\"):
+        # UNC → \\?\UNC\server\share\...
+        return "\\\\?\\UNC\\" + abs_path.lstrip("\\")
+    return "\\\\?\\" + abs_path
+
+
+def _path_exists(path: Path | str) -> bool:
+    """``Path.exists`` is false for paths past legacy MAX_PATH on Windows."""
+    raw = str(path)
+    if os.name != "nt":
+        return Path(raw).exists()
+    if os.path.exists(raw):
+        return True
+    try:
+        return os.path.exists(_win_long_path(raw))
+    except OSError:
+        return False
+
+
+def _path_is_file(path: Path | str) -> bool:
+    raw = str(path)
+    if os.name != "nt":
+        return Path(raw).is_file()
+    if os.path.isfile(raw):
+        return True
+    try:
+        return os.path.isfile(_win_long_path(raw))
+    except OSError:
+        return False
+
+
+def _path_stat_mtime(path: Path | str) -> float | None:
+    raw = str(path)
+    try:
+        return os.stat(raw).st_mtime
+    except OSError:
+        if os.name != "nt":
+            return None
+        try:
+            return os.stat(_win_long_path(raw)).st_mtime
+        except OSError:
+            return None
+
+
+def _makedirs(path: Path | str, *, exist_ok: bool = True) -> None:
+    raw = str(path)
+    if os.name != "nt":
+        Path(raw).mkdir(parents=True, exist_ok=exist_ok)
+        return
+    try:
+        Path(raw).mkdir(parents=True, exist_ok=exist_ok)
+        return
+    except OSError:
+        pass
+    os.makedirs(_win_long_path(raw), exist_ok=exist_ok)
+
+
+def _utime_path(path: Path | str, times: tuple[float, float]) -> None:
+    raw = str(path)
+    try:
+        os.utime(raw, times)
+        return
+    except OSError:
+        if os.name != "nt":
+            raise
+        os.utime(_win_long_path(raw), times)
+
+
+def _short_temp_dir() -> str:
+    """Prefer the process TMP / local-data tmp so same-volume replace works."""
+    for key in ("TMP", "TEMP", "TMPDIR"):
+        raw = str(os.getenv(key) or "").strip()
+        if raw:
+            try:
+                Path(raw).mkdir(parents=True, exist_ok=True)
+                return raw
+            except OSError:
+                continue
+    return tempfile.gettempdir()
+
+
 def _write_bytes_atomic(target: Path, content: bytes) -> None:
-    """Publish bytes beside ``target`` without lengthening its basename.
+    """Publish bytes to ``target`` without tripping Windows MAX_PATH.
 
     Hydration previously used ``.{target.name}.{pid}.tmp``.  On Windows a
     valid 249-character final path therefore became a 260-character temp
     path and failed before ``os.replace`` when long paths were disabled.
-    ``mkstemp`` supplies uniqueness with a short fixed basename in the same
-    directory, preserving atomic same-volume replacement without echoing the
-    (potentially very long) final filename.
+
+    Under deep owner-scoped ``story_atom/...`` trees the *parent* directory
+    alone is often ~247 chars, so even a short ``.mw-XXXX.tmp`` name under
+    that parent exceeds 260 and ``mkstemp(dir=parent)`` raises
+    ``FileNotFoundError``. On Windows we therefore:
+
+    1. Ensure the destination parent with extended-length ``makedirs``.
+    2. Create the temp file under a short temp directory (process TMP).
+    3. ``os.replace`` via ``\\\\?\\…`` onto the long final path (same volume
+       when TMP lives under ``~/.morpheuswire-local-data/tmp``).
     """
     target_mode: int | None = None
     if os.name != "nt":
@@ -100,11 +203,25 @@ def _write_bytes_atomic(target: Path, content: bytes) -> None:
             # and make hydrated user assets more broadly readable than the
             # write path this helper replaced.
             target_mode = None
-    fd, tmp_name = tempfile.mkstemp(
-        dir=str(target.parent),
-        prefix=".mw-",
-        suffix=".tmp",
-    )
+    parent = target.parent
+    _makedirs(parent, exist_ok=True)
+
+    if os.name == "nt":
+        # Never mkstemp under a deep parent: parent+temp name routinely
+        # exceeds MAX_PATH even when the final basename alone would fit
+        # under an extended-path open.
+        temp_dir = _short_temp_dir()
+        fd, tmp_name = tempfile.mkstemp(
+            dir=temp_dir,
+            prefix=".mw-",
+            suffix=".tmp",
+        )
+    else:
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(parent),
+            prefix=".mw-",
+            suffix=".tmp",
+        )
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -112,11 +229,26 @@ def _write_bytes_atomic(target: Path, content: bytes) -> None:
             handle.write(content)
         if os.name != "nt" and target_mode is not None:
             os.chmod(tmp_path, target_mode)
-        os.replace(tmp_path, target)
+        if os.name == "nt":
+            os.replace(_win_long_path(tmp_path), _win_long_path(target))
+        else:
+            os.replace(tmp_path, target)
+        # Successful replace consumes tmp_path; clear so finally is a no-op.
+        tmp_path = Path("")
     finally:
         if fd >= 0:
             os.close(fd)
-        tmp_path.unlink(missing_ok=True)
+        if tmp_path and str(tmp_path):
+            try:
+                if os.name == "nt":
+                    os.unlink(_win_long_path(tmp_path))
+                else:
+                    tmp_path.unlink(missing_ok=True)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                with suppress(OSError):
+                    tmp_path.unlink(missing_ok=True)
 
 
 def _utc_now() -> str:
@@ -1642,14 +1774,33 @@ class Assets(Economy):
                 # O(changed_files). Fall through to unconditional download
                 # when we cannot parse updated_at.
                 updated_at_raw = str(asset.get("updated_at") or "").strip()
-                if force_refresh and target.exists() and target.is_file() and updated_at_raw:
-                    local_mtime = target.stat().st_mtime
+                if force_refresh and _path_exists(target) and _path_is_file(target) and updated_at_raw:
+                    local_mtime = _path_stat_mtime(target)
                     remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
-                    if remote_ts is not None and local_mtime >= remote_ts:
+                    if (
+                        local_mtime is not None
+                        and remote_ts is not None
+                        and local_mtime >= remote_ts
+                    ):
                         continue
-                elif not force_refresh and target.exists() and target.is_file():
+                elif not force_refresh and _path_exists(target) and _path_is_file(target):
                     continue
-                target.parent.mkdir(parents=True, exist_ok=True)
+                # Windows MAX_PATH (~260) breaks deep story_atom/* trees under
+                # owner-scoped project ids. Skip mkdir failures per-asset so one
+                # long path cannot fail the entire Supabase hydrate pass.
+                try:
+                    _makedirs(target.parent, exist_ok=True)
+                except OSError as exc:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "hydrate_mkdir_failed",
+                        project_id=project_id,
+                        logical_path=rel,
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:200],
+                    )
+                    continue
                 pending.append((target, bucket, object_path, updated_at_raw))
 
             if pending:
@@ -1695,7 +1846,7 @@ class Assets(Economy):
                             remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
                             if remote_ts is not None:
                                 try:
-                                    os.utime(target, (remote_ts, remote_ts))
+                                    _utime_path(target, (remote_ts, remote_ts))
                                 except OSError:
                                     pass
 
@@ -1833,7 +1984,19 @@ class Assets(Economy):
         if not bucket or not object_path:
             return False
         target = project_dir / normalized
-        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            _makedirs(target.parent, exist_ok=True)
+        except OSError as exc:
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "hydrate_rehydrate_mkdir_failed",
+                project_id=project_id,
+                logical_path=normalized,
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+            )
+            return False
         try:
             content = await self.download_storage_object(bucket, object_path)
             _write_bytes_atomic(target, content)

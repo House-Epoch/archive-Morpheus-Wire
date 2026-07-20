@@ -1,10 +1,11 @@
 """Story-atom engine switch inside the ensemble runner (Tranche 1 wiring).
 
 Covers engine selection (onboarding ``storyEngine``, ``MORPHEUSWIRE_STORY_ENGINE``
-override, ensemble default), end-to-end phase-1/phase-3 delegation through
-``EnsemblePipeline`` with the deterministic :class:`FixtureStoryAtomEngine`,
-loud failure semantics (no silent ensemble fallback, no partial checkpoint),
-best-effort wiki packaging, and evidence-recorder wrapping.
+override, Story Atom product default), end-to-end phase-1/phase-3 delegation
+through ``EnsemblePipeline`` with the deterministic
+:class:`FixtureStoryAtomEngine`, loud failure semantics (no silent ensemble
+fallback, no partial checkpoint), best-effort wiki packaging, and
+evidence-recorder wrapping.
 """
 
 from __future__ import annotations
@@ -117,11 +118,11 @@ class _WikiFailingEngine(FixtureStoryAtomEngine):
 # ---------------------------------------------------------------------------
 
 
-def test_story_engine_defaults_to_ensemble() -> None:
-    assert story_engine_from_config({}) == STORY_ENGINE_ENSEMBLE
-    assert story_engine_from_config({"storyEngine": ""}) == STORY_ENGINE_ENSEMBLE
+def test_story_engine_defaults_to_storyatom() -> None:
+    assert story_engine_from_config({}) == STORY_ENGINE_STORYATOM
+    assert story_engine_from_config({"storyEngine": ""}) == STORY_ENGINE_STORYATOM
     assert story_engine_from_config({"pipelineEngine": "ensemble_v0_2_1"}) == (
-        STORY_ENGINE_ENSEMBLE
+        STORY_ENGINE_STORYATOM
     )
 
 
@@ -152,12 +153,25 @@ def test_read_story_engine_from_project_config(tmp_path: Path) -> None:
     assert read_story_engine(_project(tmp_path)) == STORY_ENGINE_STORYATOM
     assert (
         read_story_engine(_project(tmp_path / "other", story_engine=None))
+        == STORY_ENGINE_STORYATOM
+    )
+    assert (
+        read_story_engine(
+            _project(tmp_path / "ensemble", story_engine=STORY_ENGINE_ENSEMBLE)
+        )
         == STORY_ENGINE_ENSEMBLE
     )
 
 
-def test_pipeline_defaults_to_the_ensemble_engine(tmp_path: Path) -> None:
+def test_pipeline_defaults_to_the_storyatom_engine(tmp_path: Path) -> None:
     project = _project(tmp_path, story_engine=None)
+    pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
+    pipeline.phase0_freeze_sources()
+    assert pipeline._story_engine() == STORY_ENGINE_STORYATOM
+
+
+def test_pipeline_explicit_ensemble_engine_skips_storyatom(tmp_path: Path) -> None:
+    project = _project(tmp_path, story_engine=STORY_ENGINE_ENSEMBLE)
     pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
     pipeline.phase0_freeze_sources()
     assert pipeline._story_engine() == STORY_ENGINE_ENSEMBLE
@@ -192,6 +206,11 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
     # Wire-frozen sources are preserved over sandbox intake references.
     assert [item.name for item in graph.sources] == ["pitch.md"]
     assert pipeline.completed_phases == [0, 1]
+    # Story Atom usage is harvested into the ensemble agent ledger.
+    assert len(pipeline.agent_calls) >= 4
+    assert any(call.schema.startswith("storyatom.") for call in pipeline.agent_calls)
+    assert (project / "reports" / "storyatom_usage_stage1.json").is_file()
+    assert list((project / "reports" / "agent_outputs").glob("storyatom_stage1_*.json"))
     # Canonical writer discipline: the on-disk checkpoint revalidates and its
     # stamped content hash is reproducible.
     reloaded = _reload(project)
@@ -216,7 +235,7 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
     ]
     assert all(beat.act.status == "failed" for beat in graph.beats)
     assert len(graph.frames) == 12
-    # Documented degraded-spatial handoff with the runner-stamped registry hash.
+    # No Phase-2 BUILD in this fixture path → degraded spatial handoff.
     assert graph.spatial_world.status == "failed"
     assert graph.spatial_world.registry_hash == load_registry().sha256
     assert graph.spatial_world.registry_hash
@@ -241,6 +260,18 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
     wiki = project / "reports" / f"{project_wiki_slug('Blue Door Switch')}_wiki.pdf"
     assert wiki.is_file()
     assert pipeline.completed_phases == [0, 1, 3]
+    # Stage-3 harvest appends beats/frames rows without double-counting stage-1.
+    assert (project / "reports" / "storyatom_usage_stage3.json").is_file()
+    stage3_roles = {
+        call.schema for call in pipeline.agent_calls if "beat" in call.schema or "frame" in call.schema
+    }
+    assert stage3_roles
+    pipeline._write_report()
+    report = json.loads((project / "reports" / "ensemble_run.json").read_text(encoding="utf-8"))
+    assert report["storyEngine"] == STORY_ENGINE_STORYATOM
+    assert report["usage"]["costUsd"] > 0
+    assert len(report["agentCalls"]) == len(pipeline.agent_calls)
+    assert report.get("storyAtomObservability")
     reloaded = _reload(project)
     assert reloaded.content_hash == graph.content_hash
     assert stamp_content_hash(reloaded).content_hash == graph.content_hash
@@ -249,7 +280,8 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
 def test_env_override_selects_storyatom_without_config_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    project = _project(tmp_path, story_engine=None)
+    # Explicit ensemble on disk; env forces Story Atom for the run.
+    project = _project(tmp_path, story_engine=STORY_ENGINE_ENSEMBLE)
     monkeypatch.setenv("MORPHEUSWIRE_STORY_ENGINE", "storyatom")
     pipeline = EnsemblePipeline(project, storyatom_engine=FixtureStoryAtomEngine())
     pipeline.phase0_freeze_sources()

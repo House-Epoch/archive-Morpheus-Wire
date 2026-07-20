@@ -350,15 +350,16 @@ def build_reference_pack(
             )
         )
 
-    # Send order follows the northstar Stage-4 reference contract: the
-    # camera-POV spatial plate ships FIRST to lock composition; location views
-    # follow to fix set identity/materials WITHOUT overriding the solved
-    # camera; cast-state and prop identity come next; misc context after them.
-    # Prompt sheets follow; prior-frame continuity guides ship LAST so they
-    # anchor background/lighting/time-of-day WITHOUT locking blocking. The
-    # prior frame attaches by default and is center-stamped "(prior frame)";
-    # MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches it — see
-    # pipeline/frame_continuity.py.
+    # Send order (northstar Stage 4 / frame_handler):
+    #   1. previs (directional / spatial act plate)
+    #   2. location reference grid(s)
+    #   3. cast_state references
+    #   4. prop references
+    #   5. prior frames (continuity, stamped)
+    #   6. prompt_sheet (overflow text)
+    # Prior ships before prompt_sheet so sheet text cannot displace visual
+    # continuity slots. MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches priors —
+    # see pipeline/frame_continuity.py.
     if buckets["directional"]:
         _prov_dropped("directional", buckets["directional"][1:])
         packed_refs.append(
@@ -467,12 +468,6 @@ def build_reference_pack(
             )
         )
 
-    if overflow_prompt:
-        prompt_sheet_image = _prompt_sheet(overflow_prompt, pack_dir / "prompt_sheet.png")
-        packed_refs.append(_prov(prompt_sheet_image, "prompt_sheet", []))
-    if prompt_sheet_nodes_image:
-        packed_refs.append(_prov(prompt_sheet_nodes_image, "prompt_sheet_nodes", []))
-
     previous_refs = buckets["previous"][:4]
     _prov_dropped("previous", buckets["previous"][4:])
     for idx, previous_ref in enumerate(previous_refs, start=1):
@@ -492,14 +487,20 @@ def build_reference_pack(
             )
         )
 
+    if overflow_prompt:
+        prompt_sheet_image = _prompt_sheet(overflow_prompt, pack_dir / "prompt_sheet.png")
+        packed_refs.append(_prov(prompt_sheet_image, "prompt_sheet", []))
+    if prompt_sheet_nodes_image:
+        packed_refs.append(_prov(prompt_sheet_nodes_image, "prompt_sheet_nodes", []))
+
     # Reference-protocol preamble (operator A/B). Nano-banana flattens
     # every `image_input` entry into one bag, so the model can't infer
     # whether a reference is a cast state, location, prop, or prompt
     # sheet. We don't have ip-adapter slots on this model — the
     # next-best lever is a short prompt-text preamble that names the
     # role of each image in the order they're passed. The order matches
-    # packed_refs construction above: native spatial POV → location views →
-    # cast states → prop → misc → prompt sheets → previous frames.
+    # packed_refs construction above: previs → location → cast → prop →
+    # misc → previous → prompt sheets.
     #
     # Operators can disable the preamble by setting
     # MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
@@ -539,12 +540,6 @@ def build_reference_pack(
         for misc_index, _misc_ref in enumerate(buckets["misc"], start=1):
             protocol_lines.append(f"  {idx}. additional context reference {misc_index}")
             idx += 1
-        if prompt_sheet_image is not None:
-            protocol_lines.append(f"  {idx}. prompt overflow sheet (rendered prompt text, not scene imagery)")
-            idx += 1
-        if prompt_sheet_nodes_image is not None:
-            protocol_lines.append(f"  {idx}. frame packet sheet (rendered frame instructions, not scene imagery)")
-            idx += 1
         for previous_idx, _previous_ref in enumerate(previous_refs, start=1):
             suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
             protocol_lines.append(
@@ -553,6 +548,12 @@ def build_reference_pack(
                 "views; do NOT copy its camera framing or subject positions (the frame packet owns "
                 "positioning) and never render the stamp text in the output"
             )
+            idx += 1
+        if prompt_sheet_image is not None:
+            protocol_lines.append(f"  {idx}. prompt overflow sheet (rendered prompt text, not scene imagery)")
+            idx += 1
+        if prompt_sheet_nodes_image is not None:
+            protocol_lines.append(f"  {idx}. frame packet sheet (rendered frame instructions, not scene imagery)")
             idx += 1
         truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
 

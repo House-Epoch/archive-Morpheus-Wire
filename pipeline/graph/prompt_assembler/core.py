@@ -3280,26 +3280,12 @@ def _frame_color_key_lines(
     the attached calculator/blocking renders to its named subject
     (``Mei = blue; Lin = crimson; Go Board = sage``).
 
-    Additive + fail-safe: returns ``[]`` (so the section is dropped and the legacy
-    prompt is unchanged) when the frame has no ``scene_intent``, no registry is on
-    disk, or nothing visible is registered. Never raises.
+    The color-key legend was sourced from the legacy ``scene_identity.json``
+    registry, which was written only by the retired manifest phases. With that
+    lineage removed there is no registry on disk, so this section is always
+    dropped and the prompt is unchanged. Never raises.
     """
-    if getattr(frame, "scene_intent", None) is None or not project_dir:
-        return []
-    try:
-        from pipeline.graph.color_index import color_key_line
-        from pipeline.manifest_language import load_scene_identity_sidecar
-
-        registry = load_scene_identity_sidecar(Path(project_dir))
-        if not registry:
-            return []
-        # Cast first, then props/set objects — same family ordering the registry
-        # assigns colors in, so the legend reads consistently.
-        visible_ids = list(visible_cast_ids or []) + list(visible_prop_ids or [])
-        line = color_key_line(registry, visible_ids)
-    except Exception:  # noqa: BLE001 - color key never breaks prompt assembly
-        return []
-    return [line] if line else []
+    return []
 
 
 def _assemble_image_prompt_from_frame_prompt_node(

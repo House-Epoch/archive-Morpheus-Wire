@@ -1,10 +1,10 @@
 """Pipeline visual standards — defaults applied at process boot.
 
-Group A (spatial construction / camera previs) defaults to the packaged,
-required native3d handoff. Bypass is an explicit degraded product mode.
+Northstar (Morpheuswire.io.md location_reference_handler): SpatialLang is
+**optional**. Product default is spatial **off** until Media3D outputs improve;
+locations use the non-spatial bypass (base still → nano-banana grid).
 
-Group B (location grid product) keeps spectrum 3×3 + skeleton_first density.
-
+Group B (location grid product) keeps spectrum 3×3 cut/tag for frame lookup.
 Override any key explicitly via environment (``setdefault`` never clobbers).
 """
 
@@ -14,16 +14,18 @@ import os
 from typing import Any
 
 
-# Group B — location grid product (independent of MapCog / scene construction)
+# Group B — location grid product
 LOCATION_GRID_MODE_DEFAULT = "shot_spectrum_3x3"
-LOCATION_PREVIS_DEFAULT = "solid_lit"
-LOCATION_PREVIS_LAYOUT_DEFAULT = "orbit"  # orbit-facing skeleton; photo stays spectrum
-LOCATION_PROMPT_DENSITY_DEFAULT = "skeleton_first"
-# Group A — spatial construction safe defaults (ENGINE_COMPLETENESS_DESIGN KD-1)
-PREFERRED_SPATIAL_DEFAULT = "1"
+# solid_lit Media3D skeleton OFF by default (spatial optional / inactive)
+LOCATION_PREVIS_DEFAULT = "off"
+LOCATION_PREVIS_LAYOUT_DEFAULT = "spectrum"
+# When spatial is off, full prose density (no skeleton-first i2i)
+LOCATION_PROMPT_DENSITY_DEFAULT = "full"
+# Group A — SpatialLang preferred path OFF by default (optional until quality improves)
+PREFERRED_SPATIAL_DEFAULT = "0"
 SPATIAL_BACKEND_DEFAULT = "native3d"
-REQUIRE_FRAME_SPATIAL_REFERENCE_DEFAULT = "1"
-NATIVE3D_REQUIRED_DEFAULT = "1"
+REQUIRE_FRAME_SPATIAL_REFERENCE_DEFAULT = "0"
+NATIVE3D_REQUIRED_DEFAULT = "0"
 
 
 def _env_truthy(raw: str | None, *, default: bool = False) -> bool:
@@ -36,7 +38,7 @@ def _env_truthy(raw: str | None, *, default: bool = False) -> bool:
 def preferred_spatial_on() -> bool:
     """True when preferred spatial path is enabled (after standards setdefault)."""
     ensure_pipeline_visual_standards()
-    return _env_truthy(os.getenv("MORPHEUSWIRE_PREFERRED_SPATIAL"), default=True)
+    return _env_truthy(os.getenv("MORPHEUSWIRE_PREFERRED_SPATIAL"), default=False)
 
 
 def native_spatial_required() -> bool:

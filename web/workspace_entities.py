@@ -25,6 +25,24 @@ from web.workspace_graph_data import load_workspace_graph_data as _load_graph_da
 from web.workspace_utils import _graph_registry, _sentence_limited_summary
 
 
+def _state_variant_image_path(raw: dict[str, Any]) -> str | None:
+    """Resolve a state-variant image path for Studio cards.
+
+    Legacy state_variants use media_path/image_path. Graph-v5 stores the same
+    bytes on reference_artifact_ids after reference_build (and may unlink the
+    local file after cloud sync). Prefer explicit media keys, then artifacts.
+    """
+    for key in ("media_path", "image_path"):
+        value = str(raw.get(key) or "").strip()
+        if value:
+            return value
+    for artifact in raw.get("reference_artifact_ids") or []:
+        value = str(artifact or "").strip()
+        if value:
+            return value
+    return None
+
+
 def _graph_entity_records(graph: dict[str, Any], registry_name: str, id_field: str) -> list[dict[str, Any]]:
     registry = _graph_registry(graph, registry_name)
     return [
@@ -160,7 +178,7 @@ def _build_cast_variant_entities(
         tag_clean = str(tag or "").strip()
         if not tag_clean or tag_clean == "base":
             return
-        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        variant_image_path = _state_variant_image_path(raw)
         variant_base_available = bool((base_path or base_composite_path or "").strip())
         if variant_image_path:
             status = "ready"
@@ -200,7 +218,7 @@ def _build_cast_variant_entities(
                     "derived_from": raw.get("derived_from") or "base",
                     "media_path": variant_image_path,
                     "image_path": variant_image_path,
-                    "storage_object_path": raw.get("storage_object_path"),
+                    "storage_object_path": raw.get("storage_object_path") or variant_image_path,
                 },
             }
         )
@@ -253,7 +271,7 @@ def _build_cast_state_variants(
         tag_clean = str(tag or "").strip()
         if not tag_clean or tag_clean == "base":
             return
-        variant_image_path = (raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        variant_image_path = _state_variant_image_path(raw)
         variant_base_available = bool((base_path or base_composite_path or "").strip())
         if variant_image_path:
             status = "ready"
@@ -300,6 +318,246 @@ def _build_cast_state_variants(
     return variants
 
 
+def _discover_location_cell_variants(
+    project_dir: Path,
+    location_id: str,
+    declared: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Merge graph-declared cell paths with on-disk cut cells.
+
+    Ensemble location grids write ``locations/variants/{id}_{cell}.png``.
+    Graph-v5 projection only recovers a cell key when the filename still looks
+    like ``{id}_{cell}``; full-grid stamps (``{id}_grid.png``) leave the map
+    empty. Scanning the variants dir restores the 3D/grid tab after hydrate.
+    """
+    merged: dict[str, dict[str, Any]] = {}
+    if isinstance(declared, dict):
+        for key, raw in declared.items():
+            if not isinstance(raw, dict):
+                continue
+            cell_key = str(key or "").strip()
+            if not cell_key or cell_key in {"grid", "primary", "ref"}:
+                continue
+            media = str(raw.get("media_path") or raw.get("image_path") or "").strip()
+            if media:
+                merged[cell_key] = {"media_path": media}
+
+    # Canonical: locations/variants/. Legacy bug path: project/variants/ when
+    # the ensemble grid lived at locations/{id}_grid.png and the tagger walked
+    # parent.parent incorrectly.
+    scan_roots = [
+        (project_dir / "locations" / "variants", "locations/variants"),
+        (project_dir / "variants", "variants"),
+    ]
+    prefix = f"{location_id}_"
+    for directory, rel_prefix in scan_roots:
+        if not directory.is_dir() or not location_id:
+            continue
+        for path in directory.iterdir():
+            if not path.is_file():
+                continue
+            if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+                continue
+            stem = path.stem
+            if not stem.startswith(prefix):
+                continue
+            cell_key = stem[len(prefix) :].strip()
+            if not cell_key or cell_key in {"grid", "primary", "ref"}:
+                continue
+            rel = f"{rel_prefix}/{path.name}"
+            # Prefer the canonical locations/variants path when both exist.
+            if rel_prefix == "locations/variants":
+                merged[cell_key] = {"media_path": rel}
+            else:
+                merged.setdefault(cell_key, {"media_path": rel})
+    return merged
+
+
+def _resolve_location_primary_rel(
+    project_dir: Path,
+    location_id: str,
+    *,
+    primary_rel_path: str = "",
+    primary_storage_path: str = "",
+) -> str:
+    """Pick the best project-relative primary/base plate path for status/legacy."""
+    candidates = [
+        str(primary_rel_path or "").strip(),
+        str(primary_storage_path or "").strip(),
+        f"locations/primary/{location_id}.png",
+        f"locations/{location_id}_grid.png",
+        f"locations/{location_id}_grid.jpg",
+    ]
+    for rel in candidates:
+        if not rel:
+            continue
+        if (project_dir / rel).is_file():
+            return rel
+    # Fall back to declared storage path, then canonical primary.
+    for rel in candidates:
+        if rel:
+            return rel
+    return f"locations/primary/{location_id}.png"
+
+
+def _location_spatial_previs_enabled() -> bool:
+    """Whether the runtime is configured to emit optional spatial build-ups."""
+    try:
+        from pipeline.handlers.location_grid import location_previs_enabled
+        from pipeline.spatial.preferred_path import preferred_spatial_enabled
+
+        return bool(preferred_spatial_enabled() and location_previs_enabled())
+    except Exception:
+        return False
+
+
+def _is_photo_grid_rel(rel: str) -> bool:
+    name = Path(str(rel or "").replace("\\", "/")).name.lower()
+    if not name or "rough_location_" in name:
+        return False
+    return name.endswith("_grid.png") or name.endswith("_grid.jpg") or name.endswith("_grid.jpeg") or name.endswith("_grid.webp")
+
+
+def _photo_grid_kind(rel: str) -> str | None:
+    """Classify a photo-grid path as exterior / interior when the name is explicit."""
+    name = Path(str(rel or "").replace("\\", "/")).name.lower()
+    if not _is_photo_grid_rel(name):
+        return None
+    if "_exterior_grid" in name or name.endswith("_exterior_grid.png"):
+        return "exterior"
+    if "_interior_grid" in name or name.endswith("_interior_grid.png"):
+        return "interior"
+    return None
+
+
+def _resolve_location_photo_grids(
+    project_dir: Path,
+    location_id: str,
+    *,
+    primary_rel_path: str = "",
+    primary_storage_path: str = "",
+    provenance: dict[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Resolve exterior + interior photographic tour grids.
+
+    Plan path: base plate + dual nano grids (exterior, interior). Legacy single
+    ``locations/{id}_grid.png`` maps to the interior slot (shot-spectrum default).
+    """
+    exterior_rel = f"locations/{location_id}_exterior_grid.png"
+    interior_rel = f"locations/{location_id}_interior_grid.png"
+    legacy_rel = f"locations/{location_id}_grid.png"
+    declared = [
+        str(primary_rel_path or "").strip(),
+        str(primary_storage_path or "").strip(),
+        str((provenance or {}).get("grid_primary") or "").strip(),
+    ]
+    # Normalize bare filenames from provenance into locations/ paths.
+    normalized_declared: list[str] = []
+    for value in declared:
+        if not value:
+            continue
+        cleaned = value.replace("\\", "/").lstrip("./")
+        if "/" not in cleaned and _is_photo_grid_rel(cleaned):
+            cleaned = f"locations/{cleaned}"
+        if cleaned not in normalized_declared:
+            normalized_declared.append(cleaned)
+
+    exterior_candidates = [exterior_rel]
+    interior_candidates = [interior_rel]
+    legacy_candidates = [legacy_rel, f"locations/{location_id}_grid.jpg"]
+    declared_set = set(normalized_declared)
+
+    for rel in normalized_declared:
+        kind = _photo_grid_kind(rel)
+        if kind == "exterior" and rel not in exterior_candidates:
+            exterior_candidates.insert(0, rel)
+        elif kind == "interior" and rel not in interior_candidates:
+            interior_candidates.insert(0, rel)
+        elif _is_photo_grid_rel(rel) and rel not in legacy_candidates:
+            legacy_candidates.insert(0, rel)
+
+    def _pick(candidates: list[str]) -> tuple[str, bool]:
+        """Mark available only for local files or *declared* cloud paths.
+
+        Canonical empty slots (e.g. exterior when only a legacy single grid
+        exists) must stay pending — never treat a default relative path as a
+        storage object just because the string is non-empty.
+        """
+        for rel in candidates:
+            if not rel:
+                continue
+            if (project_dir / rel).is_file():
+                return rel, True
+            if rel in declared_set:
+                # Declared in graph/provenance → cloud-first ready even if the
+                # local bytes were unlinked after sync.
+                return rel, True
+        return (candidates[0] if candidates else ""), False
+
+    exterior_path, exterior_ok = _pick(exterior_candidates)
+    interior_path, interior_ok = _pick(interior_candidates)
+    legacy_path, legacy_ok = _pick(legacy_candidates)
+
+    # Legacy single composite → interior slot (default spectrum is interior tour).
+    if not exterior_ok and not interior_ok and legacy_ok:
+        interior_path, interior_ok = legacy_path, True
+    elif not interior_ok and legacy_ok and not _photo_grid_kind(legacy_path):
+        interior_path, interior_ok = legacy_path, True
+
+    if not exterior_path:
+        exterior_path = exterior_rel
+    if not interior_path:
+        interior_path = interior_rel
+
+    return {
+        "exterior": {
+            "kind": "exterior",
+            "label": "Exterior",
+            "relPath": exterior_path,
+            "imageUrl": _project_file_url(project_dir, exterior_path),
+            "available": exterior_ok,
+        },
+        "interior": {
+            "kind": "interior",
+            "label": "Interior",
+            "relPath": interior_path,
+            "imageUrl": _project_file_url(project_dir, interior_path),
+            "available": interior_ok,
+        },
+    }
+
+
+def _resolve_location_buildup_rel(
+    project_dir: Path,
+    location_id: str,
+    *,
+    untagged_hints: list[str] | None = None,
+) -> tuple[str, bool]:
+    """Resolve the solid-lit Media3D / rough grid build-up card.
+
+    Only mark available when the rough file exists locally or an *explicit*
+    untagged path points at a real rough/build-up asset — never vouch with the
+    photographic primary (that made build-up cards "ready" with broken URLs).
+    """
+    rough_rel = f"locations/rough_location_{location_id}_grid.png"
+    candidates: list[str] = [rough_rel]
+    for hint in untagged_hints or []:
+        value = str(hint or "").strip()
+        if not value:
+            continue
+        # Full photographic grid is not a 3D build-up.
+        if value.endswith("_grid.png") and "rough_location_" not in value:
+            continue
+        if value not in candidates:
+            candidates.append(value)
+
+    for rel in candidates:
+        if (project_dir / rel).is_file():
+            return rel, True
+    # No local rough — keep the canonical rough path as the pending target.
+    return rough_rel, False
+
+
 def _build_location_grid_artifact(
     project_dir: Path,
     location_id: str,
@@ -307,10 +565,13 @@ def _build_location_grid_artifact(
     primary_rel_path: str = "",
     primary_storage_path: str = "",
     direction_variants: dict[str, Any] | None = None,
+    untagged_asset_hints: list[str] | None = None,
 ) -> dict[str, Any]:
     """Project persisted grid artifacts into the versioned Studio contract."""
 
-    variants = direction_variants if isinstance(direction_variants, dict) else {}
+    variants = _discover_location_cell_variants(
+        project_dir, location_id, direction_variants if isinstance(direction_variants, dict) else {}
+    )
     provenance_rel = location_grid_provenance_path(location_id)
     provenance_path = project_dir / provenance_rel
     provenance: dict[str, Any] = {}
@@ -328,12 +589,33 @@ def _build_location_grid_artifact(
         variant_keys=tuple(variants) + tuple(persisted_cells),
     )
     columns, rows = location_grid_dimensions(mode)
-    primary_rel = str(primary_rel_path or f"locations/primary/{location_id}.png")
+    primary_rel = _resolve_location_primary_rel(
+        project_dir,
+        location_id,
+        primary_rel_path=primary_rel_path,
+        primary_storage_path=primary_storage_path,
+    )
     primary_available = _asset_available(
         project_dir,
         primary_rel,
-        primary_storage_path or None,
+        primary_storage_path or primary_rel or None,
     )
+    photo_grids = _resolve_location_photo_grids(
+        project_dir,
+        location_id,
+        primary_rel_path=primary_rel_path,
+        primary_storage_path=primary_storage_path,
+        provenance=provenance,
+    )
+    # Prefer an available photo-grid composite for the legacy primary slot when
+    # the declared primary is only the base plate (locations/primary/...).
+    for slot in ("interior", "exterior"):
+        grid = photo_grids.get(slot) or {}
+        if grid.get("available") and grid.get("relPath"):
+            if not primary_available or not _is_photo_grid_rel(primary_rel):
+                primary_rel = str(grid["relPath"])
+                primary_available = True
+            break
 
     cells: list[dict[str, Any]] = []
     for spec in location_view_specs(mode):
@@ -345,10 +627,9 @@ def _build_location_grid_artifact(
         ).strip()
         rel = persisted_rel or location_variant_path(location_id, spec.key)
         available = bool(
-            _asset_available(project_dir, rel, None)
-            or persisted_rel
+            _asset_available(project_dir, rel, persisted_rel or None)
+            or (persisted_rel and (project_dir / persisted_rel).is_file())
             or spec.key in persisted_cells
-            or (mode == CARDINAL_2X2 and not provenance and primary_available)
         )
         cells.append(
             {
@@ -365,15 +646,17 @@ def _build_location_grid_artifact(
             }
         )
 
-    rough_rel = f"locations/rough_location_{location_id}_grid.png"
-    # The solid-lit build-up is rendered by the same location-grid handler
-    # that produces the primary grid, so the primary's storage-reached hint
-    # also vouches for the rough grid once local copies are unlinked.
-    rough_available = _asset_available(project_dir, rough_rel, primary_storage_path or None)
+    rough_rel, rough_available = _resolve_location_buildup_rel(
+        project_dir,
+        location_id,
+        untagged_hints=untagged_asset_hints,
+    )
+    spatial_previs_enabled = _location_spatial_previs_enabled()
+    any_grid_available = any(bool((photo_grids.get(k) or {}).get("available")) for k in ("exterior", "interior"))
     ready_count = sum(1 for cell in cells if cell["available"])
-    if cells and ready_count == len(cells):
+    if cells and ready_count == len(cells) and (primary_available or any_grid_available):
         status = "ready"
-    elif primary_available or ready_count:
+    elif primary_available or ready_count or rough_available or any_grid_available:
         status = "degraded"
     else:
         status = "pending"
@@ -384,15 +667,20 @@ def _build_location_grid_artifact(
         "status": status,
         "columns": columns,
         "rows": rows,
+        "spatialPrevisEnabled": spatial_previs_enabled,
         "primary": {
             "relPath": primary_rel,
             "imageUrl": _project_file_url(project_dir, primary_rel),
             "available": primary_available,
         },
+        "grids": {
+            "exterior": photo_grids["exterior"],
+            "interior": photo_grids["interior"],
+        },
         "buildUp": {
             "kind": "media3d_solid_lit",
             "relPath": rough_rel,
-            "imageUrl": _project_file_url(project_dir, rough_rel),
+            "imageUrl": _project_file_url(project_dir, rough_rel) if rough_available else _project_file_url(project_dir, rough_rel),
             "available": rough_available,
         },
         "cells": cells,
@@ -412,6 +700,7 @@ def _location_grid_entity_fields(
     primary_rel_path: str = "",
     primary_storage_path: str = "",
     direction_variants: dict[str, Any] | None = None,
+    untagged_asset_hints: list[str] | None = None,
 ) -> dict[str, Any]:
     artifact = _build_location_grid_artifact(
         project_dir,
@@ -419,6 +708,7 @@ def _location_grid_entity_fields(
         primary_rel_path=primary_rel_path,
         primary_storage_path=primary_storage_path,
         direction_variants=direction_variants,
+        untagged_asset_hints=untagged_asset_hints,
     )
     legacy_cells: list[dict[str, Any]] = []
     if artifact["mode"] == CARDINAL_2X2:
@@ -454,7 +744,7 @@ def _build_prop_state_variants(
         tag_clean = str(tag or raw.get("state_tag") or "").strip()
         if not tag_clean or tag_clean == "base":
             continue
-        variant_image_path = str(raw.get("media_path") or raw.get("image_path") or "").strip() or None
+        variant_image_path = _state_variant_image_path(raw)
         if variant_image_path:
             status = "ready"
         elif not base_available:
@@ -583,6 +873,11 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             item.get("primaryImagePath"),
             storage_object_path=graph_item.get("storage_object_path"),
         )
+        untagged_hints = [
+            str(view.get("untagged_asset_path") or "").strip()
+            for view in (graph_item.get("camera_views") or [])
+            if isinstance(view, dict)
+        ]
         entities.append(
             {
                 "id": location_id,
@@ -595,9 +890,10 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 **_location_grid_entity_fields(
                     project_dir,
                     location_id,
-                    primary_rel_path=ready_rel_path,
-                    primary_storage_path=str(graph_item.get("storage_object_path") or ""),
+                    primary_rel_path=ready_rel_path or str(graph_item.get("primary_image_path") or graph_item.get("storage_object_path") or ""),
+                    primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
                     direction_variants=graph_item.get("direction_variants"),
+                    untagged_asset_hints=untagged_hints,
                 ),
                 "metadata": graph_item,
             }
@@ -621,6 +917,11 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
             graph_item.get("primary_image_path"),
             storage_object_path=graph_item.get("storage_object_path"),
         )
+        untagged_hints = [
+            str(view.get("untagged_asset_path") or "").strip()
+            for view in (graph_item.get("camera_views") or [])
+            if isinstance(view, dict)
+        ]
         entities.append(
             {
                 "id": location_id,
@@ -633,9 +934,10 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 **_location_grid_entity_fields(
                     project_dir,
                     location_id,
-                    primary_rel_path=ready_rel_path,
-                    primary_storage_path=str(graph_item.get("storage_object_path") or ""),
+                    primary_rel_path=ready_rel_path or str(graph_item.get("primary_image_path") or graph_item.get("storage_object_path") or ""),
+                    primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
                     direction_variants=graph_item.get("direction_variants"),
+                    untagged_asset_hints=untagged_hints,
                 ),
                 "metadata": graph_item,
             }
@@ -680,9 +982,14 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                 **_location_grid_entity_fields(
                     project_dir,
                     sublocation_id,
-                    primary_rel_path=ready_rel_path,
-                    primary_storage_path=str(graph_item.get("storage_object_path") or ""),
+                    primary_rel_path=ready_rel_path or str(graph_item.get("primary_image_path") or graph_item.get("storage_object_path") or ""),
+                    primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
                     direction_variants=graph_item.get("direction_variants"),
+                    untagged_asset_hints=[
+                        str(view.get("untagged_asset_path") or "").strip()
+                        for view in (graph_item.get("camera_views") or [])
+                        if isinstance(view, dict)
+                    ],
                 ),
                 "metadata": metadata,
             }

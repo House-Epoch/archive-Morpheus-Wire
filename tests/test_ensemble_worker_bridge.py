@@ -26,8 +26,6 @@ def _args(
         "project_1",
         "--target-phase",
         str(target_phase),
-        "--orchestrator-path",
-        str(Path("/repo/pipeline/orchestrator.py")),
     ]
     if operation:
         argv.extend(["--operation", operation])
@@ -49,13 +47,20 @@ def test_no_operation_ever_invokes_the_legacy_orchestrator() -> None:
             assert command[1:3] == ["-m", "pipeline.ensemble.cli"]
 
 
-def test_skeleton_operation_runs_phases_zero_through_one() -> None:
-    plan = build_command_plan(_args("skeleton_generation", target_phase=1))
+def test_atom_outline_operation_runs_phases_zero_through_one() -> None:
+    """atom_outline (Story Atom 1–4) maps to ensemble authoring through phase 1."""
+    plan = build_command_plan(_args("atom_outline", target_phase=1))
     assert len(plan) == 1
     label, command = plan[0]
     assert label == "Graph-v5_authoring_phase_1"
     assert _flag_value(command, "--from-phase") == "0"
     assert _flag_value(command, "--through-phase") == "1"
+
+
+def test_legacy_skeleton_generation_alias_maps_to_atom_outline() -> None:
+    plan = build_command_plan(_args("skeleton_generation", target_phase=1))
+    assert len(plan) == 1
+    assert _flag_value(plan[0][1], "--through-phase") == "1"
 
 
 def test_preproduction_operation_runs_phase_two_only() -> None:

@@ -289,13 +289,31 @@ export interface LocationViewCell extends LocationGridMedia {
   cardinal?: LocationCardinalDirection | string | null;
 }
 
+export type LocationPhotoGridKind = 'exterior' | 'interior';
+
+export interface LocationPhotoGridMedia extends LocationGridMedia {
+  kind: LocationPhotoGridKind | string;
+  label?: string;
+}
+
 export interface LocationGridArtifact {
   contractVersion: string;
   mode: LocationGridMode;
   status: 'pending' | 'degraded' | 'ready';
   columns: number;
   rows: number;
+  /**
+   * Runtime prefers optional spatial/Media3D build-ups. When true the Locations
+   * tab can toggle into a spatial-previs-only view.
+   */
+  spatialPrevisEnabled?: boolean;
+  /** Legacy composite slot (base plate and/or best photo-grid composite). */
   primary: LocationGridMedia;
+  /** Dual photographic tour grids: exterior + interior (plan northstar). */
+  grids?: {
+    exterior?: LocationPhotoGridMedia;
+    interior?: LocationPhotoGridMedia;
+  };
   buildUp: LocationGridMedia & { kind: 'media3d_solid_lit' | string };
   cells: LocationViewCell[];
   provenance?: {

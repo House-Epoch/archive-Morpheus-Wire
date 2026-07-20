@@ -1226,6 +1226,14 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
             normalized.locationGrid.buildUp?.imageUrl,
             MEDIA_ENTITY_PREVIEW_TRANSFORM,
           ),
+          resolveProjectMediaUrl(
+            normalized.locationGrid.grids?.exterior?.imageUrl,
+            MEDIA_ENTITY_PREVIEW_TRANSFORM,
+          ),
+          resolveProjectMediaUrl(
+            normalized.locationGrid.grids?.interior?.imageUrl,
+            MEDIA_ENTITY_PREVIEW_TRANSFORM,
+          ),
           Promise.all(
             (normalized.locationGrid.cells || []).map(async (cell) => ({
               ...cell,
@@ -1235,10 +1243,18 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
               ),
             })),
           ),
-        ]).then(([primaryUrl, buildUpUrl, cells]) => ({
+        ]).then(([primaryUrl, buildUpUrl, exteriorUrl, interiorUrl, cells]) => ({
           ...normalized.locationGrid!,
           primary: { ...normalized.locationGrid!.primary, imageUrl: primaryUrl },
           buildUp: { ...normalized.locationGrid!.buildUp, imageUrl: buildUpUrl },
+          grids: {
+            exterior: normalized.locationGrid!.grids?.exterior
+              ? { ...normalized.locationGrid!.grids.exterior, imageUrl: exteriorUrl }
+              : undefined,
+            interior: normalized.locationGrid!.grids?.interior
+              ? { ...normalized.locationGrid!.grids.interior, imageUrl: interiorUrl }
+              : undefined,
+          },
           cells,
         }))
       : undefined,

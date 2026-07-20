@@ -36,7 +36,9 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
 };
 
 export const PIPELINE_WORKER_NAMES = {
-  creativeOutline: 'Outline Generation',
+  /** Story Atom stages 1–4 (world → story → enrich → scenes). */
+  creativeOutline: 'Atom Outline',
+  atomOutline: 'Atom Outline',
   creativeBuild: 'Spatial Scene Plan',
   referencePopulate: 'Entity Reference Rendering',
   scriptAuthoring: 'Script Authoring',
@@ -63,7 +65,11 @@ export function pipelineOperationCopy(value: string | null | undefined): string 
     .replace(/Running spatial scene plan/gi, 'Building spatial scene plan')
     .replace(/Running Stage 2/gi, 'Building the spatial scene plan')
     .replace(/Building the shot list/gi, 'Solving the spatial scene graph')
-    .replace(/Drafting the story outline/gi, 'Drafting the scene outline')
+    .replace(/Drafting the story outline/gi, 'Running Story Atom outline (world → story → enrich → scenes)')
+    .replace(/Drafting the scene outline/gi, 'Running Story Atom outline (world → story → enrich → scenes)')
+    .replace(/Outline Generation/g, 'Atom Outline')
+    .replace(/Creative Outline/g, 'Atom Outline')
+    .replace(/skeleton_generation/g, 'atom_outline')
     .replace(/Reference Image Populate/g, 'Entity Reference Rendering')
     .replace(/reference image populate/gi, 'entity reference rendering')
     .replace(/Frame Generation/g, 'Spatial Camera Frames')
@@ -83,18 +89,207 @@ export function continueTitleForGate(gate: WorkflowGate): string {
 export function continueButtonLabelForGate(gate: WorkflowGate): string {
   switch (gate) {
     case 'skeleton':
-      return 'Build Spatial Scene Plan';
+      return 'Approve';
     case 'entity_review':
-      return 'Render Entity References';
+      return 'Approve';
     case 'references':
-      return 'Write Script';
+      return 'Approve';
     case 'script':
-      return 'Generate Spatial Camera Frames';
+      return 'Approve';
     case 'timeline':
-      return 'Render Film';
+      return 'Approve';
     case 'video':
-      return 'Export Film';
+      return 'Approve';
     default:
       return 'Continue';
   }
+}
+
+/** Five creative waves shown on the nav ProgressButton. */
+export type ProgressWave = 'outlining' | 'casting' | 'scripting' | 'framing' | 'produce';
+
+export type ProgressButtonMode = 'progress' | 'approve' | 'export' | 'retry';
+
+export interface ProgressButtonViewState {
+  wave: ProgressWave;
+  mode: ProgressButtonMode;
+  /** 0–100 fill for hollow wave text only (never paints the chrome). */
+  fillPercent: number;
+  label: string;
+}
+
+const WAVE_LABEL: Record<ProgressWave, string> = {
+  outlining: 'outlining',
+  casting: 'casting',
+  scripting: 'scripting',
+  framing: 'framing',
+  produce: 'produce',
+};
+
+/** Approximate wall-clock wait shown while scripting (beats LLM pass). */
+export type ScriptWaitMinutes = 10 | 30;
+
+/**
+ * Heuristic project-size band for scripting wait copy.
+ *
+ * Small/medium packs land near ~10 min; large entity/scene/beat packs near ~30 min.
+ * Purely presentational — the worker stuck threshold should stay ≥ the large band.
+ */
+export function scriptWaitMinutesForProjectSize(input: {
+  castCount?: number | null;
+  locationCount?: number | null;
+  propCount?: number | null;
+  sceneCount?: number | null;
+  beatBudget?: number | string | null;
+}): ScriptWaitMinutes {
+  const cast = Math.max(0, Number(input.castCount) || 0);
+  const locations = Math.max(0, Number(input.locationCount) || 0);
+  const props = Math.max(0, Number(input.propCount) || 0);
+  const scenes = Math.max(0, Number(input.sceneCount) || 0);
+  const rawBeats = input.beatBudget;
+  const beats =
+    typeof rawBeats === 'number'
+      ? rawBeats
+      : typeof rawBeats === 'string' && rawBeats.trim() && rawBeats.trim().toLowerCase() !== 'auto'
+        ? Number(rawBeats)
+        : 0;
+  const entities = cast + locations + props;
+  // Large: many entities, many scenes, or a high explicit beat budget.
+  if (entities >= 18 || scenes >= 10 || (Number.isFinite(beats) && beats >= 16)) {
+    return 30;
+  }
+  return 10;
+}
+
+export function scriptWaitLabel(minutes: ScriptWaitMinutes): string {
+  return `~${minutes}min wait`;
+}
+
+/**
+ * Map project status → creative wave for the ProgressButton.
+ *
+ * outlining  → atom outline / skeleton gate
+ * casting    → entity + reference work
+ * scripting  → script authoring
+ * framing    → spatial camera frames
+ * produce    → film render / export
+ */
+export function progressWaveForStatus(status?: string | null): ProgressWave {
+  const s = String(status || '').trim().toLowerCase();
+  if (
+    s === 'generating_script' ||
+    s === 'script_review'
+  ) {
+    return 'scripting';
+  }
+  if (
+    s === 'generating_frames' ||
+    s === 'timeline_review'
+  ) {
+    return 'framing';
+  }
+  if (
+    s === 'generating_video' ||
+    s === 'complete' ||
+    s === 'video_review'
+  ) {
+    return 'produce';
+  }
+  if (
+    s === 'entity_review' ||
+    s === 'generating_references' ||
+    s === 'reference_review'
+  ) {
+    return 'casting';
+  }
+  // onboarding, draft, generating_assets, skeleton_review, default
+  return 'outlining';
+}
+
+export function isReviewStatus(status?: string | null): boolean {
+  const s = String(status || '').trim().toLowerCase();
+  return (
+    s === 'skeleton_review' ||
+    s === 'entity_review' ||
+    s === 'reference_review' ||
+    s === 'script_review' ||
+    s === 'timeline_review' ||
+    s === 'video_review'
+  );
+}
+
+/**
+ * Resolve ProgressButton presentation from project + worker progress.
+ *
+ * - During generating_* : hollow wave label fills with measured progress
+ *   (text only — chrome stays empty).
+ * - At *_review : solid APPROVE (caller enables click when gate is ready).
+ * - On failure : solid RETRY in red (caller wires re-queue).
+ * - complete : produce / export.
+ */
+export function progressButtonState(input: {
+  status?: string | null;
+  projectProgress?: number | null;
+  workerProgress?: number | null;
+  canApprove?: boolean;
+  isExport?: boolean;
+  exportReady?: boolean;
+  /** Pipeline worker error or blocked ledger — surfaces RETRY. */
+  hasFailed?: boolean;
+}): ProgressButtonViewState {
+  const status = String(input.status || '').trim().toLowerCase();
+  const wave = progressWaveForStatus(status);
+  const measured = Math.max(
+    0,
+    Math.min(
+      100,
+      Number(
+        input.workerProgress != null && Number.isFinite(input.workerProgress)
+          ? input.workerProgress
+          : input.projectProgress ?? 0,
+      ) || 0,
+    ),
+  );
+
+  // Failure wins over approve/progress so the operator always has a recovery path.
+  if (input.hasFailed) {
+    return {
+      wave,
+      mode: 'retry',
+      fillPercent: 100,
+      label: 'retry',
+    };
+  }
+
+  if (input.isExport || status === 'complete') {
+    return {
+      wave: 'produce',
+      mode: 'export',
+      fillPercent: 100,
+      label: 'produce',
+    };
+  }
+
+  if (isReviewStatus(status) || input.canApprove) {
+    return {
+      wave,
+      mode: 'approve',
+      fillPercent: 100,
+      label: 'approve',
+    };
+  }
+
+  // Generating / transitional — hollow wave text fills solid left→right.
+  // Soft floor so early queue still reads as "started".
+  const fill =
+    GENERATING_PROJECT_STATUSES.includes(status as ProjectStatus)
+      ? Math.max(measured, measured > 0 ? measured : 8)
+      : measured;
+
+  return {
+    wave,
+    mode: 'progress',
+    fillPercent: Math.max(0, Math.min(100, fill)),
+    label: WAVE_LABEL[wave],
+  };
 }

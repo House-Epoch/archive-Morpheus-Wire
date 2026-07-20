@@ -62,7 +62,11 @@ export function MainStage() {
 	  const castCount = entities.filter((entity) => entity.type === 'cast' || entity.type === 'cast_variant').length;
 	  const locationCount = entities.filter((entity) => entity.type === 'location').length;
 	  const propCount = entities.filter((entity) => entity.type === 'prop').length;
-	  const isReferenceUploadCheckpoint = status === 'entity_review';
+	  // Soft Stage-2 upload window: during spatial/refs generation (no separate entity park).
+	  const isReferenceUploadCheckpoint =
+	    status === 'generating_assets' ||
+	    status === 'generating_references' ||
+	    status === 'entity_review';
   const referenceAssets = entities.filter((entity) =>
     entity.type === 'cast' ||
     entity.type === 'cast_variant' ||
