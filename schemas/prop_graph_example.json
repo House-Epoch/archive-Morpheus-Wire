@@ -1,0 +1,20 @@
+{
+  "prop_id": "prop_1",
+  "states": [
+    {
+      "id": "state_compass_idle",
+      "label": "idle",
+      "appearance": "Pocket brass compass with glass face; needle steady on north mark; worn hinge.",
+      "operation": "Held closed in pocket or open flat in palm; lid clicks shut.",
+      "function": "Ordinary navigation aid when away from anomalies."
+    },
+    {
+      "id": "state_compass_active",
+      "label": "active",
+      "appearance": "Needle spins without settling; brass casing fogs slightly; faint heat at the rim.",
+      "operation": "Held open toward suspected thresholds; needle tracks hidden doors.",
+      "function": "Guides the holder toward anomalous openings under the bay."
+    }
+  ],
+  "notes": "Downstream edges use prop_state: { prop_id, state_id }."
+}

@@ -1,0 +1,37 @@
+{
+  "location_id": "loc_1",
+  "interior": {
+    "sub_locations": [
+      {
+        "id": "subloc_kitchen",
+        "name": "kitchen",
+        "north_view": "Narrow doorway into the hall; scuffed paint and a coat hook rail.",
+        "west_view": "Window over the alley; chipped sill, condensation trails on glass.",
+        "east_view": "Counter with sink, open shelves of tins and mugs.",
+        "south_view": "Small table with two chairs, laminate top worn matte."
+      },
+      {
+        "id": "subloc_living",
+        "name": "living room",
+        "north_view": "Street-facing window with thin curtains.",
+        "west_view": "Bookshelf of charts and paperbacks.",
+        "east_view": "Door to kitchen.",
+        "south_view": "Couch and low table facing the window."
+      }
+    ]
+  },
+  "exterior": {
+    "sub_locations": [
+      {
+        "id": "subloc_front_stair",
+        "name": "front stair",
+        "north_view": "Street face of the chandler shop and wet curb.",
+        "west_view": "Neighbor brick wall and downspout.",
+        "east_view": "Shop awning edge and sidewalk toward the pier.",
+        "south_view": "Door to the stairwell; brass number plate."
+      }
+    ]
+  },
+  "scale": { "enum": "home", "custom": null },
+  "notes": "Neutral base state only — no cast or temporary story props in views."
+}

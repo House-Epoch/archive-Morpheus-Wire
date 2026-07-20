@@ -58,6 +58,10 @@ class PromptAlignmentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             orch, _ = self._orchestrator(Path(td))
             system = orch.agents.build_system("ROLE", "strict", "short-film")
+            self.assertIn(
+                "Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.",
+                system,
+            )
             for label in (
                 "DIRECT TARGET",
                 "ANCESTORS",
@@ -66,6 +70,23 @@ class PromptAlignmentTests(unittest.TestCase):
                 "ORIGINAL SOURCE EXCERPT GRID",
             ):
                 self.assertIn(label, system)
+
+    def test_schema_examples_exist_and_load(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            orch, _ = self._orchestrator(Path(td))
+            for name in (
+                "world_graph_example.json",
+                "cast_graph_example.json",
+                "location_graph_example.json",
+                "prop_graph_example.json",
+                "story_graph_example.json",
+                "scene_graph_example.json",
+                "beat_graph_example.json",
+                "frames_graph_example.json",
+            ):
+                body = orch.agents.read_schema_example(name)
+                self.assertTrue(body.strip().startswith("{"), msg=name)
+                self.assertIn("SCHEMA EXAMPLE", f"SCHEMA EXAMPLE ({name})")
 
     def test_supported_inputs_match_directive(self) -> None:
         self.assertEqual(

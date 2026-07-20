@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from storyatom.graph.normalize import (
+    apply_location_geography,
     normalize_beats_for_scene,
     normalize_location_enrichment,
     remap_frame_parents,
@@ -70,12 +71,12 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
         if cid and cid in enrich_cast:
             c["enrichment"] = enrich_cast[cid]
 
-    for loc in locations:
+    for i, loc in enumerate(locations):
         lid = loc.get("id")
         if lid and lid in enrich_loc:
-            loc["enrichment"] = normalize_location_enrichment(enrich_loc[lid], loc)
-        elif loc.get("enrichment"):
-            loc["enrichment"] = normalize_location_enrichment(loc["enrichment"], loc)
+            locations[i] = apply_location_geography(loc, enrich_loc[lid])
+        elif loc.get("enrichment") or loc.get("interior") is not None or loc.get("exterior") is not None:
+            locations[i] = apply_location_geography(loc, loc.get("enrichment"))
 
     for p in props:
         pid = p.get("id")

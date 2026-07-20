@@ -48,6 +48,18 @@ class AgentBase:
             raise AgentError(f"Missing prompt file: {path}")
         return path.read_text(encoding="utf-8").strip()
 
+    def read_schema_example(self, name: str) -> str:
+        """Load a schemas/*_graph_example.json file as a shape contract for the call."""
+        path = self.config.workspace_root / "schemas" / name
+        if not path.is_file():
+            # allow bare path relative to workspace
+            alt = self.config.workspace_root / name
+            if alt.is_file():
+                path = alt
+            else:
+                raise AgentError(f"Missing schema example: {path}")
+        return path.read_text(encoding="utf-8").strip()
+
     def freedom_text(self, freedom: str) -> str:
         key = freedom.strip().lower()
         mapping = {
@@ -109,10 +121,28 @@ class AgentBase:
         phase_dir_rel: str | None = None,
         extra_role_prompt: str = "",
         source_label: str = "SOURCE GRID",
+        schema_example: str | None = None,
     ) -> dict[str, Any]:
         role_prompt = self.read_prompt(role_prompt_file)
         if extra_role_prompt:
             role_prompt = role_prompt + "\n\n" + extra_role_prompt
+        if schema_example:
+            try:
+                example_body = self.read_schema_example(schema_example)
+            except AgentError:
+                example_body = ""
+            if example_body:
+                role_prompt = (
+                    role_prompt
+                    + "\n\n## SCHEMA EXAMPLE ("
+                    + schema_example
+                    + ")\n"
+                    + "Shape contract for your JSON output. Match field names, nesting, and pointer "
+                    + "shapes (cast_age_state / prop_state). Do not copy example story content.\n\n"
+                    + "```json\n"
+                    + example_body
+                    + "\n```\n"
+                )
         system = self.build_system(role_prompt, freedom, scope)
         user = ""
         if context_block.strip():
@@ -124,6 +154,9 @@ class AgentBase:
             + "## OUTPUT INSTRUCTION\n"
             + "Return ONE complete JSON object now. Prefer fuller lists and richer prose fields "
             + "over short stubs when creative freedom/scope allow. Close all brackets.\n"
+            + "Honor DIRECT TARGET only when a slice is provided; use ANCESTORS / "
+            + "PARTICIPATING ENTITIES / ADJACENT CONTINUITY / ORIGINAL SOURCE EXCERPT GRID as "
+            + "read-only binding context.\n"
         )
 
         # Always 0.65 unless an explicit override is passed (tests only)

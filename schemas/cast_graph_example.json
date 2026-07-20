@@ -1,0 +1,69 @@
+{
+  "cast_id": "cast_1",
+  "ages": [
+    {
+      "age_id": "age_1",
+      "years": 32,
+      "states": [
+        {
+          "id": "state_on_duty",
+          "label": "on duty",
+          "wardrobe": {
+            "custom": {
+              "headware": "bare head",
+              "top": "charcoal sweater under rain shell",
+              "bottoms": "dark jeans",
+              "footware": "scuffed waterproof boots"
+            },
+            "faction_attire": false
+          },
+          "physiological": {
+            "hair": { "style": "tucked behind ears", "length": "shoulder" },
+            "stature": { "height": "5'5\"", "build": "lean" },
+            "facial": {
+              "head_shape": "oval",
+              "jaw": "soft angular",
+              "ears": "small, close",
+              "eyes": "dark brown, focused",
+              "brow": "straight, intent"
+            },
+            "voice": {
+              "timbre": "warm alto",
+              "pitch": "medium-low",
+              "delivery": "measured, quick when urgent"
+            }
+          }
+        },
+        {
+          "id": "state_home",
+          "label": "at home",
+          "wardrobe": {
+            "custom": {
+              "headware": "bare head",
+              "top": "soft grey hoodie",
+              "bottoms": "black leggings",
+              "footware": "wool socks"
+            },
+            "faction_attire": false
+          },
+          "physiological": {
+            "hair": { "style": "loose", "length": "shoulder" },
+            "stature": { "height": "5'5\"", "build": "lean" },
+            "facial": {
+              "head_shape": "oval",
+              "jaw": "soft angular",
+              "ears": "small, close",
+              "eyes": "dark brown, softer",
+              "brow": "relaxed"
+            },
+            "voice": {
+              "timbre": "warm alto",
+              "pitch": "medium",
+              "delivery": "quieter, unguarded"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

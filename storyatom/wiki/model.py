@@ -111,7 +111,14 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             "items": [
                 {
                     "title": loc.get("name") or loc.get("id") or "location",
-                    "text": loc.get("description") or _enrich_loc(loc),
+                    "text": " | ".join(
+                        p
+                        for p in (
+                            loc.get("description") or "",
+                            _enrich_loc(loc),
+                        )
+                        if p
+                    ),
                 }
                 for loc in (world.get("locations") or [])
             ],
@@ -333,9 +340,69 @@ def _cast_blurb(c: dict[str, Any]) -> str:
     return "; ".join(str(p) for p in parts if p)
 
 
+def _format_zone(zone: Any, label: str) -> str:
+    """Format interior/exterior hierarchical geography for wiki text."""
+    if zone is None:
+        return ""
+    if isinstance(zone, str):
+        return f"{label}: {zone}" if zone.strip() else ""
+    if not isinstance(zone, dict):
+        return ""
+    subs = zone.get("sub_locations") or zone.get("sub_location") or []
+    if not isinstance(subs, list) or not subs:
+        # legacy single description on the zone
+        desc = zone.get("description")
+        if isinstance(desc, str) and desc.strip():
+            return f"{label}: {desc}"
+        return ""
+    parts: list[str] = []
+    for sub in subs:
+        if not isinstance(sub, dict):
+            if isinstance(sub, str) and sub.strip():
+                parts.append(sub.strip())
+            continue
+        name = sub.get("name") or sub.get("id") or "space"
+        views = []
+        for key, short in (
+            ("north_view", "N"),
+            ("west_view", "W"),
+            ("east_view", "E"),
+            ("south_view", "S"),
+        ):
+            val = sub.get(key)
+            if isinstance(val, str) and val.strip():
+                views.append(f"{short}: {val.strip()}")
+        if views:
+            parts.append(f"{name} — " + " | ".join(views))
+        elif sub.get("description"):
+            parts.append(f"{name} — {sub.get('description')}")
+    if not parts:
+        return ""
+    return f"{label}: " + "; ".join(parts)
+
+
 def _enrich_loc(loc: dict[str, Any]) -> str:
     e = loc.get("enrichment") or {}
-    bits = [e.get("interior") or "", e.get("exterior") or ""]
+    interior = e.get("interior") if "interior" in e else loc.get("interior")
+    exterior = e.get("exterior") if "exterior" in e else loc.get("exterior")
+    # Prefer promoted fields on location when enrichment missing
+    if interior is None and loc.get("interior") is not None:
+        interior = loc.get("interior")
+    if exterior is None and loc.get("exterior") is not None:
+        exterior = loc.get("exterior")
+    bits = [
+        _format_zone(interior, "Interior"),
+        _format_zone(exterior, "Exterior"),
+    ]
+    scale = e.get("scale") or loc.get("scale") or {}
+    if isinstance(scale, dict):
+        if scale.get("enum"):
+            bits.append(f"Scale: {scale.get('enum')}")
+        custom = scale.get("custom")
+        if isinstance(custom, dict) and (custom.get("name") or custom.get("description")):
+            bits.append(
+                f"Scale custom: {custom.get('name') or ''} — {custom.get('description') or ''}".strip(" —")
+            )
     return " / ".join(b for b in bits if b)
 
 

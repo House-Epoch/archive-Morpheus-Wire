@@ -1,0 +1,90 @@
+{
+  "event_id": "evt_beat_scene_001_001_001",
+  "parent_beat_id": "beat_scene_001_001",
+  "parent_scene_id": "scene_001",
+  "id": "frame_evt_beat_scene_001_001_001_001",
+  "shot_description": "Medium-wide on fogged pier planks under failing sodium lamps. Lila holds the open brass compass foreground right; needle blur-spins. Marco mid-ground left at the rail, facing the water under the third piling. Camera slightly low, shallow focus on the compass glass then racks to the dark gap under the pier.",
+  "time_of_day": "dusk, fog",
+  "camera": {
+    "angle": "slight low angle, medium-wide",
+    "focus": "rack from compass glass to piling gap"
+  },
+  "visible": {
+    "cast_age_state": [
+      {
+        "cast_id": "cast_1",
+        "age_id": "age_1",
+        "state_id": "state_on_duty",
+        "action": "holds compass open toward pilings",
+        "position": {
+          "ground_depth": "foreground right",
+          "facing": "toward pier gap (north of frame)",
+          "pose": "shoulders forward, elbows tight"
+        },
+        "appearance_note": "rain shell, dark jeans, focused eyes"
+      },
+      {
+        "cast_id": "cast_2",
+        "age_id": "age_2",
+        "state_id": "state_on_duty",
+        "action": "watches waterline under third piling",
+        "position": {
+          "ground_depth": "mid-ground left",
+          "facing": "out to bay then back to Lila",
+          "pose": "one hand on rail"
+        },
+        "appearance_note": "police patrol kit, cap optional"
+      }
+    ],
+    "prop_state": [
+      {
+        "prop_id": "prop_1",
+        "state_id": "state_compass_active",
+        "note": "open in Lila's palms; needle spinning"
+      }
+    ]
+  },
+  "entities_visible": [
+    {
+      "cast_id": "cast_1",
+      "age_id": "age_1",
+      "state_id": "state_on_duty",
+      "action": "holds compass open toward pilings",
+      "interactions": {
+        "per_cast": ["shows spinning needle to Marco"],
+        "environment": "fog and sodium spill"
+      },
+      "position": {
+        "ground_depth": "foreground right",
+        "facing": "toward pier gap",
+        "pose": "shoulders forward"
+      },
+      "appearance_note": "rain shell, dark jeans"
+    }
+  ],
+  "props_visible": [
+    {
+      "prop_id": "prop_1",
+      "state_id": "state_compass_active"
+    }
+  ],
+  "dialogue_block": [
+    {
+      "order": 1,
+      "speaker_id": "cast_1",
+      "speaker_name": "Lila Chen",
+      "cast_age_state": {
+        "cast_id": "cast_1",
+        "age_id": "age_1",
+        "state_id": "state_on_duty"
+      },
+      "line": "It's pulling under the third piling.",
+      "direction": "low, certain",
+      "excerpt": { "in": [12, 0], "out": [12, 48] }
+    }
+  ],
+  "dialogue_edges": [],
+  "description_edges": [
+    { "in": [11, 0], "out": [11, 50] }
+  ]
+}

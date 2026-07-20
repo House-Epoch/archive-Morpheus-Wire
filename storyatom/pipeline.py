@@ -260,9 +260,12 @@ class PipelineOrchestrator:
             max_tokens=self.TOK_WORLD,
             images=images or None,
             phase_dir_rel=P.PHASE_DIRS["world"],
+            schema_example="world_graph_example.json",
             extra_role_prompt=(
                 self.agents.read_prompt("world_schema_directive.md")
-                + "\n\nExhaust entities. Prefer many precise locations and full cast/props. "
+                + "\n\nExhaust entities. Prefer many precise main locations with hierarchical "
+                "interior/exterior sub_locations and N/W/E/S views. Full cast/props. "
+                "Location views must be neutral base state: no cast, temporary props, or story events. "
                 "Write multi-sentence grounding descriptions — no one-line stubs."
             ),
         )
@@ -291,8 +294,10 @@ class PipelineOrchestrator:
             max_tokens=self.TOK_STORY,
             images=images or None,
             phase_dir_rel=P.PHASE_DIRS["story"],
+            schema_example="story_graph_example.json",
             extra_role_prompt=(
                 "High key_event density. Multiple narratives. Stage dialogue thoroughly. "
+                "Edge dialogue and narrative cast via cast_age_state pointers. "
                 "Do not collapse acts into single events."
             ),
         )
@@ -330,6 +335,7 @@ class PipelineOrchestrator:
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_CAST,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/cast",
+                    schema_example="cast_graph_example.json",
                     extra_role_prompt="Multiple wardrobe states when justified; fully fill facial/voice/wardrobe prose.",
                 )
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/cast/{cid}.json", data)
@@ -355,10 +361,14 @@ class PipelineOrchestrator:
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_LOC,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
+                    schema_example="location_graph_example.json",
                     extra_role_prompt=(
-                        "Set space_kind exterior_only|interior_only|mixed. "
-                        "Outdoor places: interior=null. When scale.enum is set, scale.custom=null. "
-                        "Write rich multi-sentence visual descriptions."
+                        "Return hierarchical geography: interior/exterior → sub_locations → "
+                        "north_view, west_view, east_view, south_view. "
+                        "Outdoor places: interior=null. Indoor-only: exterior=null. "
+                        "When scale.enum is set, scale.custom=null. "
+                        "Neutral base state only — no cast, temporary props, or story events in views. "
+                        "Write rich multi-sentence visual views for every sub_location."
                     ),
                 )
                 from storyatom.graph.normalize import normalize_location_enrichment
@@ -387,6 +397,7 @@ class PipelineOrchestrator:
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_PROP,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/props",
+                    schema_example="prop_graph_example.json",
                     extra_role_prompt="Fill every appearance state with concrete operation/function detail.",
                 )
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/props/{pid}.json", data)
@@ -475,8 +486,10 @@ class PipelineOrchestrator:
                 max_tokens=self.TOK_SCENE,
                 images=images or None if pass_i == 0 else None,
                 phase_dir_rel=P.PHASE_DIRS["scenes"],
+                schema_example="scene_graph_example.json",
                 extra_role_prompt=(
                     "Full scene debriefs. Prefer over-segmentation. "
+                    "Entities use cast_age_state + prop_state pointers. "
                     "Set has_more=true if the source is not fully covered."
                 ),
             )
@@ -522,11 +535,26 @@ class PipelineOrchestrator:
             scene_index = next((i for i, item in enumerate(scenes) if item.get("id") == sid), 0)
             entity_edges = sc.get("entities") or {}
             narrative_ids = set(sc.get("narrative_edges") or [])
+            from storyatom.graph.normalize import extract_cast_ids, extract_prop_ids
+
+            cast_ids = extract_cast_ids(
+                entity_edges.get("cast_age_state")
+                if entity_edges.get("cast_age_state") is not None
+                else entity_edges.get("cast")
+            )
+            prop_ids = extract_prop_ids(
+                entity_edges.get("prop_state")
+                if entity_edges.get("prop_state") is not None
+                else entity_edges.get("props")
+            )
+            loc_ids = list(entity_edges.get("locations") or entity_edges.get("location") or [])
+            if isinstance(loc_ids, str):
+                loc_ids = [loc_ids]
             participants = self._world_participants(
                 world,
-                cast_ids=list(entity_edges.get("cast") or []),
-                location_ids=list(entity_edges.get("locations") or []),
-                prop_ids=list(entity_edges.get("props") or []),
+                cast_ids=cast_ids,
+                location_ids=[x for x in loc_ids if isinstance(x, str)],
+                prop_ids=prop_ids,
             )
             narrative_slice = [
                 n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids
@@ -538,11 +566,12 @@ class PipelineOrchestrator:
                     extra = (
                         f"parent_scene_id MUST be {sid}. Expand ONLY this scene. "
                         f"Beat ids MUST be beat_{sid}_001 form. "
-                        "Cast-only in entities.present; props go in entities.props_present. "
+                        "entities.present must use cast_age_state + prop_state pointers "
+                        "({cast_id,age_id,state_id} / {prop_id,state_id}) — never mix prop ids into cast slots. "
                         f"Target at least ~{target_beats} beats for this scene with dense events. "
                         "Prefer over-segmentation of moments. "
                         "MANDATORY: fully block dialogue by speaker on every beat "
-                        "(dialogue_block with order, speaker_id cast_*, speaker_name, full line). "
+                        "(dialogue_block with order, speaker_id cast_*, cast_age_state, speaker_name, full line). "
                         "Do not summarize speech — quote/block every spoken line for the beat."
                     )
                     if committed:
@@ -569,6 +598,7 @@ class PipelineOrchestrator:
                         scope=scope,
                         max_tokens=self.TOK_BEAT,
                         phase_dir_rel=P.PHASE_DIRS["beats"],
+                        schema_example="beat_graph_example.json",
                         extra_role_prompt=extra,
                     )
                     remarks: list = []
@@ -678,15 +708,34 @@ class PipelineOrchestrator:
         ) -> dict[str, Any] | None:
             eid = ev.get("id") or f"evt_{bid}_001"
             async with self.sem:
+                from storyatom.graph.normalize import extract_cast_ids, extract_prop_ids
+
                 ev_entities = ev.get("entities") or {}
                 scene_entities = scene.get("entities") or {}
-                cast_ids = [
-                    str(row.get("cast_id"))
-                    for row in (ev_entities.get("present") or [])
-                    if isinstance(row, dict) and row.get("cast_id")
-                ] or list(scene_entities.get("cast") or [])
-                prop_ids = list(ev_entities.get("props_present") or []) or list(scene_entities.get("props") or [])
-                location_ids = [beat.get("location_id")] if beat.get("location_id") else list(scene_entities.get("locations") or [])
+                present = ev_entities.get("present")
+                if isinstance(present, dict):
+                    cast_src = present.get("cast_age_state") or present.get("cast")
+                    prop_src = present.get("prop_state") or present.get("props")
+                else:
+                    cast_src = (
+                        ev_entities.get("cast_age_state")
+                        or present
+                        or scene_entities.get("cast_age_state")
+                        or scene_entities.get("cast")
+                    )
+                    prop_src = (
+                        ev_entities.get("prop_state")
+                        or ev_entities.get("props_present")
+                        or scene_entities.get("prop_state")
+                        or scene_entities.get("props")
+                    )
+                cast_ids = extract_cast_ids(cast_src)
+                prop_ids = extract_prop_ids(prop_src)
+                location_ids = (
+                    [beat.get("location_id")]
+                    if beat.get("location_id")
+                    else list(scene_entities.get("locations") or scene_entities.get("location") or [])
+                )
                 narrative_ids = set(((ev.get("edges") or {}).get("narratives") or scene.get("narrative_edges") or []))
                 narratives = [n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids]
                 beat_parent = {key: value for key, value in beat.items() if key != "events"}
@@ -712,9 +761,11 @@ class PipelineOrchestrator:
                         scope=scope,
                         max_tokens=self.TOK_FRAME,
                         phase_dir_rel=P.PHASE_DIRS["frames"],
+                        schema_example="frames_graph_example.json",
                         extra_role_prompt=(
                             f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
-                            "entities_visible is cast-only; props go in props_visible. "
+                            "visible uses cast_age_state + prop_state pointers "
+                            "(entities_visible cast-only; props_visible as prop_state). "
                             "Write a full multi-sentence previz shot_description — not a stub. "
                             "Do not invent dialogue; the pipeline maps dialogue/time_of_day from the parent event."
                         ),

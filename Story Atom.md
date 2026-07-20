@@ -81,6 +81,8 @@
 
       - state:
 
+        - label:
+
         - wardrobe
 
           - custom
@@ -148,43 +150,61 @@
 ###### locations
 
 
-- name:
+- main_location
 
-- description:
+  - name:
 
-  - string
+  - description:
 
-- interior
+    - string
 
-  - "visual objective description"
+  - interior
 
-- exterior
+    - sub_location
 
-  - "visual objective description"
+      - north_view
 
-- scale:
+      - west_view
 
-  - enum
+      - east_view
 
-    - world
+      - south_view
 
-    - galaxy
+  - exterior
 
-    - country
+    - sub_location
 
-    - building
+      - north_view
 
-    - home
+      - west_view
 
-    - city
+      - east_view
 
-    - region
+      - south_view
 
-  - custom
+  - scale:
 
-    - name:
+    - enum
 
-    - description of scope"
+      - world
+
+      - galaxy
+
+      - country
+
+      - building
+
+      - home
+
+      - city
+
+      - region
+
+    - custom
+
+      - name:
+
+      - description of scope"
 
 ###### factions
 
@@ -246,6 +266,19 @@
 ###### Logline
 
 
+###### time span
+
+
+###### dialogue
+
+
+- assign edge
+
+  - cast_age_state
+
+##### owns
+
+
 ###### Narratives
 
 
@@ -256,6 +289,8 @@
 - edges
 
   - cast
+
+    - cast_age_state
 
   - props
 
@@ -278,6 +313,8 @@
       - entities present edge
 
         - cast
+
+          - cast_age_state
 
         - location
 
@@ -345,7 +382,7 @@
 
             - fields
 
-              - get
+              - get parent
 
                 - description= ds:(coordinate or field)
 
@@ -353,24 +390,13 @@
 
                   - edged
 
-                    - entities
+                    - cast_age_state
 
                 - time of day
 
+              - visible cas_age_state
+
               - shot description
-
-###### time span
-
-
-###### dialogue
-
-
-- assign edge
-
-  - cast
-
-##### owns
-
 
 ## Agent Pipeline
 
@@ -397,6 +423,9 @@
 
 
 ###### world_schema_directive
+
+
+###### world_graph_example.json
 
 
 ###### output_mandate.md
@@ -427,14 +456,6 @@
       - description:"general description of the species lore that is known, use short hand excerpt coordinates" 
 
       - anatomy: "physical traits descrribed of the race and physiology"
-
-  - locations
-
-    - name:
-
-    - description:
-
-      - string
 
   - factions
 
@@ -510,6 +531,64 @@
 
     - operation:
 
+  - locations
+
+    - main_location
+
+      - name:
+
+      - description:
+
+        - string
+
+      - interior
+
+        - sub_location
+
+          - north_view
+
+          - west_view
+
+          - east_view
+
+          - south_view
+
+      - exterior
+
+        - sub_location
+
+          - north_view
+
+          - west_view
+
+          - east_view
+
+          - south_view
+
+      - scale:
+
+        - enum
+
+          - world
+
+          - galaxy
+
+          - country
+
+          - building
+
+          - home
+
+          - city
+
+          - region
+
+        - custom
+
+          - name:
+
+          - description of scope"
+
 ### Phase 2
 
 
@@ -525,10 +604,10 @@
 ##### input
 
 
-###### source + graph
-
-
 ###### story_agent.md
+
+
+###### story_graph_example.json
 
 
 ###### creative freedom
@@ -537,10 +616,8 @@
 ###### output_mandate.md
 
 
-- prompt: 
-" As an agent you are to only ouput the required json form, no other prose or text. You are to optimize conveying information with the excerpts system to translate large amounts of source text or fields from source file graphs. 
+###### source + graph
 
-You are required to fill all fields unless marked optional and not relevant to text. Never ommit information with unknown, all fields must be filled with contextual inference to make best possible data form as permissed by the creative directive. 
 
 ##### output
 
@@ -583,8 +660,20 @@ You are required to fill all fields unless marked optional and not relevant to t
 ##### inputs
 
 
-###### /entity/field/(field)_prompt.md
+###### per type
 
+
+- cast
+
+  - cast_graph_example.json
+
+- location
+
+  - location_graph_example.json
+
+- prop
+
+  - prop_graph_example.json
 
 ###### source
 
@@ -739,6 +828,9 @@ You are required to fill all fields unless marked optional and not relevant to t
 ###### output_mandate.md
 
 
+###### scene_graph_example.json
+
+
 ##### output
 
 
@@ -791,6 +883,9 @@ You are required to fill all fields unless marked optional and not relevant to t
 
 
 ###### Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.
+
+
+###### beat_graph_example.json
 
 
 ##### per scene parallel
@@ -864,10 +959,16 @@ You are required to fill all fields unless marked optional and not relevant to t
 
 - description= ds:(coordinate or field)
 
+###### Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.
+
+
 ###### creative freedom
 
 
 ###### Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.
+
+
+###### frames_graph_example.json
 
 
 ##### per event
@@ -929,6 +1030,8 @@ You are required to fill all fields unless marked optional and not relevant to t
 
 ##### prompt:"
 You are world agent, you are to intake source files in /source directory and create a fully disclosing world.json ouput. This graph is to capture all entities in the story through input of a json form.  You are to plan the world that this story takes place filling in all the fields per case applicable. You are to define and provide the overall reality of the stories world. This is the list and define the era it takes place in, the advancement of civilization defined by the capabilites and technology level primitive? advanced? How does it reflect visually in the world and its entities like locations, cast and props? Each world contains its own principles which are its defining characteristics like powers, the force, daydreaming, luxuries, dieities, traditions, and cultures.
+
+You believe a story can be told through expert use of its geography and take great importance to ensure that the locations example the story through crafted location descriptions aimed to paint the full picture of the scene through textual description. Both the interior and exterior will be seperated into logical views. You may not know what north is but you are using it as a relational grounding for the rest of the directions. For all locations are you to claim what is north and describe it's characteristics, whats in it? what is seen when looking at it? if you look right (east) what is seen? and apply the logic to all directions to help paint a full image of the interior and exterior with same treatments. Each location you are to dissect and map out via DAG sensitive hiearchy decomposition. It is easier to assume unless specified for a interior location view from entering is north view exiting is south and for an exterior location view from front is north and from back is south. Sub locations is any rational or existing part of the main location like the main location of a house may have interior sublocations like kitchen, bathroom, rooms, etc... and the exterior sublocations could possibly be an alley way, back yard, front yard, etc... Do your best to describe the location as nuetral as possible to serve as a base state without implying cast, temporary props, story events, or different conditions of the environement. 
 
 If there are none enum species you are to define each ones to the best of the contextual fill from the provided source and describe their visuals and notables as efficiently as possible, A faction maybe any grouping of members such as a job, team, goverment or label. You are to idenfify these optionally if they appear and have effect over the world and define their operations, summary and any attire they may have as a mandate like a uniform. 
 
@@ -1125,6 +1228,522 @@ create a visual composition that makes story and worlds logical and physics capa
 
   - time of day
 
+#### schema_exmaple
+
+
+##### just make json forms representing these schemas
+
+
+###### world_graph_example.json
+
+
+- world
+
+  - owns
+
+    - species
+
+      - fields
+
+        - enum
+
+          - expansive ascii charted enum of common fantasy, animal, and human species that are relevant to the story
+
+        - custom
+
+          - name:"the name of the species as it is referred to"
+
+          - description:"general description of the species lore that is known, use short hand excerpt coordinates" 
+
+          - anatomy: "physical traits descrribed of the race and physiology"
+
+      - owns
+
+        - cast
+
+          - name:
+
+            - "string"
+
+          - genotype:
+
+            - gender:
+
+              - male
+
+              - female
+
+              - non binary
+
+            - color
+
+              - eyes
+
+                - "decription"
+
+              - hair
+
+                - "decription"
+
+              - skin
+
+                - "decription"
+
+          - ages:
+
+            - "array of integers"
+
+          - relations
+
+            - entity:
+
+              - cast_id
+
+              - prop_id
+
+              - location_id
+
+              - faction_id
+
+            - description: "how does this cast relate or edge to the other entities"
+
+    - locations
+
+      - main_location
+
+        - name:
+
+        - description:
+
+          - string
+
+        - interior
+
+          - sub_location
+
+            - name:
+
+            - north_view
+
+              - "decription"
+
+            - west_view
+
+              - "decription"
+
+            - east_view
+
+              - "decription"
+
+            - south_view
+
+              - "decription"
+
+        - exterior
+
+          - sub_location
+
+            - name:
+
+            - north_view
+
+              - "decription"
+
+            - west_view
+
+              - "decription"
+
+            - east_view
+
+              - "decription"
+
+            - south_view
+
+              - "decription"
+
+        - scale:
+
+          - enum
+
+            - world
+
+            - galaxy
+
+            - country
+
+            - building
+
+            - home
+
+            - city
+
+            - region
+
+          - custom
+
+            - name:
+
+            - description of scope"
+
+    - factions
+
+      - name:
+
+      - description:"description of the organizations that accumulate multiple members, (work, teams, armies,...etc"
+
+      - optional* logo: "description"
+
+      - optional attire:
+
+        - yes 
+
+          - headware
+
+            - "decription"
+
+          - top
+
+            - "decription"
+
+          - bottoms
+
+            - "decription"
+
+          - footware
+
+            - "decription"
+
+        - no
+
+          - leave off
+
+    - props
+
+      - name:
+
+      - appearance:
+
+        - states
+
+          - appearance:
+
+            - "decription"
+
+          - operation:
+
+            - "decription"
+
+          - function:
+
+            - "decription"
+
+  - fields
+
+    - era:
+
+      - "decription"
+
+    - advancements
+
+      - "decription "
+
+###### cast_graph_example.json
+
+
+- per age defined from cast node
+
+  - ages:
+
+    - integer
+
+    - state:
+
+      - label:
+
+        - "1-3 word name classifying the state"
+
+      - wardrobe
+
+        - custom
+
+          - headware
+
+          - top
+
+          - bottoms
+
+          - footware
+
+        - enum
+
+          - faction attire
+
+      - physiological
+
+        - hair 
+
+          - style
+
+          - length
+
+        - stature
+
+          - height
+
+          - build
+
+        - facial
+
+          - head shape
+
+          - jaw
+
+          - ears
+
+          - eyes
+
+          - brow
+
+        - voice
+
+          - timbre
+
+          - pitch
+
+          - delivery
+
+###### location_graph_example.json
+
+
+- per main location
+
+  - main_location
+
+    - name:
+
+    - description:
+
+      - string
+
+    - interior
+
+      - sub_location
+
+        - north_view
+
+        - west_view
+
+        - east_view
+
+        - south_view
+
+    - exterior
+
+      - sub_location
+
+        - north_view
+
+        - west_view
+
+        - east_view
+
+        - south_view
+
+    - scale:
+
+      - enum
+
+        - world
+
+        - galaxy
+
+        - country
+
+        - building
+
+        - home
+
+        - city
+
+        - region
+
+      - custom
+
+        - name:
+
+        - description of scope"
+
+###### prop_graph_example.json
+
+
+- props
+
+  - name:
+
+  - appearance:
+
+    - states
+
+      - appearance:
+
+      - operation:
+
+      - function:
+
+      - operation:
+
+###### story_graph_example.json
+
+
+- just make a .json with this schema
+
+  - story
+
+    - fields
+
+      - Logline
+
+      - time span
+
+      - dialogue
+
+        - assign edge
+
+          - cast_age_state
+
+    - owns
+
+      - Narratives
+
+        - title
+
+        - synopsis
+
+        - edges
+
+          - props
+
+          - locations
+
+          - cast_age_state
+
+          - factions
+
+###### scene_graph_example.json
+
+
+- just make a .json with this schema
+
+  - scenes
+
+    - fields
+
+      - title
+
+      - scene_id
+
+      - narrative edges
+
+      - entities present edge
+
+        - cast_age_state
+
+        - location
+
+        - prop_state
+
+      - applicable excerpt text ranges
+
+        - dialogue= dg:(coordinate or field)
+
+        - lore= lr: (coordinate or field) 
+
+        - scene=sn: (full range of a scen)
+
+        - description= ds:(coordinate or field)
+
+###### beat_graph_example.json
+
+
+- just make a .json with this schema
+
+  - beats
+
+    - fields
+
+      - scene_id_beat_id
+
+      - tension
+
+        - emotional description
+
+        - pace
+
+      - time of day
+
+      - events
+
+        - beat_id
+
+        - description
+
+        - entities
+
+          - present
+
+            - prop_state
+
+            - cast_age_state
+
+          - interactions
+
+            - per cast
+
+            - environment
+
+        - edges
+
+          - description= ds:(coordinate or field)
+
+          - dialogue
+
+            - edged
+
+              - entities
+
+          - narratives
+
+###### frames_graph_example.json
+
+
+- just make a .json with this schema
+
+  - owns
+
+    - frames
+
+      - fields
+
+        - get parent
+
+          - description= ds:(coordinate or field)
+
+          - dialogue
+
+            - edged
+
+              - cast_age_state
+
+          - time of day
+
+        - shot description
+
+        - visible
+
+          - prop_state
+
+          - cast_age_state
+
 #### global
 
 
@@ -1212,12 +1831,6 @@ all input text by file is mapped out to a fixed textual grid that can be calcual
     - lore= lr: (coordinate or field) 
 
     - description= ds:(coordinate or field)
-
-##### schema_exmaple
-
-
-###### graph_example.json  sliced from defined input and owner trees
-
 
 ## Product
 

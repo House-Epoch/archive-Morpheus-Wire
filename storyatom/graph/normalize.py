@@ -41,21 +41,330 @@ def is_prop_id(value: str | None) -> bool:
     return str(value).startswith("prop_")
 
 
+def normalize_cast_age_state(raw: Any, remarks: list[dict[str, Any]] | None = None, path: str = "cast_age_state") -> dict[str, Any] | None:
+    """Normalize a cast_age_state pointer: {cast_id, age_id, state_id?}."""
+    remarks = remarks if remarks is not None else []
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        if is_cast_id(raw):
+            return {"cast_id": raw, "age_id": None, "state_id": None}
+        if is_prop_id(raw):
+            remarks.append(
+                {
+                    "code": "prop_in_cast_age_state",
+                    "path": path,
+                    "message": f"Prop id {raw} cannot be cast_age_state",
+                    "severity": "error",
+                    "value": raw,
+                }
+            )
+            return None
+        remarks.append(
+            {
+                "code": "invalid_cast_age_state",
+                "path": path,
+                "message": f"Expected cast_* id or object, got {raw!r}",
+                "severity": "warning",
+                "value": raw,
+            }
+        )
+        return None
+    if not isinstance(raw, dict):
+        remarks.append(
+            {
+                "code": "invalid_cast_age_state",
+                "path": path,
+                "message": f"cast_age_state must be object or cast_* string, got {type(raw).__name__}",
+                "severity": "warning",
+            }
+        )
+        return None
+    cid = raw.get("cast_id") or raw.get("id")
+    if is_prop_id(str(cid) if cid else ""):
+        remarks.append(
+            {
+                "code": "prop_in_cast_age_state",
+                "path": f"{path}.cast_id",
+                "message": f"Prop id {cid} cannot be cast_age_state",
+                "severity": "error",
+                "value": cid,
+            }
+        )
+        return None
+    if not cid or not is_cast_id(str(cid)):
+        remarks.append(
+            {
+                "code": "invalid_cast_age_state",
+                "path": f"{path}.cast_id",
+                "message": f"Missing or invalid cast_id in cast_age_state: {cid!r}",
+                "severity": "warning",
+                "value": cid,
+            }
+        )
+        return None
+    out: dict[str, Any] = {
+        "cast_id": str(cid),
+        "age_id": raw.get("age_id") or raw.get("age") or None,
+        "state_id": raw.get("state_id") or raw.get("state") or None,
+    }
+    # Preserve optional staging fields if present (frames)
+    for k in ("action", "position", "appearance_note", "interactions", "pose", "facing", "ground_depth"):
+        if k in raw and raw[k] is not None:
+            out[k] = raw[k]
+    return out
+
+
+def normalize_prop_state(raw: Any, remarks: list[dict[str, Any]] | None = None, path: str = "prop_state") -> dict[str, Any] | None:
+    """Normalize a prop_state pointer: {prop_id, state_id?}."""
+    remarks = remarks if remarks is not None else []
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        if is_prop_id(raw):
+            return {"prop_id": raw, "state_id": None}
+        if is_cast_id(raw):
+            remarks.append(
+                {
+                    "code": "cast_in_prop_state",
+                    "path": path,
+                    "message": f"Cast id {raw} cannot be prop_state",
+                    "severity": "error",
+                    "value": raw,
+                }
+            )
+            return None
+        remarks.append(
+            {
+                "code": "invalid_prop_state",
+                "path": path,
+                "message": f"Expected prop_* id or object, got {raw!r}",
+                "severity": "warning",
+                "value": raw,
+            }
+        )
+        return None
+    if not isinstance(raw, dict):
+        remarks.append(
+            {
+                "code": "invalid_prop_state",
+                "path": path,
+                "message": f"prop_state must be object or prop_* string, got {type(raw).__name__}",
+                "severity": "warning",
+            }
+        )
+        return None
+    pid = raw.get("prop_id") or raw.get("id")
+    if is_cast_id(str(pid) if pid else ""):
+        remarks.append(
+            {
+                "code": "cast_in_prop_state",
+                "path": f"{path}.prop_id",
+                "message": f"Cast id {pid} cannot be prop_state",
+                "severity": "error",
+                "value": pid,
+            }
+        )
+        return None
+    if not pid or not is_prop_id(str(pid)):
+        remarks.append(
+            {
+                "code": "invalid_prop_state",
+                "path": f"{path}.prop_id",
+                "message": f"Missing or invalid prop_id in prop_state: {pid!r}",
+                "severity": "warning",
+                "value": pid,
+            }
+        )
+        return None
+    out: dict[str, Any] = {
+        "prop_id": str(pid),
+        "state_id": raw.get("state_id") or raw.get("state") or None,
+    }
+    for k in ("note", "appearance_note", "action"):
+        if k in raw and raw[k] is not None:
+            out[k] = raw[k]
+    return out
+
+
+def normalize_cast_age_state_list(raw: Any, remarks: list[dict[str, Any]] | None = None, path: str = "cast_age_state") -> list[dict[str, Any]]:
+    remarks = remarks if remarks is not None else []
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raw = [raw]
+    out: list[dict[str, Any]] = []
+    for i, item in enumerate(raw):
+        ptr = normalize_cast_age_state(item, remarks, f"{path}[{i}]")
+        if ptr:
+            out.append(ptr)
+    return out
+
+
+def normalize_prop_state_list(raw: Any, remarks: list[dict[str, Any]] | None = None, path: str = "prop_state") -> list[dict[str, Any]]:
+    remarks = remarks if remarks is not None else []
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raw = [raw]
+    out: list[dict[str, Any]] = []
+    for i, item in enumerate(raw):
+        ptr = normalize_prop_state(item, remarks, f"{path}[{i}]")
+        if ptr:
+            out.append(ptr)
+    return out
+
+
+def extract_cast_ids(raw: Any) -> list[str]:
+    """Pull cast_* ids from bare strings, cast_age_state objects, or mixed lists."""
+    ids: list[str] = []
+    if raw is None:
+        return ids
+    items = raw if isinstance(raw, list) else [raw]
+    for item in items:
+        if isinstance(item, str) and is_cast_id(item):
+            ids.append(item)
+        elif isinstance(item, dict):
+            cid = item.get("cast_id") or item.get("id")
+            if cid and is_cast_id(str(cid)):
+                ids.append(str(cid))
+    # stable unique order
+    seen: set[str] = set()
+    out: list[str] = []
+    for i in ids:
+        if i not in seen:
+            seen.add(i)
+            out.append(i)
+    return out
+
+
+def extract_prop_ids(raw: Any) -> list[str]:
+    """Pull prop_* ids from bare strings, prop_state objects, or mixed lists."""
+    ids: list[str] = []
+    if raw is None:
+        return ids
+    items = raw if isinstance(raw, list) else [raw]
+    for item in items:
+        if isinstance(item, str) and is_prop_id(item):
+            ids.append(item)
+        elif isinstance(item, dict):
+            pid = item.get("prop_id") or item.get("id")
+            if pid and is_prop_id(str(pid)):
+                ids.append(str(pid))
+    seen: set[str] = set()
+    out: list[str] = []
+    for i in ids:
+        if i not in seen:
+            seen.add(i)
+            out.append(i)
+    return out
+
+
+def normalize_scene_entities(entities: Any, remarks: list[dict[str, Any]] | None = None, path: str = "entities") -> dict[str, Any]:
+    """Normalize scene/beat entity bags to cast_age_state + prop_state + locations."""
+    remarks = remarks if remarks is not None else []
+    e = dict(entities or {}) if isinstance(entities, dict) else {}
+
+    # Cast: prefer cast_age_state, fall back to cast / present
+    cast_raw = e.get("cast_age_state")
+    if cast_raw is None:
+        cast_raw = e.get("cast")
+    if cast_raw is None and isinstance(e.get("present"), list):
+        cast_raw = e.get("present")
+    cast_list = normalize_cast_age_state_list(cast_raw, remarks, f"{path}.cast_age_state")
+
+    # Props: prefer prop_state, fall back to props / props_present
+    prop_raw = e.get("prop_state")
+    if prop_raw is None:
+        prop_raw = e.get("props")
+    if prop_raw is None:
+        prop_raw = e.get("props_present")
+    prop_list = normalize_prop_state_list(prop_raw, remarks, f"{path}.prop_state")
+
+    # Locations: locations or location
+    loc_raw = e.get("locations")
+    if loc_raw is None:
+        loc_raw = e.get("location")
+    locations: list[str] = []
+    if isinstance(loc_raw, list):
+        for item in loc_raw:
+            if isinstance(item, str) and item.startswith("loc_"):
+                locations.append(item)
+            elif isinstance(item, dict) and str(item.get("id") or item.get("location_id") or "").startswith("loc_"):
+                locations.append(str(item.get("id") or item.get("location_id")))
+    elif isinstance(loc_raw, str) and loc_raw.startswith("loc_"):
+        locations = [loc_raw]
+
+    # Legacy present list may mix cast objects and prop ids — already handled if cast_raw was present
+    # If props leaked into cast_age_state path via bare prop in present, _clean_present style recovery:
+    # also scan original present for prop strings when prop_list empty
+    if not prop_list and isinstance(e.get("present"), list):
+        for item in e["present"]:
+            if isinstance(item, str) and is_prop_id(item):
+                ptr = normalize_prop_state(item, remarks, f"{path}.present")
+                if ptr:
+                    prop_list.append(ptr)
+            elif isinstance(item, dict):
+                cid = item.get("cast_id") or item.get("id")
+                if is_prop_id(str(cid) if cid else ""):
+                    ptr = normalize_prop_state(
+                        {"prop_id": cid, "state_id": item.get("state_id")},
+                        remarks,
+                        f"{path}.present",
+                    )
+                    if ptr:
+                        prop_list.append(ptr)
+
+    out = {
+        "cast_age_state": cast_list,
+        "prop_state": prop_list,
+        "locations": locations,
+        # Compatibility mirrors for older consumers
+        "cast": cast_list,
+        "props": prop_list,
+        "props_present": [p["prop_id"] for p in prop_list],
+        "present": cast_list,
+    }
+    # Preserve interactions if present (beat events)
+    if "interactions" in e:
+        out["interactions"] = e.get("interactions")
+    return out
+
+
 def normalize_scene_ids(scenes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
     for i, sc in enumerate(scenes, start=1):
         s = dict(sc)
         s["number"] = int(s.get("number") or i)
         s["id"] = scene_id(s["number"])
+        if s.get("entities") is not None:
+            s["entities"] = normalize_scene_entities(s.get("entities"), path=f"scenes[{i-1}].entities")
         out.append(s)
     return out
 
 
 def _clean_present(present: list[Any], remarks: list[dict[str, Any]], path: str) -> tuple[list[dict], list[str]]:
-    """Split cast present vs mis-slotted props."""
+    """Split cast present vs mis-slotted props; return cast_age_state list + prop ids found."""
     cast_present: list[dict[str, Any]] = []
     props_found: list[str] = []
     for j, entry in enumerate(present or []):
+        if isinstance(entry, str):
+            if is_prop_id(entry):
+                props_found.append(entry)
+                remarks.append(
+                    {
+                        "code": "prop_in_cast_slot",
+                        "path": f"{path}[{j}]",
+                        "message": f"Prop id {entry} was listed in cast present; moved to prop_state",
+                        "severity": "warning",
+                        "value": entry,
+                    }
+                )
+                continue
+            ptr = normalize_cast_age_state(entry, remarks, f"{path}[{j}]")
+            if ptr:
+                cast_present.append(ptr)
+            continue
         if not isinstance(entry, dict):
             remarks.append(
                 {
@@ -66,6 +375,20 @@ def _clean_present(present: list[Any], remarks: list[dict[str, Any]], path: str)
                 }
             )
             continue
+        # Explicit prop_state shaped object in present list
+        if entry.get("prop_id") or is_prop_id(str(entry.get("id") or "")):
+            pid = entry.get("prop_id") or entry.get("id")
+            props_found.append(str(pid))
+            remarks.append(
+                {
+                    "code": "prop_in_cast_slot",
+                    "path": f"{path}[{j}]",
+                    "message": f"Prop id {pid} was listed in cast present; moved to prop_state",
+                    "severity": "warning",
+                    "value": pid,
+                }
+            )
+            continue
         cid = entry.get("cast_id") or entry.get("id")
         if is_prop_id(str(cid) if cid else ""):
             props_found.append(str(cid))
@@ -73,27 +396,15 @@ def _clean_present(present: list[Any], remarks: list[dict[str, Any]], path: str)
                 {
                     "code": "prop_in_cast_slot",
                     "path": f"{path}[{j}].cast_id",
-                    "message": f"Prop id {cid} was listed in cast present; moved to props_present",
+                    "message": f"Prop id {cid} was listed in cast present; moved to prop_state",
                     "severity": "warning",
                     "value": cid,
                 }
             )
             continue
-        if cid and not is_cast_id(str(cid)):
-            remarks.append(
-                {
-                    "code": "non_cast_in_cast_slot",
-                    "path": f"{path}[{j}].cast_id",
-                    "message": f"Non-cast id in cast slot: {cid}",
-                    "severity": "warning",
-                    "value": cid,
-                }
-            )
-            continue
-        cleaned = dict(entry)
-        if cid:
-            cleaned["cast_id"] = cid
-        cast_present.append(cleaned)
+        ptr = normalize_cast_age_state(entry, remarks, f"{path}[{j}]")
+        if ptr:
+            cast_present.append(ptr)
     return cast_present, props_found
 
 
@@ -344,18 +655,41 @@ def normalize_beats_for_scene(
             e["parent_beat_id"] = bid
             e["parent_scene_id"] = parent_scene_id
 
-            entities = dict(e.get("entities") or {})
-            present = entities.get("present") or []
-            if isinstance(present, list):
+            # Normalize present bags: cast_age_state + prop_state (with legacy present/props_present)
+            entities_raw = dict(e.get("entities") or {})
+            present_blob = entities_raw.get("present")
+            # Support nested {present: {cast_age_state, prop_state}} from schema examples
+            if isinstance(present_blob, dict):
+                merged = dict(entities_raw)
+                if present_blob.get("cast_age_state") is not None:
+                    merged["cast_age_state"] = present_blob.get("cast_age_state")
+                if present_blob.get("prop_state") is not None:
+                    merged["prop_state"] = present_blob.get("prop_state")
+                # also allow present.present list
+                if isinstance(present_blob.get("present"), list):
+                    merged["present"] = present_blob.get("present")
+                entities_raw = merged
+            entities = normalize_scene_entities(
+                entities_raw,
+                remarks,
+                path=f"beats[{i-1}].events[{j-1}].entities",
+            )
+            # If legacy present list had mis-slotted props, fold through _clean_present too
+            if isinstance(present_blob, list):
                 cast_present, props_found = _clean_present(
-                    present, remarks, f"beats[{i-1}].events[{j-1}].entities.present"
+                    present_blob, remarks, f"beats[{i-1}].events[{j-1}].entities.present"
                 )
-                entities["present"] = cast_present
-                props_present = list(entities.get("props_present") or [])
+                # Prefer cleaned cast list if richer
+                if cast_present:
+                    entities["cast_age_state"] = cast_present
+                    entities["present"] = cast_present
+                    entities["cast"] = cast_present
                 for pid in props_found:
-                    if pid not in props_present:
-                        props_present.append(pid)
-                entities["props_present"] = props_present
+                    if pid not in entities["props_present"]:
+                        entities["props_present"].append(pid)
+                    if not any(p.get("prop_id") == pid for p in entities["prop_state"]):
+                        entities["prop_state"].append({"prop_id": pid, "state_id": None})
+                        entities["props"] = entities["prop_state"]
             e["entities"] = entities
 
             edges = dict(e.get("edges") or {})
@@ -467,60 +801,212 @@ def normalize_frame(
     f["event_id"] = event_id_str
     f["id"] = f.get("id") or frame_id(event_id_str, index)
 
-    visible = []
-    props_visible = list(f.get("props_visible") or [])
-    for j, ent in enumerate(f.get("entities_visible") or []):
-        if not isinstance(ent, dict):
-            continue
+    # Prefer structured visible: {cast_age_state, prop_state}
+    visible_block = f.get("visible") if isinstance(f.get("visible"), dict) else {}
+    cast_vis_raw = visible_block.get("cast_age_state") if visible_block else None
+    if cast_vis_raw is None:
+        cast_vis_raw = f.get("entities_visible") or f.get("visible_cast_age_state")
+    prop_vis_raw = visible_block.get("prop_state") if visible_block else None
+    if prop_vis_raw is None:
+        prop_vis_raw = f.get("props_visible") or f.get("prop_state")
+
+    cast_visible = normalize_cast_age_state_list(
+        cast_vis_raw, remarks, path=f"frame.{event_id_str}.visible.cast_age_state"
+    )
+    # Recover props mis-slotted into entities_visible
+    props_visible = normalize_prop_state_list(
+        prop_vis_raw, remarks, path=f"frame.{event_id_str}.visible.prop_state"
+    )
+    cleaned_cast: list[dict[str, Any]] = []
+    for j, ent in enumerate(cast_visible):
         cid = ent.get("cast_id")
         if is_prop_id(str(cid) if cid else ""):
-            props_visible.append(str(cid))
+            props_visible.append({"prop_id": str(cid), "state_id": ent.get("state_id")})
             remarks.append(
                 {
                     "code": "prop_in_frame_cast_slot",
                     "path": f"frame.{event_id_str}.entities_visible[{j}]",
-                    "message": f"Moved prop {cid} from entities_visible to props_visible",
+                    "message": f"Moved prop {cid} from entities_visible to prop_state",
                     "severity": "warning",
                 }
             )
             continue
-        if cid and not is_cast_id(str(cid)):
-            remarks.append(
-                {
-                    "code": "non_cast_in_frame_visible",
-                    "path": f"frame.{event_id_str}.entities_visible[{j}].cast_id",
-                    "message": f"Dropped non-cast visible id {cid}",
-                    "severity": "warning",
-                }
-            )
-            continue
-        visible.append(ent)
-    f["entities_visible"] = visible
+        cleaned_cast.append(ent)
+
+    f["visible"] = {
+        "cast_age_state": cleaned_cast,
+        "prop_state": props_visible,
+    }
+    # Compatibility mirrors
+    f["entities_visible"] = cleaned_cast
     f["props_visible"] = props_visible
 
-    # Speaker-blocked dialogue on frames
+    # Speaker-blocked dialogue on frames — attach cast_age_state when speaker_id present
     dg_raw = f.get("dialogue_block")
     if dg_raw is None:
         dg_raw = f.get("dialogue_edges") or f.get("dialogue") or []
     dg = normalize_dialogue_block(
         dg_raw, remarks, path=f"frame.{event_id_str}.dialogue_block"
     )
+    for line in dg:
+        if not line.get("cast_age_state") and line.get("speaker_id") and is_cast_id(str(line.get("speaker_id"))):
+            line["cast_age_state"] = {
+                "cast_id": line.get("speaker_id"),
+                "age_id": line.get("age_id"),
+                "state_id": line.get("state_id"),
+            }
+        elif line.get("cast_age_state"):
+            ptr = normalize_cast_age_state(
+                line.get("cast_age_state"),
+                remarks,
+                path=f"frame.{event_id_str}.dialogue_block.cast_age_state",
+            )
+            if ptr:
+                line["cast_age_state"] = ptr
+                line["speaker_id"] = line.get("speaker_id") or ptr.get("cast_id")
     f["dialogue_block"] = dg
     f["dialogue_edges"] = dg
     return f
 
 
+_CARDINAL_VIEWS = ("north_view", "west_view", "east_view", "south_view")
+
+
+def _slug_token(value: str, fallback: str = "space") -> str:
+    raw = re.sub(r"[^a-z0-9]+", "_", (value or "").lower()).strip("_")
+    return raw or fallback
+
+
+def _normalize_sub_location(raw: Any, index: int, zone: str) -> dict[str, Any] | None:
+    """Normalize one sub_location with N/W/E/S views."""
+    if not isinstance(raw, dict):
+        if isinstance(raw, str) and raw.strip():
+            text = raw.strip()
+            return {
+                "id": f"subloc_{zone}_{index + 1:03d}",
+                "name": "main",
+                "north_view": text,
+                "west_view": text,
+                "east_view": text,
+                "south_view": text,
+            }
+        return None
+
+    name = str(raw.get("name") or raw.get("label") or f"sub_{index + 1}").strip()
+    sid = str(raw.get("id") or "").strip()
+    if not sid:
+        sid = f"subloc_{zone}_{_slug_token(name)}_{index + 1:03d}"
+
+    out: dict[str, Any] = {"id": sid, "name": name}
+    # Accept alternate keys (north / north_view / n)
+    key_aliases = {
+        "north_view": ("north_view", "north", "n"),
+        "west_view": ("west_view", "west", "w"),
+        "east_view": ("east_view", "east", "e"),
+        "south_view": ("south_view", "south", "s"),
+    }
+    for canon, aliases in key_aliases.items():
+        val = ""
+        for a in aliases:
+            if isinstance(raw.get(a), str) and raw.get(a).strip():
+                val = raw.get(a).strip()
+                break
+        # Legacy single "description" / "view" fills all missing cardinals later
+        out[canon] = val
+
+    fallback = ""
+    for k in ("description", "view", "text", "summary"):
+        if isinstance(raw.get(k), str) and raw.get(k).strip():
+            fallback = raw.get(k).strip()
+            break
+    for canon in _CARDINAL_VIEWS:
+        if not out[canon] and fallback:
+            out[canon] = fallback
+
+    # Drop empty shells with no views at all
+    if not any(out.get(v) for v in _CARDINAL_VIEWS):
+        return None
+    # Ensure all four keys exist as strings (empty only if truly missing after fallback)
+    for canon in _CARDINAL_VIEWS:
+        if not out.get(canon):
+            # Prefer a sibling view rather than inventing prose here
+            sibling = next((out[v] for v in _CARDINAL_VIEWS if out.get(v)), "")
+            out[canon] = sibling or f"[{name} — {canon.replace('_view', '')} view not detailed]"
+    return out
+
+
+def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
+    """Normalize interior/exterior to {sub_locations: [...]} or null."""
+    if raw is None or raw == "" or raw == {} or raw == []:
+        return None
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            return None
+        sub = _normalize_sub_location({"name": "main", "description": text}, 0, zone)
+        return {"sub_locations": [sub]} if sub else None
+
+    if isinstance(raw, list):
+        subs = []
+        for i, item in enumerate(raw):
+            sub = _normalize_sub_location(item, i, zone)
+            if sub:
+                subs.append(sub)
+        return {"sub_locations": subs} if subs else None
+
+    if not isinstance(raw, dict):
+        return None
+
+    # Already hierarchical
+    candidates = raw.get("sub_locations")
+    if candidates is None:
+        candidates = raw.get("sub_location")
+    if candidates is None and any(k in raw for k in _CARDINAL_VIEWS):
+        # Zone itself is a single sub_location-like dict
+        candidates = [raw]
+    if candidates is None and isinstance(raw.get("description"), str) and raw["description"].strip():
+        candidates = [{"name": "main", "description": raw["description"]}]
+
+    if not isinstance(candidates, list):
+        if isinstance(candidates, dict):
+            candidates = [candidates]
+        else:
+            return None
+
+    subs: list[dict[str, Any]] = []
+    for i, item in enumerate(candidates):
+        sub = _normalize_sub_location(item, i, zone)
+        if sub:
+            subs.append(sub)
+    return {"sub_locations": subs} if subs else None
+
+
 def normalize_location_enrichment(enr: dict[str, Any], location: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Apply outdoor/scale optional rules; set space_kind if missing."""
+    """Normalize hierarchical location geography (interior/exterior sub_locations + scale).
+
+    Accepts legacy flat string interior/exterior and optional space_kind for back-compat.
+    Promotes scaffold fields from the main location node when enrichment omits them.
+    """
     e = dict(enr or {})
-    space = (e.get("space_kind") or "").strip().lower()
-    interior = e.get("interior")
-    exterior = e.get("exterior")
+    loc = location or {}
+
+    # Prefer enrichment zones; fall back to main-location scaffold from world phase
+    interior_raw = e.get("interior") if "interior" in e else loc.get("interior")
+    exterior_raw = e.get("exterior") if "exterior" in e else loc.get("exterior")
+    if interior_raw is None and "interior" not in e:
+        interior_raw = loc.get("interior")
+    if exterior_raw is None and "exterior" not in e:
+        exterior_raw = loc.get("exterior")
+
+    space = str(e.get("space_kind") or "").strip().lower()
+
+    interior = _normalize_zone(interior_raw, "interior")
+    exterior = _normalize_zone(exterior_raw, "exterior")
+
+    has_i = interior is not None
+    has_e = exterior is not None
 
     if not space:
-        # Infer
-        has_i = isinstance(interior, str) and interior.strip()
-        has_e = isinstance(exterior, str) and exterior.strip()
         if has_e and not has_i:
             space = "exterior_only"
         elif has_i and not has_e:
@@ -528,26 +1014,34 @@ def normalize_location_enrichment(enr: dict[str, Any], location: dict[str, Any] 
         elif has_i and has_e:
             space = "mixed"
         else:
-            # name heuristics
-            name = ((location or {}).get("name") or "").lower()
-            if any(k in name for k in ("pier", "bay", "street", "park", "city", "road", "harbor", "harbour")):
+            name = (loc.get("name") or "").lower()
+            if any(
+                k in name
+                for k in ("pier", "bay", "street", "park", "city", "road", "harbor", "harbour", "alley")
+            ):
                 space = "exterior_only"
             else:
                 space = "mixed"
-        e["space_kind"] = space
-    else:
-        e["space_kind"] = space
+    e["space_kind"] = space  # derived hint for remarks / wiki; not required by agents
 
     if space == "exterior_only":
         e["interior"] = None
+        e["exterior"] = exterior
     elif space == "interior_only":
         e["exterior"] = None
+        e["interior"] = interior
+    else:
+        e["interior"] = interior
+        e["exterior"] = exterior
 
-    scale = dict(e.get("scale") or {})
+    # Scale: enrich first, then location scaffold
+    scale_src = e.get("scale") if isinstance(e.get("scale"), dict) else None
+    if not scale_src and isinstance(loc.get("scale"), dict):
+        scale_src = loc.get("scale")
+    scale = dict(scale_src or {})
     enum = scale.get("enum")
     custom = scale.get("custom")
     if enum and enum not in (None, "null", ""):
-        # enum sufficient → custom null (not empty object)
         if custom is None or custom == {} or (
             isinstance(custom, dict)
             and not (custom.get("name") or "").strip()
@@ -557,7 +1051,27 @@ def normalize_location_enrichment(enr: dict[str, Any], location: dict[str, Any] 
     elif isinstance(custom, dict) and (custom.get("name") or custom.get("description")):
         scale["enum"] = None
     e["scale"] = scale
+
+    if not e.get("location_id") and loc.get("id"):
+        e["location_id"] = loc.get("id")
     return e
+
+
+def apply_location_geography(location: dict[str, Any], enrichment: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Merge normalized enrichment onto a main location node (in-place friendly copy)."""
+    loc = dict(location or {})
+    enr = normalize_location_enrichment(enrichment if enrichment is not None else loc.get("enrichment") or {}, loc)
+    loc["enrichment"] = enr
+    # Promote hierarchical geography to the main location for graph consumers
+    if "interior" in enr:
+        loc["interior"] = enr.get("interior")
+    if "exterior" in enr:
+        loc["exterior"] = enr.get("exterior")
+    if enr.get("scale"):
+        loc["scale"] = enr.get("scale")
+    if enr.get("space_kind"):
+        loc["space_kind"] = enr.get("space_kind")
+    return loc
 
 
 def scan_placeholder_strings(obj: Any, path: str = "") -> list[dict[str, Any]]:
@@ -587,34 +1101,57 @@ def remark_location_optionals(locations: list[dict[str, Any]]) -> list[dict[str,
     remarks: list[dict[str, Any]] = []
     for i, loc in enumerate(locations):
         enr = loc.get("enrichment") or {}
-        sk = enr.get("space_kind")
+        sk = enr.get("space_kind") or loc.get("space_kind")
         lid = loc.get("id") or f"locations[{i}]"
-        if sk == "exterior_only" and enr.get("interior") in (None, ""):
+        interior = enr.get("interior") if "interior" in enr else loc.get("interior")
+        exterior = enr.get("exterior") if "exterior" in enr else loc.get("exterior")
+        if sk == "exterior_only" and interior in (None, ""):
             remarks.append(
                 {
                     "code": "optional_empty_ok",
-                    "path": f"world.locations[{i}].enrichment.interior",
-                    "message": f"{lid}: interior null is correct for exterior_only",
+                    "path": f"world.locations[{i}].interior",
+                    "message": f"{lid}: interior null is correct for outdoor-only (exterior sub_locations only)",
                     "severity": "info",
                 }
             )
-        if sk == "interior_only" and enr.get("exterior") in (None, ""):
+        if sk == "interior_only" and exterior in (None, ""):
             remarks.append(
                 {
                     "code": "optional_empty_ok",
-                    "path": f"world.locations[{i}].enrichment.exterior",
-                    "message": f"{lid}: exterior null is correct for interior_only",
+                    "path": f"world.locations[{i}].exterior",
+                    "message": f"{lid}: exterior null is correct for indoor-only (interior sub_locations only)",
                     "severity": "info",
                 }
             )
-        scale = enr.get("scale") or {}
+        scale = enr.get("scale") or loc.get("scale") or {}
         if scale.get("enum") and scale.get("custom") is None:
             remarks.append(
                 {
                     "code": "optional_empty_ok",
-                    "path": f"world.locations[{i}].enrichment.scale.custom",
+                    "path": f"world.locations[{i}].scale.custom",
                     "message": f"{lid}: scale.custom null is correct when enum is set",
                     "severity": "info",
                 }
             )
+        # Count mapped views for diagnostics
+        for zone_name, zone in (("interior", interior), ("exterior", exterior)):
+            if not isinstance(zone, dict):
+                continue
+            subs = zone.get("sub_locations") or []
+            if isinstance(subs, list) and subs:
+                views = sum(
+                    1
+                    for s in subs
+                    if isinstance(s, dict)
+                    for v in _CARDINAL_VIEWS
+                    if isinstance(s.get(v), str) and s.get(v).strip()
+                )
+                remarks.append(
+                    {
+                        "code": "location_views_mapped",
+                        "path": f"world.locations[{i}].{zone_name}.sub_locations",
+                        "message": f"{lid}: {zone_name} has {len(subs)} sub_location(s), {views} cardinal views",
+                        "severity": "info",
+                    }
+                )
     return remarks

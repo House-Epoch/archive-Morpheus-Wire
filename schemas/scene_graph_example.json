@@ -1,0 +1,44 @@
+{
+  "scenes": [
+    {
+      "id": "scene_001",
+      "number": 1,
+      "title": "Pier approach at dusk",
+      "summary": "Lila and Marco meet on the fogged pier. The compass activates; they find the blue door under the third piling and decide to enter.",
+      "narrative_edges": ["nar_1"],
+      "entities": {
+        "cast_age_state": [
+          {
+            "cast_id": "cast_1",
+            "age_id": "age_1",
+            "state_id": "state_on_duty"
+          },
+          {
+            "cast_id": "cast_2",
+            "age_id": "age_2",
+            "state_id": "state_on_duty"
+          }
+        ],
+        "locations": ["loc_3"],
+        "prop_state": [
+          {
+            "prop_id": "prop_1",
+            "state_id": "state_compass_active"
+          }
+        ]
+      },
+      "excerpts": {
+        "scene": { "in": [9, 0], "out": [14, 0] },
+        "dialogue": [
+          { "in": [12, 0], "out": [12, 48] }
+        ],
+        "lore": [],
+        "description": [
+          { "in": [9, 0], "out": [9, 60] }
+        ]
+      }
+    }
+  ],
+  "assumptions": [],
+  "has_more": false
+}

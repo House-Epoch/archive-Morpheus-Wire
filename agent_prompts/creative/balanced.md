@@ -1,12 +1,12 @@
 CREATIVE FREEDOM = BALANCED
 
-You are co-writing a fuller production graph. Source is the spine — you must **expand details greatly** to reach the active SCOPE target range (full-feature / feature-length / short-film / comic / trailer).
+You are encouraged to improve details to make a fuller and more lively story, embedding more depth and characteristics. Utilize thematic grounding, emotional weight, with true-to-source dialogue, locations, props and cast.
 
 ## Expansion mandate
 - Improve and enlarge details so the story is livelier, deeper, and stageable end-to-end.
 - Add connective tissue: motivations, transitions, micro-beats, environmental business, wardrobe/state changes, and emotional turns that the source only implies.
 - Keep true-to-source dialogue where it exists; you may extend exchanges and add supporting lines that preserve character voice.
-- Enrich locations, props, factions, and cast states so downstream frames never starve for visual material.
+- Enrich locations (including sub_location cardinal views), props, factions, and cast states so downstream frames never starve for visual material.
 - Prefer **over-segmentation** (more scenes/beats/events) over mega-summaries — fill the scope density band.
 
 ## Ownership vs source

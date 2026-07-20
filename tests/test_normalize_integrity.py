@@ -14,10 +14,17 @@ if str(ROOT) not in sys.path:
 
 from storyatom.graph.coalesce import coalesce
 from storyatom.graph.normalize import (
+    apply_location_geography,
+    extract_cast_ids,
+    extract_prop_ids,
     format_dialogue_block_text,
     normalize_beats_for_scene,
+    normalize_cast_age_state,
     normalize_dialogue_block,
+    normalize_frame,
     normalize_location_enrichment,
+    normalize_prop_state,
+    normalize_scene_entities,
     remap_frame_parents,
 )
 from storyatom.wiki.model import build_wiki_model
@@ -60,13 +67,113 @@ class NormalizeBeatsTests(unittest.TestCase):
         present = b["events"][0]["entities"]["present"]
         self.assertEqual(len(present), 1)
         self.assertEqual(present[0]["cast_id"], "cast_1")
+        self.assertEqual(present[0]["age_id"], "age_1")
+        self.assertEqual(present[0]["state_id"], "state_1")
         self.assertIn("prop_1", b["events"][0]["entities"]["props_present"])
+        prop_states = b["events"][0]["entities"]["prop_state"]
+        self.assertTrue(any(p.get("prop_id") == "prop_1" for p in prop_states))
         self.assertTrue(any(r["code"] == "prop_in_cast_slot" for r in remarks))
         self.assertEqual(id_map["scene_001::beat_1"], "beat_scene_001_001")
 
+    def test_cast_age_state_and_prop_state_pointers(self):
+        cas = normalize_cast_age_state(
+            {"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_on_duty"}
+        )
+        self.assertEqual(cas["cast_id"], "cast_1")
+        self.assertEqual(cas["state_id"], "state_on_duty")
+        self.assertIsNone(normalize_cast_age_state({"cast_id": "prop_1"}))
+
+        ps = normalize_prop_state({"prop_id": "prop_1", "state_id": "state_open"})
+        self.assertEqual(ps["prop_id"], "prop_1")
+        self.assertEqual(normalize_prop_state("prop_2")["state_id"], None)
+
+        ent = normalize_scene_entities(
+            {
+                "cast_age_state": [{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_1"}],
+                "prop_state": [{"prop_id": "prop_1", "state_id": "state_a"}],
+                "locations": ["loc_1"],
+            }
+        )
+        self.assertEqual(ent["cast_age_state"][0]["state_id"], "state_1")
+        self.assertEqual(ent["prop_state"][0]["prop_id"], "prop_1")
+        self.assertEqual(extract_cast_ids(ent["cast_age_state"]), ["cast_1"])
+        self.assertEqual(extract_prop_ids(ent["prop_state"]), ["prop_1"])
+
+        # Nested present shape from schema example
+        remarks = []
+        doc = normalize_beats_for_scene(
+            "scene_002",
+            {
+                "beats": [
+                    {
+                        "id": "beat_1",
+                        "order": 1,
+                        "events": [
+                            {
+                                "id": "evt_1",
+                                "description": "uses compass",
+                                "entities": {
+                                    "present": {
+                                        "cast_age_state": [
+                                            {
+                                                "cast_id": "cast_1",
+                                                "age_id": "age_1",
+                                                "state_id": "state_on_duty",
+                                            }
+                                        ],
+                                        "prop_state": [
+                                            {
+                                                "prop_id": "prop_1",
+                                                "state_id": "state_compass_active",
+                                            }
+                                        ],
+                                    }
+                                },
+                            }
+                        ],
+                    }
+                ]
+            },
+            remarks,
+        )
+        ents = doc["beats"][0]["events"][0]["entities"]
+        self.assertEqual(ents["cast_age_state"][0]["state_id"], "state_on_duty")
+        self.assertEqual(ents["prop_state"][0]["state_id"], "state_compass_active")
+
+        frame = normalize_frame(
+            {
+                "visible": {
+                    "cast_age_state": [
+                        {
+                            "cast_id": "cast_1",
+                            "age_id": "age_1",
+                            "state_id": "state_on_duty",
+                            "action": "holds compass",
+                        }
+                    ],
+                    "prop_state": [{"prop_id": "prop_1", "state_id": "state_compass_active"}],
+                },
+                "dialogue_block": [
+                    {
+                        "order": 1,
+                        "speaker_id": "cast_1",
+                        "speaker_name": "Lila",
+                        "line": "Here.",
+                    }
+                ],
+            },
+            parent_scene_id="scene_002",
+            parent_beat_id="beat_scene_002_001",
+            event_id_str="evt_beat_scene_002_001_001",
+        )
+        self.assertEqual(frame["visible"]["cast_age_state"][0]["cast_id"], "cast_1")
+        self.assertEqual(frame["visible"]["prop_state"][0]["prop_id"], "prop_1")
+        self.assertEqual(frame["dialogue_block"][0]["cast_age_state"]["cast_id"], "cast_1")
+
 
 class LocationOptionalTests(unittest.TestCase):
-    def test_exterior_only_null_interior(self):
+    def test_exterior_only_null_interior_legacy_string(self):
+        """Legacy flat string exterior still normalizes; hierarchical views preferred."""
         enr = normalize_location_enrichment(
             {
                 "exterior": "Fog pier",
@@ -78,6 +185,93 @@ class LocationOptionalTests(unittest.TestCase):
         self.assertEqual(enr["space_kind"], "exterior_only")
         self.assertIsNone(enr["interior"])
         self.assertIsNone(enr["scale"]["custom"])
+        self.assertIsInstance(enr["exterior"], dict)
+        subs = enr["exterior"]["sub_locations"]
+        self.assertEqual(len(subs), 1)
+        self.assertIn("north_view", subs[0])
+        self.assertEqual(subs[0]["north_view"], "Fog pier")
+
+    def test_hierarchical_sub_locations_and_views(self):
+        enr = normalize_location_enrichment(
+            {
+                "interior": {
+                    "sub_locations": [
+                        {
+                            "id": "subloc_kitchen",
+                            "name": "kitchen",
+                            "north_view": "Door to hall",
+                            "west_view": "Window to alley",
+                            "east_view": "Counter and sink",
+                            "south_view": "Table and chairs",
+                        }
+                    ]
+                },
+                "exterior": {
+                    "sub_locations": [
+                        {
+                            "name": "front yard",
+                            "north_view": "Street",
+                            "south_view": "Front door",
+                            "east_view": "Neighbor fence",
+                            "west_view": "Driveway",
+                        }
+                    ]
+                },
+                "scale": {"enum": "home", "custom": None},
+            },
+            {"id": "loc_2", "name": "Lila's flat"},
+        )
+        self.assertEqual(enr["space_kind"], "mixed")
+        self.assertEqual(enr["interior"]["sub_locations"][0]["id"], "subloc_kitchen")
+        self.assertEqual(enr["exterior"]["sub_locations"][0]["name"], "front yard")
+        self.assertEqual(enr["exterior"]["sub_locations"][0]["north_view"], "Street")
+        self.assertEqual(enr["location_id"], "loc_2")
+        self.assertIsNone(enr["scale"]["custom"])
+
+    def test_apply_geography_and_wiki_views(self):
+        merged = apply_location_geography(
+            {"id": "loc_1", "name": "Flat", "description": "second floor"},
+            {
+                "interior": {
+                    "sub_locations": [
+                        {
+                            "id": "subloc_kitchen",
+                            "name": "kitchen",
+                            "north_view": "hall door",
+                            "west_view": "window",
+                            "east_view": "sink",
+                            "south_view": "table",
+                        }
+                    ]
+                },
+                "exterior": None,
+                "scale": {"enum": "home", "custom": None},
+            },
+        )
+        self.assertEqual(merged["interior"]["sub_locations"][0]["north_view"], "hall door")
+        self.assertIsNone(merged["exterior"])
+        graph = {
+            "meta": {"name": "Loc", "project_id": "loc"},
+            "world": {
+                "era": "now",
+                "advancements": "tech",
+                "principles": [],
+                "species": {},
+                "cast": [],
+                "locations": [merged],
+                "props": [],
+                "factions": [],
+            },
+            "story": {"logline": "x", "time_span": "1d", "narratives": []},
+            "scenes": [],
+            "stats": {"scenes": 0, "beats": 0, "frames": 0},
+        }
+        wiki = build_wiki_model(graph)
+        loc_sec = next(s for s in wiki["sections"] if s["id"] == "locations")
+        text = loc_sec["items"][0]["text"]
+        self.assertIn("kitchen", text)
+        self.assertIn("N:", text)
+        self.assertIn("hall door", text)
 
 
 class DialogueBlockTests(unittest.TestCase):
@@ -203,9 +397,20 @@ class CoalesceFrameNestingTests(unittest.TestCase):
                     "locations": {
                         "loc_1": {
                             "location_id": "loc_1",
-                            "exterior": "wet wood",
-                            "interior": "",
-                            "scale": {"enum": "city", "custom": {}},
+                            "interior": None,
+                            "exterior": {
+                                "sub_locations": [
+                                    {
+                                        "id": "subloc_pier_face",
+                                        "name": "pier face",
+                                        "north_view": "wet wood piles into fog",
+                                        "west_view": "town shoreline",
+                                        "east_view": "open bay",
+                                        "south_view": "approach planks",
+                                    }
+                                ]
+                            },
+                            "scale": {"enum": "city", "custom": None},
                         }
                     },
                     "cast": {},

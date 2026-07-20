@@ -1,0 +1,121 @@
+{
+  "world": {
+    "era": "contemporary coastal mystery — rain-slick working harbor, sodium lamps, late-night diners",
+    "advancements": "21st-century consumer tech with rare anomalous instruments that bend navigation",
+    "principles": [
+      {
+        "tag": "mapping secrets",
+        "description": "Compasses and charts can reveal hidden thresholds when warmed near anomalies."
+      }
+    ],
+    "species": {
+      "enum": ["human"],
+      "custom": []
+    }
+  },
+  "locations": [
+    {
+      "id": "loc_1",
+      "name": "Lila's flat",
+      "description": "Second-floor walk-up above a chandler shop; compact living space with a single street-facing window.",
+      "interior": {
+        "sub_locations": [
+          {
+            "id": "subloc_kitchen",
+            "name": "kitchen",
+            "north_view": "Narrow doorway into the hall; scuffed paint and a coat hook rail.",
+            "west_view": "Window over the alley; chipped sill, condensation trails on glass.",
+            "east_view": "Counter with sink, open shelves of tins and mugs.",
+            "south_view": "Small table with two chairs, laminate top worn matte."
+          }
+        ]
+      },
+      "exterior": {
+        "sub_locations": [
+          {
+            "id": "subloc_front_stair",
+            "name": "front stair",
+            "north_view": "Street face of the chandler shop and wet curb.",
+            "west_view": "Neighbor brick wall and downspout.",
+            "east_view": "Shop awning edge and sidewalk toward the pier.",
+            "south_view": "Door to the stairwell; brass number plate."
+          }
+        ]
+      },
+      "scale": { "enum": "home", "custom": null },
+      "source_excerpt": { "in": [4, 0], "out": [4, 40] }
+    }
+  ],
+  "factions": [
+    {
+      "id": "fac_1",
+      "name": "Marrow Bay Police",
+      "description": "Municipal harbor patrol and investigations unit.",
+      "logo": "Shield with pier piling and wave line",
+      "attire": {
+        "headware": "navy patrol cap with badge",
+        "top": "navy uniform shirt with patches",
+        "bottoms": "dark blue trousers",
+        "footware": "black duty boots"
+      },
+      "source_excerpt": { "in": [6, 0], "out": [6, 20] }
+    }
+  ],
+  "cast": [
+    {
+      "id": "cast_1",
+      "name": "Lila Chen",
+      "genotype": {
+        "gender": "female",
+        "color": {
+          "eyes": "dark brown, steady",
+          "hair": "black, shoulder-length",
+          "skin": "olive"
+        },
+        "species": "human"
+      },
+      "ages": [
+        { "id": "age_1", "label": "adult", "years": 32, "approx": "early 30s" }
+      ],
+      "relations": [
+        {
+          "entity_id": "cast_2",
+          "entity_type": "cast",
+          "description": "neighbor and collaborator on missing-person cases"
+        },
+        {
+          "entity_id": "prop_1",
+          "entity_type": "prop",
+          "description": "owner of the brass compass"
+        }
+      ],
+      "source_excerpt": { "in": [3, 0], "out": [3, 30] }
+    }
+  ],
+  "props": [
+    {
+      "id": "prop_1",
+      "name": "brass compass",
+      "appearance": {
+        "states": [
+          {
+            "id": "state_compass_idle",
+            "label": "idle",
+            "appearance": "pocket brass compass with glass face, needle steady"
+          },
+          {
+            "id": "state_compass_active",
+            "label": "active",
+            "appearance": "needle spins; casing warms near anomalies"
+          }
+        ]
+      },
+      "function": "guides toward hidden thresholds",
+      "operation": "held open in palm; warms and spins when near anomalies",
+      "source_excerpt": { "in": [8, 0], "out": [8, 25] }
+    }
+  ],
+  "assumptions": [
+    "Blue door under the pier connects to a hidden corridor realm."
+  ]
+}

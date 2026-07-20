@@ -1,0 +1,104 @@
+{
+  "parent_scene_id": "scene_001",
+  "beats": [
+    {
+      "id": "beat_scene_001_001",
+      "order": 1,
+      "tension": {
+        "emotional": "quiet dread under professionalism",
+        "pace": "measured approach"
+      },
+      "time_of_day": "dusk, fog thickening",
+      "location_id": "loc_3",
+      "dialogue_present": true,
+      "dialogue_block": [
+        {
+          "order": 1,
+          "speaker_id": "cast_1",
+          "speaker_name": "Lila Chen",
+          "cast_age_state": {
+            "cast_id": "cast_1",
+            "age_id": "age_1",
+            "state_id": "state_on_duty"
+          },
+          "line": "It's pulling under the third piling.",
+          "direction": "low, certain",
+          "excerpt": { "in": [12, 0], "out": [12, 48] }
+        }
+      ],
+      "events": [
+        {
+          "id": "evt_beat_scene_001_001_001",
+          "description": "Lila opens the compass; needle spins; Marco watches the water line under the pier.",
+          "entities": {
+            "present": {
+              "cast_age_state": [
+                {
+                  "cast_id": "cast_1",
+                  "age_id": "age_1",
+                  "state_id": "state_on_duty"
+                },
+                {
+                  "cast_id": "cast_2",
+                  "age_id": "age_2",
+                  "state_id": "state_on_duty"
+                }
+              ],
+              "prop_state": [
+                {
+                  "prop_id": "prop_1",
+                  "state_id": "state_compass_active"
+                }
+              ]
+            },
+            "interactions": {
+              "per_cast": [
+                {
+                  "cast_id": "cast_1",
+                  "with_entity_id": "prop_1",
+                  "description": "holds open compass toward pilings"
+                }
+              ],
+              "environment": "fog wraps pier lamps; salt spray on railings"
+            }
+          },
+          "dialogue_block": [
+            {
+              "order": 1,
+              "speaker_id": "cast_1",
+              "speaker_name": "Lila Chen",
+              "cast_age_state": {
+                "cast_id": "cast_1",
+                "age_id": "age_1",
+                "state_id": "state_on_duty"
+              },
+              "line": "It's pulling under the third piling.",
+              "direction": "low, certain",
+              "excerpt": { "in": [12, 0], "out": [12, 48] }
+            }
+          ],
+          "edges": {
+            "description": { "in": [11, 0], "out": [11, 50] },
+            "dialogue": [
+              {
+                "order": 1,
+                "speaker_id": "cast_1",
+                "speaker_name": "Lila Chen",
+                "cast_age_state": {
+                  "cast_id": "cast_1",
+                  "age_id": "age_1",
+                  "state_id": "state_on_duty"
+                },
+                "line": "It's pulling under the third piling.",
+                "excerpt": { "in": [12, 0], "out": [12, 48] }
+              }
+            ],
+            "narratives": ["nar_1"]
+          }
+        }
+      ]
+    }
+  ],
+  "assumptions": [],
+  "has_more": false
+}

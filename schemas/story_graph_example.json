@@ -1,0 +1,45 @@
+{
+  "logline": "A cartographer and a harbor cop chase vanishments through Marrow Bay until a blue door under the pier opens a dry starlit corridor.",
+  "time_span": "three rainy nights in late autumn",
+  "narratives": [
+    {
+      "id": "nar_1",
+      "title": "The vanishing fishermen",
+      "synopsis": "Harbor workers disappear near the pier; official reports stall while Lila's maps show impossible corridors.",
+      "edges": {
+        "cast_age_state": [
+          { "cast_id": "cast_1", "age_id": "age_1", "state_id": null },
+          { "cast_id": "cast_2", "age_id": "age_2", "state_id": null }
+        ],
+        "props": [
+          { "prop_id": "prop_1", "state_id": null }
+        ],
+        "locations": ["loc_1", "loc_3"],
+        "factions": ["fac_1"]
+      }
+    }
+  ],
+  "dialogue": [
+    {
+      "excerpt": { "in": [12, 0], "out": [12, 48] },
+      "cast_age_state": {
+        "cast_id": "cast_1",
+        "age_id": "age_1",
+        "state_id": null
+      },
+      "cast_id": "cast_1",
+      "narrative_ids": ["nar_1"],
+      "note": "Lila names the blue door"
+    }
+  ],
+  "key_events": [
+    {
+      "id": "key_1",
+      "summary": "Lila's compass warms on the pier approach.",
+      "source_excerpt": { "in": [10, 0], "out": [10, 40] }
+    }
+  ],
+  "assumptions": [
+    "state_id filled after cast/prop enrich when wardrobe/prop mode is known"
+  ]
+}
