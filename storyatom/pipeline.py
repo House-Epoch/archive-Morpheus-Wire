@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -124,6 +125,10 @@ class PipelineOrchestrator:
             elif isinstance(value, list):
                 for child in value:
                     walk(child)
+            elif isinstance(value, str):
+                parsed = SourceGrid.excerpt_line_bounds(value)
+                if parsed:
+                    bounds.append(parsed)
 
         for node in nodes:
             walk(node)
@@ -140,6 +145,53 @@ class PipelineOrchestrator:
             grid.format_slice(start, end, pad=pad, header=f"## excerpt_{i:02d}")
             for i, (start, end) in enumerate(merged, start=1)
         )
+
+    def _load_excerpt_registry(self):
+        from storyatom.ingest.excerpts import ExcerptRegistry
+
+        if self.project.exists(P.SOURCE_EXCERPTS):
+            return ExcerptRegistry.from_dict(self.project.read_json(P.SOURCE_EXCERPTS))
+        return ExcerptRegistry()
+
+    def _save_excerpt_registry(self, registry) -> None:
+        registry.fill_texts(self._grid())
+        self.project.write_json(P.SOURCE_EXCERPTS, registry.to_dict())
+
+    def _harvest_excerpts(self, *blobs: Any):
+        """Register short tokens and stamp coords — do not expand to prose mid-pipeline.
+
+        Expansion happens at package/coalesce so later phases still receive coordinate edges.
+        """
+        from storyatom.ingest.excerpts import harvest_and_stamp
+
+        reg = self._load_excerpt_registry()
+        out: list[Any] = []
+        for blob in blobs:
+            stamped, reg = harvest_and_stamp(blob, reg)
+            out.append(stamped)
+        # Persist registry without requiring resolved text yet
+        self.project.write_json(P.SOURCE_EXCERPTS, reg.to_dict())
+        return out[0] if len(out) == 1 else out
+
+    @staticmethod
+    def _iter_location_sublocs(loc: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        """Yield (zone, sub_location_dict) scaffolds from a main location."""
+        found: list[tuple[str, dict[str, Any]]] = []
+        for zone in ("interior", "exterior"):
+            z = loc.get(zone)
+            if not isinstance(z, dict):
+                continue
+            subs = z.get("sub_locations") or z.get("sub_location") or []
+            if isinstance(subs, dict):
+                subs = [subs]
+            if not isinstance(subs, list):
+                continue
+            for sub in subs:
+                if isinstance(sub, dict) and (sub.get("name") or sub.get("id")):
+                    found.append((zone, dict(sub)))
+                elif isinstance(sub, str) and sub.strip():
+                    found.append((zone, {"name": sub.strip()}))
+        return found
 
     @staticmethod
     def _world_participants(
@@ -263,12 +315,24 @@ class PipelineOrchestrator:
             schema_example="world_graph_example.json",
             extra_role_prompt=(
                 self.agents.read_prompt("world_schema_directive.md")
-                + "\n\nExhaust entities. Prefer many precise main locations with hierarchical "
-                "interior/exterior sub_locations and N/W/E/S views. Full cast/props. "
-                "Location views must be neutral base state: no cast, temporary props, or story events. "
-                "Write multi-sentence grounding descriptions — no one-line stubs."
+                + "\n\n"
+                + self.agents.read_prompt("species_enum.md")
+                + "\n\nExhaust entities. Main locations: multi-sentence grounding description + scale. "
+                "Interior/exterior boolean: yes → sub_locations with **name and id only**; no → null. "
+                "Decompose each main location into story-contacted/common sub_locations. "
+                "FORBIDDEN in Phase 1: north_view/west_view/east_view/south_view "
+                "(Phase 3 Location Agent fills views **per sub_location**). "
+                "Genotype uses color.eyes/hair/skin. "
+                "CAST AGES: declare every age (id, label, years/approx) — permanent only; "
+                "Phase 3 expands ages → states. "
+                "Species: prefer common enum single-words; custom only when not covered. "
+                "Use excerpt coordinate objects or short tokens (dg:L12-L14) for source pointers."
             ),
         )
+        from storyatom.graph.normalize import normalize_world_doc
+
+        data = normalize_world_doc(data)
+        data = self._harvest_excerpts(data)
         self.agents.dump_phase("world", data, P.GRAPH_WORLD)
         self.project.update_status(progress_pct=22)
         return data
@@ -297,10 +361,17 @@ class PipelineOrchestrator:
             schema_example="story_graph_example.json",
             extra_role_prompt=(
                 "High key_event density. Multiple narratives. Stage dialogue thoroughly. "
-                "Edge dialogue and narrative cast via cast_age_state pointers. "
+                "Edge dialogue and narrative cast via cast_age_state pointers (age_id from world-declared ages). "
+                "Narrative edges use main_locations, main_factions, and excerpt sides "
+                "(dialogue/lore/scene/description) as coordinate objects or short tokens "
+                "(dg:L12-L14, sn:L1-L40). "
                 "Do not collapse acts into single events."
             ),
         )
+        from storyatom.graph.normalize import normalize_story_doc
+
+        data = normalize_story_doc(data)
+        data = self._harvest_excerpts(data)
         self.agents.dump_phase("story", data, P.GRAPH_STORY)
         self.project.update_status(progress_pct=38)
         return data
@@ -314,21 +385,27 @@ class PipelineOrchestrator:
 
         entities: dict[str, Any] = {"cast": {}, "locations": {}, "props": {}}
 
+        story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
+
         async def one_cast(c: dict[str, Any]) -> None:
             cid = c.get("id") or "cast_unknown"
+            declared_ages = c.get("ages") or []
             async with self.sem:
                 relation_ids = [str(r.get("entity_id")) for r in (c.get("relations") or []) if r.get("entity_id")]
                 ctx = (
                     f"## DIRECT TARGET\n{json.dumps(c, ensure_ascii=False)}\n\n"
-                    f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}}, ensure_ascii=False)}\n\n"
+                    f"## DECLARED AGES (binding — expand each; do not drop)\n"
+                    f"{json.dumps(declared_ages, ensure_ascii=False)}\n\n"
+                    f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}, 'story_logline': story.get('logline')}, ensure_ascii=False)}\n\n"
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=[x for x in relation_ids if x.startswith('cast_')], location_ids=[x for x in relation_ids if x.startswith('loc_')], prop_ids=[x for x in relation_ids if x.startswith('prop_')], faction_ids=[x for x in relation_ids if x.startswith('fac_')]), ensure_ascii=False)}\n\n"
-                    "## ADJACENT CONTINUITY\nDeclared ages and relations on the target node are binding."
+                    "## ADJACENT CONTINUITY\nWorld-declared ages and relations are binding. "
+                    "Invent wardrobe/condition **states** implied by the story for each declared age only."
                 )
                 data = await self.agents.run_json(
                     role=f"CAST_ENRICH:{cid}",
                     provider="deepseek",
                     role_prompt_file="cast_agent.md",
-                    source_grid=self._source_excerpt_grid(c),
+                    source_grid=self._source_excerpt_grid(c, story),
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
@@ -336,46 +413,205 @@ class PipelineOrchestrator:
                     max_tokens=self.TOK_ENRICH_CAST,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/cast",
                     schema_example="cast_graph_example.json",
-                    extra_role_prompt="Multiple wardrobe states when justified; fully fill facial/voice/wardrobe prose.",
+                    extra_role_prompt=(
+                        "BINDING: output ages[].age_id MUST match world-declared age ids exactly. "
+                        "For each declared age, add one or more states implied by the story "
+                        "(on duty, at home, injured, formal, etc.). "
+                        "Do not invent new ages unless a declared age list was empty. "
+                        "Fully fill facial/voice/wardrobe prose for every state."
+                    ),
                 )
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/cast/{cid}.json", data)
                 entities["cast"][cid] = data
 
-        async def one_loc(loc: dict[str, Any]) -> None:
+        def _zone_block(subs: list[dict[str, Any]]) -> dict[str, Any] | None:
+            """Assemble interior/exterior zone: visual overview + per-sub_location views."""
+            if not subs:
+                return None
+            # Zone-level visual objective description (northstar) — brief overview from sub names
+            names = [str(s.get("name") or s.get("id") or "space") for s in subs]
+            description = "Visual set: " + ", ".join(names) + "."
+            return {"description": description, "sub_locations": subs}
+
+        async def one_subloc(
+            loc: dict[str, Any],
+            zone: str,
+            sub: dict[str, Any],
+        ) -> tuple[str, str, dict[str, Any]]:
+            """Phase 3 primary unit: one sub_location → N/S/W/E visual objective views."""
             lid = loc.get("id") or "loc_unknown"
+            sid = sub.get("id") or sub.get("name") or "subloc"
             async with self.sem:
+                target = {
+                    "location_id": lid,
+                    "location_name": loc.get("name"),
+                    "location_description": loc.get("description"),
+                    "zone": zone,
+                    "zone_applicable": True,
+                    "sub_location": {
+                        "id": sub.get("id"),
+                        "name": sub.get("name"),
+                    },
+                    "scale": loc.get("scale"),
+                    "required_views": ["north_view", "south_view", "west_view", "east_view"],
+                }
                 ctx = (
-                    f"## DIRECT TARGET\n{json.dumps(loc, ensure_ascii=False)}\n\n"
-                    f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}}, ensure_ascii=False)}\n\n"
-                    "## PARTICIPATING ENTITIES\nNo entity edges were declared on this location node.\n\n"
-                    "## ADJACENT CONTINUITY\nPreserve the target's established description and source evidence."
+                    f"## DIRECT TARGET (Phase 3 — single sub_location)\n{json.dumps(target, ensure_ascii=False)}\n\n"
+                    f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}, 'main_location': {'id': lid, 'name': loc.get('name'), 'description': loc.get('description'), 'scale': loc.get('scale')}}, ensure_ascii=False)}\n\n"
+                    "## PARTICIPATING ENTITIES\nNone — pure set dressing.\n\n"
+                    "## ADJACENT CONTINUITY\nWorld scaffolded this sub_location name/id. "
+                    "Zone is applicable (boolean yes). Fill four visual objective views. "
+                    "Neutral base state only — no cast, temporary props, or story events."
                 )
                 data = await self.agents.run_json(
-                    role=f"LOC_ENRICH:{lid}",
+                    role=f"LOC_SUBLOC:{lid}:{zone}:{sid}",
                     provider="deepseek",
-                    role_prompt_file="location_prompt.md",
-                    source_grid=self._source_excerpt_grid(loc),
+                    role_prompt_file="location_agent.md",
+                    source_grid=self._source_excerpt_grid(loc, sub),
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
                     scope=scope,
-                    max_tokens=self.TOK_ENRICH_LOC,
+                    max_tokens=min(self.TOK_ENRICH_LOC, 6_000),
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                     schema_example="location_graph_example.json",
                     extra_role_prompt=(
-                        "Return hierarchical geography: interior/exterior → sub_locations → "
-                        "north_view, west_view, east_view, south_view. "
-                        "Outdoor places: interior=null. Indoor-only: exterior=null. "
-                        "When scale.enum is set, scale.custom=null. "
-                        "Neutral base state only — no cast, temporary props, or story events in views. "
-                        "Write rich multi-sentence visual views for every sub_location."
+                        "PRIMARY PATH — ONE SUB_LOCATION ONLY (northstar Phase 3). "
+                        "Zone boolean is YES for this zone. Return JSON:\n"
+                        "{\"location_id\",\"zone\",\"sub_location\":{"
+                        "\"id\",\"name\","
+                        "\"north_view\",\"south_view\",\"west_view\",\"east_view\"}}\n"
+                        "Each view = multi-sentence visual objective description. "
+                        "Preserve World id/name. Neutral base state. No cast/temporary props/story events."
                     ),
                 )
-                from storyatom.graph.normalize import normalize_location_enrichment
+                # Accept nested sub_location, flat, or zone-wrapped payloads
+                sub_out = data.get("sub_location") if isinstance(data.get("sub_location"), dict) else None
+                if sub_out is None and isinstance(data.get(zone), dict):
+                    zone_blob = data.get(zone) or {}
+                    sl = zone_blob.get("sub_locations") or zone_blob.get("sub_location")
+                    if isinstance(sl, list) and sl and isinstance(sl[0], dict):
+                        sub_out = sl[0]
+                    elif isinstance(sl, dict):
+                        sub_out = sl
+                if sub_out is None and isinstance(data, dict):
+                    sub_out = data
+                if not isinstance(sub_out, dict):
+                    sub_out = dict(sub)
+                merged = dict(sub)
+                for k in ("id", "name", "north_view", "south_view", "west_view", "east_view"):
+                    if sub_out.get(k):
+                        merged[k] = sub_out.get(k)
+                # Alias order variants some models emit
+                aliases = {
+                    "north": "north_view",
+                    "south": "south_view",
+                    "west": "west_view",
+                    "east": "east_view",
+                    "n": "north_view",
+                    "s": "south_view",
+                    "w": "west_view",
+                    "e": "east_view",
+                }
+                for src, dst in aliases.items():
+                    if not merged.get(dst) and sub_out.get(src):
+                        merged[dst] = sub_out.get(src)
+                if not merged.get("id"):
+                    slug = re.sub(r"[^a-z0-9]+", "_", str(merged.get("name") or "space").lower()).strip("_") or "space"
+                    merged["id"] = f"subloc_{zone}_{slug}"
+                # Persist per-sub_location artifact for DAG inspection
+                safe_sid = re.sub(r"[^a-zA-Z0-9_-]+", "_", str(merged.get("id") or sid))
+                self.project.write_json(
+                    f"{P.PHASE_DIRS['enrich']}/locations/{lid}/{zone}_{safe_sid}.json",
+                    {
+                        "location_id": lid,
+                        "zone": zone,
+                        "sub_location": merged,
+                    },
+                )
+                return zone, str(merged.get("id") or sid), merged
 
+        async def one_loc(loc: dict[str, Any]) -> None:
+            lid = loc.get("id") or "loc_unknown"
+            scaffolds = self._iter_location_sublocs(loc)
+            from storyatom.graph.normalize import normalize_location_enrichment
+
+            if scaffolds:
+                # Seed from World scaffolds so failed enrich calls still retain id/name
+                by_key: dict[tuple[str, str], dict[str, Any]] = {}
+                for zone, sub in scaffolds:
+                    key_id = str(sub.get("id") or sub.get("name") or "")
+                    by_key[(zone, key_id)] = {
+                        "id": sub.get("id"),
+                        "name": sub.get("name"),
+                    }
+
+                # Northstar: parallel fan-out per World-declared sub_location
+                sub_results = await asyncio.gather(
+                    *[one_subloc(loc, zone, sub) for zone, sub in scaffolds],
+                    return_exceptions=True,
+                )
+                for idx, item in enumerate(sub_results):
+                    zone, sub = scaffolds[idx]
+                    key_id = str(sub.get("id") or sub.get("name") or "")
+                    if isinstance(item, Exception):
+                        log.warning("Sub-location enrich failure for %s/%s: %s", lid, key_id, item)
+                        # keep scaffold entry already seeded
+                        continue
+                    z, _sid, merged = item
+                    by_key[(z, str(merged.get("id") or key_id))] = merged
+
+                interior_subs = [v for (z, _), v in by_key.items() if z == "interior"]
+                exterior_subs = [v for (z, _), v in by_key.items() if z == "exterior"]
+                data = {
+                    "location_id": lid,
+                    "scale": loc.get("scale") or {"enum": None, "custom": None},
+                    "interior": _zone_block(interior_subs),
+                    "exterior": _zone_block(exterior_subs),
+                    "notes": "Phase 3 per-sub_location enrichment (northstar)",
+                }
+                # Boolean no from World: keep null
+                if loc.get("interior") is None:
+                    data["interior"] = None
+                if loc.get("exterior") is None:
+                    data["exterior"] = None
                 data = normalize_location_enrichment(data, loc)
-                self.project.write_json(f"{P.PHASE_DIRS['enrich']}/locations/{lid}.json", data)
-                entities["locations"][lid] = data
+            else:
+                # Fallback — invent hierarchy + complete every sub_location's four views
+                async with self.sem:
+                    ctx = (
+                        f"## DIRECT TARGET (full main_location — no World sub_location scaffolds)\n"
+                        f"{json.dumps(loc, ensure_ascii=False)}\n\n"
+                        f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}}, ensure_ascii=False)}\n\n"
+                        "## PARTICIPATING ENTITIES\nNo entity edges on this location node.\n\n"
+                        "## ADJACENT CONTINUITY\nInvent rational sub_locations; complete N/S/W/E "
+                        "visual objective views. Zone boolean no → null."
+                    )
+                    data = await self.agents.run_json(
+                        role=f"LOC_ENRICH:{lid}",
+                        provider="deepseek",
+                        role_prompt_file="location_agent.md",
+                        source_grid=self._source_excerpt_grid(loc),
+                        source_label="ORIGINAL SOURCE EXCERPT GRID",
+                        context_block=ctx,
+                        freedom=freedom,
+                        scope=scope,
+                        max_tokens=self.TOK_ENRICH_LOC,
+                        phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
+                        schema_example="location_graph_example.json",
+                        extra_role_prompt=(
+                            "FALLBACK full main_location. Return hierarchical geography:\n"
+                            "scale + interior/exterior null OR "
+                            "{description?, sub_locations:[{id,name,north_view,south_view,west_view,east_view}]}.\n"
+                            "Every sub_location needs all four visual objective views. "
+                            "Outdoor: interior=null. Indoor-only: exterior=null. "
+                            "When scale.enum is set, scale.custom=null. Neutral base state only."
+                        ),
+                    )
+                    data = normalize_location_enrichment(data, loc)
+
+            self.project.write_json(f"{P.PHASE_DIRS['enrich']}/locations/{lid}.json", data)
+            entities["locations"][lid] = data
 
         async def one_prop(p: dict[str, Any]) -> None:
             pid = p.get("id") or "prop_unknown"
@@ -398,7 +634,11 @@ class PipelineOrchestrator:
                     max_tokens=self.TOK_ENRICH_PROP,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/props",
                     schema_example="prop_graph_example.json",
-                    extra_role_prompt="Fill every appearance state with concrete operation/function detail.",
+                    extra_role_prompt=(
+                        "Expand every prop appearance state. If world listed draft states, keep their ids "
+                        "and deepen appearance/operation/function. Add states only when the story needs "
+                        "a distinct physical mode (open/closed, active/idle, damaged)."
+                    ),
                 )
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/props/{pid}.json", data)
                 entities["props"][pid] = data
@@ -489,7 +729,11 @@ class PipelineOrchestrator:
                 schema_example="scene_graph_example.json",
                 extra_role_prompt=(
                     "Full scene debriefs. Prefer over-segmentation. "
-                    "Entities use cast_age_state + prop_state + main_locations pointers. "
+                    "If sn scene range is missing, create a summary. "
+                    "If dialogue is missing and freedom allows, write dialogue edged to cast_age_state. "
+                    "Entities: cast_age_state + prop_state + main_locations + sub_locations "
+                    "(main_location_id + zone + sub_location id/name). "
+                    "Use excerpt tokens (sn:L1-L20, dg:L12) or coordinate objects. "
                     "Set has_more=true if the source is not fully covered."
                 ),
             )
@@ -516,6 +760,7 @@ class PipelineOrchestrator:
 
         collected = normalize_scene_ids(collected)
         out = {"scenes": collected, "assumptions": [], "target_scenes": target, "passes": pass_i + 1}
+        out = self._harvest_excerpts(out)
         self.agents.dump_phase("scenes", out, P.GRAPH_SCENES)
         self.project.update_status(progress_pct=68)
         return out

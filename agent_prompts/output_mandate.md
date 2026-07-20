@@ -14,6 +14,7 @@ RULES:
 - Do not self-limit output size for cost, politeness, or “being concise.” Completeness and fullness outrank brevity outside STRICT mapping.
 - Stay structurally sound: valid complete JSON, stable unique ids, no duplicate whole-source dumps when an excerpt works.
 - Type every excerpt edge by purpose: `dg` dialogue, `lr` lore, `sn` full scene range, or `ds` visual description/action. Dialogue excerpt edges must identify their `cast_*` speaker.
+- Excerpt pointers may be coordinate objects `{"in":[L,i],"out":[L,i],"cat":"dg"}` or short ASCII tokens (`dg:L12-L14`, `sn:L1-L40`). The system mechanically expands tokens to source text for packaging and edges.
 - In sliced phases, act only on `DIRECT TARGET`. Treat `ANCESTORS`, `PARTICIPATING ENTITIES`, and `ADJACENT CONTINUITY` as binding read-only context.
 
 ## GLOBAL ID DISCIPLINE (mandatory)

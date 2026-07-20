@@ -14,22 +14,110 @@
           "id": { "type": "string", "pattern": "^scene_" },
           "number": { "type": "integer", "minimum": 1 },
           "title": { "type": "string" },
-          "summary": { "type": "string" },
+          "summary": {
+            "type": "string",
+            "description": "Required when no sn scene-range excerpt is supplied; debrief of establishing / events / resolution"
+          },
           "narrative_edges": { "type": "array", "items": { "type": "string" } },
           "entities": {
             "type": "object",
             "properties": {
-              "cast": { "type": "array", "items": { "type": "string" } },
-              "locations": { "type": "array", "items": { "type": "string" } },
-              "props": { "type": "array", "items": { "type": "string" } }
+              "cast_age_state": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["cast_id"],
+                  "properties": {
+                    "cast_id": { "type": "string" },
+                    "age_id": { "type": ["string", "null"] },
+                    "state_id": { "type": ["string", "null"] }
+                  }
+                }
+              },
+              "main_locations": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "World main location loc_* ids"
+              },
+              "main_location": {
+                "description": "Singular alias; normalized into main_locations (may nest sub_location)",
+                "oneOf": [
+                  { "type": "string" },
+                  { "type": "array", "items": { "type": "string" } },
+                  { "type": "object" }
+                ]
+              },
+              "sub_locations": {
+                "description": "Plan: main_location → sub_location pointers for scene staging",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "main_location_id": { "type": "string" },
+                    "zone": { "type": "string", "enum": ["interior", "exterior"] },
+                    "sub_location": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": ["string", "null"] },
+                        "name": { "type": "string" }
+                      }
+                    }
+                  }
+                }
+              },
+              "sub_location": {
+                "description": "Singular alias; normalized into sub_locations",
+                "oneOf": [
+                  { "type": "object" },
+                  { "type": "array" },
+                  { "type": "string" }
+                ]
+              },
+              "prop_state": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["prop_id"],
+                  "properties": {
+                    "prop_id": { "type": "string" },
+                    "state_id": { "type": ["string", "null"] }
+                  }
+                }
+              },
+              "cast": {
+                "type": "array",
+                "description": "Legacy bare cast ids; prefer cast_age_state",
+                "items": { "type": "string" }
+              },
+              "locations": {
+                "type": "array",
+                "description": "Legacy alias for main_locations",
+                "items": { "type": "string" }
+              },
+              "props": {
+                "type": "array",
+                "description": "Legacy bare prop ids; prefer prop_state",
+                "items": { "type": "string" }
+              }
             }
+          },
+          "dialogue": {
+            "description": "Scene dialogue edges (supplied dg: or authored); each edged to cast_age_state",
+            "type": "array"
+          },
+          "dialogue_block": {
+            "description": "Speaker-blocked dialogue for the scene when fully written",
+            "type": "array"
           },
           "excerpts": {
             "type": "object",
             "properties": {
               "dialogue": { "type": "array" },
               "lore": { "type": "array" },
-              "scene": { "type": "object" },
+              "scene": {
+                "description": "sn: full scene range when source supplies it",
+                "type": "object"
+              },
               "description": { "type": "array" }
             }
           },

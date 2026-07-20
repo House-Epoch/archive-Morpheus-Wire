@@ -18,32 +18,33 @@
       "id": "loc_1",
       "name": "Lila's flat",
       "description": "Second-floor walk-up above a chandler shop; compact living space with a single street-facing window.",
+      "scale": { "enum": "home", "custom": null },
       "interior": {
         "sub_locations": [
-          {
-            "id": "subloc_kitchen",
-            "name": "kitchen",
-            "north_view": "Narrow doorway into the hall; scuffed paint and a coat hook rail.",
-            "west_view": "Window over the alley; chipped sill, condensation trails on glass.",
-            "east_view": "Counter with sink, open shelves of tins and mugs.",
-            "south_view": "Small table with two chairs, laminate top worn matte."
-          }
+          { "id": "subloc_kitchen", "name": "kitchen" },
+          { "id": "subloc_living", "name": "living room" }
         ]
       },
       "exterior": {
         "sub_locations": [
-          {
-            "id": "subloc_front_stair",
-            "name": "front stair",
-            "north_view": "Street face of the chandler shop and wet curb.",
-            "west_view": "Neighbor brick wall and downspout.",
-            "east_view": "Shop awning edge and sidewalk toward the pier.",
-            "south_view": "Door to the stairwell; brass number plate."
-          }
+          { "id": "subloc_front_stair", "name": "front stair" }
         ]
       },
-      "scale": { "enum": "home", "custom": null },
       "source_excerpt": { "in": [4, 0], "out": [4, 40] }
+    },
+    {
+      "id": "loc_3",
+      "name": "Marrow Bay pier",
+      "description": "Working timber pier over grey water; failing sodium lamps and open approach planks.",
+      "scale": { "enum": "city", "custom": null },
+      "interior": null,
+      "exterior": {
+        "sub_locations": [
+          { "id": "subloc_pier_face", "name": "pier face" },
+          { "id": "subloc_third_piling", "name": "third piling" }
+        ]
+      },
+      "source_excerpt": { "in": [9, 0], "out": [10, 0] }
     }
   ],
   "factions": [

@@ -60,10 +60,39 @@
               },
               "locations": {
                 "type": "array",
-                "description": "Legacy alias for main_locations",
+                "description": "Alias for main_locations (northstar locations)",
                 "items": { "type": "string" }
               },
-              "factions": { "type": "array", "items": { "type": "string" } }
+              "main_factions": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Northstar primary faction fac_* ids for this narrative"
+              },
+              "factions": {
+                "type": "array",
+                "description": "Legacy alias for main_factions",
+                "items": { "type": "string" }
+              },
+              "dialogue": {
+                "description": "dg: coordinate/field excerpt edges for narrative dialogue",
+                "type": "array"
+              },
+              "lore": {
+                "description": "lr: coordinate/field excerpt edges",
+                "type": "array"
+              },
+              "scene": {
+                "description": "sn: full scene range excerpt(s) or registry token string (sn:01)",
+                "oneOf": [
+                  { "type": "object" },
+                  { "type": "array" },
+                  { "type": "string" }
+                ]
+              },
+              "description": {
+                "description": "ds: coordinate/field excerpt edges",
+                "type": "array"
+              }
             }
           }
         }

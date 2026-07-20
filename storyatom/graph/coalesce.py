@@ -57,6 +57,40 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
     remarks: list[dict[str, Any]] = []
     id_map: dict[str, str] = {}
 
+    # Mechanically expand excerpt tokens / stamp text from source grid (package time only)
+    try:
+        from storyatom.ingest.excerpts import ExcerptRegistry, harvest_and_expand
+        from storyatom.ingest.multi import load_grid
+
+        if project.exists(P.SOURCE_GRID_JSON):
+            grid = load_grid(project)
+            reg = ExcerptRegistry.from_dict(_load(project, P.SOURCE_EXCERPTS) or {})
+            world, reg = harvest_and_expand(world, grid, reg)
+            story, reg = harvest_and_expand(story, grid, reg)
+            scenes, reg = harvest_and_expand(scenes, grid, reg)
+            beats, reg = harvest_and_expand(beats, grid, reg)
+            frames, reg = harvest_and_expand(frames, grid, reg)
+            reg.fill_texts(grid)
+            project.write_json(P.SOURCE_EXCERPTS, reg.to_dict())
+        else:
+            remarks.append(
+                {
+                    "code": "excerpt_expand_skipped",
+                    "path": P.SOURCE_GRID_JSON,
+                    "message": "No source grid; excerpt tokens left unresolved at package",
+                    "severity": "info",
+                }
+            )
+    except Exception as exc:
+        remarks.append(
+            {
+                "code": "excerpt_expand_failed",
+                "path": "source/excerpts",
+                "message": f"Excerpt expansion failed: {type(exc).__name__}: {exc}",
+                "severity": "warning",
+            }
+        )
+
     cast = [dict(c) for c in (world.get("cast") or [])]
     locations = [dict(loc) for loc in (world.get("locations") or [])]
     props = [dict(p) for p in (world.get("props") or [])]

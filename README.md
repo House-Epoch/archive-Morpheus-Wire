@@ -18,13 +18,10 @@ Every successful project sandbox contains:
 
 Packaging (graph coalesce + PDF) is **script-only** — no LLM.
 
-## Lucid Lines surfaces
+## Local project view
 
-Web UI (`python -m storyatom serve`) exposes:
-
-- **Project selection** — list sandboxes + intake
-- **Writer** — Chronograph (timeline), Story blocks, Lucid agent (status/CLI help)
-- **Wiki** — in-browser dossier + PDF download
+The optional local service (`python -m storyatom serve`) exposes project intake, a
+scene/beat/frame timeline, story cells, pipeline status, and the wiki PDF.
 
 ## Pipeline
 

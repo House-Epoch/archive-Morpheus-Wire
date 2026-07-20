@@ -20,6 +20,16 @@
           }
         ],
         "main_locations": ["loc_3"],
+        "sub_locations": [
+          {
+            "main_location_id": "loc_3",
+            "zone": "exterior",
+            "sub_location": {
+              "id": "subloc_pier_face",
+              "name": "pier face"
+            }
+          }
+        ],
         "prop_state": [
           {
             "prop_id": "prop_1",
@@ -36,9 +46,23 @@
         "description": [
           { "in": [9, 0], "out": [9, 60] }
         ]
-      }
+      },
+      "dialogue": [
+        {
+          "excerpt": { "in": [12, 0], "out": [12, 48] },
+          "cast_age_state": {
+            "cast_id": "cast_1",
+            "age_id": "age_1",
+            "state_id": "state_on_duty"
+          },
+          "line": "It's pulling under the third piling."
+        }
+      ]
     }
   ],
-  "assumptions": [],
+  "assumptions": [
+    "When sn scene range is supplied, summary may still debrief; when sn is absent, summary is required",
+    "When dg dialogue is not supplied, write dialogue under creative freedom and edge speakers to cast_age_state"
+  ],
   "has_more": false
 }

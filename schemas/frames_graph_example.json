@@ -7,7 +7,8 @@
   "time_of_day": "dusk, fog",
   "camera": {
     "angle": "slight low angle, medium-wide",
-    "focus": "rack from compass glass to piling gap"
+    "focus": "rack from compass glass to piling gap",
+    "focal_length": "35mm equivalent"
   },
   "visible": {
     "cast_age_state": [
@@ -21,6 +22,11 @@
           "facing": "toward pier gap (north of frame)",
           "pose": "shoulders forward, elbows tight"
         },
+        "interaction_with": {
+          "cast": ["cast_2"],
+          "environment": "fog and sodium spill on wet planks",
+          "prop": ["prop_1"]
+        },
         "appearance_note": "rain shell, dark jeans, focused eyes"
       },
       {
@@ -32,6 +38,11 @@
           "ground_depth": "mid-ground left",
           "facing": "out to bay then back to Lila",
           "pose": "one hand on rail"
+        },
+        "interaction_with": {
+          "cast": ["cast_1"],
+          "environment": "rail and waterline under third piling",
+          "prop": []
         },
         "appearance_note": "police patrol kit, cap optional"
       }
@@ -50,6 +61,11 @@
       "age_id": "age_1",
       "state_id": "state_on_duty",
       "action": "holds compass open toward pilings",
+      "interaction_with": {
+        "cast": ["cast_2"],
+        "environment": "fog and sodium spill",
+        "prop": ["prop_1"]
+      },
       "interactions": {
         "per_cast": ["shows spinning needle to Marco"],
         "environment": "fog and sodium spill"

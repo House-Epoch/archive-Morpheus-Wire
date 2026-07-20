@@ -13,27 +13,99 @@
         "type": "object",
         "required": ["id"],
         "properties": {
-          "id": { "type": "string", "pattern": "^beat_" },
+          "id": {
+            "type": "string",
+            "pattern": "^beat_",
+            "description": "scene_id_beat_id form e.g. beat_scene_001_001"
+          },
           "order": { "type": "integer", "minimum": 1 },
           "parent_scene_id": { "type": "string" },
-          "location_id": { "type": "string" },
+          "main_location_id": { "type": "string" },
+          "location_id": { "type": "string", "description": "Legacy alias for main_location_id" },
           "time_of_day": { "type": "string" },
           "tension": {
             "type": "object",
             "properties": {
-              "emotional": { "type": "string" },
+              "emotional": { "type": "string", "description": "emotional description" },
               "pace": { "type": "string" }
             }
           },
+          "dialogue_present": { "type": "boolean" },
           "events": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "id": { "type": "string" },
+                "id": {
+                  "type": "string",
+                  "description": "Event id (frame parent); frames use beat_id_frame_id / frame_<event_id>_*"
+                },
                 "description": { "type": "string" },
-                "entities": { "type": "object" },
-                "edges": { "type": "object" },
+                "interior": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "type": "object",
+                      "required": ["sub_location"],
+                      "properties": {
+                        "sub_location": {
+                          "type": "object",
+                          "required": ["name"],
+                          "properties": {
+                            "id": { "type": ["string", "null"] },
+                            "name": { "type": "string" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "exterior": {
+                  "oneOf": [
+                    { "type": "null" },
+                    {
+                      "type": "object",
+                      "required": ["sub_location"],
+                      "properties": {
+                        "sub_location": {
+                          "type": "object",
+                          "required": ["name"],
+                          "properties": {
+                            "id": { "type": ["string", "null"] },
+                            "name": { "type": "string" }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "entities": {
+                  "type": "object",
+                  "properties": {
+                    "present": {
+                      "type": "object",
+                      "properties": {
+                        "cast_age_state": { "type": "array" },
+                        "prop_state": { "type": "array" }
+                      }
+                    },
+                    "interactions": {
+                      "type": "object",
+                      "properties": {
+                        "per_cast": { "type": "array" },
+                        "environment": { "type": "string" }
+                      }
+                    }
+                  }
+                },
+                "edges": {
+                  "type": "object",
+                  "properties": {
+                    "dialogue": { "type": "array" },
+                    "narratives": { "type": "array", "items": { "type": "string" } },
+                    "description": { "type": "object" }
+                  }
+                },
                 "dialogue_block": { "type": "array" }
               }
             }
@@ -46,6 +118,7 @@
                 "order": { "type": "integer" },
                 "speaker_id": { "type": "string" },
                 "speaker_name": { "type": "string" },
+                "cast_age_state": { "type": "object" },
                 "line": { "type": "string" },
                 "direction": { "type": "string" },
                 "excerpt": { "type": ["object", "null"] }

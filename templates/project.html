@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Lucid Lines — {{ status.name or project_id }}</title>
+  <title>Story Atom — {{ status.name or project_id }}</title>
   <link rel="stylesheet" href="/static/style.css" />
   {% if status.status not in ['completed', 'failed'] %}
   <meta http-equiv="refresh" content="5" />
@@ -14,15 +14,15 @@
     <div class="brand">
       <span class="brand-mark">LL</span>
       <div>
-        <strong>Lucid Lines</strong>
+        <strong>Story Atom</strong>
         <span class="brand-sub">{{ status.name or project_id }}</span>
       </div>
     </div>
     <nav class="topnav">
       <a href="/">Projects</a>
-      <a href="?tab=chronograph" class="{% if tab == 'chronograph' %}active{% endif %}">Chronograph</a>
-      <a href="?tab=blocks" class="{% if tab == 'blocks' %}active{% endif %}">Story blocks</a>
-      <a href="?tab=agent" class="{% if tab == 'agent' %}active{% endif %}">Lucid agent</a>
+      <a href="?tab=timeline" class="{% if tab == 'timeline' %}active{% endif %}">Timeline</a>
+      <a href="?tab=story_cells" class="{% if tab == 'story_cells' %}active{% endif %}">Story cells</a>
+      <a href="?tab=pipeline" class="{% if tab == 'pipeline' %}active{% endif %}">Pipeline</a>
       <a href="?tab=wiki" class="{% if tab == 'wiki' %}active{% endif %}">Wiki</a>
     </nav>
   </header>
@@ -72,15 +72,15 @@
     </aside>
 
     <section class="card wide surface">
-      {% if tab == 'chronograph' %}
-      <h2>Chronograph</h2>
+      {% if tab == 'timeline' %}
+      <h2>Timeline</h2>
       <p class="lede">Scene → beat → frame timeline from the coalesced graph.</p>
       {% if not graph %}
       <p class="muted">Graph not ready yet. Wait for package or open after a successful run.</p>
       {% else %}
-      <div class="chronograph">
+      <div class="timeline">
         {% for sc in graph.scenes or [] %}
-        <article class="chrono-scene" id="{{ sc.id }}">
+        <article class="timeline-scene" id="{{ sc.id }}">
           <header>
             <span class="pill">Scene {{ sc.number or loop.index }}</span>
             <strong>{{ sc.title or sc.id }}</strong>
@@ -113,8 +113,8 @@
       </div>
       {% endif %}
 
-      {% elif tab == 'blocks' %}
-      <h2>Story blocks</h2>
+      {% elif tab == 'story_cells' %}
+      <h2>Story cells</h2>
       <p class="lede">Expandable scene and beat cards with dialogue.</p>
       {% if not graph %}
       <p class="muted">Graph not ready yet.</p>
@@ -145,8 +145,8 @@
       {% endfor %}
       {% endif %}
 
-      {% elif tab == 'agent' %}
-      <h2>Lucid agent</h2>
+      {% elif tab == 'pipeline' %}
+      <h2>Pipeline</h2>
       <p class="lede">Pipeline status and deterministic package. Re-run phases via CLI or API.</p>
       <dl class="status">
         <dt>Ordered phases</dt>

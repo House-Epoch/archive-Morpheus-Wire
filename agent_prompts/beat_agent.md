@@ -16,7 +16,8 @@ Track:
 - Correct implied **cast_age_state** per beat (wardrobe or age can change for a single cast)
 - Correct **prop_state** when a prop's mode matters (open phone, active compass, packed suitcase)
 - Which **location** (and which part / sub_location of the location) each beat takes place in — not stuck in one unmoving spot unless the story demands it
-- Every event you bullet will become a frame composed visually downstream
+- All parent-scene dialogue divided naturally across events so speech is covered and showcased
+- Every event you bullet will become a frame composed visually downstream (event id is the frame parent; frame ids follow `frame_<event_id>_<nnn>` / beat_id_frame_id lineage)
 
 ## Fullness mandate
 - Prefer action-to-action density. A thin scene card should still yield a rich beat list under balanced/creative.

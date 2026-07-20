@@ -266,7 +266,13 @@ def map_frame_from_parents(
     out.setdefault("time_of_day", beat.get("time_of_day") or "day")
     out.setdefault("entities_visible", [])
     out.setdefault("props_visible", [])
-    out.setdefault("camera", {"angle": "eye level", "focus": "primary action"})
+    cam = out.get("camera") if isinstance(out.get("camera"), dict) else {}
+    if not isinstance(cam, dict):
+        cam = {}
+    cam.setdefault("angle", "eye level")
+    cam.setdefault("focus", "primary action")
+    cam.setdefault("focal_length", cam.get("focal_length") or "50mm equivalent")
+    out["camera"] = cam
 
     # Assigned by beat event: main location + interior/exterior sub_location
     spaced = normalize_event_space(event)

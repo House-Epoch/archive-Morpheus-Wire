@@ -51,6 +51,61 @@
           "id": { "type": "string", "pattern": "^loc_" },
           "name": { "type": "string" },
           "description": { "type": "string" },
+          "interior": {
+            "description": "Phase 1: null/false when no interior; else {sub_locations:[{id,name}]} scaffolds only (views filled in Phase 3)",
+            "oneOf": [
+              { "type": "null" },
+              { "type": "boolean" },
+              { "type": "string" },
+              {
+                "type": "object",
+                "properties": {
+                  "sub_locations": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/sub_location_scaffold" }
+                  }
+                }
+              }
+            ]
+          },
+          "exterior": {
+            "description": "Phase 1: null/false when no exterior; else {sub_locations:[{id,name}]} scaffolds only",
+            "oneOf": [
+              { "type": "null" },
+              { "type": "boolean" },
+              { "type": "string" },
+              {
+                "type": "object",
+                "properties": {
+                  "sub_locations": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/sub_location_scaffold" }
+                  }
+                }
+              }
+            ]
+          },
+          "scale": {
+            "type": "object",
+            "properties": {
+              "enum": {
+                "type": ["string", "null"],
+                "enum": ["world", "galaxy", "country", "building", "home", "city", "region", null]
+              },
+              "custom": {
+                "oneOf": [
+                  { "type": "null" },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": { "type": "string" },
+                      "description": { "type": "string" }
+                    }
+                  }
+                ]
+              }
+            }
+          },
           "source_excerpt": { "$ref": "#/$defs/excerpt" }
         }
       }
@@ -94,9 +149,17 @@
             "type": "object",
             "properties": {
               "gender": { "type": "string", "enum": ["male", "female", "non_binary"] },
-              "eyes": { "type": "string" },
-              "hair": { "type": "string" },
-              "skin": { "type": "string" },
+              "color": {
+                "type": "object",
+                "properties": {
+                  "eyes": { "type": "string" },
+                  "hair": { "type": "string" },
+                  "skin": { "type": "string" }
+                }
+              },
+              "eyes": { "type": "string", "description": "Legacy flat alias; prefer color.eyes" },
+              "hair": { "type": "string", "description": "Legacy flat alias; prefer color.hair" },
+              "skin": { "type": "string", "description": "Legacy flat alias; prefer color.skin" },
               "species": { "type": "string" }
             }
           },
@@ -109,6 +172,7 @@
               "properties": {
                 "id": { "type": "string" },
                 "label": { "type": "string" },
+                "years": { "type": ["integer", "number", "null"] },
                 "approx": { "type": "string" }
               }
             }
@@ -123,7 +187,8 @@
                 "description": { "type": "string" }
               }
             }
-          }
+          },
+          "source_excerpt": { "$ref": "#/$defs/excerpt" }
         }
       }
     },
@@ -147,12 +212,15 @@
                   "properties": {
                     "id": { "type": "string" },
                     "label": { "type": "string" },
-                    "appearance": { "type": "string" }
+                    "appearance": { "type": "string" },
+                    "operation": { "type": "string" },
+                    "function": { "type": "string" }
                   }
                 }
               }
             }
-          }
+          },
+          "source_excerpt": { "$ref": "#/$defs/excerpt" }
         }
       }
     },
@@ -165,6 +233,15 @@
         "in": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
         "out": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
       }
+    },
+    "sub_location_scaffold": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" }
+      },
+      "description": "Phase 1 scaffold only — directional views are filled by Phase 3 Location enrich"
     }
   }
 }

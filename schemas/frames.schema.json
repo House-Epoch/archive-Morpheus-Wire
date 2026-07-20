@@ -5,20 +5,74 @@
   "type": "object",
   "required": ["event_id", "parent_beat_id", "parent_scene_id", "shot_description"],
   "properties": {
+    "id": {
+      "type": "string",
+      "description": "frame_<event_id>_<nnn> (beat_id_frame_id lineage)"
+    },
     "event_id": { "type": "string" },
     "parent_beat_id": { "type": "string" },
     "parent_scene_id": { "type": "string" },
     "shot_description": {
       "type": "string",
       "minLength": 1,
-      "description": "DeepSeek plain-text previz prose (visual composition)"
+      "description": "DeepSeek plain-text previz prose: what is happening, who/what is visible, camera"
+    },
+    "visible": {
+      "type": "object",
+      "properties": {
+        "cast_age_state": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["cast_id"],
+            "properties": {
+              "cast_id": { "type": "string" },
+              "age_id": { "type": ["string", "null"] },
+              "state_id": { "type": ["string", "null"] },
+              "action": { "type": "string" },
+              "position": {
+                "type": "object",
+                "properties": {
+                  "ground_depth": { "type": "string", "description": "depth" },
+                  "facing": { "type": "string" },
+                  "pose": { "type": "string" }
+                }
+              },
+              "interaction_with": {
+                "type": "object",
+                "properties": {
+                  "cast": { "type": "array", "items": { "type": "string" } },
+                  "environment": { "type": "string" },
+                  "prop": { "type": "array", "items": { "type": "string" } }
+                }
+              },
+              "appearance_note": { "type": "string" }
+            }
+          }
+        },
+        "prop_state": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["prop_id"],
+            "properties": {
+              "prop_id": { "type": "string" },
+              "state_id": { "type": ["string", "null"] },
+              "note": { "type": "string" }
+            }
+          }
+        }
+      }
     },
     "entities_visible": {
       "type": "array",
+      "description": "Compatibility mirror of visible.cast_age_state",
       "items": {
         "type": "object",
         "properties": {
           "cast_id": { "type": "string" },
+          "age_id": { "type": ["string", "null"] },
+          "state_id": { "type": ["string", "null"] },
           "action": { "type": "string" },
           "position": {
             "type": "object",
@@ -28,25 +82,53 @@
               "pose": { "type": "string" }
             }
           },
+          "interaction_with": { "type": "object" },
+          "interactions": { "type": "object" },
           "appearance_note": { "type": "string" }
         }
       }
     },
-    "props_visible": { "type": "array", "items": { "type": "string" } },
+    "props_visible": {
+      "type": "array",
+      "description": "Compatibility mirror of visible.prop_state",
+      "items": {
+        "oneOf": [
+          { "type": "string" },
+          {
+            "type": "object",
+            "properties": {
+              "prop_id": { "type": "string" },
+              "state_id": { "type": ["string", "null"] },
+              "note": { "type": "string" }
+            }
+          }
+        ]
+      }
+    },
     "camera": {
       "type": "object",
       "properties": {
         "angle": { "type": "string" },
-        "focus": { "type": "string" }
+        "focus": { "type": "string" },
+        "focal_length": { "type": "string" }
       }
     },
     "time_of_day": {
       "type": "string",
       "description": "Deterministically mapped from parent beat when omitted"
     },
+    "assigned_by_beat": {
+      "type": "object",
+      "description": "Deterministic main_location + interior/exterior sub_location from beat event",
+      "properties": {
+        "main_location_id": { "type": ["string", "null"] },
+        "interior": { "type": ["object", "null"] },
+        "exterior": { "type": ["object", "null"] }
+      }
+    },
     "dialogue_block": {
       "type": "array",
-      "description": "Deterministically copied from parent event/beat"
+      "description": "Deterministically copied from parent event/beat; edged to cast_age_state"
     },
     "dialogue_edges": { "type": "array" },
     "description_edges": { "type": "array" }
