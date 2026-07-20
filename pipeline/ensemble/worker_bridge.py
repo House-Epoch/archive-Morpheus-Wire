@@ -4,7 +4,8 @@ Every pipeline operation runs the direct graph-v5 engine end to end:
 authoring phases execute through ``pipeline.ensemble.cli`` and media renders
 execute through the native ``--render`` executor (``media_runtime``). The
 retired REP/legacy orchestrator is never invoked — scenes tell beats what to
-do, beats are separate per-scene agent calls, and frames are mechanical.
+do, beats are separate per-scene agent calls, and Story Atom authors frame
+descriptions after the script approval gate.
 """
 
 from __future__ import annotations

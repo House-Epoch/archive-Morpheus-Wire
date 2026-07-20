@@ -18,6 +18,7 @@ from typing import Sequence
 from pipeline.storyatom.adapter import (
     STAGE1_PHASES,
     STAGE3_PHASES,
+    STAGE4_PHASES,
     StoryAtomEngine,
     StoryAtomRunResult,
 )
@@ -182,7 +183,11 @@ class FixtureStoryAtomEngine(StoryAtomEngine):
         for phase in phases:
             self._copy(sandbox_dir, _PHASE_ARTIFACTS.get(phase, ()))
         last = list(phases)[-1] if phases else "world"
-        complete = set(phases) >= set(STAGE3_PHASES) or set(phases) >= set(STAGE1_PHASES)
+        complete = (
+            set(phases) >= set(STAGE1_PHASES)
+            or set(phases) >= set(STAGE3_PHASES)
+            or set(phases) >= set(STAGE4_PHASES)
+        )
         self._write_status(
             sandbox_dir,
             project_id,

@@ -62,7 +62,7 @@ def test_chat_runtime_builds_focus_and_stage_context(tmp_path: Path) -> None:
     assert "Focused frame asset context for f_001" in focus
     assert "beat_id=beat_1" in focus
     assert "Current project pipeline status: generating_frames." in stage
-    assert "Phase 5 (Spatial Camera Frames): running." in stage
+    assert "Phase 5 (Story Atom Frame Images): running." in stage
 
 
 def test_chat_runtime_returns_configuration_error_without_api_key(tmp_path: Path) -> None:

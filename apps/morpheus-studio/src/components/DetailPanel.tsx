@@ -232,6 +232,10 @@ export function DetailPanel() {
   ]);
   /** Locations tab: photo generations vs spatial-previs-only (when spatial is enabled). */
   const [locationViewMode, setLocationViewMode] = useState<'photo' | 'spatial'>('photo');
+  // The large cast portrait is the in-tab main viewer for state references.
+  // Keep this local to the panel so selecting a state does not open a modal
+  // or disturb the selected/chat focus state.
+  const [activeCastStateByMember, setActiveCastStateByMember] = useState<Record<string, string>>({});
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
@@ -1049,7 +1053,13 @@ export function DetailPanel() {
 
   const renderLocationPhotoRow = (entity: Entity, index = 0) => {
     const artifact = entity.locationGrid;
-    const baseUrl = entity.thumbnailUrl || entity.imageUrl || null;
+    // Some generated locations persist their best photographic composite only
+    // in the versioned artifact. Use it as a fallback so a valid location
+    // image is not hidden just because the legacy entity image field is empty.
+    const artifactPrimaryUrl = artifact?.primary?.available && artifact.primary.imageUrl
+      ? artifact.primary.imageUrl
+      : null;
+    const baseUrl = entity.thumbnailUrl || entity.imageUrl || artifactPrimaryUrl;
     const exterior = artifact?.grids?.exterior;
     const interior = artifact?.grids?.interior;
     // Legacy projects may only expose a single photo composite on primary.
@@ -1067,6 +1077,8 @@ export function DetailPanel() {
     const interiorUrl = interior?.available && interior.imageUrl
       ? interior.imageUrl
       : legacyGrid?.imageUrl || null;
+    const gridCells = artifact?.cells || [];
+    const availableGridCells = gridCells.filter((cell) => Boolean(cell.available && cell.imageUrl));
 
     const stageItems: LightboxItem[] = [
       ...(baseUrl
@@ -1093,6 +1105,12 @@ export function DetailPanel() {
             subtitle: 'Photographic tour · interior',
           }]
         : []),
+      ...availableGridCells.map((cell) => ({
+        id: `${entity.id}:grid-cell:${cell.key}`,
+        name: `${entity.name} — ${cell.label}`,
+        imageUrl: cell.imageUrl,
+        subtitle: `Location view · ${cell.label}`,
+      })),
     ];
 
     const openStageItem = (id: string) => {
@@ -1127,7 +1145,7 @@ export function DetailPanel() {
           ) : null}
         </div>
 
-        <div className="location-photo-trio" data-testid={`location-photo-trio-${entity.id}`}>
+          <div className="location-photo-trio" data-testid={`location-photo-trio-${entity.id}`}>
           {/* Base plate card */}
           <div
             className={`location-photo-slot location-photo-base ${baseUrl ? 'is-available' : 'is-pending'}`}
@@ -1251,10 +1269,45 @@ export function DetailPanel() {
                 </div>
               )}
             </button>
+            </div>
           </div>
+
+        {gridCells.length > 0 ? (
+          <div
+            className={`location-view-grid location-photo-cell-grid ${artifact?.mode === 'cardinal_2x2' ? 'is-cardinal' : ''}`.trim()}
+            data-testid={`location-view-grid-${entity.id}`}
+          >
+            {gridCells.map((cell) => {
+              const available = Boolean(cell.available && cell.imageUrl);
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  className={`location-view-cell ${available ? 'is-available' : 'is-pending'}`}
+                  data-testid={`location-view-cell-${entity.id}-${cell.key}`}
+                  disabled={!available}
+                  onClick={available ? () => openStageItem(`${entity.id}:grid-cell:${cell.key}`) : undefined}
+                >
+                  <span className="location-cardinal-cell-label">{cell.label}</span>
+                  {available ? (
+                    <OverflowMediaImage
+                      src={cell.imageUrl}
+                      alt={`${entity.name} — ${cell.label}`}
+                      eager={index < 2}
+                    />
+                  ) : (
+                    <div className="location-cardinal-cell-pending">
+                      <MapPin size={18} />
+                      <span>Pending</span>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
         </div>
-      </div>
-    );
+      );
   };
 
   const renderLocationGrid = (entity: Entity, index = 0) => {
@@ -1293,8 +1346,9 @@ export function DetailPanel() {
 
       case 'cast': {
         // One card per cast member: full-size base portrait + a narrow
-        // scrollable column of state thumbnails beside it. Clicking the
-        // base or any state thumb opens the shared media lightbox.
+        // scrollable column of state thumbnails beside it. Clicking a state
+        // swaps that image into the large in-tab viewer; the lightbox remains
+        // available from the main portrait when explicitly opened.
         const renderCastMemberCard = (member: Entity, index: number) => {
           const baseUrl = member.thumbnailUrl || member.imageUrl || null;
           const states = referenceUploadWindow
@@ -1323,6 +1377,15 @@ export function DetailPanel() {
           const isDragOver = dragState.isDragging && dragState.entityId === member.id;
           const summaryText = entityCardDescription(member);
           const hasStatesRail = states.length > 0;
+          const activeStateTag = activeCastStateByMember[member.id] || 'base';
+          const activeState = states.find((variant) => variant.tag === activeStateTag) || null;
+          const activeImageUrl = activeState?.imageUrl || baseUrl;
+          const activeStateLabel = activeState
+            ? activeState.tag.replace(/_/g, ' ')
+            : 'base';
+          const activeDisplayName = activeState
+            ? `${member.name} — ${activeStateLabel}`
+            : member.name;
 
           const openAt = (lightboxIndex: number) => {
             if (lightboxItems.length === 0) return;
@@ -1386,10 +1449,10 @@ export function DetailPanel() {
                       <Upload size={15} />
                     </button>
                   )}
-                  {baseUrl ? (
+                  {activeImageUrl ? (
                     <OverflowMediaImage
-                      src={baseUrl}
-                      alt={member.name}
+                      src={activeImageUrl}
+                      alt={activeDisplayName}
                       className="entity-card-img-cast"
                       eager={index < CARD_PRELOAD_LIMIT}
                     />
@@ -1421,19 +1484,21 @@ export function DetailPanel() {
                       <Check size={12} style={{ color: 'var(--bg-primary)' }} />
                     </div>
                   )}
-                  {baseUrl ? (
+                  {activeImageUrl ? (
                     <>
                       <div className="entity-card-name-pill">
-                        <span>{member.name}</span>
+                        <span>{activeDisplayName}</span>
                       </div>
                       <div className="entity-card-overlay">
                         <div className="entity-card-overlay-header">
                           <span className="entity-card-name entity-card-name-overlay">
-                            {member.name}
+                            {activeDisplayName}
                           </span>
-                          {getStatusIcon(member.status)}
+                          {getStatusIcon(activeState?.status || member.status)}
                         </div>
-                        <span className="entity-card-type entity-card-type-overlay">Cast</span>
+                        <span className="entity-card-type entity-card-type-overlay">
+                          {activeState ? `Cast state · ${activeStateLabel}` : 'Cast'}
+                        </span>
                         <p className="entity-card-story-summary entity-card-story-summary-overlay">
                           {summaryText}
                         </p>
@@ -1480,9 +1545,13 @@ export function DetailPanel() {
                           data-variant-status={variant.status}
                           title={`${member.name} — ${variant.tag.replace(/_/g, ' ')} (${statusLabel})`}
                           aria-label={`Preview ${member.name} state ${shortLabel || variant.tag}`}
+                          aria-pressed={activeStateTag === variant.tag}
                           onClick={(e) => {
                             e.stopPropagation();
-                            openAt(stateIndex + 1);
+                            setActiveCastStateByMember((previous) => ({
+                              ...previous,
+                              [member.id]: variant.tag,
+                            }));
                           }}
                         >
                           {variant.imageUrl ? (

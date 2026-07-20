@@ -22,6 +22,7 @@ from pipeline.storyatom.adapter import (
     package_wiki,
     run_stage1,
     run_stage3,
+    run_stage4,
     sandbox_root,
     select_intake_files,
 )
@@ -285,7 +286,10 @@ def test_fixture_engine_supports_both_stages_without_subprocess(
     stage3 = run_stage3(project, engine)
     assert stage3.ok is True
     assert (stage3.sandbox_dir / "graph" / "beats.json").is_file()
-    assert (stage3.sandbox_dir / "graph" / "frames.json").is_file()
+
+    stage4 = run_stage4(project, engine)
+    assert stage4.ok is True
+    assert (stage4.sandbox_dir / "graph" / "frames.json").is_file()
 
     packaged = package_wiki(project, engine)
     assert packaged.ok is True

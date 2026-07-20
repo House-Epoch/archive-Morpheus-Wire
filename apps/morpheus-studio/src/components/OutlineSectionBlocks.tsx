@@ -127,15 +127,14 @@ function renderItem(
   const beatShotDescription = textValue(item.shotDescription);
   const beatDescription =
     beatShotDescription ||
-    textValue(item.description) ||
-    textValue(item.camera);
+    textValue(item.description);
   const beatDialogue =
     fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
     textValue(item.dialogue);
   const beatShotTypeTag = textValue(item.shotTypeTag);
   const beatShot = beatShotTypeTag && beatShotTypeTag !== beatShotDescription
     ? beatShotTypeTag
-    : textValue(item.camera);
+    : '';
   const beatInlineText = beatDescription || beatShot;
   const beatLocation = textValue(item.locationId);
   const beatCast = textValue(item.cast);
@@ -176,7 +175,7 @@ function renderItem(
         <div className="outline-section-frame-strip">
           {frames.slice(0, 12).map((frame, frameIndex) => (
             <span key={`${title}-frame-${frameIndex}`}>
-              F{textValue(frame.localFrame) || frameIndex + 1}: {textValue(frame.camera) || 'camera'} {textValue(frame.shotTypeTag)}
+              F{textValue(frame.localFrame) || frameIndex + 1}: {textValue(frame.description) || textValue(frame.shotDescription) || textValue(frame.shotTypeTag)}
             </span>
           ))}
         </div>

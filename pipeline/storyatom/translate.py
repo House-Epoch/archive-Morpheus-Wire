@@ -41,7 +41,6 @@ from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_SPEC_VERSION
 from pipeline.graph.v5.models import (
     ActRef,
     BeatNode,
-    CameraIntent,
     CastNode,
     DialogueLine,
     EntityState,
@@ -65,7 +64,6 @@ from pipeline.graph.v5.models import (
     WorldPrinciple,
     stamp_content_hash,
 )
-from pipeline.spatial.camera_ensemble import solve_six_camera_ensemble
 from pipeline.spatial.location_views import build_descriptive_views
 
 
@@ -846,7 +844,7 @@ def translate_stage1(
 
 
 # ---------------------------------------------------------------------------
-# Stage 3: beats / frames (degraded spatial semantics)
+# Stage 3: beats plus deterministic review frame slots (degraded spatial semantics)
 # ---------------------------------------------------------------------------
 
 
@@ -885,18 +883,25 @@ def _degraded_locations(
     return locations, refs
 
 
-def translate_stage3(sandbox_dir: Path | str, graph: NarrativeGraphV5) -> NarrativeGraphV5:
-    """Add story-atom beats and mechanical six-camera frames to *graph*.
+def translate_stage3(
+    sandbox_dir: Path | str,
+    graph: NarrativeGraphV5,
+    *,
+    include_frame_descriptions: bool = False,
+) -> NarrativeGraphV5:
+    """Add Story Atom beats and, for the Stage 4 call, authored frame records.
 
     Story-atom authors no SpatialLang acts, so every translated beat carries
-    ``act.status='failed'`` (descriptive act), the spatial world is marked
-    ``failed`` with descriptive location views, and frames are the wire's
-    deterministic six-camera ensemble seeded with story-atom shot
-    descriptions in beat-event order.
+    ``act.status='failed'`` (descriptive act), and the spatial world is marked
+    ``failed`` with descriptive location views. Stage 3 produces beats and
+    dialogue only. When ``include_frame_descriptions`` is true (stage 4), one
+    graph frame is created for every Story Atom ``graph/frames.json`` record.
+    No camera slots, fallbacks, alternates, or frame-count normalization are
+    introduced.
     """
     sandbox = Path(sandbox_dir)
     by_scene = load_beats(sandbox)
-    raw_frames = load_frames(sandbox)
+    raw_frames = load_frames(sandbox) if include_frame_descriptions else []
     story = load_story(sandbox)
 
     cast_ids = {item.cast_id for item in graph.cast}
@@ -1043,8 +1048,6 @@ def translate_stage3(sandbox_dir: Path | str, graph: NarrativeGraphV5) -> Narrat
                 str(event.get("description") or "") for event in events
             ]
             entity_ids = [*cast_states, *prop_states]
-            candidates = solve_six_camera_ensemble(beat_id, entity_ids=entity_ids)
-
             shot_frames = [
                 frame
                 for frame in raw_frames
@@ -1052,33 +1055,70 @@ def translate_stage3(sandbox_dir: Path | str, graph: NarrativeGraphV5) -> Narrat
                 and str(frame.get("parent_beat_id") or "") == raw_beat_id
             ]
             beat_frames: list[FrameNode] = []
-            for candidate in candidates:
-                shot = shot_frames[candidate.ordinal - 1] if candidate.ordinal <= len(shot_frames) else None
-                framing_notes = (
-                    f"storyatom event {shot.get('event_id')}"
-                    if shot is not None
-                    else "mechanical descriptive fallback"
-                )
-                beat_frames.append(
-                    FrameNode(
-                        frame_id=f"frame_{beat_id}_{candidate.ordinal:02d}",
-                        beat_id=beat_id,
-                        scene_id=scene_id,
-                        camera_ordinal=candidate.ordinal,
-                        camera=CameraIntent(
-                            role=candidate.role,  # type: ignore[arg-type]
-                            shot_scale=candidate.shot_scale,
-                            elevation=candidate.elevation,
-                            azimuth_degrees=candidate.azimuth_degrees,
-                            target_entity_ids=list(candidate.target_entity_ids),
-                            framing_notes=framing_notes,
-                        ),
-                        location_id=location_id,
-                        visible_entity_ids=entity_ids,
-                        bound_states=[*cast_states.values(), *prop_states.values()],
-                        image_prompt=str(shot.get("shot_description") or "") if shot else "",
+            if include_frame_descriptions:
+                for frame_index, shot in enumerate(shot_frames, start=1):
+                    raw_frame_id = str(
+                        shot.get("id")
+                        or shot.get("event_id")
+                        or f"{raw_beat_id}_{frame_index:03d}"
                     )
-                )
+                    raw_event_id = str(shot.get("event_id") or "")
+                    frame_id = _safe_id(f"frame_{beat_id}_{raw_frame_id}", "frame_")
+
+                    visible_ids = list(entity_ids)
+                    raw_visible = shot.get("visible") or {}
+                    raw_entities = shot.get("entities_visible") or []
+                    visible_entries: list[Any] = []
+                    if isinstance(raw_visible, dict):
+                        visible_entries.extend(raw_visible.get("cast_age_state") or [])
+                        visible_entries.extend(raw_visible.get("prop_state") or [])
+                    if isinstance(raw_entities, list):
+                        visible_entries.extend(raw_entities)
+                    raw_props = shot.get("props_visible") or []
+                    if isinstance(raw_props, list):
+                        visible_entries.extend(raw_props)
+                    raw_visible_ids: list[str] = []
+                    for entry in visible_entries:
+                        if not isinstance(entry, dict):
+                            continue
+                        candidate_id = str(
+                            entry.get("cast_id") or entry.get("prop_id") or ""
+                        )
+                        if candidate_id in cast_ids or candidate_id in prop_ids:
+                            raw_visible_ids.append(candidate_id)
+                    if raw_visible_ids:
+                        visible_ids = list(dict.fromkeys(raw_visible_ids))
+
+                    bound_states = [
+                        binding
+                        for binding in [*cast_states.values(), *prop_states.values()]
+                        if binding.entity_id in visible_ids
+                    ]
+                    assigned = shot.get("assigned_by_beat")
+                    shot_location = (
+                        str(assigned.get("main_location_id") or "")
+                        if isinstance(assigned, dict)
+                        else ""
+                    )
+                    frame_location_id = (
+                        shot_location if shot_location in location_ids else location_id
+                    )
+                    beat_frames.append(
+                        FrameNode(
+                            frame_id=frame_id,
+                            beat_id=beat_id,
+                            scene_id=scene_id,
+                            camera_ordinal=None,
+                            camera=None,
+                            source_frame_id=raw_frame_id,
+                            source_event_id=raw_event_id,
+                            source_ordinal=frame_index,
+                            location_id=frame_location_id,
+                            visible_entity_ids=visible_ids,
+                            bound_states=bound_states,
+                            image_prompt=str(shot.get("shot_description") or "").strip(),
+                        )
+                    )
             frames.extend(beat_frames)
 
             beats.append(
@@ -1095,9 +1135,25 @@ def translate_stage3(sandbox_dir: Path | str, graph: NarrativeGraphV5) -> Narrat
                     cast_states=list(cast_states.values()),
                     prop_states=list(prop_states.values()),
                     act=ActRef(status="failed"),
-                    timeline_slot=TimelineSlot(frame_ids=[beat_frames[0].frame_id]),
+                    timeline_slot=TimelineSlot(
+                        frame_ids=[beat_frames[0].frame_id] if beat_frames else []
+                    ),
                 )
             )
+
+    # Frame continuity follows authored Story Atom order. This is a reference
+    # relationship only; it does not create or select a camera plan.
+    if frames:
+        frames = [
+            frame.model_copy(
+                update={
+                    "previous_frame_id": frames[index - 1].frame_id
+                    if index > 0
+                    else ""
+                }
+            )
+            for index, frame in enumerate(frames)
+        ]
 
     # Preserve a Phase-2 native Spatial BUILD when the wire already solved it.
     # Story Atom authors no acts, so beat.act stays failed until a later Act
@@ -1139,6 +1195,17 @@ def translate_stage3(sandbox_dir: Path | str, graph: NarrativeGraphV5) -> Narrat
     )
     validated = NarrativeGraphV5.model_validate(updated.model_dump(mode="json"))
     return stamp_content_hash(validated)
+
+
+def translate_stage4(sandbox_dir: Path | str, graph: NarrativeGraphV5) -> NarrativeGraphV5:
+    """Apply Story Atom phase-6 frame descriptions to the approved beat graph.
+
+    Stage 4 uses the same graph translation shape as stage 3, but is called
+    only after the script/beat approval gate. The sandbox already contains
+    the phase-5 beat checkpoint, while ``graph/frames.json`` is the new
+    phase-6 output being harvested here.
+    """
+    return translate_stage3(sandbox_dir, graph, include_frame_descriptions=True)
 
 
 # ---------------------------------------------------------------------------
@@ -1204,6 +1271,7 @@ __all__ = [
     "load_world",
     "translate_stage1",
     "translate_stage3",
+    "translate_stage4",
     "write_graph",
     "write_spatial_degraded_report",
 ]

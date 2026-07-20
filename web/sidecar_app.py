@@ -2141,13 +2141,27 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
     state = _workspace_state()
 
-    def require_media_spend(stage: str) -> None:
+    def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
+        """Step approval *is* the spend approval for the next paid media stage.
+
+        Writes a gate voucher + plan-bound authorization so auto-chained
+        workers (Stage 2 reference_build after preproduction) can re-bind
+        when the graph mutates within the approved ceiling. Wallet holds are
+        placed later when the job is spawned (economy preflight).
+        """
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return
-        from pipeline.ensemble.spend import build_spend_plan, require_spend_authorization
+        from pipeline.ensemble.spend import (
+            SpendAuthorizationError,
+            authorize_spend_for_gate_approval,
+            build_spend_plan,
+            spend_authorization_required,
+        )
         from pipeline.graph.v5.models import NarrativeGraphV5
 
+        if not spend_authorization_required():
+            return
         # The timeline gate only requests clips spend when a video-render
         # scope is active (_video_render_scope_active) and pages spend when
         # the comic scope is active, so an empty selection here is a real
@@ -2157,9 +2171,27 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
             scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
             plan = build_spend_plan(graph, stage, **scoped)
-            require_spend_authorization(project_dir, plan)
+            actor_id = str(current_request_user_ctx().get("id") or "").strip()
+            if not actor_id:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Authentication is required to authorize media spend",
+                )
+            authorize_spend_for_gate_approval(
+                project_dir,
+                plan,
+                actor_id=actor_id,
+                gate=gate_name,
+            )
+        except SpendAuthorizationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except (OSError, ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # Back-compat alias used by older call sites / tests that still check for
+    # a pre-existing plan-bound authorization rather than gate-step approve.
+    def require_media_spend(stage: str) -> None:
+        authorize_media_spend_for_gate(stage, gate_name=str(gate or "gate"))
 
     def _video_render_scope_active() -> bool:
         """Legacy projects (no v5 graph) always render video via phase 6."""
@@ -2219,6 +2251,11 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         return await _workspace_snapshot_async(project_id)
 
     if normalized_gate == "skeleton":
+        # Stage 2 northstar: outline approve starts spatial + auto-chained
+        # reference renders. Approving this step authorizes references spend
+        # (with buffer for preproduction graph growth) so the worker does not
+        # fail on a missing separate media-spend click.
+        authorize_media_spend_for_gate("references", gate_name="skeleton")
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
@@ -2233,7 +2270,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         await _spawn_pipeline_phase_job(
             "frame_generation",
             5,
-            display_name="Spatial Camera Frames",
+            display_name="Story Atom Frame Images",
             **_pipeline_spawn_kwargs("frame_generation", 5),
         )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
@@ -2298,7 +2335,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await _spawn_pipeline_phase_job(
                 "script_generation" if direct_pipeline else "frame_generation",
                 5,
-                display_name="Script Authoring" if direct_pipeline else "Spatial Camera Frames",
+                display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
                 **_pipeline_spawn_kwargs(
                     "script_generation" if direct_pipeline else "frame_generation",
                     5,
@@ -2327,7 +2364,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await _spawn_pipeline_phase_job(
                 "script_generation" if direct_pipeline else "frame_generation",
                 5,
-                display_name="Script Authoring" if direct_pipeline else "Spatial Camera Frames",
+                display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
                 **_pipeline_spawn_kwargs(
                     "script_generation" if direct_pipeline else "frame_generation",
                     5,

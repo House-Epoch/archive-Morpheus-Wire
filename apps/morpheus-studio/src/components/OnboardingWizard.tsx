@@ -813,7 +813,7 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
                     </label>
                   </div>
                   <p className="wizard-note">
-                     Every beat produces six deterministic camera frames. Auto lets the story choose the beat count.
+                     Story Atom supplies the authored beat count and frame prompts. Auto lets the story choose the beat count.
                   </p>
                 </div>
               </div>

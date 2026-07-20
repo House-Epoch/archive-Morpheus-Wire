@@ -75,3 +75,31 @@ def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:
     assert plan["scenes"][0]["title"] == "Foggy Harbor Dusk" or plan["scenes"][0].get(
         "heading"
     )
+
+
+def test_materialize_accepts_story_synopsis_and_narratives(tmp_path: Path) -> None:
+    graph = {
+        "schema_version": 5,
+        "project": {"pipeline_engine": "ensemble_v0_2_1", "project_id": "p2"},
+        "story": {
+            "synopsis": "A skeptic enters a dangerous retreat.",
+            "narratives": [
+                {"narrative_id": "nar_main", "description": "The retreat turns against her."}
+            ],
+        },
+        "locations": [{"location_id": "loc_retreat", "name": "Retreat"}],
+        "scenes": [{"scene_id": "scene_1", "ordinal": 1, "title": "Arrival"}],
+        "cast": [],
+        "props": [],
+        "beats": [],
+        "frames": [],
+        "dialogue": [],
+    }
+    (tmp_path / "graph").mkdir(parents=True)
+    (tmp_path / "graph" / "narrative_graph.v5.json").write_text(json.dumps(graph), encoding="utf-8")
+
+    materialize_atom_outline_artifacts(tmp_path, graph)
+    plan = _build_skeleton_plan(tmp_path)
+
+    assert plan["summary"]["storyPremise"] == "A skeptic enters a dangerous retreat."
+    assert plan["bible"]["narratives"][0]["id"] == "nar_main"

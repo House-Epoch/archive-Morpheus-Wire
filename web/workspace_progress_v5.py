@@ -44,8 +44,8 @@ STATUS_MESSAGES = {
     "reference_review": "References ready for review.",
     "generating_script": "Authoring scene beats...",
     "script_review": "Script ready for review.",
-    "generating_frames": "Generating spatial camera frames...",
-    "timeline_review": "Timeline ready for review.",
+    "generating_frames": "Rendering Story Atom frame images...",
+    "timeline_review": "Frame images ready for review.",
     "generating_video": "Rendering video clips...",
     "complete": "Production complete.",
 }
@@ -142,17 +142,13 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
     )
     references_rendered = cast_refs and location_refs and prop_refs
 
-    selections = [
-        selection
-        for beat in beats
-        for selection in (beat.get("timeline_slot") or {}).get("frames") or []
-    ]
-    frames_rendered = bool(selections) and all(
-        str(
-            (frames.get(str(selection.get("frame_id") or "")) or {}).get("image_artifact_id")
-            or ""
-        ).strip()
-        for selection in selections
+    # Frame readiness is per authored Story Atom frame. Timeline/hero
+    # selection is a downstream editorial choice and must not hide missing
+    # frame images or imply a fixed count per beat.
+    frames_rendered = bool(frames) and all(
+        str(item.get("image_artifact_id") or "").strip()
+        for item in frames.values()
+        if isinstance(item, dict)
     )
 
     clips_done = bool(beats) and all(
@@ -238,7 +234,7 @@ def ensemble_phase_status(
     elif not facts["spatial_ready"]:
         # Stage 2 in flight: spatial world (or degrade) not yet stamped.
         status = "generating_assets"
-    elif not facts["references_rendered"]:
+    elif not approved("references") and not facts["references_rendered"]:
         # Northstar Stage 2 continues straight into reference renders —
         # do not park at entity_review for a second human approval.
         status = "generating_references"
@@ -311,7 +307,12 @@ def ensemble_next_operation(
         return ("preproduction_build", 3)
     # Stage 2 auto-chain: after spatial is ready, enqueue refs without a
     # separate entity_review human stop (entity gate auto-implied).
-    if approved("outline") and facts["spatial_ready"] and not facts["references_rendered"]:
+    if (
+        approved("outline")
+        and facts["spatial_ready"]
+        and not approved("references")
+        and not facts["references_rendered"]
+    ):
         return ("reference_build", 4)
     if approved("references") and not facts["beats_compiled"]:
         return ("script_generation", 5)

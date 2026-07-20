@@ -25,12 +25,14 @@ from pipeline.storyatom.adapter import (
     package_wiki,
     run_stage1,
     run_stage3,
+    run_stage4,
     sandbox_root,
     storyatom_project_id,
 )
 from pipeline.storyatom.translate import (
     translate_stage1,
     translate_stage3,
+    translate_stage4,
     write_graph,
     write_spatial_degraded_report,
 )
@@ -46,7 +48,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Run the vendored story-atom stages against one wire project",
     )
     parser.add_argument("--project-dir", required=True, type=Path)
-    parser.add_argument("--stage", required=True, type=int, choices=(1, 3))
+    parser.add_argument("--stage", required=True, type=int, choices=(1, 3, 4))
     parser.add_argument(
         "--engine",
         choices=("subprocess", "fixture"),
@@ -94,8 +96,10 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.stage == 1:
             result = run_stage1(project_dir, engine)
-        else:
+        elif args.stage == 3:
             result = run_stage3(project_dir, engine)
+        else:
+            result = run_stage4(project_dir, engine)
         payload.update(
             {
                 "returncode": result.returncode,
@@ -123,19 +127,30 @@ def main(argv: list[str] | None = None) -> int:
                 media_style_prefix=str(config.get("mediaStylePrefix") or ""),
                 existing_graph=existing,
             )
-        else:
+        elif args.stage == 3:
             if existing is None:
                 raise StoryAtomStageError(
                     "stage 3 translation requires the stage-1 graph checkpoint at "
                     f"{project_dir / 'graph' / 'narrative_graph.v5.json'}"
                 )
             graph = translate_stage3(sandbox_dir, existing)
+        else:
+            if existing is None:
+                raise StoryAtomStageError(
+                    "stage 4 translation requires the stage-3 graph checkpoint at "
+                    f"{project_dir / 'graph' / 'narrative_graph.v5.json'}"
+                )
+            graph = translate_stage4(sandbox_dir, existing)
         graph_path = write_graph(project_dir, graph)
         payload["graphPath"] = str(graph_path)
         payload["contentHash"] = graph.content_hash
-        if args.stage == 3:
+        if args.stage in {3, 4}:
             payload["spatialDegradedReport"] = str(
-                write_spatial_degraded_report(project_dir, graph)
+                write_spatial_degraded_report(
+                    project_dir,
+                    graph,
+                    failed_at=f"storyatom_stage{args.stage}",
+                )
             )
 
         if args.package_wiki:

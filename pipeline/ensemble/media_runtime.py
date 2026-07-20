@@ -34,8 +34,6 @@ from pipeline.ensemble.spend import (
     require_spend_authorization,
     spend_authorization_required,
 )
-from pipeline.frame_grid import FrameGridError, build_beat_grid_packet, slice_beat_grid
-from pipeline.graph.v5.dirty import plan_dirty
 from pipeline.graph.v5.invalidation import (
     clear_legacy_rows,
     dirty_targets,
@@ -44,8 +42,6 @@ from pipeline.graph.v5.invalidation import (
 from pipeline.graph.v5.models import (
     DirtyRecord,
     ExportNode,
-    FrameGridArtifact,
-    GridTileArtifact,
     NarrativeGraphV5,
     VideoClipNode,
 )
@@ -382,51 +378,6 @@ class EnsembleMediaRuntime:
             report.resolved_dirty.extend(
                 sorted(f"{kind}:{target}" for kind, target in drop)
             )
-
-    def _plan_beat_downstream(
-        self, graph: NarrativeGraphV5, beat: Any, beat_frames: list[Any]
-    ) -> None:
-        """Merge clip/page records for a beat whose contact sheet re-rendered.
-
-        The invalidation is a property of what the frames run chose to
-        re-render (beat atomicity), not of the edit graph — plan_dirty stays
-        minimal-downstream. The hero sibling fans out to the beat's clip;
-        pages are matched on their effective panel set
-        (``page_panel_frame_ids``) so fallback-paged comics with empty
-        ``frame_ids`` are reached too. Rides the same mutation the closing
-        save persists.
-        """
-        reason = f"beat_contact_sheet_rerendered:{beat.beat_id}"
-        downstream: dict[tuple[str, str], DirtyRecord] = {}
-        for frame in beat_frames:
-            for record in plan_dirty(
-                graph, kind="frame", target_id=frame.frame_id, reason=reason
-            ):
-                if record.kind != "frame":
-                    downstream[(record.kind, record.target_id)] = record
-        clip_id = f"clip_{beat.beat_id}"
-        clip_planned = (
-            any(clip.beat_id == beat.beat_id for clip in graph.video_clips)
-            or beat.clip.status != "pending"
-            or bool(beat.clip.asset_ref)
-        )
-        if clip_planned:
-            downstream[("clip", clip_id)] = DirtyRecord(
-                kind="clip", target_id=clip_id, reason=reason, source_id=beat.beat_id
-            )
-        rerendered = {frame.frame_id for frame in beat_frames}
-        for page in graph.pages:
-            if rerendered & set(page_panel_frame_ids(graph, page)):
-                downstream[("page", page.page_id)] = DirtyRecord(
-                    kind="page",
-                    target_id=page.page_id,
-                    reason=reason,
-                    source_id=beat.beat_id,
-                )
-        if downstream:
-            merged = {(item.kind, item.target_id): item for item in graph.dirty}
-            merged.update(downstream)
-            graph.dirty = list(merged.values())
 
     # ── references (R-REF-CAST / R-REF-PROP / R-REF-LOC) ────────────────
 
@@ -1008,7 +959,7 @@ class EnsembleMediaRuntime:
             for output in outputs:
                 if not output.image_path:
                     report.failures.append(
-                        f"location:{location.location_id}:{output.grid_role or 'grid'}"
+                        f"location:{location.location_id}:{getattr(output, 'grid_role', '') or 'grid'}"
                     )
                     continue
                 report.rendered.append(self._rel(Path(output.image_path)))
@@ -1018,14 +969,14 @@ class EnsembleMediaRuntime:
             # Prefer interior cells for camera_view attachment (canonical spectrum
             # keys); fall back to exterior / single-grid variants.
             interior_out = next(
-                (o for o in outputs if (o.grid_role or "") == "interior" and o.variant_paths),
+                (o for o in outputs if (getattr(o, "grid_role", "") or "") == "interior" and getattr(o, "variant_paths", None)),
                 None,
             )
             exterior_out = next(
-                (o for o in outputs if (o.grid_role or "") == "exterior" and o.variant_paths),
+                (o for o in outputs if (getattr(o, "grid_role", "") or "") == "exterior" and getattr(o, "variant_paths", None)),
                 None,
             )
-            primary_out = interior_out or next((o for o in outputs if o.variant_paths), None) or outputs[0]
+            primary_out = interior_out or next((o for o in outputs if getattr(o, "variant_paths", None)), None) or outputs[0]
             variants = [
                 self._rel(Path(path)) for _, path in sorted(primary_out.variant_paths.items())
             ]
@@ -1084,16 +1035,29 @@ class EnsembleMediaRuntime:
             previs = self.project_dir / frame.previs_artifact_id
             if previs.exists():
                 refs.append(previs)
-        views = {
-            view.view_id: view
-            for location in [*graph.locations, *graph.sublocations]
-            for view in location.camera_views
-        }
-        for view_id in frame.selected_location_view_ids:
-            view = views.get(view_id)
-            if view and view.asset_path:
-                refs.append(self.project_dir / view.asset_path)
-                break
+        locations = [*graph.locations, *graph.sublocations]
+        location = next(
+            (item for item in locations if item.location_id == frame.location_id),
+            None,
+        )
+        if location is not None:
+            # Northstar Stage 4 uses the location reference grid as the
+            # location identity input. Older graphs can fall back to selected
+            # view cells when no grid artifact was recorded.
+            spatial = getattr(location, "spatial", None)
+            grid_ids = list(getattr(spatial, "grid_artifact_ids", []) or [])
+            for artifact_id in grid_ids:
+                path = self.project_dir / str(artifact_id)
+                if path.exists():
+                    refs.append(path)
+            if not grid_ids:
+                views = {view.view_id: view for view in location.camera_views}
+                for view_id in frame.selected_location_view_ids:
+                    view = views.get(view_id)
+                    if view and view.asset_path:
+                        path = self.project_dir / view.asset_path
+                        if path.exists():
+                            refs.append(path)
         cast_ids = {item.cast_id for item in graph.cast}
         prop_ids = {item.prop_id for item in graph.props}
         state_by_entity: dict[str, str] = {
@@ -1111,102 +1075,120 @@ class EnsembleMediaRuntime:
                 )
                 refs.append(self.project_dir / rel)
             elif entity_id in prop_ids:
-                refs.append(self.project_dir / f"props/generated/{entity_id}.png")
+                state_id = state_by_entity.get(entity_id, "")
+                prop = next(item for item in graph.props if item.prop_id == entity_id)
+                base = prop.states[0].state_id if prop.states else ""
+                rel = (
+                    f"props/generated/{entity_id}.png"
+                    if not state_id or state_id == base
+                    else f"props/variants/{entity_id}_{state_id}.png"
+                )
+                refs.append(self.project_dir / rel)
+
+        previous_id = str(getattr(frame, "previous_frame_id", "") or "")
+        previous = next(
+            (item for item in graph.frames if item.frame_id == previous_id),
+            None,
+        ) if previous_id else None
+        if previous is None:
+            try:
+                index = next(index for index, item in enumerate(graph.frames) if item.frame_id == frame.frame_id)
+            except StopIteration:
+                index = -1
+            previous = graph.frames[index - 1] if index > 0 else None
+        if previous is not None:
+            previous_rel = previous.image_artifact_id or f"frames/composed/{previous.frame_id}_gen.png"
+            previous_path = self.project_dir / previous_rel
+            if previous_path.exists():
+                refs.append(previous_path)
         return [item for item in dict.fromkeys(refs) if item.exists()]
 
-    async def _render_beat_grid(
+    async def _render_storyatom_frames_direct(
         self,
         graph: NarrativeGraphV5,
-        beat: Any,
-        frames: list[Any],
-        *,
-        force: bool = False,
-    ) -> dict[str, str]:
-        """Generate and slice the one required 2x4 contact sheet for a beat."""
-        if len(frames) != 6:
-            raise MediaRuntimeError(
-                f"beat {beat.beat_id} requires exactly six native frames; received {len(frames)}"
-            )
-        packets = [
-            (
-                frame.frame_id,
-                {
-                    "prompt": frame.image_prompt,
-                    "reference_images": [str(path) for path in self._frame_reference_images(graph, frame)],
-                },
-            )
-            for frame in frames
+        report: MediaRenderReport,
+        dirty_frames: dict[str, Any],
+        degrade: bool,
+        dirty_only: bool,
+    ) -> MediaRenderReport:
+        """Render one provider image for each authored Story Atom frame."""
+        scoped = bool(dirty_frames) and not degrade
+        if dirty_only and not degrade and not dirty_frames:
+            return report
+        frames = [
+            frame
+            for beat in narrative_beat_order(graph)
+            for frame in graph.frames
+            if frame.beat_id == beat.beat_id
+            and (not scoped or frame.frame_id in dirty_frames)
         ]
-        grid_packet = build_beat_grid_packet(
-            beat.beat_id,
-            packets,
-            allow_description_fallback=graph.spatial_world.status == "failed",
+        if scoped and not frames:
+            report.notes.append("dirty_only: no frame records match the dirty ledger")
+            return report
+        self._check_spend(
+            "frames",
+            only=[frame.frame_id for frame in frames] if scoped else None,
         )
-        grid_path = self.project_dir / f"frames/grids/{beat.beat_id}_4k_grid.png"
-        if force:
-            self._version_aside(grid_path)
-        if not grid_path.exists():
-            handler = self._handler("frame")
-            async with handler:
-                output = await handler.generate(
-                    FrameInput(
-                        frame_id=f"{beat.beat_id}_grid",
-                        prompt=grid_packet["prompt"],
-                        prompt_sheet_nodes_text=grid_packet["prompt_sheet_nodes_text"],
-                        reference_images=[Path(path) for path in grid_packet["reference_images"]],
-                        output_dir=self.project_dir,
+        report.expected = [f"frame:{frame.frame_id}" for frame in frames]
+        progress = _RenderProgress(5, "frames", "Rendering Story Atom frame images", len(frames))
+        resolved: list[tuple[str, str]] = []
+        handler = self._handler("frame")
+        async with handler:
+            for frame in frames:
+                progress.start(kind="frame", item_id=frame.frame_id, action="generate")
+                output_path = self.project_dir / f"frames/composed/{frame.frame_id}_gen.png"
+                try:
+                    if output_path.exists() and not (scoped or degrade):
+                        frame.image_artifact_id = self._rel(output_path)
+                        report.skipped.append(frame.image_artifact_id)
+                    else:
+                        if output_path.exists():
+                            self._version_aside(output_path)
+                        prompt = str(frame.image_prompt or "").strip()
+                        if not prompt:
+                            raise MediaRuntimeError(
+                                f"frame {frame.frame_id} has no Story Atom shot description"
+                            )
+                        output = await handler.generate(
+                            FrameInput(
+                                frame_id=frame.frame_id,
+                                prompt=prompt,
+                                reference_images=self._frame_reference_images(graph, frame),
+                                output_dir=self.project_dir,
+                            )
+                        )
+                        if not output.image_path:
+                            raise MediaRuntimeError(
+                                f"frame {frame.frame_id} image provider returned no image"
+                            )
+                        if Path(output.image_path) != output_path:
+                            self._relocate(Path(output.image_path), output_path)
+                        frame.image_artifact_id = self._rel(output_path)
+                        report.rendered.append(frame.image_artifact_id)
+                    report.completed.append(f"frame:{frame.frame_id}")
+                    if scoped:
+                        resolved.append(("frame", frame.frame_id))
+                    progress.finish(
+                        kind="frame",
+                        item_id=frame.frame_id,
+                        status="succeeded",
+                        path=frame.image_artifact_id,
                     )
-                )
-            if not output.image_path:
-                raise MediaRuntimeError(f"beat {beat.beat_id} image provider returned no grid")
-            self._relocate(Path(output.image_path), grid_path)
-        try:
-            sliced = slice_beat_grid(
-                grid_path,
-                beat_id=beat.beat_id,
-                frame_ids=[frame.frame_id for frame in frames],
-                project_dir=self.project_dir,
-            )
-        except (FrameGridError, OSError) as exc:
-            raise MediaRuntimeError(f"beat {beat.beat_id} grid validation failed: {exc}") from exc
-
-        index_path = self.project_dir / "frames" / "grids" / f"{beat.beat_id}.json"
-        index = json.loads(index_path.read_text(encoding="utf-8"))
-        alternates = [str(item) for item in index.get("alternatePaths") or []]
-        tiles = [
-            GridTileArtifact(
-                index=index,
-                role="authored",
-                frame_id=frame.frame_id,
-                artifact_id=sliced[frame.frame_id],
-                content_hash=file_hash(self.project_dir / sliced[frame.frame_id]),
-            )
-            for index, frame in enumerate(frames)
-        ]
-        tiles.extend(
-            GridTileArtifact(
-                index=index,
-                role="alternate",
-                artifact_id=artifact_id,
-                content_hash=file_hash(self.project_dir / artifact_id),
-            )
-            for index, artifact_id in enumerate(alternates, start=6)
-        )
-        artifact = FrameGridArtifact(
-            beat_id=beat.beat_id,
-            grid_artifact_id=self._rel(grid_path),
-            grid_content_hash=file_hash(grid_path),
-            index_artifact_id=self._rel(index_path),
-            tiles=tiles,
-        )
-        existing = {item.beat_id: item for item in graph.frame_grids}
-        existing[beat.beat_id] = artifact
-        graph.frame_grids = [
-            existing[item.beat_id]
-            for item in narrative_beat_order(graph)
-            if item.beat_id in existing
-        ]
-        return sliced
+                except (MediaRuntimeError, OSError, ValueError) as exc:
+                    item_id = f"frame:{frame.frame_id}"
+                    report.fail(item_id, str(exc))
+                    progress.finish(
+                        kind="frame",
+                        item_id=frame.frame_id,
+                        status="failed",
+                        error_type="frame_contract",
+                    )
+        self._finalize_dirty_ledger(report, graph, resolved)
+        graph.frame_grids = []
+        self.pipeline._save_graph()
+        if degrade and report.complete:
+            clear_legacy_rows(self.project_dir, "frames")
+        return report
 
     async def render_frames(self, *, dirty_only: bool = False) -> MediaRenderReport:
         report = MediaRenderReport(operation="frame_generation")
@@ -1214,94 +1196,11 @@ class EnsembleMediaRuntime:
         dirty_frames, degrade = self._resolve_dirty_scope(
             report, graph, operation="frames", kind="frame", dirty_only=dirty_only
         )
-        scoped = bool(dirty_frames) and not degrade
         if dirty_only and not degrade and not dirty_frames:
             return report
-        # Render every deterministic camera candidate in beat order. The
-        # timeline selection is a playback/hero decision and may contain only
-        # two curated frames; it must not reduce the six-frame contact sheet
-        # generated for each beat.
-        frames_by_beat = {
-            beat.beat_id: [frame for frame in graph.frames if frame.beat_id == beat.beat_id]
-            for beat in narrative_beat_order(graph)
-        }
-        target_beats = list(narrative_beat_order(graph))
-        if scoped:
-            # The beat is the provider-request unit: the 2x4 contact sheet is
-            # atomic, so one dirty frame re-renders the whole beat grid and
-            # sibling frames refresh with it.
-            target_beats = [
-                beat
-                for beat in target_beats
-                if any(frame.frame_id in dirty_frames for frame in frames_by_beat[beat.beat_id])
-            ]
-            if not target_beats:
-                report.notes.append(
-                    "dirty_only: no beats match the dirty frame records"
-                )
-                return report
-            for beat in target_beats:
-                dirty_in_beat = sorted(
-                    frame.frame_id
-                    for frame in frames_by_beat[beat.beat_id]
-                    if frame.frame_id in dirty_frames
-                )
-                report.notes.append(
-                    f"beat {beat.beat_id}: full six-frame contact sheet re-rendered "
-                    f"(dirty frames {', '.join(dirty_in_beat)}); sibling frames refresh too"
-                )
-        self._check_spend(
-            "frames",
-            only=[beat.beat_id for beat in target_beats] if scoped else None,
+        return await self._render_storyatom_frames_direct(
+            graph, report, dirty_frames, degrade, dirty_only
         )
-        frames = [frame for beat in target_beats for frame in frames_by_beat[beat.beat_id]]
-        report.expected = [f"frame:{frame.frame_id}" for frame in frames]
-        progress = _RenderProgress(5, "frames", "Rendering composed frames", len(frames))
-        resolved: list[tuple[str, str]] = []
-        for beat in target_beats:
-            beat_frames = frames_by_beat[beat.beat_id]
-            try:
-                grid_output = await self._render_beat_grid(
-                    graph, beat, beat_frames, force=scoped or degrade
-                )
-                for frame in beat_frames:
-                    progress.start(kind="frame", item_id=frame.frame_id, action="generate")
-                    frame.image_artifact_id = grid_output[frame.frame_id]
-                    report.rendered.append(frame.image_artifact_id)
-                    report.completed.append(f"frame:{frame.frame_id}")
-                    progress.finish(
-                        kind="frame",
-                        item_id=frame.frame_id,
-                        status="succeeded",
-                        path=frame.image_artifact_id,
-                    )
-                if scoped:
-                    # The grid rewrite replaced every sibling image in place
-                    # (including the clip hero), so plan the clip/page
-                    # downstream the beat-atomic re-render actually
-                    # invalidated. Frame records themselves are consumed
-                    # below — siblings refreshed with the grid.
-                    self._plan_beat_downstream(graph, beat, beat_frames)
-                    resolved.extend(
-                        ("frame", frame.frame_id)
-                        for frame in beat_frames
-                        if frame.frame_id in dirty_frames
-                    )
-            except (MediaRuntimeError, FrameGridError, OSError, ValueError) as exc:
-                for frame in beat_frames:
-                    item_id = f"frame:{frame.frame_id}"
-                    report.fail(item_id, str(exc))
-                    progress.finish(
-                        kind="frame",
-                        item_id=frame.frame_id,
-                        status="failed",
-                        error_type="grid_contract",
-                    )
-        self._finalize_dirty_ledger(report, graph, resolved)
-        self.pipeline._save_graph()
-        if degrade and report.complete:
-            clear_legacy_rows(self.project_dir, "frames")
-        return report
 
     # ── comic pages (Stage 6 comic scope: composed page renders) ────────
 

@@ -12,7 +12,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   reference_review: 'Reference Approval',
   generating_script: 'Writing Script',
   script_review: 'Script Approval',
-  generating_frames: 'Generating Spatial Camera Frames',
+  generating_frames: 'Rendering Story Atom Frame Images',
   timeline_review: 'Timeline Approval',
   generating_video: 'Rendering Film Clips',
   complete: 'Complete',
@@ -42,7 +42,7 @@ export const PIPELINE_WORKER_NAMES = {
   creativeBuild: 'Spatial Scene Plan',
   referencePopulate: 'Entity Reference Rendering',
   scriptAuthoring: 'Script Authoring',
-  frameGeneration: 'Spatial Camera Frames',
+  frameGeneration: 'Story Atom Frame Images',
   videoGeneration: 'Film Render',
 } as const;
 
@@ -72,8 +72,8 @@ export function pipelineOperationCopy(value: string | null | undefined): string 
     .replace(/skeleton_generation/g, 'atom_outline')
     .replace(/Reference Image Populate/g, 'Entity Reference Rendering')
     .replace(/reference image populate/gi, 'entity reference rendering')
-    .replace(/Frame Generation/g, 'Spatial Camera Frames')
-    .replace(/frame generation/gi, 'spatial camera frame generation')
+    .replace(/Frame Generation/g, 'Story Atom Frame Images')
+    .replace(/frame generation/gi, 'Story Atom frame image rendering')
     .replace(/Video Generation/g, 'Film Render')
     .replace(/video generation/gi, 'film rendering');
 }
@@ -113,7 +113,7 @@ export type ProgressButtonMode = 'progress' | 'approve' | 'export' | 'retry';
 export interface ProgressButtonViewState {
   wave: ProgressWave;
   mode: ProgressButtonMode;
-  /** 0–100 fill for hollow wave text only (never paints the chrome). */
+  /** 0–100 fill for gradient text reveal only (never paints the chrome). */
   fillPercent: number;
   label: string;
 }
@@ -171,7 +171,7 @@ export function scriptWaitLabel(minutes: ScriptWaitMinutes): string {
  * outlining  → atom outline / skeleton gate
  * casting    → entity + reference work
  * scripting  → script authoring
- * framing    → spatial camera frames
+ * framing    → Story Atom frame images
  * produce    → film render / export
  */
 export function progressWaveForStatus(status?: string | null): ProgressWave {
@@ -221,10 +221,10 @@ export function isReviewStatus(status?: string | null): boolean {
 /**
  * Resolve ProgressButton presentation from project + worker progress.
  *
- * - During generating_* : hollow wave label fills with measured progress
- *   (text only — chrome stays empty).
- * - At *_review : solid APPROVE (caller enables click when gate is ready).
- * - On failure : solid RETRY in red (caller wires re-queue).
+ * - During generating_* : wave label fills L→R with measured progress
+ *   (animated theme-gradient text over white — chrome stays empty).
+ * - At *_review : solid approve (caller enables click when gate is ready).
+ * - On failure : solid retry in red (caller wires re-queue).
  * - complete : produce / export.
  */
 export function progressButtonState(input: {
@@ -279,7 +279,7 @@ export function progressButtonState(input: {
     };
   }
 
-  // Generating / transitional — hollow wave text fills solid left→right.
+  // Generating / transitional — white wave text fills with theme gradient L→R.
   // Soft floor so early queue still reads as "started".
   const fill =
     GENERATING_PROJECT_STATUSES.includes(status as ProjectStatus)

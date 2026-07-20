@@ -36,7 +36,7 @@ def default_job_name(job_name: str, target_phase: int) -> str:
     if job_name == "script_generation":
         return "Script Authoring"
     if job_name == "frame_generation" or target_phase == 5:
-        return "Spatial Camera Frames"
+        return "Story Atom Frame Images"
     if job_name == "video_generation" or target_phase == 6:
         return "Film Render"
     return job_name.replace("_", " ").title()
@@ -56,9 +56,9 @@ def default_job_running_message(job_name: str, target_phase: int, active_phase: 
     if job_name == "reference_build" or target_phase == 4:
         return "Rendering entity reference images..."
     if job_name == "script_generation":
-        return "Writing beats and spatial action..."
+        return "Authoring per-scene beats for script review..."
     if job_name == "frame_generation" or target_phase == 5:
-        return "Generating six spatial camera frames per beat..."
+        return "Rendering Story Atom frame images..."
     if job_name == "video_generation" or target_phase == 6:
         return "Rendering film clips from approved frames..."
     return f"Running pipeline phase {active_phase}"
@@ -74,7 +74,7 @@ def default_job_complete_message(job_name: str, target_phase: int) -> str:
     if job_name == "script_generation":
         return "Script authoring completed"
     if job_name == "frame_generation" or target_phase == 5:
-        return "Spatial camera frames completed"
+        return "Story Atom frame images completed"
     if job_name == "video_generation" or target_phase == 6:
         return "Film render completed"
     if target_phase >= 0:

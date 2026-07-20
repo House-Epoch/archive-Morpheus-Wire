@@ -6195,7 +6195,9 @@ button.nav-project-spend:hover {
 }
 
 /* ------------------------------------------------------------------ */
-/* ProgressButton — hollow TEXT fills (chrome never paints progress)   */
+/* ProgressButton — white pill text fills with theme gradient          */
+/* Typography matches .nav-project-name-pill (center project name).    */
+/* Chrome never paints progress — only the label fill does.            */
 /* ------------------------------------------------------------------ */
 
 .progress-button {
@@ -6211,7 +6213,7 @@ button.nav-project-spend:hover {
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: transparent;
-  color: #f5f5f5;
+  color: var(--text-primary, #eff6ff);
   cursor: default;
   overflow: visible;
   transition:
@@ -6227,34 +6229,34 @@ button.nav-project-spend:hover {
   align-items: center;
   justify-content: center;
   min-height: 1.1em;
-  /* Match site UI / .btn-accent (body inherits Manrope; headings Space Grotesk). */
+  /* Match .nav-runtime-pill / .nav-project-name-pill text. */
   font-family: 'Geist', 'Manrope', 'Space Grotesk', system-ui, sans-serif;
   font-size: 13px;
   font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  text-transform: none;
   line-height: 1;
   white-space: nowrap;
   user-select: none;
+  color: var(--text-primary, #f4f6fa);
 }
 
-/* Keep "~10min wait" / "~30min wait" readable (not fully uppercase). */
+/* Wait estimate keeps tabular numbers for stable width while rotating. */
 .progress-button-label .progress-button-fill-text.is-wait-estimate {
-  text-transform: none;
-  letter-spacing: 0.02em;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
 }
 
-/* Hollow text that fills solid left→right — progress lives only here. */
+/* White label; left→right reveal paints an animated site-theme gradient. */
 .progress-button-fill-text {
   position: relative;
   display: inline-block;
 }
 
 .progress-button-fill-text-outline {
-  color: transparent;
-  -webkit-text-stroke: 1.15px rgba(245, 245, 245, 0.62);
-  paint-order: stroke fill;
+  color: var(--text-primary, #eff6ff);
+  -webkit-text-stroke: 0;
+  paint-order: normal;
 }
 
 .progress-button-fill-text-solid {
@@ -6268,22 +6270,54 @@ button.nav-project-spend:hover {
 
 .progress-button-fill-text-solid > span {
   display: inline-block;
-  color: #fafafa;
+  /* Site theme: dream violet → cyan accent → ice highlight (animated). */
+  background-image: linear-gradient(
+    100deg,
+    #7b5cff 0%,
+    var(--accent, #65d3ff) 28%,
+    var(--accent-strong, #a8eeff) 52%,
+    var(--accent, #65d3ff) 74%,
+    #7b5cff 100%
+  );
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
   -webkit-text-stroke: 0;
+  animation: progress-button-text-gradient 2.6s linear infinite;
+}
+
+@keyframes progress-button-text-gradient {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-button-fill-text-solid > span {
+    animation: none;
+    background-position: 40% 50%;
+  }
 }
 
 .progress-button-solid-text {
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
+  color: var(--text-primary, #f4f6fa);
 }
 
 .progress-button-busy {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: #f5f5f5;
+  color: var(--text-primary, #f4f6fa);
 }
 
-/* In-progress: quiet transparent chrome; only hollow text fills. */
+/* In-progress: quiet transparent chrome; only text gradient fills. */
 .progress-button--progress {
   border-color: rgba(255, 255, 255, 0.18);
   background: transparent;
@@ -6328,7 +6362,7 @@ button.nav-project-spend:hover {
 
 .progress-button--retry .progress-button-solid-text {
   color: #fecaca;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.01em;
 }
 
 .progress-button--retry.is-clickable:hover:not(:disabled) {
@@ -6371,7 +6405,7 @@ button.nav-project-spend:hover {
 
 .progress-button.is-busy .progress-button-solid-text,
 .progress-button.is-busy .progress-button-busy {
-  color: #f5f5f5;
+  color: var(--text-primary, #f4f6fa);
 }
 
 .progress-button--retry.is-busy {
@@ -8808,8 +8842,8 @@ button.nav-project-spend:hover {
 }
 
 .entity-grid-cast {
-  /* Cast cards are base portrait + side state rail — slightly wider tracks. */
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  /* Three readable cast cards per row; each card also carries a state rail. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -8844,8 +8878,9 @@ button.nav-project-spend:hover {
 
 .cast-card-base {
   position: relative;
-  /* Leave room for the state rail so the 9:16 base keeps classic size. */
-  width: calc(100% - 56px);
+  /* Cast references are native portrait images. Keep the main viewer at
+     that ratio and give the state rail enough width for usable thumbnails. */
+  width: calc(100% - 72px);
   max-width: 100%;
   aspect-ratio: 9 / 16;
   overflow: hidden;
@@ -8882,8 +8917,9 @@ button.nav-project-spend:hover {
   min-height: 0;
   aspect-ratio: auto;
   display: block;
-  object-fit: cover;
+  object-fit: contain;
   object-position: center center;
+  background: var(--bg-tertiary);
 }
 
 .entity-card-cast-with-states:not(.has-image) .cast-card-base {
@@ -8942,8 +8978,8 @@ button.nav-project-spend:hover {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 56px;
-  min-width: 56px;
+  width: 72px;
+  min-width: 72px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -9045,24 +9081,44 @@ button.nav-project-spend:hover {
   pointer-events: none;
 }
 
+/* Addressable location cells use the same image treatment as the legacy
+   cardinal grid, but are rendered for both 2x2 and 3x3 location artifacts. */
+.location-photo-cell-grid {
+  width: min(100%, 1180px);
+  margin-top: 2px;
+}
+
+.location-photo-cell-grid.is-cardinal {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 720px;
+}
+
+.location-photo-cell-grid .location-view-cell {
+  border-radius: 12px;
+}
+
+.location-photo-cell-grid .location-view-cell.is-pending {
+  border-style: dashed;
+}
+
 @media (max-width: 1100px) {
   .entity-grid-cast {
-    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 780px) {
   .entity-grid-cast {
-    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .cast-card-base {
-    width: calc(100% - 48px);
+    width: calc(100% - 60px);
   }
 
   .cast-card-states {
-    width: 48px;
-    min-width: 48px;
+    width: 60px;
+    min-width: 60px;
   }
 }
 
@@ -10926,6 +10982,30 @@ button.nav-project-spend:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.outline-narrative-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.outline-narrative-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+
+.outline-narrative-card strong {
+  display: block;
+  margin-top: 4px;
+}
+
+.outline-narrative-card p {
+  margin: 6px 0 0;
 }
 
 .outline-artifact-counts span,
@@ -17391,8 +17471,9 @@ button.outline-section-item {
   }
 
   .entity-grid-cast {
-    /* Base + side rail needs a bit more min track than a bare portrait. */
-    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    /* Preserve three columns in this later responsive block; mobile is
+       intentionally reduced to two by the narrower rule above. */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .entity-grid-wide {

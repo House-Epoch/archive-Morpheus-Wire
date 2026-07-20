@@ -96,11 +96,66 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
     cast = cast_payload.get("cast") if isinstance(cast_payload, dict) else []
     locations = locations_payload.get("locations") if isinstance(locations_payload, dict) else []
     props = props_payload.get("props") if isinstance(props_payload, dict) else []
+    graph_payload = _graph_data(project_dir)
+    graph = graph_payload.get("graph_v5") if isinstance(graph_payload.get("graph_v5"), dict) else {}
+
+    # Story Atom's graph-v5 is authoritative after stage 1. Keep the bible
+    # files as a compatibility cache, but repair the read model from the graph
+    # when a vendor run wrote an older or partial bible.
+    if isinstance(graph.get("cast"), list) and graph.get("cast"):
+        cast = graph["cast"]
+    if isinstance(graph.get("locations"), list) and graph.get("locations"):
+        locations = graph["locations"]
+    if isinstance(graph.get("props"), list) and graph.get("props"):
+        props = graph["props"]
+
+    summary_source = summary_payload if isinstance(summary_payload, dict) else {}
+    story = graph.get("story") if isinstance(graph.get("story"), dict) else {}
+    scenes = [item for item in graph.get("scenes") or [] if isinstance(item, dict)]
+    entity_counts = summary_source.get("entity_counts") if isinstance(summary_source.get("entity_counts"), dict) else {}
+    summary_source = {
+        **summary_source,
+        "foundation_excerpt": summary_source.get("foundation_excerpt")
+        or story.get("synopsis")
+        or story.get("premise")
+        or story.get("logline")
+        or story.get("summary")
+        or "",
+        "story_premise": summary_source.get("story_premise")
+        or story.get("synopsis")
+        or story.get("premise")
+        or story.get("logline")
+        or story.get("summary")
+        or "",
+        "arc_summary": summary_source.get("arc_summary") or story.get("arc") or "",
+        "scene_count": summary_source.get("scene_count") or len(scenes),
+        "scene_titles": summary_source.get("scene_titles")
+        or [
+            str(item.get("title") or item.get("scene_id") or "").strip()
+            for item in sorted(scenes, key=lambda item: int(item.get("ordinal") or 0))
+        ],
+        "entity_counts": {
+            "cast": entity_counts.get("cast") or len(cast or []),
+            "locations": entity_counts.get("locations") or len(locations or []),
+            "props": entity_counts.get("props") or len(props or []),
+        },
+    }
+    narratives = [
+        {
+            "id": str(item.get("narrative_id") or ""),
+            "title": str(item.get("title") or item.get("name") or item.get("narrative_id") or "").strip(),
+            "description": str(item.get("description") or item.get("summary") or "").strip(),
+            "eventIds": [str(event_id) for event_id in item.get("event_ids") or [] if str(event_id).strip()],
+        }
+        for item in story.get("narratives") or []
+        if isinstance(item, dict) and (item.get("narrative_id") or item.get("title") or item.get("description"))
+    ]
     return {
         "cast": cast if isinstance(cast, list) else [],
         "locations": locations if isinstance(locations, list) else [],
         "props": props if isinstance(props, list) else [],
-        "summary": _camel_summary(summary_payload if isinstance(summary_payload, dict) else {}),
+        "summary": _camel_summary(summary_source),
+        "narratives": narratives,
         "warnings": _unique_warnings(cast_payload, locations_payload, props_payload, summary_payload),
         "artifactPaths": {
             "cast": "bible/bible_cast.json",
@@ -889,7 +944,7 @@ def _build_outline_sections(
                 "beatOrdinal": _safe_int(frame.get("beatOrdinal"), local_frame),
                 "isBeat": bool(frame.get("isBeat")),
                 "candidateFrameIds": frame.get("candidateFrameIds") if isinstance(frame.get("candidateFrameIds"), list) else [],
-                "cameraCount": _safe_int(frame.get("cameraCount"), 6 if frame.get("isBeat") else 0),
+                "frameCount": _safe_int(frame.get("frameCount"), 0),
                 "beatTimeOfDay": scene.get("timeOfDay") or "",
                 "beatPrimaryLocation": scene.get("location") or scene.get("locationId") or "",
                 "beatCastPresent": scene.get("characters") if isinstance(scene.get("characters"), list) else [],

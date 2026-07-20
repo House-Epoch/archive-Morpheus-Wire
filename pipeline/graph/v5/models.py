@@ -425,8 +425,15 @@ class FrameNode(_Strict):
     frame_id: str = Field(min_length=1)
     beat_id: str = Field(min_length=1)
     scene_id: str = Field(min_length=1)
-    camera_ordinal: Annotated[int, Field(ge=1, le=6)]
-    camera: CameraIntent
+    # Story Atom owns frame cardinality and authored order. These fields remain
+    # optional compatibility metadata for older native graphs; the creation
+    # pipeline must not synthesize camera slots from them.
+    camera_ordinal: Annotated[int | None, Field(default=None, ge=1)] = None
+    camera: CameraIntent | None = None
+    source_frame_id: str = ""
+    source_event_id: str = ""
+    source_ordinal: Annotated[int | None, Field(default=None, ge=1)] = None
+    previous_frame_id: str = ""
     location_id: str = ""
     visible_entity_ids: list[str] = Field(default_factory=list)
     bound_states: list[EntityStateBinding] = Field(default_factory=list)
@@ -634,13 +641,9 @@ class NarrativeGraphV5(_Strict):
             if frame.scene_id not in scene_ids:
                 raise ValueError(f"frame {frame.frame_id} references unknown scene {frame.scene_id}")
             frames_by_beat.setdefault(frame.beat_id, []).append(frame)
-        for beat_id, frames in frames_by_beat.items():
-            if len(frames) != 6:
-                raise ValueError(f"beat {beat_id} must have exactly six frames once framed")
-            ordinals = {frame.camera_ordinal for frame in frames}
-            roles = {frame.camera.role for frame in frames}
-            if ordinals != set(range(1, 7)) or len(roles) != 6:
-                raise ValueError(f"beat {beat_id} must use six unique ordinals and camera roles")
+        # Frame cardinality is authored by Story Atom. A beat may have zero
+        # frames during script review, or any number after phase 6; neither
+        # state implies a camera plan.
         for beat in self.beats:
             selected = [item.frame_id for item in beat.timeline_slot.frames]
             selected.extend(beat.timeline_slot.frame_ids)

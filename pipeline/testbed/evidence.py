@@ -111,7 +111,7 @@ PHASE_LABELS = {
     1: "World / Story / Scene / Cast",
     2: "Prop / Spatial BUILD",
     3: "Beat / ACTS",
-    4: "Mechanical six-camera frames",
+    4: "Story Atom frame images",
     5: "Scope media plan",
 }
 
@@ -367,18 +367,15 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
             )
         )
     if phase >= 4:
-        expected = len(graph.beats) * 6
         grouped: dict[str, list[Any]] = {}
         for frame in graph.frames:
             grouped.setdefault(frame.beat_id, []).append(frame)
-        six_unique = bool(graph.beats) and all(
-            len(items) == 6 and len({item.camera.role for item in items}) == 6
-            for items in grouped.values()
-        ) and len(grouped) == len(graph.beats)
+        authored_frames = bool(graph.beats) and bool(graph.frames) and all(
+            bool(frame.image_prompt.strip()) for frame in graph.frames
+        )
         checks.extend(
             (
-                _check("six frames per beat", len(graph.frames) == expected, f"frames={len(graph.frames)} expected={expected}"),
-                _check("six unique camera roles", six_unique, f"beatGroups={len(grouped)}"),
+                _check("authored frame coverage", authored_frames, f"frames={len(graph.frames)} beats={len(graph.beats)}"),
                 _check(
                     "ActFrame or descriptive-frame lineage",
                     all(
@@ -389,9 +386,13 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
                     f"frames={len(graph.frames)}",
                 ),
                 _check(
-                    "timeline selections",
-                    all(beat.timeline_slot.frames or beat.timeline_slot.frame_ids for beat in graph.beats),
-                    f"beats={len(graph.beats)}",
+                    "authored frame selections",
+                    all(
+                        beat.timeline_slot.frames or beat.timeline_slot.frame_ids
+                        for beat in graph.beats
+                        if beat.beat_id in grouped
+                    ),
+                    f"frameBeats={len(grouped)}",
                 ),
             )
         )

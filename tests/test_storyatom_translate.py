@@ -12,6 +12,7 @@ from pipeline.graph.v5.models import NarrativeGraphV5, stamp_content_hash
 from pipeline.storyatom.translate import (
     translate_stage1,
     translate_stage3,
+    translate_stage4,
     write_graph,
     write_spatial_degraded_report,
 )
@@ -135,21 +136,8 @@ def test_stage3_beats_take_the_degraded_spatial_path() -> None:
     assert graph.spatial_world.construct_ref_map["loc_1"].status == "failed"
     assert all(location.camera_views for location in graph.locations)
 
-    assert len(graph.frames) == 12
-    by_beat: dict[str, list] = {}
-    for frame in graph.frames:
-        by_beat.setdefault(frame.beat_id, []).append(frame)
-    for frames in by_beat.values():
-        assert len(frames) == 6
-        assert {frame.camera_ordinal for frame in frames} == set(range(1, 7))
-        assert len({frame.camera.role for frame in frames}) == 6
-
-    scene_1_frames = sorted(
-        by_beat["beat_scene_1_01"], key=lambda frame: frame.camera_ordinal
-    )
-    assert "Marco" in scene_1_frames[0].image_prompt
-    assert scene_1_frames[1].image_prompt
-    assert scene_1_frames[2].image_prompt == ""
+    assert graph.frames == []
+    assert all(not beat.timeline_slot.frame_ids for beat in graph.beats)
 
     beat_1, beat_2 = graph.beats
     assert beat_1.time_of_day == "dusk"
@@ -158,7 +146,7 @@ def test_stage3_beats_take_the_degraded_spatial_path() -> None:
     assert {binding.entity_id for binding in beat_1.cast_states} == {"cast_1", "cast_2"}
     assert beat_1.cast_states[0].state_id == "age_1_state_1"
     assert [binding.state_id for binding in beat_2.prop_states] == ["state_2"]
-    assert all(beat.timeline_slot.frame_ids for beat in graph.beats)
+    assert all(not beat.timeline_slot.frame_ids for beat in graph.beats)
     assert beat_1.initial_action.startswith("Marco knocks")
     assert beat_1.resolving_action.startswith("Marco links")
 
@@ -231,7 +219,17 @@ def test_translated_graph_passes_evidence_phase_checks(tmp_path: Path) -> None:
     assert payload["mode"] == "description_fallback"
     assert payload["locationIds"] == ["loc_1"]
 
-    for phase in (0, 1, 2, 3, 4):
+    for phase in (0, 1, 2, 3):
         checks = validate_phase(project_dir, phase)
         failed = [item for item in checks if item["status"] != "passed"]
         assert not failed, (phase, failed)
+
+    stage4 = translate_stage4(FIXTURE_SANDBOX, stage3)
+    assert len(stage4.frames) == 3
+    assert all(frame.camera is None for frame in stage4.frames)
+    assert all(frame.camera_ordinal is None for frame in stage4.frames)
+    assert all(frame.image_prompt for frame in stage4.frames)
+    write_graph(project_dir, stage4)
+    checks = validate_phase(project_dir, 4)
+    failed = [item for item in checks if item["status"] != "passed"]
+    assert not failed, (4, failed)

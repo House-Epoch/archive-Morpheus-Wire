@@ -36,6 +36,7 @@ export function OutlineReview() {
   const castCount = summary?.entityCounts?.cast || skeletonPlan?.bible?.cast?.length || sectionCount(skeletonPlan, 'cast');
   const locationCount = summary?.entityCounts?.locations || skeletonPlan?.bible?.locations?.length || sectionCount(skeletonPlan, 'locations');
   const propCount = summary?.entityCounts?.props || skeletonPlan?.bible?.props?.length || sectionCount(skeletonPlan, 'props');
+  const narratives = skeletonPlan?.bible?.narratives ?? [];
 
   return (
     <div className="outline-artifact-review" data-testid="outline-review">
@@ -59,6 +60,18 @@ export function OutlineReview() {
           </div>
         ) : null}
       </div>
+
+      {narratives.length > 0 ? (
+        <div className="outline-narrative-list" data-testid="outline-narratives">
+          {narratives.map((narrative) => (
+            <article key={narrative.id || narrative.title} className="outline-narrative-card">
+              <span className="outline-artifact-kicker">Narrative</span>
+              <strong>{narrative.title || 'Untitled narrative'}</strong>
+              {narrative.description ? <p>{narrative.description}</p> : null}
+            </article>
+          ))}
+        </div>
+      ) : null}
 
       <div className="outline-scene-pack-list">
         {scenes.map((scene) => (

@@ -88,7 +88,7 @@ def _expected(
 ) -> tuple[str, ...]:
     # ``only`` scopes the priced set to the ids a dirty-scoped run will
     # actually execute, keyed per stage on its natural render unit:
-    # references -> entity ids, frames -> beat ids, pages -> page ids,
+    # references -> entity ids, frames -> frame ids, pages -> page ids,
     # clips -> beat ids. ``None`` prices the full stage.
     wanted = None if only is None else {str(item) for item in only}
 
@@ -114,9 +114,9 @@ def _expected(
         )
     if stage == "frames":
         return tuple(
-            f"grid:{beat.beat_id}"
-            for beat in narrative_beat_order(graph)
-            if _in_scope(beat.beat_id)
+            f"frame:{frame.frame_id}"
+            for frame in graph.frames
+            if _in_scope(frame.frame_id)
         )
     if stage == "pages":
         # Pages are priced from the same render set media_runtime consumes;
@@ -159,16 +159,7 @@ def dirty_only_scope(
         records = dirty_targets(graph, "frame")
         if not records:
             return None
-        # The beat is the provider-request unit: one dirty frame prices the
-        # whole beat grid.
-        return tuple(
-            beat.beat_id
-            for beat in narrative_beat_order(graph)
-            if any(
-                frame.beat_id == beat.beat_id and frame.frame_id in records
-                for frame in graph.frames
-            )
-        )
+        return tuple(sorted(records))
     if stage == "pages":
         records = dirty_targets(graph, "page")
         if not records:
@@ -469,24 +460,184 @@ def authorize_spend_plan(
     return record
 
 
-def require_spend_authorization(project_dir: Path | str, plan: MediaSpendPlan) -> dict[str, Any]:
-    persist_spend_plan(project_dir, plan)
-    target = Path(project_dir) / "reports" / "media_spend_authorizations" / f"{plan.stage}_{plan.plan_hash}.json"
+def _gate_approval_path(project_dir: Path | str, stage: MediaStage | str) -> Path:
+    return Path(project_dir) / "reports" / "media_spend_gate_approvals" / f"{stage}.json"
+
+
+def gate_spend_buffer_multiplier(stage: MediaStage | str) -> float:
+    """Allow Stage-2 spatial enrichment to grow the references bill slightly.
+
+    Outline approval prices the graph *before* preproduction may add
+    location/entity rows. The buffer is the user's authorized ceiling for
+    that step until they re-approve a higher plan.
+    """
+    key = f"MORPHEUSWIRE_{str(stage).upper()}_SPEND_BUFFER"
+    default = 1.5 if str(stage) == "references" else 1.0
+    try:
+        value = float(os.getenv(key) or default)
+    except ValueError as exc:
+        raise SpendAuthorizationError(f"{key} must be a numeric multiplier") from exc
+    if value < 1.0:
+        raise SpendAuthorizationError(f"{key} must be >= 1.0")
+    return value
+
+
+def record_gate_spend_approval(
+    project_dir: Path | str,
+    *,
+    stage: MediaStage,
+    actor_id: str,
+    max_usd: float,
+    gate: str,
+    plan: MediaSpendPlan | None = None,
+) -> dict[str, Any]:
+    """Persist that a human gate approval authorized spend for ``stage``.
+
+    Approving the pipeline step *is* the spend approval. The voucher is the
+    durable proof used to bind (or re-bind) plan-hash authorizations when the
+    graph mutates within the approved ceiling — e.g. Stage 2 preproduction
+    enriching locations after outline approval priced references.
+    """
+    if not str(actor_id or "").strip():
+        raise SpendAuthorizationError("gate spend approval requires an authenticated actor")
+    authorized = round(float(max_usd), 6)
+    if authorized <= 0:
+        raise SpendAuthorizationError("gate spend approval maximum must be greater than zero")
+    record = {
+        "schemaVersion": 1,
+        "projectId": (plan.project_id if plan is not None else Path(project_dir).name),
+        "stage": stage,
+        "gate": str(gate or "").strip().lower(),
+        "approvedBy": actor_id.strip(),
+        "approvedAt": datetime.now(timezone.utc).isoformat(),
+        "currency": "USD",
+        "authorizedMaxUsd": authorized,
+        "estimatedMaxUsdAtApproval": (
+            float(plan.estimated_max_usd) if plan is not None else authorized
+        ),
+        "planHashAtApproval": plan.plan_hash if plan is not None else None,
+        "authoringHashAtApproval": plan.authoring_hash if plan is not None else None,
+        "status": "authorized",
+    }
+    target = _gate_approval_path(project_dir, stage)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return record
+
+
+def load_gate_spend_approval(
+    project_dir: Path | str, stage: MediaStage | str
+) -> dict[str, Any] | None:
+    target = _gate_approval_path(project_dir, stage)
     if not target.is_file():
+        return None
+    try:
+        record = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(record, dict):
+        return None
+    if record.get("status") != "authorized":
+        return None
+    return record
+
+
+def bind_spend_authorization_from_gate_approval(
+    project_dir: Path | str,
+    plan: MediaSpendPlan,
+) -> dict[str, Any]:
+    """Bind the current plan under a prior gate-step spend approval."""
+    voucher = load_gate_spend_approval(project_dir, plan.stage)
+    if voucher is None:
         raise SpendAuthorizationError(
             f"{plan.stage} media plan {plan.plan_hash[:12]} awaits explicit spend authorization"
         )
-    try:
-        record = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise SpendAuthorizationError("spend authorization record is unreadable") from exc
-    if record.get("planHash") != plan.plan_hash or record.get("authoringHash") != plan.authoring_hash:
-        raise SpendAuthorizationError("spend authorization is stale for the current authored graph")
-    if record.get("status") != "authorized":
-        raise SpendAuthorizationError("spend authorization is not active")
-    if float(record.get("authorizedMaxUsd") or 0) < plan.estimated_max_usd:
-        raise SpendAuthorizationError("spend authorization no longer covers the plan maximum")
-    return record
+    ceiling = float(voucher.get("authorizedMaxUsd") or 0)
+    if ceiling < plan.estimated_max_usd:
+        raise SpendAuthorizationError(
+            f"{plan.stage} media plan ${plan.estimated_max_usd:.2f} exceeds the "
+            f"${ceiling:.2f} maximum authorized when the step was approved; re-approve to raise the ceiling"
+        )
+    actor_id = str(voucher.get("approvedBy") or "").strip()
+    gate = str(voucher.get("gate") or "gate").strip() or "gate"
+    approved_at = str(voucher.get("approvedAt") or "").strip()
+    # Stable per plan under the same gate approval so rebinds stay idempotent.
+    idem = f"gate:{gate}:{approved_at}:{plan.stage}:{plan.plan_hash}"
+    if len(idem) > 200:
+        idem = f"gate:{gate}:{plan.stage}:{plan.plan_hash}"[:200]
+    return authorize_spend_plan(
+        project_dir,
+        plan,
+        actor_id=actor_id,
+        max_usd=ceiling,
+        idempotency_key=idem,
+    )
+
+
+def authorize_spend_for_gate_approval(
+    project_dir: Path | str,
+    plan: MediaSpendPlan,
+    *,
+    actor_id: str,
+    gate: str,
+    buffer_multiplier: float | None = None,
+) -> dict[str, Any]:
+    """Approve a paid stage as part of a workflow gate click.
+
+    Writes the gate voucher (with optional Stage-2 buffer) and a plan-bound
+    authorization for the graph as it exists at approval time.
+    """
+    mult = (
+        float(buffer_multiplier)
+        if buffer_multiplier is not None
+        else gate_spend_buffer_multiplier(plan.stage)
+    )
+    if mult < 1.0:
+        raise SpendAuthorizationError("spend buffer multiplier must be >= 1.0")
+    ceiling = round(plan.estimated_max_usd * mult, 6)
+    voucher = record_gate_spend_approval(
+        project_dir,
+        stage=plan.stage,
+        actor_id=actor_id,
+        max_usd=ceiling,
+        gate=gate,
+        plan=plan,
+    )
+    gate_name = str(gate or "gate").strip().lower() or "gate"
+    idem = f"gate-approve:{gate_name}:{voucher['approvedAt']}:{plan.plan_hash}"
+    if len(idem) > 200:
+        idem = f"gate-approve:{gate_name}:{plan.plan_hash}"[:200]
+    record = authorize_spend_plan(
+        project_dir,
+        plan,
+        actor_id=actor_id,
+        max_usd=ceiling,
+        idempotency_key=idem,
+    )
+    return {"authorization": record, "gateApproval": voucher, "plan": _plan_payload(plan)}
+
+
+def require_spend_authorization(project_dir: Path | str, plan: MediaSpendPlan) -> dict[str, Any]:
+    persist_spend_plan(project_dir, plan)
+    target = Path(project_dir) / "reports" / "media_spend_authorizations" / f"{plan.stage}_{plan.plan_hash}.json"
+    if target.is_file():
+        try:
+            record = json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SpendAuthorizationError("spend authorization record is unreadable") from exc
+        if (
+            record.get("planHash") == plan.plan_hash
+            and record.get("authoringHash") == plan.authoring_hash
+            and record.get("status") == "authorized"
+            and float(record.get("authorizedMaxUsd") or 0) >= plan.estimated_max_usd
+        ):
+            return record
+        # Stale/insufficient plan file: fall through to gate-voucher rebind.
+
+    # Step approval is the spend approval. If the operator authorized this
+    # stage at a human gate and the current plan still fits the ceiling,
+    # bind a fresh plan-hash authorization instead of failing the worker.
+    return bind_spend_authorization_from_gate_approval(project_dir, plan)
 
 
 def authorization_database_row(record: dict[str, Any]) -> dict[str, Any]:
@@ -512,11 +663,16 @@ __all__ = [
     "MediaSpendPlan",
     "MediaStage",
     "SpendAuthorizationError",
+    "authorize_spend_for_gate_approval",
     "authorize_spend_plan",
     "authorization_database_row",
+    "bind_spend_authorization_from_gate_approval",
     "build_spend_plan",
     "dirty_only_scope",
+    "gate_spend_buffer_multiplier",
+    "load_gate_spend_approval",
     "persist_spend_plan",
+    "record_gate_spend_approval",
     "require_spend_authorization",
     "spend_authorization_required",
     "stage_spend_required",

@@ -25,15 +25,15 @@ def test_agent_pipeline_is_dependency_ordered_and_story_atom_shaped() -> None:
         "spatial_build",
         "reference_render",
         "scene_beats",
-        "camera_frames",
+        "frame_images",
         "scope_media",
     ]
     assert next(node for node in AGENT_PIPELINE if node.key == "story_foundation").owners == (
         "world",
         "story",
     )
-    assert next(node for node in AGENT_PIPELINE if node.key == "camera_frames").execution == (
-        "mechanical"
+    assert next(node for node in AGENT_PIPELINE if node.key == "frame_images").execution == (
+        "storyatom"
     )
 
 

@@ -90,7 +90,7 @@ STAGES: tuple[StageDefinition, ...] = (
         outputs=(
             _artifact("graph", "graph/narrative_graph.json", kind="graph", description="Canonical narrative graph", content_type="application/json", canonical=True),
             _artifact("authored_graph_v4", "graph/narrative_graph.v4.json", kind="authored_graph", description="Compatibility authored graph with projection references", content_type="application/json"),
-            _artifact("authored_graph_v5", "graph/narrative_graph.v5.json", kind="authored_graph_v5", description="Direct typed scene, beat, and six-camera graph", content_type="application/json", canonical=True),
+            _artifact("authored_graph_v5", "graph/narrative_graph.v5.json", kind="authored_graph_v5", description="Direct typed scene, beat, and Story Atom frame graph", content_type="application/json", canonical=True),
             _artifact("schema_overlap_audit", "graph/schema_v4_overlap_audit.json", kind="schema_audit", description="Merged/retired overlap evidence", content_type="application/json"),
             _artifact("frame_prompts", "frames/prompts/*_image.json", kind="derived_prompt", description="Frame prompt projections", content_type="application/json", min_count=1),
             _artifact("spatial_constructs", "spatial/constructs/**/*", kind="native3d", description="Native 3D constructs", min_count=1),
@@ -123,8 +123,8 @@ STAGES: tuple[StageDefinition, ...] = (
         phase_number=5,
         key="phase_5_frames",
         version="v2",
-        label="Spatial Camera Frames",
-        purpose="Generate and quality-check exactly six spatially solved camera frames per authored beat.",
+        label="Story Atom Frame Images",
+        purpose="Generate and quality-check one direct image for every authored Story Atom frame.",
         dependencies=("phase_4_references",),
         inputs=(
             _artifact("graph", "graph/narrative_graph.json", kind="graph", description="Canonical graph", content_type="application/json", canonical=True),

@@ -45,9 +45,10 @@ export interface ProgressButtonProps {
 /**
  * Unified progress + next control.
  *
- * Only the **text** is hollow and fills solid with progress — the button
- * chrome does not paint a progress bar. At stage completion: APPROVE.
- * On failure: RETRY in red. Export uses PRODUCE when the film is ready.
+ * Label typography matches the center project-name pill. While generating,
+ * white text fills left→right with an animated site-theme gradient (chrome
+ * never paints a progress bar). At stage completion: approve. On failure:
+ * retry in red. Export uses produce when the film is ready.
  */
 export function ProgressButton({
   status,
@@ -124,12 +125,13 @@ export function ProgressButton({
       state.mode === 'retry');
 
   const waitLabel = scriptWaitLabel(scriptWaitMinutes);
+  // Sentence-case to match .nav-project-name-pill (no all-caps UI chrome).
   const baseLabel = isBusy
     ? state.mode === 'export'
-      ? 'EXPORTING'
+      ? 'exporting'
       : state.mode === 'retry'
-        ? 'RETRYING'
-        : 'APPROVING'
+        ? 'retrying'
+        : 'approving'
     : state.label;
   const label =
     rotateScriptWait && showScriptWait ? waitLabel : baseLabel;

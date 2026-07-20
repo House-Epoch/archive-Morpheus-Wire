@@ -29,6 +29,7 @@ from pipeline.spatial.spatiallang.registry import load_registry
 from pipeline.storyatom.adapter import (
     STAGE1_PHASES,
     STAGE3_PHASES,
+    STAGE4_PHASES,
     StoryAtomError,
     project_wiki_slug,
 )
@@ -234,7 +235,9 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
         "beat_scene_2_01",
     ]
     assert all(beat.act.status == "failed" for beat in graph.beats)
-    assert len(graph.frames) == 12
+    # Stage 3 is the beat/dialogue review. Story Atom frame-authoring calls
+    # remain deferred to stage 4.
+    assert graph.frames == []
     # No Phase-2 BUILD in this fixture path → degraded spatial handoff.
     assert graph.spatial_world.status == "failed"
     assert graph.spatial_world.registry_hash == load_registry().sha256
@@ -248,14 +251,7 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
     assert [(item.kind, item.target_id) for item in graph.dirty] == [
         ("entity", "cast_1")
     ]
-    # Transient timeline pre-population stays a subset of each beat's frames
-    # (phase 4 rebuilds every slot wholesale).
-    frames_by_beat: dict[str, set[str]] = {}
-    for frame in graph.frames:
-        frames_by_beat.setdefault(frame.beat_id, set()).add(frame.frame_id)
-    for beat in graph.beats:
-        assert beat.timeline_slot.frame_ids
-        assert set(beat.timeline_slot.frame_ids) <= frames_by_beat[beat.beat_id]
+    assert all(not beat.timeline_slot.frame_ids for beat in graph.beats)
     # Wiki harvest is part of a successful story-atom phase 3.
     wiki = project / "reports" / f"{project_wiki_slug('Blue Door Switch')}_wiki.pdf"
     assert wiki.is_file()
@@ -272,6 +268,13 @@ def test_phase1_and_phase3_delegate_to_storyatom_end_to_end(tmp_path: Path) -> N
     assert report["usage"]["costUsd"] > 0
     assert len(report["agentCalls"]) == len(pipeline.agent_calls)
     assert report.get("storyAtomObservability")
+
+    graph = pipeline.phase4_frames()
+    assert len(graph.frames) == 3
+    assert all(frame.camera is None for frame in graph.frames)
+    assert all(frame.camera_ordinal is None for frame in graph.frames)
+    assert all(frame.image_prompt for frame in graph.frames)
+    assert (project / "reports" / "storyatom_usage_stage4.json").is_file()
     reloaded = _reload(project)
     assert reloaded.content_hash == graph.content_hash
     assert stamp_content_hash(reloaded).content_hash == graph.content_hash
@@ -295,7 +298,7 @@ def test_stage1_engine_failure_raises_without_partial_checkpoint(tmp_path: Path)
     pipeline = EnsemblePipeline(project, storyatom_engine=_Stage1FailingEngine())
     pipeline.phase0_freeze_sources()
 
-    with pytest.raises(StoryAtomError, match="stage 1 failed"):
+    with pytest.raises(StoryAtomError, match=r"stage 1 .*failed"):
         pipeline.phase1_outline()
 
     # No silent ensemble fallback and no partial phase-1 save.

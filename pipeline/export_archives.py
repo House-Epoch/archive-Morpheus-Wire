@@ -224,7 +224,7 @@ def frame_image_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
                         "frameId": frame.frame_id,
                         "sceneId": frame.scene_id,
                         "beatId": frame.beat_id,
-                        "cameraRole": frame.camera.role,
+                        "cameraRole": frame.camera.role if frame.camera else "",
                         "imagePath": None,
                         "sourceImageRel": source_rel,
                     },

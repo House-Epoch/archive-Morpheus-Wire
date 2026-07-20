@@ -74,7 +74,12 @@ def atom_outline_markdown(graph: NarrativeGraphV5 | dict[str, Any]) -> str:
         "",
         "## Summary",
         "",
-        _line(story.get("premise") or story.get("logline") or story.get("summary"))
+        _line(
+            story.get("synopsis")
+            or story.get("premise")
+            or story.get("logline")
+            or story.get("summary")
+        )
         or "_Story premise will appear after Story Atom stages 1–4 complete._",
         "",
         "## World",
@@ -195,8 +200,20 @@ def materialize_atom_outline_artifacts(
     _write_json(
         bible_dir / "bible_summary.json",
         {
-            "foundation_excerpt": _line(story.get("premise") or story.get("logline") or ""),
-            "story_premise": _line(story.get("premise") or story.get("logline") or ""),
+            "foundation_excerpt": _line(
+                story.get("synopsis")
+                or story.get("premise")
+                or story.get("logline")
+                or story.get("summary")
+                or ""
+            ),
+            "story_premise": _line(
+                story.get("synopsis")
+                or story.get("premise")
+                or story.get("logline")
+                or story.get("summary")
+                or ""
+            ),
             "arc_summary": _line(story.get("arc") or story.get("summary") or ""),
             "thematic_through_lines": list(story.get("themes") or []),
             "scene_count": len(scenes),

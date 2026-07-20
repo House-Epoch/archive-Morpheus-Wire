@@ -209,7 +209,7 @@ def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
     assert first["frames"][0]["candidateFrameIds"] == [
         f"frame_beat_wait_{index:02d}" for index in range(1, 7)
     ]
-    assert first["frames"][0]["cameraCount"] == 6
+    assert first["frames"][0]["frameCount"] == 6
     assert first["frames"][0]["dialogueLines"] == [
         {"speaker": "Juno", "line": "You brought the storm jars,"}
     ]

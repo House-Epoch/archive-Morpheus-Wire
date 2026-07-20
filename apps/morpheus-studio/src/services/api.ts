@@ -1320,7 +1320,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
   const frameById = new Map(timelineFrames.map((frame) => [frame.id, frame]));
   const beatFrameSets: BeatFrameSet[] = (snapshot.beatFrameSets || []).map((beatSet) => ({
     ...beatSet,
-    expectedFrameCount: 6,
+    expectedFrameCount: beatSet.frameIds.length,
     frames: beatSet.frameIds
       .map((frameId) => frameById.get(frameId))
       .filter((frame): frame is TimelineFrame => Boolean(frame)),
@@ -1495,52 +1495,6 @@ export const SkeletonAPI = {
     }),
 };
 
-export const WorkflowAPI = {
-  approve: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> => {
-    // The timeline gate spawns both phase-6 render lanes: clips (video
-    // scopes) and pages (comic scope). The backend returns plan:null
-    // (spendRequired false) for whichever lane the scope mix does not
-    // render, so requesting both is safe for every mix.
-    const paidStages: readonly MediaSpendStage[] = ({
-      entity_review: ['references'],
-      script: ['frames'],
-      timeline: ['clips', 'pages'],
-    } as const)[gate as 'entity_review' | 'script' | 'timeline'] ?? [];
-    for (const paidStage of paidStages) {
-      const { plan } = await MediaSpendAPI.getPlan(projectId, paidStage);
-      // plan is null when the stage has nothing payable (spendRequired false,
-      // e.g. comic-only clips): skip spend confirmation and approve directly.
-      if (plan) {
-        const confirmed = typeof window === 'undefined' || window.confirm(
-          `Authorize ${paidStage} generation?\n\n`
-          + `${plan.expectedItems.length} provider item(s) via ${plan.provider}/${plan.model}.\n`
-          + `Worst-case authorized maximum: $${plan.estimatedMaxUsd.toFixed(2)} USD.\n\n`
-          + 'No provider request will start until you authorize this exact plan.',
-        );
-        if (!confirmed) {
-          throw new Error('Media spend authorization was cancelled.');
-        }
-        await MediaSpendAPI.authorize(projectId, plan);
-      }
-    }
-    return fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
-      method: 'POST',
-      body: JSON.stringify({ gate }),
-    }).then(normalizeWorkspace);
-  },
-
-  // I2 fix: /request-changes now returns the full workspace snapshot
-  // (parity with /approve). Callers can drop the follow-up
-  // `API.workspace.get()` round-trip and hydrateWorkspace() with the
-  // returned snapshot directly. The legacy `changeRequests` list lives
-  // at `snapshot.workflow?.changeRequests`.
-  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> =>
-    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
-      method: 'POST',
-      body: JSON.stringify({ gate, feedback }),
-    }).then(normalizeWorkspace),
-};
-
 export type MediaSpendStage = 'references' | 'frames' | 'clips' | 'pages';
 
 export interface MediaSpendPlan {
@@ -1555,6 +1509,32 @@ export interface MediaSpendPlan {
   estimatedMaxUsd: number;
   planHash: string;
   currency: 'USD';
+}
+
+/** Paid media stages started by a human gate click (Stage 2 outline→refs). */
+export const PAID_STAGES_BY_GATE: Readonly<
+  Partial<Record<'skeleton' | 'entity_review' | 'script' | 'timeline', readonly MediaSpendStage[]>>
+> = {
+  // Stage 2: approving outline starts spatial + auto-chained reference renders.
+  skeleton: ['references'],
+  // Legacy mid-stage park (soft-stamped under northstar; kept for older rows).
+  entity_review: ['references'],
+  script: ['frames'],
+  // Timeline spawns clips and/or pages; inactive scopes return plan:null.
+  timeline: ['clips', 'pages'],
+};
+
+/** Worker job keys that spend provider budget when retried. */
+export const PAID_STAGE_BY_WORKER: Readonly<Partial<Record<string, MediaSpendStage>>> = {
+  reference_build: 'references',
+  frame_generation: 'frames',
+  video_generation: 'clips',
+};
+
+function dispatchEconomyRefresh(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event('morpheus:economy-refresh'));
+  window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
 }
 
 export const MediaSpendAPI = {
@@ -1572,9 +1552,62 @@ export const MediaSpendAPI = {
       body: JSON.stringify({
         stage: plan.stage,
         planHash: plan.planHash,
+        // Ceiling matches the step-approval model: authorize the plan max.
+        // Server gate vouchers may raise a Stage-2 buffer on /approve.
         maxUsd: plan.estimatedMaxUsd,
       }),
     }),
+
+  /** Authorize the current plan for a stage if payable (no-op when plan is null). */
+  authorizeStage: async (projectId: string, stage: MediaSpendStage): Promise<boolean> => {
+    const { plan } = await MediaSpendAPI.getPlan(projectId, stage);
+    if (!plan) return false;
+    await MediaSpendAPI.authorize(projectId, plan);
+    dispatchEconomyRefresh();
+    return true;
+  },
+};
+
+export const WorkflowAPI = {
+  /**
+   * Approve a human gate. That click *is* the spend approval for the paid
+   * media the step starts: the server writes a gate voucher + plan auth,
+   * places wallet holds when the job is spawned, and ProjectSpendTracker
+   * stacks settled/held charges on the "cr used" control.
+   *
+   * Client no longer shows a separate window.confirm media dialog.
+   */
+  approve: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> => {
+    // Best-effort client authorize so local disk + audit row exist even if a
+    // proxy strips something from the approve body; the sidecar also authorizes
+    // server-side on the same click (idempotent).
+    const paidStages = PAID_STAGES_BY_GATE[gate as keyof typeof PAID_STAGES_BY_GATE] ?? [];
+    for (const paidStage of paidStages) {
+      try {
+        await MediaSpendAPI.authorizeStage(projectId, paidStage);
+      } catch (err) {
+        // Server approve will still authorize / 409 with a clear detail.
+        console.warn(`Client media spend pre-auth for ${paidStage} failed:`, err);
+      }
+    }
+    const snapshot = await fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ gate }),
+    }).then(normalizeWorkspace);
+    dispatchEconomyRefresh();
+    return snapshot;
+  },
+
+  // I2 fix: /request-changes now returns the full workspace snapshot
+  // (parity with /approve). Callers can drop the follow-up
+  // `API.workspace.get()` round-trip and hydrateWorkspace() with the
+  // returned snapshot directly. The legacy `changeRequests` list lives
+  // at `snapshot.workflow?.changeRequests`.
+  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> =>
+    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
+      method: 'POST',
+      body: JSON.stringify({ gate, feedback }),
+    }).then(normalizeWorkspace),
 };
 
 // ============================================================================
@@ -2105,8 +2138,22 @@ export const WorkersAPI = {
     fetchApi(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
 
   // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
-  retry: (projectId: string, workerId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' }),
+  // Approving/retrying a paid worker is also the spend yes for that stage.
+  retry: async (projectId: string, workerId: string): Promise<void> => {
+    const paidStage = PAID_STAGE_BY_WORKER[String(workerId || '').trim()];
+    if (paidStage) {
+      try {
+        await MediaSpendAPI.authorizeStage(projectId, paidStage);
+      } catch (err) {
+        console.warn(`Spend authorize before retry of ${workerId} failed:`, err);
+        throw err instanceof Error
+          ? err
+          : new Error(`Could not authorize ${paidStage} spend before retry`);
+      }
+    }
+    await fetchApi(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' });
+    dispatchEconomyRefresh();
+  },
 
   // POST /api/workers/:workerId/cancel - Cancel specific worker
   cancel: (workerId: string): Promise<void> =>

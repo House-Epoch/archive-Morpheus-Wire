@@ -385,3 +385,18 @@ def test_next_operation_follows_gate_ladder() -> None:
         clips_done=True,
     )
     assert ensemble_next_operation(complete, {}) is None
+
+
+def test_approved_references_do_not_reopen_generation_when_location_is_degraded() -> None:
+    graph = _graph(
+        gates={"outline": "approved", "references": "approved"},
+        spatial_built=True,
+        references_rendered=False,
+        beats_compiled=True,
+    )
+
+    assert ensemble_phase_status(graph, {}) == (
+        "script_review",
+        STATUS_PROGRESS["script_review"],
+    )
+    assert ensemble_next_operation(graph, {}) is None

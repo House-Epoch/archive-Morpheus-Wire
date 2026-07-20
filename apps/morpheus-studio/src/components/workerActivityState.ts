@@ -37,7 +37,7 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
       name: PIPELINE_WORKER_NAMES.frameGeneration,
       status: 'running',
       progress,
-      message: 'Generating six spatial camera frames for each beat...',
+      message: 'Rendering Story Atom images for each authored frame...',
     },
     generating_video: {
       id: 'phase-video',

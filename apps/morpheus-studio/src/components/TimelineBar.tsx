@@ -424,10 +424,10 @@ export function TimelineBar() {
         frameIds: frames.map((frame) => frame.id),
         frames,
         selectedFrameId: selected?.id || null,
-        expectedFrameCount: 6,
+        expectedFrameCount: frames.length,
         readyFrameCount,
         boardApproved: true,
-        ready: frames.length === 6 && readyFrameCount === 6 && Boolean(selected),
+        ready: frames.length > 0 && readyFrameCount === frames.length && Boolean(selected),
       };
     });
   }, [beatFrameSets, timelineFrames]);
@@ -1780,7 +1780,7 @@ export function TimelineBar() {
     const beatSet = resolvedBeatFrameSets.find((candidate) => candidate.frames.some((frame) => frame.id === clipMenu.frameId));
     return (beatSet?.frames || []).map((frame) => ({
       id: frame.id,
-      label: frame.cameraRole || `Camera ${frame.cameraOrdinal || 1}`,
+      label: `Frame ${frame.sequence}`,
       imageUrl: frame.imageUrl,
       thumbnailUrl: frame.thumbnailUrl,
       status: frame.status,
@@ -1843,7 +1843,7 @@ export function TimelineBar() {
               if (hero.status === 'complete' && hero.imageUrl) openFrameLightbox(hero.id);
             }}
           >
-            <span className="timeline-beat-frame-role">{hero.cameraRole || `Camera ${hero.cameraOrdinal || 1}`}</span>
+            <span className="timeline-beat-frame-role">Frame {hero.sequence}</span>
             <span className="timeline-beat-frame-media">
               {renderMediaContent(hero, 'small', true)}
             </span>
@@ -1897,7 +1897,7 @@ export function TimelineBar() {
                   if (isReady) openFrameLightbox(frame.id);
                 }}
               >
-                <span className="timeline-beat-frame-role">{frame.cameraRole || `Camera ${frame.cameraOrdinal || optionIndex + 2}`}</span>
+                <span className="timeline-beat-frame-role">Frame {frame.sequence}</span>
                 <span className="timeline-beat-frame-media">
                   {renderMediaContent(frame, 'small', true)}
                 </span>

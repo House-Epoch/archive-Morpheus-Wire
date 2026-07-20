@@ -247,7 +247,7 @@ export function ShotListView({
                 <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">
                   <div className="shot-list-card-topline">
                     <span>{item.isBeat ? `Beat ${localFrame}` : `F${localFrame}`}</span>
-                    {item.isBeat ? <span>{textValue(item.cameraCount) || '6'} camera angles</span> : null}
+                    {item.isBeat && textValue(item.frameCount) ? <span>{textValue(item.frameCount)} frames</span> : null}
                     {cameraTag ? <strong>{cameraTag}</strong> : null}
                     {location ? <em>{location}</em> : null}
                   </div>

@@ -128,7 +128,7 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert all(view.untagged_asset_path for view in location.camera_views)
 
 
-def test_frame_render_writes_all_six_composed_frames_per_beat(tmp_path: Path) -> None:
+def test_frame_render_writes_one_composed_image_per_authored_frame(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     import asyncio
 
@@ -153,9 +153,7 @@ def test_frame_render_writes_all_six_composed_frames_per_beat(tmp_path: Path) ->
         if frame.image_artifact_id
     }
     assert set(rendered) == all_frame_ids
-    assert len(graph.frame_grids) == 1
-    assert len(graph.frame_grids[0].tiles) == 8
-    assert graph.frame_grids[0].provider_request_count == 1
+    assert graph.frame_grids == []
     for artifact in rendered.values():
         assert (pipeline.project_dir / artifact).exists()
 

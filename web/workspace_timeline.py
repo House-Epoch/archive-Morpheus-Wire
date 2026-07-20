@@ -279,7 +279,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "imagePath": image_display_rel,
             "videoPath": video_rel,
             "mediaShape": "image_frame",
-            "prompt": image_prompt.get("prompt") or frame.get("narrativeBeat") or frame.get("sourceText") or "",
+            "prompt": image_prompt.get("prompt") or frame.get("shotDescription") or frame.get("narrativeBeat") or frame.get("sourceText") or "",
             "status": "complete" if image_ready_rel else "pending",
             "duration": max(2, min(10, base_duration)),
             "dialogueId": dialogue_id,
@@ -317,8 +317,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         frame["sequence"] = index
 
     # Hero selection is a persisted production decision, not transient UI
-    # state. Group semantically by beat id; only legacy frames with no beat or
-    # scene identity fall back to deterministic six-frame buckets.
+    # state. Group semantically by beat id; frames remain in authored order.
     hero_by_beat = dict(overrides.get("heroFrameByBeat") or {})
     grouped: dict[str, list[dict[str, Any]]] = {}
     legacy_counts: dict[str, int] = {}
@@ -328,22 +327,17 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             scene_key = str(frame.get("sceneId") or "unknown").strip() or "unknown"
             scene_index = legacy_counts.get(scene_key, 0)
             legacy_counts[scene_key] = scene_index + 1
-            beat_id = f"legacy_beat_{scene_key}_{(scene_index // 6) + 1:02d}"
+            beat_id = f"legacy_beat_{scene_key}_{scene_index + 1:02d}"
             frame["beatId"] = beat_id
         grouped.setdefault(beat_id, []).append(frame)
     for beat_id, beat_frames in grouped.items():
-        beat_frames.sort(key=lambda item: (
-            int(item.get("cameraOrdinal") or 0) or 999,
-            int(item.get("sequence") or 0),
-        ))
+        beat_frames.sort(key=lambda item: int(item.get("sequence") or 0))
         selected_id = str(hero_by_beat.get(beat_id) or "").strip()
         candidate_ids = {str(item.get("id") or "") for item in beat_frames}
         if selected_id not in candidate_ids:
             ready = next((item for item in beat_frames if item.get("status") == "complete" and item.get("imageUrl")), None)
             selected_id = str((ready or beat_frames[0]).get("id") or "")
-        for camera_ordinal, item in enumerate(beat_frames, start=1):
-            item["cameraOrdinal"] = camera_ordinal
-            item["cameraRole"] = item.get("cameraRole") or f"camera_{camera_ordinal:02d}"
+        for item in beat_frames:
             item["isHero"] = item.get("id") == selected_id
 
     _annotate_timeline_video_pushes(timeline)
@@ -369,10 +363,7 @@ def _build_beat_frame_sets(timeline: list[dict[str, Any]]) -> list[dict[str, Any
         ),
     )
     for sequence, (beat_id, frames) in enumerate(ordered_groups, start=1):
-        frames = sorted(frames, key=lambda item: (
-            int(item.get("cameraOrdinal") or 0) or 999,
-            int(item.get("sequence") or 0),
-        ))
+        frames = sorted(frames, key=lambda item: int(item.get("sequence") or 0))
         selected = next((frame for frame in frames if frame.get("isHero")), None)
         ready_count = sum(
             1 for frame in frames
@@ -387,12 +378,12 @@ def _build_beat_frame_sets(timeline: list[dict[str, Any]]) -> list[dict[str, Any
                 "beatOrdinal": next((frame.get("beatOrdinal") for frame in frames if frame.get("beatOrdinal")), sequence),
                 "frameIds": [str(frame.get("id") or "") for frame in frames if frame.get("id")],
                 "selectedFrameId": str(selected.get("id") or "") if selected else None,
-                "expectedFrameCount": 6,
+                "expectedFrameCount": len(frames),
                 "readyFrameCount": ready_count,
                 # Existing projects predate explicit board events. V2 runs can
                 # override this when the board-approval ledger is available.
                 "boardApproved": True,
-                "ready": len(frames) == 6 and ready_count == 6 and selected is not None,
+                "ready": bool(frames) and ready_count == len(frames) and selected is not None,
             }
         )
     return result

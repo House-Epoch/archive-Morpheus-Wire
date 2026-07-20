@@ -24,6 +24,7 @@ Vocabulary mapping (wire ``projectScope`` / ``creativeFreedom`` → story-atom
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -43,10 +44,12 @@ logger = logging.getLogger(__name__)
 
 # Ordered story-atom phase plans for the wire's stage delegation.
 # atom_outline / stage 1 = Story Atom phases 1–4 (world → story → enrich → scenes).
-# stage 3 = beats + frames (post-outline pipeline).
+# stage 3 = beats (post-reference script authoring).
+# stage 4 = frames (post-script-approval frame authoring).
 STAGE1_PHASES: tuple[str, ...] = ("world", "story", "enrich", "scenes")
 ATOM_OUTLINE_PHASES: tuple[str, ...] = STAGE1_PHASES
-STAGE3_PHASES: tuple[str, ...] = ("beats", "frames")
+STAGE3_PHASES: tuple[str, ...] = ("beats",)
+STAGE4_PHASES: tuple[str, ...] = ("frames",)
 
 # Wire onboarding vocabulary -> story-atom CLI vocabulary.  The wire's "film"
 # scope maps to story-atom's "feature-length" by default; "comic" and
@@ -85,6 +88,7 @@ INTERNAL_SOURCE_NAMES: frozenset[str] = frozenset(
 
 _STDIO_TAIL_LIMIT = 4000
 DEFAULT_TIMEOUT_SECONDS = 3600.0
+_WINDOWS_SAFE_PATH_LIMIT = 240
 
 
 class StoryAtomError(RuntimeError):
@@ -130,7 +134,34 @@ def storyatom_project_id(project_dir: Path | str, config: dict | None = None) ->
         config = read_onboarding_config(resolved)
     raw = str(config.get("projectId") or resolved.name)
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", raw.strip()).strip("-")
-    return cleaned or "project"
+    cleaned = cleaned or "project"
+
+    # The local worker stores projects under a user/project layout.  On
+    # Windows, the vendor intake path adds ``story_atom/<project-id>/intake/
+    # raw/<original filename>`` to that already-long path.  A legitimate
+    # uploaded filename can therefore hit the legacy Win32 MAX_PATH boundary
+    # before Story Atom has a chance to ingest it (WinError 3 from shutil.copy2).
+    # Keep the full wire project id in the parent project and use a stable,
+    # collision-resistant sandbox id only when the actual intake path would be
+    # unsafe.  Linux/Railway paths and short Windows projects retain their
+    # readable ids.
+    if os.name == "nt":
+        source_names = ["pitch.md"]
+        for relative in config.get("sourceFiles") or []:
+            source_names.append(Path(str(relative)).name)
+        longest_name = max((len(name) for name in source_names), default=32)
+        intake_probe = (
+            resolved
+            / "story_atom"
+            / cleaned
+            / "intake"
+            / "raw"
+            / ("x" * max(longest_name, 32))
+        )
+        if len(str(intake_probe)) >= _WINDOWS_SAFE_PATH_LIMIT:
+            digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:20]
+            return f"sw_{digest}"
+    return cleaned
 
 
 def project_wiki_slug(name: str) -> str:
@@ -404,7 +435,7 @@ def run_stage3(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
 ) -> StoryAtomRunResult:
-    """Stage 3: ``beats frames`` against an existing stage-1 sandbox."""
+    """Stage 3: ``beats`` against an existing stage-1 sandbox."""
     root = Path(project_dir).resolve()
     engine = engine or SubprocessStoryAtomEngine()
     project_id = storyatom_project_id(root)
@@ -422,6 +453,31 @@ def run_stage3(
         )
     return engine.run_phases(
         sandbox_root=sandbox, project_id=project_id, phases=STAGE3_PHASES
+    )
+
+
+def run_stage4(
+    project_dir: Path | str,
+    engine: StoryAtomEngine | None = None,
+) -> StoryAtomRunResult:
+    """Stage 4: ``frames`` after the script/beat approval gate."""
+    root = Path(project_dir).resolve()
+    engine = engine or SubprocessStoryAtomEngine()
+    project_id = storyatom_project_id(root)
+    sandbox = sandbox_root(root)
+    sandbox_dir = sandbox / project_id
+    if not (sandbox_dir / "source" / "source_grid.json").is_file():
+        raise StoryAtomStageError(
+            f"stage 4 requires the intaken story-atom sandbox at {sandbox_dir}; "
+            "run stage 1 first"
+        )
+    if not (sandbox_dir / "graph" / "beats.json").is_file():
+        raise StoryAtomStageError(
+            f"stage 4 requires stage-3 beat output at {sandbox_dir / 'graph' / 'beats.json'}; "
+            "run stage 3 first"
+        )
+    return engine.run_phases(
+        sandbox_root=sandbox, project_id=project_id, phases=STAGE4_PHASES
     )
 
 
@@ -471,6 +527,8 @@ __all__ = [
     "project_wiki_slug",
     "run_stage1",
     "run_stage3",
+    "run_stage4",
+    "STAGE4_PHASES",
     "sandbox_root",
     "select_intake_files",
     "storyatom_project_id",

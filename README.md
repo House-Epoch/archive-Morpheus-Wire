@@ -78,6 +78,16 @@ pip install -r requirements.txt
 bin/local-dev.sh
 ```
 
+On Windows, run the ordered launcher from the repository root:
+
+```bat
+bin\local-dev.bat
+```
+
+It starts the Supabase-backed sidecar, live queue worker, gateway, and Studio
+in order. Existing listeners are reused, and process logs are mirrored to the
+Central-Docs project log directory.
+
 `bin/local-dev.sh` starts:
 
 - studio Vite dev server: `http://127.0.0.1:5173`

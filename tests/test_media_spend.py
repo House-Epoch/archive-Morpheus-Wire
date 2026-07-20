@@ -70,6 +70,52 @@ def test_authorization_rejects_underfunding_and_is_plan_idempotent(
     assert replay["authorizationId"] == first["authorizationId"]
 
 
+def test_gate_step_approval_is_spend_approval_and_rebinds_within_ceiling(
+    built_pipeline, tmp_path: Path
+) -> None:
+    """Approving the pipeline step authorizes spend; plan drift rebinds under ceiling."""
+    from pipeline.ensemble.spend import (
+        authorize_spend_for_gate_approval,
+        require_spend_authorization,
+    )
+
+    graph = built_pipeline._graph()
+    plan = build_spend_plan(graph, "references")
+    result = authorize_spend_for_gate_approval(
+        tmp_path,
+        plan,
+        actor_id="00000000-0000-0000-0000-000000000001",
+        gate="skeleton",
+        buffer_multiplier=1.5,
+    )
+    assert result["gateApproval"]["status"] == "authorized"
+    assert result["authorization"]["status"] == "authorized"
+    assert float(result["gateApproval"]["authorizedMaxUsd"]) >= plan.estimated_max_usd
+
+    # Exact plan still passes.
+    assert require_spend_authorization(tmp_path, plan)["planHash"] == plan.plan_hash
+
+    # Simulate Stage-2 preproduction enriching locations (new plan hash) within
+    # the gate-approved ceiling — worker must re-bind rather than hard-fail.
+    grown = graph.model_copy(deep=True)
+    if grown.locations:
+        loc = grown.locations[0]
+        grown.locations[0] = loc.model_copy(
+            update={"description": (loc.description or "") + " Spatially enriched."}
+        )
+    grown_plan = build_spend_plan(grown, "references")
+    if grown_plan.plan_hash == plan.plan_hash:
+        # Force a different authoring payload if description did not move hash.
+        grown.project = grown.project.model_copy(
+            update={"title": (grown.project.title or "Project") + " v2"}
+        )
+        grown_plan = build_spend_plan(grown, "references")
+    assert grown_plan.plan_hash != plan.plan_hash
+    rebound = require_spend_authorization(tmp_path, grown_plan)
+    assert rebound["planHash"] == grown_plan.plan_hash
+    assert float(rebound["authorizedMaxUsd"]) >= grown_plan.estimated_max_usd
+
+
 def test_canary_aggregate_has_hard_ceiling(built_pipeline, tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_CANARY_RUN", "1")
     references = build_spend_plan(built_pipeline._graph(), "references")

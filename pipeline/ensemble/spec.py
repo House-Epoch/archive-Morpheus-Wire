@@ -54,7 +54,7 @@ class AgentPipelineNode:
     label: str
     owners: tuple[str, ...]
     depends_on: tuple[str, ...]
-    execution: Literal["single", "parallel", "fan_out", "mechanical", "render"]
+    execution: Literal["single", "parallel", "fan_out", "mechanical", "render", "storyatom"]
     outputs: tuple[str, ...]
 
 
@@ -75,7 +75,7 @@ class GateContinueContract:
 
 # Story Atom supplies the directing shape (foundation -> enrichment -> scenes ->
 # beats -> frames). Morpheus keeps its graph-v5, SpatialLang, reference-render,
-# six-camera, and scope-media boundaries.
+# frame-authoring, and scope-media boundaries.
 AGENT_PIPELINE: tuple[AgentPipelineNode, ...] = (
     AgentPipelineNode(
         key="source_freeze",
@@ -152,20 +152,20 @@ AGENT_PIPELINE: tuple[AgentPipelineNode, ...] = (
         ),
     ),
     AgentPipelineNode(
-        key="camera_frames",
+        key="frame_images",
         phase=4,
-        label="Mechanical six-camera frames",
-        owners=("frame_validator",),
+        label="Story Atom frame images",
+        owners=("frame", "frame_validator"),
         depends_on=("scene_beats",),
-        execution="mechanical",
-        outputs=("spatial_frame_acts_slices", "act_frames", "camera_views", "timeline_slots"),
+        execution="storyatom",
+        outputs=("frame_descriptions", "frame_images"),
     ),
     AgentPipelineNode(
         key="scope_media",
         phase=5,
         label="Scope-specific media",
         owners=("trailer_cut", "page_batch"),
-        depends_on=("camera_frames",),
+        depends_on=("frame_images",),
         execution="render",
         outputs=("clips_or_pages", "export_plan"),
     ),
@@ -218,9 +218,9 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         gate="timeline",
         studio_gate="timeline",
         approval_key="timelineApprovedAt",
-        stop_after="camera_frames",
+        stop_after="frame_images",
         stop_status="timeline_review",
-        evidence=("six_camera_frames", "selected_timeline_slots"),
+        evidence=("frame_images", "frame_review"),
         continue_operation="video_generation",
         resume_phase=5,
         requires_approved=("outline", "references", "script"),

@@ -109,10 +109,12 @@ from pipeline.storyatom.adapter import (
     package_wiki,
     run_stage1,
     run_stage3,
+    run_stage4,
 )
 from pipeline.storyatom.translate import (
     translate_stage1,
     translate_stage3,
+    translate_stage4,
     write_spatial_degraded_report,
 )
 from pipeline.source_normalization import (
@@ -355,7 +357,6 @@ class EnsemblePipeline:
             self._require_gate("outline")
             self.phase2_entities_and_spatial()
             if auto_approve:
-                self.approve_gate("entity", approval_actor or "automatic-validation")
                 self.approve_gate("references", approval_actor or "automatic-validation")
         if from_phase <= 3 <= through_phase:
             self._require_gate("references")
@@ -868,7 +869,7 @@ class EnsemblePipeline:
         result = run_stage1(self.project_dir, self._storyatom_engine())
         if not result.ok:
             raise StoryAtomError(
-                "story-atom atom_outline (stages world/story/enrich/scenes) failed "
+                "story-atom stage 1 (atom_outline: world/story/enrich/scenes) failed "
                 f"with returncode {result.returncode} "
                 f"(phases: {', '.join(result.phases) or 'intake'}); "
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
@@ -889,7 +890,7 @@ class EnsemblePipeline:
         return self._graph()
 
     def _phase3_storyatom(self) -> NarrativeGraphV5:
-        """Delegate stage 3 (beats/frames) to story-atom.
+        """Delegate stage 3 (beats) to story-atom.
 
         Story-atom authors no SpatialLang acts. When Phase 2 already built a
         native spatial world, that BUILD is preserved (beat acts still start
@@ -932,6 +933,40 @@ class EnsemblePipeline:
         self._save_graph(phase=3)
         self._harvest_storyatom_observability(stage="stage3")
         self._package_storyatom_wiki()
+        return self._graph()
+
+    def _phase4_storyatom(self) -> NarrativeGraphV5:
+        """Delegate stage 4 (frames) to Story Atom after script approval."""
+        graph = self._graph()
+        prior_spatial = graph.spatial_world
+        result = run_stage4(self.project_dir, self._storyatom_engine())
+        if not result.ok:
+            raise StoryAtomError(
+                "story-atom stage 4 failed with returncode "
+                f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
+                f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
+            )
+        translated = translate_stage4(result.sandbox_dir, graph)
+        if translated.beats and not translated.frames:
+            raise StoryAtomError(
+                "story-atom stage 4 completed without authored frame records; "
+                "refusing to continue with synthetic camera slots"
+            )
+        spatial_world = translated.spatial_world
+        if prior_spatial.status == "built" and prior_spatial.construct_ref_map:
+            spatial_world = prior_spatial
+        elif not spatial_world.registry_hash:
+            spatial_world = spatial_world.model_copy(
+                update={"registry_hash": load_registry().sha256}
+            )
+        self.graph = translated.model_copy(
+            update={
+                "spatial_world": spatial_world,
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[4]),
+            }
+        )
+        self._save_graph(phase=4)
+        self._harvest_storyatom_observability(stage="stage4")
         return self._graph()
 
     def _harvest_storyatom_observability(self, *, stage: str) -> None:
@@ -1656,7 +1691,10 @@ class EnsemblePipeline:
         auto_curate_timeline: bool = True,
         run_validator: bool = False,
     ) -> NarrativeGraphV5:
-        """Solve native frames, degrading to description coverage on spatial failure."""
+        """Author frames, then render them natively, with spatial fallback."""
+
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            return self._phase4_storyatom()
 
         try:
             return self._phase4_frames_impl(

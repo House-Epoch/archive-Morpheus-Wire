@@ -127,6 +127,12 @@ export interface CreativeOutlineBible {
   cast: Record<string, unknown>[];
   locations: Record<string, unknown>[];
   props: Record<string, unknown>[];
+  narratives?: Array<{
+    id: string;
+    title: string;
+    description: string;
+    eventIds?: string[];
+  }>;
   summary: CreativeOutlineSummary;
   warnings?: string[];
   artifactPaths?: Record<string, string>;
@@ -162,7 +168,7 @@ export interface OutlineFrame {
   beatOrdinal?: number;
   isBeat?: boolean;
   candidateFrameIds?: string[];
-  cameraCount?: number;
+  frameCount?: number;
   description?: string;
   camera?: string;
   shotTypeTag?: string;
@@ -388,7 +394,7 @@ export interface TimelineFrame {
   id: string;
   storyboardId: string;
   sceneId?: string;
-  /** Stable semantic group for the six deterministic camera alternatives. */
+  /** Stable semantic group for authored Story Atom frames. */
   beatId?: string;
   sceneOrdinal?: number;
   beatOrdinal?: number;
@@ -435,7 +441,7 @@ export interface BeatFrameSet {
   frameIds: string[];
   frames: TimelineFrame[];
   selectedFrameId: string | null;
-  expectedFrameCount: 6;
+  expectedFrameCount: number;
   readyFrameCount: number;
   boardApproved: boolean;
   ready: boolean;

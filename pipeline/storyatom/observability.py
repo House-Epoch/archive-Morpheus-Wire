@@ -240,7 +240,7 @@ def harvest_storyatom_usage(
         if not isinstance(raw, dict):
             summary["skipped"] += 1
             continue
-        # Stable identity for de-dupe across stage 1 + stage 3 harvests.
+        # Stable identity for de-dupe across repeated stage 1/3/4 harvests.
         identity = str(
             raw.get("response_id")
             or raw.get("request_id")

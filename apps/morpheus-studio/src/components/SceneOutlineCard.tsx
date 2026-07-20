@@ -221,7 +221,7 @@ export function SceneOutlineCard({
           )}
           {scene.frames?.length && !compact ? (
             <div className="scene-card-field scene-card-frame-field">
-                <span className="scene-card-label">{directBeatCount ? 'Beats · 6 camera angles each' : 'Frames'}</span>
+                <span className="scene-card-label">{directBeatCount ? 'Beat details' : 'Frames'}</span>
               <div className="scene-card-frame-list">
                 {scene.frames.map((frame) => {
                   const castList = frame.cast?.map((castId) => {

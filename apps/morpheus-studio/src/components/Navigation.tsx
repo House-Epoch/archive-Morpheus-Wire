@@ -5,6 +5,8 @@ import { bridgeService } from '../services';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
   ChevronLeft,
+  Activity,
+  HelpCircle,
   Loader2,
   LogOut,
   Newspaper,
@@ -23,7 +25,6 @@ import { workerStatusUnavailable } from './workerActivityState';
 import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
-  GENERATING_PROJECT_STATUSES,
   checkpointLabelForGate,
   continueTitleForGate,
   type WorkflowGate,
@@ -440,7 +441,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                         : continueGate
                           ? finalFramesReady
                             ? continueTitleForGate(continueGate)
-                            : `${beatFrameSets.filter((beatSet) => beatSet.ready).length}/${beatFrameSets.length} beats have six committed frames and a timeline hero`
+                            : `${beatFrameSets.filter((beatSet) => beatSet.ready).length}/${beatFrameSets.length} beats have all authored frame images and a timeline hero`
                           : undefined
                   }
                   onClick={handleProgressButtonClick}

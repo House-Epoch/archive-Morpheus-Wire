@@ -101,9 +101,12 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
     # Pre-graph (phase 1 skeleton) projects have frames only in frame_intent.json.
     # Without this fallback the UI/admin counters stay at 0 despite a valid skeleton.
     frame_count = max(graph_frame_count, manifest_frame_count, frame_intent_count)
-    expected_frame_count = max(
-        int(artifact_progress.get("expectedFrameCount") or 0),
-        frame_count,
+    # Direct graph-v5 owns the authored frame count. Do not retain a stale
+    # legacy six-per-beat expectation after Story Atom phase 3 clears frames.
+    expected_frame_count = (
+        frame_count
+        if isinstance(graph.get("frames"), dict)
+        else max(int(artifact_progress.get("expectedFrameCount") or 0), frame_count)
     )
     graph_scene_count = len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0
     graph_beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}

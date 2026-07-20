@@ -24,7 +24,7 @@ PHASE_NAMES = {
     2: "Spatial Scene Plan",
     3: "Spatial Scene Graph",
     4: "Entity References",
-    5: "Spatial Camera Frames",
+    5: "Story Atom Frame Images",
     6: "Film Render",
     7: "Film Export",
 }

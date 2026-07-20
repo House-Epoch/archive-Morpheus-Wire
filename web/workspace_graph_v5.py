@@ -245,7 +245,7 @@ def project_graph_v5_for_workspace(
         beat = beats.get(beat_id, {})
         scene = scenes.get(str(item.get("scene_id") or beat.get("scene_id") or ""), {})
         camera = item.get("camera") if isinstance(item.get("camera"), dict) else {}
-        camera_ordinal = int(item.get("camera_ordinal") or 0)
+        source_ordinal = int(item.get("source_ordinal") or 0)
         visible = list(item.get("visible_entity_ids") or [])
         return {
             **item,
@@ -253,12 +253,13 @@ def project_graph_v5_for_workspace(
             "sequence_index": (
                 int(scene.get("ordinal") or 0) * 1_000_000
                 + int(beat.get("ordinal") or 0) * 1_000
-                + camera_ordinal
+                + source_ordinal
             ),
             "scene_ordinal": int(scene.get("ordinal") or 0),
             "beat_ordinal": int(beat.get("ordinal") or 0),
             "camera_role": camera.get("role") or "",
-            "camera_ordinal": camera_ordinal,
+            "camera_ordinal": int(item.get("camera_ordinal") or 0),
+            "source_ordinal": source_ordinal,
             "cast_visible": [
                 {"cast_id": entity_id, "frame_role": "visible"}
                 for entity_id in visible
@@ -272,7 +273,7 @@ def project_graph_v5_for_workspace(
             "dialogue_ids": list(beat.get("dialogue_ids") or []),
             "narrative_beat": beat.get("resolving_action") or beat.get("initial_action") or "",
             "action_summary": beat.get("resolving_action") or "",
-            "shot_description": camera.get("framing_notes", ""),
+            "shot_description": item.get("image_prompt") or camera.get("framing_notes", ""),
             "composed_image_path": item.get("image_artifact_id") or "",
         }
 
@@ -323,7 +324,7 @@ def project_graph_v5_for_workspace(
                 str(item.get("scene_id") or ""),
                 beat_ordinals.get(str(item.get("beat_id") or ""), _LAST),
                 str(item.get("beat_id") or ""),
-                int(item.get("camera_ordinal") or 0),
+                int(item.get("source_ordinal") or item.get("camera_ordinal") or 0),
             ),
         )
         if item.get("frame_id")
@@ -381,7 +382,7 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
         if isinstance(frame, dict) and frame.get("frame_id"):
             frames_by_beat.setdefault(str(frame.get("beat_id") or ""), []).append(frame)
     for candidates in frames_by_beat.values():
-        candidates.sort(key=lambda item: int(item.get("camera_ordinal") or 0))
+        candidates.sort(key=lambda item: int(item.get("source_ordinal") or item.get("camera_ordinal") or 0))
 
     items: list[dict[str, Any]] = []
     scenes = sorted(
@@ -431,7 +432,7 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                         for frame in frames_by_beat.get(str(beat.get("beat_id") or ""), [])
                         if frame.get("frame_id")
                     ],
-                    "cameraCount": 6,
+                    "frameCount": len(frames_by_beat.get(str(beat.get("beat_id") or ""), [])),
                     "description": initial,
                     "actionSummary": resolving or initial,
                     "narrativeBeat": initial,
