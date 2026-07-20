@@ -46,9 +46,11 @@
                     { "type": "null" },
                     {
                       "type": "object",
+                      "required": ["sub_location"],
                       "properties": {
                         "sub_location": {
                           "type": "object",
+                          "required": ["name"],
                           "properties": {
                             "id": { "type": ["string", "null"] },
                             "name": { "type": "string" }
@@ -63,9 +65,11 @@
                     { "type": "null" },
                     {
                       "type": "object",
+                      "required": ["sub_location"],
                       "properties": {
                         "sub_location": {
                           "type": "object",
+                          "required": ["name"],
                           "properties": {
                             "id": { "type": ["string", "null"] },
                             "name": { "type": "string" }

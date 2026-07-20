@@ -50,19 +50,47 @@ class ExcerptSystemTests(unittest.TestCase):
         self.assertIn("TARGET dialogue here", text)
         self.assertNotIn(ref.token, text)
 
-    def test_harvest_coord_object_stamps_token_and_text(self) -> None:
+    def test_register_does_not_overwrite_different_excerpt(self) -> None:
+        reg = ExcerptRegistry()
+        a = reg.register("dg", [1, 0], [1, 5], token="dg:01")
+        b = reg.register("dg", [3, 0], [3, 5], token="dg:01")
+        self.assertEqual(a.token, "dg:01")
+        self.assertNotEqual(b.token, "dg:01")
+        self.assertEqual(reg.get("dg:01").in_coord[0], 1)
+
+    def test_harvest_stamps_coords_without_expanding_prose(self) -> None:
+        from storyatom.ingest.excerpts import harvest_and_stamp
+
         blob = {
             "dialogue": [
                 {"in": [3, 0], "out": [3, 10], "cat": "dg"},
             ],
-            "note": "see ds:L1",
+            "source_excerpt": "ds:L3",
+            "note": "see ds:L1 for more",
+        }
+        stamped, reg = harvest_and_stamp(blob)
+        self.assertTrue(reg.entries)
+        dg = stamped["dialogue"][0]
+        self.assertTrue(str(dg.get("token", "")).startswith("dg:"))
+        self.assertEqual(dg.get("in"), [3, 0])
+        # Bare token field becomes machine-readable object (not expanded prose)
+        se = stamped["source_excerpt"]
+        self.assertIsInstance(se, dict)
+        self.assertEqual(se.get("in"), [3, 0])
+        self.assertNotIn("TARGET", str(se))
+        # Embedded tokens in longer prose stay as-is mid-pipeline
+        self.assertIn("ds:L1", stamped["note"])
+
+    def test_package_expand_resolves_text(self) -> None:
+        blob = {
+            "dialogue": [
+                {"in": [3, 0], "out": [3, 10], "cat": "dg"},
+            ],
+            "source_excerpt": "ds:L3",
         }
         expanded, reg = harvest_and_expand(blob, self.grid)
         self.assertTrue(reg.entries)
-        dg = expanded["dialogue"][0]
-        self.assertTrue(str(dg.get("token", "")).startswith("dg:"))
-        self.assertIn("TARGET", dg.get("text") or "")
-        self.assertIn("alpha line", expanded["note"])
+        self.assertIn("TARGET", expanded["dialogue"][0].get("text") or "")
 
     def test_grid_excerpt_line_bounds_string(self) -> None:
         self.assertEqual(SourceGrid.excerpt_line_bounds("sn:L2-L4"), (2, 4))

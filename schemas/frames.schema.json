@@ -24,6 +24,7 @@
           "type": "array",
           "items": {
             "type": "object",
+            "required": ["cast_id"],
             "properties": {
               "cast_id": { "type": "string" },
               "age_id": { "type": ["string", "null"] },
@@ -53,6 +54,7 @@
           "type": "array",
           "items": {
             "type": "object",
+            "required": ["prop_id"],
             "properties": {
               "prop_id": { "type": "string" },
               "state_id": { "type": ["string", "null"] },

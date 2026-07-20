@@ -9,8 +9,7 @@ Shape your output from neighbor sensitivities and the beat/event details provide
   - interaction_with: cast / environment / prop
 - **what props are visible** (`prop_state`)
 - **camera position**: angle, focus, focal length
-- difference from last frame (altered angle, zoom, or focus)
-- composition based on the beat details
+- composition based on the beat details; when **prior-frame or previous_event context is supplied**, note meaningful composition changes (angle/zoom/focus/blocking). If no prior visual context is available, stage the shot self-contained without inventing an unseen previous frame.
 
 Mention all visible cast by their names. Use terse objective visual language for entity blocking.
 

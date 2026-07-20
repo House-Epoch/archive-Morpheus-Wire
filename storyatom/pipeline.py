@@ -158,16 +158,19 @@ class PipelineOrchestrator:
         self.project.write_json(P.SOURCE_EXCERPTS, registry.to_dict())
 
     def _harvest_excerpts(self, *blobs: Any):
-        """Register short tokens + stamp resolved text onto excerpt edges; persist registry."""
-        from storyatom.ingest.excerpts import harvest_and_expand
+        """Register short tokens and stamp coords — do not expand to prose mid-pipeline.
+
+        Expansion happens at package/coalesce so later phases still receive coordinate edges.
+        """
+        from storyatom.ingest.excerpts import harvest_and_stamp
 
         reg = self._load_excerpt_registry()
-        grid = self._grid()
         out: list[Any] = []
         for blob in blobs:
-            expanded, reg = harvest_and_expand(blob, grid, reg)
-            out.append(expanded)
-        self._save_excerpt_registry(reg)
+            stamped, reg = harvest_and_stamp(blob, reg)
+            out.append(stamped)
+        # Persist registry without requiring resolved text yet
+        self.project.write_json(P.SOURCE_EXCERPTS, reg.to_dict())
         return out[0] if len(out) == 1 else out
 
     @staticmethod
@@ -534,22 +537,32 @@ class PipelineOrchestrator:
             from storyatom.graph.normalize import normalize_location_enrichment
 
             if scaffolds:
+                # Seed from World scaffolds so failed enrich calls still retain id/name
+                by_key: dict[tuple[str, str], dict[str, Any]] = {}
+                for zone, sub in scaffolds:
+                    key_id = str(sub.get("id") or sub.get("name") or "")
+                    by_key[(zone, key_id)] = {
+                        "id": sub.get("id"),
+                        "name": sub.get("name"),
+                    }
+
                 # Northstar: parallel fan-out per World-declared sub_location
                 sub_results = await asyncio.gather(
                     *[one_subloc(loc, zone, sub) for zone, sub in scaffolds],
                     return_exceptions=True,
                 )
-                interior_subs: list[dict[str, Any]] = []
-                exterior_subs: list[dict[str, Any]] = []
-                for item in sub_results:
+                for idx, item in enumerate(sub_results):
+                    zone, sub = scaffolds[idx]
+                    key_id = str(sub.get("id") or sub.get("name") or "")
                     if isinstance(item, Exception):
-                        log.warning("Sub-location enrich failure for %s: %s", lid, item)
+                        log.warning("Sub-location enrich failure for %s/%s: %s", lid, key_id, item)
+                        # keep scaffold entry already seeded
                         continue
-                    zone, _sid, merged = item
-                    if zone == "interior":
-                        interior_subs.append(merged)
-                    else:
-                        exterior_subs.append(merged)
+                    z, _sid, merged = item
+                    by_key[(z, str(merged.get("id") or key_id))] = merged
+
+                interior_subs = [v for (z, _), v in by_key.items() if z == "interior"]
+                exterior_subs = [v for (z, _), v in by_key.items() if z == "exterior"]
                 data = {
                     "location_id": lid,
                     "scale": loc.get("scale") or {"enum": None, "custom": None},
@@ -557,10 +570,10 @@ class PipelineOrchestrator:
                     "exterior": _zone_block(exterior_subs),
                     "notes": "Phase 3 per-sub_location enrichment (northstar)",
                 }
-                # Boolean no from World: keep null even if model invented nothing
-                if loc.get("interior") is None and not interior_subs:
+                # Boolean no from World: keep null
+                if loc.get("interior") is None:
                     data["interior"] = None
-                if loc.get("exterior") is None and not exterior_subs:
+                if loc.get("exterior") is None:
                     data["exterior"] = None
                 data = normalize_location_enrichment(data, loc)
             else:

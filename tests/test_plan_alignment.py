@@ -308,6 +308,15 @@ class PlanAlignmentTests(unittest.TestCase):
         )
         self.assertEqual(ent["main_locations"], ["loc_3"])
 
+        ent_obj = normalize_scene_entities(
+            {
+                "cast_age_state": [{"cast_id": "cast_1"}],
+                "main_location": {"id": "loc_3", "name": "Room"},
+                "prop_state": [{"prop_id": "prop_1"}],
+            }
+        )
+        self.assertEqual(ent_obj["main_locations"], ["loc_3"])
+
     def test_world_genotype_color_nesting(self) -> None:
         doc = normalize_world_doc(
             {

@@ -470,30 +470,39 @@ def normalize_scene_entities(entities: Any, remarks: list[dict[str, Any]] | None
     if loc_raw is None:
         loc_raw = e.get("location")
     locations: list[str] = []
+
+    def _append_loc_id(item: Any) -> None:
+        if isinstance(item, str) and item.startswith("loc_"):
+            if item not in locations:
+                locations.append(item)
+        elif isinstance(item, dict):
+            lid = item.get("id") or item.get("location_id") or item.get("main_location_id")
+            if lid and str(lid).startswith("loc_") and str(lid) not in locations:
+                locations.append(str(lid))
+
     if isinstance(loc_raw, list):
         for item in loc_raw:
-            if isinstance(item, str) and item.startswith("loc_"):
-                locations.append(item)
-            elif isinstance(item, dict) and str(item.get("id") or item.get("location_id") or "").startswith("loc_"):
-                locations.append(str(item.get("id") or item.get("location_id")))
+            _append_loc_id(item)
     elif isinstance(loc_raw, str) and loc_raw.startswith("loc_"):
         locations = [loc_raw]
+    elif isinstance(loc_raw, dict):
+        # Schema allows main_location object alias: {"id":"loc_3","name":"Room"}
+        _append_loc_id(loc_raw)
 
     # Sub-locations (plan: main_location → sub_location on scene entities)
     sub_raw = e.get("sub_locations")
     if sub_raw is None:
         sub_raw = e.get("sub_location")
-    # Nested under main_location object(s)
-    if sub_raw is None and isinstance(e.get("main_location"), dict):
+    # Nested under main_location object(s) — always capture loc id from object form
+    if isinstance(e.get("main_location"), dict):
         ml = e.get("main_location") or {}
-        if ml.get("sub_location") or ml.get("sub_locations"):
+        _append_loc_id(ml)
+        if sub_raw is None and (ml.get("sub_location") or ml.get("sub_locations")):
             sub_raw = ml.get("sub_locations") if ml.get("sub_locations") is not None else {
                 "main_location_id": ml.get("id") or ml.get("location_id") or ml.get("main_location_id"),
                 "sub_location": ml.get("sub_location"),
                 "zone": ml.get("zone"),
             }
-            if ml.get("id") and str(ml.get("id")).startswith("loc_") and str(ml.get("id")) not in locations:
-                locations.append(str(ml.get("id")))
     sub_locations = normalize_scene_sub_locations(sub_raw, main_locations=locations)
     # Pull main ids from sub_location pointers
     for sub in sub_locations:
@@ -1404,7 +1413,7 @@ def normalize_story_narrative_edges(edges: Any) -> dict[str, Any]:
     if e.get("props") is not None:
         e["props"] = normalize_prop_state_list(e.get("props"))
 
-    # Excerpt edges (dg/lr/sn/ds) — keep if present
+    # Excerpt edges (dg/lr/sn/ds) — normalize present keys only (do not invent null scene)
     for key in ("dialogue", "lore", "description"):
         if key not in e:
             e[key] = []
@@ -1412,8 +1421,9 @@ def normalize_story_narrative_edges(edges: Any) -> dict[str, Any]:
             e[key] = []
         elif not isinstance(e[key], list):
             e[key] = [e[key]]
-    if "scene" not in e:
-        e["scene"] = None
+    # scene may be object, array, or sn token string — leave absent if not provided
+    if "scene" in e and e["scene"] is None:
+        del e["scene"]
 
     return e
 
@@ -1449,13 +1459,23 @@ def _scaffold_sub_locations_phase1(zone_raw: Any) -> dict[str, Any] | None:
     """Phase 1 world output: keep only sub_location id+name scaffolds (strip views)."""
     if _zone_absent(zone_raw):
         return None
+    # Boolean yes without payload: keep empty shell so zone is not dropped
+    if zone_raw is True:
+        return {"sub_locations": []}
+    if isinstance(zone_raw, str):
+        text = zone_raw.strip()
+        if not text or text.lower() in {"n/a", "na", "no", "none", "null", "false"}:
+            return None
+        # Free-text yes → empty shell (enrich invents sublocs)
+        return {"sub_locations": []}
     if not isinstance(zone_raw, dict):
         return None
     candidates = zone_raw.get("sub_locations")
     if candidates is None:
         candidates = zone_raw.get("sub_location")
     if candidates is None:
-        return None
+        # Dict marked applicable without list → empty shell
+        return {"sub_locations": []}
     if isinstance(candidates, dict):
         candidates = [candidates]
     if not isinstance(candidates, list):

@@ -130,9 +130,43 @@ class ExcerptRegistry:
                     text=str(existing.get("text") or text or ""),
                     field=existing.get("field"),
                 )
-        tok = token or self._next_token(cat)
-        if not tok.lower().startswith(cat + ":"):
-            tok = self._next_token(cat)
+        tok = token or ""
+        if tok and not tok.lower().startswith(cat + ":"):
+            tok = ""
+        # Never overwrite an existing token that points at a different excerpt
+        while True:
+            if not tok:
+                tok = self._next_token(cat)
+            existing_tok = self.entries.get(tok) or self.entries.get(tok.lower())
+            if existing_tok is None:
+                break
+            same = (
+                existing_tok.get("cat") == cat
+                and existing_tok.get("in") == inn
+                and existing_tok.get("out") == out
+                and (existing_tok.get("field") or None) == (field or None)
+            )
+            # Unresolved placeholders [0,0] must not collide-merge unrelated excerpts
+            unresolved = inn == [0, 0] and out == [0, 0]
+            if same and not unresolved:
+                if text and not existing_tok.get("text"):
+                    existing_tok["text"] = text
+                return ExcerptRef(
+                    cat=cat,
+                    in_coord=list(existing_tok["in"]),
+                    out_coord=list(existing_tok["out"]),
+                    token=str(existing_tok.get("token") or tok),
+                    text=str(existing_tok.get("text") or text or ""),
+                    field=existing_tok.get("field"),
+                )
+            # Collision with a different excerpt — allocate a fresh unique token
+            tok = ""
+        # Keep counters ahead of explicit tokens like dg:99
+        try:
+            n = int(str(tok).split(":", 1)[1])
+            self.counters[cat] = max(int(self.counters.get(cat) or 0), n)
+        except (IndexError, ValueError):
+            pass
         ref = ExcerptRef(
             cat=cat,
             in_coord=inn,
@@ -198,25 +232,16 @@ class ExcerptRegistry:
                 entry["text"] = grid.resolve_range(bounds[0], bounds[1])
 
     def harvest(self, obj: Any, *, default_cat: str = "ds") -> list[ExcerptRef]:
-        """Find coordinate excerpts / tokens in a graph blob and register them."""
+        """Find coordinate excerpts / tokens in a graph blob and register them (in-place stamp)."""
         found: list[ExcerptRef] = []
 
         def walk(value: Any, hint_cat: str | None = None) -> None:
             if isinstance(value, dict):
-                # Categorized key containers
-                cat_from_key = None
-                for k, v in value.items():
-                    lk = str(k).lower()
-                    if lk in CATEGORIES or lk in CATEGORY_ALIASES:
-                        cat_from_key = normalize_category(lk)
-                    elif lk in ("excerpts", "edges", "source_excerpt", "excerpt"):
-                        cat_from_key = hint_cat
-                # This dict is itself an excerpt?
                 ref = coerce_excerpt_dict(value, default_cat=hint_cat or default_cat, registry=self)
-                if ref:
-                    if not ref.text:
-                        # leave empty; fill_texts later
-                        pass
+                if ref and (value.get("in") is not None or value.get("out") is not None or value.get("token")):
+                    # Skip unresolved registry-only placeholders with no coords
+                    if ref.in_coord == [0, 0] and ref.out_coord == [0, 0] and not value.get("in"):
+                        return
                     registered = self.register(
                         ref.cat,
                         ref.in_coord,
@@ -226,9 +251,11 @@ class ExcerptRegistry:
                         token=ref.token or None,
                     )
                     found.append(registered)
-                    # stamp token back for callers who hold the same dict
                     value.setdefault("token", registered.token)
                     value.setdefault("cat", registered.cat)
+                    if registered.in_coord != [0, 0] or registered.out_coord != [0, 0]:
+                        value.setdefault("in", list(registered.in_coord))
+                        value.setdefault("out", list(registered.out_coord))
                     return
                 for k, v in value.items():
                     lk = str(k).lower()
@@ -239,28 +266,53 @@ class ExcerptRegistry:
                         next_hint = "dg"
                     elif lk in ("lore",):
                         next_hint = "lr"
-                    elif lk in ("scene", "source_excerpt") and isinstance(v, dict):
-                        next_hint = "sn"
+                    elif lk in ("scene", "source_excerpt"):
+                        next_hint = "sn" if isinstance(v, (dict, str)) else next_hint
                     elif lk in ("description", "description_edges"):
                         next_hint = "ds"
+                    # Convert bare token string fields → coordinate objects (keep machine-readable)
+                    if isinstance(v, str) and _TOKEN_RE.fullmatch(v.strip()):
+                        parsed = parse_excerpt_token(v.strip(), self)
+                        if parsed and not (parsed.in_coord == [0, 0] and parsed.out_coord == [0, 0] and not parsed.token):
+                            registered = self.register(
+                                parsed.cat or (next_hint or default_cat),
+                                parsed.in_coord,
+                                parsed.out_coord,
+                                text="",
+                                field=parsed.field,
+                                token=parsed.token or None,
+                            )
+                            found.append(registered)
+                            value[k] = {
+                                "cat": registered.cat,
+                                "token": registered.token,
+                                "in": list(registered.in_coord),
+                                "out": list(registered.out_coord),
+                            }
+                            continue
                     walk(v, next_hint)
             elif isinstance(value, list):
-                for item in value:
+                for i, item in enumerate(value):
+                    if isinstance(item, str) and _TOKEN_RE.fullmatch(item.strip()):
+                        parsed = parse_excerpt_token(item.strip(), self)
+                        if parsed and not (parsed.in_coord == [0, 0] and parsed.out_coord == [0, 0] and not parsed.token):
+                            registered = self.register(
+                                parsed.cat or (hint_cat or default_cat),
+                                parsed.in_coord,
+                                parsed.out_coord,
+                                text="",
+                                field=parsed.field,
+                                token=parsed.token or None,
+                            )
+                            found.append(registered)
+                            value[i] = {
+                                "cat": registered.cat,
+                                "token": registered.token,
+                                "in": list(registered.in_coord),
+                                "out": list(registered.out_coord),
+                            }
+                            continue
                     walk(item, hint_cat)
-            elif isinstance(value, str):
-                for m in _TOKEN_RE.finditer(value):
-                    tok = m.group(0)
-                    parsed = parse_excerpt_token(tok, self)
-                    if parsed:
-                        registered = self.register(
-                            parsed.cat,
-                            parsed.in_coord,
-                            parsed.out_coord,
-                            text=parsed.text,
-                            field=parsed.field,
-                            token=parsed.token or None,
-                        )
-                        found.append(registered)
 
         walk(obj)
         return found
@@ -415,16 +467,29 @@ def expand_excerpts_in_obj(
     return obj
 
 
+def harvest_and_stamp(
+    obj: Any,
+    registry: ExcerptRegistry | None = None,
+) -> tuple[Any, ExcerptRegistry]:
+    """Register tokens and stamp machine-readable coords — do NOT expand to prose.
+
+    Used mid-pipeline so later phases still get coordinate edges for `_source_excerpt_grid`.
+    """
+    reg = registry or ExcerptRegistry()
+    reg.harvest(obj)
+    return obj, reg
+
+
 def harvest_and_expand(
     obj: Any,
     grid: SourceGrid,
     registry: ExcerptRegistry | None = None,
 ) -> tuple[Any, ExcerptRegistry]:
-    """Harvest coordinate edges, register short tokens, fill text, expand strings."""
+    """Harvest + expand tokens to resolved source text (package/coalesce only)."""
     reg = registry or ExcerptRegistry()
     reg.harvest(obj)
     reg.fill_texts(grid)
-    expanded = expand_excerpts_in_obj(obj, grid, reg)
+    expanded = expand_excerpts_in_obj(obj, grid, reg, replace_tokens_in_strings=True)
     reg.fill_texts(grid)
     return expanded, reg
 
@@ -435,6 +500,6 @@ def format_excerpt_system_help() -> str:
         "- Categories: dg=dialogue, lr=lore, sn=scene range, ds=description/action.\n"
         "- Prefer coordinate objects: {\"in\":[line,indent],\"out\":[line,indent],\"cat\":\"dg\"}.\n"
         "- Short ASCII forms also accepted: dg:L12-L14, ds:L3, lr:[10,0]-[12,5], or registry tokens dg:01.\n"
-        "- The pipeline mechanically resolves tokens to source text and stamps `text` + `token` on edges.\n"
+        "- Mid-pipeline keeps tokens/coords machine-readable; package expands them to source text.\n"
         "- Use tokens to point at source without pasting long quotes; still write required staging prose fields."
     )

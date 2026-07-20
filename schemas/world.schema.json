@@ -52,34 +52,34 @@
           "name": { "type": "string" },
           "description": { "type": "string" },
           "interior": {
-            "description": "null/false/n/a when no interior; else {sub_locations:[{id,name,north_view,west_view,east_view,south_view}]}",
+            "description": "Phase 1: null/false when no interior; else {sub_locations:[{id,name}]} scaffolds only (views filled in Phase 3)",
             "oneOf": [
               { "type": "null" },
-              { "type": "boolean", "const": false },
+              { "type": "boolean" },
               { "type": "string" },
               {
                 "type": "object",
                 "properties": {
                   "sub_locations": {
                     "type": "array",
-                    "items": { "$ref": "#/$defs/sub_location" }
+                    "items": { "$ref": "#/$defs/sub_location_scaffold" }
                   }
                 }
               }
             ]
           },
           "exterior": {
-            "description": "null/false/n/a when no exterior; else {sub_locations:[...]}",
+            "description": "Phase 1: null/false when no exterior; else {sub_locations:[{id,name}]} scaffolds only",
             "oneOf": [
               { "type": "null" },
-              { "type": "boolean", "const": false },
+              { "type": "boolean" },
               { "type": "string" },
               {
                 "type": "object",
                 "properties": {
                   "sub_locations": {
                     "type": "array",
-                    "items": { "$ref": "#/$defs/sub_location" }
+                    "items": { "$ref": "#/$defs/sub_location_scaffold" }
                   }
                 }
               }
@@ -234,17 +234,14 @@
         "out": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
       }
     },
-    "sub_location": {
+    "sub_location_scaffold": {
       "type": "object",
-      "required": ["name", "north_view", "west_view", "east_view", "south_view"],
+      "required": ["id", "name"],
       "properties": {
         "id": { "type": "string" },
-        "name": { "type": "string" },
-        "north_view": { "type": "string" },
-        "west_view": { "type": "string" },
-        "east_view": { "type": "string" },
-        "south_view": { "type": "string" }
-      }
+        "name": { "type": "string" }
+      },
+      "description": "Phase 1 scaffold only — directional views are filled by Phase 3 Location enrich"
     }
   }
 }

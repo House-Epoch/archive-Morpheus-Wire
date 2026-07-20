@@ -168,7 +168,7 @@ class SourceGrid:
         try:
             if excerpt.get("start") is not None and excerpt.get("end") is not None:
                 a, b = int(excerpt["start"]), int(excerpt["end"])
-                if a <= 0 and b <= 0:
+                if a <= 0 or b <= 0:
                     return None
                 return (min(a, b), max(a, b))
             inn = excerpt.get("in")
@@ -185,7 +185,7 @@ class SourceGrid:
                 b = int(out)
             else:
                 b = a
-            if a <= 0 and b <= 0:
+            if a <= 0 or b <= 0:
                 return None
             return (min(a, b), max(a, b))
         except (TypeError, ValueError, IndexError):

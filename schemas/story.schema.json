@@ -82,10 +82,11 @@
                 "type": "array"
               },
               "scene": {
-                "description": "sn: full scene range excerpt(s) for this narrative",
+                "description": "sn: full scene range excerpt(s) or registry token string (sn:01)",
                 "oneOf": [
                   { "type": "object" },
-                  { "type": "array" }
+                  { "type": "array" },
+                  { "type": "string" }
                 ]
               },
               "description": {
