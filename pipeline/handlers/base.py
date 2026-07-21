@@ -391,7 +391,7 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     """
     inp = dict(base_input)
 
-    if model == "google/nano-banana-2":
+    if model in {"google/nano-banana-2", "google/nano-banana-2-lite"}:
         inp.pop("safety_filter_level", None)
         inp.pop("allow_fallback_model", None)
 

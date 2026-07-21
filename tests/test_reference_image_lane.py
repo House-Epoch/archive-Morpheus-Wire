@@ -47,8 +47,8 @@ def _img2img_input() -> dict:
     }
 
 
-def test_adapt_keeps_image_input_for_nano_banana_2() -> None:
-    adapted = adapt_input_for_model("google/nano-banana-2", _img2img_input())
+def test_adapt_keeps_image_input_for_nano_banana_2_lite() -> None:
+    adapted = adapt_input_for_model("google/nano-banana-2-lite", _img2img_input())
     assert adapted["image_input"] == ["data:image/png;base64,AAA"]
     assert adapted["resolution"] == "1K"
     assert adapted["aspect_ratio"] == "9:16"
@@ -81,7 +81,7 @@ def test_adapt_drops_image_input_for_p_image() -> None:
 def test_cast_state_img2img_route_is_nano_banana_only() -> None:
     route = MODEL_ROUTES["cast_state_img2img"]
     assert [route.primary, *route.fallback] == [
-        "google/nano-banana-2",
+        "google/nano-banana-2-lite",
         "google/nano-banana-pro",
     ]
     # Live-action states still upscale like base composites.
@@ -93,7 +93,7 @@ def test_cast_state_img2img_route_is_nano_banana_only() -> None:
 
 def test_location_grid_routes_to_nano_banana_chain() -> None:
     route = MODEL_ROUTES["location_grid"]
-    assert route.primary == "google/nano-banana-2"
+    assert route.primary == "google/nano-banana-2-lite"
     assert route.fallback == ["google/nano-banana-pro"]
     spec = RESOLUTION_SPECS["location_grid"]
     assert spec.aspect_ratio == "16:9"
@@ -112,7 +112,7 @@ def _capture_cast_handler(record: dict) -> CastImageHandler:
         record["pred_input"] = dict(pred_input)
         record["metadata"] = dict(generation_metadata or {})
         return {"id": "pred_1", "status": "succeeded", "output": "https://x/y.png"}, (
-            "google/nano-banana-2" if route_key == "cast_state_img2img" else "prunaai/p-image"
+            "google/nano-banana-2-lite" if route_key == "cast_state_img2img" else "google/nano-banana-2-lite"
         )
 
     async def fake_download(url: str, output_path: Path) -> Path:
@@ -152,7 +152,7 @@ def test_cast_state_render_routes_img2img_with_base_and_explicit_output(tmp_path
 
     assert result.success is True
     assert result.image_path == variant and variant.exists()
-    assert result.model_used == "google/nano-banana-2"
+    assert result.model_used == "google/nano-banana-2-lite"
     # The base composite the state was conditioned on is untouched.
     assert base.read_bytes() == _png_bytes()
     assert record["route_key"] == "cast_state_img2img"
@@ -294,7 +294,7 @@ def test_location_grid_handler_runs_nano_banana_chain(tmp_path: Path, monkeypatc
             "id": "pred_grid",
             "status": "succeeded",
             "output": ["https://x/grid.png"],
-        }, "google/nano-banana-2"
+        }, "google/nano-banana-2-lite"
 
     async def fake_download(url: str, output_path: Path) -> Path:
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -316,7 +316,7 @@ def test_location_grid_handler_runs_nano_banana_chain(tmp_path: Path, monkeypatc
     )
 
     assert output.success is True
-    assert output.model_used == "google/nano-banana-2"
+    assert output.model_used == "google/nano-banana-2-lite"
     assert output.resolution == "1K"
     assert record["route_key"] == "location_grid"
     pred = record["pred_input"]

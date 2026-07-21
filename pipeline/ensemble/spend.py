@@ -53,6 +53,27 @@ def spend_authorization_required() -> bool:
     return _truthy("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION", default=True)
 
 
+def _path_for_io(path: Path) -> Path:
+    """Return a Windows long-path form for deeply nested local projects.
+
+    Auth files include the full 64-character plan hash. With the per-user
+    project owner/id hierarchy used by local-dev, that can exceed the legacy
+    Windows MAX_PATH limit even though the parent directory exists. Python
+    reports that case as ``FileNotFoundError``. The extended path prefix keeps
+    the durable filename unchanged while allowing the approval record to be
+    written and read.
+    """
+    if os.name != "nt":
+        return path
+    raw = str(path)
+    if raw.startswith("\\\\?\\"):
+        return path
+    resolved = str(path.resolve())
+    if len(resolved) < 248:
+        return path
+    return Path("\\\\?\\" + resolved)
+
+
 def _price(stage: MediaStage) -> float:
     defaults = {"references": 1.0, "frames": 0.75, "clips": 4.0, "pages": 0.75}
     key = f"MORPHEUSWIRE_{stage.upper()}_WORST_CASE_USD"
@@ -448,15 +469,25 @@ def authorize_spend_plan(
             )
         return prior
     target = auth_dir / f"{plan.stage}_{plan.plan_hash}.json"
-    if target.is_file():
-        existing = json.loads(target.read_text(encoding="utf-8"))
+    io_target = _path_for_io(target)
+    if io_target.is_file():
+        existing = json.loads(io_target.read_text(encoding="utf-8"))
         if (
             existing.get("status") != "authorized"
             or float(existing.get("authorizedMaxUsd") or 0) < plan.estimated_max_usd
         ):
             raise SpendAuthorizationError("plan already has an inactive or insufficient authorization")
         return existing
-    target.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    payload = json.dumps(record, indent=2) + "\n"
+    try:
+        io_target.write_text(payload, encoding="utf-8")
+    except FileNotFoundError:
+        # The project scaffold/media mirror can reconcile report directories
+        # while a UI approval is being persisted. Recreate the scoped folder
+        # and retry once so a transient directory race cannot turn an
+        # approved gate into an HTTP 500.
+        target.parent.mkdir(parents=True, exist_ok=True)
+        _path_for_io(target).write_text(payload, encoding="utf-8")
     return record
 
 
@@ -620,9 +651,10 @@ def authorize_spend_for_gate_approval(
 def require_spend_authorization(project_dir: Path | str, plan: MediaSpendPlan) -> dict[str, Any]:
     persist_spend_plan(project_dir, plan)
     target = Path(project_dir) / "reports" / "media_spend_authorizations" / f"{plan.stage}_{plan.plan_hash}.json"
-    if target.is_file():
+    io_target = _path_for_io(target)
+    if io_target.is_file():
         try:
-            record = json.loads(target.read_text(encoding="utf-8"))
+            record = json.loads(io_target.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise SpendAuthorizationError("spend authorization record is unreadable") from exc
         if (

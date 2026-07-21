@@ -378,7 +378,7 @@ def test_generate_with_fallback_records_cost_row(tmp_path: Path) -> None:
     assert recorded, "generate_with_fallback must record a cost row on success"
     row = recorded[0]
     assert row["provider"] == "replicate"
-    assert row["model"] == "google/nano-banana-2"
+    assert row["model"] == "google/nano-banana-2-lite"
     assert row["project_id"] == "proj-mt"
     assert row["metadata"]["media_generation"] is True
     assert row["metadata"]["prediction_id"] == "pred-mt"

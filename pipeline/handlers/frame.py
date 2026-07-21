@@ -1,7 +1,7 @@
 """
 Frame Handler — Generate composed frame images at 4K.
 
-Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
+Model chain: google/nano-banana-2-lite -> fallback google/nano-banana-pro.
 Aspect: 16:9 | Resolution: 4K.
 Reference images: ALL cast/prop/location reference images relevant to the
 frame.
@@ -219,7 +219,7 @@ class FrameHandler(BaseHandler):
 
     Pipeline:
     1. Upload all reference images (cast + prop + location)
-    2. Generate at 16:9 4K via nano-banana-2 (fallback: pro)
+    2. Generate at 16:9 1K via nano-banana-2-lite (fallback: pro)
     3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
     """
 
@@ -309,7 +309,7 @@ class FrameHandler(BaseHandler):
             frame_id=inp.frame_id,
         )
 
-        # Run model chain: nano-banana-2 -> nano-banana-pro
+        # Run model chain: nano-banana-2-lite -> nano-banana-pro
         downshifted = False
         rescue_resolution: str | None = None
         model_used = ""

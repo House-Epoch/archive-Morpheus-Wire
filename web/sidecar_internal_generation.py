@@ -37,7 +37,7 @@ from web.sidecar_generation_helpers import publish_location_grid_bundle
 
 
 NANO_BANANA_MEDIA_TOOL_MODEL_CHAIN = [
-    "google/nano-banana-2",
+    "google/nano-banana-2-lite",
     "google/nano-banana-pro",
 ]
 
@@ -460,7 +460,7 @@ async def edit_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -
 
     # Reference images (slice E-8). Optional alignment inputs that ride
     # in the same image_input list. Some upstream image-edit models
-    # (e.g. nano-banana-2) accept multi-input for compositional context;
+    # (e.g. nano-banana-2-lite) accept multi-input for compositional context;
     # if the model rejects, the user sees a clear Replicate error on
     # first call rather than a silent drop.
     reference_uris: list[str] = []

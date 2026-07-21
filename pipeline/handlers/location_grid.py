@@ -1,7 +1,7 @@
 """
 Location Grid Handler — Generate multi-cell location reference images.
 
-Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro
+Model chain: google/nano-banana-2-lite -> fallback google/nano-banana-pro
 (northstar: the location grid generates on nano banana, consistent with
 the frame chain).
 Aspect: 16:9 | Resolution: 1K.
@@ -2495,7 +2495,7 @@ class LocationGridHandler(BaseHandler):
             "media_style": inp.media_style,
         }
 
-        # ── Call Replicate (nano-banana-2 -> nano-banana-pro) ──
+        # ── Call Replicate (nano-banana-2-lite -> nano-banana-pro) ──
         # _run_model_chain adapts the input per model and records the cost
         # row for whichever chain member succeeds.
         ledger_assets: list[dict] = []

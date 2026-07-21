@@ -1074,7 +1074,7 @@ def generate_project_cover_art(
                 payload,
                 summary_path=summary_path,
                 cover_prompt=cover_prompt,
-                model="google/nano-banana-2 -> google/nano-banana-pro",
+                model="google/nano-banana-2-lite -> google/nano-banana-pro",
                 status="generated_with_warning",
                 error=error_detail or f"cover_generation_returncode_{result.returncode}",
             )
@@ -1109,7 +1109,7 @@ def generate_project_cover_art(
             payload,
             summary_path=summary_path,
             cover_prompt=cover_prompt,
-            model="google/nano-banana-2 -> google/nano-banana-pro",
+            model="google/nano-banana-2-lite -> google/nano-banana-pro",
             status="generated",
         )
         if context.sync_outputs:

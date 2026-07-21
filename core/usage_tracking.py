@@ -177,6 +177,7 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("replicate", "prunaai/p-image"):          PricingRow("replicate", "prunaai/p-image",          per_call_usd=0.005, unit="image"),
     ("replicate", "prunaai/p-image-upscale"):  PricingRow("replicate", "prunaai/p-image-upscale",  per_call_usd=0.005, unit="image"),
     ("replicate", "google/nano-banana-2"):     PricingRow("replicate", "google/nano-banana-2",     per_call_usd=0.039, unit="image"),
+    ("replicate", "google/nano-banana-2-lite"): PricingRow("replicate", "google/nano-banana-2-lite", per_call_usd=0.039, unit="image"),
     # 1K/2K base; handlers double for 4K ($0.30).
     ("replicate", "google/nano-banana-pro"):   PricingRow("replicate", "google/nano-banana-pro",   per_call_usd=0.15,  unit="image"),
     ("replicate", "bytedance/seedream-4.5"):   PricingRow("replicate", "bytedance/seedream-4.5",   per_call_usd=0.04,  unit="image"),

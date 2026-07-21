@@ -111,7 +111,7 @@ def test_model_chain_does_not_repost_safety_flagged_payload_to_same_model() -> N
 
         async def predict(model: str, _pred_input: dict[str, Any], *, extra_headers: dict | None = None) -> dict[str, Any]:
             calls.append(model)
-            if model == "google/nano-banana-2":
+            if model == "google/nano-banana-2-lite":
                 return {
                     "id": f"pred-{len(calls)}",
                     "status": "succeeded",
@@ -136,7 +136,7 @@ def test_model_chain_does_not_repost_safety_flagged_payload_to_same_model() -> N
 
     assert model == "google/nano-banana-pro"
     assert prediction["id"] == "pred-pro"
-    assert calls == ["google/nano-banana-2", "google/nano-banana-pro"]
+    assert calls == ["google/nano-banana-2-lite", "google/nano-banana-pro"]
 
 
 def test_cast_image_chain_falls_back_after_safety_filter() -> None:
@@ -147,7 +147,7 @@ def test_cast_image_chain_falls_back_after_safety_filter() -> None:
 
         async def predict(model: str, _pred_input: dict[str, Any], *, extra_headers: dict | None = None) -> dict[str, Any]:
             calls.append(model)
-            if model == "prunaai/p-image":
+            if model == "google/nano-banana-2-lite":
                 return {
                     "id": f"blocked-{len(calls)}",
                     "status": "failed",
@@ -169,11 +169,11 @@ def test_cast_image_chain_falls_back_after_safety_filter() -> None:
 
     prediction, model = asyncio.run(run())
 
-    assert model == "google/nano-banana-2"
+    assert model == "google/nano-banana-pro"
     assert prediction["id"] == "cast-rescue"
     # W8: exactly one attempt on the flagging model before falling back —
     # identical re-POSTs were deterministic re-flags (3x billing).
     assert calls == [
-        "prunaai/p-image",
-        "google/nano-banana-2",
+        "google/nano-banana-2-lite",
+        "google/nano-banana-pro",
     ]

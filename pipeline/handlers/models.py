@@ -33,15 +33,12 @@ class ModelRoute(BaseModel):
 
 
 MODEL_ROUTES: dict[str, ModelRoute] = {
-    # SEAM — pending operator decision (docs/REBUILD_PLAN.md Decision 4): the
-    # northstar names "replicate-zimage" as the cast/prop base generator, but
-    # no verifiable Replicate slug exists anywhere in the tree. Until the
-    # operator pins the exact slug, `primary` stays on prunaai/p-image. When
-    # swapping, add the matching pricing row to core/usage_tracking.py AND a
-    # supabase *model_pricing* migration in the same change.
+    # Northstar image-generation override: all image lanes use Nano Banana 2
+    # Lite, with Pro retained as the explicit fallback. The live-action
+    # upscaler remains a separate optional post-process.
     "cast_image": ModelRoute(
-        primary="prunaai/p-image",
-        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
+        primary="google/nano-banana-2-lite",
+        fallback=["google/nano-banana-pro"],
         upscale="prunaai/p-image-upscale",
     ),
     # img2img lane for cast/prop STATE variants conditioned on the approved
@@ -50,18 +47,18 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     # text-only (adapt_input_for_model drops image_input), which would
     # silently regress states to unconditioned re-prompts.
     "cast_state_img2img": ModelRoute(
-        primary="google/nano-banana-2",
+        primary="google/nano-banana-2-lite",
         fallback=["google/nano-banana-pro"],
         upscale="prunaai/p-image-upscale",
     ),
     # Northstar Stage 2: the location grid generates on nano banana; pro
     # fallback keeps the chain consistent with the frame route below.
     "location_grid": ModelRoute(
-        primary="google/nano-banana-2",
+        primary="google/nano-banana-2-lite",
         fallback=["google/nano-banana-pro"],
     ),
     "frame": ModelRoute(
-        primary="google/nano-banana-2",
+        primary="google/nano-banana-2-lite",
         fallback=["google/nano-banana-pro"],
     ),
     "video_clip": ModelRoute(
@@ -85,7 +82,7 @@ class ResolutionSpec(BaseModel):
     quality: Optional[str] = None  # gpt-image-2 tier: "low"/"medium"/"high"/"auto"
 
 
-# All nano-banana-pro and nano-banana-2 generations now run at 1K
+# All nano-banana-pro and nano-banana-2-lite generations now run at 1K
 # resolution. The previous 2K/4K outputs (e.g. frame at 4K =
 # ~5504×3072) blew the Replicate gRPC payload limit when sent to
 # downstream r2v as conditioning images and contributed to E9243
@@ -94,11 +91,9 @@ class ResolutionSpec(BaseModel):
 # preview, and downstream frame compositing/upscaling can still
 # bump quality post-hoc when needed.
 #
-# Both nano-banana models accept the literal string "1K" in their
+# Nano Banana 2 Lite and Pro accept the literal string "1K" in their
 # `resolution` parameter — see docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
-# cast_image starts on prunaai/p-image, then falls back to nano-banana
-# when upstream safety/capacity/model errors would otherwise leave a
-# required graph cast reference missing. It keeps a portrait aspect
+# The cast/prop lane keeps a portrait aspect
 # ratio because square full-body prompts tend to produce turnarounds or
 # contact sheets instead of one isolated character.
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
@@ -184,8 +179,8 @@ class CastImageInput(HandlerInput):
     """
     Input for cast member reference image generation.
 
-    Model chain: prunaai/p-image -> google/nano-banana-2 -> google/nano-banana-pro.
-    With ``base_image`` set: google/nano-banana-2 -> google/nano-banana-pro
+    Model chain: google/nano-banana-2-lite -> google/nano-banana-pro.
+    With ``base_image`` set: google/nano-banana-2-lite -> google/nano-banana-pro
     img2img conditioned on that composite (the ``cast_state_img2img`` route),
     so state variants stay anchored to the approved base instead of drifting
     on text-only re-prompts.
@@ -225,7 +220,7 @@ class LocationGridInput(HandlerInput):
     """
     Input for location reference image generation.
 
-    Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
+    Model chain: google/nano-banana-2-lite -> fallback google/nano-banana-pro.
     Aspect: 16:9 (or 21:9 spatial tour) | Resolution: 1K.
 
     Grid mode (env ``MORPHEUSWIRE_LOCATION_GRID_MODE`` or template aliases):
@@ -300,10 +295,10 @@ class LocationGridOutput(HandlerOutput):
 
 class FrameInput(HandlerInput):
     """
-    Input for composed frame image generation at 4K.
+    Input for composed frame image generation at 1K.
 
-    Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
-    Aspect: 16:9 | Resolution: 4K.
+    Model chain: google/nano-banana-2-lite -> fallback google/nano-banana-pro.
+    Aspect: 16:9 | Resolution: 1K.
     Reference images: prior-frame continuity images plus all cast/prop/location
     reference images relevant to the frame.
     """

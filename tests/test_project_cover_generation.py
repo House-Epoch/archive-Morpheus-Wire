@@ -626,7 +626,7 @@ def test_project_cover_force_regenerate_replaces_user_uploaded_cover(tmp_path: P
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
     assert meta["generationStatus"] == "generated"
-    assert meta["model"] == "google/nano-banana-2 -> google/nano-banana-pro"
+    assert meta["model"] == "google/nano-banana-2-lite -> google/nano-banana-pro"
     assert cover_path.read_bytes() != b"u" * (MIN_VALID_SIZE + 1)
 
 

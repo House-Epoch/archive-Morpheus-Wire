@@ -871,7 +871,7 @@ async def test_edit_image_uploads_source_uses_fallback_and_augments_result(tmp_p
             "reference_images": [],
             "aspect_ratio": "3:4",
             "t0": 12.5,
-            "model_chain": ["google/nano-banana-2", "google/nano-banana-pro"],
+            "model_chain": ["google/nano-banana-2-lite", "google/nano-banana-pro"],
         }
     ]
     assert result == {
@@ -962,7 +962,7 @@ async def test_fresh_generation_uploads_references_uses_fallback_and_augments_re
             "reference_images": ["refs/style.png", "refs/missing.png"],
             "aspect_ratio": "1:1",
             "t0": 12.5,
-            "model_chain": ["google/nano-banana-2", "google/nano-banana-pro"],
+            "model_chain": ["google/nano-banana-2-lite", "google/nano-banana-pro"],
         }
     ]
     assert result == {
