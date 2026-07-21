@@ -29,8 +29,13 @@ from pipeline.handlers.location_grid import (
     _GRID_CANVAS_W,
     _GRID_LABEL_BAND_PX,
     _GRID_SEP_COLOR,
+    _SPATIAL_TOUR_CANVAS_H,
+    _SPATIAL_TOUR_CANVAS_W,
+    _SPATIAL_TOUR_PANEL_ORDER,
+    _SPATIAL_TOUR_SEP,
     _cell_box,
     extract_directional_location_variants,
+    extract_spatial_tour_location_variants,
 )
 
 # Distinct solid color per cardinal so we can prove each crop comes from the
@@ -98,7 +103,7 @@ def test_tagger_splits_labels_and_tags(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
 
     # Canonical layout: grid lives at locations/<id>_grid.png, variants go to
-    # the sibling locations/variants/ dir (grid_path.parent.parent / "variants").
+    # the canonical locations/variants/ dir.
     grid_path = tmp_path / "locations" / "loc_hall_grid.png"
     _make_sample_grid(grid_path)
 
@@ -113,7 +118,7 @@ def test_tagger_splits_labels_and_tags(tmp_path: Path, monkeypatch) -> None:
         assert rec["tag"] == f"{location_id}_{direction}.png"
         crop_path = Path(rec["path"])
         assert crop_path.name == rec["tag"]
-        assert crop_path.parent == grid_path.parent.parent / "variants"
+        assert crop_path.parent == grid_path.parent / "variants"
         assert crop_path.exists() and crop_path.stat().st_size > 0
 
     # (a) each crop came from the correct quadrant AND was cut on the deterministic
@@ -171,6 +176,35 @@ def test_tagger_failsafe_when_observability_unset(tmp_path: Path, monkeypatch) -
     for direction, rec in result.items():
         assert rec["tag"] == f"loc_yard_{direction}.png"
         assert Path(rec["path"]).exists()
+
+
+def test_spatial_tour_tagger_splits_northstar_2x3(tmp_path: Path) -> None:
+    colors = {
+        "north_wide": (220, 40, 40),
+        "south": (220, 140, 40),
+        "west": (220, 220, 40),
+        "east": (40, 220, 40),
+        "birds_eye": (40, 180, 220),
+        "establishing_wide": (80, 40, 220),
+    }
+    grid_path = tmp_path / "locations" / "loc_tour_grid.png"
+    grid_path.parent.mkdir(parents=True, exist_ok=True)
+    image = Image.new("RGB", (_SPATIAL_TOUR_CANVAS_W, _SPATIAL_TOUR_CANVAS_H), _GRID_SEP_COLOR)
+    usable_w = _SPATIAL_TOUR_CANVAS_W - _SPATIAL_TOUR_SEP * 4
+    usable_h = _SPATIAL_TOUR_CANVAS_H - _SPATIAL_TOUR_SEP * 3
+    cell_w, cell_h = usable_w // 3, usable_h // 2
+    for key, (col, row) in _SPATIAL_TOUR_PANEL_ORDER.items():
+        left = _SPATIAL_TOUR_SEP + col * (cell_w + _SPATIAL_TOUR_SEP)
+        top = _SPATIAL_TOUR_SEP + row * (cell_h + _SPATIAL_TOUR_SEP)
+        image.paste(Image.new("RGB", (cell_w, cell_h), colors[key]), (left, top))
+    image.save(grid_path)
+
+    result = extract_spatial_tour_location_variants(grid_path, "loc_tour")
+
+    assert set(result) == set(colors)
+    for key, record in result.items():
+        with Image.open(Path(record["path"])) as crop:
+            assert crop.getpixel((crop.width // 2, crop.height // 2)) == colors[key]
 
 
 def test_dissection_is_deterministic_on_cell_box_geometry(tmp_path: Path) -> None:

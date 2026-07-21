@@ -235,7 +235,12 @@ class SubLocationNode(_Strict):
     parent_location_id: str = Field(min_length=1)
     name: str = ""
     description: str = ""
+    # Story Atom's location enrichment distinguishes interior and exterior
+    # sub-location tours. Keep that source distinction on the graph instead
+    # of recovering it from prose at render time.
+    space_kind: Literal["", "interior", "exterior"] = ""
     anchor: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    spatial: LocationSpatialSpec = Field(default_factory=LocationSpatialSpec)
     spatial_construct: SpatialConstructRef = Field(default_factory=SpatialConstructRef)
     landmarks: list[str] = Field(default_factory=list)
     camera_views: list[LocationCameraView] = Field(default_factory=list)
@@ -435,6 +440,7 @@ class FrameNode(_Strict):
     source_ordinal: Annotated[int | None, Field(default=None, ge=1)] = None
     previous_frame_id: str = ""
     location_id: str = ""
+    sublocation_id: str = ""
     visible_entity_ids: list[str] = Field(default_factory=list)
     bound_states: list[EntityStateBinding] = Field(default_factory=list)
     annotations: list[FrameAnnotation] = Field(default_factory=list)

@@ -15,7 +15,8 @@ from typing import Any, Iterable, Mapping
 LOCATION_GRID_CONTRACT_VERSION = "1.0"
 SHOT_SPECTRUM_3X3 = "shot_spectrum_3x3"
 CARDINAL_2X2 = "cardinal_2x2"
-LOCATION_GRID_MODES = frozenset({SHOT_SPECTRUM_3X3, CARDINAL_2X2})
+SPATIAL_TOUR_2X3 = "spatial_tour_2x3"
+LOCATION_GRID_MODES = frozenset({SHOT_SPECTRUM_3X3, CARDINAL_2X2, SPATIAL_TOUR_2X3})
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,9 +54,19 @@ CARDINAL_SPECS: tuple[LocationViewSpec, ...] = (
     LocationViewSpec("south", "South", 1, 1, cardinal="south"),
 )
 
+SPATIAL_TOUR_SPECS: tuple[LocationViewSpec, ...] = (
+    LocationViewSpec("north_wide", "North / Wide", 0, 0, "wide", "eye", "north"),
+    LocationViewSpec("south", "South", 1, 0, cardinal="south"),
+    LocationViewSpec("west", "West", 2, 0, cardinal="west"),
+    LocationViewSpec("east", "East", 0, 1, cardinal="east"),
+    LocationViewSpec("birds_eye", "Birds-eye", 1, 1, "wide", "high"),
+    LocationViewSpec("establishing_wide", "Establishing / Wide", 2, 1, "wide", "eye"),
+)
+
 _SPECS_BY_MODE: dict[str, tuple[LocationViewSpec, ...]] = {
     SHOT_SPECTRUM_3X3: SHOT_SPECTRUM_SPECS,
     CARDINAL_2X2: CARDINAL_SPECS,
+    SPATIAL_TOUR_2X3: SPATIAL_TOUR_SPECS,
 }
 
 
@@ -65,6 +76,8 @@ def normalize_location_grid_mode(value: Any, *, default: str = SHOT_SPECTRUM_3X3
         return CARDINAL_2X2
     if raw in {"spectrum", "shot_spectrum", "3x3", SHOT_SPECTRUM_3X3}:
         return SHOT_SPECTRUM_3X3
+    if raw in {"spatial_tour", "2x3", "21:9", SPATIAL_TOUR_2X3}:
+        return SPATIAL_TOUR_2X3
     return default if default in LOCATION_GRID_MODES else SHOT_SPECTRUM_3X3
 
 
@@ -78,7 +91,11 @@ def location_view_keys(mode: Any) -> tuple[str, ...]:
 
 def location_grid_dimensions(mode: Any) -> tuple[int, int]:
     normalized = normalize_location_grid_mode(mode)
-    return (3, 3) if normalized == SHOT_SPECTRUM_3X3 else (2, 2)
+    if normalized == SHOT_SPECTRUM_3X3:
+        return (3, 3)
+    if normalized == SPATIAL_TOUR_2X3:
+        return (3, 2)
+    return (2, 2)
 
 
 def infer_location_grid_mode(
@@ -103,6 +120,9 @@ def infer_location_grid_mode(
         "spectrum",
         "shot_spectrum",
         "3x3",
+        "spatial_tour",
+        "2x3",
+        "21:9",
     }:
         return normalize_location_grid_mode(raw)
 
@@ -141,6 +161,8 @@ __all__ = [
     "LocationViewSpec",
     "SHOT_SPECTRUM_3X3",
     "SHOT_SPECTRUM_SPECS",
+    "SPATIAL_TOUR_2X3",
+    "SPATIAL_TOUR_SPECS",
     "infer_location_grid_mode",
     "location_grid_dimensions",
     "location_grid_layout_payload",

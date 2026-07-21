@@ -21,6 +21,8 @@ import {
   Clock,
   AlertCircle,
   Upload,
+  Image as ImageIcon,
+  FileText,
 } from 'lucide-react';
 import type {
   Entity,
@@ -215,6 +217,8 @@ export function DetailPanel() {
     injectFocusToChat,
     reports,
     isObserver,
+    mediaView,
+    setMediaView,
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
@@ -1320,6 +1324,121 @@ export function DetailPanel() {
     return renderLocationPhotoRow(entity, index);
   };
 
+  // Kept as a compatibility renderer for older callers while the Northstar
+  // location tab uses the grouped composition below.
+  void renderLocationGrid;
+
+  const renderLocationMainCard = (entity: Location, index = 0) => {
+    const baseUrl = entity.thumbnailUrl || entity.imageUrl || entity.locationGrid?.primary?.imageUrl || null;
+    const selected = isItemSelected(entity.id);
+    const dragOver = dragState.isDragging && dragState.entityId === entity.id;
+    const description = entityCardDescription(entity);
+    const item: LightboxItem = {
+      id: `${entity.id}:main`,
+      name: entity.name,
+      imageUrl: baseUrl,
+      subtitle: 'Main location reference',
+    };
+    return (
+      <div
+        className={`location-main-card ${selected ? 'is-selected' : ''} ${dragOver ? 'is-drag-over' : ''}`.trim()}
+        data-testid={`location-main-card-${entity.id}`}
+        onDragOver={(event) => handleDragOver(event, entity.id)}
+        onDragLeave={(event) => handleDragLeave(event, entity.id)}
+        onDrop={(event) => handleDrop(event, entity.id)}
+      >
+        <div
+          className={`location-main-media ${baseUrl ? 'is-available' : 'is-pending'}`.trim()}
+          role="button"
+          tabIndex={0}
+          onClick={() => (baseUrl ? openLightbox([item], 0) : (!isObserver ? handleFileSelect(entity.id) : undefined))}
+          onKeyDown={(event) => {
+            if ((event.key === 'Enter' || event.key === ' ') && baseUrl) {
+              event.preventDefault();
+              openLightbox([item], 0);
+            }
+          }}
+          aria-label={`Preview ${entity.name}`}
+        >
+          {baseUrl ? (
+            <OverflowMediaImage src={baseUrl} alt={entity.name} eager={index < CARD_PRELOAD_LIMIT} />
+          ) : (
+            <div className="entity-card-empty-state">
+              <MapPin size={28} style={{ color: 'var(--text-muted)' }} />
+              <p className="entity-card-empty-copy">Location reference pending</p>
+            </div>
+          )}
+          {!isObserver ? (
+            <button
+              type="button"
+              className="entity-card-upload-btn"
+              aria-label={`Upload reference image for ${entity.name}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                handleFileSelect(entity.id);
+              }}
+            >
+              <Upload size={15} />
+            </button>
+          ) : null}
+        </div>
+        <div className="location-main-copy">
+          <h3>{entity.name}</h3>
+          <p>{description || 'Location description pending from the Story Atom graph.'}</p>
+          <span>main location</span>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSublocationGrid = (entity: Location, index = 0) => {
+    const artifact = entity.locationGrid;
+    const cells = artifact?.cells || [];
+    const fallbackImages = [
+      artifact?.grids?.interior?.imageUrl,
+      artifact?.grids?.exterior?.imageUrl,
+      artifact?.primary?.imageUrl,
+    ].filter(Boolean) as string[];
+    const slots = cells.length > 0
+      ? cells
+      : Array.from({ length: 6 }, (_, slot) => ({
+          key: `view-${slot + 1}`,
+          label: `View ${slot + 1}`,
+          imageUrl: fallbackImages[slot] || null,
+          available: Boolean(fallbackImages[slot]),
+        }));
+    const lightboxItems = slots
+      .filter((cell) => Boolean(cell.available && cell.imageUrl))
+      .map((cell) => ({
+        id: `${entity.id}:${cell.key}`,
+        name: `${entity.name} · ${cell.label}`,
+        imageUrl: cell.imageUrl,
+        subtitle: 'Sublocation reference',
+      }));
+    return (
+      <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
+        <h3>{entity.name}</h3>
+        <div className="location-sublocation-grid">
+          {slots.slice(0, 6).map((cell, cellIndex) => {
+            const available = Boolean(cell.available && cell.imageUrl);
+            const lightboxIndex = lightboxItems.findIndex((item) => item.id === `${entity.id}:${cell.key}`);
+            return (
+              <button
+                type="button"
+                key={cell.key}
+                className={`location-sublocation-cell ${available ? 'is-available' : 'is-pending'}`.trim()}
+                disabled={!available}
+                onClick={() => (lightboxIndex >= 0 ? openLightbox(lightboxItems, lightboxIndex) : undefined)}
+              >
+                {available ? <OverflowMediaImage src={cell.imageUrl} alt={`${entity.name} · ${cell.label}`} eager={index * 6 + cellIndex < CARD_PRELOAD_LIMIT} /> : <MapPin size={18} />}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
+
   const renderContent = () => {
     switch (activeTab) {
       case 'outline':
@@ -1632,13 +1751,6 @@ export function DetailPanel() {
           }
         });
 
-        const orderedLocations: Location[] = [];
-        rootLocations.forEach((root) => {
-          orderedLocations.push(root);
-          (sublocationsByParent.get(root.id) ?? []).forEach((sub) => orderedLocations.push(sub));
-        });
-        orphanSublocations.forEach((sub) => orderedLocations.push(sub));
-
         return (
           <div
             className="location-tab-panel"
@@ -1681,15 +1793,20 @@ export function DetailPanel() {
                 className="location-spatial-grid"
                 data-testid="location-spatial-grid"
               >
-                {orderedLocations.map((location, index) =>
-                  renderLocationSpatialCard(location, index),
-                )}
+                {[...rootLocations, ...orphanSublocations].map((location, index) => renderLocationSpatialCard(location, index))}
               </div>
             ) : (
               <div className="location-photo-list" data-testid="location-photo-list">
-                {orderedLocations.map((location, index) =>
-                  renderLocationGrid(location, index),
-                )}
+                {[...rootLocations, ...orphanSublocations].map((location, index) => (
+                  <section className="location-group" key={location.id} data-testid={`location-group-${location.id}`}>
+                    {renderLocationMainCard(location, index)}
+                    {(sublocationsByParent.get(location.id) ?? []).length > 0 ? (
+                      <div className="location-sublocation-list" data-testid={`location-sublocations-${location.id}`}>
+                        {(sublocationsByParent.get(location.id) ?? []).map((sublocation, subIndex) => renderSublocationGrid(sublocation, index + subIndex))}
+                      </div>
+                    ) : null}
+                  </section>
+                ))}
               </div>
             )}
           </div>
@@ -1794,6 +1911,21 @@ export function DetailPanel() {
                 {storyboardFrames.length} frame{storyboardFrames.length === 1 ? '' : 's'}
                 {beatFrameSets.length > 0 ? ` · ${readyBeatCount}/${beatFrameSets.length} beats ready` : ''}
               </span>
+              <div className="storyboard-review-toggle" role="tablist" aria-label="Frame review view">
+                {(['prompt', 'image'] as const).map((view) => (
+                  <button
+                    key={view}
+                    type="button"
+                    role="tab"
+                    aria-selected={mediaView === view}
+                    className={mediaView === view ? 'is-active' : ''}
+                    onClick={() => setMediaView(view)}
+                  >
+                    {view === 'prompt' ? <FileText size={13} /> : <ImageIcon size={13} />}
+                    {view}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 className={`storyboard-download-link${storyboardDownloadDisabled ? ' is-disabled' : ''}`.trim()}
@@ -1812,6 +1944,8 @@ export function DetailPanel() {
                 const isHero = heroStoryboardIds.has(frame.id);
                 const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;
                 const shotLabel = frame.shotType.replace(/_/g, ' ');
+                const promptText = frame.prompt || frame.shotDescription || frame.description || 'Frame prompt pending.';
+                const promptView = mediaView === 'prompt';
                 return (
                   <div
                     key={frame.id}
@@ -1830,7 +1964,7 @@ export function DetailPanel() {
                     }}
                     style={{ cursor: 'pointer', position: 'relative' }}
                   >
-                    {frameImageUrl ? (
+                    {frameImageUrl && !promptView ? (
                       <OverflowMediaImage
                         src={frameImageUrl}
                         alt={frame.description}
@@ -1842,10 +1976,11 @@ export function DetailPanel() {
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>
                           <span className="storyboard-panel-shot">{shotLabel}</span>
                         </div>
-                        <p className="storyboard-panel-copy">{frame.description}</p>
+                        <p className="storyboard-panel-copy">{promptView ? promptText : frame.description}</p>
+                        {promptView && frame.locationId ? <span className="storyboard-panel-context">{frame.locationId}</span> : null}
                       </div>
                     )}
-                    {frameImageUrl && (
+                    {frameImageUrl && !promptView && (
                       <div className="storyboard-panel-overlay">
                         <div className="storyboard-panel-overlay-meta">
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>

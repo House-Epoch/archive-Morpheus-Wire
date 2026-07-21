@@ -140,16 +140,53 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
             "props": entity_counts.get("props") or len(props or []),
         },
     }
-    narratives = [
-        {
-            "id": str(item.get("narrative_id") or ""),
-            "title": str(item.get("title") or item.get("name") or item.get("narrative_id") or "").strip(),
-            "description": str(item.get("description") or item.get("summary") or "").strip(),
-            "eventIds": [str(event_id) for event_id in item.get("event_ids") or [] if str(event_id).strip()],
-        }
-        for item in story.get("narratives") or []
-        if isinstance(item, dict) and (item.get("narrative_id") or item.get("title") or item.get("description"))
-    ]
+    narrative_edges: dict[str, dict[str, list[str]]] = {}
+    for scene in scenes:
+        narrative_id = str(scene.get("narrative_id") or "").strip()
+        if not narrative_id:
+            continue
+        edge = narrative_edges.setdefault(
+            narrative_id,
+            {"scene_ids": [], "cast_ids": [], "location_ids": [], "prop_ids": []},
+        )
+        edge["scene_ids"].append(str(scene.get("scene_id") or ""))
+        for field, edge_key in (
+            ("cast_ids", "cast_ids"),
+            ("location_ids", "location_ids"),
+            ("prop_ids", "prop_ids"),
+        ):
+            edge[edge_key].extend(str(value) for value in scene.get(field) or [] if str(value).strip())
+
+    def unique(values: list[str]) -> list[str]:
+        return list(dict.fromkeys(value for value in values if value))
+
+    narratives = []
+    for item in story.get("narratives") or []:
+        if not isinstance(item, dict):
+            continue
+        narrative_id = str(item.get("narrative_id") or "").strip()
+        if not (narrative_id or item.get("title") or item.get("description")):
+            continue
+        edge = narrative_edges.get(
+            narrative_id,
+            {"scene_ids": [], "cast_ids": [], "location_ids": [], "prop_ids": []},
+        )
+        cast_ids = unique([*(str(value) for value in item.get("cast_ids") or []), *edge["cast_ids"]])
+        location_ids = unique([*(str(value) for value in item.get("location_ids") or []), *edge["location_ids"]])
+        prop_ids = unique([*(str(value) for value in item.get("prop_ids") or []), *edge["prop_ids"]])
+        narratives.append(
+            {
+                "id": narrative_id,
+                "title": str(item.get("title") or item.get("name") or narrative_id).strip(),
+                "description": str(item.get("description") or item.get("summary") or "").strip(),
+                "eventIds": [str(event_id) for event_id in item.get("event_ids") or [] if str(event_id).strip()],
+                "sceneIds": unique([*(str(value) for value in item.get("scene_ids") or []), *edge["scene_ids"]]),
+                "castIds": cast_ids,
+                "locationIds": location_ids,
+                "propIds": prop_ids,
+                "entityIds": unique([*cast_ids, *location_ids, *prop_ids]),
+            }
+        )
     return {
         "cast": cast if isinstance(cast, list) else [],
         "locations": locations if isinstance(locations, list) else [],
@@ -962,6 +999,11 @@ def _build_outline_sections(
                 "actionSummary": frame.get("actionSummary") or "",
                 "narrativeBeat": frame.get("narrativeBeat") or "",
                 "locationId": frame.get("locationId") or "",
+                "sublocationId": frame.get("sublocationId") or "",
+                "narrativeIds": frame.get("narrativeIds") if isinstance(frame.get("narrativeIds"), list) else [],
+                "narratives": frame.get("narratives") if isinstance(frame.get("narratives"), list) else [],
+                "castStates": frame.get("castStates") if isinstance(frame.get("castStates"), list) else [],
+                "propStates": frame.get("propStates") if isinstance(frame.get("propStates"), list) else [],
                 "cast": cast_ids,
                 "castVariants": frame.get("castVariants") if isinstance(frame.get("castVariants"), dict) else {},
                 "props": prop_ids,

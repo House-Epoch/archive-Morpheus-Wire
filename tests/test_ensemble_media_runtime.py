@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, run_render_operation
 from pipeline.ensemble.runner import EnsemblePipeline
-from pipeline.graph.v5.models import NarrativeGraphV5
+from pipeline.graph.v5.models import NarrativeGraphV5, SubLocationNode
 
 from tests.test_ensemble_pipeline_v31 import FakeClient, _project
 
@@ -32,7 +32,7 @@ class _FakeHandler:
             path.write_bytes(b"png:" + inp.cast_id.encode())
             return SimpleNamespace(image_path=path)
         if self.name == "location_grid":
-            primary = output_dir / "locations" / "primary" / f"{inp.location_id}.png"
+            primary = output_dir / "locations" / f"{inp.location_id}_grid.png"
             primary.parent.mkdir(parents=True, exist_ok=True)
             primary.write_bytes(b"grid")
             variants = {}
@@ -122,10 +122,84 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert prop.states[0].reference_artifact_ids == ["props/generated/prop_lantern.png"]
     assert (pipeline.project_dir / "props/generated/prop_lantern.png").exists()
     location = graph.locations[0]
-    assert location.spatial.grid_artifact_ids == ["locations/primary/loc_observatory.png"]
-    assert len(location.camera_views) == 9
-    assert all(view.asset_path for view in location.camera_views)
-    assert all(view.untagged_asset_path for view in location.camera_views)
+    assert location.spatial.grid_artifact_ids == []
+    assert location.uploaded_base_identity == "locations/primary/loc_observatory.png"
+    assert (pipeline.project_dir / location.uploaded_base_identity).exists()
+
+
+def test_cast_prompt_uses_story_atom_custom_species_anatomy(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    cast = graph.cast[0].model_copy(
+        update={"genotype": {"species": "Dragonkin", "gender": "woman"}}
+    )
+    graph = graph.model_copy(
+        update={
+            "cast": [cast, *graph.cast[1:]],
+            "world": graph.world.model_copy(
+                update={
+                    "species_records": [
+                        {
+                            "name": "Dragonkin",
+                            "description": "Scaled mountain people.",
+                            "anatomy": "Winged shoulders and heatproof scales.",
+                        }
+                    ]
+                }
+            ),
+        }
+    )
+    pipeline.graph = graph
+
+    prompt = _runtime(pipeline)._cast_prompt(cast, cast.states[0], kind="base")
+
+    assert "Species: Dragonkin (Winged shoulders and heatproof scales.). Honor" in prompt
+
+
+def test_reference_render_generates_graph_owned_sublocation_grid_and_frame_uses_it(
+    tmp_path: Path,
+) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    parent = graph.locations[0]
+    sub = SubLocationNode(
+        location_id="subloc_observatory_dome",
+        parent_location_id=parent.location_id,
+        name="Observatory Dome",
+        description="Interior dome with the telescope platform.",
+        space_kind="interior",
+    )
+    graph = graph.model_copy(
+        update={
+            "sublocations": [sub],
+            "beats": [graph.beats[0].model_copy(update={"sublocation_id": sub.location_id}), *graph.beats[1:]],
+            "frames": [graph.frames[0].model_copy(update={"sublocation_id": sub.location_id}), *graph.frames[1:]],
+        }
+    )
+    pipeline.graph = graph
+    pipeline._save_graph()
+
+    import asyncio
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+
+    assert not report.failures
+    saved = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    saved_parent = saved.locations[0]
+    saved_sub = saved.sublocations[0]
+    assert saved_parent.spatial.grid_artifact_ids == []
+    assert saved_sub.spatial.grid_artifact_ids == [
+        "locations/subloc_observatory_dome_grid.png"
+    ]
+    assert (pipeline.project_dir / saved_sub.spatial.grid_artifact_ids[0]).exists()
+    refs = _runtime(pipeline)._frame_reference_images(saved, saved.frames[0])
+    assert pipeline.project_dir / saved_sub.spatial.grid_artifact_ids[0] in refs
 
 
 def test_frame_render_writes_one_composed_image_per_authored_frame(tmp_path: Path) -> None:

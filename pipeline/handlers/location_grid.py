@@ -48,6 +48,8 @@ from pipeline.spatial.location_contract import (
     CARDINAL_SPECS,
     SHOT_SPECTRUM_3X3,
     SHOT_SPECTRUM_SPECS,
+    SPATIAL_TOUR_2X3,
+    SPATIAL_TOUR_SPECS,
     normalize_location_grid_mode,
 )
 
@@ -114,6 +116,8 @@ def location_grid_mode(template_type: str = "") -> str:
 
     raw = (os.getenv("MORPHEUSWIRE_LOCATION_GRID_MODE") or "shot_spectrum_3x3").strip().lower()
     tt = (template_type or "").strip().lower()
+    if tt in {"spatial_tour", "spatial_tour_2x3", "21:9", "2x3"}:
+        return SPATIAL_TOUR_2X3
     if tt in {"shot_spectrum", "spectrum", SHOT_SPECTRUM_3X3}:
         return SHOT_SPECTRUM_3X3
     if tt in {"cardinal", CARDINAL_2X2, "directional"}:
@@ -361,6 +365,13 @@ _SS_POSITION_LABEL: dict[str, str] = {
     "close_low": "Bottom-right",
 }
 
+_SPATIAL_TOUR_PANEL_ORDER: dict[str, tuple[int, int]] = {
+    spec.key: (spec.column, spec.row) for spec in SPATIAL_TOUR_SPECS
+}
+_SPATIAL_TOUR_CANVAS_W = 2100
+_SPATIAL_TOUR_CANVAS_H = 900
+_SPATIAL_TOUR_SEP = 16
+
 
 # ── Canonical stitched-grid geometry (cardinal 2×2) ───────────────
 # Single source of truth shared by the WRITER (render_rough_floorplan_grid, which
@@ -479,8 +490,10 @@ def _location_grid_project_layout(grid_path: Path) -> tuple[Path, Path]:
 def extract_location_variants(
     grid_path: Path, location_id: str, *, grid_mode: str | None = None
 ) -> dict[str, dict[str, str]]:
-    """Dispatch tagger: spectrum 3×3 or cardinal 2×2."""
+    """Dispatch tagger: spatial 2×3, spectrum 3×3, or cardinal 2×2."""
     mode = grid_mode or location_grid_mode()
+    if mode == SPATIAL_TOUR_2X3:
+        return extract_spatial_tour_location_variants(grid_path, location_id)
     if mode == "shot_spectrum_3x3":
         return extract_spectrum_location_variants(grid_path, location_id)
     return extract_directional_location_variants(grid_path, location_id)
@@ -553,6 +566,64 @@ def extract_spectrum_location_variants(
         variants_dir=variants_dir,
         out=out,
         grid_mode="shot_spectrum_3x3",
+    )
+    return out
+
+
+def extract_spatial_tour_location_variants(
+    grid_path: Path, location_id: str
+) -> dict[str, dict[str, str]]:
+    """Cut the Northstar spatial-active 2×3 / 21:9 location tour."""
+    variants_dir, contact_dir = _location_grid_project_layout(grid_path)
+    variants_dir.mkdir(parents=True, exist_ok=True)
+    out: dict[str, dict[str, str]] = {}
+    with Image.open(grid_path) as grid:
+        width, height = grid.size
+        sx = width / float(_SPATIAL_TOUR_CANVAS_W)
+        sy = height / float(_SPATIAL_TOUR_CANVAS_H)
+        for shot_key, (col, row) in _SPATIAL_TOUR_PANEL_ORDER.items():
+            usable_w = _SPATIAL_TOUR_CANVAS_W - _SPATIAL_TOUR_SEP * 4
+            usable_h = _SPATIAL_TOUR_CANVAS_H - _SPATIAL_TOUR_SEP * 3
+            cell_w = usable_w // 3
+            cell_h = usable_h // 2
+            base_left = _SPATIAL_TOUR_SEP + col * (cell_w + _SPATIAL_TOUR_SEP)
+            base_top = _SPATIAL_TOUR_SEP + row * (cell_h + _SPATIAL_TOUR_SEP)
+            left = round(base_left * sx)
+            top = round(base_top * sy)
+            right = round((base_left + cell_w) * sx)
+            bottom = round((base_top + cell_h) * sy)
+            inset = max(2, round(18 * min(sx, sy)))
+            crop = grid.crop((left + inset, top + inset, right - inset, bottom - inset))
+            out_path = variants_dir / Path(location_variant_path(location_id, shot_key)).name
+            crop.save(out_path)
+            tag = out_path.name
+            out[shot_key] = {"path": str(out_path), "tag": tag}
+            try:
+                from observability.continuity_report import (
+                    CP_LOCATION_GRID_CUT,
+                    SRC_MECHANICAL,
+                    record_contact,
+                )
+
+                record_contact(
+                    CP_LOCATION_GRID_CUT,
+                    source=SRC_MECHANICAL,
+                    report_dir=contact_dir,
+                    location_id=str(location_id),
+                    direction=shot_key,
+                    shot_key=shot_key,
+                    grid_mode=SPATIAL_TOUR_2X3,
+                    cut_geometry="spatial_tour_2x3",
+                    variant=tag,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+    _write_grid_provenance(
+        grid_path=grid_path,
+        location_id=location_id,
+        variants_dir=variants_dir,
+        out=out,
+        grid_mode=SPATIAL_TOUR_2X3,
     )
     return out
 
@@ -1027,6 +1098,15 @@ def render_rough_floorplan_grid(
         if not env:
             return None
 
+        if mode == SPATIAL_TOUR_2X3:
+            return render_rough_spatial_tour_grid(
+                env,
+                location_id,
+                output_dir,
+                location_seed=location_seed,
+                cardinal_views=cardinal_views,
+                base_prompt=base_prompt,
+            )
         if mode == "shot_spectrum_3x3":
             # Single 3×3 contract: skeleton cell keys/angles == photo grid
             # (spectrum) unless an explicit orbit override is requested.
@@ -1312,6 +1392,62 @@ def render_rough_spectrum_grid(
         return out_path
     except Exception as exc:  # noqa: BLE001
         logger.warning("rough spectrum grid render skipped for %s: %s", location_id, exc)
+        return None
+
+
+def render_rough_spatial_tour_grid(
+    env: dict,
+    location_id: str,
+    output_dir: Path,
+    *,
+    location_seed: dict | None = None,
+    cardinal_views: dict | None = None,
+    base_prompt: str = "",
+) -> Path | None:
+    """Stitch the six spatial-active previs views into the Northstar 2×3 sheet."""
+    try:
+        locations_dir = Path(output_dir) / "locations"
+        locations_dir.mkdir(parents=True, exist_ok=True)
+        out_path = locations_dir / f"rough_location_{location_id}_grid.png"
+        usable_w = _SPATIAL_TOUR_CANVAS_W - _SPATIAL_TOUR_SEP * 4
+        usable_h = _SPATIAL_TOUR_CANVAS_H - _SPATIAL_TOUR_SEP * 3
+        cell_w = usable_w // 3
+        cell_h = usable_h // 2
+        spectrum = _render_spectrum_panels(env, cell_w, cell_h)
+        source_by_tour = {
+            "north_wide": "wide_high",
+            "south": "mid_low",
+            "west": "wide_eye",
+            "east": "close_eye",
+            "birds_eye": "close_high",
+            "establishing_wide": "wide_low",
+        }
+        grid = Image.new("RGB", (_SPATIAL_TOUR_CANVAS_W, _SPATIAL_TOUR_CANVAS_H), _GRID_SEP_COLOR)
+        for key, (col, row) in _SPATIAL_TOUR_PANEL_ORDER.items():
+            source = spectrum.get(source_by_tour[key])
+            if source is None:
+                source = Image.new("RGB", (cell_w, cell_h), (27, 34, 48))
+            left = _SPATIAL_TOUR_SEP + col * (cell_w + _SPATIAL_TOUR_SEP)
+            top = _SPATIAL_TOUR_SEP + row * (cell_h + _SPATIAL_TOUR_SEP)
+            grid.paste(source.resize((cell_w, cell_h)), (left, top))
+        grid.save(out_path)
+        try:
+            from observability.continuity_report import record_contact
+
+            record_contact(
+                "location_grid_cut",
+                source="media3d_spatial_tour",
+                location_id=str(location_id),
+                rough_grid=out_path.name,
+                panels=list(_SPATIAL_TOUR_PANEL_ORDER),
+                grid_mode=SPATIAL_TOUR_2X3,
+                canvas=f"{_SPATIAL_TOUR_CANVAS_W}x{_SPATIAL_TOUR_CANVAS_H}",
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return out_path
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("rough spatial tour render skipped for %s: %s", location_id, exc)
         return None
 
 
@@ -1960,6 +2096,26 @@ def extract_equal_3x3_location_variants(
     return out
 
 
+def build_spatial_tour_grid_prompt(
+    *,
+    base_prompt: str,
+    media_style: str = "",
+) -> str:
+    """Northstar spatial-active prompt for the single 21:9 2×3 tour."""
+    style = (media_style or "").strip() or "the approved project style"
+    return (
+        f"Generate a coherent 2x3 grid image touring a single location, in {style}. "
+        "The six cells must show the same location with consistent architecture, "
+        "materials, lighting, and landmark identity. Use this exact order: "
+        "[top left: north view: wide angle], [top center: south view], "
+        "[top right: west view], [bottom left: east view], "
+        "[bottom center: bird's-eye view], [bottom right: establishing wide view]. "
+        f"The location is described by the approved graph node: {base_prompt.strip()}. "
+        "Never label cells, never move grid guidelines, and only generate photographic "
+        "content inside the six fixed cells. Empty of people."
+    )
+
+
 def build_spatial_bypass_grid_prompt(
     *,
     base_prompt: str,
@@ -2043,6 +2199,11 @@ def build_grid_prompt(
             floorplan-derived panels are available (cardinal mode only).
     """
     mode = grid_mode or location_grid_mode(template_type)
+    if mode == SPATIAL_TOUR_2X3:
+        return build_spatial_tour_grid_prompt(
+            base_prompt=base_prompt,
+            media_style=media_style,
+        )
     if mode == "shot_spectrum_3x3":
         return build_spectrum_grid_prompt(
             base_prompt,
@@ -2130,7 +2291,7 @@ def build_grid_prompt(
 
 
 class LocationGridHandler(BaseHandler):
-    """Generate location grid (spectrum 3×3 or cardinal 2×2) via the nano-banana chain."""
+    """Generate a Northstar location tour via the nano-banana chain."""
 
     handler_name = "location_grid"
 
@@ -2160,7 +2321,8 @@ class LocationGridHandler(BaseHandler):
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
         # ── 3D previs conditioning (solid-lit media3d) ─────────
-        # Spectrum: 9-cell ~2K stitched skeleton + location text strip.
+        # Spatial tour: six-cell 21:9 skeleton. Spectrum: 9-cell ~2K stitched
+        # skeleton + location text strip.
         # Cardinal: 4-cell directional skeleton. Env from floorplan/seed.
         rough_grid_path: Path | None = None
         prompt_floorplan = inp.floorplan or inp.root_floorplan
@@ -2271,7 +2433,11 @@ class LocationGridHandler(BaseHandler):
         # adaptation happens inside _run_model_chain.
         pred_input: dict = {
             "prompt": grid_prompt,
-            "aspect_ratio": spec.aspect_ratio,      # "16:9"
+            "aspect_ratio": (
+                "21:9"
+                if spatial_previs and grid_mode == SPATIAL_TOUR_2X3
+                else spec.aspect_ratio
+            ),
             "resolution": spec.resolution,           # "1K"
             "output_format": inp.output_format,
         }
@@ -2283,11 +2449,11 @@ class LocationGridHandler(BaseHandler):
         #   * spatial off → location base still, then locations/grid_guide.png
         #     (4K 16:9 white + 2px equal 3×3 lines) — plan image_input order
         condition_paths: list[Path] = []
-        if spatial_previs and rough_grid_path is not None and rough_grid_path.exists():
-            condition_paths.append(Path(rough_grid_path))
         base_image = Path(inp.base_image) if getattr(inp, "base_image", None) else None
         if base_image is not None and base_image.is_file() and base_image not in condition_paths:
             condition_paths.append(base_image)
+        if spatial_previs and rough_grid_path is not None and rough_grid_path.exists():
+            condition_paths.append(Path(rough_grid_path))
         guide_path: Path | None = None
         if not spatial_previs:
             try:

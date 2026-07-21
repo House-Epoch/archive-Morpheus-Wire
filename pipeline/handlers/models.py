@@ -226,9 +226,10 @@ class LocationGridInput(HandlerInput):
     Input for location reference image generation.
 
     Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
-    Aspect: 16:9 | Resolution: 1K.
+    Aspect: 16:9 (or 21:9 spatial tour) | Resolution: 1K.
 
     Grid mode (env ``MORPHEUSWIRE_LOCATION_GRID_MODE`` or template aliases):
+      * spatial_tour_2x3 — spatial-active Northstar 21:9 tour
       * shot_spectrum_3x3 (default) — wide/mid/close × high/eye/low
       * cardinal_2x2 — NORTH/EAST/WEST/SOUTH
     """

@@ -1,4 +1,6 @@
+import { useMemo } from 'react';
 import { useMorpheusStore } from '../store';
+import type { Entity } from '../types';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
 function sectionCount(
@@ -9,67 +11,99 @@ function sectionCount(
   return Array.isArray(section?.items) ? section.items.length : 0;
 }
 
-/**
- * Canonical Phase-2 Outline surface. Source/idea editing deliberately lives in
- * intake now; this tab renders only the committed scene projection that the
- * operator is being asked to approve.
- */
+function entityName(id: string, names: Record<string, string>): string {
+  return names[id] || id
+    .replace(/^(cast|prop|loc)_/, '')
+    .split('_')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function entityType(id: string, entitiesById: Record<string, Entity>): string {
+  const type = entitiesById[id]?.type;
+  if (type) return type;
+  if (id.startsWith('prop_')) return 'prop';
+  if (id.startsWith('loc_')) return 'location';
+  return 'cast';
+}
+
+/** Graph-backed Outline surface matching the Northstar review composition. */
 export function OutlineReview() {
   const { skeletonPlan, entities } = useMorpheusStore();
   const scenes = skeletonPlan?.scenes ?? [];
+  const summary = skeletonPlan?.summary ?? skeletonPlan?.bible?.summary;
+  const bible = skeletonPlan?.bible;
+  const names = useMemo(
+    () => Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id])),
+    [entities],
+  );
+  const entitiesById = useMemo(
+    () => Object.fromEntries(entities.map((entity) => [entity.id, entity])),
+    [entities],
+  );
 
   if (scenes.length === 0) {
     return (
       <div className="outline-artifact-review" data-testid="outline-review">
         <div className="outline-artifact-summary">
-          <div>
-            <span className="outline-artifact-kicker">Outline</span>
-            <h3>Preparing the scene outline</h3>
-            <p>Scene cards will appear here as the committed outline is written.</p>
-          </div>
+          <span className="outline-summary-label">Story Synopsis:</span>
+          <span className="outline-summary-value">Preparing the committed graph outline.</span>
         </div>
       </div>
     );
   }
 
-  const summary = skeletonPlan?.summary ?? skeletonPlan?.bible?.summary;
-  const castCount = summary?.entityCounts?.cast || skeletonPlan?.bible?.cast?.length || sectionCount(skeletonPlan, 'cast');
-  const locationCount = summary?.entityCounts?.locations || skeletonPlan?.bible?.locations?.length || sectionCount(skeletonPlan, 'locations');
-  const propCount = summary?.entityCounts?.props || skeletonPlan?.bible?.props?.length || sectionCount(skeletonPlan, 'props');
-  const narratives = skeletonPlan?.bible?.narratives ?? [];
+  const castCount = summary?.entityCounts?.cast || bible?.cast?.length || sectionCount(skeletonPlan, 'cast');
+  const locationCount = summary?.entityCounts?.locations || bible?.locations?.length || sectionCount(skeletonPlan, 'locations');
+  const propCount = summary?.entityCounts?.props || bible?.props?.length || sectionCount(skeletonPlan, 'props');
+  const narratives = bible?.narratives ?? [];
+  const span = skeletonPlan?.estimatedDuration ? `span: ${skeletonPlan.estimatedDuration}s` : 'span: (time span)';
 
   return (
     <div className="outline-artifact-review" data-testid="outline-review">
-      <div className="outline-artifact-summary">
-        <div>
-          <span className="outline-artifact-kicker">Outline</span>
-          <h3>{summary?.storyPremise || 'Story outline'}</h3>
-          {summary?.arcSummary ? <p>{summary.arcSummary}</p> : null}
+      <section className="outline-artifact-summary">
+        <div className="outline-summary-line">
+          <span className="outline-summary-label">Story Synopsis:</span>
+          <span className="outline-summary-value">{summary?.storyPremise || 'Story synopsis pending.'}</span>
         </div>
+        <span className="outline-summary-span">{span}</span>
         <div className="outline-artifact-counts">
-          <span>{scenes.length} scene{scenes.length === 1 ? '' : 's'}</span>
-          <span>{castCount} cast</span>
-          <span>{locationCount} locations</span>
-          <span>{propCount} props</span>
+          <span><strong>{scenes.length}</strong> scenes</span>
+          <span><strong>{castCount}</strong> cast</span>
+          <span><strong>{locationCount}</strong> locations</span>
+          <span><strong>{propCount}</strong> props</span>
         </div>
-        {summary?.thematicThroughLines?.length ? (
-          <div className="outline-artifact-themes">
-            {summary.thematicThroughLines.slice(0, 4).map((theme) => (
-              <span key={theme}>{theme}</span>
-            ))}
-          </div>
-        ) : null}
-      </div>
+      </section>
 
       {narratives.length > 0 ? (
         <div className="outline-narrative-list" data-testid="outline-narratives">
-          {narratives.map((narrative) => (
-            <article key={narrative.id || narrative.title} className="outline-narrative-card">
-              <span className="outline-artifact-kicker">Narrative</span>
-              <strong>{narrative.title || 'Untitled narrative'}</strong>
-              {narrative.description ? <p>{narrative.description}</p> : null}
-            </article>
-          ))}
+          {narratives.map((narrative) => {
+            const edgeIds = narrative.entityIds?.length
+              ? narrative.entityIds
+              : [...(narrative.castIds ?? []), ...(narrative.locationIds ?? []), ...(narrative.propIds ?? [])];
+            return (
+              <article key={narrative.id || narrative.title} className="outline-narrative-card">
+                <div className="outline-narrative-copy">
+                  <div className="outline-narrative-heading">
+                    <span className="outline-summary-label">Narrative:</span>
+                    <h2>{narrative.title || entityName(narrative.id, names)}</h2>
+                  </div>
+                  <p>{narrative.description || 'Narrative synopsis pending from the Story Atom graph.'}</p>
+                </div>
+                {edgeIds.length > 0 ? (
+                  <div className="outline-narrative-entity-rail" aria-label={`Entities in ${narrative.title || narrative.id}`}>
+                    {edgeIds.map((id) => (
+                      <span key={id} className="outline-entity-pill">
+                        <span>{entityName(id, names)}</span>
+                        <small>{entityType(id, entitiesById)}</small>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </article>
+            );
+          })}
         </div>
       ) : null}
 

@@ -45,11 +45,31 @@ def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:
                 "cast_ids": ["cast_mara"],
                 "location_ids": ["loc_pier_9"],
                 "prop_ids": ["prop_brass_lantern"],
+                "dialogue_ids": ["dlg_001", "dlg_002"],
             }
         ],
-        "beats": [],
+        "beats": [
+            {
+                "beat_id": "beat_scene_001_01",
+                "scene_id": "scene_001",
+                "ordinal": 1,
+                "dialogue_ids": ["dlg_002"],
+            }
+        ],
         "frames": [],
-        "dialogue": [],
+        "dialogue": [
+            {
+                "dialogue_id": "dlg_001",
+                "speaker_id": "cast_mara",
+                "text": "The lantern is listening.",
+                "delivery": "quietly",
+            },
+            {
+                "dialogue_id": "dlg_002",
+                "speaker_id": "cast_mara",
+                "text": "Tell me what it knows.",
+            },
+        ],
     }
     (tmp_path / "graph").mkdir(parents=True)
     (tmp_path / "graph" / "narrative_graph.v5.json").write_text(
@@ -75,6 +95,11 @@ def test_materialize_and_outline_plan_from_graph_v5(tmp_path: Path) -> None:
     assert plan["scenes"][0]["title"] == "Foggy Harbor Dusk" or plan["scenes"][0].get(
         "heading"
     )
+    assert plan["scenes"][0]["estimatedFrames"] == 0
+    assert [line["text"] for line in plan["scenes"][0]["dialogueLines"]] == [
+        "The lantern is listening.",
+        "Tell me what it knows.",
+    ]
 
 
 def test_materialize_accepts_story_synopsis_and_narratives(tmp_path: Path) -> None:

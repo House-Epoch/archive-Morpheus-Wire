@@ -146,9 +146,7 @@ function looksLikeDirectionContract(value: string): boolean {
 
 interface ShotCardText {
   action: string;
-  cameraTag: string;
   blocking: string;
-  direction: string;
 }
 
 function shotCardText(item: Record<string, unknown>): ShotCardText {
@@ -166,19 +164,12 @@ function shotCardText(item: Record<string, unknown>): ShotCardText {
     contract.blocking ||
     'Frame direction pending.';
 
-  const cameraTag = [contract.shot, contract.angle, contract.movement]
-    .filter(Boolean)
-    .join(' · ')
-    || (isContract ? rawShotDescription.split(';')[0].trim() : textValue(item.camera) !== action ? textValue(item.camera) : '');
-
   const blockingIsEcho = !blocking
     || action.toLowerCase().includes(blocking.toLowerCase())
     || blocking.toLowerCase().includes(action.toLowerCase());
   return {
     action,
-    cameraTag: cameraTag === action ? '' : cameraTag,
     blocking: blockingIsEcho ? '' : blocking,
-    direction: isContract ? rawShotDescription : '',
   };
 }
 
@@ -242,16 +233,34 @@ export function ShotListView({
               const cast = listValue(item.cast);
               const props = listValue(item.props);
               const dialogueTurns = dialogueTurnsForItem(item, dialogueBlocks, storyboardFrames, timelineFrames);
-              const { action, cameraTag, blocking, direction } = shotCardText(item);
+              const { action, blocking } = shotCardText(item);
+              const narratives = Array.isArray(item.narratives)
+                ? item.narratives.map((value) => textValue(value)).filter(Boolean)
+                : [];
+              const sublocation = textValue(item.sublocationId);
+              const stateLabels = [
+                ...(Array.isArray(item.castStates) ? item.castStates : []),
+                ...(Array.isArray(item.propStates) ? item.propStates : []),
+              ].map((state) => {
+                if (!state || typeof state !== 'object') return '';
+                const value = state as Record<string, unknown>;
+                const entity = textValue(value.entityId);
+                const stateId = textValue(value.stateId);
+                return entity && stateId ? `${entity} · ${stateId}` : entity || stateId;
+              }).filter(Boolean);
               return (
                 <article key={`${group.key}-${localFrame}-${index}`} className="shot-list-card">
                   <div className="shot-list-card-topline">
                     <span>{item.isBeat ? `Beat ${localFrame}` : `F${localFrame}`}</span>
-                    {item.isBeat && textValue(item.frameCount) ? <span>{textValue(item.frameCount)} frames</span> : null}
-                    {cameraTag ? <strong>{cameraTag}</strong> : null}
                     {location ? <em>{location}</em> : null}
                   </div>
                   <p className="shot-list-card-action">{action}</p>
+                  {(narratives.length > 0 || sublocation) ? (
+                    <div className="shot-list-context-line">
+                      {narratives.map((narrative) => <span key={`narrative-${narrative}`}>{narrative}</span>)}
+                      {sublocation ? <span>{sublocation}</span> : null}
+                    </div>
+                  ) : null}
                   {dialogueTurns.length > 0 ? (
                     <div className="shot-list-dialogue-blocks" aria-label={`Dialogue for frame ${localFrame}`}>
                       {dialogueTurns.map((turn, turnIndex) => (
@@ -264,17 +273,12 @@ export function ShotListView({
                     </div>
                   ) : null}
                   {blocking ? <p className="shot-list-blocking">{blocking}</p> : null}
-                  {(cast.length > 0 || props.length > 0) ? (
+                  {(cast.length > 0 || props.length > 0 || stateLabels.length > 0) ? (
                     <div className="shot-list-pills">
                       {cast.slice(0, 5).map((name) => <span key={`cast-${name}`}>{name}</span>)}
                       {props.slice(0, 4).map((name) => <span key={`prop-${name}`}>{name}</span>)}
+                      {stateLabels.slice(0, 8).map((name) => <span key={`state-${name}`}>{name}</span>)}
                     </div>
-                  ) : null}
-                  {direction ? (
-                    <details className="shot-list-direction">
-                      <summary>Full direction</summary>
-                      <p>{direction}</p>
-                    </details>
                   ) : null}
                 </article>
               );

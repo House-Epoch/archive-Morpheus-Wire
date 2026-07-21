@@ -173,7 +173,11 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
     case 'props':
       return ctx.props.length > 0;
     case 'storyboard':
-      return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
+      // Story Atom emits the frame records and image prompts before the
+      // renderer finishes the image artifact. Keep Frames available during
+      // that approval window so the UI can show pending prompt cards instead
+      // of treating a graph-backed frame pass as empty.
+      return ctx.storyboardFrames.length > 0;
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
     case 'output':

@@ -368,6 +368,11 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
         for item in story.get("narratives") or []
         if isinstance(item, dict) and item.get("narrative_id")
     }
+    narrative_titles = {
+        str(item.get("narrative_id")): str(item.get("title") or item.get("name") or item.get("narrative_id") or "").strip()
+        for item in story.get("narratives") or []
+        if isinstance(item, dict) and item.get("narrative_id")
+    }
     dialogue = {
         str(item.get("dialogue_id")): item
         for item in graph.get("dialogue") or []
@@ -440,6 +445,29 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                     "shotTypeTag": "",
                     "shotDescription": "",
                     "locationId": str(beat.get("location_id") or ""),
+                    "sublocationId": str(beat.get("sublocation_id") or ""),
+                    "narrativeIds": [
+                        str(scene.get("narrative_id") or "")
+                    ] if str(scene.get("narrative_id") or "").strip() else [],
+                    "narratives": [
+                        narrative_titles.get(str(scene.get("narrative_id") or ""), str(scene.get("narrative_id") or ""))
+                    ] if str(scene.get("narrative_id") or "").strip() else [],
+                    "castStates": [
+                        {
+                            "entityId": str(binding.get("entity_id") or ""),
+                            "stateId": str(binding.get("state_id") or ""),
+                        }
+                        for binding in beat.get("cast_states") or []
+                        if str(binding.get("entity_id") or "").strip()
+                    ],
+                    "propStates": [
+                        {
+                            "entityId": str(binding.get("entity_id") or ""),
+                            "stateId": str(binding.get("state_id") or ""),
+                        }
+                        for binding in beat.get("prop_states") or []
+                        if str(binding.get("entity_id") or "").strip()
+                    ],
                     "cast": [
                         str(binding.get("entity_id") or "")
                         for binding in beat.get("cast_states") or []
@@ -459,17 +487,40 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                     ),
                 }
             )
-        excerpt = None
+        scene_dialogue_ids = []
+        seen_dialogue_ids = set()
         for dialogue_id in scene.get("dialogue_ids") or []:
+            normalized_id = str(dialogue_id)
+            if normalized_id and normalized_id not in seen_dialogue_ids:
+                seen_dialogue_ids.add(normalized_id)
+                scene_dialogue_ids.append(normalized_id)
+        # Stage 3 may add speaker-block dialogue to beats rather than the
+        # stage-1 scene node. The scene outline still owns all of that
+        # dialogue, so include descendant beat links without duplicating
+        # dialogue already linked directly to the scene.
+        for beat in beats:
+            for dialogue_id in beat.get("dialogue_ids") or []:
+                normalized_id = str(dialogue_id)
+                if normalized_id and normalized_id not in seen_dialogue_ids:
+                    seen_dialogue_ids.add(normalized_id)
+                    scene_dialogue_ids.append(normalized_id)
+
+        scene_dialogue_lines = []
+        for dialogue_id in scene_dialogue_ids:
             line = dialogue.get(str(dialogue_id))
-            if line and str(line.get("text") or "").strip():
-                excerpt = {
+            if not line or not str(line.get("text") or "").strip():
+                continue
+            scene_dialogue_lines.append(
+                {
+                    "dialogueId": str(dialogue_id),
                     "speaker": cast_names.get(
                         str(line.get("speaker_id") or ""), line.get("speaker_id") or "Dialogue"
                     ),
                     "text": str(line.get("text")),
+                    "performanceDirection": str(line.get("delivery") or "").strip(),
                 }
-                break
+            )
+        excerpt = scene_dialogue_lines[0] if scene_dialogue_lines else None
         location_ids = [str(x) for x in scene.get("location_ids") or []]
         cast_ids = [str(x) for x in scene.get("cast_ids") or []]
         prop_ids = [str(x) for x in scene.get("prop_ids") or []]
@@ -498,7 +549,13 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "locationId": location_id,
                 "characters": cast_ids,
                 "propsPresent": prop_ids,
-                "estimatedFrames": 6 * len(beats),
+                # Story Atom owns frame cardinality. Stage 3 intentionally has
+                # beats without frames; Stage 4 adds the authored FrameNodes.
+                # Do not synthesize the old six-camera budget here.
+                "estimatedFrames": sum(
+                    len(frames_by_beat.get(str(beat.get("beat_id") or ""), []))
+                    for beat in beats
+                ),
                 "timeOfDay": time_of_day or None,
                 "intExt": "",
                 "entryConditions": start or None,
@@ -511,6 +568,7 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 "end": end or None,
                 "presentEntityIds": list(dict.fromkeys([*cast_ids, *prop_ids, *location_ids])),
                 "dialogueExcerpt": excerpt,
+                "dialogueLines": scene_dialogue_lines,
             }
         )
     return items

@@ -132,6 +132,11 @@ export interface CreativeOutlineBible {
     title: string;
     description: string;
     eventIds?: string[];
+    sceneIds?: string[];
+    castIds?: string[];
+    locationIds?: string[];
+    propIds?: string[];
+    entityIds?: string[];
   }>;
   summary: CreativeOutlineSummary;
   warnings?: string[];
@@ -181,6 +186,11 @@ export interface OutlineFrame {
   lighting?: string;
   emotion?: string;
   locationId?: string;
+  sublocationId?: string;
+  narrativeIds?: string[];
+  narratives?: string[];
+  castStates?: Array<{ entityId?: string; stateId?: string }>;
+  propStates?: Array<{ entityId?: string; stateId?: string }>;
   cast?: string[];
   castVisible?: Record<string, unknown>[];
   castVariants?: Record<string, string>;
@@ -224,6 +234,12 @@ export interface Scene {
   events?: string[];
   end?: string | null;
   presentEntityIds?: string[];
+  dialogueLines?: Array<{
+    dialogueId?: string;
+    speaker: string;
+    text: string;
+    performanceDirection?: string;
+  }>;
   dialogueExcerpt?: {
     speaker: string;
     text: string;
@@ -384,6 +400,14 @@ export interface StoryboardFrame {
   sceneId: string;
   sequence: number;
   description: string;
+  prompt?: string;
+  shotDescription?: string;
+  beatId?: string;
+  locationId?: string;
+  sublocationId?: string;
+  castIds?: string[];
+  propIds?: string[];
+  dialogueIds?: string[];
   shotType: string;
   imageUrl?: string;
   thumbnailUrl?: string;
@@ -396,6 +420,7 @@ export interface TimelineFrame {
   sceneId?: string;
   /** Stable semantic group for authored Story Atom frames. */
   beatId?: string;
+  sublocationId?: string;
   sceneOrdinal?: number;
   beatOrdinal?: number;
   cameraRole?: string;

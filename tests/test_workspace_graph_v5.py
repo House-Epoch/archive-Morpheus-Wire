@@ -20,6 +20,9 @@ from pipeline.graph.v5.models import (
     stamp_content_hash,
 )
 from web.workspace_graph_data import load_workspace_graph_data
+from web.workspace_entities import _build_entities
+from web.workspace_outline import _build_outline_bible, _build_skeleton_plan
+from web.workspace_timeline import _build_storyboard_frames, _build_timeline_frames
 from web.workspace_graph_v5 import (
     attach_direct_entity_image,
     create_direct_entity,
@@ -138,6 +141,59 @@ def test_direct_graph_projects_authored_facts_and_preserves_legacy_media(tmp_pat
     assert projected["cast"]["cast_nova"]["reference_image_path"] == "cast/cast_nova.png"
     assert projected["dialogue"]["dlg_1"]["speaker"] == "Nova"
     assert projected["beats"]["beat_1"]["act"]["status"] == "compiled"
+
+
+def test_studio_read_surfaces_materialize_story_atom_graph_without_manifest(tmp_path: Path) -> None:
+    _write_direct_graph(tmp_path)
+    graph_path = tmp_path / "graph" / "narrative_graph.v5.json"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["frames"] = [
+        {
+            "frame_id": "frame_1",
+            "scene_id": "scene_1",
+            "beat_id": "beat_1",
+            "source_ordinal": 1,
+            "image_prompt": "Nova enters the atrium beneath a cold signal glow.",
+            "visible_entity_ids": ["cast_nova"],
+        }
+    ]
+    graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+    plan = _build_skeleton_plan(tmp_path)
+    entities = _build_entities(tmp_path, {})
+    timeline = _build_timeline_frames(tmp_path, {})
+    storyboard = _build_storyboard_frames(tmp_path, {})
+
+    assert plan["source"] == "atom_outline"
+    assert plan["scenes"][0]["frames"][0]["candidateFrameIds"] == ["frame_1"]
+    assert {item["id"] for item in entities} >= {"cast_nova", "loc_atrium"}
+    assert timeline[0]["id"] == "frame_1"
+    assert timeline[0]["prompt"] == "Nova enters the atrium beneath a cold signal glow."
+    assert storyboard[0]["id"] == "frame_1"
+    assert storyboard[0]["prompt"] == "Nova enters the atrium beneath a cold signal glow."
+
+
+def test_outline_narratives_roll_up_story_atom_scene_edges(tmp_path: Path) -> None:
+    _write_direct_graph(tmp_path)
+    graph_path = tmp_path / "graph" / "narrative_graph.v5.json"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["story"] = {
+        "narratives": [
+            {
+                "narrative_id": "nar_signal",
+                "description": "Nova follows the signal into the atrium.",
+            }
+        ]
+    }
+    graph["scenes"][0]["narrative_id"] = "nar_signal"
+    graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+    narrative = _build_outline_bible(tmp_path)["narratives"][0]
+
+    assert narrative["sceneIds"] == ["scene_1"]
+    assert narrative["castIds"] == ["cast_nova"]
+    assert narrative["locationIds"] == ["loc_atrium"]
+    assert narrative["entityIds"] == ["cast_nova", "loc_atrium"]
 
 
 def test_direct_script_is_rendered_from_beat_owned_act_output(tmp_path: Path) -> None:

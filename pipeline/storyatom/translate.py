@@ -376,7 +376,12 @@ def _format_zone_blob(zone: Any, *, label: str) -> str:
     if not isinstance(zone, dict):
         return ""
     lines: list[str] = [f"{label}:"]
-    for sub in zone.get("sub_locations") or []:
+    raw_subs = zone.get("sub_locations")
+    if raw_subs is None:
+        raw_subs = zone.get("sub_location")
+    if isinstance(raw_subs, dict):
+        raw_subs = [raw_subs]
+    for sub in raw_subs or []:
         if not isinstance(sub, dict):
             continue
         name = str(sub.get("name") or sub.get("id") or "sub").strip()
@@ -417,7 +422,12 @@ def _sublocations_from_zone(
     if not isinstance(zone, dict):
         return []
     out: list[SubLocationNode] = []
-    for sub in zone.get("sub_locations") or []:
+    raw_subs = zone.get("sub_locations")
+    if raw_subs is None:
+        raw_subs = zone.get("sub_location")
+    if isinstance(raw_subs, dict):
+        raw_subs = [raw_subs]
+    for sub in raw_subs or []:
         if not isinstance(sub, dict):
             continue
         raw_sub = str(sub.get("id") or sub.get("name") or "").strip()
@@ -445,6 +455,7 @@ def _sublocations_from_zone(
                 parent_location_id=parent_id,
                 name=str(sub.get("name") or raw_sub),
                 description=desc,
+                space_kind=zone_kind if zone_kind in {"interior", "exterior"} else "",
             )
         )
     return out
@@ -1114,6 +1125,7 @@ def translate_stage3(
                             source_event_id=raw_event_id,
                             source_ordinal=frame_index,
                             location_id=frame_location_id,
+                            sublocation_id=sublocation_id,
                             visible_entity_ids=visible_ids,
                             bound_states=bound_states,
                             image_prompt=str(shot.get("shot_description") or "").strip(),

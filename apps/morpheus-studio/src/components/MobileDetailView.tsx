@@ -46,7 +46,9 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
     case 'props':
       return ctx.props.length > 0;
     case 'storyboard':
-      return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
+      // Story Atom frames are reviewable as prompt-only cards before image
+      // rendering completes, matching the desktop Frames tab.
+      return ctx.storyboardFrames.length > 0;
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
     case 'output':

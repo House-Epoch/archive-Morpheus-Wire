@@ -322,6 +322,7 @@ def _discover_location_cell_variants(
     project_dir: Path,
     location_id: str,
     declared: dict[str, Any] | None = None,
+    declared_grid_artifacts: list[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Merge graph-declared cell paths with on-disk cut cells.
 
@@ -341,6 +342,21 @@ def _discover_location_cell_variants(
             media = str(raw.get("media_path") or raw.get("image_path") or "").strip()
             if media:
                 merged[cell_key] = {"media_path": media}
+
+    # When the direct graph declares the current grid artifacts, it is the
+    # source of truth. In particular, an empty list means an old root grid
+    # must not reappear merely because stale PNGs remain on disk.
+    declared_grid_paths = {
+        str(value or "").replace("\\", "/").lstrip("./")
+        for value in (declared_grid_artifacts or [])
+        if str(value or "").strip()
+    } if declared_grid_artifacts is not None else None
+    declared_has_grid = bool(
+        declared_grid_paths
+        and any(_is_photo_grid_rel(value) for value in declared_grid_paths)
+    )
+    if declared_grid_paths is not None and not declared_has_grid:
+        return merged
 
     # Canonical: locations/variants/. Legacy bug path: project/variants/ when
     # the ensemble grid lived at locations/{id}_grid.png and the tagger walked
@@ -437,6 +453,7 @@ def _resolve_location_photo_grids(
     primary_rel_path: str = "",
     primary_storage_path: str = "",
     provenance: dict[str, Any] | None = None,
+    declared_grid_artifacts: list[str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Resolve exterior + interior photographic tour grids.
 
@@ -462,10 +479,28 @@ def _resolve_location_photo_grids(
         if cleaned not in normalized_declared:
             normalized_declared.append(cleaned)
 
-    exterior_candidates = [exterior_rel]
-    interior_candidates = [interior_rel]
-    legacy_candidates = [legacy_rel, f"locations/{location_id}_grid.jpg"]
-    declared_set = set(normalized_declared)
+    declared_grid_paths = [
+        str(value or "").replace("\\", "/").lstrip("./")
+        for value in (declared_grid_artifacts or [])
+        if str(value or "").strip()
+    ] if declared_grid_artifacts is not None else None
+    if declared_grid_paths is None:
+        exterior_candidates = [exterior_rel]
+        interior_candidates = [interior_rel]
+        legacy_candidates = [legacy_rel, f"locations/{location_id}_grid.jpg"]
+    else:
+        exterior_candidates = [
+            value for value in declared_grid_paths if _photo_grid_kind(value) == "exterior"
+        ] or [exterior_rel]
+        interior_candidates = [
+            value for value in declared_grid_paths if _photo_grid_kind(value) == "interior"
+        ] or [interior_rel]
+        legacy_candidates = [
+            value
+            for value in declared_grid_paths
+            if _is_photo_grid_rel(value) and _photo_grid_kind(value) is None
+        ] or [legacy_rel, f"locations/{location_id}_grid.jpg"]
+    declared_set = set(normalized_declared) | set(declared_grid_paths or [])
 
     for rel in normalized_declared:
         kind = _photo_grid_kind(rel)
@@ -486,7 +521,9 @@ def _resolve_location_photo_grids(
         for rel in candidates:
             if not rel:
                 continue
-            if (project_dir / rel).is_file():
+            if (project_dir / rel).is_file() and (
+                declared_grid_paths is None or rel in declared_set
+            ):
                 return rel, True
             if rel in declared_set:
                 # Declared in graph/provenance → cloud-first ready even if the
@@ -566,11 +603,15 @@ def _build_location_grid_artifact(
     primary_storage_path: str = "",
     direction_variants: dict[str, Any] | None = None,
     untagged_asset_hints: list[str] | None = None,
+    declared_grid_artifacts: list[str] | None = None,
 ) -> dict[str, Any]:
     """Project persisted grid artifacts into the versioned Studio contract."""
 
     variants = _discover_location_cell_variants(
-        project_dir, location_id, direction_variants if isinstance(direction_variants, dict) else {}
+        project_dir,
+        location_id,
+        direction_variants if isinstance(direction_variants, dict) else {},
+        declared_grid_artifacts=declared_grid_artifacts,
     )
     provenance_rel = location_grid_provenance_path(location_id)
     provenance_path = project_dir / provenance_rel
@@ -606,6 +647,7 @@ def _build_location_grid_artifact(
         primary_rel_path=primary_rel_path,
         primary_storage_path=primary_storage_path,
         provenance=provenance,
+        declared_grid_artifacts=declared_grid_artifacts,
     )
     # Prefer an available photo-grid composite for the legacy primary slot when
     # the declared primary is only the base plate (locations/primary/...).
@@ -701,6 +743,7 @@ def _location_grid_entity_fields(
     primary_storage_path: str = "",
     direction_variants: dict[str, Any] | None = None,
     untagged_asset_hints: list[str] | None = None,
+    declared_grid_artifacts: list[str] | None = None,
 ) -> dict[str, Any]:
     artifact = _build_location_grid_artifact(
         project_dir,
@@ -709,6 +752,7 @@ def _location_grid_entity_fields(
         primary_storage_path=primary_storage_path,
         direction_variants=direction_variants,
         untagged_asset_hints=untagged_asset_hints,
+        declared_grid_artifacts=declared_grid_artifacts,
     )
     legacy_cells: list[dict[str, Any]] = []
     if artifact["mode"] == CARDINAL_2X2:
@@ -894,6 +938,11 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                     primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
                     direction_variants=graph_item.get("direction_variants"),
                     untagged_asset_hints=untagged_hints,
+                    declared_grid_artifacts=(
+                        [str(value) for value in (graph_item.get("spatial") or {}).get("grid_artifact_ids") or []]
+                        if isinstance(graph_item.get("spatial"), dict)
+                        else None
+                    ),
                 ),
                 "metadata": graph_item,
             }
@@ -938,6 +987,11 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                     primary_storage_path=str(graph_item.get("storage_object_path") or graph_item.get("primary_image_path") or ""),
                     direction_variants=graph_item.get("direction_variants"),
                     untagged_asset_hints=untagged_hints,
+                    declared_grid_artifacts=(
+                        [str(value) for value in (graph_item.get("spatial") or {}).get("grid_artifact_ids") or []]
+                        if isinstance(graph_item.get("spatial"), dict)
+                        else None
+                    ),
                 ),
                 "metadata": graph_item,
             }
@@ -990,6 +1044,11 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
                         for view in (graph_item.get("camera_views") or [])
                         if isinstance(view, dict)
                     ],
+                    declared_grid_artifacts=(
+                        [str(value) for value in (graph_item.get("spatial") or {}).get("grid_artifact_ids") or []]
+                        if isinstance(graph_item.get("spatial"), dict)
+                        else None
+                    ),
                 ),
                 "metadata": metadata,
             }

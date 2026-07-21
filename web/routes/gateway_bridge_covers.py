@@ -115,6 +115,23 @@ def bridge_cover_excerpt(project_dir: Path, *, deps: GatewayBridgeCoverDependenc
     return "A cinematic Morpheus Wire project is ready for review."
 
 
+def _graph_nodes(value: Any, id_key: str) -> list[tuple[str, dict[str, Any]]]:
+    """Read either the legacy registry or Story Atom's canonical node list."""
+    if isinstance(value, dict):
+        return [
+            (str(node_id), node)
+            for node_id, node in value.items()
+            if isinstance(node, dict)
+        ]
+    if isinstance(value, list):
+        return [
+            (str(node.get(id_key) or node.get("id") or ""), node)
+            for node in value
+            if isinstance(node, dict) and (node.get(id_key) or node.get("id"))
+        ]
+    return []
+
+
 def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> list[dict[str, Any]]:
     graph = deps.read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
     if not isinstance(graph, dict):
@@ -124,9 +141,7 @@ def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependen
         if isinstance(state, dict) and state.get("cast_id"):
             counts[str(state["cast_id"])] = counts.get(str(state["cast_id"]), 0) + 1
     entities: list[dict[str, Any]] = []
-    for cast_id, node in (graph.get("cast") or {}).items():
-        if not isinstance(node, dict):
-            continue
+    for cast_id, node in _graph_nodes(graph.get("cast"), "cast_id"):
         identity = node.get("identity") if isinstance(node.get("identity"), dict) else {}
         entities.append(
             {
@@ -141,16 +156,15 @@ def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependen
                 ).strip(),
             }
         )
-    for location_id, node in (graph.get("locations") or {}).items():
-        if isinstance(node, dict):
-            entities.append(
-                {
-                    "name": str(node.get("name") or location_id),
-                    "entityType": "location",
-                    "frameCount": 0,
-                    "description": str(node.get("description") or node.get("atmosphere") or "").strip(),
-                }
-            )
+    for location_id, node in _graph_nodes(graph.get("locations"), "location_id"):
+        entities.append(
+            {
+                "name": str(node.get("name") or location_id),
+                "entityType": "location",
+                "frameCount": 0,
+                "description": str(node.get("description") or node.get("atmosphere") or "").strip(),
+            }
+        )
     entities.sort(key=lambda item: (-int(item.get("frameCount") or 0), str(item.get("name") or "")))
     return entities[:3]
 

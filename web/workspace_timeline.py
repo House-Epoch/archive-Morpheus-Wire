@@ -127,6 +127,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 ("beat_ordinal", "beatOrdinal"),
                 ("camera_ordinal", "cameraOrdinal"),
                 ("camera_role", "cameraRole"),
+                ("sublocation_id", "sublocationId"),
             ):
                 if materialized.get(target_key) in (None, "") and graph_frame.get(source_key) not in (None, ""):
                     materialized[target_key] = graph_frame.get(source_key)
@@ -170,6 +171,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 "sequenceIndex": frame.get("sequence_index") or fallback_index,
                 "castIds": cast_ids,
                 "locationId": frame.get("location_id"),
+                "sublocationId": frame.get("sublocation_id") or (beat_registry.get(str(frame.get("beat_id") or "")) or {}).get("sublocation_id"),
                 "propIds": prop_ids,
                 "narrativeBeat": frame.get("narrative_beat") or frame.get("source_text") or "",
                 "actionSummary": frame.get("action_summary") or "",
@@ -402,7 +404,6 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
         source_frame_id = frame.get("sourceFrameId") or frame["id"]
         manifest_frame = manifest_frames.get(source_frame_id, {})
         shot_description = str(manifest_frame.get("shotDescription") or "").strip()
-        shot_type = shot_description.split("|", 1)[0].strip() if shot_description else ""
         storyboard.append(
             {
                 "id": frame["id"],
@@ -414,7 +415,18 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
                     or shot_description
                     or frame["prompt"]
                 ),
-                "shotType": (shot_type or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
+                "prompt": frame.get("prompt") or shot_description or "",
+                "shotDescription": shot_description,
+                "beatId": frame.get("beatId") or manifest_frame.get("beatId") or "",
+                "locationId": manifest_frame.get("locationId") or "",
+                "sublocationId": manifest_frame.get("sublocationId") or "",
+                "castIds": list(manifest_frame.get("castIds") or []),
+                "propIds": list(manifest_frame.get("propIds") or []),
+                "dialogueIds": list(frame.get("dialogueIds") or manifest_frame.get("dialogueIds") or []),
+                # Frames are authored image records, not a camera-plan review
+                # surface. Keep the card label semantic and leave shot detail
+                # in the prompt text for the prompt/image toggle.
+                "shotType": ("expanded" if frame.get("isExpanded") else "frame").title(),
                 "imageUrl": frame["imageUrl"],
                 "thumbnailUrl": frame.get("thumbnailUrl"),
                 "status": "approved" if frame.get("status") == "complete" else "pending",

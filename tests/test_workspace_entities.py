@@ -393,3 +393,31 @@ def test_location_entity_surfaces_dual_exterior_interior_grids(tmp_path):
     # Prefer an available photo-grid composite on the legacy primary slot.
     assert artifact["primary"]["available"] is True
     assert artifact["primary"]["relPath"] in {exterior_rel, interior_rel}
+
+
+def test_graph_empty_location_grid_hides_stale_root_grid_files(tmp_path):
+    location_id = "loc_stale_root"
+    base_rel = f"locations/primary/{location_id}.png"
+    stale_rel = f"locations/{location_id}_interior_grid.png"
+    _touch(tmp_path / base_rel)
+    _touch(tmp_path / stale_rel)
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Stale Root",
+                    "primary_image_path": base_rel,
+                    "spatial": {"grid_artifact_ids": []},
+                }
+            }
+        },
+    )
+
+    entities = workspace_entities._build_entities(tmp_path, {"locations": []})
+    artifact = next(item for item in entities if item["id"] == location_id)["locationGrid"]
+
+    assert artifact["primary"]["relPath"] == base_rel
+    assert artifact["grids"]["interior"]["available"] is False
+    assert artifact["grids"]["exterior"]["available"] is False
+    assert not any(cell["available"] for cell in artifact["cells"])

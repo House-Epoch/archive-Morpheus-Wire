@@ -408,6 +408,13 @@ class EnsembleMediaRuntime:
         total += sum(
             1 for location in graph.locations if only is None or location.location_id in only
         )
+        total += sum(
+            1
+            for sublocation in graph.sublocations
+            if only is None
+            or sublocation.location_id in only
+            or sublocation.parent_location_id in only
+        )
         progress = _RenderProgress(4, "references", "Rendering entity references", total)
         await self._render_cast_references(report, progress, only=only, force=force)
         await self._render_prop_references(report, progress, only=only, force=force)
@@ -421,6 +428,7 @@ class EnsembleMediaRuntime:
                 *(cast.cast_id for cast in graph.cast),
                 *(prop.prop_id for prop in graph.props),
                 *(location.location_id for location in graph.locations),
+                *(sublocation.location_id for sublocation in graph.sublocations),
             }
             resolved = [
                 ("entity", target)
@@ -454,12 +462,28 @@ class EnsembleMediaRuntime:
         anatomy = ""
         for record in getattr(graph.world, "species_records", None) or []:
             if isinstance(record, dict):
-                tag = str(record.get("tag") or record.get("species") or "").strip()
+                # Story Atom custom species are keyed by ``name`` and the
+                # translated enum entries use ``species_id``.  Accept all
+                # graph-native aliases so their anatomy is not silently
+                # dropped from cast reference prompts.
+                tag = str(
+                    record.get("tag")
+                    or record.get("species")
+                    or record.get("species_id")
+                    or record.get("name")
+                    or ""
+                ).strip()
                 if tag.lower() == species.lower():
                     anatomy = str(record.get("anatomy") or record.get("description") or "").strip()
                     break
             else:
-                tag = str(getattr(record, "tag", "") or getattr(record, "species", "") or "").strip()
+                tag = str(
+                    getattr(record, "tag", "")
+                    or getattr(record, "species", "")
+                    or getattr(record, "species_id", "")
+                    or getattr(record, "name", "")
+                    or ""
+                ).strip()
                 if tag.lower() == species.lower():
                     anatomy = str(
                         getattr(record, "anatomy", "") or getattr(record, "description", "") or ""
@@ -821,8 +845,24 @@ class EnsembleMediaRuntime:
     ) -> None:
         graph = self._graph()
         media_style, _ = self._style()
-        for location in graph.locations:
-            if only is not None and location.location_id not in only:
+        for location in [*graph.locations, *graph.sublocations]:
+            is_sublocation = location in graph.sublocations
+            parent_location = (
+                next(
+                    (
+                        candidate
+                        for candidate in graph.locations
+                        if candidate.location_id == location.parent_location_id
+                    ),
+                    None,
+                )
+                if is_sublocation
+                else None
+            )
+            if only is not None and not (
+                location.location_id in only
+                or (is_sublocation and location.parent_location_id in only)
+            ):
                 continue
             if progress:
                 progress.start(kind="location", item_id=location.location_id, action="reference")
@@ -840,7 +880,15 @@ class EnsembleMediaRuntime:
                 continue
             env, construct_hash = self._construct_env(location)
             location_scenes = [
-                scene for scene in graph.scenes if location.location_id in scene.location_ids
+                scene
+                for scene in graph.scenes
+                if (
+                    location.location_id in scene.location_ids
+                    or (
+                        is_sublocation
+                        and location.location_id in scene.sublocation_ids
+                    )
+                )
             ]
             scene_detail = " ".join(
                 f"Scene {scene.ordinal} {scene.title}: {scene.summary or scene.start} "
@@ -859,19 +907,27 @@ class EnsembleMediaRuntime:
                 "description": location.description or "",
                 "structures": list(getattr(location.spatial, "structures", None) or []),
                 "size": str(getattr(location.spatial, "size", "") or ""),
-                "classification": location.classification or "",
+                "classification": getattr(location, "classification", "") or "",
             }
             from pipeline.handlers.location_grid import location_previs_enabled
             from pipeline.spatial.preferred_path import preferred_spatial_enabled
 
             spatial_active = preferred_spatial_enabled() and location_previs_enabled()
-            # Non-spatial bypass: base still (p-image) then dual nano-banana
-            # grids (exterior + interior) conditioned on base + grid_guide.
-            base_path = self.project_dir / f"locations/primary/{location.location_id}.png"
-            alt_base = self.project_dir / f"locations/{location.location_id}_base.png"
+            # Northstar owns one base identity on the main location. Sub-location
+            # grids inherit that image; they never manufacture a second base plate.
+            base_owner = parent_location or location
+            declared_base = str(
+                getattr(base_owner, "uploaded_base_identity", "") or ""
+            ).strip()
+            base_path = (
+                self.project_dir / declared_base
+                if declared_base
+                else self.project_dir / f"locations/primary/{base_owner.location_id}.png"
+            )
+            alt_base = self.project_dir / f"locations/{base_owner.location_id}_base.png"
             if alt_base.is_file() and not base_path.is_file():
                 base_path = alt_base
-            if not spatial_active and (force or not base_path.is_file()):
+            if not is_sublocation and not base_path.is_file():
                 base_path.parent.mkdir(parents=True, exist_ok=True)
                 base_handler = self._handler("cast_image")
                 async with base_handler:
@@ -879,11 +935,11 @@ class EnsembleMediaRuntime:
 
                     base_out = await base_handler.generate(
                         CastImageInput(
-                            cast_id=location.location_id,
+                            cast_id=base_owner.location_id,
                             prompt=(
                                 f"Empty establishing still of location "
-                                f"{location.name or location.location_id}. "
-                                f"{location.description or ''} "
+                                f"{base_owner.name or base_owner.location_id}. "
+                                f"{base_owner.description or ''} "
                                 f"Era {graph.world.era}. {graph.world.advancements}. "
                                 "No people, clear architecture and set dressing, "
                                 "single coherent view, photoreal production design."
@@ -895,9 +951,27 @@ class EnsembleMediaRuntime:
                     )
                 if base_out.image_path and Path(base_out.image_path) != base_path:
                     self._relocate(Path(base_out.image_path), base_path)
+            if base_path.is_file() and not is_sublocation:
+                location.uploaded_base_identity = self._rel(base_path)
+            if is_sublocation and parent_location is not None:
+                location_seed = {
+                    **location_seed,
+                    "parent_name": parent_location.name or parent_location.location_id,
+                    "parent_description": parent_location.description or "",
+                }
+            location_context = (
+                (
+                    f"Main location: {parent_location.name or parent_location.location_id} — "
+                    f"{parent_location.description}. "
+                    f"Sub-location: {location.name or location.location_id} — "
+                    f"{location.description}. "
+                )
+                if is_sublocation and parent_location is not None
+                else f"{location.name or location.location_id} — {location.description} — "
+            )
             base_prompt = (
-                f"{location.name or location.location_id} — {location.description} — "
-                f"era {graph.world.era}, {graph.world.advancements}. "
+                location_context
+                + f"era {graph.world.era}, {graph.world.advancements}. "
                 f"Story use: {scene_detail or 'approved location node only'} "
                 f"Required physical details: {prop_detail or 'none declared'}. "
                 + (
@@ -911,21 +985,32 @@ class EnsembleMediaRuntime:
                 **location_seed,
                 "description": location.description or "",
             }
-            # Spatial-off plan: generate exterior then interior photo grids.
-            # Spatial-on: single previs-conditioned composite (legacy path).
+            # Northstar spatial-off: only graph-owned sub-locations receive
+            # base-conditioned 3x3 photo-tour grids. Spatial-on receives one
+            # root 21:9 / 2x3 previs-conditioned tour.
             grid_jobs: list[tuple[str, str]] = (
-                [("exterior", "exterior"), ("interior", "interior")]
-                if not spatial_active
-                else [
+                [
                     (
                         "",
-                        (
-                            "interior"
-                            if any(v.view_class == "interior" for v in location.camera_views)
-                            else "exterior"
-                        ),
+                        str(getattr(location, "space_kind", "") or "").strip().lower()
+                        if str(getattr(location, "space_kind", "") or "").strip().lower()
+                        in {"interior", "exterior"}
+                        else "interior",
                     )
                 ]
+                if is_sublocation
+                else (
+                    [
+                        (
+                            "",
+                            (
+                            "spatial_tour_2x3"
+                            ),
+                        )
+                    ]
+                    if spatial_active
+                    else []
+                )
             )
             handler = self._handler("location_grid")
             outputs = []
@@ -946,6 +1031,29 @@ class EnsembleMediaRuntime:
                         )
                     )
                     outputs.append(output)
+            if not grid_jobs:
+                # The non-spatial root is represented by its approved/generated
+                # base image only. Do not expose stale dual-grid files from an
+                # older run as current graph artifacts.
+                if base_path.is_file():
+                    location.spatial.grid_artifact_ids = []
+                    if progress:
+                        progress.finish(
+                            kind="location",
+                            item_id=location.location_id,
+                            status="succeeded",
+                            path=self._rel(base_path),
+                        )
+                    continue
+                report.failures.append(f"location:{location.location_id}:base")
+                if progress:
+                    progress.finish(
+                        kind="location",
+                        item_id=location.location_id,
+                        status="failed",
+                        error_type="missing_base_image",
+                    )
+                continue
             if not any(out.image_path for out in outputs):
                 report.failures.append(f"location:{location.location_id}")
                 if progress:
@@ -1035,8 +1143,26 @@ class EnsembleMediaRuntime:
             previs = self.project_dir / frame.previs_artifact_id
             if previs.exists():
                 refs.append(previs)
-        locations = [*graph.locations, *graph.sublocations]
+        locations = [*graph.sublocations, *graph.locations]
+        beat = next(
+            (item for item in graph.beats if item.beat_id == frame.beat_id),
+            None,
+        )
+        beat_sublocation_id = str(
+            getattr(beat, "sublocation_id", "") or ""
+        ).strip()
+        target_sublocation_id = str(
+            getattr(frame, "sublocation_id", "") or beat_sublocation_id
+        ).strip()
         location = next(
+            (
+                item
+                for item in locations
+                if target_sublocation_id
+                and item.location_id == target_sublocation_id
+            ),
+            None,
+        ) or next(
             (item for item in locations if item.location_id == frame.location_id),
             None,
         )
@@ -1058,6 +1184,28 @@ class EnsembleMediaRuntime:
                         path = self.project_dir / view.asset_path
                         if path.exists():
                             refs.append(path)
+            if not grid_ids and not any(
+                path.parent.name in {"locations", "primary"} for path in refs
+            ):
+                identity = str(
+                    getattr(location, "uploaded_base_identity", "") or ""
+                ).strip()
+                if not identity and hasattr(location, "parent_location_id"):
+                    parent = next(
+                        (
+                            item
+                            for item in graph.locations
+                            if item.location_id == location.parent_location_id
+                        ),
+                        None,
+                    )
+                    identity = str(
+                        getattr(parent, "uploaded_base_identity", "") or ""
+                    ).strip() if parent is not None else ""
+                if identity:
+                    identity_path = self.project_dir / identity
+                    if identity_path.exists():
+                        refs.append(identity_path)
         cast_ids = {item.cast_id for item in graph.cast}
         prop_ids = {item.prop_id for item in graph.props}
         state_by_entity: dict[str, str] = {
