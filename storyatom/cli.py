@@ -94,13 +94,24 @@ def main(argv: list[str] | None = None) -> int:
 def cmd_intake(cfg, args) -> int:
     freedom = args.freedom or cfg.creative_freedom
     scope = args.scope or cfg.scope
-    project = SandboxProject.create(
-        cfg.sandbox_root,
-        args.name,
-        creative_freedom=freedom,
-        scope=scope,
-        project_id=args.project_id,
-    )
+    # Retries / re-queues pass a stable --project-id. create() hard-fails if
+    # that sandbox already exists; open + re-ingest instead so wire worker
+    # restarts don't die on SandboxError: Project already exists.
+    existing = None
+    if args.project_id:
+        candidate = (cfg.sandbox_root.resolve() / str(args.project_id)).resolve()
+        if candidate.is_dir():
+            existing = SandboxProject.open(cfg.sandbox_root, args.project_id)
+    if existing is not None:
+        project = existing
+    else:
+        project = SandboxProject.create(
+            cfg.sandbox_root,
+            args.name,
+            creative_freedom=freedom,
+            scope=scope,
+            project_id=args.project_id,
+        )
     ingest_files(project, list(args.files), max_bytes=cfg.max_upload_bytes)
     print(f"Project: {project.project_id}")
     print(f"Sandbox: {project.root}")
