@@ -3,6 +3,21 @@
 Return exactly one world graph object with this shape.  
 Note: the top-level **Schema Graph** in the northstar is the **final coalesced graph** (after enrich). Phase 1 locations scaffold sub_locations as **name + id only** — views are filled in Phase 3.
 
+## CRITICAL PLACEMENT (entities are siblings of `world`, not children)
+
+`cast`, `locations`, `props`, and `factions` MUST be **top-level arrays** next to `"world"`.  
+**Do NOT nest them inside `"world"`.** If you nest them, enrich + wiki will drop every entity (dashboard Cast/Props/Locations = 0).
+
+Correct:
+```json
+{ "world": { "era": "...", "advancements": "...", "principles": [], "species": {} }, "cast": [...], "locations": [...], "props": [...], "factions": [...] }
+```
+
+Wrong (entities will be lost):
+```json
+{ "world": { "era": "...", "cast": [...], "locations": [...] } }
+```
+
 {
   "world": {
     "era": "string (rich aesthetic of the time period)",
@@ -90,8 +105,9 @@ Note: the top-level **Schema Graph** in the northstar is the **final coalesced g
 
 ## Cast ages (binding)
 - Never omit characters presented or implied by source; name or assign stable names.
-- Declare ages here (`id`, `label`, optional `years`/`approx`) — permanent timeline anchors.
-- Do **not** emit wardrobe/state dossiers on ages; Phase 3 Cast Agent expands each declared `age_id` into story-implied states.
+- Declare ages here with node field **`id`** (`ages[].id`, `label`, optional `years`/`approx`) — permanent timeline anchors (cast_age nodes).
+- Do **not** emit wardrobe/state dossiers on ages; Phase 3 Cast Agent expands each declared age into story-implied **states** under that age.
+- **ID contract:** world ages use **`id`**; enrich + pointers use **`age_id`** with the **same value**. States use **`id`** on the state node and **`state_id`** on pointers (`cast_age_state`).
 
 ## Species
 - Prefer common single-word enum values from the SPECIES ENUM directive.

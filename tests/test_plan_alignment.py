@@ -9,6 +9,8 @@ from pathlib import Path
 
 from storyatom.graph.coalesce import coalesce
 from storyatom.graph.normalize import (
+    apply_cast_enrichment,
+    normalize_cast_enrichment,
     normalize_frame,
     normalize_location_enrichment,
     normalize_scene_entities,
@@ -362,6 +364,141 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertEqual(sub["id"], "subloc_pier_face")
         self.assertEqual(sub["name"], "face")
         self.assertNotIn("north_view", sub)
+
+    def test_story_hoists_wrapped_story_key(self) -> None:
+        """Phase 2 wire is flat; models sometimes wrap under {story:{…}}."""
+        story = normalize_story_doc(
+            {
+                "story": {
+                    "logline": "Wrapped logline.",
+                    "time_span": "one day",
+                    "narratives": [{"id": "nar_1", "title": "Arc", "synopsis": "s", "edges": {}}],
+                    "dialogue": [],
+                }
+            }
+        )
+        self.assertEqual(story.get("logline"), "Wrapped logline.")
+        self.assertEqual(story.get("time_span"), "one day")
+        self.assertEqual(len(story.get("narratives") or []), 1)
+        self.assertNotIn("story", story)
+
+        # Top-level wins when both present
+        mixed = normalize_story_doc(
+            {
+                "logline": "Top logline.",
+                "story": {"logline": "Nested should not win.", "time_span": "week"},
+            }
+        )
+        self.assertEqual(mixed.get("logline"), "Top logline.")
+        self.assertEqual(mixed.get("time_span"), "week")
+
+    def test_age_id_contract_world_id_enrich_age_id_merge(self) -> None:
+        """World ages[].id ↔ enrich ages[].age_id; states hang under matched age."""
+        world = normalize_world_doc(
+            {
+                "world": {"era": "now", "advancements": "tech", "species": {"enum": ["human"], "custom": []}},
+                "cast": [
+                    {
+                        "id": "cast_1",
+                        "name": "A",
+                        "genotype": {"gender": "female", "eyes": "brown", "hair": "black", "skin": "olive"},
+                        # accept age_id alias on world input → normalize to id
+                        "ages": [{"age_id": "age_1", "label": "adult", "years": 30}],
+                    }
+                ],
+                "locations": [],
+                "props": [],
+                "factions": [],
+            }
+        )
+        age = world["cast"][0]["ages"][0]
+        self.assertEqual(age.get("id"), "age_1")
+        self.assertNotIn("age_id", age)
+        self.assertNotIn("states", age)
+
+        enr = normalize_cast_enrichment(
+            {
+                "cast_id": "cast_1",
+                # accept id alias on enrich → normalize to age_id
+                "ages": [
+                    {
+                        "id": "age_1",
+                        "states": [
+                            {
+                                "state_id": "state_home",
+                                "label": "at home",  # legacy alias → name
+                                "wardrobe": {"custom": {"headware": "bare head", "top": "t", "bottoms": "b", "footware": "f"}},
+                                "physiological": {
+                                    "hair": {"style": "s", "length": "l"},
+                                    "stature": {"height": "h", "build": "b"},
+                                    "facial": {"head_shape": "o", "jaw": "j", "ears": "e", "eyes": "y", "brow": "w"},
+                                    "voice": {"timbre": "t", "pitch": "p", "delivery": "d"},
+                                },
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
+        self.assertEqual(enr["ages"][0]["age_id"], "age_1")
+        st0 = enr["ages"][0]["states"][0]
+        self.assertEqual(st0["id"], "state_home")
+        self.assertEqual(st0["name"], "at home")
+        self.assertEqual(st0["label"], "at home")  # mirrored alias
+
+        merged = apply_cast_enrichment(world["cast"][0], enr)
+        self.assertEqual(merged["ages"][0]["id"], "age_1")
+        self.assertEqual(len(merged["ages"][0]["states"]), 1)
+        self.assertEqual(merged["ages"][0]["states"][0]["id"], "state_home")
+        self.assertEqual(merged["ages"][0]["states"][0]["name"], "at home")
+
+    def test_world_hoists_nested_entities_out_of_world_object(self) -> None:
+        """LLM often nests cast/locations/props inside world — must not zero the wiki."""
+        doc = normalize_world_doc(
+            {
+                "world": {
+                    "era": "now",
+                    "advancements": "tech",
+                    "principles": [{"tag": "p", "description": "d"}],
+                    "species": {"enum": ["human"], "custom": []},
+                    "cast": [
+                        {
+                            "id": "cast_lyra",
+                            "name": "Lyra",
+                            "genotype": {"gender": "female", "eyes": "gold", "hair": "fur", "skin": "gold"},
+                            "ages": [{"id": "age_1", "label": "adolescent"}],
+                        }
+                    ],
+                    "locations": [
+                        {
+                            "id": "loc_shop",
+                            "name": "Petey's shop",
+                            "description": "tailor shop",
+                            "interior": {"sub_locations": [{"id": "subloc_floor", "name": "shop floor"}]},
+                            "exterior": None,
+                        }
+                    ],
+                    "props": [{"id": "prop_tape", "name": "tape", "function": "measure", "operation": "pull"}],
+                    "factions": [{"id": "fac_1", "name": "Coalition", "description": "alliance"}],
+                },
+                "cast": [],
+                "locations": [],
+            }
+        )
+        self.assertEqual(len(doc["cast"]), 1)
+        self.assertEqual(doc["cast"][0]["id"], "cast_lyra")
+        self.assertEqual(doc["cast"][0]["genotype"]["color"]["eyes"], "gold")
+        self.assertEqual(len(doc["locations"]), 1)
+        self.assertEqual(doc["locations"][0]["id"], "loc_shop")
+        self.assertEqual(len(doc["props"]), 1)
+        self.assertEqual(len(doc["factions"]), 1)
+        # Nested copies removed from world bible object
+        inner = doc["world"]
+        self.assertNotIn("cast", inner)
+        self.assertNotIn("locations", inner)
+        self.assertNotIn("props", inner)
+        self.assertNotIn("factions", inner)
+        self.assertEqual(inner.get("era"), "now")
 
     def test_world_prompt_matches_northstar_scaffold(self) -> None:
         root = Path(__file__).resolve().parents[1]
