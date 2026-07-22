@@ -1,5 +1,6 @@
 from storyatom.usage.calculator import (
     build_usage_report,
+    compact_usage_summary,
     enrich_call_record,
     format_usage_summary,
     normalize_provider_usage,
@@ -11,6 +12,7 @@ __all__ = [
     "BillingSurface",
     "PricingTable",
     "build_usage_report",
+    "compact_usage_summary",
     "enrich_call_record",
     "format_usage_summary",
     "normalize_provider_usage",

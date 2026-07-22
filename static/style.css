@@ -90,6 +90,15 @@ h3 { margin: 1rem 0 .4rem; font-size: 1.05rem; }
 .lede { color: var(--muted); line-height: 1.5; }
 .foot { color: var(--muted); font-size: .85rem; margin-top: 1.5rem; }
 .muted { color: var(--muted); }
+.small { font-size: 0.82rem; line-height: 1.35; }
+.usage-models { display: grid; gap: 0.55rem; margin-top: 0.25rem; }
+.usage-model-row {
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+}
+.usage-model-row .mono { color: var(--text); font-size: 0.78rem; }
 .tiny { font-size: 0.78rem; }
 .mono { font-family: ui-monospace, Consolas, monospace; color: var(--muted); font-size: .9rem; }
 

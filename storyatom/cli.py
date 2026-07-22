@@ -63,6 +63,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Rebuild cost totals from stored provider token counts",
     )
+    p_usage.add_argument(
+        "--json",
+        action="store_true",
+        help="Also print full usage.json report after the human summary",
+    )
 
     p_serve = sub.add_parser("serve", help="Start web intake service")
     p_serve.add_argument("--host", default=None)
@@ -175,6 +180,8 @@ def cmd_status(cfg, args) -> int:
 def cmd_usage(cfg, args) -> int:
     import json
 
+    from storyatom.usage.calculator import format_usage_summary
+
     try:
         project = SandboxProject.open(cfg.sandbox_root, args.project_id)
     except SandboxError as e:
@@ -184,23 +191,86 @@ def cmd_usage(cfg, args) -> int:
         report = project.recompute_usage()
     else:
         report = project.read_json("usage.json")
-        # ensure v3 billing surface fields present
-        if report.get("format") not in ("storyatom.usage/v3", "storyatom.usage/v2"):
+        # ensure invoice-capable report (v4) or rebuild
+        if report.get("format") not in (
+            "storyatom.usage/v4",
+            "storyatom.usage/v3",
+            "storyatom.usage/v2",
+        ):
+            report = project.recompute_usage()
+        elif "invoice" not in report or report.get("format") != "storyatom.usage/v4":
+            # Older usage.json without invoice lines — rebuild from stored calls
             report = project.recompute_usage()
 
     totals = report.get("totals") or {}
+    inv = report.get("invoice") or {}
+    cur = totals.get("currency", "USD")
+    grand = float(inv.get("grand_total_usd") or totals.get("total_cost_usd") or 0)
+    print(f"Project {project.project_id}")
     print(
-        f"Project {project.project_id}: "
-        f"{totals.get('total_tokens', 0)} tokens · "
-        f"${totals.get('total_cost_usd', 0):.6f} {totals.get('currency', 'USD')} · "
-        f"{totals.get('calls', 0)} calls"
+        f"INVOICE TOTAL  ${grand:.6f} {cur}  ·  "
+        f"{int(totals.get('total_tokens') or 0):,} tokens  ·  "
+        f"{int(totals.get('calls') or 0)} calls  ·  "
+        f"{int(inv.get('line_count') or 0)} line items"
     )
+    print(
+        f"             input  {int(totals.get('input_tokens') or 0):,} tok "
+        f"(${float(totals.get('input_cost_usd') or 0):.6f})  ·  "
+        f"output {int(totals.get('output_tokens') or 0):,} tok "
+        f"(${float(totals.get('output_cost_usd') or 0):.6f})"
+    )
+    print()
+    print("Invoice items (SKU totals)")
+    print(
+        f"  {'SKU':<48} {'QTY':>12} {'UNIT':>12} {'AMOUNT_$':>12}"
+    )
+    sku_rows = inv.get("sku_totals") or list((inv.get("by_sku") or {}).values())
+    if not sku_rows:
+        print("  (none)")
+    else:
+        for r in sku_rows:
+            unit = str(r.get("unit") or "tokens")
+            qty = r.get("quantity") or 0
+            qty_s = f"{int(qty):,}" if unit == "tokens" else f"{qty:g}"
+            print(
+                f"  {str(r.get('sku') or '')[:48]:<48} {qty_s:>12} {unit:>12} "
+                f"{float(r.get('amount_usd') or 0):>12.6f}"
+            )
+        print(f"  {'':<48} {'':>12} {'TOTAL':>12} {grand:>12.6f}")
+    print()
+    print("By model")
+    print(
+        f"  {'MODEL':<28} {'CALLS':>5} {'IN_TOK':>10} {'IN_$':>10} "
+        f"{'OUT_TOK':>10} {'OUT_$':>10} {'TOTAL_$':>10}"
+    )
+    for name, b in (report.get("by_model") or {}).items():
+        print(
+            f"  {name:<28} {int(b.get('calls') or 0):>5} "
+            f"{int(b.get('input_tokens') or 0):>10,} "
+            f"{float(b.get('input_cost_usd') or 0):>10.6f} "
+            f"{int(b.get('output_tokens') or 0):>10,} "
+            f"{float(b.get('output_cost_usd') or 0):>10.6f} "
+            f"{float(b.get('total_cost_usd') or 0):>10.6f}"
+        )
+    if not (report.get("by_model") or {}):
+        print("  (none)")
+    print()
+    print("By provider")
     for name, b in (report.get("by_provider") or {}).items():
         print(
-            f"  {name}: in={b.get('input_tokens', 0)} out={b.get('output_tokens', 0)} "
-            f"cost=${b.get('total_cost_usd', 0):.6f}"
+            f"  {name:<28} {int(b.get('calls') or 0):>5} "
+            f"{int(b.get('input_tokens') or 0):>10,} "
+            f"{float(b.get('input_cost_usd') or 0):>10.6f} "
+            f"{int(b.get('output_tokens') or 0):>10,} "
+            f"{float(b.get('output_cost_usd') or 0):>10.6f} "
+            f"{float(b.get('total_cost_usd') or 0):>10.6f}"
         )
-    print(json.dumps(report, indent=2))
+    print()
+    # Markdown-style summary (REPORT parity)
+    print("\n".join(format_usage_summary(report)))
+    if getattr(args, "json", False):
+        print()
+        print(json.dumps(report, indent=2))
     return 0
 
 

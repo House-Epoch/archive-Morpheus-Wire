@@ -317,8 +317,10 @@ class PipelineOrchestrator:
                 self.agents.read_prompt("world_schema_directive.md")
                 + "\n\n"
                 + self.agents.read_prompt("species_enum.md")
-                + "\n\nExhaust entities. Main locations: multi-sentence grounding description + scale. "
-                "Interior/exterior boolean: yes → sub_locations with **name and id only**; no → null. "
+                + "\n\nExhaust entities. Never omit a character presented or implied by source — name or assign names. "
+                "Main locations: multi-sentence grounding description + scale. "
+                "Interior/exterior boolean: yes → sub_locations with **name and id only** "
+                "(listing only a name and id); no → null. "
                 "Decompose each main location into story-contacted/common sub_locations. "
                 "FORBIDDEN in Phase 1: north_view/west_view/east_view/south_view "
                 "(Phase 3 Location Agent fills views **per sub_location**). "
@@ -326,6 +328,7 @@ class PipelineOrchestrator:
                 "CAST AGES: declare every age (id, label, years/approx) — permanent only; "
                 "Phase 3 expands ages → states. "
                 "Species: prefer common enum single-words; custom only when not covered. "
+                "Props: declare appearance states for physical mode changes; fill function/operation. "
                 "Use excerpt coordinate objects or short tokens (dg:L12-L14) for source pointers."
             ),
         )

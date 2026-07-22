@@ -217,6 +217,7 @@ def price_call(
         "rates": {},
         "cache_fields_present": norm["cache_fields_present"],
         "cache_source": norm["cache_source"],
+        "invoice_items": [],
     }
 
 
@@ -275,6 +276,72 @@ def _tool_cost(
     return cost, counts
 
 
+def _invoice_item(
+    *,
+    sku: str,
+    description: str,
+    quantity: float | int,
+    unit: str,
+    unit_price_usd: float,
+    amount_usd: float,
+    provider: str,
+    model: str,
+    category: str,
+    rate_basis: str,
+    notes: str | None = None,
+) -> dict[str, Any] | None:
+    """One billable invoice line. Zero-quantity / zero-amount lines are omitted."""
+    qty = float(quantity or 0)
+    amount = float(amount_usd or 0)
+    if qty <= 0 and amount <= 0:
+        return None
+    item: dict[str, Any] = {
+        "sku": sku,
+        "description": description,
+        "category": category,  # input_cache_hit | input_uncached | output | tool
+        "provider": provider,
+        "model": model,
+        "quantity": qty if unit != "tokens" else int(qty),
+        "unit": unit,
+        "unit_price_usd": unit_price_usd,
+        "amount_usd": round_usd(amount),
+        "rate_basis": rate_basis,  # e.g. usd_per_1m_tokens | usd_per_1k_invocations
+        "currency": "USD",
+    }
+    if notes:
+        item["notes"] = notes
+    return item
+
+
+def _tool_invoice_items(
+    tool_counts: dict[str, int],
+    pricing: PricingTable,
+    *,
+    provider: str,
+    model: str,
+) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for name, n in sorted(tool_counts.items()):
+        rate = pricing.billing.tool_rate(name)
+        amount = invocations_to_usd(n, rate)
+        line = _invoice_item(
+            sku=f"tool.{name}",
+            description=f"Server tool: {name}",
+            quantity=n,
+            unit="invocations",
+            unit_price_usd=rate / 1000.0,  # per invocation
+            amount_usd=amount,
+            provider=provider,
+            model=model,
+            category="tool",
+            rate_basis="usd_per_1k_invocations",
+            notes=f"list ${rate:.4f} per 1k invocations",
+        )
+        if line:
+            items.append(line)
+    return items
+
+
 def _price_grok(
     model: str,
     norm: dict[str, Any],
@@ -292,6 +359,7 @@ def _price_grok(
     in_rate = g.long_input_per_1m if long else g.short_input_per_1m
     cache_rate = g.long_cached_input_per_1m if long else g.short_cached_input_per_1m
     out_rate = g.long_output_per_1m if long else g.short_output_per_1m
+    ctx_label = "long-context" if long else "short-context"
     if long:
         assumptions.append("xai_long_context_tier_all_tokens")
 
@@ -312,7 +380,9 @@ def _price_grok(
             f" image_tokens={image_tokens}"
         )
 
-    input_cost = tokens_to_usd(hit, cache_rate) + tokens_to_usd(miss, in_rate)
+    hit_cost = tokens_to_usd(hit, cache_rate)
+    miss_cost = tokens_to_usd(miss, in_rate)
+    input_cost = hit_cost + miss_cost
 
     # Reasoning tokens: xAI bills as completion tokens (same output rate).
     # completion_tokens usually already includes reasoning; only add if explicit excess.
@@ -340,9 +410,75 @@ def _price_grok(
     total = token_subtotal + tool_cost
 
     # Scale component costs for reporting (same multiplier as token subtotal)
+    hit_cost_adj = hit_cost * mult
+    miss_cost_adj = miss_cost * mult
     input_cost_adj = input_cost * mult
     output_cost_adj = output_cost * mult
     reasoning_cost_adj = reasoning_cost * mult
+
+    tier_note = f"tier={tier}" + (f" ×{mult:g}" if mult != 1.0 else "")
+    invoice_items: list[dict[str, Any]] = []
+    for line in (
+        _invoice_item(
+            sku=f"xai.{model}.input.cache_hit",
+            description=f"xAI {model} cached input ({ctx_label})",
+            quantity=hit,
+            unit="tokens",
+            unit_price_usd=cache_rate / 1_000_000.0,
+            amount_usd=hit_cost_adj,
+            provider="xai",
+            model=model,
+            category="input_cache_hit",
+            rate_basis="usd_per_1m_tokens",
+            notes=f"${cache_rate}/1M · {tier_note}",
+        ),
+        _invoice_item(
+            sku=f"xai.{model}.input.uncached",
+            description=f"xAI {model} uncached input ({ctx_label})",
+            quantity=miss,
+            unit="tokens",
+            unit_price_usd=in_rate / 1_000_000.0,
+            amount_usd=miss_cost_adj,
+            provider="xai",
+            model=model,
+            category="input_uncached",
+            rate_basis="usd_per_1m_tokens",
+            notes=f"${in_rate}/1M · {tier_note}",
+        ),
+        _invoice_item(
+            sku=f"xai.{model}.output",
+            description=f"xAI {model} output ({ctx_label})",
+            quantity=billed_completion,
+            unit="tokens",
+            unit_price_usd=out_rate / 1_000_000.0,
+            amount_usd=output_cost_adj,
+            provider="xai",
+            model=model,
+            category="output",
+            rate_basis="usd_per_1m_tokens",
+            notes=f"${out_rate}/1M · {tier_note}",
+        ),
+    ):
+        if line:
+            invoice_items.append(line)
+    invoice_items.extend(
+        _tool_invoice_items(tool_counts, pricing, provider="xai", model=model)
+    )
+    # Invoice lines are the bill of record (avoids component vs total rounding drift)
+    inv_input = round_usd(
+        sum(
+            float(i["amount_usd"])
+            for i in invoice_items
+            if i.get("category") in ("input_cache_hit", "input_uncached")
+        )
+    )
+    inv_output = round_usd(
+        sum(float(i["amount_usd"]) for i in invoice_items if i.get("category") == "output")
+    )
+    inv_tools = round_usd(
+        sum(float(i["amount_usd"]) for i in invoice_items if i.get("category") == "tool")
+    )
+    inv_total = round_usd(sum(float(i["amount_usd"]) for i in invoice_items))
 
     return {
         "provider": "xai",
@@ -357,11 +493,11 @@ def _price_grok(
         "long_context": long,
         "service_tier_applied": tier,
         "tier_multiplier": mult,
-        "input_cost_usd": round_usd(input_cost_adj),
-        "output_cost_usd": round_usd(output_cost_adj),
+        "input_cost_usd": inv_input if invoice_items else round_usd(input_cost_adj),
+        "output_cost_usd": inv_output if invoice_items else round_usd(output_cost_adj),
         "reasoning_cost_usd": round_usd(reasoning_cost_adj),
-        "tool_cost_usd": round_usd(tool_cost),
-        "total_cost_usd": round_usd(total),
+        "tool_cost_usd": inv_tools if invoice_items else round_usd(tool_cost),
+        "total_cost_usd": inv_total if invoice_items else round_usd(total),
         "currency": pricing.currency,
         "rates": {
             "input_usd_per_1m": in_rate,
@@ -380,6 +516,7 @@ def _price_grok(
         "cache_fields_present": norm["cache_fields_present"],
         "cache_source": norm["cache_source"],
         "tool_counts": tool_counts,
+        "invoice_items": invoice_items,
     }
 
 
@@ -413,9 +550,9 @@ def _price_deepseek(
                 f"deepseek_cache_split_sum_mismatch hit+miss={hit + miss} prompt={prompt}"
             )
 
-    input_cost = tokens_to_usd(hit, d.cache_hit_input_per_1m) + tokens_to_usd(
-        miss, d.cache_miss_input_per_1m
-    )
+    hit_cost = tokens_to_usd(hit, d.cache_hit_input_per_1m)
+    miss_cost = tokens_to_usd(miss, d.cache_miss_input_per_1m)
+    input_cost = hit_cost + miss_cost
 
     # Reasoning tokens are part of completion for DeepSeek thinking mode;
     # bill completion once at output rate; surface reasoning for transparency.
@@ -440,6 +577,68 @@ def _price_deepseek(
 
     total = input_cost + output_cost + tool_cost
 
+    invoice_items: list[dict[str, Any]] = []
+    for line in (
+        _invoice_item(
+            sku=f"deepseek.{model}.input.cache_hit",
+            description=f"DeepSeek {model} input (cache hit)",
+            quantity=hit,
+            unit="tokens",
+            unit_price_usd=d.cache_hit_input_per_1m / 1_000_000.0,
+            amount_usd=hit_cost,
+            provider="deepseek",
+            model=model,
+            category="input_cache_hit",
+            rate_basis="usd_per_1m_tokens",
+            notes=f"${d.cache_hit_input_per_1m}/1M",
+        ),
+        _invoice_item(
+            sku=f"deepseek.{model}.input.cache_miss",
+            description=f"DeepSeek {model} input (cache miss)",
+            quantity=miss,
+            unit="tokens",
+            unit_price_usd=d.cache_miss_input_per_1m / 1_000_000.0,
+            amount_usd=miss_cost,
+            provider="deepseek",
+            model=model,
+            category="input_uncached",
+            rate_basis="usd_per_1m_tokens",
+            notes=f"${d.cache_miss_input_per_1m}/1M",
+        ),
+        _invoice_item(
+            sku=f"deepseek.{model}.output",
+            description=f"DeepSeek {model} output",
+            quantity=billed_completion,
+            unit="tokens",
+            unit_price_usd=d.output_per_1m / 1_000_000.0,
+            amount_usd=output_cost,
+            provider="deepseek",
+            model=model,
+            category="output",
+            rate_basis="usd_per_1m_tokens",
+            notes=f"${d.output_per_1m}/1M",
+        ),
+    ):
+        if line:
+            invoice_items.append(line)
+    invoice_items.extend(
+        _tool_invoice_items(tool_counts, pricing, provider="deepseek", model=model)
+    )
+    inv_input = round_usd(
+        sum(
+            float(i["amount_usd"])
+            for i in invoice_items
+            if i.get("category") in ("input_cache_hit", "input_uncached")
+        )
+    )
+    inv_output = round_usd(
+        sum(float(i["amount_usd"]) for i in invoice_items if i.get("category") == "output")
+    )
+    inv_tools = round_usd(
+        sum(float(i["amount_usd"]) for i in invoice_items if i.get("category") == "tool")
+    )
+    inv_total = round_usd(sum(float(i["amount_usd"]) for i in invoice_items))
+
     return {
         "provider": "deepseek",
         "model": model,
@@ -450,11 +649,11 @@ def _price_deepseek(
         "cache_miss_tokens": miss,
         "reasoning_tokens": reasoning,
         "image_tokens": norm.get("image_tokens") or 0,
-        "input_cost_usd": round_usd(input_cost),
-        "output_cost_usd": round_usd(output_cost),
+        "input_cost_usd": inv_input if invoice_items else round_usd(input_cost),
+        "output_cost_usd": inv_output if invoice_items else round_usd(output_cost),
         "reasoning_cost_usd": round_usd(reasoning_cost),
-        "tool_cost_usd": round_usd(tool_cost),
-        "total_cost_usd": round_usd(total),
+        "tool_cost_usd": inv_tools if invoice_items else round_usd(tool_cost),
+        "total_cost_usd": inv_total if invoice_items else round_usd(total),
         "currency": pricing.currency,
         "rates": {
             "cache_hit_input_usd_per_1m": d.cache_hit_input_per_1m,
@@ -466,6 +665,7 @@ def _price_deepseek(
         "cache_fields_present": norm["cache_fields_present"],
         "cache_source": norm["cache_source"],
         "tool_counts": tool_counts,
+        "invoice_items": invoice_items,
     }
 
 
@@ -486,6 +686,11 @@ def enrich_call_record(
         pricing=pricing,
         request_meta=request_meta,
     )
+    invoice_items = list(priced.get("invoice_items") or [])
+    # Stamp role on each line so project invoice can group by call/role
+    for item in invoice_items:
+        item["role"] = role
+
     return {
         "role": role,
         "provider": priced["provider"],
@@ -512,6 +717,7 @@ def enrich_call_record(
         "billing_assumptions": priced.get("billing_assumptions") or [],
         "long_context": priced.get("long_context"),
         "tool_counts": priced.get("tool_counts") or {},
+        "invoice_items": invoice_items,
         "provider_usage": normalize_provider_usage(usage_raw),
         "request_meta": request_meta or {},
         "recorded_at": _now(),
@@ -669,8 +875,14 @@ def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None
     totals["calls"] = len(priced_calls)
     b = pricing.billing
 
+    invoice = _aggregate_invoice(priced_calls, currency=pricing.currency)
+    # Invoice grand total must match priced totals (within money rounding).
+    totals["invoice_total_usd"] = invoice["grand_total_usd"]
+    totals["invoice_line_count"] = invoice["line_count"]
+    totals["invoice_sku_count"] = len(invoice["by_sku"])
+
     return {
-        "format": "storyatom.usage/v3",
+        "format": "storyatom.usage/v4",
         "updated_at": _now(),
         "pricing": {
             "currency": pricing.currency,
@@ -708,11 +920,138 @@ def build_usage_report(calls: list[dict[str, Any]], pricing: PricingTable | None
         "by_provider": by_provider,
         "by_model": by_model,
         "by_role": by_role,
+        "invoice": invoice,
     }
+
+
+def _aggregate_invoice(
+    priced_calls: list[dict[str, Any]],
+    *,
+    currency: str = "USD",
+) -> dict[str, Any]:
+    """Roll per-call invoice_items into SKU totals + grand total."""
+    lines: list[dict[str, Any]] = []
+    by_sku: dict[str, dict[str, Any]] = {}
+    by_category: dict[str, dict[str, Any]] = {}
+    line_no = 0
+
+    for call_idx, call in enumerate(priced_calls):
+        for raw in call.get("invoice_items") or []:
+            if not isinstance(raw, dict):
+                continue
+            line_no += 1
+            sku = str(raw.get("sku") or "unknown")
+            qty = float(raw.get("quantity") or 0)
+            amount = float(raw.get("amount_usd") or 0)
+            cat = str(raw.get("category") or "other")
+            line = {
+                "line": line_no,
+                "call_index": call_idx,
+                "role": raw.get("role") or call.get("role"),
+                "sku": sku,
+                "description": raw.get("description") or sku,
+                "category": cat,
+                "provider": raw.get("provider") or call.get("provider"),
+                "model": raw.get("model") or call.get("model"),
+                "quantity": raw.get("quantity"),
+                "unit": raw.get("unit") or "tokens",
+                "unit_price_usd": raw.get("unit_price_usd"),
+                "amount_usd": round_usd(amount),
+                "rate_basis": raw.get("rate_basis"),
+                "notes": raw.get("notes"),
+                "currency": currency,
+            }
+            lines.append(line)
+
+            if sku not in by_sku:
+                by_sku[sku] = {
+                    "sku": sku,
+                    "description": line["description"],
+                    "category": cat,
+                    "provider": line["provider"],
+                    "model": line["model"],
+                    "unit": line["unit"],
+                    "unit_price_usd": line["unit_price_usd"],
+                    "quantity": 0.0,
+                    "amount_usd": 0.0,
+                    "line_count": 0,
+                }
+            roll = by_sku[sku]
+            roll["quantity"] = float(roll["quantity"]) + qty
+            roll["amount_usd"] = float(roll["amount_usd"]) + amount
+            roll["line_count"] = int(roll["line_count"]) + 1
+
+            if cat not in by_category:
+                by_category[cat] = {
+                    "category": cat,
+                    "quantity": 0.0,
+                    "amount_usd": 0.0,
+                    "line_count": 0,
+                }
+            bc = by_category[cat]
+            bc["quantity"] = float(bc["quantity"]) + qty
+            bc["amount_usd"] = float(bc["amount_usd"]) + amount
+            bc["line_count"] = int(bc["line_count"]) + 1
+
+    # Normalize token quantities back to int where unit is tokens
+    for roll in by_sku.values():
+        roll["amount_usd"] = round_usd(float(roll["amount_usd"]))
+        if roll.get("unit") == "tokens":
+            roll["quantity"] = int(roll["quantity"])
+        else:
+            roll["quantity"] = float(roll["quantity"])
+    for bc in by_category.values():
+        bc["amount_usd"] = round_usd(float(bc["amount_usd"]))
+        # mixed units — keep float qty
+        bc["quantity"] = float(bc["quantity"])
+
+    grand = round_usd(sum(float(x["amount_usd"]) for x in lines))
+    # Stable SKU order: provider, model, category priority
+    cat_order = {
+        "input_cache_hit": 0,
+        "input_uncached": 1,
+        "output": 2,
+        "tool": 3,
+        "other": 9,
+    }
+    sku_list = sorted(
+        by_sku.values(),
+        key=lambda r: (
+            str(r.get("provider") or ""),
+            str(r.get("model") or ""),
+            cat_order.get(str(r.get("category") or ""), 9),
+            str(r.get("sku") or ""),
+        ),
+    )
+
+    return {
+        "currency": currency,
+        "line_count": len(lines),
+        "grand_total_usd": grand,
+        "lines": lines,
+        "by_sku": {r["sku"]: r for r in sku_list},
+        "sku_totals": sku_list,
+        "by_category": by_category,
+    }
+
+
+def _bucket_cost_line(name: str, b: dict[str, Any]) -> str:
+    """One human-readable line: model/provider → tokens + in/out costs + total."""
+    return (
+        f"- **{name}**: {b.get('calls', 0)} calls · "
+        f"in {int(b.get('input_tokens') or 0):,} tok "
+        f"(${float(b.get('input_cost_usd') or 0):.6f}) · "
+        f"out {int(b.get('output_tokens') or 0):,} tok "
+        f"(${float(b.get('output_cost_usd') or 0):.6f}) · "
+        f"cache hit {int(b.get('cache_hit_tokens') or 0):,} · "
+        f"**total ${float(b.get('total_cost_usd') or 0):.6f}**"
+    )
 
 
 def format_usage_summary(report: dict[str, Any]) -> list[str]:
     t = report.get("totals") or {}
+    inv = report.get("invoice") or {}
+    cur = t.get("currency", "USD")
     lines = [
         "## Usage & cost",
         "",
@@ -726,24 +1065,98 @@ def format_usage_summary(report: dict[str, Any]) -> list[str]:
         f"- Image tokens: {t.get('image_tokens', 0):,}",
         f"- Total tokens: {t.get('total_tokens', 0):,}",
         f"- Cache hit / miss: {t.get('cache_hit_tokens', 0):,} / {t.get('cache_miss_tokens', 0):,}",
-        f"- Estimated cost: ${t.get('total_cost_usd', 0):.6f} {t.get('currency', 'USD')}",
+        f"- Invoice lines: {inv.get('line_count', t.get('invoice_line_count', 0))}",
+        f"- **Invoice total: ${float(inv.get('grand_total_usd', t.get('total_cost_usd') or 0)):.6f} {cur}**",
         f"  - input ${t.get('input_cost_usd', 0):.6f} + output ${t.get('output_cost_usd', 0):.6f}"
         f" + tools ${t.get('tool_cost_usd', 0):.6f}",
         "",
-        "### By provider",
+        "### Invoice (SKU totals)",
     ]
-    for name, b in (report.get("by_provider") or {}).items():
-        lines.append(
-            f"- **{name}**: {b.get('total_tokens', 0):,} tokens · "
-            f"${b.get('total_cost_usd', 0):.6f} "
-            f"(in {b.get('input_tokens', 0):,} / out {b.get('output_tokens', 0):,} "
-            f"/ cache hit {b.get('cache_hit_tokens', 0):,})"
-        )
+    sku_rows = inv.get("sku_totals") or list((inv.get("by_sku") or {}).values())
+    if not sku_rows:
+        lines.append("- _(no invoice lines)_")
+    else:
+        for r in sku_rows:
+            qty = r.get("quantity") or 0
+            unit = r.get("unit") or "tokens"
+            qty_s = f"{int(qty):,}" if unit == "tokens" else f"{qty:g}"
+            lines.append(
+                f"- **{r.get('sku')}**: {qty_s} {unit} · "
+                f"${float(r.get('amount_usd') or 0):.6f} · "
+                f"{r.get('description') or ''}"
+            )
     lines.append("")
-    lines.append("### By model")
-    for name, b in (report.get("by_model") or {}).items():
-        lines.append(
-            f"- **{name}**: {b.get('calls', 0)} calls · "
-            f"{b.get('total_tokens', 0):,} tokens · ${b.get('total_cost_usd', 0):.6f}"
-        )
+    lines.append("### By model (input / output tokens + cost)")
+    by_model = report.get("by_model") or {}
+    if not by_model:
+        lines.append("- _(no model usage yet)_")
+    else:
+        for name, b in by_model.items():
+            lines.append(_bucket_cost_line(name, b))
+    lines.append("")
+    lines.append("### By provider")
+    by_provider = report.get("by_provider") or {}
+    if not by_provider:
+        lines.append("- _(no provider usage yet)_")
+    else:
+        for name, b in by_provider.items():
+            lines.append(_bucket_cost_line(name, b))
+    lines.append("")
+    lines.append(
+        "_Invoice items are estimated from provider-reported token counts × list rates "
+        "(Grok short/long + cache; DeepSeek cache hit/miss + output; optional tool fees). "
+        "When cache fields are absent, input is billed as full miss / uncached. "
+        "Not a live provider invoice PDF._"
+    )
     return lines
+
+
+def compact_usage_summary(report: dict[str, Any]) -> dict[str, Any]:
+    """Status/UI snapshot: totals + per-model in/out tokens and costs + invoice SKUs."""
+    t = report.get("totals") or {}
+    inv = report.get("invoice") or {}
+    by_model_out: dict[str, Any] = {}
+    for name, b in (report.get("by_model") or {}).items():
+        by_model_out[name] = {
+            "calls": b.get("calls", 0),
+            "input_tokens": b.get("input_tokens", 0),
+            "output_tokens": b.get("output_tokens", 0),
+            "total_tokens": b.get("total_tokens", 0),
+            "cache_hit_tokens": b.get("cache_hit_tokens", 0),
+            "cache_miss_tokens": b.get("cache_miss_tokens", 0),
+            "input_cost_usd": b.get("input_cost_usd", 0.0),
+            "output_cost_usd": b.get("output_cost_usd", 0.0),
+            "tool_cost_usd": b.get("tool_cost_usd", 0.0),
+            "total_cost_usd": b.get("total_cost_usd", 0.0),
+        }
+    by_provider_out: dict[str, Any] = {}
+    for name, b in (report.get("by_provider") or {}).items():
+        by_provider_out[name] = {
+            "calls": b.get("calls", 0),
+            "input_tokens": b.get("input_tokens", 0),
+            "output_tokens": b.get("output_tokens", 0),
+            "total_tokens": b.get("total_tokens", 0),
+            "cache_hit_tokens": b.get("cache_hit_tokens", 0),
+            "input_cost_usd": b.get("input_cost_usd", 0.0),
+            "output_cost_usd": b.get("output_cost_usd", 0.0),
+            "total_cost_usd": b.get("total_cost_usd", 0.0),
+        }
+    sku_totals = inv.get("sku_totals") or list((inv.get("by_sku") or {}).values())
+    return {
+        "calls": t.get("calls"),
+        "input_tokens": t.get("input_tokens"),
+        "output_tokens": t.get("output_tokens"),
+        "total_tokens": t.get("total_tokens"),
+        "cache_hit_tokens": t.get("cache_hit_tokens"),
+        "cache_miss_tokens": t.get("cache_miss_tokens"),
+        "input_cost_usd": t.get("input_cost_usd"),
+        "output_cost_usd": t.get("output_cost_usd"),
+        "tool_cost_usd": t.get("tool_cost_usd"),
+        "total_cost_usd": t.get("total_cost_usd"),
+        "invoice_total_usd": inv.get("grand_total_usd", t.get("total_cost_usd")),
+        "invoice_line_count": inv.get("line_count", 0),
+        "currency": t.get("currency", "USD"),
+        "by_model": by_model_out,
+        "by_provider": by_provider_out,
+        "invoice_sku_totals": sku_totals,
+    }

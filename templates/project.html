@@ -42,11 +42,47 @@
         <dd>{{ status.usage_summary.total_tokens or 0 }}
           (in {{ status.usage_summary.input_tokens or 0 }} / out {{ status.usage_summary.output_tokens or 0 }})
         </dd>
-        <dt>Est. cost</dt>
-        <dd>${{ '%.6f'|format(status.usage_summary.total_cost_usd or 0) }}
+        <dt>Invoice total</dt>
+        <dd>
+          <strong>${{ '%.6f'|format(status.usage_summary.invoice_total_usd or status.usage_summary.total_cost_usd or 0) }}</strong>
           {{ status.usage_summary.currency or 'USD' }}
           · {{ status.usage_summary.calls or 0 }} calls
+          · {{ status.usage_summary.invoice_line_count or 0 }} lines
+          <div class="muted small">
+            in ${{ '%.6f'|format(status.usage_summary.input_cost_usd or 0) }}
+            · out ${{ '%.6f'|format(status.usage_summary.output_cost_usd or 0) }}
+          </div>
         </dd>
+        {% if status.usage_summary.invoice_sku_totals %}
+        <dt>Invoice SKUs</dt>
+        <dd class="usage-models">
+          {% for r in status.usage_summary.invoice_sku_totals %}
+          <div class="usage-model-row">
+            <div class="mono">{{ r.sku }}</div>
+            <div class="muted small">
+              {{ r.quantity }} {{ r.unit or 'tokens' }}
+              {% if r.description %} · {{ r.description }}{% endif %}
+            </div>
+            <div><strong>${{ '%.6f'|format(r.amount_usd or 0) }}</strong></div>
+          </div>
+          {% endfor %}
+        </dd>
+        {% elif status.usage_summary.by_model %}
+        <dt>By model</dt>
+        <dd class="usage-models">
+          {% for model, b in status.usage_summary.by_model.items() %}
+          <div class="usage-model-row">
+            <div class="mono">{{ model }}</div>
+            <div class="muted small">
+              in {{ b.input_tokens or 0 }} (${{ '%.6f'|format(b.input_cost_usd or 0) }})
+              · out {{ b.output_tokens or 0 }} (${{ '%.6f'|format(b.output_cost_usd or 0) }})
+            </div>
+            <div><strong>${{ '%.6f'|format(b.total_cost_usd or 0) }}</strong>
+              · {{ b.calls or 0 }} calls</div>
+          </div>
+          {% endfor %}
+        </dd>
+        {% endif %}
         {% endif %}
       </dl>
       {% if status.provider_note %}

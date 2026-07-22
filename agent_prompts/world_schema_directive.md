@@ -89,6 +89,7 @@ Note: the top-level **Schema Graph** in the northstar is the **final coalesced g
 - Main `description` is neutral base-state overview only (no cast, temporary props, story events).
 
 ## Cast ages (binding)
+- Never omit characters presented or implied by source; name or assign stable names.
 - Declare ages here (`id`, `label`, optional `years`/`approx`) — permanent timeline anchors.
 - Do **not** emit wardrobe/state dossiers on ages; Phase 3 Cast Agent expands each declared `age_id` into story-implied states.
 

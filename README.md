@@ -2,7 +2,9 @@
 
 Local **agent sandbox** that atomizes multi-format story sources into a coalescent story graph and a deterministic wiki PDF.
 
-Built only from `Story Atom.md` in this workspace — no external StoryAtom codebases.
+Built from the northstar mind map (`Story Atom.mmap` / `Story Atom.md`) in this workspace — no external StoryAtom codebases.
+
+Plan model aliases: **grok-latest** (world/story/scenes/beats via `XAI_MODEL`, default `grok-4.3`) and **deepseek v4 flash** (entity enrich + frames via `DEEPSEEK_MODEL`).
 
 ## Outputs (service contract)
 
@@ -69,7 +71,21 @@ Artifacts:
 ```powershell
 python -m storyatom usage --project <project_id>
 python -m storyatom usage --project <project_id> --recompute
+python -m storyatom usage --project <project_id> --json   # full usage.json after table
 # API: GET /v1/projects/{id}/usage
+```
+
+The CLI prints an **invoice** (SKU totals for cache-hit input, uncached input, output, tools), a **by-model** table (input/output tokens + $), and a project grand total. `usage.json` → `invoice` holds every line item + `by_sku` rollups; `status.json` → `usage_summary.invoice_sku_totals` mirrors SKUs for the UI.
+
+```text
+# example SKUs
+xai.grok-4.3.input.cache_hit
+xai.grok-4.3.input.uncached
+xai.grok-4.3.output
+deepseek.deepseek-v4-flash.input.cache_hit
+deepseek.deepseek-v4-flash.input.cache_miss
+deepseek.deepseek-v4-flash.output
+tool.web_search
 ```
 
 ## CLI

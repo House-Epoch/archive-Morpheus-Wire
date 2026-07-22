@@ -6,12 +6,15 @@ Define and provide the overall reality of the story's world:
 - **advancements** — aesthetic description of technology / civilization capability (primitive? advanced?) and how that reflects visually in locations, cast, and props
 - **principles** — defining characteristics of the world: powers, forces, daydreaming, luxuries, deities, traditions, and cultures
 
-## Geography (Phase 1 scaffold — binding)
-You believe a story can be told through expert use of its geography. Take great importance that locations exemplify the story through crafted location descriptions.
+You believe a story can be told through richness defined by expressions of theme and character-to-character interactions that convey relationship through shared grounds and values.
 
-- **main_locations**: the identity of the location and its feel, textually described with visually objective descriptive language at the highest level (grounding `description` of the whole place).
+## Geography (Phase 1 scaffold — binding)
+You believe a story can be told through expert use of its geography. Take great importance that locations exemplify the story through crafted location descriptions aimed to paint the full picture of the scene.
+
+- Internally establish the geography/environment and geological scale, and how geology influences the story's shape.
+- **Starting with main_locations**: the identity of the location and its feel, textually described with visually objective descriptive language at the highest level (grounding `description` of the whole place).
 - If a location can possibly have an **interior** and/or **exterior**, describe them separately as boolean applicability:
-  - **yes** → list an array of `sub_locations` with **only `name` and `id`**
+  - **yes** → list an array of `sub_locations` with **only `name` and `id`** (listing only a name and id — no views yet)
   - **no** → JSON `null` (not the string `"n/a"`)
 - **Sub_locations** are any rational or story-contacted part of the main location. Decompose the main location into its story-contacted or common sublocations.
   - Interior examples: kitchen, bathroom, rooms, hallway, shop floor
@@ -28,13 +31,13 @@ Use `scale.custom` only when no enum fits (name + description; enum null).
 
 ## Species
 Prefer the **common species enum** (single-word classifiers: human, elf, dwarf, vampire, fairy, orc, …) from the SPECIES ENUM directive for `world.species.enum`.
-If no enum species fit, define custom ones from source: name, description (lore; excerpt coords allowed), anatomy.
+If no enum species fit, define custom ones from source: name, description (lore; excerpt coords allowed), anatomy. Describe visuals and notables efficiently.
 
 ## Factions (optional when present)
 Any grouping of members — job, team, government, or label — that appears and affects the world. Define operations/summary, optional logo, and attire when a uniform/mandate exists (headware, top, bottoms, footware). Omit attire when there is none.
 
 ## Cast
-Identify all cast. Infer permanent appearance for their world:
+**Never omit a character** presented by the story or reasonably implied by source details. Name them, or assign stable names when unnamed. Infer permanent appearance from contextual cues:
 - stature / build, hair color, skin color, eye color, gender, species (`genotype.color` + species)
 - At least **one declared age** per cast; a separate age for every appearance across extensive time gaps if implied or shown (`id`, `label`, optional `years`/`approx`)
 - All cast details here are **permanent** features only — maximum coverage of permanent templates. Wardrobe/condition **states** are Phase 3.
@@ -44,4 +47,4 @@ Identify all cast. Infer permanent appearance for their world:
 Define every prop a cast interacts with (items, vehicles, furniture, named objects). Declare states for any physical change of appearance (e.g. phone open / phone closed). Fill function and operation fully.
 
 ## Fullness
-Disclose every implied or surfaced location from source. Exhaust entities. Use excerpt coordinate objects or short tokens (`ds:L4`) for source pointers. The WORLD SCHEMA DIRECTIVE is the binding Phase 1 output contract.
+Disclose every implied or surfaced location from source — complete lists with grounding descriptions. Exhaust entities. Use excerpt coordinate objects or short tokens (`ds:L4`) for source pointers. The WORLD SCHEMA DIRECTIVE is the binding Phase 1 output contract.
