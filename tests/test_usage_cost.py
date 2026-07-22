@@ -228,9 +228,157 @@ class ReportTests(unittest.TestCase):
         # Corrupt stored cost then rebuild
         c["total_cost_usd"] = 999.0
         report = build_usage_report([c], pricing=p)
-        self.assertEqual(report["format"], "storyatom.usage/v3")
+        self.assertEqual(report["format"], "storyatom.usage/v4")
         self.assertLess(report["totals"]["total_cost_usd"], 1.0)
         self.assertEqual(report["totals"]["calls_with_cache_fields"], 1)
+        self.assertIn("invoice", report)
+        self.assertEqual(
+            report["invoice"]["grand_total_usd"],
+            report["totals"]["total_cost_usd"],
+        )
+
+    def test_by_model_separates_input_output_and_total(self):
+        from storyatom.usage.calculator import compact_usage_summary, format_usage_summary
+
+        p = _table()
+        calls = [
+            enrich_call_record(
+                role="WORLD",
+                provider="xai",
+                model="grok-4.3",
+                usage_raw={
+                    "prompt_tokens": 100_000,
+                    "completion_tokens": 10_000,
+                    "prompt_tokens_details": {"cached_tokens": 40_000},
+                },
+                pricing=p,
+            ),
+            enrich_call_record(
+                role="CAST_ENRICH:cast_1",
+                provider="deepseek",
+                model="deepseek-v4-flash",
+                usage_raw={
+                    "prompt_tokens": 1_000_000,
+                    "completion_tokens": 100_000,
+                    "prompt_cache_hit_tokens": 500_000,
+                    "prompt_cache_miss_tokens": 500_000,
+                },
+                pricing=p,
+            ),
+        ]
+        report = build_usage_report(calls, pricing=p)
+        by_m = report["by_model"]
+        self.assertIn("grok-4.3", by_m)
+        self.assertIn("deepseek-v4-flash", by_m)
+
+        g = by_m["grok-4.3"]
+        self.assertEqual(g["input_tokens"], 100_000)
+        self.assertEqual(g["output_tokens"], 10_000)
+        self.assertEqual(g["input_cost_usd"], 0.083)
+        self.assertEqual(g["output_cost_usd"], 0.025)
+        self.assertEqual(g["total_cost_usd"], 0.108)
+
+        d = by_m["deepseek-v4-flash"]
+        # 0.5M*0.0028 + 0.5M*0.14 = 0.0714; out 0.1M*0.28 = 0.028
+        self.assertEqual(d["input_cost_usd"], 0.0714)
+        self.assertEqual(d["output_cost_usd"], 0.028)
+        self.assertEqual(d["total_cost_usd"], 0.0994)
+
+        # Totals = sum of models
+        self.assertEqual(
+            report["totals"]["total_cost_usd"],
+            round(g["total_cost_usd"] + d["total_cost_usd"], 6),
+        )
+        self.assertEqual(report["totals"]["input_tokens"], 1_100_000)
+        self.assertEqual(report["totals"]["output_tokens"], 110_000)
+
+        snap = compact_usage_summary(report)
+        self.assertIn("grok-4.3", snap["by_model"])
+        self.assertEqual(snap["by_model"]["grok-4.3"]["input_tokens"], 100_000)
+        self.assertEqual(snap["total_cost_usd"], report["totals"]["total_cost_usd"])
+
+        md = "\n".join(format_usage_summary(report))
+        self.assertIn("By model", md)
+        self.assertIn("grok-4.3", md)
+        self.assertIn("deepseek-v4-flash", md)
+        self.assertIn("Invoice total", md)
+
+    def test_invoice_items_caught_and_totalled(self):
+        from storyatom.usage.calculator import compact_usage_summary
+
+        p = _table()
+        # Grok: hit 40k @0.20 + miss 60k @1.25 + out 10k @2.50 = 0.008+0.075+0.025 = 0.108
+        # DeepSeek: hit 500k @0.0028 + miss 500k @0.14 + out 100k @0.28 = 0.0014+0.07+0.028 = 0.0994
+        # Tool: 1000 web_search @ $5/1k = 5.0
+        calls = [
+            enrich_call_record(
+                role="WORLD",
+                provider="xai",
+                model="grok-4.3",
+                usage_raw={
+                    "prompt_tokens": 100_000,
+                    "completion_tokens": 10_000,
+                    "prompt_tokens_details": {"cached_tokens": 40_000},
+                },
+                pricing=p,
+            ),
+            enrich_call_record(
+                role="CAST_ENRICH:cast_1",
+                provider="deepseek",
+                model="deepseek-v4-flash",
+                usage_raw={
+                    "prompt_tokens": 1_000_000,
+                    "completion_tokens": 100_000,
+                    "prompt_cache_hit_tokens": 500_000,
+                    "prompt_cache_miss_tokens": 500_000,
+                },
+                pricing=p,
+            ),
+            enrich_call_record(
+                role="TOOL_DEMO",
+                provider="xai",
+                model="grok-4.3",
+                usage_raw={"prompt_tokens": 0, "completion_tokens": 0},
+                pricing=p,
+                request_meta={"tool_calls": [{"name": "web_search", "count": 1000}]},
+            ),
+        ]
+        # Per-call invoice items present
+        self.assertGreaterEqual(len(calls[0]["invoice_items"]), 2)
+        skus0 = {i["sku"] for i in calls[0]["invoice_items"]}
+        self.assertIn("xai.grok-4.3.input.cache_hit", skus0)
+        self.assertIn("xai.grok-4.3.input.uncached", skus0)
+        self.assertIn("xai.grok-4.3.output", skus0)
+        self.assertEqual(sum(i["amount_usd"] for i in calls[0]["invoice_items"]), 0.108)
+
+        report = build_usage_report(calls, pricing=p)
+        inv = report["invoice"]
+        self.assertEqual(inv["grand_total_usd"], report["totals"]["total_cost_usd"])
+        self.assertEqual(inv["grand_total_usd"], 0.108 + 0.0994 + 5.0)
+
+        by_sku = inv["by_sku"]
+        self.assertEqual(by_sku["xai.grok-4.3.input.cache_hit"]["quantity"], 40_000)
+        self.assertEqual(by_sku["xai.grok-4.3.input.cache_hit"]["amount_usd"], 0.008)
+        self.assertEqual(by_sku["xai.grok-4.3.input.uncached"]["quantity"], 60_000)
+        self.assertEqual(by_sku["deepseek.deepseek-v4-flash.input.cache_hit"]["amount_usd"], 0.0014)
+        self.assertEqual(by_sku["deepseek.deepseek-v4-flash.input.cache_miss"]["amount_usd"], 0.07)
+        self.assertEqual(by_sku["deepseek.deepseek-v4-flash.output"]["amount_usd"], 0.028)
+        self.assertEqual(by_sku["tool.web_search"]["amount_usd"], 5.0)
+        self.assertEqual(by_sku["tool.web_search"]["quantity"], 1000)
+
+        # Category rollup
+        self.assertIn("input_cache_hit", inv["by_category"])
+        self.assertIn("output", inv["by_category"])
+        self.assertIn("tool", inv["by_category"])
+
+        # SKU totals sum to grand total
+        sku_sum = round(sum(float(r["amount_usd"]) for r in inv["sku_totals"]), 6)
+        self.assertEqual(sku_sum, inv["grand_total_usd"])
+
+        snap = compact_usage_summary(report)
+        self.assertEqual(snap["invoice_total_usd"], inv["grand_total_usd"])
+        self.assertGreater(snap["invoice_line_count"], 0)
+        self.assertTrue(any(r["sku"] == "tool.web_search" for r in snap["invoice_sku_totals"]))
 
 
 if __name__ == "__main__":

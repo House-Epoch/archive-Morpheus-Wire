@@ -72,7 +72,7 @@ class SandboxProject:
         proj.write_json(
             P.USAGE,
             {
-                "format": "storyatom.usage/v3",
+                "format": "storyatom.usage/v4",
                 "calls": [],
                 "totals": {
                     "calls": 0,
@@ -82,11 +82,22 @@ class SandboxProject:
                     "input_cost_usd": 0.0,
                     "output_cost_usd": 0.0,
                     "total_cost_usd": 0.0,
+                    "invoice_total_usd": 0.0,
+                    "invoice_line_count": 0,
                     "currency": "USD",
                 },
                 "by_provider": {},
                 "by_model": {},
                 "by_role": {},
+                "invoice": {
+                    "currency": "USD",
+                    "line_count": 0,
+                    "grand_total_usd": 0.0,
+                    "lines": [],
+                    "by_sku": {},
+                    "sku_totals": [],
+                    "by_category": {},
+                },
             },
         )
         return proj
@@ -233,39 +244,19 @@ class SandboxProject:
         calls.append(call)
         report = build_usage_report(calls)
         self.write_json(P.USAGE, report)
-        # Mirror compact cost snapshot on status for UI/API
-        totals = report.get("totals") or {}
-        self.update_status(
-            usage_summary={
-                "calls": totals.get("calls"),
-                "input_tokens": totals.get("input_tokens"),
-                "output_tokens": totals.get("output_tokens"),
-                "total_tokens": totals.get("total_tokens"),
-                "total_cost_usd": totals.get("total_cost_usd"),
-                "currency": totals.get("currency", "USD"),
-                "by_provider": report.get("by_provider") or {},
-            }
-        )
+        # Mirror compact cost snapshot on status for UI/API (per-model in/out + total)
+        from storyatom.usage.calculator import compact_usage_summary
+
+        self.update_status(usage_summary=compact_usage_summary(report))
 
     def recompute_usage(self) -> dict[str, Any]:
         """Rebuild usage.json cost report from stored call token counts."""
-        from storyatom.usage.calculator import build_usage_report
+        from storyatom.usage.calculator import build_usage_report, compact_usage_summary
 
         prev = self.read_json(P.USAGE) if self.exists(P.USAGE) else {"calls": []}
         report = build_usage_report(list(prev.get("calls") or []))
         self.write_json(P.USAGE, report)
-        totals = report.get("totals") or {}
-        self.update_status(
-            usage_summary={
-                "calls": totals.get("calls"),
-                "input_tokens": totals.get("input_tokens"),
-                "output_tokens": totals.get("output_tokens"),
-                "total_tokens": totals.get("total_tokens"),
-                "total_cost_usd": totals.get("total_cost_usd"),
-                "currency": totals.get("currency", "USD"),
-                "by_provider": report.get("by_provider") or {},
-            }
-        )
+        self.update_status(usage_summary=compact_usage_summary(report))
         return report
 
     def copy_into_intake(self, src: Path, original_name: str | None = None) -> str:
