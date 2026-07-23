@@ -84,4 +84,4 @@ OUTPUT (assembled main location):
 - Every required view is concrete visual objective prose — materials, light, spatial cues, fixtures — never "unknown" / "n/a" / "none" / empty.
 - Do not drop or rename World sub_location ids without cause.
 - Under balanced/creative you may add missing rational sub_locations when inventing a full main location.
-- Frames later edge **camera.facing_direction** to one of these six `*_view` fields — keep directions coherent and stageable.
+- Frames later edge **camera_facing_direction** (from `camera.facing_direction`) to one of these six `*_view` fields — keep directions coherent and stageable.

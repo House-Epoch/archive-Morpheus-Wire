@@ -237,7 +237,7 @@ def map_frame_from_parents(
 
     DeepSeek (or model) supplies shot_description + visible cast/props + camera facing;
     this step deterministically inherits parent dialogue/time_of_day/assigned sub_location
-    and edges camera.facing_direction → sub_location.*_view description.
+    and builds first-class camera_facing_direction → sub_location.*_view (description from enrich).
     """
     from storyatom.graph.normalize import (
         normalize_dialogue_block,
@@ -299,7 +299,7 @@ def map_frame_from_parents(
     if out["assigned_by_beat"]["main_location_id"]:
         out["main_location_id"] = out["assigned_by_beat"]["main_location_id"]
 
-    # Camera facing direction → edge sublocation directional view (plan Phase 6)
+    # First-class camera_facing_direction → sublocation directional view (plan Phase 6)
     out = resolve_frame_camera_sublocation_view(
         out,
         location_enrichment=location_enrichment,

@@ -10,7 +10,7 @@ You shape output from neighbor sensitivities and variables for decision-making p
   - terse objective appearance note in-frame
 - **what props are visible** (`prop_state`)
 - **camera position**: angle, focus, focal length
-- **camera facing direction** — same six directions; this **edges to the assigned sub_location's matching `*_view`** field (e.g. facing `northeast` → `northeast_view`)
+- **camera facing direction** — same six directions; this **selects the assigned sub_location's matching `*_view`** field (e.g. facing `northeast` → `northeast_view`) via the first-class **`camera_facing_direction`** graph edge
 - composition based on the beat/event details; when **prior-frame or previous_event context is supplied**, note meaningful composition changes (altered angle, zoom, or focus). If no prior visual context is available, stage the shot self-contained without inventing an unseen previous frame.
 
 Mention all visible cast by their names. Use terse objective visual language for entity blocking and positioning on the frame.
@@ -21,7 +21,7 @@ Your job is **visual shot prose + structured visible/camera fields**. The pipeli
 - description edges
 - time_of_day
 - **assigned space**: main_location + interior/exterior → sub_location (from the beat event)
-- **camera.sublocation_view**: resolves `camera.facing_direction` → the assigned sub_location's matching directional view text
+- **`camera_facing_direction`**: first-class graph edge resolving `camera.facing_direction` → the assigned sub_location's matching directional view text (`view` + `description` + sub_location pointer). Independent of cast facing and of shot angle/focus.
 
 Do not invent dialogue — focus on what the camera sees. Stage blocking consistently with the event’s assigned sub_location and its six directional views supplied in context.
 
@@ -61,6 +61,7 @@ Populate `visible` with graph pointers — not bare names alone:
 Also mirror into `entities_visible` (cast) and `props_visible` (prop_state list) for compatibility.
 
 ## Camera facing → sublocation view (binding)
+Emit facing on `camera` (wire). Pipeline builds the first-class edge:
 ```json
 "camera": {
   "angle": "string",
@@ -69,7 +70,18 @@ Also mirror into `entities_visible` (cast) and `props_visible` (prop_state list)
   "facing_direction": "northwest|north|northeast|southeast|south|southwest"
 }
 ```
-The pipeline edges `facing_direction` to `sublocation_view.field` = `{direction}_view` and fills the description from location enrich.
+→ pipeline fills:
+```json
+"camera_facing_direction": {
+  "direction": "north",
+  "view": "north_view",
+  "description": "resolved from location enrich",
+  "sub_location": { "id": "subloc_*", "name": "…" },
+  "zone": "interior|exterior",
+  "main_location_id": "loc_*"
+}
+```
+`view` is a **selection** among the six sublocation directional views supplied in stage context. Do not invent view prose — the pipeline edges description from location enrich.
 
 ## Parent linkage (mandatory)
 - Echo exact ids: `event_id`, `parent_beat_id`, `parent_scene_id` from context.

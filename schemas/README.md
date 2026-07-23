@@ -115,8 +115,11 @@ Location **enrichment** uses the same interior/exterior hierarchy. Plan boolean 
 ### Frame visible + camera
 - Visible cast: `cast_age_state` with `position.depth` (alias `ground_depth`), `facing` (six directions), `pose`, and optional `interaction_with.{cast,environment,prop}`
 - Visible props: `prop_state`
-- Camera: `angle`, `focus`, `focal_length`, **`facing_direction`** (northwest|north|northeast|southeast|south|southwest)
-- **Camera → sublocation view edge**: pipeline sets `camera.sublocation_view.{field,description,sub_location_id,zone}` from the assigned beat sub_location’s matching `*_view`
+- Camera shot tech: `angle`, `focus`, `focal_length`, optional wire **`facing_direction`** (northwest|north|northeast|southeast|south|southwest)
+- **First-class edge `camera_facing_direction`**: independent of cast facing and of shot angle/focus. Pipeline selects one of the assigned sub_location’s six `*_view` fields and fills:
+  - `direction`, `view` (e.g. `northeast_view`), `description` (from location enrich)
+  - `sub_location.{id,name}`, `zone`, `main_location_id`
+  - mirrored under `edges.camera_facing_direction` and compat `camera.sublocation_view`
 - Shot prose (DeepSeek plain text) answers: what is happening; which cast/props are visible; what each visible cast is doing; which way the camera faces
 
 ### Location directional views (Phase 3)

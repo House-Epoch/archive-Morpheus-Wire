@@ -18,6 +18,30 @@
       "zone": "exterior"
     }
   },
+  "camera_facing_direction": {
+    "direction": "north",
+    "view": "north_view",
+    "description": "Street face of the chandler shop and wet curb.",
+    "sub_location": {
+      "id": "subloc_pier_face",
+      "name": "pier face"
+    },
+    "zone": "exterior",
+    "main_location_id": "loc_3"
+  },
+  "edges": {
+    "camera_facing_direction": {
+      "direction": "north",
+      "view": "north_view",
+      "description": "Street face of the chandler shop and wet curb.",
+      "sub_location": {
+        "id": "subloc_pier_face",
+        "name": "pier face"
+      },
+      "zone": "exterior",
+      "main_location_id": "loc_3"
+    }
+  },
   "visible": {
     "cast_age_state": [
       {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://storyatom.local/schemas/frames.schema.json",
-  "title": "Story Atom Frame (hybrid: DeepSeek shot prose + deterministic parent map + camera view edge)",
+  "title": "Story Atom Frame (hybrid: DeepSeek shot prose + deterministic parent map + camera_facing_direction edge)",
   "type": "object",
   "required": ["event_id", "parent_beat_id", "parent_scene_id", "shot_description"],
   "properties": {
@@ -118,17 +118,18 @@
     },
     "camera": {
       "type": "object",
+      "description": "Shot tech only (angle/focus/focal_length). Optional facing_direction for wire compat; canonical graph edge is camera_facing_direction.",
       "properties": {
         "angle": { "type": "string" },
         "focus": { "type": "string" },
         "focal_length": { "type": "string" },
         "facing_direction": {
           "type": "string",
-          "description": "Camera facing: northwest|north|northeast|southeast|south|southwest — edges to sub_location.*_view"
+          "description": "Wire/compat facing enum: northwest|north|northeast|southeast|south|southwest — maps to camera_facing_direction"
         },
         "sublocation_view": {
           "type": "object",
-          "description": "Graph edge from camera facing_direction to assigned sub_location directional view field",
+          "description": "Compatibility mirror of camera_facing_direction (pipeline-filled)",
           "properties": {
             "field": {
               "type": "string",
@@ -149,6 +150,51 @@
             "sub_location_name": { "type": "string" },
             "zone": { "type": "string", "enum": ["interior", "exterior"] }
           }
+        }
+      }
+    },
+    "camera_facing_direction": {
+      "type": "object",
+      "description": "First-class graph edge: camera facing direction → assigned sub_location directional view field (selection from six sublocation views). Independent of cast facing and of camera angle/focus.",
+      "properties": {
+        "direction": {
+          "type": "string",
+          "description": "northwest|north|northeast|southeast|south|southwest"
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "northwest_view",
+            "north_view",
+            "northeast_view",
+            "southeast_view",
+            "south_view",
+            "southwest_view"
+          ],
+          "description": "Selected sub_location directional view field"
+        },
+        "description": {
+          "type": "string",
+          "description": "Resolved text of the edged sub_location view (pipeline-filled from location enrich)"
+        },
+        "sub_location": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" }
+          }
+        },
+        "zone": { "type": "string", "enum": ["interior", "exterior"] },
+        "main_location_id": { "type": "string" }
+      }
+    },
+    "edges": {
+      "type": "object",
+      "description": "Frame graph edges; includes camera_facing_direction mirror",
+      "properties": {
+        "camera_facing_direction": {
+          "type": "object",
+          "description": "Same shape as root camera_facing_direction"
         }
       }
     },
