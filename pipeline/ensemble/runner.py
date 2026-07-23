@@ -259,6 +259,14 @@ def _migrate_checkpoint_payload(payload: dict[str, Any]) -> dict[str, Any]:
         project["gates"] = gates
         if not approved and references.get("status") == "approved":
             project["current_gate"] = "script"
+    # Strip transient cloud-first UI pointers that must never enter FrameNode
+    # (extra=forbid). These may be written by readiness heals or asset overlays.
+    for frame in migrated.get("frames") or []:
+        if isinstance(frame, dict):
+            frame.pop("storage_object_path", None)
+            frame.pop("storage_bucket", None)
+            frame.pop("video_storage_object_path", None)
+            frame.pop("video_storage_bucket", None)
     return migrated
 
 

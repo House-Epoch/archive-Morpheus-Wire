@@ -152,6 +152,8 @@ class EntityState(_Strict):
     wardrobe: dict[str, str] = Field(default_factory=dict)
     appearance_delta: str = ""
     reference_artifact_ids: list[str] = Field(default_factory=list)
+    # Optional age ownership for multi-age cast states (base → ages → states).
+    age_id: str = ""
 
 
 class CastNode(_Strict):
