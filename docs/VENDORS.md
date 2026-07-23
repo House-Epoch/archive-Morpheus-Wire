@@ -54,9 +54,12 @@ All three repositories are private: CI and deploy targets (Railway, GitHub
 Actions) need explicit access to the vendor repos to clone submodules.
 
 - **story-atom must be present in worker/web images** for the default story
-  engine. Enable submodule checkout on Railway (or bake `vendors/story_atom`
-  into the Docker context). The Dockerfile fails the build if
-  `vendors/story_atom/storyatom/__init__.py` is missing.
+  engine. Railway GitHub clones do **not** populate submodule trees; the
+  Dockerfile restores `vendors/story_atom` at build time by cloning the
+  pinned `morpheus` commit. Set a service variable **`GITHUB_TOKEN`** (classic
+  PAT or `gh` token with **`repo`** scope on `houseepoch/story-atom`) on **web**
+  and **worker** so that private clone succeeds. Without the token the image
+  build fails early with a clear message.
 - **spatial_lang** may stay uninitialized when preferred spatial is off;
   doctor checks report `warning`, not `failed`, for an empty spatial submodule.
 

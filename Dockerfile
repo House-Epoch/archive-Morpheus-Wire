@@ -62,11 +62,36 @@ COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
 
 # Story Atom is a git submodule (vendors/story_atom, branch morpheus). Railway
-# and other hosts must clone with submodules (or bake them into the build
-# context). Fail the image build early if the package is missing so atom
-# outline / script / frames cannot ship a broken worker.
-RUN test -f /app/vendors/story_atom/storyatom/__init__.py \
-    || (echo "FATAL: vendors/story_atom is empty — enable git submodules in the deploy clone (see docs/VENDORS.md)" >&2; exit 1)
+# GitHub checkouts do not populate submodule trees, so restore the pin when the
+# package is missing. Set service variable GITHUB_TOKEN (repo scope) so the
+# private houseepoch/story-atom clone succeeds at build time. Pin stays aligned
+# with docs/VENDORS.md and the vendors/story_atom gitlink.
+ARG STORY_ATOM_REF=a1c87243f55e96d563491205503203150a5f117b
+ARG GITHUB_TOKEN
+ARG GH_TOKEN
+RUN set -eu; \
+    if [ -f /app/vendors/story_atom/storyatom/__init__.py ]; then \
+      echo "story_atom submodule already present"; \
+    else \
+      echo "story_atom submodule missing; cloning morpheus @ ${STORY_ATOM_REF}"; \
+      rm -rf /app/vendors/story_atom; \
+      TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"; \
+      if [ -n "$TOKEN" ]; then \
+        git clone --depth 1 -b morpheus \
+          "https://x-access-token:${TOKEN}@github.com/houseepoch/story-atom.git" \
+          /app/vendors/story_atom; \
+      else \
+        echo "FATAL: vendors/story_atom empty and GITHUB_TOKEN not set." >&2; \
+        echo "Railway does not checkout git submodules; set GITHUB_TOKEN (repo scope) on web/worker." >&2; \
+        exit 1; \
+      fi; \
+      git -C /app/vendors/story_atom fetch --depth 1 origin "${STORY_ATOM_REF}" \
+        && git -C /app/vendors/story_atom checkout -q "${STORY_ATOM_REF}" \
+        || echo "warn: using morpheus tip (pin checkout failed)"; \
+      rm -rf /app/vendors/story_atom/.git; \
+    fi; \
+    test -f /app/vendors/story_atom/storyatom/__init__.py \
+      || (echo "FATAL: vendors/story_atom still missing after fetch" >&2; exit 1)
 
 RUN chmod +x /app/bin/start-service.sh \
     && useradd --create-home --shell /bin/bash morpheuswire \
