@@ -69,8 +69,8 @@ COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-stu
 # Railway Metal builders do NOT support BuildKit secret mounts
 # (`--mount=type=secret` → "only type=cache is supported"). Service variables
 # are only visible to this RUN when declared as ARG (Railway maps matching
-# vars → build-args). Do not put the token in the git remote URL — use an
-# Authorization header so failed-command logs do not echo credentials.
+# vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
+# extraHeader fails on Metal with "could not read Username for https://github.com".
 ARG STORY_ATOM_REF=bcb04577209847797adce516238108549ca68d1a
 ARG GITHUB_TOKEN
 ARG GH_TOKEN
@@ -86,11 +86,9 @@ RUN set -eu; \
         echo "Railway does not checkout git submodules; set GITHUB_TOKEN on web/worker." >&2; \
         exit 1; \
       fi; \
-      git -c credential.helper= \
-          -c "http.extraHeader=Authorization: Bearer ${TOKEN}" \
-          clone --depth 1 -b morpheus \
-          "https://github.com/houseepoch/story-atom.git" \
-          /app/vendors/story_atom; \
+      git clone --depth 1 -b morpheus \
+        "https://x-access-token:${TOKEN}@github.com/houseepoch/story-atom.git" \
+        /app/vendors/story_atom; \
       git -C /app/vendors/story_atom fetch --depth 1 origin "${STORY_ATOM_REF}" \
         && git -C /app/vendors/story_atom checkout -q "${STORY_ATOM_REF}" \
         || echo "warn: using morpheus tip (pin checkout failed)"; \
