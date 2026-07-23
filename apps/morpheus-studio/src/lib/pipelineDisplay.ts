@@ -110,12 +110,30 @@ export type ProgressWave = 'outlining' | 'casting' | 'scripting' | 'framing' | '
 
 export type ProgressButtonMode = 'progress' | 'approve' | 'export' | 'retry';
 
+/**
+ * Transport control for long media stages (frame images + film clips).
+ * Icon reflects current state: play head while actioning, pause while stopped.
+ */
+export type ProgressTransport = 'playing' | 'paused' | null;
+
 export interface ProgressButtonViewState {
   wave: ProgressWave;
   mode: ProgressButtonMode;
   /** 0–100 fill for gradient text reveal only (never paints the chrome). */
   fillPercent: number;
   label: string;
+  /**
+   * Frame/video stages only. Null for outline/cast/script (no pause control).
+   * - playing: generation is actioning (show play head)
+   * - paused: user stopped the stage (show pause icon; click resumes)
+   */
+  transport: ProgressTransport;
+}
+
+/** Frame stills + film clip stages support pause/resume on ProgressButton. */
+export function isFrameOrVideoStage(status?: string | null): boolean {
+  const s = String(status || '').trim().toLowerCase();
+  return s === 'generating_frames' || s === 'generating_video';
 }
 
 const WAVE_LABEL: Record<ProgressWave, string> = {
@@ -236,6 +254,11 @@ export function progressButtonState(input: {
   exportReady?: boolean;
   /** Pipeline worker error or blocked ledger — surfaces RETRY. */
   hasFailed?: boolean;
+  /**
+   * User-paused frame/video job. Only applied on generating_frames /
+   * generating_video so earlier waves stay non-interactive progress.
+   */
+  isPaused?: boolean;
 }): ProgressButtonViewState {
   const status = String(input.status || '').trim().toLowerCase();
   const wave = progressWaveForStatus(status);
@@ -250,6 +273,7 @@ export function progressButtonState(input: {
       ) || 0,
     ),
   );
+  const frameOrVideo = isFrameOrVideoStage(status);
 
   // Failure wins over approve/progress so the operator always has a recovery path.
   if (input.hasFailed) {
@@ -258,6 +282,7 @@ export function progressButtonState(input: {
       mode: 'retry',
       fillPercent: 100,
       label: 'retry',
+      transport: null,
     };
   }
 
@@ -267,6 +292,21 @@ export function progressButtonState(input: {
       mode: 'export',
       fillPercent: 100,
       label: 'produce',
+      transport: null,
+    };
+  }
+
+  // Paused frame/video: stay on progress chrome (fill freezes) with pause icon.
+  // Do not flip to approve while the stage is intentionally stopped mid-run.
+  if (frameOrVideo && input.isPaused) {
+    const fill =
+      measured > 0 ? measured : Math.max(measured, 8);
+    return {
+      wave,
+      mode: 'progress',
+      fillPercent: fill,
+      label: WAVE_LABEL[wave],
+      transport: 'paused',
     };
   }
 
@@ -276,6 +316,7 @@ export function progressButtonState(input: {
       mode: 'approve',
       fillPercent: 100,
       label: 'approve',
+      transport: null,
     };
   }
 
@@ -291,5 +332,7 @@ export function progressButtonState(input: {
     mode: 'progress',
     fillPercent: Math.max(0, Math.min(100, fill)),
     label: WAVE_LABEL[wave],
+    // Frame/video: play head while actioning. Other stages: no transport control.
+    transport: frameOrVideo ? 'playing' : null,
   };
 }

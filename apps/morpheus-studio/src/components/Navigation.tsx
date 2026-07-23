@@ -141,8 +141,27 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       ? `${pipelineBlocked.phaseLabel}: ${formatBlockedReason(pipelineBlocked.reason)}`
       : null);
   const retryWorkerId = failedWorker?.id || null;
+  // Frame stills + film render: ProgressButton play/pause transport.
+  const projectStatus = String(currentProject?.status || '').toLowerCase();
+  const isFrameOrVideoStage =
+    projectStatus === 'generating_frames' || projectStatus === 'generating_video';
+  const pausedWorker =
+    (workers || []).find((w) => {
+      const st = String(w?.status || '').toLowerCase();
+      const kind = String(w?.subProgress?.kind || '').toLowerCase();
+      return st === 'paused' || kind === 'paused';
+    }) || null;
+  const isStagePaused = isFrameOrVideoStage && Boolean(pausedWorker);
+  const transportWorker =
+    pausedWorker ||
+    (workers || []).find((w) => {
+      const st = String(w?.status || '').toLowerCase();
+      return st === 'running' || st === 'queued' || st === 'idle';
+    }) ||
+    null;
   const [isContinuing, setIsContinuing] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
+  const [isTransportBusy, setIsTransportBusy] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   // Wallet snapshot shown at the top of the profile menu. null means the
   // economy endpoint is unavailable; the menu displays the empty balance state.
@@ -314,6 +333,53 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     }
   };
 
+  const handleTransportToggle = async () => {
+    if (!currentProject || !isFrameOrVideoStage) {
+      return;
+    }
+    const projectId = currentProject.id;
+    setIsTransportBusy(true);
+    setContinueError(null);
+    try {
+      if (isStagePaused) {
+        const workerId = pausedWorker?.id || transportWorker?.id;
+        if (!workerId) {
+          throw new Error('No paused frame/video job to resume.');
+        }
+        await API.workers.retry(projectId, workerId);
+      } else {
+        // Pause = cancel_requested on the active job (same path as WorkerStopButton).
+        try {
+          await API.workers.cancelAll(projectId);
+        } catch (primaryError) {
+          console.warn('Runtime pause failed, falling back to bridge:', primaryError);
+          await bridgeService.cancelProjectJobsViaBridge(projectId);
+        }
+      }
+    } catch (error) {
+      console.error('ProgressButton transport toggle failed:', error);
+      const action = isStagePaused ? 'resume' : 'pause';
+      showFullErrorToast(`Could not ${action} ${projectStatus === 'generating_video' ? 'video' : 'frame'} stage`, error, {
+        fallback: `The ${action} request failed.`,
+        id: `progress-transport:${projectId}:${action}`,
+      });
+      setContinueError(errorMessageFromUnknown(error, `Failed to ${action} generation.`));
+    } finally {
+      try {
+        const [snapshot, workerState] = await Promise.all([
+          API.workspace.get(projectId),
+          API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
+        ]);
+        hydrateWorkspace({ ...snapshot, workers: workerState });
+        setWorkers(workerState);
+      } catch (refreshError) {
+        console.error('Post-transport workspace refresh failed:', refreshError);
+      } finally {
+        setIsTransportBusy(false);
+      }
+    }
+  };
+
   const handleProgressButtonClick = () => {
     if (hasFailed) {
       void handleRetry();
@@ -321,6 +387,11 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     }
     if (showExportAction) {
       handleExport();
+      return;
+    }
+    // Frame/video progress: play head ↔ pause transport (not gate approve).
+    if (isFrameOrVideoStage && (isStagePaused || hasInflightWorker)) {
+      void handleTransportToggle();
       return;
     }
     void handleContinue();
@@ -418,12 +489,19 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   status={currentProject.status}
                   projectProgress={currentProject.progress}
                   workers={workers}
-                  canApprove={Boolean(continueGate) && finalFramesReady && !showExportAction && !hasFailed}
+                  canApprove={Boolean(continueGate) && finalFramesReady && !showExportAction && !hasFailed && !isStagePaused}
                   continueGate={continueGate}
-                  hasFailed={hasFailed}
+                  hasFailed={hasFailed && !isStagePaused}
                   failureMessage={failureMessage}
-                  isBusy={isContinuing || isRetrying}
-                  disabled={hasFailed ? !retryWorkerId || isRetrying : continueDisabled}
+                  isBusy={isContinuing || isRetrying || isTransportBusy}
+                  isPaused={isStagePaused}
+                  disabled={
+                    hasFailed && !isStagePaused
+                      ? !retryWorkerId || isRetrying
+                      : isFrameOrVideoStage && (isStagePaused || hasInflightWorker)
+                        ? isTransportBusy
+                        : continueDisabled
+                  }
                   isExport={showExportAction || currentProject.status === 'complete'}
                   exportReady={Boolean(exportUrl)}
                   castCount={castCount}
@@ -432,17 +510,21 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   sceneCount={sceneCount}
                   beatBudget={currentProject.beatBudget}
                   title={
-                    hasFailed
+                    hasFailed && !isStagePaused
                       ? failureMessage || 'Retry failed project'
-                      : showExportAction
-                        ? exportUrl
-                          ? 'Export the current film output'
-                          : 'Export becomes available once the render is ready'
-                        : continueGate
-                          ? finalFramesReady
-                            ? continueTitleForGate(continueGate)
-                            : `${beatFrameSets.filter((beatSet) => beatSet.ready).length}/${beatFrameSets.length} beats have all authored frame images and a timeline hero`
-                          : undefined
+                      : isStagePaused
+                        ? 'Paused — click to resume frame/video generation'
+                        : isFrameOrVideoStage && hasInflightWorker
+                          ? 'Click to pause frame/video generation'
+                          : showExportAction
+                            ? exportUrl
+                              ? 'Export the current film output'
+                              : 'Export becomes available once the render is ready'
+                            : continueGate
+                              ? finalFramesReady
+                                ? continueTitleForGate(continueGate)
+                                : `${beatFrameSets.filter((beatSet) => beatSet.ready).length}/${beatFrameSets.length} beats have all authored frame images and a timeline hero`
+                              : undefined
                   }
                   onClick={handleProgressButtonClick}
                   data-testid="workflow-continue-button"

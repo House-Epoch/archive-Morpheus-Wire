@@ -6228,6 +6228,7 @@ button.nav-project-spend:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 7px;
   min-height: 1.1em;
   /* Match .nav-runtime-pill / .nav-project-name-pill text. */
   font-family: 'Geist', 'Manrope', 'Space Grotesk', system-ui, sans-serif;
@@ -6239,6 +6240,45 @@ button.nav-project-spend:hover {
   white-space: nowrap;
   user-select: none;
   color: var(--text-primary, #f4f6fa);
+}
+
+/* Frame/video transport: state icon next to progress wave text. */
+.progress-button-transport-icon {
+  flex-shrink: 0;
+  color: var(--text-primary, #eff6ff);
+  opacity: 0.92;
+}
+
+.progress-button-transport-icon.is-play {
+  /* Optical center for filled play triangle in a pill. */
+  margin-left: 1px;
+}
+
+.progress-button--transport-playing.is-clickable {
+  cursor: pointer;
+}
+
+.progress-button--transport-playing.is-clickable:hover:not(:disabled) {
+  border-color: rgba(101, 211, 255, 0.45);
+  box-shadow: 0 0 0 1px rgba(101, 211, 255, 0.12);
+}
+
+.progress-button--transport-paused {
+  border-color: rgba(250, 204, 21, 0.42);
+  background: rgba(64, 48, 8, 0.28);
+}
+
+.progress-button--transport-paused .progress-button-transport-icon {
+  color: #facc15;
+}
+
+.progress-button--transport-paused.is-clickable {
+  cursor: pointer;
+}
+
+.progress-button--transport-paused.is-clickable:hover:not(:disabled) {
+  border-color: rgba(250, 204, 21, 0.65);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.16);
 }
 
 /* Wait estimate keeps tabular numbers for stable width while rotating. */
