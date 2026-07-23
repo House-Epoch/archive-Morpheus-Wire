@@ -734,6 +734,8 @@ export function DetailPanel() {
       );
     }
     if (entity.type === 'location') {
+      // Main-location card text only: never fold sublocation, interior/exterior,
+      // or view-grid prose into the location tab description pane.
       return (
         entityMetadataText(entity, 'description') ||
         entity.description?.trim() ||
@@ -1332,7 +1334,11 @@ export function DetailPanel() {
     const baseUrl = entity.thumbnailUrl || entity.imageUrl || entity.locationGrid?.primary?.imageUrl || null;
     const selected = isItemSelected(entity.id);
     const dragOver = dragState.isDragging && dragState.entityId === entity.id;
-    const description = entityCardDescription(entity);
+    // Card text contract: main location name + main location description only.
+    const description =
+      entityMetadataText(entity, 'description') ||
+      entity.description?.trim() ||
+      'Location description pending from the Story Atom graph.';
     const item: LightboxItem = {
       id: `${entity.id}:main`,
       name: entity.name,
@@ -1383,59 +1389,12 @@ export function DetailPanel() {
           ) : null}
         </div>
         <div className="location-main-copy">
-          <h3>{entity.name}</h3>
-          <p>{description || 'Location description pending from the Story Atom graph.'}</p>
-          <span>main location</span>
+          <h3 className="location-main-name">{entity.name}</h3>
+          <div className="location-main-description" data-testid={`location-main-description-${entity.id}`}>
+            <p>{description}</p>
+          </div>
         </div>
       </div>
-    );
-  };
-
-  const renderSublocationGrid = (entity: Location, index = 0) => {
-    const artifact = entity.locationGrid;
-    const cells = artifact?.cells || [];
-    const fallbackImages = [
-      artifact?.grids?.interior?.imageUrl,
-      artifact?.grids?.exterior?.imageUrl,
-      artifact?.primary?.imageUrl,
-    ].filter(Boolean) as string[];
-    const slots = cells.length > 0
-      ? cells
-      : Array.from({ length: 6 }, (_, slot) => ({
-          key: `view-${slot + 1}`,
-          label: `View ${slot + 1}`,
-          imageUrl: fallbackImages[slot] || null,
-          available: Boolean(fallbackImages[slot]),
-        }));
-    const lightboxItems = slots
-      .filter((cell) => Boolean(cell.available && cell.imageUrl))
-      .map((cell) => ({
-        id: `${entity.id}:${cell.key}`,
-        name: `${entity.name} · ${cell.label}`,
-        imageUrl: cell.imageUrl,
-        subtitle: 'Sublocation reference',
-      }));
-    return (
-      <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
-        <h3>{entity.name}</h3>
-        <div className="location-sublocation-grid">
-          {slots.slice(0, 6).map((cell, cellIndex) => {
-            const available = Boolean(cell.available && cell.imageUrl);
-            const lightboxIndex = lightboxItems.findIndex((item) => item.id === `${entity.id}:${cell.key}`);
-            return (
-              <button
-                type="button"
-                key={cell.key}
-                className={`location-sublocation-cell ${available ? 'is-available' : 'is-pending'}`.trim()}
-                disabled={!available}
-                onClick={() => (lightboxIndex >= 0 ? openLightbox(lightboxItems, lightboxIndex) : undefined)}
-              >
-                {available ? <OverflowMediaImage src={cell.imageUrl} alt={`${entity.name} · ${cell.label}`} eager={index * 6 + cellIndex < CARD_PRELOAD_LIMIT} /> : <MapPin size={18} />}
-              </button>
-            );
-          })}
-        </div>
-      </section>
     );
   };
 
@@ -1708,14 +1667,13 @@ export function DetailPanel() {
       }
 
       case 'locations': {
-        // Entity-review upload checkpoint: base location cards only so the
-        // operator can drop their own reference. Once reference generation is
-        // running (or done), show base + dual photo grids (and optional
-        // spatial-previs sub-view when spatial is enabled for the project).
+        // Locations tab: main locations only. Card text is name + main
+        // description (scrollable). Sublocation rows/grids are not shown.
+        const rootLocations = locations.filter((loc) => !isSublocationEntity(loc));
         const showLocationGrid =
           !referenceUploadWindow || isReferenceGenerationComplete(currentProject?.status);
         if (!showLocationGrid) {
-          const locationLightboxItems: LightboxItem[] = locations.map((location) => ({
+          const locationLightboxItems: LightboxItem[] = rootLocations.map((location) => ({
             id: location.id,
             name: location.name,
             imageUrl: location.thumbnailUrl || location.imageUrl,
@@ -1723,33 +1681,16 @@ export function DetailPanel() {
           }));
           return (
             <div className="entity-grid entity-grid-wide entity-grid-locations-base">
-              {locations.map((location, index) =>
+              {rootLocations.map((location, index) =>
                 renderEntityCard(location, 'Location', index, null, locationLightboxItems, index),
               )}
             </div>
           );
         }
 
-        const spatialEnabled = locations.some((loc) => locationHasSpatialPrevis(loc));
+        const spatialEnabled = rootLocations.some((loc) => locationHasSpatialPrevis(loc));
         const effectiveLocationView =
           spatialEnabled && locationViewMode === 'spatial' ? 'spatial' : 'photo';
-
-        // Split roots from sub-locations. Sub-locations are emitted as
-        // type:'location' rows carrying parentId / metadata.is_sublocation.
-        const rootLocations = locations.filter((loc) => !isSublocationEntity(loc));
-        const sublocationsByParent = new Map<string, Location[]>();
-        const orphanSublocations: Location[] = [];
-        locations.forEach((loc) => {
-          if (!isSublocationEntity(loc)) return;
-          const parentId = loc.parentId;
-          if (parentId && rootLocations.some((root) => root.id === parentId)) {
-            const bucket = sublocationsByParent.get(parentId) ?? [];
-            bucket.push(loc);
-            sublocationsByParent.set(parentId, bucket);
-          } else {
-            orphanSublocations.push(loc);
-          }
-        });
 
         return (
           <div
@@ -1793,18 +1734,13 @@ export function DetailPanel() {
                 className="location-spatial-grid"
                 data-testid="location-spatial-grid"
               >
-                {[...rootLocations, ...orphanSublocations].map((location, index) => renderLocationSpatialCard(location, index))}
+                {rootLocations.map((location, index) => renderLocationSpatialCard(location, index))}
               </div>
             ) : (
               <div className="location-photo-list" data-testid="location-photo-list">
-                {[...rootLocations, ...orphanSublocations].map((location, index) => (
+                {rootLocations.map((location, index) => (
                   <section className="location-group" key={location.id} data-testid={`location-group-${location.id}`}>
                     {renderLocationMainCard(location, index)}
-                    {(sublocationsByParent.get(location.id) ?? []).length > 0 ? (
-                      <div className="location-sublocation-list" data-testid={`location-sublocations-${location.id}`}>
-                        {(sublocationsByParent.get(location.id) ?? []).map((sublocation, subIndex) => renderSublocationGrid(sublocation, index + subIndex))}
-                      </div>
-                    ) : null}
                   </section>
                 ))}
               </div>
