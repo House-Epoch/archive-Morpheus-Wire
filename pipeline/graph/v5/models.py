@@ -431,8 +431,10 @@ class FrameNode(_Strict):
     frame_id: str = Field(min_length=1)
     beat_id: str = Field(min_length=1)
     scene_id: str = Field(min_length=1)
-    camera_ordinal: Annotated[int, Field(ge=1, le=6)]
-    camera: CameraIntent
+    # Story Atom frames often ship with null camera fields and an
+    # authored_camera prose block instead. Accept null and fill defaults.
+    camera_ordinal: Annotated[int, Field(ge=1, le=6)] | None = 1
+    camera: CameraIntent | None = None
     location_id: str = ""
     visible_entity_ids: list[str] = Field(default_factory=list)
     bound_states: list[EntityStateBinding] = Field(default_factory=list)
@@ -445,6 +447,32 @@ class FrameNode(_Strict):
     previs_artifact_id: str = ""
     image_artifact_id: str = ""
     revision_history: list[MediaRevision] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_camera_fields(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        data = dict(value)
+        ordinal = data.get("camera_ordinal")
+        if ordinal is None or ordinal == "":
+            data["camera_ordinal"] = 1
+        if data.get("camera") is None:
+            authored = data.get("authored_camera") if isinstance(data.get("authored_camera"), dict) else {}
+            role = str(authored.get("role") or authored.get("angle") or "coverage").strip() or "coverage"
+            # CameraRole is a constrained literal; fall back to a safe default.
+            data["camera"] = {
+                "role": "coverage",
+                "shot_scale": str(authored.get("shot_scale") or authored.get("scale") or ""),
+                "elevation": str(authored.get("elevation") or "eye"),
+                "framing_notes": str(
+                    authored.get("framing_notes")
+                    or authored.get("angle")
+                    or authored.get("notes")
+                    or ""
+                ),
+            }
+        return data
 
 
 class VideoClipNode(_Strict):
