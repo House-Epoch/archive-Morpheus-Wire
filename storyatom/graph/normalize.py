@@ -103,13 +103,9 @@ def normalize_cast_age_state(raw: Any, remarks: list[dict[str, Any]] | None = No
             }
         )
         return None
-    # age_id is the pointer FK (never use bare "id" here — that is cast_id on some models)
-    age_id = raw.get("age_id") or raw.get("age") or None
-    if age_id is not None:
-        age_id = str(age_id).strip() or None
-    state_id = raw.get("state_id") or raw.get("state") or None
-    if state_id is not None:
-        state_id = str(state_id).strip() or None
+    # age_id / state_id are pointer FKs (never use bare "id" for age — that is cast_id on some models)
+    age_id = _pointer_id_value(raw.get("age_id") if "age_id" in raw else raw.get("age"))
+    state_id = _pointer_id_value(raw.get("state_id") if "state_id" in raw else raw.get("state"))
     out: dict[str, Any] = {
         "cast_id": str(cid),
         "age_id": age_id,
@@ -1463,17 +1459,32 @@ def normalize_story_doc(story: dict[str, Any]) -> dict[str, Any]:
     return s
 
 
+def _pointer_id_value(raw: Any) -> str | None:
+    """Coerce a pointer/node id field to a clean string; extract dict.id if model drifted."""
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, dict):
+        inner = raw.get("id") or raw.get("age_id") or raw.get("state_id")
+        if inner is None or inner == "":
+            return None
+        text = str(inner).strip()
+        return text or None
+    if isinstance(raw, (list, tuple)):
+        return None
+    text = str(raw).strip()
+    # Reject accidental str(dict) pollution
+    if text.startswith("{") and ":" in text:
+        return None
+    return text or None
+
+
 def age_node_id(age: Any) -> str | None:
     """Resolve cast_age node id from world (id) or enrich (age_id) shapes."""
     if not isinstance(age, dict):
         return None
-    raw = age.get("id") if age.get("id") not in (None, "") else age.get("age_id")
-    if raw is None or raw == "":
-        raw = age.get("age_id") or age.get("id")
-    if raw is None:
-        return None
-    text = str(raw).strip()
-    return text or None
+    return _pointer_id_value(age.get("id") if age.get("id") not in (None, "") else age.get("age_id")) or _pointer_id_value(
+        age.get("age_id")
+    ) or _pointer_id_value(age.get("id"))
 
 
 def normalize_world_age(age: Any) -> dict[str, Any] | None:
@@ -1560,13 +1571,21 @@ def normalize_cast_enrichment(enr: dict[str, Any] | None) -> dict[str, Any]:
 def apply_cast_enrichment(
     cast: dict[str, Any],
     enrichment: dict[str, Any] | None = None,
+    remarks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Merge Phase 3 states onto world cast ages matched by id / age_id."""
+    """Merge Phase 3 states onto world cast ages matched by id / age_id.
+
+    Unmatched enrich ages are **not** promoted into the world graph when Phase 1
+    already declared ages (typos must not become canonical timeline anchors).
+    At most one enrich-only default age is kept when the world age list is empty.
+    """
     person = dict(cast or {})
     enr = normalize_cast_enrichment(
         enrichment if enrichment is not None else person.get("enrichment")
     )
     person["enrichment"] = enr
+    remarks = remarks if remarks is not None else []
+    cid = str(person.get("id") or enr.get("cast_id") or "cast_unknown")
 
     enr_by_age: dict[str, dict[str, Any]] = {}
     for a in enr.get("ages") or []:
@@ -1587,22 +1606,49 @@ def apply_cast_enrichment(
             node["states"] = list(match.get("states") or [])
             if match.get("years") is not None and node.get("years") is None:
                 node["years"] = match.get("years")
-            if match.get("label") and not node.get("label"):
-                node["label"] = match.get("label")
+            if (match.get("name") or match.get("label")) and not node.get("label"):
+                node["label"] = match.get("name") or match.get("label")
         ages_out.append(node)
 
-    # Enrich-only ages (should be rare; keep if model added a default age)
-    for aid, match in enr_by_age.items():
-        if aid in seen:
-            continue
-        ages_out.append(
-            {
-                "id": aid,
-                "label": match.get("label") or aid,
-                "years": match.get("years"),
-                "states": list(match.get("states") or []),
-            }
-        )
+    unmatched = [(aid, m) for aid, m in enr_by_age.items() if aid not in seen]
+    if unmatched:
+        if not seen:
+            # World declared no ages — allow a single default from enrich
+            aid, match = unmatched[0]
+            ages_out.append(
+                {
+                    "id": aid,
+                    "label": match.get("name") or match.get("label") or aid,
+                    "years": match.get("years"),
+                    "states": list(match.get("states") or []),
+                }
+            )
+            if len(unmatched) > 1:
+                remarks.append(
+                    {
+                        "code": "cast_enrich_extra_ages_dropped",
+                        "path": f"cast.{cid}.ages",
+                        "message": (
+                            f"{cid}: world had no ages; kept one enrich default age {aid!r}, "
+                            f"dropped {len(unmatched) - 1} extra enrich age(s)"
+                        ),
+                        "severity": "warning",
+                        "value": [a for a, _ in unmatched[1:]],
+                    }
+                )
+        else:
+            remarks.append(
+                {
+                    "code": "cast_enrich_unmatched_ages_dropped",
+                    "path": f"cast.{cid}.ages",
+                    "message": (
+                        f"{cid}: dropped {len(unmatched)} enrich age(s) not in world-declared ages "
+                        f"(typos must not become canonical cast_age nodes)"
+                    ),
+                    "severity": "warning",
+                    "value": [a for a, _ in unmatched],
+                }
+            )
     person["ages"] = ages_out
     return person
 

@@ -251,28 +251,28 @@ def process(doc: Path) -> None:
     tree.write(doc, encoding="UTF-8", xml_declaration=True)
 
 
-def pack(extract: Path, out: Path) -> None:
-    if out.exists():
-        out.unlink()
-    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for f in extract.rglob("*"):
-            if f.is_file():
-                zf.write(f, f.relative_to(extract).as_posix())
-
-
 def main() -> None:
-    downloads = Path(r"C:\Users\Nikoles\Downloads\Story Atom.mmap")
-    workspace = Path(r"C:\Users\Nikoles\Documents\0.Blackbox\0.creation_engine\story atom\Story Atom.mmap")
+    import argparse
+    import sys
+    from pathlib import Path as _Path
+
+    sys.path.insert(0, str(_Path(__file__).resolve().parent))
+    from mmap_paths import add_mmap_path_args, pack_mmap, resolve_mmap_paths, temp_extract_dir
+
+    parser = argparse.ArgumentParser(description="Annotate cast→age→state ownership in Story Atom.mmap")
+    add_mmap_path_args(parser)
+    args = parser.parse_args()
+    downloads, workspace = resolve_mmap_paths(args.downloads, args.workspace)
     src = downloads if downloads.is_file() else workspace
-    tmp = Path(os.environ["TEMP"]) / "story_atom_mmap_cast_age"
+    tmp = temp_extract_dir("story_atom_mmap_cast_age")
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
     with zipfile.ZipFile(src, "r") as zf:
         zf.extractall(tmp)
     process(tmp / "Document.xml")
-    pack(tmp, downloads)
-    pack(tmp, workspace)
+    pack_mmap(tmp, downloads, original_mmap=src)
+    pack_mmap(tmp, workspace, original_mmap=src)
     print("Wrote", downloads)
     print("Wrote", workspace)
 

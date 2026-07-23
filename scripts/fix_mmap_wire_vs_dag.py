@@ -139,6 +139,10 @@ def fix_phase1_world_json(world_json_topic: ET.Element) -> None:
           - world owns cast, locations, props, factions (trickle / ancestors)
           - package attaches Phase 1 sibling arrays under world for final graph
     """
+    # Idempotent: already restructured on a prior run
+    for c in children(world_json_topic):
+        if "Phase 1 wire format" in text_of(c):
+            return
     # Find existing "world" child that currently holds everything
     old_world = None
     for c in children(world_json_topic):
@@ -330,14 +334,15 @@ def fix_world_graph_example_note(example_topic: ET.Element, template: ET.Element
         st.append(e)
 
 
-def fix_world_prompt_topic(prompt_parent: ET.Element, template: ET.Element | None) -> None:
-    """If world_prompt.md has nested prompt text, leave it; add sibling placement bullet under world_prompt.md."""
-    # Find world_prompt.md topic
-    target = None
-    for path, topic in find_paths(prompt_parent):
-        if path[-1] == "world_prompt.md":
-            target = topic
-            break
+def fix_world_prompt_topic(topic: ET.Element, template: ET.Element | None) -> None:
+    """Add sibling placement bullet under world_prompt.md (idempotent)."""
+    # Accept either the world_prompt.md topic itself or a parent to search
+    target = topic if text_of(topic) == "world_prompt.md" else None
+    if target is None:
+        for path, t in find_paths(topic):
+            if path[-1] == "world_prompt.md":
+                target = t
+                break
     if target is None:
         return
     for c in children(target):
@@ -345,7 +350,7 @@ def fix_world_prompt_topic(prompt_parent: ET.Element, template: ET.Element | Non
             return
     n = add_child(
         target,
-        "Wire format: emit cast/locations/props/factions as root siblings of world (DAG attach happens at package)",
+        "Wire format: emit cast/locations/props/factions as root siblings of world (DAG attach at package)",
         template=template,
     )
     add_child(
@@ -397,28 +402,11 @@ def process_document(doc_path: Path) -> None:
             print("Annotating example:", " > ".join(path[-4:]))
             fix_world_graph_example_note(topic, template)
 
-    # world_prompt under agent_prompts
-    prompts = find_first(one, lambda path, _t: path[-1] in ("/agent_prompts", "agent_prompts", "prompts") or path[-1] == "prompts")
-    # broader search
+    # world_prompt under agent_prompts (single guarded path)
     for path, topic in find_paths(one):
         if path[-1] == "world_prompt.md":
             print("Annotating prompt:", " > ".join(path[-3:]))
-            fix_world_prompt_topic(topic if False else one, template)
-            # fix on the topic itself
-            for c in children(topic):
-                if "sibling" in text_of(c).lower():
-                    break
-            else:
-                n = add_child(
-                    topic,
-                    "Wire format: emit cast/locations/props/factions as root siblings of world (DAG attach at package)",
-                    template=template,
-                )
-                add_child(
-                    n,
-                    "Do not nest entity arrays inside the world object in Phase 1 output",
-                    template=template,
-                )
+            fix_world_prompt_topic(topic, template)
             break
 
     # Write with original encoding declaration preserved
@@ -430,20 +418,20 @@ def process_document(doc_path: Path) -> None:
         doc_path.write_bytes(b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + raw)
 
 
-def pack_mmap(extract_dir: Path, out_mmap: Path) -> None:
-    if out_mmap.exists():
-        out_mmap.unlink()
-    with zipfile.ZipFile(out_mmap, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for f in extract_dir.rglob("*"):
-            if f.is_file():
-                zf.write(f, f.relative_to(extract_dir).as_posix())
-
-
 def main() -> None:
-    downloads = Path(r"C:\Users\Nikoles\Downloads\Story Atom.mmap")
-    workspace = Path(r"C:\Users\Nikoles\Documents\0.Blackbox\0.creation_engine\story atom\Story Atom.mmap")
+    import argparse
+    import sys
+    from pathlib import Path as _Path
+
+    sys.path.insert(0, str(_Path(__file__).resolve().parent))
+    from mmap_paths import add_mmap_path_args, pack_mmap, resolve_mmap_paths, temp_extract_dir
+
+    parser = argparse.ArgumentParser(description="Restructure Phase 1 world.json wire vs DAG in Story Atom.mmap")
+    add_mmap_path_args(parser)
+    args = parser.parse_args()
+    downloads, workspace = resolve_mmap_paths(args.downloads, args.workspace)
     src = downloads if downloads.is_file() else workspace
-    tmp = Path(os.environ.get("TEMP", ".")) / "story_atom_mmap_edit"
+    tmp = temp_extract_dir("story_atom_mmap_wire_vs_dag")
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
@@ -452,9 +440,8 @@ def main() -> None:
 
     process_document(tmp / "Document.xml")
 
-    # Write to Downloads + workspace
-    pack_mmap(tmp, downloads)
-    pack_mmap(tmp, workspace)
+    pack_mmap(tmp, downloads, original_mmap=src)
+    pack_mmap(tmp, workspace, original_mmap=src)
     print("Wrote:", downloads)
     print("Wrote:", workspace)
 

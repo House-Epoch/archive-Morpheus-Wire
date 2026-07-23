@@ -569,15 +569,6 @@ def process_document(doc_path: Path) -> None:
     tree.write(doc_path, encoding="UTF-8", xml_declaration=True)
 
 
-def pack_mmap(extract_dir: Path, out_mmap: Path) -> None:
-    if out_mmap.exists():
-        out_mmap.unlink()
-    with zipfile.ZipFile(out_mmap, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for f in extract_dir.rglob("*"):
-            if f.is_file():
-                zf.write(f, f.relative_to(extract_dir).as_posix())
-
-
 def verify(doc_path: Path) -> None:
     tree = ET.parse(doc_path)
     one = tree.getroot().find(f".//{AP}OneTopic/{AP}Topic")
@@ -599,12 +590,19 @@ def verify(doc_path: Path) -> None:
 
 
 def main() -> None:
-    downloads = Path(r"C:\Users\Nikoles\Downloads\Story Atom.mmap")
-    workspace = Path(
-        r"C:\Users\Nikoles\Documents\0.Blackbox\0.creation_engine\story atom\Story Atom.mmap"
-    )
+    import argparse
+    import sys
+    from pathlib import Path as _Path
+
+    sys.path.insert(0, str(_Path(__file__).resolve().parent))
+    from mmap_paths import add_mmap_path_args, pack_mmap, resolve_mmap_paths, temp_extract_dir
+
+    parser = argparse.ArgumentParser(description="Northstar wire-vs-DAG pass for Story Atom.mmap")
+    add_mmap_path_args(parser)
+    args = parser.parse_args()
+    downloads, workspace = resolve_mmap_paths(args.downloads, args.workspace)
     src = downloads if downloads.is_file() else workspace
-    tmp = Path(os.environ["TEMP"]) / "story_atom_mmap_northstar"
+    tmp = temp_extract_dir("story_atom_mmap_northstar")
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp.mkdir(parents=True)
@@ -612,8 +610,8 @@ def main() -> None:
         zf.extractall(tmp)
 
     process_document(tmp / "Document.xml")
-    pack_mmap(tmp, downloads)
-    pack_mmap(tmp, workspace)
+    pack_mmap(tmp, downloads, original_mmap=src)
+    pack_mmap(tmp, workspace, original_mmap=src)
     verify(tmp / "Document.xml")
     print("\nWrote:", downloads)
     print("Wrote:", workspace)

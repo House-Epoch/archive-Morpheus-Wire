@@ -452,6 +452,57 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertEqual(merged["ages"][0]["states"][0]["id"], "state_home")
         self.assertEqual(merged["ages"][0]["states"][0]["name"], "at home")
 
+        # Unmatched enrich ages must not become world ages when world already declared ages
+        remarks: list = []
+        typo = apply_cast_enrichment(
+            world["cast"][0],
+            {
+                "cast_id": "cast_1",
+                "ages": [
+                    {
+                        "age_id": "age_typo",
+                        "states": [{"id": "state_x", "name": "x"}],
+                    }
+                ],
+            },
+            remarks=remarks,
+        )
+        self.assertEqual([a["id"] for a in typo["ages"]], ["age_1"])
+        self.assertTrue(any(r.get("code") == "cast_enrich_unmatched_ages_dropped" for r in remarks))
+
+        # Empty world ages: allow one default from enrich
+        remarks2: list = []
+        empty_world_cast = {
+            "id": "cast_2",
+            "name": "B",
+            "genotype": {},
+            "ages": [],
+        }
+        with_default = apply_cast_enrichment(
+            empty_world_cast,
+            {
+                "cast_id": "cast_2",
+                "ages": [
+                    {"age_id": "age_default", "states": [{"id": "state_a", "name": "a"}]},
+                    {"age_id": "age_extra", "states": [{"id": "state_b", "name": "b"}]},
+                ],
+            },
+            remarks=remarks2,
+        )
+        self.assertEqual([a["id"] for a in with_default["ages"]], ["age_default"])
+        self.assertTrue(any(r.get("code") == "cast_enrich_extra_ages_dropped" for r in remarks2))
+
+    def test_pointer_id_rejects_dict_stringification(self) -> None:
+        from storyatom.graph.normalize import normalize_cast_age_state
+
+        ptr = normalize_cast_age_state(
+            {"cast_id": "cast_1", "age_id": {"id": "age_1"}, "state_id": {"id": "state_home"}}
+        )
+        self.assertEqual(ptr["age_id"], "age_1")
+        self.assertEqual(ptr["state_id"], "state_home")
+        bad = normalize_cast_age_state({"cast_id": "cast_1", "age_id": ["age_1"]})
+        self.assertIsNone(bad["age_id"])
+
     def test_world_hoists_nested_entities_out_of_world_object(self) -> None:
         """LLM often nests cast/locations/props inside world — must not zero the wiki."""
         doc = normalize_world_doc(

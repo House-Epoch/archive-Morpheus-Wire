@@ -121,9 +121,9 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
         cid = c.get("id")
         if cid and cid in enrich_cast:
             # Merge enrich states onto world ages (match ages[].id ↔ ages[].age_id)
-            cast[i] = apply_cast_enrichment(c, enrich_cast[cid])
+            cast[i] = apply_cast_enrichment(c, enrich_cast[cid], remarks=remarks)
         else:
-            cast[i] = apply_cast_enrichment(c, c.get("enrichment"))
+            cast[i] = apply_cast_enrichment(c, c.get("enrichment"), remarks=remarks)
 
     for i, loc in enumerate(locations):
         lid = loc.get("id")
