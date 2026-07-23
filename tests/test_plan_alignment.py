@@ -257,18 +257,26 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertIn("per sub_location", prompt.lower())
         self.assertIn("north_view", prompt)
         self.assertIn("south_view", prompt)
+        self.assertIn("northwest_view", prompt)
+        self.assertIn("northeast_view", prompt)
         self.assertIn("visual objective", prompt.lower())
         agent = (root / "agent_prompts" / "location_agent.md").read_text(encoding="utf-8")
         self.assertEqual(prompt, agent)
         plan = (root / "Story Atom.md").read_text(encoding="utf-8")
         self.assertIn("per sub_location", plan)
         self.assertIn("north_view", plan)
+        self.assertIn("northwest_view", plan)
 
     def test_frame_interaction_with_and_focal_length(self) -> None:
         frame = normalize_frame(
             {
                 "shot_description": "Wide on the pier.",
-                "camera": {"angle": "low", "focus": "compass", "focal_length": "35mm"},
+                "camera": {
+                    "angle": "low",
+                    "focus": "compass",
+                    "focal_length": "35mm",
+                    "facing_direction": "northeast",
+                },
                 "visible": {
                     "cast_age_state": [
                         {
@@ -294,11 +302,115 @@ class PlanAlignmentTests(unittest.TestCase):
             event_id_str="evt_beat_scene_001_001_001",
         )
         self.assertEqual(frame["camera"]["focal_length"], "35mm")
+        self.assertEqual(frame["camera"]["facing_direction"], "northeast")
+        self.assertEqual(frame["camera"]["sublocation_view"]["field"], "northeast_view")
         cast = frame["visible"]["cast_age_state"][0]
         self.assertEqual(cast["position"]["ground_depth"], "foreground")
+        self.assertEqual(cast["position"]["depth"], "foreground")
+        self.assertEqual(cast["position"]["facing"], "north")
         self.assertEqual(cast["interaction_with"]["cast"], ["cast_2"])
         self.assertEqual(cast["interaction_with"]["prop"], ["prop_1"])
         self.assertEqual(frame["props_visible"][0]["prop_id"], "prop_1")
+
+    def test_frame_camera_edges_sublocation_directional_view(self) -> None:
+        from storyatom.graph.slice import map_frame_from_parents
+
+        visual = {
+            "shot_description": "Low angle toward the hall doorway.",
+            "camera": {"angle": "low", "focus": "door", "facing_direction": "north"},
+            "visible": {"cast_age_state": [], "prop_state": []},
+        }
+        event = {
+            "id": "evt_beat_scene_001_001_001",
+            "description": "Lila enters the kitchen.",
+            "interior": {"sub_location": {"id": "subloc_kitchen", "name": "kitchen"}},
+            "exterior": None,
+            "edges": {},
+        }
+        beat = {
+            "id": "beat_scene_001_001",
+            "main_location_id": "loc_1",
+            "time_of_day": "night",
+        }
+        loc_enr = {
+            "location_id": "loc_1",
+            "interior": {
+                "sub_locations": [
+                    {
+                        "id": "subloc_kitchen",
+                        "name": "kitchen",
+                        "northwest_view": "coat rail corner",
+                        "north_view": "Door to hall with scuffed paint",
+                        "northeast_view": "upper cabinets",
+                        "southeast_view": "sink counter",
+                        "south_view": "table and chairs",
+                        "southwest_view": "alley window",
+                    }
+                ]
+            },
+            "exterior": None,
+        }
+        frame = normalize_frame(
+            visual,
+            parent_scene_id="scene_001",
+            parent_beat_id="beat_scene_001_001",
+            event_id_str="evt_beat_scene_001_001_001",
+        )
+        mapped = map_frame_from_parents(
+            frame,
+            event=event,
+            beat=beat,
+            parent_scene_id="scene_001",
+            parent_beat_id="beat_scene_001_001",
+            event_id="evt_beat_scene_001_001_001",
+            location_enrichment=loc_enr,
+        )
+        self.assertEqual(mapped["camera"]["facing_direction"], "north")
+        edge = mapped["camera"]["sublocation_view"]
+        self.assertEqual(edge["field"], "north_view")
+        self.assertEqual(edge["description"], "Door to hall with scuffed paint")
+        self.assertEqual(edge["sub_location_id"], "subloc_kitchen")
+        self.assertEqual(edge["zone"], "interior")
+        self.assertEqual(mapped["time_of_day"], "night")
+        self.assertEqual(
+            mapped["assigned_by_beat"]["interior"]["sub_location"]["id"],
+            "subloc_kitchen",
+        )
+
+    def test_location_legacy_west_east_fold_into_diagonals(self) -> None:
+        enr = normalize_location_enrichment(
+            {
+                "location_id": "loc_legacy",
+                "interior": {
+                    "sub_locations": [
+                        {
+                            "id": "subloc_room",
+                            "name": "room",
+                            "north_view": "door",
+                            "south_view": "window wall",
+                            "west_view": "bookshelf wall",
+                            "east_view": "fireplace",
+                        }
+                    ]
+                },
+                "exterior": None,
+            }
+        )
+        sub = enr["interior"]["sub_locations"][0]
+        for key in (
+            "northwest_view",
+            "north_view",
+            "northeast_view",
+            "southeast_view",
+            "south_view",
+            "southwest_view",
+        ):
+            self.assertIn(key, sub)
+            self.assertTrue(sub[key])
+        self.assertEqual(sub["northwest_view"], "bookshelf wall")
+        self.assertEqual(sub["southwest_view"], "bookshelf wall")
+        self.assertEqual(sub["northeast_view"], "fireplace")
+        self.assertEqual(sub["southeast_view"], "fireplace")
 
     def test_scene_main_location_singular_alias(self) -> None:
         ent = normalize_scene_entities(

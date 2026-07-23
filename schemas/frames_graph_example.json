@@ -3,12 +3,20 @@
   "parent_beat_id": "beat_scene_001_001",
   "parent_scene_id": "scene_001",
   "id": "frame_evt_beat_scene_001_001_001_001",
-  "shot_description": "Medium-wide on fogged pier planks under failing sodium lamps. Lila holds the open brass compass foreground right; needle blur-spins. Marco mid-ground left at the rail, facing the water under the third piling. Camera slightly low, shallow focus on the compass glass then racks to the dark gap under the pier.",
+  "shot_description": "Medium-wide on fogged pier planks under failing sodium lamps. Lila holds the open brass compass foreground right; needle blur-spins. Marco mid-ground left at the rail, facing the water under the third piling. Camera slightly low, shallow focus on the compass glass then racks to the dark gap under the pier. Camera faces north along the pier face.",
   "time_of_day": "dusk, fog",
   "camera": {
     "angle": "slight low angle, medium-wide",
     "focus": "rack from compass glass to piling gap",
-    "focal_length": "35mm equivalent"
+    "focal_length": "35mm equivalent",
+    "facing_direction": "north",
+    "sublocation_view": {
+      "field": "north_view",
+      "description": "Street face of the chandler shop and wet curb.",
+      "sub_location_id": "subloc_pier_face",
+      "sub_location_name": "pier face",
+      "zone": "exterior"
+    }
   },
   "visible": {
     "cast_age_state": [
@@ -18,8 +26,9 @@
         "state_id": "state_on_duty",
         "action": "holds compass open toward pilings",
         "position": {
+          "depth": "foreground right",
           "ground_depth": "foreground right",
-          "facing": "toward pier gap (north of frame)",
+          "facing": "north",
           "pose": "shoulders forward, elbows tight"
         },
         "interaction_with": {
@@ -35,8 +44,9 @@
         "state_id": "state_on_duty",
         "action": "watches waterline under third piling",
         "position": {
+          "depth": "mid-ground left",
           "ground_depth": "mid-ground left",
-          "facing": "out to bay then back to Lila",
+          "facing": "northeast",
           "pose": "one hand on rail"
         },
         "interaction_with": {
@@ -71,8 +81,9 @@
         "environment": "fog and sodium spill"
       },
       "position": {
+        "depth": "foreground right",
         "ground_depth": "foreground right",
-        "facing": "toward pier gap",
+        "facing": "north",
         "pose": "shoulders forward"
       },
       "appearance_note": "rain shell, dark jeans"

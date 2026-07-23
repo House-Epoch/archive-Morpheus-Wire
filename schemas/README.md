@@ -2,13 +2,13 @@
 
 Concrete JSON forms for Story Atom graph nodes, derived from the northstar `schema_exmaple` section.
 
-The northstar **Schema Graph** section is the **final coalesced graph** shape (after enrich + scenes/beats/frames). Phase examples below are phase-scoped: World scaffolds locations as sub_location **name+id only**; Location enrich fills N/W/E/S views.
+The northstar **Schema Graph** section is the **final coalesced graph** shape (after enrich + scenes/beats/frames). Phase examples below are phase-scoped: World scaffolds locations as sub_location **name+id only**; Location enrich fills **six directional views** (NW/N/NE/SE/S/SW).
 
 | File | Phase / owner |
 |------|----------------|
 | `world_graph_example.json` | Phase 1 World Agent → `graph/world.json` (sub_location scaffolds: id+name only) |
 | `cast_graph_example.json` | Phase 3 Cast Agent enrich → `agents/phase_03_enrich/cast/*.json` |
-| `location_graph_example.json` | Phase 3 Location Agent enrich (**per sub_location** fan-out; assembled main has zone description + N/S/W/E views) |
+| `location_graph_example.json` | Phase 3 Location Agent enrich (**per sub_location** fan-out; assembled main has zone description + six directional views) |
 | `prop_graph_example.json` | Phase 3 Prop Agent enrich |
 | `story_graph_example.json` | Phase 2 Story Agent → `graph/story.json` |
 | `scene_graph_example.json` | Phase 4 Scene Agent → `graph/scenes.json` |
@@ -113,10 +113,18 @@ Frames **inherit** this space assignment from the parent beat event (`assigned_b
 Location **enrichment** uses the same interior/exterior hierarchy. Plan boolean “no” / `n/a` / `false` normalizes to JSON `null` (no zone). Boolean “yes” is an object with `sub_locations`.
 
 ### Frame visible + camera
-- Visible cast: `cast_age_state` with `position.ground_depth` (depth), `facing`, `pose`, and optional `interaction_with.{cast,environment,prop}`
+- Visible cast: `cast_age_state` with `position.depth` (alias `ground_depth`), `facing` (six directions), `pose`, and optional `interaction_with.{cast,environment,prop}`
 - Visible props: `prop_state`
-- Camera: `angle`, `focus`, `focal_length`
-- Shot prose answers: what is happening; which cast/props are visible; what each visible cast is doing
+- Camera: `angle`, `focus`, `focal_length`, **`facing_direction`** (northwest|north|northeast|southeast|south|southwest)
+- **Camera → sublocation view edge**: pipeline sets `camera.sublocation_view.{field,description,sub_location_id,zone}` from the assigned beat sub_location’s matching `*_view`
+- Shot prose (DeepSeek plain text) answers: what is happening; which cast/props are visible; what each visible cast is doing; which way the camera faces
+
+### Location directional views (Phase 3)
+Each applicable sub_location carries six visual objective fields:
+
+`northwest_view`, `north_view`, `northeast_view`, `southeast_view`, `south_view`, `southwest_view`
+
+Legacy `west_view` / `east_view` are accepted and folded into the western/eastern diagonals during normalize.
 
 ### Excerpt tokens (`source/excerpts.json`)
 Categories: `dg` dialogue, `lr` lore, `sn` scene, `ds` description.

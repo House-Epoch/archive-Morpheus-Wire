@@ -19,7 +19,7 @@ You believe a story can be told through expert use of its geography. Take great 
 - **Sub_locations** are any rational or story-contacted part of the main location. Decompose the main location into its story-contacted or common sublocations.
   - Interior examples: kitchen, bathroom, rooms, hallway, shop floor
   - Exterior examples: alleyway, backyard, front yard, pier approach, street face
-- **Do NOT write `north_view` / `west_view` / `east_view` / `south_view` in this phase.** Four-view visual dossiers are Phase 3 Location Agent (per sub_location). Your job is stable ids + names so enrich can fan out deterministically.
+- **Do NOT write directional `*_view` fields in this phase** (`northwest_view` / `north_view` / `northeast_view` / `southeast_view` / `south_view` / `southwest_view`, or legacy west/east). Six-direction visual dossiers are Phase 3 Location Agent (per sub_location). Your job is stable ids + names so enrich can fan out deterministically.
 - Prefer many precise main locations and sub_locations over a few vague ones.
 - Outdoor-only: `"interior": null` + exterior sub_location name/id list. Indoor-only: `"exterior": null` + interior list. Mixed: both.
 - Main location `description` stays neutral base-state prose (architecture, lasting geography) — no cast, temporary props, or in-progress story events.

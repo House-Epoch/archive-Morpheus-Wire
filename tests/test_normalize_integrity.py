@@ -295,6 +295,19 @@ class LocationOptionalTests(unittest.TestCase):
         self.assertEqual(enr["interior"]["sub_locations"][0]["id"], "subloc_kitchen")
         self.assertEqual(enr["exterior"]["sub_locations"][0]["name"], "front yard")
         self.assertEqual(enr["exterior"]["sub_locations"][0]["north_view"], "Street")
+        # Legacy west/east fold into diagonals; all six directional keys present
+        kitchen = enr["interior"]["sub_locations"][0]
+        for key in (
+            "northwest_view",
+            "north_view",
+            "northeast_view",
+            "southeast_view",
+            "south_view",
+            "southwest_view",
+        ):
+            self.assertIn(key, kitchen)
+        self.assertEqual(kitchen["northwest_view"], "Window to alley")
+        self.assertEqual(kitchen["northeast_view"], "Counter and sink")
         self.assertEqual(enr["location_id"], "loc_2")
         self.assertIsNone(enr["scale"]["custom"])
 
