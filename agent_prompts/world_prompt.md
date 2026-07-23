@@ -30,8 +30,10 @@ When enum is sufficient, set `"custom": null`.
 Use `scale.custom` only when no enum fits (name + description; enum null).
 
 ## Species
+A story may introduce many species. For every species present, give as much identifying information as the fields allow: what makes it identifiable, what it looks like, male vs female differences (when relevant), and its lore. Aim for minimum coverage of male and female counterparts when sexual dimorphism or gendered appearance exists.
+
 Prefer the **common species enum** (single-word classifiers: human, elf, dwarf, vampire, fairy, orc, …) from the SPECIES ENUM directive for `world.species.enum`.
-If no enum species fit, define custom ones from source: name, description (lore; excerpt coords allowed), anatomy. Describe visuals and notables efficiently.
+If no enum species fit, define custom ones from source: name, description (lore; excerpt coords allowed), anatomy. Describe visuals and notables as efficiently as possible while still meeting the coverage bar above.
 
 ## Factions (optional when present)
 Any grouping of members — job, team, government, or label — that appears and affects the world. Define operations/summary, optional logo, and attire when a uniform/mandate exists (headware, top, bottoms, footware). Omit attire when there is none.
