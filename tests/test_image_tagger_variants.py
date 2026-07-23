@@ -93,3 +93,80 @@ def test_variant_label_fallback_without_graph(tmp_path: Path) -> None:
 
     assert resolve_label(cast_variant, "cast_variant", tmp_path) == "Jules — Wet"
     assert resolve_label(prop_variant, "prop_variant", tmp_path) == "Briefcase — Open"
+
+
+def test_graph_v5_cast_name_and_state_name_labels(tmp_path: Path) -> None:
+    """Graph-v5 identity overlays use cast.name and state.name (not machine ids)."""
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "cast": [
+                    {
+                        "cast_id": "cast_mara",
+                        "name": "Mara Voss",
+                        "states": [
+                            {
+                                "state_id": "state_base",
+                                "name": "Field Uniform",
+                                "label": "Field Uniform",
+                                "reference_artifact_ids": ["cast/composites/cast_mara_ref.png"],
+                            },
+                            {
+                                "state_id": "state_wounded",
+                                "name": "Wounded Scout",
+                                "label": "Wounded Scout",
+                                "reference_artifact_ids": [
+                                    "cast/variants/cast_mara_state_wounded.png"
+                                ],
+                            },
+                        ],
+                    }
+                ],
+                "ages": [],
+                "props": [
+                    {
+                        "prop_id": "prop_lantern",
+                        "name": "Storm Lantern",
+                        "states": [
+                            {
+                                "state_id": "base",
+                                "reference_artifact_ids": ["props/generated/prop_lantern.png"],
+                            }
+                        ],
+                    }
+                ],
+                "locations": [
+                    {
+                        "location_id": "loc_observatory",
+                        "name": "High Observatory",
+                        "spatial": {
+                            "grid_artifact_ids": ["locations/primary/loc_observatory.png"]
+                        },
+                        "camera_views": [],
+                    }
+                ],
+                "sublocations": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    composite = tmp_path / "cast" / "composites" / "cast_mara_ref.png"
+    variant = tmp_path / "cast" / "variants" / "cast_mara_state_wounded.png"
+    prop = tmp_path / "props" / "generated" / "prop_lantern.png"
+    location = tmp_path / "locations" / "primary" / "loc_observatory.png"
+    for path in (composite, variant, prop, location):
+        _png(path)
+
+    count, tagged = tag_all_project_images(tmp_path)
+    assert count == 4
+    assert str(composite) in tagged
+    assert str(variant) in tagged
+
+    assert resolve_label(composite, "cast", tmp_path) == "Mara Voss"
+    assert resolve_label(variant, "cast_variant", tmp_path) == "Mara Voss — Wounded Scout"
+    assert resolve_label(prop, "prop", tmp_path) == "Storm Lantern"
+    assert resolve_label(location, "location", tmp_path) == "High Observatory"

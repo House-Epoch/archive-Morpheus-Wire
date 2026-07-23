@@ -295,6 +295,60 @@ class EnsembleMediaRuntime:
         return target
 
     @staticmethod
+    def _state_label(state: Any) -> str:
+        """Human state/age name for overlays: prefer ``name``, then ``label``."""
+        if state is None:
+            return ""
+        for key in ("name", "label", "state_tag"):
+            value = str(getattr(state, key, "") or "").strip()
+            if value:
+                return value
+        return str(
+            getattr(state, "state_id", None)
+            or getattr(state, "age_id", None)
+            or getattr(state, "source_age_id", None)
+            or ""
+        ).strip()
+
+    @staticmethod
+    def _cast_reference_label(cast: Any, state: Any = None, *, is_base: bool = False) -> str:
+        """Burned-in tag: ``cast.name`` or ``cast.name — state.name``."""
+        cast_name = str(getattr(cast, "name", "") or getattr(cast, "cast_id", "") or "").strip()
+        if is_base or state is None:
+            return cast_name
+        state_name = EnsembleMediaRuntime._state_label(state)
+        if cast_name and state_name and state_name != cast_name:
+            return f"{cast_name} — {state_name}"
+        return cast_name or state_name
+
+    def _tag_reference_image(self, path: Path, label: str, *, force: bool = False) -> None:
+        """Stamp a visible identity label onto a generated reference image.
+
+        Soft-fails: tagging must never fail the media render. Uses the same
+        image tagger as Phase 4 / Sentinel (media/image_tagger.py).
+        """
+        text = str(label or "").strip()
+        if not text or not path.exists() or path.stat().st_size <= 0:
+            return
+        try:
+            from media.image_tagger import tag_image
+
+            tag_image(path, text, self.project_dir, force=force)
+        except Exception as exc:  # noqa: BLE001 - advisory only
+            print(f"[ImageTagger] Inline tag failed for {path.name}: {exc}", flush=True)
+
+    def _tag_all_reference_images(self) -> None:
+        """Batch safety net so any untagged refs still get cast/prop/loc names."""
+        try:
+            from media.image_tagger import tag_all_project_images
+
+            count, _ = tag_all_project_images(self.project_dir)
+            if count:
+                print(f"[ImageTagger] Tagged {count} reference image(s)", flush=True)
+        except Exception as exc:  # noqa: BLE001 - advisory only
+            print(f"[ImageTagger] Batch tag failed: {exc}", flush=True)
+
+    @staticmethod
     def _version_aside(target: Path) -> None:
         """Move a superseded artifact to a versioned sibling (never delete)."""
         if not target.exists():
@@ -448,6 +502,10 @@ class EnsembleMediaRuntime:
                 if target in entity_ids and target not in failed
             ]
         self._finalize_dirty_ledger(report, graph, resolved)
+        # Burn cast.name / state.name (and prop/location names) onto every
+        # reference still untagged. Inline tags run per-item above; this is
+        # the Phase-4 parity safety net for race/skipped paths.
+        self._tag_all_reference_images()
         self.pipeline._save_graph()
         if degrade and report.complete:
             clear_legacy_rows(self.project_dir, "references")
@@ -781,6 +839,12 @@ class EnsembleMediaRuntime:
             # Stamp base onto cast.states[0] mirror when present (compat).
             if cast.states and composite_rel not in cast.states[0].reference_artifact_ids:
                 cast.states[0].reference_artifact_ids.append(composite_rel)
+            # Visible identity tag: cast.name on the base composite.
+            self._tag_reference_image(
+                composite,
+                self._cast_reference_label(cast, is_base=True),
+                force=force,
+            )
             if progress:
                 progress.finish(
                     kind="cast",
@@ -858,6 +922,11 @@ class EnsembleMediaRuntime:
                             age.reference_artifact_ids = refs
                         except Exception:  # noqa: BLE001
                             pass
+                    self._tag_reference_image(
+                        age_path,
+                        self._cast_reference_label(cast, age, is_base=False),
+                        force=force,
+                    )
                     if progress:
                         progress.finish(
                             kind="cast_age",
@@ -940,6 +1009,12 @@ class EnsembleMediaRuntime:
                             and variant_rel not in mirror.reference_artifact_ids
                         ):
                             mirror.reference_artifact_ids.append(variant_rel)
+                    # Visible identity tag: cast.name — state.name
+                    self._tag_reference_image(
+                        variant,
+                        self._cast_reference_label(cast, state, is_base=False),
+                        force=force,
+                    )
                     if progress:
                         progress.finish(
                             kind="cast_state",
@@ -1002,6 +1077,11 @@ class EnsembleMediaRuntime:
                 report.rendered.append(target_rel)
             if prop.states and target_rel not in prop.states[0].reference_artifact_ids:
                 prop.states[0].reference_artifact_ids.append(target_rel)
+            self._tag_reference_image(
+                target,
+                str(getattr(prop, "name", "") or prop.prop_id).strip() or prop.prop_id,
+                force=force,
+            )
             if progress:
                 progress.finish(kind="prop", item_id=prop.prop_id, status="succeeded", path=target_rel)
             # Per-state appearance variants beyond the base prop state — same
@@ -1060,6 +1140,13 @@ class EnsembleMediaRuntime:
                     report.skipped.append(variant_rel)
                 if variant_rel not in state.reference_artifact_ids:
                     state.reference_artifact_ids.append(variant_rel)
+                prop_name = str(getattr(prop, "name", "") or prop.prop_id).strip() or prop.prop_id
+                state_name = self._state_label(state)
+                self._tag_reference_image(
+                    variant,
+                    f"{prop_name} — {state_name}" if state_name else prop_name,
+                    force=force,
+                )
                 if progress:
                     progress.finish(
                         kind="prop_state",
@@ -1198,6 +1285,12 @@ class EnsembleMediaRuntime:
                     self._relocate(Path(base_out.image_path), base_path)
             if base_path.is_file() and not is_sublocation:
                 location.uploaded_base_identity = self._rel(base_path)
+                self._tag_reference_image(
+                    base_path,
+                    str(getattr(location, "name", "") or location.location_id).strip()
+                    or location.location_id,
+                    force=force,
+                )
             if is_sublocation and parent_location is not None:
                 location_seed = {
                     **location_seed,
