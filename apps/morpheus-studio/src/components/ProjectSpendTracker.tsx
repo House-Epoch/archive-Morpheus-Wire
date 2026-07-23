@@ -24,14 +24,12 @@ export function ProjectSpendTracker({
 }: ProjectSpendTrackerProps) {
   const [jobs, setJobs] = useState<UsageJobEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const normalizedProjectId = String(projectId || '').trim();
 
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
-    const pid = String(projectId || '').trim();
-    if (!pid) {
-      setJobs([]);
-      setLoading(false);
+    if (!normalizedProjectId) {
       return;
     }
 
@@ -69,22 +67,29 @@ export function ProjectSpendTracker({
       window.removeEventListener('morpheus:economy-refresh', onFocus);
       window.removeEventListener('morpheus:pipeline-refresh', onFocus);
     };
-  }, [projectId]);
+  }, [normalizedProjectId]);
 
-  const total = useMemo(() => sumProjectCredits(jobs, projectId), [jobs, projectId]);
+  const visibleJobs = useMemo(
+    () => (normalizedProjectId ? jobs : []),
+    [jobs, normalizedProjectId],
+  );
+  const visibleLoading = Boolean(normalizedProjectId) && loading;
+  const total = useMemo(
+    () => sumProjectCredits(visibleJobs, normalizedProjectId),
+    [visibleJobs, normalizedProjectId],
+  );
   const jobCount = useMemo(() => {
-    const pid = String(projectId || '').trim();
-    return jobs.filter((job) => String(job.project_id || '') === pid).length;
-  }, [jobs, projectId]);
+    return visibleJobs.filter((job) => String(job.project_id || '') === normalizedProjectId).length;
+  }, [visibleJobs, normalizedProjectId]);
 
-  const label = loading ? '…' : formatCredits(total);
+  const label = visibleLoading ? '…' : formatCredits(total);
   const name = (projectName || 'Project').trim() || 'Project';
   const title = `${formatCredits(total, 2)} credits spent on ${name} across ${jobCount} pipeline job${jobCount === 1 ? '' : 's'}`;
 
   const className = [
     'nav-project-spend',
     total > 0 ? 'has-spend' : '',
-    loading ? 'is-loading' : '',
+    visibleLoading ? 'is-loading' : '',
   ]
     .filter(Boolean)
     .join(' ');

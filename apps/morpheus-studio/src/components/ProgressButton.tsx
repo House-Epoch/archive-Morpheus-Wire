@@ -106,10 +106,8 @@ export function ProgressButton({
   const [showScriptWait, setShowScriptWait] = useState(false);
   useEffect(() => {
     if (!rotateScriptWait) {
-      setShowScriptWait(false);
       return;
     }
-    setShowScriptWait(false);
     const id = window.setInterval(() => {
       setShowScriptWait((prev) => !prev);
     }, SCRIPT_LABEL_ROTATE_MS);
