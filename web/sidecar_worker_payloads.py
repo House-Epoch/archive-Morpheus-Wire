@@ -27,13 +27,15 @@ class ProjectWorkerPayloadDependencies:
 
 
 def service_build_revision() -> str:
+    # Prefer git commit SHAs so web-stamped dispatch_revision matches the
+    # worker's WORKER_BUILD_REVISION. Never use RAILWAY_DEPLOYMENT_ID — it
+    # differs per service redeploy and caused claim→stale-release loops.
     return (
         str(
             os.getenv("MORPHEUSWIRE_BUILD_REVISION")
             or os.getenv("RAILWAY_GIT_COMMIT_SHA")
             or os.getenv("GIT_COMMIT_SHA")
             or os.getenv("SOURCE_COMMIT")
-            or os.getenv("RAILWAY_DEPLOYMENT_ID")
             or ""
         ).strip()[:12]
         or "dev"
@@ -226,6 +228,15 @@ def local_project_workers_payload(
     for job in ui_pipeline_jobs.values():
         if str(job.get("projectId") or current_project_id) != current_project_id:
             continue
+        attempt_started_at = str(
+            job.get("phaseStartedAt") or job.get("startedAt") or ""
+        ).strip() or None
+        status_as_of = str(
+            job.get("updatedAt")
+            or job.get("finishedAt")
+            or attempt_started_at
+            or ""
+        ).strip() or None
         workers.append(
             {
                 "id": job["id"],
@@ -243,10 +254,35 @@ def local_project_workers_payload(
                 "lastCompleted": None,
                 "completedCount": 0,
                 "failedCount": 0,
-                "phaseStartedAt": None,
+                "artifactProgress": None,
+                # Local job ids are reused on retry. The attempt start is the
+                # stable generation marker that lets the Studio distinguish a
+                # freshly failed retry from the failure it just acknowledged.
+                "phaseStartedAt": attempt_started_at,
+                "statusAsOf": status_as_of,
             }
         )
     return workers
+
+
+def _is_operator_wait_reason(message: str) -> bool:
+    """True when the job row message is a specific wait reason (not generic queue copy)."""
+    text = str(message or "").strip().lower()
+    if not text:
+        return False
+    markers = (
+        "not a free-slot",
+        "build revision",
+        "worker revision",
+        "sidecar preflight",
+        "preflight",
+        "requeued",
+        "next_eligible",
+        "backoff",
+        "waiting for local sidecar",
+        "waiting for a worker on the job",
+    )
+    return any(marker in text for marker in markers)
 
 
 def supabase_job_to_worker_payload(
@@ -282,13 +318,20 @@ def supabase_job_to_worker_payload(
     sub_stage = payload.get("subStage") if isinstance(payload, dict) else None
     current_activity = payload.get("currentActivity") if isinstance(payload, dict) else None
     last_completed = payload.get("lastCompleted") if isinstance(payload, dict) else None
+    artifact_progress = payload.get("artifactProgress") if isinstance(payload, dict) else None
 
     if worker_status == "queued":
         progress_value = 0
         sub_stage = None
         current_activity = None
         last_completed = None
-        if queue_position is not None and queue_position <= 0:
+        # Prefer operator wait reasons written by the worker (stale revision
+        # pin, sidecar preflight, next_eligible backoff) over generic
+        # "slot available" copy — that string was the main live-incident
+        # UX lie when claims thrash or preflight stalls.
+        if _is_operator_wait_reason(original_message):
+            message = original_message
+        elif queue_position is not None and queue_position <= 0:
             message = "Starting shortly — a worker slot is available"
         elif queue_position is None or queue_position == 1:
             message = "Waiting in queue — next up when a worker slot frees up"
@@ -360,6 +403,7 @@ def supabase_job_to_worker_payload(
         "lastCompleted": last_completed if isinstance(last_completed, dict) else None,
         "completedCount": int(payload.get("completedCount") or 0) if isinstance(payload, dict) else 0,
         "failedCount": int(payload.get("failedCount") or 0) if isinstance(payload, dict) else 0,
+        "artifactProgress": artifact_progress if isinstance(artifact_progress, dict) else None,
         "phaseStartedAt": phase_started_at_raw,
         "subProgress": sub_progress,
         "etaSeconds": eta_seconds,
@@ -372,6 +416,11 @@ def supabase_job_to_worker_payload(
         "queuePosition": queue_position,
         "workerName": worker_name,
         "workerOrigin": worker_origin,
+        "waitReason": (
+            str(payload.get("wait_reason") or payload.get("waitReason") or "").strip() or None
+        )
+        if isinstance(payload, dict)
+        else None,
     }
 
 
@@ -381,11 +430,14 @@ async def project_workers_payload_async(
     deps: ProjectWorkerPayloadDependencies,
 ) -> list[dict[str, Any]]:
     local_workers = deps.local_project_workers_payload()
-    if not deps.queue_execution_enabled():
+    queue_execution_enabled = deps.queue_execution_enabled()
+    if not queue_execution_enabled and local_workers:
         return local_workers
 
     persistence = deps.get_pipeline_jobs_persistence()
     if persistence is None:
+        if not queue_execution_enabled:
+            return local_workers
         raise HTTPException(
             status_code=503,
             detail="Pipeline queue is not configured; worker status is unavailable.",
@@ -401,12 +453,34 @@ async def project_workers_payload_async(
             level=logging.WARNING,
             project_id=project_id,
         )
+        if not queue_execution_enabled:
+            return local_workers
         raise HTTPException(
             status_code=503,
             detail="Pipeline queue status is temporarily unavailable.",
         ) from exc
     rows = [row for row in rows if deps.queue_job_matches_current_worker_origin(row)]
     rows = filter_superseded_pipeline_error_rows(rows)
+
+    if not queue_execution_enabled:
+        # Explicit local-subprocess mode keeps live jobs in process memory.
+        # A sidecar restart necessarily clears that dictionary, but the
+        # terminal rows opportunistically mirrored to Supabase are still the
+        # durable truth. Returning those rows prevents the frontend from
+        # synthesizing a fake running worker from user_projects.status after a
+        # real failure. Never project queued/running rows in this fallback:
+        # without a matching in-memory local job we cannot prove that a local
+        # subprocess is still attached.
+        terminal_rows = [
+            row
+            for row in rows
+            if str(row.get("status") or "").strip().lower()
+            in {"complete", "error", "cancel_requested"}
+        ]
+        return [
+            deps.supabase_job_to_worker_payload(row, queue_position=None)
+            for row in terminal_rows
+        ]
 
     try:
         running_rows = await persistence.select_rows(

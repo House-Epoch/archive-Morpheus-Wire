@@ -67,6 +67,7 @@ class GatewayAuthDependencies:
     # Optional: when wired, /auth/bootstrap inlines the caller's user_profiles
     # row so the SPA can render the profile page without a follow-up fetch.
     fetch_profile: Callable[[str], Awaitable[dict[str, Any]]] | None = None
+    fetch_improvement_preference: Callable[[str, str], Awaitable[dict[str, Any]]] | None = None
 
 
 auth_client_logger = logging.getLogger("auth.client")
@@ -265,6 +266,19 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
         "consent": consent,
         "supportEmail": deps.support_email,
     }
+    fetch_improvement_preference = getattr(deps, "fetch_improvement_preference", None)
+    if fetch_improvement_preference is not None:
+        try:
+            response["privacyPreferences"] = await fetch_improvement_preference(
+                str(user.get("id") or ""),
+                deps.normalize_email(str(user.get("email") or "")),
+            )
+        except Exception as exc:  # noqa: BLE001 - optional preference fails closed
+            deps.gateway_log(
+                logging.WARNING,
+                "auth_bootstrap_privacy_preference_fetch_failed",
+                error=str(exc)[:300],
+            )
     fetch_profile = getattr(deps, "fetch_profile", None)
     user_id = user.get("id")
     if fetch_profile is not None and user_id:

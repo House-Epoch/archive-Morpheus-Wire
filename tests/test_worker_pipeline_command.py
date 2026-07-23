@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from workers import supabase_pipeline_worker as worker
 
 
@@ -33,6 +36,99 @@ def test_worker_reference_command_runs_resume_through_phase_4() -> None:
     assert "--phase" not in command
 
 
+def test_worker_routes_v021_operation_through_ensemble_bridge(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": "ensemble_v0_2_1"}),
+        encoding="utf-8",
+    )
+    command = worker._build_pipeline_command(
+        "project-test",
+        5,
+        project_dir=project,
+        operation="script_generation",
+    )
+    assert command[:3] == [worker.sys.executable, "-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--target-phase") + 1] == "5"
+    assert command[command.index("--operation") + 1] == "script_generation"
+
+
+def test_worker_accepts_v31_project_migration_alias(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": "ensemble_v3_1"}),
+        encoding="utf-8",
+    )
+
+    command = worker._build_pipeline_command(
+        "project-test",
+        3,
+        project_dir=project,
+        operation="preproduction_build",
+    )
+
+    assert command[:3] == [worker.sys.executable, "-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--operation") + 1] == "preproduction_build"
+
+
+def test_worker_video_command_requests_export_compatibility(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": "ensemble_v0_2_1"}),
+        encoding="utf-8",
+    )
+
+    command = worker._build_pipeline_command("project-test", 6, project_dir=project)
+
+    # Missing graph defaults the primary scope to film: export kept, no comic lane.
+    assert "--compat-through-export" in command
+    assert "--comic-pages" not in command
+
+
+def test_worker_video_command_schedules_comic_pages_for_comic_scopes(tmp_path: Path) -> None:
+    def _project(name: str, scope: str, project_scopes: list[str] | None = None) -> Path:
+        project = tmp_path / name
+        source_dir = project / "source_files"
+        source_dir.mkdir(parents=True)
+        config: dict[str, object] = {"pipelineEngine": "ensemble_v0_2_1"}
+        if project_scopes is not None:
+            config["projectScopes"] = project_scopes
+        (source_dir / "onboarding_config.json").write_text(json.dumps(config), encoding="utf-8")
+        graph_dir = project / "graph"
+        graph_dir.mkdir(parents=True)
+        (graph_dir / "narrative_graph.v5.json").write_text(
+            json.dumps({"schema_version": 5, "project": {"scope": scope}}),
+            encoding="utf-8",
+        )
+        return project
+
+    comic_only = worker._build_pipeline_command(
+        "project-test", 6, project_dir=_project("comic", "comic")
+    )
+    assert "--comic-pages" in comic_only
+    assert "--compat-through-export" not in comic_only
+
+    film_comic = worker._build_pipeline_command(
+        "project-test",
+        6,
+        project_dir=_project("mix", "film", project_scopes=["film", "comic"]),
+    )
+    assert "--comic-pages" in film_comic
+    assert "--compat-through-export" in film_comic
+
+    film = worker._build_pipeline_command(
+        "project-test", 6, project_dir=_project("film", "film")
+    )
+    assert "--comic-pages" not in film
+    assert "--compat-through-export" in film
+
+
 def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     state = worker.JobProgressState(target_phase=5)
 
@@ -46,6 +142,24 @@ def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
     )
 
     assert state.sync_requested is True
+
+
+def test_job_progress_state_preserves_activity_ratio() -> None:
+    state = worker.JobProgressState(target_phase=4)
+    state.apply_activity(
+        {
+            "kind": "location",
+            "id": "loc_a",
+            "action": "reference",
+            "done": "2",
+            "total": "7",
+        }
+    )
+
+    payload = state.snapshot_payload(target_phase=4)
+
+    assert payload["currentActivity"]["done"] == 2
+    assert payload["currentActivity"]["total"] == 7
 
 
 def test_stuck_progress_watchdog_fires_after_semantic_progress_stalls() -> None:
@@ -135,6 +249,74 @@ def test_stuck_progress_watchdog_resets_when_checkpoint_advances() -> None:
     assert idle == 599
 
 
+def test_stuck_progress_watchdog_resets_when_artifacts_advance() -> None:
+    watchdog = worker.StuckProgressWatchdog(
+        target_phase=4,
+        threshold_seconds=600,
+        enabled_phases={4, 5, 6},
+    )
+    payload = {
+        "completedCount": 0,
+        "failedCount": 0,
+        "artifactProgress": {
+            "phase": 4,
+            "done": 2,
+            "expected": 10,
+            "fileCount": 8,
+            "bytes": 100,
+            "latestMtimeNs": 10,
+        },
+    }
+    watchdog.observe(active_phase=4, progress=50, message="references", payload=payload, now_seconds=0)
+
+    advanced = {
+        **payload,
+        "artifactProgress": {
+            **payload["artifactProgress"],
+            "done": 3,
+            "bytes": 150,
+            "latestMtimeNs": 20,
+        },
+    }
+    stuck, idle, _ = watchdog.observe(
+        active_phase=4,
+        progress=50,
+        message="references",
+        payload=advanced,
+        now_seconds=599,
+    )
+    assert stuck is False
+    assert idle == 0
+
+
+def test_artifact_progress_counts_files_and_graph_recorded_outputs(tmp_path: Path) -> None:
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir()
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps(
+            {
+                "cast": [
+                    {
+                        "cast_id": "cast_a",
+                        "states": [{"reference_artifact_ids": ["cast/composites/cast_a_ref.png"]}],
+                    }
+                ],
+                "props": [{"prop_id": "prop_a", "states": []}],
+                "locations": [{"location_id": "loc_a", "spatial": {"grid_artifact_ids": []}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "props" / "generated").mkdir(parents=True)
+    (tmp_path / "props" / "generated" / "prop_a.png").write_bytes(b"prop")
+
+    progress = worker._artifact_progress(tmp_path, 4)
+
+    assert progress["expected"] == 3
+    assert progress["done"] == 2
+    assert progress["fileCount"] == 1
+
+
 def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     watchdog = worker.StuckProgressWatchdog(
         target_phase=1,
@@ -153,3 +335,63 @@ def test_stuck_progress_watchdog_ignores_disabled_phases() -> None:
     assert stuck is False
     assert idle == 0
     assert signature == ""
+
+
+def _write_onboarding(project: Path, payload: dict) -> None:
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    (source_dir / "onboarding_config.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_phase1_contract_accepts_ensemble_graph_v5_skeleton(tmp_path: Path) -> None:
+    """Ensemble projects author graph-v5, not the retired REP outline files."""
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, "scenes": [{"title": "Dawn"}]}),
+        encoding="utf-8",
+    )
+    assert worker._phase1_skeleton_success_contract_issues(project) == []
+
+
+def test_phase1_contract_flags_missing_graph_for_ensemble(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    issues = worker._phase1_skeleton_success_contract_issues(project)
+    assert issues == ["narrative_graph.v5.json missing or invalid after Stage 1 success"]
+
+
+def test_phase1_contract_flags_sceneless_graph_for_ensemble(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, "scenes": []}),
+        encoding="utf-8",
+    )
+    issues = worker._phase1_skeleton_success_contract_issues(project)
+    assert issues == ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
+
+
+def test_phase1_contract_rejects_non_list_scenes_for_ensemble(tmp_path: Path) -> None:
+    """NarrativeGraphV5 defines scenes as a list; an object shape is invalid."""
+    project = tmp_path / "project"
+    _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
+    graph_dir = project / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, "scenes": {"scene_1": {"title": "Dawn"}}}),
+        encoding="utf-8",
+    )
+    issues = worker._phase1_skeleton_success_contract_issues(project)
+    assert issues == ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
+
+
+def test_phase1_contract_keeps_legacy_outline_check_for_legacy_projects(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    _write_onboarding(project, {})
+    issues = worker._phase1_skeleton_success_contract_issues(project)
+    assert issues == ["outline_skeleton.md missing after Stage 1 success"]

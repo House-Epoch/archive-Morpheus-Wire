@@ -16,7 +16,7 @@ resolution specs, and live-action detection for the handler layer.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -33,17 +33,32 @@ class ModelRoute(BaseModel):
 
 
 MODEL_ROUTES: dict[str, ModelRoute] = {
+    # Northstar image-generation override: all image lanes use Nano Banana 2
+    # Lite, with Pro retained as the explicit fallback. The live-action
+    # upscaler remains a separate optional post-process.
     "cast_image": ModelRoute(
-        primary="prunaai/p-image",
-        fallback=["google/nano-banana-2", "google/nano-banana-pro"],
+        primary="google/nano-banana-2-lite",
+        fallback=["google/nano-banana-pro"],
         upscale="prunaai/p-image-upscale",
     ),
+    # img2img lane for cast/prop STATE variants conditioned on the approved
+    # base composite (northstar Stage 2: states generate from the base image
+    # on nano banana). p-image is deliberately absent: its input schema is
+    # text-only (adapt_input_for_model drops image_input), which would
+    # silently regress states to unconditioned re-prompts.
+    "cast_state_img2img": ModelRoute(
+        primary="google/nano-banana-2-lite",
+        fallback=["google/nano-banana-pro"],
+        upscale="prunaai/p-image-upscale",
+    ),
+    # Northstar Stage 2: the location grid generates on nano banana; pro
+    # fallback keeps the chain consistent with the frame route below.
     "location_grid": ModelRoute(
-        primary="openai/gpt-image-2",
-        # No fallback — direct to gpt-image-2 per spec
+        primary="google/nano-banana-2-lite",
+        fallback=["google/nano-banana-pro"],
     ),
     "frame": ModelRoute(
-        primary="google/nano-banana-2",
+        primary="google/nano-banana-2-lite",
         fallback=["google/nano-banana-pro"],
     ),
     "video_clip": ModelRoute(
@@ -67,7 +82,7 @@ class ResolutionSpec(BaseModel):
     quality: Optional[str] = None  # gpt-image-2 tier: "low"/"medium"/"high"/"auto"
 
 
-# All nano-banana-pro and nano-banana-2 generations now run at 1K
+# All nano-banana-pro and nano-banana-2-lite generations now run at 1K
 # resolution. The previous 2K/4K outputs (e.g. frame at 4K =
 # ~5504×3072) blew the Replicate gRPC payload limit when sent to
 # downstream r2v as conditioning images and contributed to E9243
@@ -76,21 +91,22 @@ class ResolutionSpec(BaseModel):
 # preview, and downstream frame compositing/upscaling can still
 # bump quality post-hoc when needed.
 #
-# Both nano-banana models accept the literal string "1K" in their
+# Nano Banana 2 Lite and Pro accept the literal string "1K" in their
 # `resolution` parameter — see docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-{2,pro}.md.
-# cast_image starts on prunaai/p-image, then falls back to nano-banana
-# when upstream safety/capacity/model errors would otherwise leave a
-# required graph cast reference missing. It keeps a portrait aspect
+# The cast/prop lane keeps a portrait aspect
 # ratio because square full-body prompts tend to produce turnarounds or
 # contact sheets instead of one isolated character.
 RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     "cast_image": ResolutionSpec(aspect_ratio="9:16", target_megapixels=1.0),
-    # location_grid runs on openai/gpt-image-2, which has no 1K/2K resolution
-    # knob and can't do 16:9 — it takes a quality tier plus a 1:1/3:2/2:3 aspect.
-    # 3:2 is the closest landscape to the old 16:9; quality "high" stands in for
-    # the previous 1K. `resolution` is kept nominal so cost/output reporting that
-    # records the per-handler resolution string stays populated.
-    "location_grid": ResolutionSpec(aspect_ratio="3:2", resolution="1K", quality="high"),
+    # State variants keep the cast portrait aspect; "1K" is nano-banana's
+    # literal resolution knob (see the 1K note above).
+    "cast_state_img2img": ResolutionSpec(aspect_ratio="9:16", resolution="1K", target_megapixels=1.0),
+    # location_grid runs on the nano-banana chain: 16:9 matches the stitched
+    # previs-skeleton canvas geometry (the _GRID_*/_SS_* constants in
+    # location_grid.py target ~16:9 exactly so cells survive the model's
+    # aspect), and "1K" is the literal resolution knob shared with the frame
+    # chain.
+    "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
@@ -163,7 +179,11 @@ class CastImageInput(HandlerInput):
     """
     Input for cast member reference image generation.
 
-    Model chain: prunaai/p-image -> google/nano-banana-2 -> google/nano-banana-pro.
+    Model chain: google/nano-banana-2-lite -> google/nano-banana-pro.
+    With ``base_image`` set: google/nano-banana-2-lite -> google/nano-banana-pro
+    img2img conditioned on that composite (the ``cast_state_img2img`` route),
+    so state variants stay anchored to the approved base instead of drifting
+    on text-only re-prompts.
     Post-process: live-action styles -> prunaai/p-image-upscale to 2 MP.
     Aspect: 9:16.
     Content: one full-body cast member, head-to-toes, one pose.
@@ -173,6 +193,13 @@ class CastImageInput(HandlerInput):
     prompt: str  # Full assembled prompt including media-style prefix
     media_style: str  # e.g. "live_clear" — triggers upscale when live-action
     output_dir: Path  # Handler writes to {output_dir}/cast/composites/
+    # Approved base composite to condition this render on (img2img). Absent
+    # or missing on disk -> the text-to-image chain above, unchanged.
+    base_image: Optional[Path] = None
+    # Explicit render target under output_dir. State variants render straight
+    # to their variant path so they never overwrite the base composite they
+    # are conditioned on. Absent -> cast/composites/{cast_id}_ref.png.
+    output_path: Optional[Path] = None
 
 
 class CastImageOutput(HandlerOutput):
@@ -193,14 +220,18 @@ class LocationGridInput(HandlerInput):
     """
     Input for location reference image generation.
 
-    Model: openai/gpt-image-2 (direct, NO fallback chain).
-    Aspect: 3:2 | Quality: high.
-    Grid: 2x2 directional views (NORTH, EAST, WEST, SOUTH).
+    Model chain: google/nano-banana-2-lite -> fallback google/nano-banana-pro.
+    Aspect: 16:9 (or 21:9 spatial tour) | Resolution: 1K.
+
+    Grid mode (env ``MORPHEUSWIRE_LOCATION_GRID_MODE`` or template aliases):
+      * spatial_tour_2x3 — spatial-active Northstar 21:9 tour
+      * shot_spectrum_3x3 (default) — wide/mid/close × high/eye/low
+      * cardinal_2x2 — NORTH/EAST/WEST/SOUTH
     """
 
     location_id: str
     prompt: str  # Base location description (injected into grid prompt)
-    template_type: str = "exterior"  # Preset template key (see location_grid.py)
+    template_type: str = "exterior"  # Preset key or mode alias (see location_grid.py)
     media_style: str = ""  # Optional style line injected into prompt
     output_dir: Path  # Handler writes to {output_dir}/locations/
     # Optional LLM-authored top-down room model (Floorplan.model_dump()), carried
@@ -208,13 +239,17 @@ class LocationGridInput(HandlerInput):
     # derives per-cardinal panel descriptions from the matching wall and renders a
     # rough directional grid PNG (via the directional engine) to condition the
     # nano-banana generation so each panel shows the intended cardinal geometry.
-    # Absent/empty → legacy generic preset-template path is used unchanged.
+    # Absent/empty → solid-lit media3d rough grid from location_seed / cardinal_views.
     floorplan: Optional[dict[str, Any]] = None
     # Per-cardinal SEMANTIC view text (northfacing/southfacing/eastfacing/
     # westfacing[/exterior_view]) from the location record — the prompt-driven
     # panel source. Used whenever floorplan-derived panels are unavailable
     # (always, in scene-construction bypass mode).
     cardinal_views: Optional[dict[str, str]] = None
+    # Free-text location seed for solid-lit media3d env when Floorplan is empty
+    # (structures, architecture_style, facing text). Always preferred for
+    # multi-structure class recipes.
+    location_seed: Optional[dict[str, Any]] = None
     # SUB-LOCATION generation (sublocations are first-class). When this input is for
     # a sub-location, ``location_id`` IS the sublocation id (so the grid + variants
     # land under the sub's own canonical paths), ``root_floorplan`` carries the
@@ -225,14 +260,32 @@ class LocationGridInput(HandlerInput):
     # sub gets its own directional grid. Absent → root-location path unchanged.
     root_floorplan: Optional[dict[str, Any]] = None
     sub_anchor: Optional[dict[str, Any]] = None
+    # Authoritative native construct supplied by the graph/API handoff. The
+    # handler renders its rough grid from ``construct_env`` before considering
+    # any legacy floorplan/text fallback. Ignored when location previs is off.
+    spatial_construct: Optional[dict[str, Any]] = None
+    construct_env: Optional[dict[str, Any]] = None
+    construct_hash: str = ""
+    # Non-spatial bypass: approved/uploaded/p-image location base still used as
+    # image_input when Media3D previs is inactive (northstar location_reference_handler).
+    base_image: Optional[Path] = None
+    # Dual photo-tour role (spatial-off plan): ``exterior`` | ``interior`` |
+    # empty for legacy single composite. Selects output path
+    # ``locations/{id}_{role}_grid.png`` and cell key prefixing.
+    grid_role: str = ""
 
 
 class LocationGridOutput(HandlerOutput):
-    """Output from location grid generation."""
+    """Output from location grid generation, including the complete artifact bundle."""
 
     location_id: str = ""
     image_path: Optional[Path] = None
     resolution: str = ""
+    grid_mode: str = ""
+    grid_role: str = ""
+    rough_grid_path: Optional[Path] = None
+    variant_paths: dict[str, Path] = Field(default_factory=dict)
+    provenance_path: Optional[Path] = None
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -242,10 +295,10 @@ class LocationGridOutput(HandlerOutput):
 
 class FrameInput(HandlerInput):
     """
-    Input for composed frame image generation at 4K.
+    Input for composed frame image generation at 1K.
 
-    Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
-    Aspect: 16:9 | Resolution: 4K.
+    Model chain: google/nano-banana-2-lite -> fallback google/nano-banana-pro.
+    Aspect: 16:9 | Resolution: 1K.
     Reference images: prior-frame continuity images plus all cast/prop/location
     reference images relevant to the frame.
     """
@@ -255,6 +308,12 @@ class FrameInput(HandlerInput):
     prompt_sheet_nodes_text: str = ""
     reference_images: list[Path] = Field(default_factory=list)
     output_dir: Path
+    # Reference-pack semantics. "frame" is the Stage-4 contract: frames/ refs
+    # are capped, stamped prior-frame continuity guides and a location plate
+    # must ship. "page_panels" is comic page composition: every frames/ ref is
+    # panel artwork to reproduce — shipped first, in order, unstamped and
+    # uncapped — and there is no location plate contract.
+    reference_mode: Literal["frame", "page_panels"] = "frame"
 
 
 class FrameOutput(HandlerOutput):

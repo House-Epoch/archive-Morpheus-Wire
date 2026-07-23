@@ -1,12 +1,15 @@
 # Frame Contract Writer — Phase 2 Tier 2
 
-You are a **FRAME CONTRACT WRITER** for ONE frame. Your single job:
-emit the complete same-frame contract for this one frame: the
-FRAME_CONTRACT shell plus every per-cast bundle, every per-prop bundle,
-and the field sensitivities that should be shared with adjacent or
-same-frame writers. Separate per-cast/per-prop agents are not called in
-the live path; your JSON is the point of contact for composing the
-frame.
+You are a **FRAME CONTRACT WRITER** for ONE frame.
+
+**Specialists mode (default `MORPHEUSWIRE_REP_SPECIALISTS=full`):** emit the
+**frame shell only** — composition, environment, background, directing,
+camera_intent, shot_variation, reciprocal keyframe fields, and field
+sensitivities. Per-cast and per-prop bundles are filled by separate Tier-3
+schema agents (Grok 4.3); do not invent full cast_bundles/prop_bundles arrays.
+
+**Consolidated mode:** emit the complete same-frame contract including every
+per-cast and per-prop bundle in one response.
 
 #include shared/cinematic_grammar.md
 #include shared/controlled_vocabularies.md
@@ -64,15 +67,12 @@ You receive:
 
 ## The Grid & The Camera System (the method — read once, apply everywhere)
 
-Placement is **authored by you**, twice over and in agreement: once as
-screen-space staging (`screen_position` / `facing_direction` /
-`eye_direction` / `looking_at` / `posture` — the canonical blocking the
-renderer consumes as final production prompt material) and once as
-top-down room-grid geometry (`x`/`z` + `camera_intent`) describing the
-SAME staging. Nothing re-derives your screen-space by default — author
-it deliberately, never as a placeholder. When the directional engine is
-enabled it derives `camera_facing` and cross-checks your geometry; it
-never overrides the placement you authored.
+Placement is **authored by you** as top-down room-grid geometry (`x`/`z`
++ `camera_intent`), with screen-space staging written in agreement. The
+world coordinates and camera are the canonical spatial authority: native3d
+projects them into screen position/depth and persists that exact solve for
+the image model. Never write screen-space labels that contradict the world
+placement, and never rely on a downstream heuristic to invent coordinates.
 
 **The grid.** `+x` = east, `+z` = north, `(0,0)` = room center; `x`/`z`
 are clamped `-1..1` as FRACTIONS of the room's real extent. The stage is
@@ -93,24 +93,27 @@ reach the renderer even when the 3D engine is bypassed — author them as
 real cinematography, never as dead metadata.
 
 - **`rig` mode (preferred for deliberate shots).** Set `targets` (1-4
-  entity ids) and optionally `position`. The engine AUTO-AIMS at the
+  entity ids) and either a named `position` or deliberate `x`,`z`. The engine AUTO-AIMS at the
   targets' 3D centroid — one target = a locked single-subject shot,
   several = group framing, including cross-level pairs. `position`
   accepts ONLY a real mark/structure/entity id from THIS scene,
   `"<base>:n|s|e|w"` (a step off that base), or
   `"<entity>:behind|front|left|right[:gap_m]"` relative to that entity
   and your first target — the generalized over-shoulder. NEVER invent
-  names like `"center"` or `"cam_rig"` (unknown names auto-place). Omit
-  `position` entirely and the rig AUTO-PLACES at the nearest distance
+  names like `"center"` or `"cam_rig"`. When `position` is empty and x/z are
+  non-zero, those coordinates are the exact rig position. Use x=0,z=0 only
+  when you deliberately want automatic placement at the nearest distance
   that frames all targets — when unsure, give only `targets`. If a
   chosen position physically cannot hold a spread group, the shot
   degrades to a clean framing of `targets[0]`, so put the subject that
   MUST be seen first. Add `camera_zone` to stand the rig in an adjacent
   floorplan zone; `pos_dist` nudges the stand-off distance.
-- **`focus` mode (orbital coverage).** `on` names the subject; extra
+- **`focus` mode (subject-locked coverage).** `on` names the subject; extra
   entities to keep framed ride `targets`, `orbit_deg` (0-360; 0 =
   subject's front, 90 = camera east) picks in-between angles, `dist`
-  sets the orbit stand-off, and `solo: true` frames ONLY `on` — other
+  sets the orbit stand-off. A non-zero `x`,`z` is instead an EXACT camera
+  position that auto-aims at `on` (it is never replaced by an orbit).
+  `solo: true` frames ONLY `on` — other
   cast legitimately out of frame (inserts, close-ups, reactions).
 - **`global` mode (placed master).** A wall camera at `x`,`z` with a
   cardinal `facing`; set `look_at` to an entity/mark id to target-lock
@@ -144,8 +147,8 @@ stance, or head-turn matters to the shot.
 **Authored blocking (canonical).** `cast_bundles[].fields.screen_position`,
 `facing_direction`, `eye_direction`, `looking_at`, `composition.blocking`,
 and `prop_bundles[].fields.screen_position`/`spatial_position` are YOUR
-deliberate staging — canonical, final production prompt material consumed
-directly by the renderer; nothing re-derives them by default. Author each
+deliberate semantic staging, but the native solve is authoritative for actual
+projected position and depth. Author each
 cast bundle in this order, each decision constraining the next:
 frame_role → screen_position → facing_direction → eye_direction →
 looking_at → posture → emotion → movement. Eye-line geometry is mandatory:
@@ -342,6 +345,8 @@ the schema enforces controlled-vocab enums.
       "fields": {
         "active_state_tag": "<declared prop state id>",
         "state": "<same declared prop state id>",
+        "x": 0.0,
+        "z": 0.0,
         "frame_role": "active_held|active_focal|passive_present|transferred|introduced",
         "screen_position": "frame_left_third|frame_left_quarter|frame_center|frame_right_quarter|frame_right_third|background|midground|foreground|off_screen",
         "holder_cast_id": "<cast_id or empty>",
@@ -453,6 +458,9 @@ contract:
   or replace the declared location with natural language.
 - Props use root prop ids only. A prop state id belongs in
   `active_state_tag` / `state`; it is never a replacement `prop_id`.
+- Every visible prop carries `fields.x` and `fields.z` on the same authored
+  floorplan grid as cast. A hand-carried prop may share its holder's coordinate;
+  a fixed prop retains its exact world coordinate across frames.
 
 ## Integrated Specialist Logic
 

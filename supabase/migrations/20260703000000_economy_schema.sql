@@ -319,6 +319,8 @@ $$;
 -- ---------------------------------------------------------------------------
 
 alter table public.morpheuswire_tier_defaults
+    drop constraint if exists screenwire_tier_defaults_tier_check;
+alter table public.morpheuswire_tier_defaults
     drop constraint if exists morpheuswire_tier_defaults_tier_check;
 alter table public.morpheuswire_tier_defaults
     add constraint morpheuswire_tier_defaults_tier_check

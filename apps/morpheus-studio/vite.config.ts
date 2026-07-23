@@ -73,7 +73,10 @@ export default defineConfig({
         {
           target: prefix === '/ws' ? GATEWAY_WS_URL : GATEWAY_URL,
           changeOrigin: true,
-          ws: prefix === '/ws',
+          // Runtime paths carry both HTTP and project WebSocket traffic.
+          // Enabling upgrade proxying here keeps the browser on the Vite
+          // origin, including when REP-Box reaches it through Docker.
+          ws: prefix === '/ws' || prefix === '/runtime',
         },
       ]),
     ),

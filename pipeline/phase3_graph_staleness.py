@@ -118,7 +118,7 @@ def phase_3_text_sources_newer_than_graph(project_dir: Path) -> tuple[bool, Path
 
 
 # ---------------------------------------------------------------------------
-# Content-fingerprint staleness (G2, docs/PROMPT_PIPELINE_REFINEMENT_2026-07-01.md)
+# Content-fingerprint staleness (G2, documented by the graph architecture contract)
 #
 # mtime-based staleness proved unreliable in production: worker hydration sets
 # file mtimes at download time, and the asset-sync process writes storage keys

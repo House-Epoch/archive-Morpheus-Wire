@@ -52,12 +52,28 @@ def _build_default_csp(supabase_origin: str) -> str:
         # hashes at frontend build time (or inject a per-response nonce where
         # index.html is served) and drop 'unsafe-inline' then. Operators can
         # tighten this today via the MORPHEUSWIRE_CSP override.
-        "script-src 'self' 'unsafe-inline'",
+        (
+            "script-src 'self' 'unsafe-inline' "
+            "https://js.stripe.com https://*.js.stripe.com "
+            "https://checkout.stripe.com https://maps.googleapis.com"
+        ),
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' data: https://fonts.gstatic.com",
-        f"img-src 'self' data: blob: {supabase_origin}".strip(),
+        (
+            f"img-src 'self' data: blob: {supabase_origin} "
+            "https://*.stripe.com https://*.link.com"
+        ).strip(),
         f"media-src 'self' blob: {supabase_origin}".strip(),
-        f"connect-src 'self' {supabase_origin} wss://*.supabase.co".strip(),
+        (
+            f"connect-src 'self' {supabase_origin} wss://*.supabase.co "
+            "https://api.stripe.com https://checkout.stripe.com "
+            "https://maps.googleapis.com https://link.com https://*.link.com"
+        ).strip(),
+        (
+            "frame-src https://js.stripe.com https://*.js.stripe.com "
+            "https://hooks.stripe.com https://checkout.stripe.com "
+            "https://link.com https://*.link.com"
+        ),
         "frame-ancestors 'none'",
         "base-uri 'self'",
         "form-action 'self'",
@@ -80,7 +96,19 @@ def _add(header: str, env_name: str, default: str) -> None:
 
 
 _add("content-security-policy", "MORPHEUSWIRE_CSP", _DEFAULT_CSP)
-_add("strict-transport-security", "MORPHEUSWIRE_HSTS", "max-age=63072000; includeSubDomains")
+# HSTS on plain-HTTP local dev is useless and can strand browsers that later
+# try to force https://localhost when the gateway only listens on http.
+_LOCAL_DEV = str(os.getenv("MORPHEUSWIRE_LOCAL_DEV") or "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+_add(
+    "strict-transport-security",
+    "MORPHEUSWIRE_HSTS",
+    "" if _LOCAL_DEV else "max-age=63072000; includeSubDomains",
+)
 _add("x-content-type-options", "MORPHEUSWIRE_XCTO", "nosniff")
 _add("x-frame-options", "MORPHEUSWIRE_XFO", "DENY")
 _add("referrer-policy", "MORPHEUSWIRE_REFERRER_POLICY", "strict-origin-when-cross-origin")

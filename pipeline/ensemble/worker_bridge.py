@@ -1,0 +1,226 @@
+"""Studio/worker bridge for the Morpheus Wire v0.2.1 ensemble pipeline.
+
+Every pipeline operation runs the direct graph-v5 engine end to end:
+authoring phases execute through ``pipeline.ensemble.cli`` and media renders
+execute through the native ``--render`` executor (``media_runtime``). The
+retired REP/legacy orchestrator is never invoked — scenes tell beats what to
+do, beats are separate per-scene agent calls, and Story Atom authors frame
+descriptions after the script approval gate.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import signal
+import sys
+from pathlib import Path
+
+from pipeline.ensemble.spec import GATE_CONTRACTS_BY_NAME, PIPELINE_ENGINE
+from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree
+
+# Authoring phase (ensemble 0-5) per operation; None = render-only operation.
+# atom_outline runs ensemble phases 0→1 which execute Story Atom 1–4
+# (world/story/enrich/scenes) under the storyatom story engine.
+DIRECT_PHASE_BY_OPERATION = {
+    "atom_outline": 1,
+    "skeleton_generation": 1,  # deprecated alias for in-flight jobs
+    # Stage 2 auto-chain: spatial job then reference render. reference_build
+    # is no longer a human-gate continue_operation (entity park removed).
+    "preproduction_build": 2,
+    "reference_build": None,
+    **{
+        contract.continue_operation: contract.resume_phase
+        for contract in GATE_CONTRACTS_BY_NAME.values()
+        if contract.continue_operation != "export"
+    },
+}
+# Native media render executed after (or instead of) the authoring phase.
+RENDER_BY_OPERATION = {
+    "atom_outline": None,
+    "skeleton_generation": None,  # deprecated alias
+    "preproduction_build": None,
+    "reference_build": "references",
+    "script_generation": None,
+    "frame_generation": "frames",
+    "video_generation": "clips",
+}
+# UI target-phase fallback (jobs enqueued without an explicit operation).
+OPERATION_BY_UI_TARGET = {
+    1: "atom_outline",
+    3: "preproduction_build",
+    4: "reference_build",
+    5: "frame_generation",
+    6: "video_generation",
+}
+
+
+def normalize_pipeline_operation(operation: str | None) -> str | None:
+    """Map legacy job keys onto the canonical product operation names."""
+    raw = str(operation or "").strip()
+    if not raw:
+        return None
+    if raw == "skeleton_generation":
+        return "atom_outline"
+    return raw
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Run the direct graph-v5 ensemble pipeline for one Studio operation"
+    )
+    parser.add_argument("--project-dir", required=True, type=Path)
+    parser.add_argument("--project-id", required=True)
+    parser.add_argument("--target-phase", required=True, type=int)
+    parser.add_argument("--operation", choices=tuple(DIRECT_PHASE_BY_OPERATION))
+    parser.add_argument("--skeleton-only", action="store_true")
+    parser.add_argument("--compat-through-export", action="store_true")
+    # Comic scope active: schedule the pages render (and the export that
+    # assembles the pages zip + PDF) inside the phase-6 job.
+    parser.add_argument("--comic-pages", action="store_true")
+    # Opt-in: scope media renders to graph-v5 DirtyRecords instead of the
+    # full operation (full renders remain the default everywhere).
+    parser.add_argument("--dirty-only", action="store_true")
+    return parser.parse_args(argv)
+
+
+def _operation(args: argparse.Namespace) -> str | None:
+    if args.operation:
+        return normalize_pipeline_operation(args.operation)
+    return OPERATION_BY_UI_TARGET.get(args.target_phase)
+
+
+def _base_command(args: argparse.Namespace) -> list[str]:
+    return [
+        sys.executable,
+        "-m",
+        "pipeline.ensemble.cli",
+        "--project-dir",
+        str(args.project_dir),
+        "--sync-ui-approvals",
+        "--approval-actor",
+        "studio-user",
+    ]
+
+
+def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
+    return [
+        *_base_command(args),
+        "--from-phase",
+        "0" if phase == 1 else str(phase),
+        "--through-phase",
+        str(phase),
+    ]
+
+
+def _render_command(args: argparse.Namespace, render: str) -> list[str]:
+    command = [*_base_command(args), "--render", render]
+    if getattr(args, "dirty_only", False) and render != "export":
+        command.append("--dirty-only")
+    return command
+
+
+def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
+    """Return the ordered (stage_label, command) children for this operation."""
+    operation = _operation(args)
+    if operation is None:
+        return []
+    plan: list[tuple[str, list[str]]] = []
+    phase = DIRECT_PHASE_BY_OPERATION[operation]
+    if phase is not None:
+        plan.append((f"Graph-v5_authoring_phase_{phase}", _phase_command(args, phase)))
+    render = RENDER_BY_OPERATION[operation]
+    if render is None:
+        return plan
+    if render != "clips":
+        plan.append((f"Native_media_render_{render}", _render_command(args, render)))
+        return plan
+    # Phase-6 render ladder per active scope mix: video scopes render clips,
+    # the comic scope renders pages, and the export assembles every active
+    # deliverable (render_export handles comic-only). Comic-only mixes skip
+    # the clip render entirely — the scoped plan has no payable clips.
+    if not (args.comic_pages and not args.compat_through_export):
+        plan.append(("Native_media_render_clips", _render_command(args, "clips")))
+    if args.comic_pages:
+        plan.append(("Native_media_render_pages", _render_command(args, "pages")))
+    if args.compat_through_export or args.comic_pages:
+        plan.append(("Graph-v5_final_export", _render_command(args, "export")))
+    return plan
+
+
+async def _run_child(command: list[str], active: dict[str, asyncio.subprocess.Process]) -> int:
+    process = await asyncio.create_subprocess_exec(*command, **isolated_process_kwargs())
+    active["process"] = process
+    try:
+        return await process.wait()
+    finally:
+        active.pop("process", None)
+
+
+async def _main_async(args: argparse.Namespace) -> int:
+    os.environ["MORPHEUSWIRE_ENSEMBLE_BRIDGE_ACTIVE"] = "1"
+    active: dict[str, asyncio.subprocess.Process] = {}
+    loop = asyncio.get_running_loop()
+
+    stop_requested = asyncio.Event()
+
+    def stop_child() -> None:
+        stop_requested.set()
+        process = active.get("process")
+        if process is not None and process.returncode is None:
+            asyncio.create_task(terminate_process_tree(process))
+
+    handled_signals = [signal.SIGINT, signal.SIGTERM]
+    if hasattr(signal, "SIGBREAK"):
+        handled_signals.append(signal.SIGBREAK)
+    for signum in handled_signals:
+        try:
+            loop.add_signal_handler(signum, stop_child)
+        except (NotImplementedError, RuntimeError):
+            try:
+                signal.signal(signum, lambda *_: loop.call_soon_threadsafe(stop_child))
+            except (OSError, ValueError):
+                pass
+
+    plan = build_command_plan(args)
+    if not plan:
+        print(
+            f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} "
+            "label=No_ensemble_work_for_target",
+            flush=True,
+        )
+        return 0
+    operation = _operation(args) or ""
+    for stage_label, command in plan:
+        if operation == "atom_outline":
+            stage_label = f"{stage_label}_atom_outline_story_atom_1_4"
+        print(
+            f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} label={stage_label}",
+            flush=True,
+        )
+        code = await _run_child(command, active)
+        if code != 0:
+            return code
+        if stop_requested.is_set():
+            return 130
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    return asyncio.run(_main_async(parse_args(argv)))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+__all__ = [
+    "DIRECT_PHASE_BY_OPERATION",
+    "OPERATION_BY_UI_TARGET",
+    "RENDER_BY_OPERATION",
+    "build_command_plan",
+    "normalize_pipeline_operation",
+    "main",
+    "parse_args",
+]

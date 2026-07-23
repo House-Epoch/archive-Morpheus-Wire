@@ -6,6 +6,10 @@ usage_jobs UUID in usage_job_id. The original sum_job_cost filtered
 token_usage by the composite key directly, matched nothing, and settled every
 job at $0 — refunding the full hold. The fix resolves the composite key to
 usage_jobs UUIDs via the (project_id, run_id=job_key) join the worker writes.
+
+Policy (2026-07-11): only succeeded usage_jobs are billable. Failed /
+interrupted / canceled attempts for the same run_id are platform loss and must
+not be charged to the user on settle.
 """
 from __future__ import annotations
 
@@ -20,6 +24,8 @@ PROJECT = "proj-abc"
 JOB_KEY = "phase6_video"
 USAGE_JOB_UUID = "11111111-1111-1111-1111-111111111111"
 CHILD_JOB_UUID = "22222222-2222-2222-2222-222222222222"
+FAILED_ATTEMPT_UUID = "44444444-4444-4444-4444-444444444444"
+INTERRUPTED_UUID = "55555555-5555-5555-5555-555555555555"
 
 
 class FakeEconomy(Economy):
@@ -27,12 +33,37 @@ class FakeEconomy(Economy):
 
     def __init__(self) -> None:  # noqa: super-init-not-called - no transport
         self.usage_jobs = [
-            {"id": USAGE_JOB_UUID, "project_id": PROJECT, "run_id": JOB_KEY},
-            {"id": CHILD_JOB_UUID, "project_id": PROJECT, "run_id": JOB_KEY},
+            {
+                "id": USAGE_JOB_UUID,
+                "project_id": PROJECT,
+                "run_id": JOB_KEY,
+                "status": "succeeded",
+            },
+            {
+                "id": CHILD_JOB_UUID,
+                "project_id": PROJECT,
+                "run_id": JOB_KEY,
+                "status": "succeeded",
+            },
+            {
+                "id": FAILED_ATTEMPT_UUID,
+                "project_id": PROJECT,
+                "run_id": JOB_KEY,
+                "status": "failed",
+            },
+            {
+                "id": INTERRUPTED_UUID,
+                "project_id": PROJECT,
+                "run_id": JOB_KEY,
+                "status": "interrupted",
+            },
         ]
         self.token_usage = [
             {"usage_job_id": USAGE_JOB_UUID, "estimated_cost_usd": 0.40},
             {"usage_job_id": CHILD_JOB_UUID, "estimated_cost_usd": 0.25},
+            # Prior failed attempt + deploy interrupt — platform loss, not billable.
+            {"usage_job_id": FAILED_ATTEMPT_UUID, "estimated_cost_usd": 1.10},
+            {"usage_job_id": INTERRUPTED_UUID, "estimated_cost_usd": 0.55},
             # Unrelated run — must not be included.
             {"usage_job_id": "33333333-3333-3333-3333-333333333333", "estimated_cost_usd": 9.99},
         ]
@@ -40,6 +71,9 @@ class FakeEconomy(Economy):
     async def select_rows(self, table, *, filters=None, columns=None):
         filters = filters or {}
         if table == "morpheuswire_usage_jobs":
+            if "id" in filters:
+                wanted = str(filters["id"]).removeprefix("eq.")
+                return [row for row in self.usage_jobs if row["id"] == wanted]
             project = str(filters.get("project_id", "")).removeprefix("eq.")
             run_id = str(filters.get("run_id", "")).removeprefix("eq.")
             return [
@@ -58,14 +92,36 @@ class FakeEconomy(Economy):
 
 def test_sum_job_cost_resolves_composite_key_to_usage_job_uuids():
     persistence = FakeEconomy()
+    # Only succeeded rows: 0.40 + 0.25 — excludes failed (1.10) and interrupted (0.55).
     total = asyncio.run(persistence.sum_job_cost(f"{PROJECT}:{JOB_KEY}"))
     assert total == pytest.approx(0.65)
+
+
+def test_sum_job_loss_cost_includes_failed_and_interrupted_redos():
+    persistence = FakeEconomy()
+    loss = asyncio.run(persistence.sum_job_loss_cost(f"{PROJECT}:{JOB_KEY}"))
+    assert loss == pytest.approx(1.10 + 0.55)
+
+
+def test_sum_job_total_api_cost_includes_billable_and_loss():
+    persistence = FakeEconomy()
+    total = asyncio.run(persistence.sum_job_total_api_cost(f"{PROJECT}:{JOB_KEY}"))
+    assert total == pytest.approx(0.65 + 1.65)
 
 
 def test_sum_job_cost_accepts_raw_usage_job_uuid():
     persistence = FakeEconomy()
     total = asyncio.run(persistence.sum_job_cost(USAGE_JOB_UUID))
     assert total == pytest.approx(0.40)
+
+
+def test_sum_job_cost_raw_failed_uuid_is_zero_billable():
+    """A failed attempt UUID must not be charged even when passed raw."""
+    persistence = FakeEconomy()
+    total = asyncio.run(persistence.sum_job_cost(FAILED_ATTEMPT_UUID))
+    assert total == pytest.approx(0.0)
+    loss = asyncio.run(persistence.sum_job_loss_cost(FAILED_ATTEMPT_UUID))
+    assert loss == pytest.approx(1.10)
 
 
 def test_sum_job_cost_unknown_job_is_zero():
@@ -76,7 +132,7 @@ def test_sum_job_cost_unknown_job_is_zero():
 class FakeSettlementPersistence:
     """Just enough surface for core.economy_settlement.settle_job."""
 
-    def __init__(self, *, hold_credits: float, actual_cost: float) -> None:
+    def __init__(self, *, hold_credits: float, actual_cost: float, loss_cost: float = 0.0) -> None:
         self.hold = {
             "id": "hold-1",
             "user_id": "user-1",
@@ -86,6 +142,7 @@ class FakeSettlementPersistence:
             "api_markup_rate": 0.35,
         }
         self.actual_cost = actual_cost
+        self.loss_cost = loss_cost
         self.credits: list[tuple[float, str]] = []
         self.debits: list[tuple[float, str]] = []
         self.settled_with: dict | None = None
@@ -95,6 +152,12 @@ class FakeSettlementPersistence:
 
     async def sum_job_cost(self, pipeline_job_id):
         return self.actual_cost
+
+    async def sum_job_loss_cost(self, pipeline_job_id):
+        return self.loss_cost
+
+    async def sum_job_total_api_cost(self, pipeline_job_id):
+        return self.actual_cost + self.loss_cost
 
     async def credit_credits(self, user_id, credits, kind, **kwargs):
         self.credits.append((credits, kind))
@@ -111,6 +174,10 @@ class FakeSettlementPersistence:
         }
         return [{}]
 
+    async def release_hold(self, hold_id):
+        self.hold["status"] = "released"
+        return [{}]
+
 
 def _run_settle(monkeypatch, persistence):
     from core import economy_settlement
@@ -124,14 +191,17 @@ def _run_settle(monkeypatch, persistence):
 
 def test_settle_refunds_excess_without_marker_debit(monkeypatch):
     # Held 1.62 credits, actual cost $0.65 → 0.8775 credits at 35% markup.
-    persistence = FakeSettlementPersistence(hold_credits=1.62, actual_cost=0.65)
+    persistence = FakeSettlementPersistence(hold_credits=1.62, actual_cost=0.65, loss_cost=1.65)
     result = _run_settle(monkeypatch, persistence)
 
     assert result["refunded"] == pytest.approx(1.62 - 0.65 * 1.35)
+    assert result["platform_loss_usd"] == pytest.approx(1.65)
     assert persistence.credits == [(pytest.approx(1.62 - 0.65 * 1.35), "hold_release")]
     # The 0.01 "ledger marker" debit is gone — settlement must not charge
     # anything beyond the hold when actuals came in under it.
     assert persistence.debits == []
+    # Settled figures are billable-only (loss is not charged).
+    assert persistence.settled_with["actual_cost_usd"] == pytest.approx(0.65)
     assert persistence.settled_with["settled_credits"] == pytest.approx(0.65 * 1.35)
 
 
@@ -143,3 +213,23 @@ def test_settle_debits_overage(monkeypatch):
     assert result["overage"] == pytest.approx(overage)
     assert persistence.debits == [(pytest.approx(overage), "job_settle")]
     assert persistence.credits == []
+
+
+def test_release_hold_logs_platform_loss(monkeypatch):
+    from core import economy_settlement
+
+    persistence = FakeSettlementPersistence(hold_credits=2.0, actual_cost=0.0, loss_cost=0.80)
+    # sum_job_total_api_cost returns actual+loss; for a full failure the whole
+    # spend is loss (billable sum is 0).
+    persistence.actual_cost = 0.0
+
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(
+        economy_settlement, "get_economy_persistence", lambda: persistence
+    )
+    result = asyncio.run(
+        economy_settlement.release_hold("hold-1", f"{PROJECT}:{JOB_KEY}")
+    )
+    assert result["released_credits"] == pytest.approx(2.0)
+    assert result["platform_loss_usd"] == pytest.approx(0.80)
+    assert persistence.credits == [(pytest.approx(2.0), "hold_release")]

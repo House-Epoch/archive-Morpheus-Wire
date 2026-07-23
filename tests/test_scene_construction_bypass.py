@@ -1,12 +1,4 @@
-"""Scene-construction mode (MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE).
-
-The in-process 3D layer (Tier-0 agents, previs renders, engine solve,
-floorplan conditioning) is OFF by default again (``bypass``): no Tier-0 agents,
-text-only single-round frame authoring, engine solve gated off, parser floorplan
-attach skipped, and locations served by prompt-driven per-cardinal semantic view
-descriptions. ``full`` remains available as an explicit opt-in for the retained
-3D machinery.
-"""
+"""Explicit degraded bypass behavior for the default-on native 3D engine."""
 
 from __future__ import annotations
 
@@ -20,10 +12,10 @@ from pipeline.graph.directional import (
 )
 
 
-def test_mode_defaults_to_bypass(monkeypatch) -> None:
+def test_mode_defaults_to_full_native(monkeypatch) -> None:
     monkeypatch.delenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", raising=False)
-    assert scene_construction_mode() == "bypass"
-    assert scene_construction_bypassed() is True
+    assert scene_construction_mode() == "full"
+    assert scene_construction_bypassed() is False
 
 
 def test_mode_full_and_invalid_values(monkeypatch) -> None:
@@ -33,9 +25,9 @@ def test_mode_full_and_invalid_values(monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "bypass")
     assert scene_construction_mode() == "bypass"
     assert scene_construction_bypassed() is True
-    # Unknown values fall back to the default (bypass).
+    # Unknown values fall back to the product default (full native3d).
     monkeypatch.setenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "3d-please")
-    assert scene_construction_mode() == "bypass"
+    assert scene_construction_mode() == "full"
 
 
 def test_frame_authoring_rounds_forced_to_one_in_bypass(monkeypatch) -> None:
@@ -138,6 +130,7 @@ def test_grid_panels_prefer_cardinal_text_and_never_raise() -> None:
     assert "iron safe" in by_dir["SOUTH"]
     assert "continued from the neighboring panels" in by_dir["EAST"]
 
+    # Default product mode is shot_spectrum_3x3 — cardinal prose must still land.
     prompt = build_grid_prompt(
         base_prompt="a stone customs office",
         template_type="interior",
@@ -145,16 +138,25 @@ def test_grid_panels_prefer_cardinal_text_and_never_raise() -> None:
     )
     assert "tall windows over the quay" in prompt
 
-    # Unknown template + cardinal views present -> no ValueError.
+    # Cardinal 2×2 path: unknown template + views present -> no ValueError.
     prompt2 = build_grid_prompt(
-        base_prompt="x", template_type="not-a-template", cardinal_views=views,
+        base_prompt="x",
+        template_type="not-a-template",
+        cardinal_views=views,
+        grid_mode="cardinal_2x2",
     )
     assert "NORTH" in prompt2
 
     assert panels_from_cardinal_views(None) is None
     assert panels_from_cardinal_views({}) is None
-    with pytest.raises(ValueError):
-        build_grid_prompt(base_prompt="x", template_type="not-a-template")
+    # Unknown template without cardinal views falls back to interior preset
+    # (never raises — preset_key defaults to "interior").
+    prompt3 = build_grid_prompt(
+        base_prompt="x",
+        template_type="not-a-template",
+        grid_mode="cardinal_2x2",
+    )
+    assert "NORTH" in prompt3
 
 
 def test_parser_floorplan_attach_skipped_in_bypass(monkeypatch, tmp_path) -> None:

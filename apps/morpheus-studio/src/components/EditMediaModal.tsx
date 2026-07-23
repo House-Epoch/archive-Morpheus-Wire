@@ -8,9 +8,11 @@ import { Check, ChevronDown, ChevronRight, Loader2, Plus, Upload, X } from 'luci
 
 import {
   editFrame,
+  listEditPresets,
   listFrameReferenceAssets,
   regenerateFrame,
   uploadFrameReferenceAsset,
+  type EditPreset,
   type FrameReferenceAsset,
   type FrameMutationResult,
 } from '../services/mediaTools';
@@ -52,6 +54,43 @@ function mergeReferenceAssets(items: FrameReferenceAsset[]): FrameReferenceAsset
   return merged;
 }
 
+interface PresetChip {
+  key: string;
+  label: string;
+  prompt: string;
+}
+
+// Chips are prompt prefills only — free text stays the primary input and the
+// editFrame bridge contract is unchanged.
+function presetChips(presets: EditPreset[]): PresetChip[] {
+  const chips: PresetChip[] = [];
+  for (const preset of presets) {
+    if (preset.preset_id === 'replace_entity') {
+      for (const candidate of preset.prompt_candidates) {
+        if (!candidate.prompt) continue;
+        chips.push({
+          key: `${preset.preset_id}:${candidate.entity_id ?? candidate.entity_name ?? chips.length}`,
+          label: `Replace ${candidate.entity_name ?? candidate.entity_id ?? 'entity'}`,
+          prompt: candidate.prompt,
+        });
+      }
+    } else if (preset.preset_id === 'edit_textual_difference') {
+      chips.push({
+        key: preset.preset_id,
+        label: 'Describe a difference',
+        prompt: preset.template,
+      });
+    } else if (preset.prompt_candidates.length > 0 && preset.prompt_candidates[0].prompt) {
+      chips.push({
+        key: preset.preset_id,
+        label: preset.preset_id === 'reframe_outpaint' ? 'Extend borders' : preset.preset_id,
+        prompt: preset.prompt_candidates[0].prompt,
+      });
+    }
+  }
+  return chips;
+}
+
 
 export function EditMediaModal({
   projectId,
@@ -71,6 +110,7 @@ export function EditMediaModal({
   const [busy, setBusy] = useState(false);
   const [referencesBusy, setReferencesBusy] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
+  const [presets, setPresets] = useState<EditPreset[]>([]);
   const [error, setError] = useState<string | null>(null);
   const ta = useRef<HTMLTextAreaElement | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
@@ -125,6 +165,33 @@ export function EditMediaModal({
       cancelled = true;
     };
   }, [projectId, frameId]);
+
+  useEffect(() => {
+    if (mode !== 'edit') {
+      setPresets([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const payload = await listEditPresets(projectId, frameId);
+        if (!cancelled) setPresets(payload.presets ?? []);
+      } catch {
+        // Preset chips are an enhancement; the modal works without them.
+        if (!cancelled) setPresets([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, frameId, mode]);
+
+  const chips = useMemo(() => presetChips(presets), [presets]);
+
+  const applyChip = useCallback((chip: PresetChip) => {
+    setPrompt(chip.prompt);
+    ta.current?.focus();
+  }, []);
 
   const assetsById = useMemo(() => {
     const map = new Map<string, FrameReferenceAsset>();
@@ -379,6 +446,23 @@ export function EditMediaModal({
                 no preview
               </div>
             )}
+            {chips.length > 0 ? (
+              <div className="edit-media-preset-chips" data-testid="edit-media-preset-chips">
+                {chips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    className="edit-media-preset-chip"
+                    onClick={() => applyChip(chip)}
+                    disabled={busy}
+                    title={chip.prompt}
+                    data-testid={`edit-media-preset-chip-${chip.key}`}
+                  >
+                    {chip.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <textarea
               ref={ta}
               className="edit-media-modal-prompt"

@@ -38,7 +38,7 @@ async def read_media_metadata(
         "frame_id": frame_id,
         "kind": "image",
         "rel_path": rel_path,
-        "local_abs_path": str(local_abs),
+        "local_abs_path": local_abs.as_posix(),
         "local_exists": local_exists,
         "asset_row_id": (asset_row or {}).get("id"),
         "storage_bucket": (asset_row or {}).get("storage_bucket"),

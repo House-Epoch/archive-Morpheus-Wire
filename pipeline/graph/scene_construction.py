@@ -652,14 +652,9 @@ def cold_place_items(
     # function of (floorplan, placements, scene_seed) -> byte-identical across the
     # scene's frames.
     cast_pl = [p for p in placements if str(p["entity_id"]).startswith("cast_")]
-    # Boundary-authored coords (|x| or |z| pinned at ~1.0) are the normalized-
-    # units confusion (the writer thought in meters): treat them as ADVISORY so
-    # the co-framing floor can pull an impossible wall-to-wall "conversation"
-    # back to a frameable spread. Deliberate interior placements are untouched.
-    def _boundary(p):
-        return abs(float(p.get("x") or 0.0)) >= 0.95 or abs(float(p.get("z") or 0.0)) >= 0.95
-    advisory = [p for p in cast_pl
-                if p["entity_id"] not in authored_xz or _boundary(p)]
+    # Only non-authored advisory positions may be repaired. Authored boundary
+    # coordinates are intentional world placement and remain byte-for-byte.
+    advisory = [p for p in cast_pl if p["entity_id"] not in authored_xz]
     if len(advisory) >= 2:
         ax = [p["x"] for p in advisory]
         az = [p["z"] for p in advisory]
@@ -752,6 +747,8 @@ def cold_place_items(
         # flattens the per-frame variety — it falls back to the engine's det_angle.
         mode = str(cam_intent.get("mode")).lower()
         if mode == "focus":
+            cam_xz = _coerce_xz(cam_intent)
+            cam_x, cam_z = cam_xz if cam_xz is not None else (0.0, 0.0)
             authored_angle = str(cam_intent.get("angle") or "").strip()
             # Honor authored `also` (round-tripped two-shot); else default to the
             # other co-present cast so a re-run keeps both principals framed.
@@ -768,7 +765,8 @@ def cold_place_items(
                 _on = str(cam_intent.get("on") or primary)
                 also = [p["entity_id"] for p in cast_placements
                         if p["entity_id"] != _on]
-            camera = {"mode": "focus", "x": 0.0, "z": 0.0, "facing": facing,
+            camera = {"mode": "focus", "x": _round(_clamp(cam_x)),
+                      "z": _round(_clamp(cam_z)), "facing": facing,
                       "on": str(cam_intent.get("on") or primary),
                       "ots": str(cam_intent.get("ots") or ""),
                       "angle": authored_angle or det_angle,

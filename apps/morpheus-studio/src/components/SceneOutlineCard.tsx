@@ -1,8 +1,4 @@
-import { useMemo, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, Focus } from 'lucide-react';
 import type { Entity, Scene } from '../types';
-import { StagingBlockMap } from './StagingBlockMap';
-import { outlineFrameHasPlacement } from './StagingBlockMap.utils';
 
 function displayName(id: string, names: Record<string, string>): string {
   return names[id] || id
@@ -13,192 +9,96 @@ function displayName(id: string, names: Record<string, string>): string {
     .join(' ');
 }
 
+function textValue(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+function dialogueLines(scene: Scene): Array<{ speaker: string; text: string; performanceDirection?: string; dialogueId?: string }> {
+  const graphLines = (scene.dialogueLines ?? [])
+    .map((line) => ({
+      dialogueId: textValue(line.dialogueId) || undefined,
+      speaker: textValue(line.speaker) || 'Dialogue',
+      text: textValue(line.text),
+      performanceDirection: textValue(line.performanceDirection) || undefined,
+    }))
+    .filter((line) => line.text);
+  if (graphLines.length > 0) return graphLines;
+
+  if (scene.dialogueExcerpt?.text?.trim()) {
+    return [{
+      speaker: scene.dialogueExcerpt.speaker?.trim() || 'Dialogue',
+      text: scene.dialogueExcerpt.text.trim(),
+    }];
+  }
+  const fallback: Array<{ speaker: string; text: string }> = [];
+  for (const beat of scene.frames ?? []) {
+    for (const line of beat.dialogueLines ?? []) {
+      const text = textValue(line.text) || textValue(line.dialogue) || textValue(line.line);
+      if (!text) continue;
+      fallback.push({
+        speaker: textValue(line.speaker) || textValue(line.speaker_id) || textValue(line.character) || 'Dialogue',
+        text,
+      });
+    }
+    if (beat.dialogue?.trim()) fallback.push({ speaker: 'Dialogue', text: beat.dialogue.trim() });
+  }
+  return fallback;
+}
+
 interface SceneOutlineCardProps {
   scene: Scene;
   entities?: Entity[];
-  selected?: boolean;
-  compact?: boolean;
-  defaultExpanded?: boolean;
-  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
-  rootProps?: HTMLAttributes<HTMLDivElement>;
-  overlay?: ReactNode;
 }
 
-export function SceneOutlineCard({
-  scene,
-  entities = [],
-  selected = false,
-  compact = false,
-  defaultExpanded = false,
-  onClick,
-  rootProps,
-  overlay,
-}: SceneOutlineCardProps) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
-  const names = useMemo(() => {
-    const out: Record<string, string> = {};
-    for (const entity of entities) {
-      out[entity.id] = entity.name || entity.id;
-    }
-    return out;
-  }, [entities]);
-  const hasFramePlacement = Boolean(scene.frames?.some(outlineFrameHasPlacement));
-  const hasExpandedData = Boolean(
-    scene.frames?.length ||
-    scene.propsPresent?.length ||
-    scene.entryConditions ||
-    scene.exitConditions ||
-    scene.continuityNotes ||
-    hasFramePlacement,
-  );
-  const isExpanded = expanded && hasExpandedData;
-  const frameCountLabel = scene.frames?.length ? `${scene.frames.length} frames` : `~${scene.estimatedFrames} frames`;
-  const rootClassName = [
-    'skeleton-scene',
-    'scene-outline-card',
-    selected ? 'is-selected' : '',
-    compact ? 'is-compact' : '',
-    rootProps?.className || '',
-  ].filter(Boolean).join(' ');
+/** Outline-only scene card. Beat, frame, and staging detail belongs downstream. */
+export function SceneOutlineCard({ scene, entities = [] }: SceneOutlineCardProps) {
+  const names = Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id]));
+  const entityTypes = Object.fromEntries(entities.map((entity) => [entity.id, entity.type]));
+  const entityIds = Array.from(new Set([
+    ...(scene.presentEntityIds ?? []),
+    ...(scene.characters ?? []),
+    ...(scene.propsPresent ?? []),
+    ...(scene.locationId ? [scene.locationId] : []),
+  ].filter(Boolean)));
+  const title = textValue(scene.title) || textValue(scene.heading) || `Scene ${scene.number}`;
+  const synopsis = textValue(scene.summary) || textValue(scene.synopsis) || textValue(scene.description) || textValue(scene.start);
+  const dialogue = dialogueLines(scene);
 
   return (
-    <div
-      {...rootProps}
-      className={rootClassName}
-      onClick={rootProps?.onClick}
-    >
-      <div className="scene-card-topline">
-        <span className="skeleton-scene-number">Scene {scene.number}</span>
-        {scene.intExt && <span className="scene-card-badge">{scene.intExt}</span>}
-        {scene.timeOfDay && <span className="scene-card-badge">{scene.timeOfDay}</span>}
-        <span className="skeleton-scene-location">{scene.location || scene.locationId || 'Location pending'}</span>
-        <div className="scene-card-actions">
-          {onClick && !compact && (
-            <button
-              type="button"
-              className={`scene-card-focus ${selected ? 'is-selected' : ''}`}
-              onClick={(event) => {
-                event.stopPropagation();
-                onClick(event);
-              }}
-              aria-label={`Focus Scene ${scene.number}`}
-              title={`Focus Scene ${scene.number}`}
-            >
-              <Focus size={14} />
-            </button>
-          )}
-          <span className="scene-card-frame-count">{frameCountLabel}</span>
-          {hasExpandedData && !compact && (
-            <button
-              type="button"
-              className="scene-card-expand"
-              onClick={(event) => {
-                event.stopPropagation();
-                setExpanded((value) => !value);
-              }}
-              aria-label={isExpanded ? 'Collapse scene details' : 'Expand scene details'}
-              title={isExpanded ? 'Collapse scene details' : 'Expand scene details'}
-            >
-              {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            </button>
-          )}
+    <article className="scene-outline-card" data-testid={`scene-outline-card-${scene.id}`}>
+      <div className="scene-card-main">
+        <div className="scene-card-copy">
+          <div className="scene-card-eyebrow">Scene {scene.number}</div>
+          <h3 className="scene-card-title">{title}</h3>
+          {synopsis ? <p className="scene-card-synopsis">{synopsis}</p> : null}
         </div>
+        {entityIds.length > 0 ? (
+          <div className="scene-card-entity-rail" aria-label="Scene entities">
+            {entityIds.slice(0, 12).map((entityId) => (
+              <span key={entityId} className="outline-entity-pill">
+                <span>{displayName(entityId, names)}</span>
+                <small>{entityTypes[entityId] || (entityId.startsWith('prop_') ? 'prop' : entityId.startsWith('loc_') ? 'location' : 'cast')}</small>
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
 
-      {scene.heading && <div className="skeleton-scene-heading">{scene.heading}</div>}
-      {scene.title && scene.title !== scene.heading && (
-        <div className="skeleton-scene-title">{scene.title}</div>
-      )}
-      {scene.description && <p className="skeleton-scene-description">{scene.description}</p>}
-
-      {scene.characters.length > 0 && (
-        <div className="scene-card-chip-row">
-          {scene.characters.slice(0, compact ? 4 : 12).map((castId) => (
-            <span key={castId} className="scene-card-cast-chip">
-              {displayName(castId, names)}
-            </span>
-          ))}
-          {scene.characters.length > (compact ? 4 : 12) && (
-            <span className="scene-card-muted-chip">+{scene.characters.length - (compact ? 4 : 12)}</span>
-          )}
-        </div>
-      )}
-
-      {(isExpanded || (compact && hasFramePlacement)) && (
-        <div className="skeleton-scene-expanded">
-          {scene.propsPresent?.length && !compact ? (
-            <div className="scene-card-field">
-              <span className="scene-card-label">Props</span>
-              <div className="scene-card-chip-row">
-                {scene.propsPresent.map((propId) => (
-                  <span key={propId} className="scene-card-prop-chip">{displayName(propId, names)}</span>
-                ))}
+      {dialogue.length > 0 ? (
+        <div className="scene-dialogue-block" data-testid={`scene-dialogue-${scene.id}`}>
+          <div className="scene-dialogue-lines">
+            {dialogue.map((line, index) => (
+              <div className="scene-dialogue-line" key={line.dialogueId || `${line.speaker}-${index}`}>
+                <span>{displayName(line.speaker, names)}</span>
+                <p>
+                  {line.text}
+                  {line.performanceDirection ? <em>{line.performanceDirection}</em> : null}
+                </p>
               </div>
-            </div>
-          ) : null}
-
-          {scene.entryConditions && !compact && (
-            <div className="scene-card-field">
-              <span className="scene-card-label">Entry</span>
-              <span>{scene.entryConditions}</span>
-            </div>
-          )}
-          {scene.exitConditions && !compact && (
-            <div className="scene-card-field">
-              <span className="scene-card-label">Exit</span>
-              <span>{scene.exitConditions}</span>
-            </div>
-          )}
-          {scene.frames?.length && !compact ? (
-            <div className="scene-card-field scene-card-frame-field">
-              <span className="scene-card-label">Frames</span>
-              <div className="scene-card-frame-list">
-                {scene.frames.map((frame) => {
-                  const castList = frame.cast?.map((castId) => {
-                    const variant = frame.castVariants?.[castId];
-                    return `${displayName(castId, names)}${variant ? ` / ${variant}` : ''}`;
-                  }).join(', ');
-                  const propList = frame.props?.map((propId) => displayName(propId, names)).join(', ');
-                  return (
-                    <div key={`${scene.id}-${frame.localFrame}`} className="scene-card-frame-blueprint">
-                      <div className="scene-card-frame-blueprint-top">
-                        <span>Frame {frame.localFrame}</span>
-                        {frame.camera && <span>{frame.camera}</span>}
-                        {frame.shotTypeTag && <span>{frame.shotTypeTag}</span>}
-                        {frame.hasDialogue && <span>dialogue</span>}
-                      </div>
-                      {frame.description && <p>{frame.description}</p>}
-                      {(castList || propList || frame.locationId) && (
-                        <div className="scene-card-frame-blueprint-meta">
-                          {castList && <span>{castList}</span>}
-                          {propList && <span>{propList}</span>}
-                          {frame.locationId && <span>{displayName(frame.locationId, names)}</span>}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
-          {scene.continuityNotes && !compact && (
-            <div className="scene-card-field">
-              <span className="scene-card-label">Continuity</span>
-              <span>{scene.continuityNotes}</span>
-            </div>
-          )}
-
-          <StagingBlockMap
-            frames={scene.frames}
-            characters={scene.characters}
-            propsPresent={scene.propsPresent}
-            locationName={scene.location || scene.locationId}
-            entityNames={names}
-            compact={compact}
-          />
+            ))}
+          </div>
         </div>
-      )}
-      {overlay}
-    </div>
+      ) : null}
+    </article>
   );
 }

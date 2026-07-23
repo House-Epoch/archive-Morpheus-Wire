@@ -19,7 +19,7 @@ import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
-import { GENERATING_PROJECT_STATUSES } from '../lib/pipelineDisplay';
+import { pipelineOperationCopy } from '../lib/pipelineDisplay';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -65,8 +65,7 @@ export function WorkerStopButton({ compact = false }: { compact?: boolean }) {
 
   const canStop =
     Boolean(currentProject) &&
-    (workers.some((worker) => worker.status === 'running' && worker.cancellable) ||
-      GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft'));
+    workers.some((worker) => worker.status === 'running' && worker.cancellable);
 
   if (!currentProject || !canStop || isObserver) {
     return null;
@@ -147,7 +146,7 @@ function useNow(intervalMs = STALENESS_TICK_MS): number {
 }
 
 export function WorkerNavStrip() {
-  const { currentProject, workers } = useMorpheusStore();
+  const { currentProject, workers, pipelineBlocked } = useMorpheusStore();
   const now = useNow();
   const {
     displayWorkers,
@@ -157,7 +156,7 @@ export function WorkerNavStrip() {
     headline,
     supportingMessage,
     showAsActive,
-  } = getWorkerDisplayState(currentProject, workers);
+  } = getWorkerDisplayState(currentProject, workers, pipelineBlocked);
 
   // Prefer the live activity line over the static "supportingMessage" so the
   // strip reflects what's happening *right now* (e.g. "calling replicate for
@@ -170,11 +169,12 @@ export function WorkerNavStrip() {
   // ("edit cast_mei:game", "generate loc_lu_xian") which leaks internal
   // slugs. The substage already names what's happening and the
   // sub-counter shows how far, so the activity adds noise.
-  const lineCopy = subStage?.label
-    ? subStage.label
-    : activity
+  const formattedSubStage = pipelineOperationCopy(subStage?.label);
+  const lineCopy = formattedSubStage || (
+    activity
       ? `${activity.action.replace(/[_-]+/g, ' ')} ${activity.id || activity.kind || 'asset'}`.trim()
-      : (supportingMessage || headline);
+      : (supportingMessage || headline)
+  );
 
   // Stale-review-gate override — if the last worker status update is
   // >60 s old AND the project is parked at a *_review gate, the frozen
@@ -199,7 +199,7 @@ export function WorkerNavStrip() {
   // CONCURRENCY_ROADMAP F3 + F6 — structured sub-counter + ETA rendered
   // next to the percent. Falls back gracefully when either is null.
   //
-  // graph_state_persistence 2026-04-23 Fix 1 — the `subProgress` slot
+  // Workflow ledger observability — the `subProgress` slot
   // now also carries failure / stalled sentinels from the backend. We
   // branch on `kind` before rendering the counter so those two terminal
   // states get their own (red / amber) affordance instead of being
@@ -463,17 +463,21 @@ function WorkerResumeButton({
 }
 
 /**
- * graph_state_persistence 2026-04-23 Fix 1 — inline Retry CTA rendered
+ * Workflow ledger observability — inline Retry CTA rendered
  * next to the failure badge. Retries go through the backend so the
  * failed queue row is explicitly re-queued instead of relying on
  * polling-side auto-catchup to silently revive the job.
  */
-function WorkerRetryButton({
+export function WorkerRetryButton({
   workerId,
   failureMessage,
+  onRetrySuccess,
+  testId = 'nav-worker-retry-btn',
 }: {
   workerId: string | null;
   failureMessage: string | null;
+  onRetrySuccess?: () => void | Promise<void>;
+  testId?: string;
 }) {
   const { currentProject, hydrateWorkspace, setWorkers } = useMorpheusStore();
   const [isRetrying, setIsRetrying] = useState(false);
@@ -485,8 +489,10 @@ function WorkerRetryButton({
   const handleRetry = async () => {
     setIsRetrying(true);
     const projectId = currentProject.id;
+    let retrySucceeded = false;
     try {
       await API.workers.retry(projectId, workerId);
+      retrySucceeded = true;
     } catch (error) {
       console.error('Worker retry failed:', error);
       showFullErrorToast('Could not retry project', error, {
@@ -509,6 +515,13 @@ function WorkerRetryButton({
         });
       } finally {
         setIsRetrying(false);
+        if (retrySucceeded && onRetrySuccess) {
+          try {
+            await onRetrySuccess();
+          } catch (callbackError) {
+            console.error('Post-retry success callback failed:', callbackError);
+          }
+        }
       }
     }
   };
@@ -519,7 +532,7 @@ function WorkerRetryButton({
       className="worker-stop-btn is-compact"
       onClick={() => void handleRetry()}
       disabled={isRetrying}
-      data-testid="nav-worker-retry-btn"
+      data-testid={testId}
       data-worker-id={workerId}
       aria-label={failureMessage ? `Retry failed project: ${failureMessage}` : 'Retry failed project'}
       title={failureMessage ? `Retry: ${failureMessage}` : 'Retry failed project'}

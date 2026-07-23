@@ -11,6 +11,19 @@ const DOC_TITLES: Record<string, string> = {
   'cookie-and-ai-notice': 'Cookie & AI Notice',
 };
 
+function isMarkdownTableDivider(value: string): boolean {
+  const trimmed = value.trim();
+  const withoutEdges = trimmed.startsWith('|') ? trimmed.slice(1) : trimmed;
+  const body = withoutEdges.endsWith('|') ? withoutEdges.slice(0, -1) : withoutEdges;
+  const cells = body.split('|');
+  return cells.length > 0 && cells.every((cell) => {
+    let marker = cell.trim();
+    if (marker.startsWith(':')) marker = marker.slice(1);
+    if (marker.endsWith(':')) marker = marker.slice(0, -1);
+    return marker.length >= 3 && Array.from(marker).every((character) => character === '-');
+  });
+}
+
 // Minimal, dependency-free markdown renderer for our first-party legal docs.
 // It deliberately favours never dropping content: anything it does not
 // recognise is rendered as plain text, and if parsing throws for any reason it
@@ -113,7 +126,7 @@ function renderMarkdown(md: string): ReactNode {
         line.startsWith('|') &&
         i + 1 < lines.length &&
         lines[i + 1].includes('-') &&
-        /^\s*\|?[-:\s|]+\|?\s*$/.test(lines[i + 1].trim());
+        isMarkdownTableDivider(lines[i + 1]);
       if (isTableHead) {
         flushParagraph();
         const parseRow = (l: string) =>
@@ -176,22 +189,27 @@ function renderMarkdown(md: string): ReactNode {
 }
 
 export function LegalPage({ doc }: { doc: string }) {
-  const [markdown, setMarkdown] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    doc: string;
+    markdown: string | null;
+    error: string | null;
+  }>({ doc, markdown: null, error: null });
 
   useEffect(() => {
     let cancelled = false;
-    setMarkdown(null);
-    setError(null);
     fetchLegalDoc(doc)
-      .then((result) => {
+      .then((loaded) => {
         if (!cancelled) {
-          setMarkdown(result.markdown);
+          setResult({ doc, markdown: loaded.markdown, error: null });
         }
       })
       .catch((err) => {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Document not found.');
+          setResult({
+            doc,
+            markdown: null,
+            error: err instanceof Error ? err.message : 'Document not found.',
+          });
         }
       });
     return () => {
@@ -200,6 +218,8 @@ export function LegalPage({ doc }: { doc: string }) {
   }, [doc]);
 
   const title = DOC_TITLES[doc] ?? 'Legal';
+  const markdown = result.doc === doc ? result.markdown : null;
+  const error = result.doc === doc ? result.error : null;
 
   return (
     <div className="legal-page">

@@ -38,20 +38,18 @@ CREATIVE_FREEDOM_CONTRACTS: dict[str, dict[str, str]] = {
         ),
     },
     "creative": {
-        "philosophy": "Keep the core story while allowing artistic reframes.",
-        "fidelity": "70-85%",
+        "philosophy": "Start from a seed idea and fully expand into a complete story.",
+        "fidelity": "40-70%",
         "permission": (
-            "Alternative angles, lighting, color, visual metaphor, and subtext emphasis are allowed. "
-            "Short reaction lines may be added when they reinforce existing subtext."
+            "Freely invent new information, characters, subplots, pacing, and connective tissue while "
+            "preserving the core emotional arc and final outcome."
         ),
         "failure_modes": (
-            "Invented dialogue or new entities can quietly alter tone, voice, or plot direction. "
-            "Prevent this by limiting additions to short reaction lines and keeping all changes aligned "
-            "with existing subtext, character voice, and motivation."
+            "The story can balloon into a different arc or ending. Prevent this by locking the core "
+            "emotional arc and final outcome even while everything else can expand."
         ),
         "dialogue_policy": (
-            "Short reaction lines and moderate re-phrasing are allowed only when they preserve meaning, "
-            "voice, and motivation. No new plot-advancing lines."
+            "Freely add, alter, or invent dialogue as long as it serves the core emotional arc and ending."
         ),
     },
     "unbounded": {
@@ -207,10 +205,10 @@ DEFAULT_DIALOGUE_WORKFLOW: dict = {
             "mustPreserveMeaningAndVoice": True,
         },
         "creative": {
-            "addDialogue": "short_reactions_only",
-            "alterDialogue": "moderate",
+            "addDialogue": "full_freedom",
+            "alterDialogue": "full_freedom",
             "reactionLines": True,
-            "mustPreserveMeaningAndVoice": True,
+            "mustPreserveMeaningAndVoice": False,
         },
         "unbounded": {
             "addDialogue": "full_freedom",

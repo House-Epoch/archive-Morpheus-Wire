@@ -1,0 +1,297 @@
+"""Subprocess contract tests for the story-atom adapter (no real vendor runs)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from core.vendor_pins import vendors_root
+from pipeline.storyatom.adapter import (
+    STAGE1_PHASES,
+    STAGE3_PHASES,
+    StoryAtomStageError,
+    StoryAtomUnavailableError,
+    SubprocessStoryAtomEngine,
+    map_creative_freedom,
+    map_scope,
+    package_wiki,
+    run_stage1,
+    run_stage3,
+    run_stage4,
+    sandbox_root,
+    select_intake_files,
+)
+from pipeline.storyatom.testing import FixtureStoryAtomEngine
+
+
+@pytest.fixture(autouse=True)
+def _no_vendor_root_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MORPHEUSWIRE_VENDORS_ROOT", raising=False)
+
+
+def _make_project(
+    tmp_path: Path,
+    *,
+    source_files: list[str] | None = None,
+    project_name: str = "Blue Door",
+    with_pitch: bool = True,
+) -> Path:
+    project = tmp_path / "proj"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    if with_pitch:
+        (source_dir / "pitch.md").write_text("A pitch.", encoding="utf-8")
+    config = {
+        "projectName": project_name,
+        "projectId": "blue_door_001",
+        "creativeFreedom": "balanced",
+        "projectScope": "film",
+        "mediaStyle": "live_clear",
+        "sourceFiles": (
+            source_files if source_files is not None else ["source_files/pitch.md"]
+        ),
+    }
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps(config, indent=2), encoding="utf-8"
+    )
+    return project
+
+
+class _RunRecorder:
+    def __init__(self, *, stdout: str = "ok\n", on_call=None) -> None:
+        self.calls: list[dict] = []
+        self.stdout = stdout
+        self.on_call = on_call
+
+    def __call__(self, command, **kwargs):
+        self.calls.append({"command": list(command), **kwargs})
+        if self.on_call is not None:
+            self.on_call(command, kwargs)
+        return SimpleNamespace(returncode=0, stdout=self.stdout, stderr="")
+
+
+def test_scope_and_freedom_vocabulary_mapping() -> None:
+    assert map_scope("film") == "feature-length"
+    assert map_scope("comic") == "comic"
+    assert map_scope("trailer") == "trailer"
+    assert map_scope("music_video") == "short-film"
+    assert map_scope("unknown") == "feature-length"
+    assert map_creative_freedom("strict") == "strict"
+    assert map_creative_freedom("balanced") == "balanced"
+    assert map_creative_freedom("creative") == "creative"
+    assert map_creative_freedom("") == "balanced"
+
+
+def test_run_stage1_subprocess_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    project = _make_project(tmp_path)
+    recorder = _RunRecorder()
+    monkeypatch.setattr(subprocess, "run", recorder)
+
+    result = run_stage1(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    assert result.phases == STAGE1_PHASES
+    assert result.project_id == "blue_door_001"
+    assert result.sandbox_dir == sandbox_root(project) / "blue_door_001"
+    assert len(recorder.calls) == 2
+
+    intake, run = recorder.calls
+    assert intake["command"][:4] == [sys.executable, "-m", "storyatom", "intake"]
+    assert str((project / "source_files" / "pitch.md").resolve()) in intake["command"]
+    for flag, value in (
+        ("--name", "Blue Door"),
+        ("--project-id", "blue_door_001"),
+        ("--freedom", "balanced"),
+        ("--scope", "feature-length"),
+    ):
+        index = intake["command"].index(flag)
+        assert intake["command"][index + 1] == value
+    assert run["command"][:4] == [sys.executable, "-m", "storyatom", "run"]
+    assert run["command"][4:6] == ["--project", "blue_door_001"]
+    assert run["command"][6] == "--phases"
+    assert run["command"][7:] == list(STAGE1_PHASES)
+
+    for call in recorder.calls:
+        env = call["env"]
+        sandbox = Path(env["STORYATOM_SANDBOX_ROOT"])
+        assert sandbox.is_absolute()
+        assert sandbox == sandbox_root(project)
+        assert sandbox == (project / "story_atom").resolve()
+        assert env["PYTHONUTF8"] == "1"
+        assert env["PYTHONIOENCODING"] == "utf-8"
+        assert call["cwd"] == str(vendors_root() / "story_atom")
+        assert call["timeout"] == pytest.approx(3600.0)
+
+
+def test_run_stage1_skips_intake_when_source_grid_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    grid = sandbox_root(project) / "blue_door_001" / "source" / "source_grid.json"
+    grid.parent.mkdir(parents=True)
+    grid.write_text("{}", encoding="utf-8")
+    recorder = _RunRecorder()
+    monkeypatch.setattr(subprocess, "run", recorder)
+
+    result = run_stage1(project, SubprocessStoryAtomEngine())
+
+    assert result.ok is True
+    assert [call["command"][3] for call in recorder.calls] == ["run"]
+
+
+def test_run_stage3_requires_stage1_sandbox(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    recorder = _RunRecorder()
+    monkeypatch.setattr(subprocess, "run", recorder)
+    engine = SubprocessStoryAtomEngine()
+
+    with pytest.raises(StoryAtomStageError, match="run stage 1 first"):
+        run_stage3(project, engine)
+
+    grid = sandbox_root(project) / "blue_door_001" / "source" / "source_grid.json"
+    grid.parent.mkdir(parents=True)
+    grid.write_text("{}", encoding="utf-8")
+    with pytest.raises(StoryAtomStageError, match="scenes.json"):
+        run_stage3(project, engine)
+
+    scenes = sandbox_root(project) / "blue_door_001" / "graph" / "scenes.json"
+    scenes.parent.mkdir(parents=True)
+    scenes.write_text('{"scenes": []}', encoding="utf-8")
+    result = run_stage3(project, engine)
+    assert result.phases == STAGE3_PHASES
+    assert recorder.calls[-1]["command"][7:] == list(STAGE3_PHASES)
+
+
+def test_select_intake_files_declared_plus_pitch_and_exclusions(tmp_path: Path) -> None:
+    project = _make_project(tmp_path, source_files=["source_files/story.txt"])
+    source_dir = project / "source_files"
+    (source_dir / "story.txt").write_text("Story.", encoding="utf-8")
+    (source_dir / "source_index.json").write_text("{}", encoding="utf-8")
+    (source_dir / "source_freeze.v1.json").write_text("{}", encoding="utf-8")
+    (source_dir / "visual_references.md").write_text("# refs", encoding="utf-8")
+    (source_dir / "script.fountain").write_text("INT.", encoding="utf-8")
+    normalized = source_dir / ".normalized"
+    normalized.mkdir()
+    (normalized / "story_deadbeef.txt").write_text("normalized", encoding="utf-8")
+
+    selected = select_intake_files(project)
+    names = [item.name for item in selected]
+    assert names == ["story.txt", "pitch.md"]
+    assert all(item.is_absolute() for item in selected)
+
+
+def test_select_intake_files_fallback_excludes_internal_names(tmp_path: Path) -> None:
+    project = _make_project(tmp_path, source_files=[], with_pitch=False)
+    source_dir = project / "source_files"
+    (source_dir / "story.txt").write_text("Story.", encoding="utf-8")
+    (source_dir / "cover.png").write_bytes(b"\x89PNG\r\n")
+    (source_dir / "source_index.json").write_text("{}", encoding="utf-8")
+    (source_dir / "source_freeze.v1.json").write_text("{}", encoding="utf-8")
+    (source_dir / "visual_references.md").write_text("# refs", encoding="utf-8")
+    nested = source_dir / ".normalized"
+    nested.mkdir()
+    (nested / "story_deadbeef.txt").write_text("normalized", encoding="utf-8")
+
+    names = sorted(item.name for item in select_intake_files(project))
+    assert names == ["cover.png", "story.txt"]
+
+
+def test_unavailable_when_vendors_root_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty = tmp_path / "no_vendors"
+    empty.mkdir()
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(empty))
+    engine = SubprocessStoryAtomEngine()
+    sandbox = tmp_path / "proj" / "story_atom"
+
+    with pytest.raises(StoryAtomUnavailableError, match="git submodule update"):
+        engine.run_phases(sandbox_root=sandbox, project_id="p1", phases=STAGE1_PHASES)
+    with pytest.raises(StoryAtomUnavailableError):
+        engine.intake(
+            sandbox_root=sandbox, project_id="p1", name="P", files=[tmp_path / "a.md"]
+        )
+    with pytest.raises(StoryAtomUnavailableError):
+        engine.package(sandbox_root=sandbox, project_id="p1")
+
+
+def test_stdout_and_stderr_tails_are_capped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    recorder = _RunRecorder(stdout=("x" * 11996) + "TAIL")
+    monkeypatch.setattr(subprocess, "run", recorder)
+
+    result = SubprocessStoryAtomEngine().run_phases(
+        sandbox_root=sandbox_root(project), project_id="p1", phases=("world",)
+    )
+    assert len(result.stdout_tail) == 4000
+    assert result.stdout_tail.endswith("TAIL")
+
+
+def test_package_wiki_harvests_pdf_into_reports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = _make_project(tmp_path)
+    wiki = sandbox_root(project) / "blue_door_001" / "wiki" / "project_wiki.pdf"
+
+    def _write_wiki(command, kwargs):
+        wiki.parent.mkdir(parents=True, exist_ok=True)
+        wiki.write_bytes(b"%PDF-1.4 fixture")
+
+    recorder = _RunRecorder(on_call=_write_wiki)
+    monkeypatch.setattr(subprocess, "run", recorder)
+
+    result = package_wiki(project, SubprocessStoryAtomEngine())
+
+    assert recorder.calls[0]["command"][3] == "package"
+    assert result.ok is True
+    harvested = project / "reports" / "blue-door_wiki.pdf"
+    assert result.wiki_pdf == harvested
+    assert harvested.read_bytes() == b"%PDF-1.4 fixture"
+
+
+def test_custom_timeout_reaches_subprocess(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorder = _RunRecorder()
+    monkeypatch.setattr(subprocess, "run", recorder)
+    SubprocessStoryAtomEngine(timeout_seconds=42.0).package(
+        sandbox_root=tmp_path / "sb", project_id="p1"
+    )
+    assert recorder.calls[0]["timeout"] == pytest.approx(42.0)
+
+
+def test_fixture_engine_supports_both_stages_without_subprocess(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _no_subprocess(*args, **kwargs):  # pragma: no cover - guard only
+        raise AssertionError("fixture engine must not spawn subprocesses")
+
+    monkeypatch.setattr(subprocess, "run", _no_subprocess)
+    project = _make_project(tmp_path)
+    engine = FixtureStoryAtomEngine()
+
+    stage1 = run_stage1(project, engine)
+    assert stage1.ok is True
+    assert (stage1.sandbox_dir / "graph" / "scenes.json").is_file()
+
+    stage3 = run_stage3(project, engine)
+    assert stage3.ok is True
+    assert (stage3.sandbox_dir / "graph" / "beats.json").is_file()
+
+    stage4 = run_stage4(project, engine)
+    assert stage4.ok is True
+    assert (stage4.sandbox_dir / "graph" / "frames.json").is_file()
+
+    packaged = package_wiki(project, engine)
+    assert packaged.ok is True
+    assert packaged.wiki_pdf is not None and packaged.wiki_pdf.is_file()
+    assert packaged.wiki_pdf.parent == project / "reports"

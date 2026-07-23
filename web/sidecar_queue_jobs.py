@@ -10,7 +10,10 @@ from web import sidecar_pipeline_jobs
 
 def queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
     target_phase = int(job.get("target_phase") or 0)
-    return sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(target_phase)
+    return sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(
+        target_phase,
+        str(job.get("job_key") or ""),
+    )
 
 
 async def active_queue_jobs(

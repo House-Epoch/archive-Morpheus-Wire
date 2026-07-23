@@ -79,6 +79,41 @@ def test_concept_route_returns_creative_concept_payload() -> None:
     assert seen == ["demo"]
 
 
+def test_concept_update_accepts_comic_scope(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    client = _client_for(_deps(project_dir))
+
+    response = client.post(
+        "/api/projects/project-a/concept",
+        json={"projectScope": "comic"},
+    )
+
+    assert response.status_code == 200
+    onboarding = json.loads(
+        (project_dir / "source_files" / "onboarding_config.json").read_text(encoding="utf-8")
+    )
+    assert onboarding["projectScope"] == "comic"
+    assert onboarding["projectScopes"] == ["comic"]
+
+
+def test_concept_update_writes_multi_scope_list_with_primary_mirror(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    client = _client_for(_deps(project_dir))
+
+    response = client.post(
+        "/api/projects/project-a/concept",
+        json={"projectScopes": ["comic", "film", "musical"]},
+    )
+
+    assert response.status_code == 200
+    onboarding = json.loads(
+        (project_dir / "source_files" / "onboarding_config.json").read_text(encoding="utf-8")
+    )
+    # Unknown entries coerce away; the primary scope mirrors the first survivor.
+    assert onboarding["projectScopes"] == ["comic", "film"]
+    assert onboarding["projectScope"] == "comic"
+
+
 def test_concept_update_writes_onboarding_pitch_and_runs_followups(tmp_path: Path) -> None:
     project_dir = tmp_path / "project-a"
     onboarding_path = project_dir / "source_files" / "onboarding_config.json"
@@ -120,6 +155,8 @@ def test_concept_update_writes_onboarding_pitch_and_runs_followups(tmp_path: Pat
     assert onboarding["genre"] == ["sci-fi", "thriller"]
     assert onboarding["mood"] == ["tense", "luminous"]
     assert onboarding["frameBudget"] == 12
+    assert onboarding["pipelineEngine"] == "ensemble_v0_2_1"
+    assert onboarding["storyEngine"] == "storyatom"
     assert onboarding["mediaStyle"] == "live_clear"
     assert onboarding["mediaStylePrefix"]
     assert "conceptSubmittedAt" in onboarding
@@ -131,10 +168,12 @@ def test_concept_update_writes_onboarding_pitch_and_runs_followups(tmp_path: Pat
         (project_dir, Path("source_files/onboarding_config.json"), "ui_concept_update"),
         (project_dir, Path("source_files/pitch.md"), "ui_concept_update"),
     ]
-    assert sync_calls == [
+    assert sync_calls[0:2] == [
         (project_dir, Path("source_files/onboarding_config.json")),
         (project_dir, Path("source_files/pitch.md")),
     ]
+    assert (project_dir, "source_files/source_index.json") in sync_calls
+    assert any(str(rel).startswith("source_files/.normalized/pitch_") for _root, rel in sync_calls)
     assert persistence.ensure_calls == [(project_dir, True)]
     assert catchup_calls == ["project-a"]
     assert payload_seen == ["project-a"]
@@ -165,12 +204,14 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
     )
 
     assert response.status_code == 200
-    assert response.json() == {
+    payload = response.json()
+    assert {key: payload[key] for key in ("text", "path", "isImage", "imageUrl")} == {
         "text": "extracted:pitch.txt",
         "path": "source_files/pitch.txt",
         "isImage": False,
         "imageUrl": None,
     }
+    assert payload["normalizedSource"]["sourcePath"] == "source_files/pitch.txt"
     assert (project_dir / "source_files" / "pitch.txt").read_bytes() == b"uploaded text"
     onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
     assert onboarding["sourceFiles"] == [
@@ -181,10 +222,12 @@ def test_concept_upload_writes_source_file_and_updates_onboarding(tmp_path: Path
         (project_dir, Path("source_files/pitch.txt"), "ui_concept_upload"),
         (project_dir, Path("source_files/onboarding_config.json"), "ui_concept_upload"),
     ]
-    assert sync_calls == [
+    assert sync_calls[0:2] == [
         (project_dir, Path("source_files/pitch.txt")),
         (project_dir, Path("source_files/onboarding_config.json")),
     ]
+    assert (project_dir, "source_files/source_index.json") in sync_calls
+    assert any(str(rel).startswith("source_files/.normalized/pitch_") for _root, rel in sync_calls)
 
 
 def test_concept_update_persists_visual_references_manifest(tmp_path: Path) -> None:

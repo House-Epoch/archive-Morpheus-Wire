@@ -262,3 +262,63 @@ def test_phase6_retry_forces_clip_regeneration(tmp_path: Path) -> None:
             {"display_name": "video_generation:6", "force_phase6_regeneration": True},
         ),
     ) in local_calls
+
+
+def test_local_retry_recovers_persisted_failure_after_sidecar_restart(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        queue_enabled=False,
+        jobs_persistence=FakeJobsPersistence(
+            {
+                "job_key": "preproduction_build",
+                "status": "error",
+                "target_phase": 3,
+                "active_phase": 2,
+            }
+        ),
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/preproduction_build/retry")
+
+    assert response.status_code == 200
+    assert response.json()["targetPhase"] == 3
+    assert (
+        "spawn",
+        ("preproduction_build", 3, {"display_name": "preproduction_build:3"}),
+    ) in calls
+
+
+def test_local_retry_recovers_blocked_manifest_without_persistence(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text(
+        json.dumps(
+            {
+                "phases": {
+                    "phase_2": {
+                        "status": "blocked",
+                        "blockedReason": "phase_2_node_rep_failed",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        project_dir,
+        queue_enabled=False,
+        jobs_persistence=None,
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/preproduction_build/retry")
+
+    assert response.status_code == 200
+    assert response.json()["targetPhase"] == 3
+    assert (
+        "spawn",
+        ("preproduction_build", 3, {"display_name": "preproduction_build:3"}),
+    ) in calls

@@ -56,7 +56,9 @@ def _build_source_documents(project_dir: Path) -> list[dict[str, Any]]:
             continue
         try:
             text = _read_source_document_text(path)
-            size = path.stat().st_size
+            # Report the normalized text payload size, not platform newline
+            # expansion on disk (CRLF would otherwise change API responses).
+            size = len(text.encode("utf-8"))
         except OSError:
             continue
         if not text.strip():
@@ -64,7 +66,7 @@ def _build_source_documents(project_dir: Path) -> list[dict[str, Any]]:
         truncated = len(text) > _SOURCE_DOCUMENT_PREVIEW_CHARS
         documents.append({
             "name": path.name,
-            "path": str(path.relative_to(project_dir)),
+            "path": path.relative_to(project_dir).as_posix(),
             "size": size,
             "text": text[:_SOURCE_DOCUMENT_PREVIEW_CHARS],
             "truncated": truncated,

@@ -9,6 +9,7 @@ from __future__ import annotations
 import mimetypes
 import re
 from pathlib import Path
+from typing import Any
 
 MIRRORABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
 MEDIA_CONTENT_TYPES_BY_SUFFIX = {
@@ -26,6 +27,7 @@ KIND_BY_PREFIX: tuple[tuple[str, str], ...] = (
     ("locations/", "locations"),
     ("props/variants/", "props"),
     ("props/", "props"),
+    ("frames/grounding/", "directional"),
     ("frames/blocking/", "directional"),
     ("frames/composed/", "frames"),
     ("video/clips/", "clips"),
@@ -85,28 +87,83 @@ def cast_variant_path(cast_id: str, state_tag: str, suffix: str = ".png", *, age
     return f"cast/variants/{cast_id}_{state}{suffix}"
 
 
+def cast_state_variant_rel(
+    cast_id: str,
+    state: Any = None,
+    *,
+    state_id: str = "",
+    age_id: str = "",
+    suffix: str = ".png",
+) -> str:
+    """Project-relative cast wardrobe-variant path from graph state or binding fields.
+
+    Prefer explicit ``age_id`` + pure ``state_id`` (Story Atom northstar). When
+    only a legacy composite ``state_id`` is present (``age_1_state_on_duty``),
+    the path remains ``cast/variants/{cast}_{composite}.png``.
+    """
+    sid = str(state_id or "").strip()
+    aid = str(age_id or "").strip()
+    if state is not None:
+        if not sid:
+            sid = str(getattr(state, "state_id", None) or (state.get("state_id") if isinstance(state, dict) else "") or "").strip()
+        if not aid:
+            aid = str(getattr(state, "age_id", None) or (state.get("age_id") if isinstance(state, dict) else "") or "").strip()
+    return cast_variant_path(str(cast_id), sid or "state", age_tag=aid)
+
+
 def location_primary_path(location_id: str, suffix: str = ".png") -> str:
     return f"locations/primary/{location_id}{suffix}"
 
 
+def location_grid_guide_path(suffix: str = ".png") -> str:
+    """Fixed 3×3 gutter template (white field, thin dividers) for location grids.
+
+    Northstar bypass path: second image_input after the location base still.
+    """
+    return f"locations/grid_guide{suffix}"
+
+
+def location_photo_grid_path(
+    location_id: str,
+    *,
+    view_class: str = "",
+    suffix: str = ".png",
+) -> str:
+    """Photographic tour grid composite for a location.
+
+    Plan dual path (spatial off): exterior + interior sheets as
+    ``locations/{id}_exterior_grid.png`` / ``…_interior_grid.png``.
+    Legacy single composite remains ``locations/{id}_grid.png``.
+    """
+    kind = str(view_class or "").strip().lower()
+    if kind in {"exterior", "interior"}:
+        return f"locations/{location_id}_{kind}_grid{suffix}"
+    return f"locations/{location_id}_grid{suffix}"
+
+
 def location_variant_path(location_id: str, facing: str, suffix: str = ".png") -> str:
-    """Canonical path for a single-direction location view cut from the 2x2 grid.
+    """Canonical path for a single location-view cell cut from the location grid.
 
     Both the grid tagger (writer) and the per-frame reference collector (reader)
-    MUST go through this helper so the cardinal-variant naming can never desync.
-    ``facing`` is a cardinal (north/east/west/south); it is normalized the same
-    way state tags are so callers can pass raw engine facings safely.
+    MUST go through this helper so cell naming can never desync.
+
+    ``facing`` may be:
+      * a cardinal (``north``/``east``/``west``/``south``) for 2×2 grids
+      * a shot-spectrum key (``wide_high``, ``mid_eye``, ``close_low``, …)
+        for 3×3 shot-spectrum grids
+
+    Normalized the same way state tags are so callers can pass raw keys safely.
     """
     return f"{location_variants_dir()}/{location_id}_{safe_state_tag(facing)}{suffix}"
 
 
 def location_grid_provenance_path(location_id: str, suffix: str = ".grid.json") -> str:
-    """Sidecar recording the sha256 of the 2x2 grid primary the cardinal cells
-    were cut from. Written by the grid tagger (writer) every time it cuts the
-    cells; read by the per-frame reference collector so a primary replaced
-    OUTSIDE the cutter (e.g. overwritten with a flat, non-grid image) is never
-    served via stale cells nor quartered into garbage crops. Shared helper so
-    writer and reader can never desync.
+    """Sidecar recording the sha256 of the grid primary the cells were cut from.
+
+    Written by the grid tagger every cut; includes ``grid_mode``
+    (``shot_spectrum_3x3`` | ``cardinal_2x2``). Read by the per-frame reference
+    collector so a primary replaced outside the cutter is never served via
+    stale cells nor quartered into garbage crops.
     """
     return f"{location_variants_dir()}/{location_id}{suffix}"
 
@@ -212,7 +269,17 @@ def entity_image_candidates(entity_type: str, entity_id: str) -> list[str]:
             ]
         )
     if type_norm == "location":
-        return _dedupe_media_paths([location_primary_path(entity_id), location_primary_path(entity_id, ".*")])
+        # Prefer the canonical primary path, then the ensemble grid composite
+        # written by LocationGridHandler (locations/{id}_grid.png), then globs.
+        return _dedupe_media_paths(
+            [
+                location_primary_path(entity_id),
+                f"locations/{entity_id}_grid.png",
+                f"locations/{entity_id}_grid.jpg",
+                location_primary_path(entity_id, ".*"),
+                f"locations/{entity_id}_grid.*",
+            ]
+        )
     return _dedupe_media_paths([prop_image_path(entity_id), prop_image_path(entity_id, ".*")])
 
 

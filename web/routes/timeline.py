@@ -8,6 +8,8 @@ from typing import Any
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from web.workspace_graph_v5 import attach_direct_frame_image
+
 
 class TimelineFrameUpdateRequest(BaseModel):
     duration: float | None = None
@@ -31,6 +33,10 @@ class TimelineDialogueUpdateRequest(BaseModel):
 
 class TimelineFrameEditRequest(BaseModel):
     prompt: str
+
+
+class HeroFrameSelectionRequest(BaseModel):
+    frameId: str
 
 
 @dataclass(frozen=True)
@@ -60,6 +66,7 @@ class TimelineRouteDependencies:
     sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
     project_file_url: Callable[[str | Path], str]
     ensure_pipeline_catchup: Callable[[str], Awaitable[None]]
+    record_timeline_selection: Callable[..., bool] | None = None
 
 
 def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
@@ -82,6 +89,55 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
     async def approve_project_timeline(project_id: str) -> Any:
         snapshot = await deps.continue_workflow_gate(project_id, "timeline")
         return snapshot["timelineFrames"]
+
+    @router.put("/api/projects/{project_id}/timeline/beats/{beat_id}/hero-frame")
+    async def select_beat_hero_frame(
+        project_id: str,
+        beat_id: str,
+        req: HeroFrameSelectionRequest,
+    ) -> dict[str, Any]:
+        deps.assert_project(project_id)
+        snapshot = deps.workspace_snapshot(project_id)
+        beat_set = next(
+            (item for item in snapshot.get("beatFrameSets") or [] if item.get("beatId") == beat_id),
+            None,
+        )
+        if beat_set is None:
+            raise HTTPException(status_code=404, detail=f"Beat '{beat_id}' not found")
+        if req.frameId not in set(beat_set.get("frameIds") or []):
+            raise HTTPException(status_code=400, detail="Hero frame must belong to the selected beat")
+        frame = next(
+            (item for item in snapshot.get("timelineFrames") or [] if item.get("id") == req.frameId),
+            None,
+        )
+        if not frame or frame.get("status") != "complete" or not frame.get("imageUrl"):
+            raise HTTPException(status_code=409, detail="Hero frame is not committed and ready")
+
+        overrides = deps.timeline_overrides()
+        hero_by_beat = dict(overrides.get("heroFrameByBeat") or {})
+        hero_by_beat[beat_id] = req.frameId
+        overrides["heroFrameByBeat"] = hero_by_beat
+        deps.save_timeline_overrides(overrides)
+        if deps.record_timeline_selection is not None:
+            deps.record_timeline_selection(
+                project_id=project_id,
+                beat_id=beat_id,
+                frame_id=req.frameId,
+                graph_content_hash=str(
+                    snapshot.get("graphContentHash")
+                    or (snapshot.get("graph") or {}).get("contentHash")
+                    or ""
+                ),
+            )
+        await deps.mark_timeline_video_dirty(
+            "timeline_hero_frame_changed",
+            source="ui_timeline_hero_selection",
+            subject_id=beat_id,
+        )
+        refreshed = deps.workspace_snapshot(project_id)
+        return next(
+            item for item in refreshed.get("beatFrameSets") or [] if item.get("beatId") == beat_id
+        )
 
     @router.put("/api/projects/{project_id}/timeline/{frame_id}")
     async def update_project_timeline_frame(
@@ -347,6 +403,12 @@ def create_timeline_router(deps: TimelineRouteDependencies) -> APIRouter:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(await image.read())
         await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
+        attach_direct_frame_image(
+            project_dir,
+            frame_id,
+            target.relative_to(project_dir).as_posix(),
+            reason="timeline_frame_uploaded",
+        )
         overrides = deps.timeline_overrides()
         for item in overrides.get("expandedFrames") or []:
             if item.get("id") == frame_id:

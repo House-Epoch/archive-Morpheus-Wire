@@ -496,9 +496,16 @@ async def generate_one(
         cardinal_views = prompt_data.get("cardinal_views")
         if cardinal_views:
             body["cardinal_views"] = cardinal_views
+        spatial_construct = prompt_data.get("spatial_construct")
+        if spatial_construct:
+            body["spatial_construct"] = spatial_construct
         floorplan = prompt_data.get("floorplan")
         if floorplan:
             body["floorplan"] = floorplan
+        # Free-text seed for solid-lit media3d rough grid (structures, architecture)
+        location_seed = prompt_data.get("location_seed")
+        if location_seed:
+            body["location_seed"] = location_seed
         # SUB-LOCATION (first-class): carry the parent root floorplan + the sub's
         # authored normalized position so the grid handler renders the sub's own
         # directional skeleton (cardinal cameras positioned at the sub's spot).
@@ -1348,10 +1355,10 @@ async def generate_cast_variant_one(
     )
 
     body = {
-        "input_path": str(item["base_abs"]),
+        "input_path": Path(item["base_abs"]).as_posix(),
         "prompt": item["prompt"],
         "size": "portrait_9_16",
-        "output_path": str(out_abs),
+        "output_path": out_abs.as_posix(),
         "output_format": "png",
         "run_id": run_id or None,
         "phase": phase,
@@ -1566,10 +1573,10 @@ async def generate_state_edit_one(
     )
 
     body = {
-        "input_path": str(item["base_abs"]),
+        "input_path": Path(item["base_abs"]).as_posix(),
         "prompt": item["prompt"],
         "size": str(item.get("size") or "landscape_16_9"),
-        "output_path": str(out_abs),
+        "output_path": out_abs.as_posix(),
         "output_format": "png",
         "run_id": run_id or None,
         "phase": phase,
@@ -1777,6 +1784,20 @@ def main() -> None:
     if args.batch_size > 10:
         print(f"WARNING: --batch-size {args.batch_size} exceeds hard cap of 10 — capping to 10")
         args.batch_size = 10
+
+    # Product location standards (spectrum 3×3 + solid-lit + skeleton-first).
+    try:
+        from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
+
+        std = ensure_pipeline_visual_standards()
+        print(
+            "Location standards: "
+            f"grid={std.get('MORPHEUSWIRE_LOCATION_GRID_MODE')} "
+            f"previs={std.get('MORPHEUSWIRE_LOCATION_PREVIS')} "
+            f"density={std.get('MORPHEUSWIRE_LOCATION_PROMPT_DENSITY')}"
+        )
+    except Exception as exc:  # noqa: BLE001
+        print(f"WARNING: location standards setup skipped: {exc}")
 
     project_dir = Path(args.project_dir)
     run_id = current_run_id()

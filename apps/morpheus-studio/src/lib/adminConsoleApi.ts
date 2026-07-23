@@ -60,6 +60,8 @@ export interface TeamOverview {
   open_alerts: UsageAlert[];
 }
 
+export type UsageJobCostClass = 'billable' | 'platform_loss' | 'in_flight' | 'unknown' | string;
+
 export interface UsageJobRow {
   id: string;
   project_id: string | null;
@@ -69,13 +71,27 @@ export interface UsageJobRow {
   frame_id: string | null;
   asset_id: string | null;
   handler: string | null;
-  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'paused' | 'canceled' | string;
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'paused' | 'canceled' | 'interrupted' | string;
+  /** Derived charge class: billable to user vs platform loss (error-recovery redos). */
+  cost_class?: UsageJobCostClass;
   started_at: string | null;
   completed_at: string | null;
   duration_ms: number | null;
   estimated_cost_usd: number;
   metadata: Record<string, unknown> | null;
   created_at: string;
+  run_id?: string | null;
+}
+
+export interface TeamJobsResponse {
+  jobs: UsageJobRow[];
+  limit: number;
+  offset: number;
+  totals?: {
+    billable_usd: number;
+    platform_loss_usd: number;
+    api_cost_usd: number;
+  };
 }
 
 export interface TokenBreakdownResolutionSlot {
@@ -216,7 +232,7 @@ export async function fetchTeamJobs(
     projectId?: string;
     jobType?: string;
   },
-): Promise<{ jobs: UsageJobRow[]; limit: number; offset: number }> {
+): Promise<TeamJobsResponse> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
   if (opts.offset != null) params.set('offset', String(opts.offset));
@@ -2071,10 +2087,20 @@ export interface CostsOverviewResponse {
   infra_by_service: Record<string, number>;
   totals: {
     external_api: number;
+    billable_api?: number;
+    platform_loss_api?: number;
+    unattributed_api?: number;
     infra: number;
     project_attributed_infra?: number;
     unattributed_infra?: number;
     grand_total: number;
+  };
+  /** User-billable vs platform-loss (error-recovery redos) API spend. */
+  charge_split?: {
+    billable_usd: number;
+    platform_loss_usd: number;
+    unattributed_usd: number;
+    note: string;
   };
   cost_reconciliation?: {
     project_attributed_infra: number;
@@ -2490,4 +2516,466 @@ export async function grantAllowance(
       description: params.description ?? null,
     }),
   });
+}
+
+// ---------------------------------------------------------------------------
+// Project Debug View — stage-grouped recorded IO, debug settings, PDF report
+// ---------------------------------------------------------------------------
+
+export interface DebugStageSummary {
+  index: number;
+  key: string;
+  label: string;
+  status: 'pending' | 'active' | 'complete' | 'errored' | string;
+  api_call_count: number;
+  generation_count: number;
+  failed_api_calls: number;
+  process_count: number;
+  agent_run_count: number;
+  /** LLM token_usage rows attributed to this stage. */
+  token_call_count?: number;
+  /** Sum of input+output(+reasoning/cached) tokens for the stage. */
+  token_count?: number;
+  error_count: number;
+  unresolved_error_count: number;
+  asset_count: number;
+  cost_usd: number;
+  first_activity: string | null;
+  last_activity: string | null;
+}
+
+export interface DebugSettings {
+  debug_retention: boolean;
+  raw_capture: boolean;
+  raw_capture_expires_at: string | null;
+  improvement_capture_active: boolean;
+  improvement_capture_eligible: boolean;
+  improvement_capture_source: 'beta_onboarding' | 'profile' | 'admin_suppression' | null;
+  improvement_capture_updated_at: string | null;
+  improvement_sample_count: number;
+  improvement_retention_days: number;
+  staff_can_enable: false;
+}
+
+export interface DebugProjectRow {
+  id: string;
+  ulid: string | null;
+  name: string;
+  description: string | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  status: string;
+  progress: number;
+  current_gate: string | null;
+  cover_image_url: string | null;
+  created_at: string;
+  updated_at: string;
+  beta_observability_enabled?: boolean;
+  debug_retention?: boolean;
+}
+
+export interface DebugJobRow {
+  id: string;
+  job_key: string;
+  status: string;
+  target_phase: number | null;
+  active_phase: number | null;
+  progress: number | null;
+  message: string | null;
+  worker_name: string | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  updated_at: string;
+}
+
+export interface DebugEventRow {
+  id: string;
+  job_key: string | null;
+  phase: string | number | null;
+  stage?: string | null;
+  event: string;
+  level: string;
+  kind?: string | null;
+  item_id?: string | null;
+  message: string | null;
+  error_type: string | null;
+  details?: Record<string, unknown> | null;
+  resolved_at: string | null;
+  resolved_by?: string | null;
+  resolution_note?: string | null;
+  repeat_count: number | null;
+  last_seen_at?: string | null;
+  created_at: string;
+}
+
+export interface ProjectDebugOverview {
+  project: DebugProjectRow;
+  stages: DebugStageSummary[];
+  active_phase: number | null;
+  jobs: DebugJobRow[];
+  recent_errors: DebugEventRow[];
+  settings: DebugSettings;
+  workflow: {
+    runs: Record<string, unknown>[];
+    stages: Record<string, unknown>[];
+    commits: Record<string, unknown>[];
+    anomalies: Record<string, unknown>[];
+    contracts: Array<{
+      phase: number;
+      key: string;
+      version: string;
+      label: string;
+      contract_hash: string;
+      transactional: boolean;
+      requires_native_3d: boolean;
+      prior_frame_conditioning: boolean;
+    }>;
+  };
+  totals: {
+    cost_usd: number;
+    token_count?: number;
+    token_calls?: number;
+    unattributed_cost_usd?: number;
+    provider_reported_cost_calls?: number;
+    estimated_cost_calls?: number;
+    unpriced_cost_calls?: number;
+    api_calls: number;
+    failed_api_calls: number;
+    generations: number;
+    events: number;
+    unresolved_errors: number;
+    assets: number;
+    io_rows_truncated: boolean;
+  };
+  generated_at: string;
+}
+
+export interface LedgerInputAsset {
+  position: number;
+  label: string;
+  kind: string;
+  dropped: boolean;
+  source: string;
+  logical_path: string | null;
+  thumb_url: string | null;
+  url: string | null;
+}
+
+export interface LedgerRow {
+  id: string;
+  created_at: string;
+  provider: string;
+  api_name: string | null;
+  model: string | null;
+  handler: string | null;
+  generation_stage: string | null;
+  job_key: string | null;
+  correlation_id: string | null;
+  status_code: number | null;
+  success: boolean;
+  latency_ms: number | null;
+  error_type: string | null;
+  error_message: string | null;
+  prompt_text: string | null;
+  inputs: LedgerInputAsset[];
+  output_asset_path: string | null;
+  output_logical_path: string | null;
+  output_thumb_url: string | null;
+  output_url: string | null;
+  raw_payload_captured: boolean;
+  request_payload?: Record<string, unknown> | null;
+  response_payload?: Record<string, unknown> | null;
+}
+
+export interface DebugProcessRow {
+  kind: 'usage_job' | 'agent_run' | 'token_usage';
+  id: string;
+  label: string | null;
+  handler: string | null;
+  provider?: string | null;
+  model?: string | null;
+  frame_id?: string | null;
+  beat_id?: string | null;
+  asset_id?: string | null;
+  status: string | null;
+  error_type?: string | null;
+  error_message?: string | null;
+  duration_ms?: number | null;
+  latency_ms?: number | null;
+  prompt_chars?: number | null;
+  response_chars?: number | null;
+  parse_success?: boolean | null;
+  parse_success_rate?: number | null;
+  self_check_score?: number | null;
+  prompt_version_hash?: string | null;
+  token_usage?: Record<string, unknown> | null;
+  metadata?: Record<string, unknown> | null;
+  input_tokens?: number | null;
+  output_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  cached_input_tokens?: number | null;
+  total_tokens?: number | null;
+  cost_usd?: number | null;
+  estimated_cost_usd?: number | null;
+  provider_reported_cost_usd?: number | null;
+  cost_source?: 'provider_reported' | 'rate_card_estimate' | 'unavailable' | string;
+  created_at: string;
+}
+
+export interface DebugIoRow {
+  id: string;
+  job_key: string | null;
+  run_id: string | null;
+  correlation_id: string | null;
+  provider: string;
+  api_name: string | null;
+  method: string | null;
+  endpoint: string | null;
+  status_code: number | null;
+  success: boolean;
+  latency_ms: number | null;
+  request_id: string | null;
+  error_type: string | null;
+  error_message: string | null;
+  raw_payload_captured: boolean;
+  created_at: string;
+  request_payload?: Record<string, unknown> | null;
+  response_payload?: Record<string, unknown> | null;
+}
+
+/** Role tags from admin project_debug classify_debug_media_asset. */
+export type DebugMediaRole =
+  | 'build_up'
+  | 'photo_grid'
+  | 'variant'
+  | 'cast'
+  | 'prop'
+  | 'other';
+
+export interface DebugAssetRow {
+  id: string;
+  logical_path: string;
+  asset_kind: string;
+  file_name: string;
+  content_type: string | null;
+  byte_size: number | null;
+  created_at: string;
+  updated_at: string;
+  url: string | null;
+  thumb_url: string | null;
+  /** Studio-parity role for Phase-4 location media browser. */
+  media_role?: DebugMediaRole | string;
+  display_label?: string | null;
+  entity_id?: string | null;
+  cell_key?: string | null;
+}
+
+export interface DebugMediaSummary {
+  total: number;
+  build_up: number;
+  photo_grid: number;
+  variant: number;
+  cast: number;
+  prop: number;
+  other: number;
+}
+
+export interface DebugFrameRow {
+  frame_id: string;
+  image_path: string | null;
+  image_url: string | null;
+  image_thumb_url: string | null;
+  video_path: string | null;
+  video_url: string | null;
+  agent_run_count: number;
+  failed_agent_runs: number;
+  generation: {
+    api_call_id: string | null;
+    model: string | null;
+    success: boolean;
+    latency_ms: number | null;
+    error_type: string | null;
+    prompt_recorded: boolean;
+    created_at: string | null;
+  } | null;
+  created_at: string | null;
+}
+
+export interface ProjectDebugStageDetail {
+  stage: {
+    index: number;
+    key: string;
+    label: string;
+    cost_usd?: number;
+    token_count?: number;
+    token_call_count?: number;
+  };
+  ledger: LedgerRow[];
+  processes: DebugProcessRow[];
+  frames: DebugFrameRow[] | null;
+  io: { rows: DebugIoRow[]; total: number; limit: number; offset: number };
+  assets: DebugAssetRow[];
+  /** Role counts for media browser filters (Phase 4 location/cast/prop). */
+  media_summary?: DebugMediaSummary | null;
+  events: DebugEventRow[];
+  graph: {
+    snapshots: Record<string, unknown>[];
+    recent_ops: Record<string, unknown>[];
+  } | null;
+  workflow: {
+    stages: Record<string, unknown>[];
+    commits: Record<string, unknown>[];
+    anomalies: Record<string, unknown>[];
+    contract: { key: string; version: string; contract_hash: string };
+  };
+  payloads_included: boolean;
+  generated_at: string;
+}
+
+export async function fetchProjectDebug(
+  teamId: string,
+  projectId: string,
+  opts: AdminConsoleApiOptions,
+): Promise<ProjectDebugOverview> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/debug`,
+    opts,
+  );
+}
+
+export async function fetchProjectDebugStage(
+  teamId: string,
+  projectId: string,
+  stage: number,
+  opts: AdminConsoleApiOptions & { limit?: number; offset?: number },
+): Promise<ProjectDebugStageDetail> {
+  const params = new URLSearchParams();
+  if (opts.limit != null) params.set('limit', String(opts.limit));
+  if (opts.offset != null) params.set('offset', String(opts.offset));
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/debug/stage/${stage}${query}`,
+    opts,
+  );
+}
+
+export async function updateProjectDebugSettings(
+  teamId: string,
+  projectId: string,
+  payload: { suppress_capture?: boolean; purge_improvement_samples?: boolean },
+  opts: AdminConsoleApiOptions,
+): Promise<{ settings: DebugSettings; project_id: string }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/debug-settings`,
+    opts,
+    { method: 'PATCH', body: JSON.stringify(payload) },
+  );
+}
+
+export async function fetchProjectDebugMediaUrls(
+  teamId: string,
+  projectId: string,
+  paths: string[],
+  opts: AdminConsoleApiOptions,
+): Promise<{ urls: Record<string, { url: string; thumb_url: string }> }> {
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/debug/media-urls`,
+    opts,
+    { method: 'POST', body: JSON.stringify({ paths }) },
+  );
+}
+
+export interface ProjectReportResponse {
+  report: Record<string, unknown>;
+  download_url: string | null;
+  expires_in: number | null;
+  pdf_size_bytes: number;
+}
+
+export async function generateProjectReport(
+  teamId: string,
+  projectId: string,
+  opts: AdminConsoleApiOptions & { embedImages?: boolean },
+): Promise<ProjectReportResponse> {
+  const params = new URLSearchParams();
+  if (opts.embedImages === false) params.set('embed_images', 'false');
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(
+    `/api/team/${encodeURIComponent(teamId)}/admin/projects/${encodeURIComponent(projectId)}/report${query}`,
+    opts,
+    { method: 'POST' },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Finance — margins + CSV exports
+// ---------------------------------------------------------------------------
+
+export interface MarginDay {
+  day: string;
+  revenue_usd: number;
+  orders: number;
+  api_cost_usd: number;
+  infra_cost_usd: number;
+  margin_usd: number;
+  margin_pct: number | null;
+}
+
+export interface FinanceMarginsResponse {
+  from: string;
+  to: string;
+  daily: MarginDay[];
+  totals: {
+    revenue_usd: number;
+    orders: number;
+    api_cost_usd: number;
+    infra_cost_usd: number;
+    margin_usd: number;
+    margin_pct: number | null;
+  };
+  projects: {
+    project_id: string;
+    jobs_count: number;
+    total_tokens: number;
+    api_cost_usd: number;
+  }[];
+  generated_at: string;
+}
+
+export async function fetchFinanceMargins(
+  teamId: string,
+  opts: AdminConsoleApiOptions & { from?: string; to?: string },
+): Promise<FinanceMarginsResponse> {
+  const params = new URLSearchParams();
+  if (opts.from) params.set('from', opts.from);
+  if (opts.to) params.set('to', opts.to);
+  const query = params.toString() ? `?${params.toString()}` : '';
+  return request(`/api/team/${encodeURIComponent(teamId)}/admin/finance/margins${query}`, opts);
+}
+
+export type FinanceReportKind = 'costs' | 'revenue' | 'margins' | 'usage';
+
+export async function downloadFinanceCsv(
+  teamId: string,
+  report: FinanceReportKind,
+  opts: AdminConsoleApiOptions & { from?: string; to?: string },
+): Promise<void> {
+  const params = new URLSearchParams({ report });
+  if (opts.from) params.set('from', opts.from);
+  if (opts.to) params.set('to', opts.to);
+  const res = await fetch(
+    `/api/team/${encodeURIComponent(teamId)}/admin/finance/export?${params.toString()}`,
+    { headers: { Authorization: `Bearer ${opts.accessToken}` }, signal: opts.signal },
+  );
+  if (!res.ok) throw new Error(`Finance export failed (${res.status})`);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `finance-${report}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }

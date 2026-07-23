@@ -1,0 +1,89 @@
+{
+  "$schema": "urn:spatiallang:schema:rule-contracts:0.1.1",
+  "format": "spatiallang-rule-contracts",
+  "formatVersion": "0.1.1",
+  "status": "published",
+  "normativeDecisions": ["ND-001", "ND-004", "ND-005", "ND-006", "ND-007"],
+  "storeyHeightM": 3,
+  "rules": {
+    "hs": {
+      "id": "rule.building.shared",
+      "callParameters": {
+        "rm": { "type": "integer", "min": 0, "max": 24, "default": 1 },
+        "kit": { "type": "integer", "min": 0, "max": 4, "default": 0 },
+        "liv": { "type": "integer", "min": 0, "max": 4, "default": 0 },
+        "bth": { "type": "integer", "min": 0, "max": 8, "default": 0 },
+        "bath": { "type": "enum", "values": ["auto"], "optional": true },
+        "off": { "type": "integer", "min": 0, "max": 8, "default": 0 },
+        "story": { "type": "integer", "min": 1, "max": 12, "default": 1 },
+        "apt": { "type": "enum", "values": ["yes", "no"], "default": "no" }
+      },
+      "suffixOperators": {
+        "storiesUp": { "form": "^N", "meaning": "total-above-ground-stories", "min": 1, "max": 12 },
+        "storiesDown": { "form": "vN", "meaning": "basement-levels", "min": 1, "max": 6 }
+      },
+      "modifiers": ["*", "anchor", "seed", "dn"],
+      "rejectUnknownCallParameters": true,
+      "conflict": {
+        "storyAndCaret": "reject-unless-equal"
+      }
+    },
+    "city": {
+      "id": "rule.city.settlement",
+      "callParameters": {
+        "pop": { "type": "integer", "min": 1, "max": 100000000, "optional": true },
+        "hs": { "type": "integer", "min": 0, "max": 80, "default": 8 },
+        "sy": { "type": "integer", "min": 0, "max": 40, "default": 0 },
+        "pz": { "type": "integer", "min": 0, "max": 12, "default": 1 },
+        "dn": { "type": "integer", "min": 0, "max": 20, "default": 6 },
+        "fill": { "type": "integer", "min": 0, "max": 3, "optional": true },
+        "morph": { "type": "enum", "values": ["auto", "rural", "suburban", "urban"], "default": "auto" },
+        "seed": { "type": "integer", "min": 0, "max": 9007199254740991, "optional": true }
+      },
+      "suffixOperators": {},
+      "modifiers": ["*", "anchor", "seed", "dn"],
+      "rejectUnknownCallParameters": true
+    },
+    "stl": {
+      "id": "assembly.settlement.population",
+      "callParameters": {
+        "pop": { "type": "integer", "min": 1, "max": 100000000, "required": true },
+        "hs": { "type": "integer", "min": 0, "max": 80, "optional": true },
+        "sy": { "type": "integer", "min": 0, "max": 40, "optional": true },
+        "pz": { "type": "integer", "min": 0, "max": 12, "optional": true },
+        "dn": { "type": "integer", "min": 0, "max": 20, "optional": true },
+        "fill": { "type": "integer", "min": 0, "max": 3, "optional": true },
+        "morph": { "type": "enum", "values": ["auto", "rural", "suburban", "urban"], "default": "auto" },
+        "seed": { "type": "integer", "min": 0, "max": 9007199254740991, "optional": true }
+      },
+      "suffixOperators": {},
+      "modifiers": ["*", "anchor", "seed", "dn"],
+      "rejectUnknownCallParameters": true
+    },
+    "path": {
+      "id": "rule.path.spline",
+      "callParameters": {
+        "rd": { "type": "reference-or-spline", "optional": true },
+        "w": { "type": "number", "min": 0.5, "max": 40, "default": 3, "optional": true }
+      },
+      "positional": {
+        "max": 1,
+        "kinds": ["spline", "reference"]
+      },
+      "suffixOperators": {},
+      "modifiers": ["*", "anchor", "seed", "dn"],
+      "rejectUnknownCallParameters": true,
+      "anchors": ["rd", "geo"]
+    }
+  },
+  "globalModifiers": {
+    "*": { "meaning": "autofill-furniture-or-detail" },
+    "anchor": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$" },
+    "dn": { "type": "integer", "min": 0, "max": 20 },
+    "seed": { "type": "integer", "min": 0 }
+  },
+  "extensions": {
+    "prefix": "x-",
+    "lowRamProfile": "reject-unknown"
+  }
+}

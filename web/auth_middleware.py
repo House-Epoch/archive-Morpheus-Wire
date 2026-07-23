@@ -28,10 +28,24 @@ class SupabaseAuthTransientError(RuntimeError):
 
 def bearer_token_from_request(request: Request | WebSocket) -> str | None:
     authorization = request.headers.get("authorization", "")
-    if not authorization.lower().startswith("bearer "):
-        query_token = request.query_params.get("access_token")
-        return query_token.strip() or None if query_token else None
-    return authorization.split(" ", 1)[1].strip() or None
+    if authorization.lower().startswith("bearer "):
+        return authorization.split(" ", 1)[1].strip() or None
+
+    # Browser WebSockets cannot attach an Authorization header. Accept the
+    # credential as a non-negotiated offered subprotocol so it stays out of
+    # the URL (and therefore out of connection-error messages). The gateway
+    # negotiates only ``morpheuswire-v1``; this value is used for auth only.
+    offered_protocols = request.headers.get("sec-websocket-protocol", "")
+    protocol_prefix = "morpheuswire-bearer."
+    for offered in offered_protocols.split(","):
+        candidate = offered.strip()
+        if candidate.startswith(protocol_prefix):
+            token = candidate[len(protocol_prefix) :].strip()
+            if token:
+                return token
+
+    query_token = request.query_params.get("access_token")
+    return query_token.strip() or None if query_token else None
 
 
 access_token_from_request = bearer_token_from_request

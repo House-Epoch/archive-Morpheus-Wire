@@ -11,7 +11,10 @@ import socket
 import subprocess
 import sys
 import time
+import uuid
+import hashlib
 from contextlib import suppress
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable, TypeVar
@@ -64,8 +67,8 @@ from pipeline.rep_health_coordinator import (  # noqa: E402
     modulate_local_breaker,
     publish_health_signal,
 )
-from pipeline.orchestrator import ORCHESTRATOR_PATH  # noqa: E402
-from core.morpheuswire_contracts import normalize_frame_budget  # noqa: E402
+from pipeline.ensemble.spec import PIPELINE_OPERATIONS  # noqa: E402
+from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -150,8 +153,9 @@ MID_PHASE_SYNC_INTERVAL_SECONDS = float(
 # under Supabase's 1 MiB row limit on long projects (hundreds of frames).
 MAX_COMPLETED_ITEMS = int(os.getenv("MORPHEUSWIRE_WORKER_CHECKPOINT_HISTORY") or "200")
 FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED = str(
-    os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS") or "1"
+    os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS") or "0"
 ).strip().lower() not in {"0", "false", "no", "off"}
+IMPROVEMENT_POLICY_VERSION = "improvement-v1"
 
 
 def _parse_int_set_csv(raw: str, *, default: set[int]) -> set[int]:
@@ -187,13 +191,36 @@ STALE_RUNNING_REPAIR_LIMIT = max(
     1,
     int(os.getenv("MORPHEUSWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
 )
+# Default 10 min for most phases. Phase 5 (script / scene-beat authoring) is a
+# long single LLM stretch — UI advertises ~10–30 min — so its default is 35 min
+# unless MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS overrides everything.
 STUCK_PROGRESS_REQUEUE_SECONDS = max(
     0.0,
     float(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
 )
+STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5 = max(
+    0.0,
+    float(
+        os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5")
+        or os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS")
+        or "2100"
+    ),
+)
 STUCK_PROGRESS_PHASES = _parse_int_set_csv(
     os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_PHASES") or "3,4,5,6",
     default={3, 4, 5, 6},
+)
+STUCK_PROGRESS_RECOVERY_LIMIT = max(
+    0,
+    int(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_RECOVERY_LIMIT") or "2"),
+)
+STUCK_PROGRESS_REQUEUE_DELAY_SECONDS = max(
+    10.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_DELAY_SECONDS") or "30"),
+)
+ARTIFACT_PROGRESS_PROBE_INTERVAL_SECONDS = max(
+    1.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_ARTIFACT_PROGRESS_PROBE_INTERVAL_SECONDS") or "5"),
 )
 
 
@@ -220,7 +247,7 @@ def _build_worker_name() -> str:
         suffix_parts.append(replica[:8])
     try:
         host = socket.gethostname()
-    except Exception:  # pragma: no cover - hostile container fs
+    except Exception:  # pragma: no cover - hostile container fs  # noqa: bare-except-ok
         host = ""
     if host:
         suffix_parts.append(host)
@@ -246,17 +273,13 @@ WORKER_ORIGIN = str(
         else "deploy-hermetic-v2"
     )
 )
-WORKER_BUILD_REVISION = (
-    str(
-        os.getenv("MORPHEUSWIRE_BUILD_REVISION")
-        or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-        or os.getenv("GIT_COMMIT_SHA")
-        or os.getenv("SOURCE_COMMIT")
-        or os.getenv("RAILWAY_DEPLOYMENT_ID")
-        or ""
-    ).strip()[:12]
-    or "dev"
+from persistence.pipeline_jobs import (  # noqa: E402
+    _current_service_build_revision as _resolve_service_build_revision,
 )
+
+# Git SHAs only — shared helper rejects Railway deployment IDs that would
+# pin queue jobs to a single service and block the peer from claiming.
+WORKER_BUILD_REVISION = _resolve_service_build_revision()
 LOGGER = configure_logging("morpheuswire-worker")
 _T = TypeVar("_T")
 _TRANSIENT_SUPABASE_STATUS_CODES = {500, 502, 503, 504, 520, 521, 522, 523, 524}
@@ -270,7 +293,7 @@ _TRANSIENT_SUPABASE_STATUS_RE = re.compile(
 # this worker with [cid=<uuid>] while a job is active, so an operator who
 # found a truncated pipeline_events row in the UI can `grep <id>` the Railway
 # worker stdout log and reconstruct the full trace. No-op while idle (empty
-# ContextVar passes through unchanged). See docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md §1.3.
+# ContextVar passes through unchanged). See docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md §1.3.
 install_correlation_log_filter(logging.getLogger())
 
 from persistence import get_persistence_client
@@ -672,6 +695,7 @@ from core.usage_tracking import (
 )
 from observability.api_call_logger import activate_full_pipeline_observability
 from web.workspace_api import pipeline_runtime_progress
+from web.workspace_phase_status import _status_from_phase_files
 
 
 async def sync_graph_snapshot_to_local(
@@ -682,10 +706,10 @@ async def sync_graph_snapshot_to_local(
     force: bool = True,
 ) -> bool:
     """Pull the latest `morpheuswire_project_graph_snapshots` row for project_id
-    and write its payload atomically to `<project_dir>/graph/narrative_graph.json`.
+    and write its payload atomically to local graph files (v5 + legacy).
 
-    Mission B / Fix 7 polish (see docs/inspections/
-    graph_state_persistence_2026-04-23.md §5 / Fix 7). After the worker
+    The workflow ledger and graph snapshot contract is defined in
+    docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md. After the worker
     `hydrate_project_tree` call, the asset-row download may give us a stale
     copy of the graph if the most recent `tree_sync` had not yet finished
     uploading individual files. The snapshot table is always written in the
@@ -698,7 +722,9 @@ async def sync_graph_snapshot_to_local(
     """
     if persistence is None:
         return False
-    graph_path = project_dir / "graph" / "narrative_graph.json"
+    from persistence.graph_snapshots import write_local_graph_files
+
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
     try:
         snapshot = await persistence.fetch_graph_snapshot(project_id)
     except Exception as exc:  # pragma: no cover - network/transient
@@ -731,29 +757,15 @@ async def sync_graph_snapshot_to_local(
         )
         return False
 
-    # Atomic write — temp+rename; never leave a partial file behind on error.
+    # Atomic dual-write (v5 + legacy) via shared helper.
     try:
-        graph_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = graph_path.with_suffix(graph_path.suffix + ".tmp")
-        try:
-            tmp_path.write_text(
-                json.dumps(graph_payload, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            os.replace(tmp_path, graph_path)
-        finally:
-            # Clean up the temp if the rename never happened (e.g. disk full
-            # mid-write). os.replace is atomic on POSIX so this is rare.
-            if tmp_path.exists():
-                with suppress(OSError):
-                    tmp_path.unlink()
-    except Exception as exc:
+        written = write_local_graph_files(project_dir, graph_payload)
+    except Exception as exc:  # pragma: no cover
         log_event(
             LOGGER,
             logging.WARNING,
             "worker_graph_snapshot_write_failed",
             project_id=project_id,
-            graph_path=str(graph_path),
             error_type=type(exc).__name__,
             error=str(exc)[:200],
         )
@@ -764,7 +776,7 @@ async def sync_graph_snapshot_to_local(
         logging.INFO,
         "worker_graph_snapshot_hydrated",
         project_id=project_id,
-        graph_path=str(graph_path),
+        graph_path=str(written),
         checksum=str(snapshot.get("graph_checksum") or "")[:16],
         forced=bool(force),
     )
@@ -937,7 +949,7 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
 
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return target_phase, 5, f"Running pipeline phase {target_phase}"
 
     details = pipeline_runtime_progress(project_dir, manifest, target_phase)
@@ -948,18 +960,178 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
     )
 
 
-def _build_pipeline_command(project_id: str, target_phase: int, *, skeleton_only: bool = False) -> list[str]:
-    cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
+def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
+    """Derive the Studio listing checkpoint from the completed project state."""
+    manifest = _read_json_file(project_dir / "project_manifest.json")
+    if not manifest:
+        return {}
+    try:
+        status, progress = _status_from_phase_files(project_dir, manifest)
+    except Exception as exc:  # pragma: no cover - defensive completion path
+        log_exception(
+            LOGGER,
+            "worker_project_listing_status_derivation_failed",
+            exc,
+            project_id=project_dir.name,
+        )
+        return {}
+    return {
+        "status": str(status or "").strip(),
+        "progress": max(0, min(100, int(progress))),
+    }
+
+
+async def _auto_chain_stage2_reference_build(
+    persistence: Any,
+    *,
+    project_id: str,
+    project_dir: Path,
+    parent_job: dict[str, Any] | None = None,
+) -> None:
+    """Queue ``reference_build`` after successful ``preproduction_build``.
+
+    Northstar Stage 2 is spatial + reference images with a single human wait
+    after references. The legacy ``entity_review`` park is skipped; we soft-
+    stamp ``preAssetsApprovedAt`` when a workspace approvals file exists and
+    enqueue the render job immediately.
+    """
+    parent = parent_job if isinstance(parent_job, dict) else {}
+    owner_user_id = str(parent.get("owner_user_id") or "").strip() or None
+    owner_email = str(parent.get("owner_email") or "").strip() or None
+    # Soft entity stamp for older clients / approval ladders that still look
+    # for preAssetsApprovedAt (not a blocking human gate).
+    try:
+        from web.workspace_state import load_workspace_state, save_workspace_state
+
+        state = load_workspace_state(project_dir)
+        approvals = dict(state.get("approvals") or {})
+        if not str(approvals.get("preAssetsApprovedAt") or "").strip():
+            approvals["preAssetsApprovedAt"] = _utc_iso()
+            state["approvals"] = approvals
+            save_workspace_state(project_dir, state)
+    except Exception as stamp_exc:  # noqa: BLE001
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_stage2_soft_entity_stamp_failed",
+            project_id=project_id,
+            error_type=type(stamp_exc).__name__,
+            error=str(stamp_exc)[:200],
+        )
+    payload = {
+        "phaseNumbers": [4],
+        "worker_origin": WORKER_ORIGIN,
+        "auto_chained_from": "preproduction_build",
+        "stage2_single_wait": True,
+    }
+    await persistence.update_pipeline_job(
+        project_id=project_id,
+        job_key="reference_build",
+        status="queued",
+        progress=0,
+        message="Stage 2 auto-chain: rendering cast, prop, and location references",
+        active_phase=4,
+        target_phase=4,
+        payload=payload,
+        worker_name=None,
+        owner_user_id=owner_user_id,
+        owner_email=owner_email,
+    )
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_stage2_reference_auto_chained",
+        project_id=project_id,
+        job_key="reference_build",
+    )
+
+
+async def _sync_completed_project_listing(
+    persistence: Any,
+    project_id: str,
+    project_dir: Path,
+) -> dict[str, Any]:
+    """Persist the post-completion Studio checkpoint without failing the job.
+
+    The queue row is the execution truth, but the Studio project list reads
+    ``user_projects``. Keep the listing in sync after terminal success while
+    allowing a transient listing write failure to leave the already-complete
+    pipeline job terminal and diagnosable.
+    """
+    fields = _completed_project_listing_fields(project_dir)
+    if not fields.get("status"):
+        return {}
+    updater = getattr(persistence, "update_user_project_listing_fields", None)
+    if not callable(updater):
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "worker_project_listing_sync_unavailable",
+            project_id=project_id,
+        )
+        return {}
+    try:
+        await updater(project_id, fields)
+    except Exception as exc:  # pragma: no cover - transient Supabase failure
+        log_exception(
+            LOGGER,
+            "worker_project_listing_sync_failed",
+            exc,
+            project_id=project_id,
+            status=fields["status"],
+            progress=fields["progress"],
+        )
+        return {}
+    log_event(
+        LOGGER,
+        logging.INFO,
+        "worker_project_listing_synchronized",
+        project_id=project_id,
+        status=fields["status"],
+        progress=fields["progress"],
+    )
+    return fields
+
+
+def _build_pipeline_command(
+    project_id: str,
+    target_phase: int,
+    *,
+    project_dir: Path | None = None,
+    skeleton_only: bool = False,
+    operation: str = "",
+) -> list[str]:
+    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json") if project_dir else {}
+    command = [
+        sys.executable,
+        "-m",
+        "pipeline.ensemble.worker_bridge",
+        "--project-dir",
+        str(project_dir),
+        "--project-id",
+        project_id,
+        "--target-phase",
+        str(target_phase),
+    ]
+    if operation in PIPELINE_OPERATIONS:
+        command.extend(["--operation", operation])
     if skeleton_only:
-        cmd.extend(["--phase", "1", "--skeleton-only"])
-    elif target_phase in {3, 4}:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    elif target_phase >= 5:
-        cmd.extend(["--phase", str(target_phase)])
-    else:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    cmd.append("--live")
-    return cmd
+        command.append("--skeleton-only")
+    if target_phase == 6:
+        # Same per-scope flags as web/sidecar_pipeline_jobs: video scopes
+        # keep the export step, the comic scope schedules the pages render
+        # (and comic export). Missing graph defaults the primary to film.
+        from pipeline.ensemble.media_plan import VIDEO_RENDER_SCOPES
+        from pipeline.project_runtime_config import active_project_scopes
+
+        graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json") if project_dir else {}
+        project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+        scopes = set(active_project_scopes(config, str(project.get("scope") or "")))
+        if VIDEO_RENDER_SCOPES & scopes:
+            command.append("--compat-through-export")
+        if "comic" in scopes:
+            command.append("--comic-pages")
+    return command
 
 
 def _read_json_file(path: Path) -> dict[str, Any]:
@@ -967,77 +1139,153 @@ def _read_json_file(path: Path) -> dict[str, Any]:
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         return {}
     return data if isinstance(data, dict) else {}
 
 
-def _worker_project_frame_budget(project_dir: Path) -> int | None:
-    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
-    manifest = _read_json_file(project_dir / "project_manifest.json")
-    raw = (
-        config.get("frameBudget")
-        or config.get("frame_budget")
-        or manifest.get("frameBudget")
-        or manifest.get("frame_budget")
-    )
-    if raw in (None, "", []):
-        return None
-    try:
-        return normalize_frame_budget(raw)
-    except ValueError:
-        return None
+def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
+    """Return durable artifact evidence for a running media phase.
+
+    Markers are the fastest signal, but they are not the only signal: native
+    handlers can be inside a provider call while already-written files are the
+    only observable progress. This bounded, phase-specific probe gives the
+    watchdog an independent semantic signal and survives a marker regression.
+    """
+    graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
+    expected_paths: list[str] = []
+    recorded_paths: set[str] = set()
+    if target_phase == 3:
+        expected_paths.append("graph/narrative_graph.v5.json")
+    elif target_phase == 4:
+        for cast in graph.get("cast") or []:
+            if not isinstance(cast, dict):
+                continue
+            cast_id = str(cast.get("cast_id") or cast.get("castId") or "").strip()
+            states = cast.get("states") if isinstance(cast.get("states"), list) else []
+            if cast_id:
+                expected_paths.append(f"cast/composites/{cast_id}_ref.png")
+                if states and isinstance(states[0], dict):
+                    recorded_paths.update(str(item) for item in states[0].get("reference_artifact_ids") or [])
+                for state in states[1:]:
+                    if isinstance(state, dict):
+                        state_id = str(state.get("state_id") or state.get("stateId") or "").strip()
+                        age_id = str(state.get("age_id") or state.get("ageId") or "").strip()
+                        if state_id:
+                            if age_id and age_id != "default":
+                                expected_paths.append(f"cast/variants/{cast_id}_{age_id}_{state_id}.png")
+                            else:
+                                expected_paths.append(f"cast/variants/{cast_id}_{state_id}.png")
+                            recorded_paths.update(str(item) for item in state.get("reference_artifact_ids") or [])
+        for prop in graph.get("props") or []:
+            if isinstance(prop, dict):
+                prop_id = str(prop.get("prop_id") or prop.get("propId") or "").strip()
+                if prop_id:
+                    expected_paths.append(f"props/generated/{prop_id}.png")
+                    states = prop.get("states") if isinstance(prop.get("states"), list) else []
+                    if states and isinstance(states[0], dict):
+                        recorded_paths.update(str(item) for item in states[0].get("reference_artifact_ids") or [])
+        for location in graph.get("locations") or []:
+            if isinstance(location, dict):
+                location_id = str(location.get("location_id") or location.get("locationId") or "").strip()
+                if location_id:
+                    expected_paths.append(f"locations/primary/{location_id}.png")
+                    spatial = location.get("spatial") if isinstance(location.get("spatial"), dict) else {}
+                    recorded_paths.update(str(item) for item in spatial.get("grid_artifact_ids") or [])
+    elif target_phase == 5:
+        for beat in graph.get("beats") or []:
+            if not isinstance(beat, dict):
+                continue
+            slot = beat.get("timeline_slot") or beat.get("timelineSlot") or {}
+            for frame in (slot.get("frames") or []) if isinstance(slot, dict) else []:
+                if isinstance(frame, dict):
+                    frame_id = str(frame.get("frame_id") or frame.get("frameId") or "").strip()
+                    if frame_id:
+                        expected_paths.append(f"frames/composed/{frame_id}_gen.png")
+                        recorded = str(frame.get("image_artifact_id") or frame.get("imageArtifactId") or "").strip()
+                        if recorded:
+                            recorded_paths.add(recorded)
+    elif target_phase >= 6:
+        for clip in graph.get("video_clips") or []:
+            if isinstance(clip, dict):
+                artifact = str(clip.get("video_artifact_id") or clip.get("videoArtifactId") or "").strip()
+                hero = str(clip.get("hero_frame_id") or clip.get("heroFrameId") or "").strip()
+                if artifact:
+                    recorded_paths.add(artifact)
+                if hero:
+                    expected_paths.append(f"video/clips/{hero}.mp4")
+
+    expected_paths = list(dict.fromkeys(expected_paths))
+    done = 0
+    bytes_total = 0
+    latest_mtime_ns = 0
+    expected_absolute = {project_dir / relative for relative in expected_paths}
+    for relative in expected_paths:
+        path = project_dir / relative
+        if not path.is_file() and relative not in recorded_paths:
+            continue
+        done += 1
+        try:
+            if path.is_file():
+                stat = path.stat()
+                bytes_total += int(stat.st_size)
+                latest_mtime_ns = max(latest_mtime_ns, int(stat.st_mtime_ns))
+        except OSError:
+            continue
+
+    roots = {
+        3: ("graph",),
+        4: ("cast", "props", "locations"),
+        5: ("frames/composed",),
+        6: ("video/clips",),
+    }.get(target_phase, ())
+    file_count = 0
+    for root in roots:
+        directory = project_dir / root
+        if not directory.is_dir():
+            continue
+        try:
+            for path in directory.rglob("*"):
+                if not path.is_file() or path.name.startswith((".", "tmp", ".tmp")):
+                    continue
+                file_count += 1
+                stat = path.stat()
+                bytes_total += int(stat.st_size) if path not in expected_absolute else 0
+                latest_mtime_ns = max(latest_mtime_ns, int(stat.st_mtime_ns))
+        except OSError:
+            continue
+    return {
+        "phase": int(target_phase),
+        "done": done,
+        "expected": len(expected_paths),
+        "fileCount": file_count,
+        "bytes": bytes_total,
+        "latestMtimeNs": latest_mtime_ns,
+    }
 
 
 def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
-    manifest_path = project_dir / "creative_output" / "manifest.md"
-    if manifest_path.exists() and manifest_path.stat().st_size > 0:
-        text = manifest_path.read_text(encoding="utf-8", errors="replace")
-        issues: list[str] = []
-        required_patterns = {
-            "///World": r"^///World\b",
-            "///Cast": r"^///Cast\b",
-            "///Location(s)": r"^///Locations?\b",
-            "///Prop(s)": r"^///Props?\b",
-            "///Beat(s)": r"^///Beats?\b",
-            "//:Frame(s)": r"^//:Frames?\b",
-        }
-        for label, pattern in required_patterns.items():
-            if not re.search(pattern, text, flags=re.MULTILINE):
-                issues.append(f"manifest.md missing {label} block")
-
-        frame_count = len(re.findall(r"^//:Frames?\b", text, flags=re.MULTILINE))
-        frame_budget = _worker_project_frame_budget(project_dir)
-        if frame_budget is not None and frame_count != frame_budget:
-            issues.append(
-                f"manifest.md has {frame_count} //:Frame blocks; expected exactly {frame_budget}"
-            )
-        return issues
-
-    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    if not skeleton_path.exists() or skeleton_path.stat().st_size == 0:
-        return ["outline_skeleton.md missing after Stage 1 success"]
-
-    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
-    issues: list[str] = []
-    frame_count = len(re.findall(r"^///FRAME:\s*", text, flags=re.MULTILINE))
-    if frame_count == 0:
-        issues.append("outline_skeleton.md has 0 ///FRAME tags")
-    frame_budget = _worker_project_frame_budget(project_dir)
-    if frame_budget is not None and frame_count != frame_budget:
-        issues.append(
-            f"outline_skeleton.md has {frame_count} ///FRAME tags; expected exactly {frame_budget}"
-        )
-
-    scene_count = len(re.findall(r"^///SCENE:\s*", text, flags=re.MULTILINE))
-    scene_map = _read_json_file(project_dir / "source_files" / "scene_map.json")
-    mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
-    mapped_scene_count = len(mapped_scenes) if isinstance(mapped_scenes, list) else 0
-    if mapped_scene_count and scene_count < mapped_scene_count:
-        issues.append(
-            f"outline_skeleton.md has {scene_count} ///SCENE tags; expected {mapped_scene_count} from scene_map.json"
-        )
-    return issues
+    # atom_outline / Stage 1 success = Story Atom 1–4 landed on graph-v5:
+    # schema v5 with at least one scene (scenes phase complete).
+    graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
+    if graph.get("schema_version") != 5:
+        return ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]
+    # NarrativeGraphV5 defines scenes as a list; any other shape is an
+    # invalid graph, not a countable scene collection.
+    scenes = graph.get("scenes")
+    scene_count = len(scenes) if isinstance(scenes, list) else 0
+    if scene_count == 0:
+        return [
+            "narrative_graph.v5.json has 0 scenes after atom_outline "
+            "(Story Atom stages world/story/enrich/scenes incomplete)"
+        ]
+    cast = graph.get("cast") if isinstance(graph.get("cast"), list) else []
+    locations = graph.get("locations") if isinstance(graph.get("locations"), list) else []
+    if not cast:
+        return ["atom_outline missing cast after Story Atom enrich"]
+    if not locations:
+        return ["atom_outline missing locations after Story Atom world/enrich"]
+    return []
 
 
 async def _current_job_row(persistence, project_id: str, job_key: str) -> dict | None:
@@ -1114,6 +1362,11 @@ def _safe_marker_int(value: str | None, default: int = 0) -> int:
 
 def _utc_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _utc_file_stamp() -> str:
+    # Filename-safe UTC stamp: ISO's colons are illegal in Windows paths.
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
 
 
 def _exception_chain(exc: BaseException) -> list[BaseException]:
@@ -1348,6 +1601,8 @@ class JobProgressState:
             "action": fields.get("action", ""),
             "model": fields.get("model", ""),
             "detail": fields.get("detail", ""),
+            "done": _safe_marker_int(fields.get("done"), 0),
+            "total": _safe_marker_int(fields.get("total"), 0),
             "startedAt": _utc_iso(),
         }
         self.dirty = True
@@ -1462,6 +1717,8 @@ class StuckProgressWatchdog:
             "status": str(value.get("status") or ""),
             "path": str(value.get("path") or ""),
             "attempts": value.get("attempts"),
+            "done": value.get("done"),
+            "total": value.get("total"),
         }
 
     def signature(
@@ -1490,6 +1747,7 @@ class StuckProgressWatchdog:
             "lastCompleted": self._stable_activity(payload.get("lastCompleted")),
             "completedCount": int(payload.get("completedCount") or 0),
             "failedCount": int(payload.get("failedCount") or 0),
+            "artifactProgress": payload.get("artifactProgress") if isinstance(payload, dict) else None,
         }
         return json.dumps(stable, sort_keys=True, separators=(",", ":"))
 
@@ -1573,12 +1831,16 @@ async def _stream_subprocess_output(
             event,
             project_id=project_id,
             job_key=job_key,
-            line=text,
+            # Subprocess output can contain authored text or provider bodies.
+            # Keep exact lines in the bounded in-memory tail for mechanical
+            # classification only; operational logs receive fingerprints.
+            line_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            line_chars=len(text),
         )
 
 
-_SIDECAR_READY_EVENT = "worker_sidecar_ready"
-_SIDECAR_UNREACHABLE_EVENT = "worker_sidecar_unreachable"
+# Event name strings are inlined at log_event call sites so the registry
+# scan in tests/test_event_name_registry.py can see them as literals.
 
 # Circuit breaker: after N consecutive failures with the same stderr
 # fingerprint the worker refuses to re-run the job. Three is deliberate —
@@ -1644,6 +1906,13 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
         stripped = re.sub(r"\b(?:PID|pid)[=:\s]+\d+\b", "<pid>", stripped)
         stripped = re.sub(r"0x[0-9a-fA-F]{6,}", "<hex>", stripped)
         stripped = re.sub(r"[A-Za-z]:\\[^\s]+|/[^\s]+/", "<path>/", stripped)
+        # Schema-validation errors quote the model's generated text and the
+        # offending float ('<prose…> is too long', '-1.2 is less than…'), so
+        # the same failure hashed differently every attempt and
+        # same_failure_count never advanced past 1 (2026-07-14 drive).
+        # Long quoted literals and float values are content, not shape.
+        stripped = re.sub(r"'[^']{12,}'", "'<str>'", stripped)
+        stripped = re.sub(r"-?\b\d+\.\d+\b", "<num>", stripped)
         stripped = stripped.strip()
         if stripped:
             normalised.append(stripped)
@@ -1664,7 +1933,7 @@ def _compute_stderr_signature(lines: list[str], *, width: int = 20) -> str:
 # tests/test_worker_failure_classification.py). The downstream consumers
 # (pipeline_jobs.payload.failure_cause + the morpheuswire_pipeline_events row
 # emitted at the failure site) use the bucket name verbatim. See
-# docs/inspections/graph_state_persistence_2026-04-23.md §5 Fix 3 + Fix 4.
+# docs/Architecture/PRODUCTION_OPERATIONS.md and the graph-v5 contract.
 #
 # Precedence is EXPLICIT and ORDERED: callers rely on pydantic_validation
 # winning over replicate_api when both signatures appear in the same stderr
@@ -2064,13 +2333,27 @@ def _extract_pydantic_failure_detail(
     return None
 
 
+@dataclass(frozen=True)
+class SidecarPreflightResult:
+    """Outcome of loopback sidecar preflight for operator telemetry."""
+
+    ready: bool
+    wait_ms: float
+    attempts: int
+    http_status: int | None = None
+    last_error: str | None = None
+    degraded: bool = False
+
+
 async def _wait_for_internal_sidecar(
     server_url: str,
     *,
     attempts: int = 40,
     delay_seconds: float = 1.0,
-) -> bool:
-    """Block until server.py's /health endpoint responds.
+    project_id: str | None = None,
+    job_key: str | None = None,
+) -> SidecarPreflightResult:
+    """Block until the co-located sidecar process answers on loopback.
 
     pipeline/orchestrator.py fans out to skills that POST to SW_SERVER_URL/internal/*.
     If we enter the pipeline before the sidecar is bound the first skill gets
@@ -2078,6 +2361,20 @@ async def _wait_for_internal_sidecar(
     full of red herrings. Poll briefly so the usual case (sidecar ready within
     2-3s of container start) proceeds silently, but surface a structured event
     when it really is down so the ops view makes the cause obvious.
+
+    Reachability contract (2026-07 live incident):
+    Sidecar ``GET /health`` is a *deep readiness* probe and returns **503**
+    when dependencies are degraded (e.g. missing
+    ``MORPHEUSWIRE_INTERNAL_SHARED_SECRET`` on Railway). Preflight previously
+    required ``response.is_success`` (2xx only), so a live uvicorn process
+    that returned 503 was reported as "sidecar unreachable" and every
+    skeleton_generation job failed. Preflight only needs the process to be
+    listening — any HTTP response (including 4xx/5xx) proves the bind is up.
+    Dependency readiness is the pipeline's problem after spawn.
+
+    Always emits ``worker_sidecar_preflight_wait`` with ``preflight_wait_ms``
+    so operators can tell "slot free but still waiting on sidecar" from a
+    true queue backlog.
 
     httpx timeout was raised 2.0s -> 5.0s after live evidence: a busy main
     sidecar (event loop saturated by concurrent workspace polls + per-project
@@ -2087,31 +2384,107 @@ async def _wait_for_internal_sidecar(
     unreachable. 5.0s fits the observed worst-case while still capping the
     total wait at ~3 minutes (40 × ≤ 5s).
     """
-    url = server_url.rstrip("/") + "/health"
+    # Normalize accidental 127.0.0.0 / localhost typos from env overrides.
+    normalized = str(server_url or "").strip().rstrip("/")
+    if "127.0.0.0" in normalized:
+        normalized = normalized.replace("127.0.0.0", "127.0.0.1")
+    url = normalized + "/health"
+    last_status: int | None = None
+    last_error: str | None = None
+    started = time.monotonic()
+    attempt_used = 0
+    degraded = False
     async with httpx.AsyncClient(timeout=5.0) as client:
         for attempt in range(1, attempts + 1):
+            attempt_used = attempt
             try:
                 response = await client.get(url)
-                if response.is_success:
-                    log_event(
-                        LOGGER,
-                        logging.INFO,
-                        _SIDECAR_READY_EVENT,
-                        sidecar_url=server_url,
-                        attempt=attempt,
-                    )
-                    return True
+                last_status = int(response.status_code)
+                degraded = not response.is_success
+                wait_ms = round((time.monotonic() - started) * 1000.0, 1)
+                # Any HTTP response means the process is bound and accepting
+                # connections. 2xx = fully ready; 503 degraded is still up.
+                log_event(
+                    LOGGER,
+                    logging.INFO if response.is_success else logging.WARNING,
+                    "worker_sidecar_ready",
+                    sidecar_url=normalized,
+                    attempt=attempt,
+                    http_status=last_status,
+                    degraded=degraded,
+                    preflight_wait_ms=wait_ms,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+                log_event(
+                    LOGGER,
+                    logging.INFO if wait_ms < 5000 else logging.WARNING,
+                    "worker_sidecar_preflight_wait",
+                    sidecar_url=normalized,
+                    attempt=attempt,
+                    http_status=last_status,
+                    degraded=degraded,
+                    preflight_wait_ms=wait_ms,
+                    ready=True,
+                    project_id=project_id,
+                    job_key=job_key,
+                )
+                return SidecarPreflightResult(
+                    ready=True,
+                    wait_ms=wait_ms,
+                    attempts=attempt,
+                    http_status=last_status,
+                    degraded=degraded,
+                )
             except Exception as exc:
+                last_error = f"{type(exc).__name__}: {exc}"
                 if attempt == attempts:
                     log_exception(
                         LOGGER,
-                        _SIDECAR_UNREACHABLE_EVENT,
+                        "worker_sidecar_unreachable",
                         exc,
-                        sidecar_url=server_url,
+                        sidecar_url=normalized,
                         attempts=attempts,
+                        last_status=last_status,
+                        preflight_wait_ms=round((time.monotonic() - started) * 1000.0, 1),
+                        project_id=project_id,
+                        job_key=job_key,
                     )
             await asyncio.sleep(delay_seconds)
-    return False
+    wait_ms = round((time.monotonic() - started) * 1000.0, 1)
+    log_event(
+        LOGGER,
+        logging.ERROR,
+        "worker_sidecar_unreachable",
+        sidecar_url=normalized,
+        attempts=attempts,
+        last_status=last_status,
+        last_error=last_error,
+        preflight_wait_ms=wait_ms,
+        project_id=project_id,
+        job_key=job_key,
+    )
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_sidecar_preflight_wait",
+        sidecar_url=normalized,
+        attempt=attempt_used,
+        http_status=last_status,
+        preflight_wait_ms=wait_ms,
+        ready=False,
+        last_error=last_error,
+        project_id=project_id,
+        job_key=job_key,
+    )
+    return SidecarPreflightResult(
+        ready=False,
+        wait_ms=wait_ms,
+        attempts=attempt_used or attempts,
+        http_status=last_status,
+        last_error=last_error,
+        degraded=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2142,9 +2515,9 @@ async def _wait_for_internal_sidecar(
 # LOCKED, then we increment attempt_count in a separate PATCH. Because only
 # one worker can hold the post-claim handle, the count cannot be double-
 # incremented. A DB-side solution (dedicated `attempt_count` int column +
-# `reclaim_after timestamptz`) would collapse this into one transaction — see
-# docs/inspections/reclaim_hardening_notes_2026-04-23.md for the ops
-# follow-up.
+# `reclaim_after timestamptz`) would collapse this into one transaction; the
+# operational retry policy is documented in
+# docs/Architecture/PRODUCTION_OPERATIONS.md.
 #
 # Fail-open: any JSONB read / Supabase PATCH failure during the policy check
 # treats the row as a fresh claim and lets it proceed. The point of the cap
@@ -2666,6 +3039,10 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
     Python worker sees it. Requeue with a cooldown window so a stale
     worker on the old revision does not immediately re-claim the same row
     and flood the event log with release events.
+
+    Operator visibility: job.message + pipeline_events carry an explicit
+    wait reason so the studio does not show a misleading
+    "Starting shortly — a worker slot is available" while claims thrash.
     """
     project_id = str(job.get("project_id") or "").strip()
     job_key = str(job.get("job_key") or job.get("id") or "").strip()
@@ -2676,22 +3053,35 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
     active_phase = int(job.get("active_phase") or target_phase or 0)
     payload = dict(job.get("payload") or {}) if isinstance(job.get("payload"), dict) else {}
     dispatch_revision = _job_dispatch_revision(job)
+    worker_revision = _normalise_revision(WORKER_BUILD_REVISION)
     release_payload = dict(payload)
+    # Drop the pin entirely. Keeping required_worker_revision == a web
+    # RAILWAY_DEPLOYMENT_ID that no worker will ever stamp causes infinite
+    # claim→release thrash while the UI says "slot available". Clear + short
+    # cooldown lets the *current* worker fleet run the job.
+    release_payload = _clear_dispatch_revision_metadata(release_payload)
     release_payload["stale_revision_claim_released_at"] = _utc_iso()
     release_payload["stale_revision_claim_released_by"] = WORKER_NAME
-    release_payload["stale_worker_revision"] = _normalise_revision(WORKER_BUILD_REVISION)
-    release_payload["required_worker_revision"] = dispatch_revision
+    release_payload["stale_worker_revision"] = worker_revision
+    release_payload["cleared_dispatch_revision"] = dispatch_revision or None
+    release_payload["wait_reason"] = "stale_revision_cleared"
+    cooldown_sec = min(15, int(_STALE_REVISION_RELEASE_COOLDOWN_SECONDS))
     eligible_at = (
         datetime.now(timezone.utc)
-        + timedelta(seconds=_STALE_REVISION_RELEASE_COOLDOWN_SECONDS)
+        + timedelta(seconds=cooldown_sec)
     ).isoformat()
+    operator_message = (
+        "Cleared stale build-revision pin "
+        f"(was {dispatch_revision or 'unknown'}; this worker {worker_revision or 'unknown'}) "
+        f"— requeued ~{cooldown_sec}s for any current worker. Not a free-slot delay."
+    )
     try:
         await persistence.update_pipeline_job(
             project_id=project_id,
             job_key=job_key,
             status="queued",
             progress=int(job.get("progress") or 0),
-            message="Queued for current worker revision",
+            message=operator_message,
             active_phase=active_phase,
             target_phase=target_phase,
             cancel_requested=False,
@@ -2708,7 +3098,7 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
             exc,
             project_id=project_id,
             job_key=job_key,
-            worker_revision=_normalise_revision(WORKER_BUILD_REVISION),
+            worker_revision=worker_revision,
             dispatch_revision=dispatch_revision,
         )
         return
@@ -2720,13 +3110,41 @@ async def _release_stale_revision_claim(persistence, job: dict) -> None:
         job_key=job_key,
         worker_name=WORKER_NAME,
         worker_origin=WORKER_ORIGIN,
-        worker_revision=_normalise_revision(WORKER_BUILD_REVISION),
+        worker_revision=worker_revision,
         dispatch_revision=dispatch_revision,
-        message=(
-            "Worker released a claimed job because the row was dispatched "
-            "by a different build revision."
-        ),
+        message=operator_message,
     )
+    # Canonical operator event name for feeds/search.
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_claim_released_stale_revision",
+        project_id=project_id,
+        job_key=job_key,
+        worker_name=WORKER_NAME,
+        worker_origin=WORKER_ORIGIN,
+        worker_revision=worker_revision,
+        dispatch_revision=dispatch_revision,
+        cooldown_seconds=cooldown_sec,
+        message=operator_message,
+    )
+    with suppress(Exception):
+        await persistence.append_pipeline_event(
+            project_id=project_id,
+            event="worker_claim_released_stale_revision",
+            level="warning",
+            job_key=job_key,
+            message=operator_message,
+            details={
+                "wait_reason": "stale_revision",
+                "dispatch_revision": dispatch_revision or None,
+                "worker_revision": worker_revision or None,
+                "worker_name": WORKER_NAME,
+                "worker_origin": WORKER_ORIGIN,
+                "cooldown_seconds": cooldown_sec,
+                "next_eligible_at": eligible_at,
+            },
+        )
 
 
 async def run_claimed_job(job: dict) -> None:
@@ -2790,12 +3208,11 @@ async def _run_claimed_job_with_usage(
     # this job so the next claim starts fresh. team_id is left unset —
     # UsageTracker.record_token_usage resolves it from project_id via
     # _team_for_project at write time.
-    raw_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
-    full_observability = await _job_full_observability_enabled(
+    capture_decision = await _job_improvement_capture_decision(
         persistence,
-        project_id=project_id,
-        payload=raw_payload,
+        owner_user_id=str(job.get("owner_user_id") or "").strip(),
     )
+    full_observability = bool(capture_decision.get("enabled"))
     with activate_usage_context(
         project_id=project_id,
         user_id=(str(job.get("owner_user_id") or "").strip() or None),
@@ -2807,6 +3224,8 @@ async def _run_claimed_job_with_usage(
         job_key=job_key,
         run_id=job_key,
         user_id=(str(job.get("owner_user_id") or "").strip() or None),
+        consent_event_id=str(capture_decision.get("consent_event_id") or "") or None,
+        policy_version=str(capture_decision.get("policy_version") or "") or None,
     ):
         await _run_claimed_job_body(
             job,
@@ -2815,6 +3234,7 @@ async def _run_claimed_job_with_usage(
             job_key,
             target_phase,
             full_observability_enabled=full_observability,
+            improvement_capture_decision=capture_decision,
         )
 
 
@@ -2867,69 +3287,156 @@ async def _append_worker_lifecycle_event(
                 await flush_result
 
 
-def _payload_requests_full_observability(payload: dict[str, Any]) -> bool:
-    truthy = {"1", "true", "yes", "on", "enabled"}
-    for key in (
-        "full_pipeline_observability",
-        "fullPipelineObservability",
-        "beta_observability_enabled",
-        "betaObservabilityEnabled",
-    ):
-        value = payload.get(key)
-        if value is True:
-            return True
-        if isinstance(value, str) and value.strip().lower() in truthy:
-            return True
-    return False
-
-
-def _beta_observability_row_active(row: dict[str, Any]) -> bool:
-    if not row.get("beta_observability_enabled"):
-        return False
-    expires_at = str(row.get("beta_observability_expires_at") or "").strip()
-    if not expires_at:
-        return True
-    try:
-        normalized = expires_at.replace("Z", "+00:00")
-        parsed = datetime.fromisoformat(normalized)
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc) > datetime.now(timezone.utc)
-    except Exception:
-        return False
-
-
-async def _job_full_observability_enabled(
+async def _job_improvement_capture_decision(
     persistence,
     *,
+    owner_user_id: str,
+) -> dict[str, Any]:
+    """Resolve raw improvement capture from user consent only.
+
+    Payload flags, project switches, and process environment variables are not
+    authorization. The database RPC is the source of truth for both the latest
+    event and the active beta_user grant.
+    """
+    decision: dict[str, Any] = {
+        "enabled": False,
+        "user_id": owner_user_id or None,
+        "consent_event_id": None,
+        "policy_version": IMPROVEMENT_POLICY_VERSION,
+    }
+    if not persistence or not owner_user_id:
+        return decision
+    try:
+        rows = await persistence.select_rows(
+            "morpheuswire_improvement_consent_events",
+            filters={
+                "user_id": f"eq.{owner_user_id}",
+                "order": "occurred_at.desc,created_at.desc",
+                "limit": "1",
+            },
+            columns="id,enabled,policy_version,occurred_at,created_at",
+        )
+        if not rows:
+            return decision
+        event = rows[0]
+        if event.get("enabled") is not True:
+            return decision
+        if str(event.get("policy_version") or "") != IMPROVEMENT_POLICY_VERSION:
+            return decision
+        event_id = str(event.get("id") or "").strip()
+        if not event_id:
+            return decision
+        allowed = await persistence.rpc(
+            "morpheuswire_improvement_capture_allowed",
+            {
+                "p_user_id": owner_user_id,
+                "p_consent_event_id": event_id,
+                "p_policy_version": IMPROVEMENT_POLICY_VERSION,
+            },
+        )
+        if allowed is True:
+            decision.update({"enabled": True, "consent_event_id": event_id})
+    except Exception as exc:  # noqa: BLE001 - capture fails closed
+        log_event(
+            LOGGER,
+            logging.WARNING,
+            "improvement_capture_decision_failed",
+            user_id=owner_user_id,
+            error_type=type(exc).__name__,
+        )
+    return decision
+
+
+async def _improvement_capture_still_allowed(persistence, decision: dict[str, Any]) -> bool:
+    if not decision.get("enabled"):
+        return False
+    try:
+        allowed = await persistence.rpc(
+            "morpheuswire_improvement_capture_allowed",
+            {
+                "p_user_id": decision.get("user_id"),
+                "p_consent_event_id": decision.get("consent_event_id"),
+                "p_policy_version": decision.get("policy_version"),
+            },
+        )
+        return allowed is True
+    except Exception:  # noqa: bare-except-ok
+        return False
+
+
+def _workflow_run_uuid(job: dict[str, Any], project_id: str, job_key: str) -> str:
+    candidate = str(job.get("id") or "").strip()
+    try:
+        return str(uuid.UUID(candidate))
+    except (ValueError, TypeError, AttributeError):
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, f"morpheuswire:{project_id}:{job_key}"))
+
+
+_UI_APPROVAL_COLUMN_MAP = {
+    "skeleton_approved_at": "skeletonApprovedAt",
+    "pre_assets_approved_at": "preAssetsApprovedAt",
+    "references_approved_at": "referencesApprovedAt",
+    "script_approved_at": "scriptApprovedAt",
+    "timeline_approved_at": "timelineApprovedAt",
+    "video_approved_at": "videoApprovedAt",
+}
+
+
+async def _hydrate_workspace_state_from_user_projects(
+    persistence: Any,
     project_id: str,
-    payload: dict[str, Any],
-) -> bool:
-    if os.getenv("MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY", "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-        "enabled",
-    }:
-        return True
-    if _payload_requests_full_observability(payload):
-        return True
-    for table in ("user_projects", "morpheuswire_projects"):
+    project_dir: Path,
+) -> None:
+    """Write durable checkpoint approvals from user_projects into the local
+    ui_workspace_state.json before the pipeline subprocess runs.
+
+    Queue-mode workers do not share a live sidecar filesystem, so the
+    ui_workspace_state.json written by the web runtime is not guaranteed to be
+    in the hydrated project tree. Without this overlay the pipeline's
+    sync_ui_approvals() sees no approvals and fails on the first gate check.
+    """
+    try:
+        rows = await persistence.select_rows(
+            "user_projects",
+            filters={"id": f"eq.{project_id}", "limit": "1"},
+            columns=",".join(_UI_APPROVAL_COLUMN_MAP.keys()),
+        )
+    except Exception as exc:
+        log_exception(
+            LOGGER,
+            "worker_workspace_state_db_read_failed",
+            exc,
+            project_id=project_id,
+        )
+        return
+    if not rows:
+        return
+    row = rows[0]
+    approvals: dict[str, str] = {}
+    for db_col, ui_key in _UI_APPROVAL_COLUMN_MAP.items():
+        value = row.get(db_col)
+        if value:
+            approvals[ui_key] = str(value)
+    if not approvals:
+        return
+    state_path = project_dir / "logs" / "ui_workspace_state.json"
+    existing: dict[str, Any] = {}
+    if state_path.is_file():
         try:
-            rows = await persistence.select_rows(
-                table,
-                filters={"id": f"eq.{project_id}", "limit": "1"},
-                columns=(
-                    "id,beta_observability_enabled,"
-                    "beta_observability_expires_at"
-                ),
-            )
-        except Exception:
-            rows = []
-        if rows and _beta_observability_row_active(rows[0]):
-            return True
-    return False
+            existing = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            existing = {}
+    if not isinstance(existing, dict):
+        existing = {}
+    existing_approvals = existing.get("approvals")
+    if not isinstance(existing_approvals, dict):
+        existing_approvals = {}
+    existing["approvals"] = {**existing_approvals, **approvals}
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    state_path.write_text(
+        json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
 
 
 async def _run_claimed_job_body(
@@ -2940,6 +3447,7 @@ async def _run_claimed_job_body(
     target_phase: int,
     *,
     full_observability_enabled: bool = False,
+    improvement_capture_decision: dict[str, Any] | None = None,
 ) -> None:
 
     # Attribution inputs for every LLM / Replicate call this job will make.
@@ -2948,7 +3456,32 @@ async def _run_claimed_job_body(
     # resolved from morpheuswire_projects. Missing fields stay None and the
     # downstream writes will still succeed (with null attribution) rather
     # than blocking job execution.
+    #
+    # Also resolve layout: Studio/gateway authorize media spend under
+    # PROJECTS_ROOT/{owner}/{project_id}. If the claimed row still has a
+    # null owner (older enqueue paths), fall back to user_projects so the
+    # worker hydrates the same tree the UI just authorized against.
     owner_user_id = str(job.get("owner_user_id") or "").strip() or None
+    if not owner_user_id and persistence is not None:
+        try:
+            fallback = await persistence._project_owner_fallback(project_id)
+        except Exception as exc:  # pragma: no cover - best-effort
+            log_exception(
+                LOGGER,
+                "worker_owner_fallback_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+            )
+            fallback = None
+        if isinstance(fallback, dict):
+            owner_user_id = str(fallback.get("owner_user_id") or "").strip() or None
+            if owner_user_id:
+                job["owner_user_id"] = owner_user_id
+            owner_email_fb = str(fallback.get("owner_email") or "").strip() or None
+            if owner_email_fb and not str(job.get("owner_email") or "").strip():
+                job["owner_email"] = owner_email_fb
     job_started_at = _job_started_at(job)
 
     # Circuit breaker: refuse to spawn the subprocess if this (project, job_key)
@@ -3047,7 +3580,7 @@ async def _run_claimed_job_body(
     if tracker is not None:
         try:
             resolved_team_id = await tracker._team_for_project(project_id)  # noqa: SLF001
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             resolved_team_id = None
     usage_handle = None
     if tracker is not None:
@@ -3084,7 +3617,30 @@ async def _run_claimed_job_body(
             "claimed_by": str(job.get("claimed_by") or job.get("worker_name") or ""),
         },
     )
-    project_dir = await persistence.hydrate_project_tree(project_id, PROJECTS_DIR)
+    # Match gateway layout when the job carries an owner: hydrate into
+    # PROJECTS_ROOT/{owner_user_id}/{project_id} so web + worker share one tree
+    # and Supabase assets land where Studio resolves the project.
+    owner_for_layout = str(job.get("owner_user_id") or "").strip()
+    hydrate_root = (PROJECTS_DIR / owner_for_layout) if owner_for_layout else PROJECTS_DIR
+    project_dir = await persistence.hydrate_project_tree(
+        project_id, hydrate_root, force_refresh=True
+    )
+    try:
+        await _hydrate_workspace_state_from_user_projects(
+            persistence, project_id, project_dir
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # The job can still run — sync_ui_approvals may fail a gate later —
+        # but the hydration failure must stay diagnosable.
+        log_exception(
+            LOGGER,
+            "worker_workspace_state_hydration_failed",
+            exc,
+            project_id=project_id,
+            job_key=job_key,
+        )
     # Clear stale pipeline invalidations for phases this job will rebuild.
     # Without this, `pipeline_runtime_progress` snaps `active_phase` back to
     # the earliest dirty phase (e.g. phase 4) even while the subprocess is
@@ -3177,6 +3733,25 @@ async def _run_claimed_job_body(
     # layer was retired in step 5.
     env["MORPHEUSWIRE_APP_ROOT"] = str(APP_DIR)
     env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(PROJECTS_DIR)
+    # Product visual standards for location grids + frame cam previs (Phase 4/5).
+    # setdefault so operator/Railway overrides still win when explicitly set.
+    env.setdefault("MORPHEUSWIRE_LOCATION_GRID_MODE", "shot_spectrum_3x3")
+    # Northstar: spatial is optional / default OFF. Location grids use base +
+    # dual exterior/interior sheets without Media3D previs unless the operator
+    # opts in (PREFERRED_SPATIAL=1 + LOCATION_PREVIS=solid_lit).
+    env.setdefault("MORPHEUSWIRE_LOCATION_PREVIS", "off")
+    env.setdefault("MORPHEUSWIRE_LOCATION_PROMPT_DENSITY", "skeleton_first")
+    env.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
+    env.setdefault("MORPHEUSWIRE_PREFERRED_SPATIAL", "0")
+    env.setdefault("MORPHEUSWIRE_NATIVE3D_REQUIRED", "0")
+    env.setdefault("MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED", "1")
+    env.setdefault("MORPHEUSWIRE_WORKFLOW_LEDGER", "shadow")
+    env.setdefault("MORPHEUSWIRE_GRAPH_SCHEMA", "5")
+    # Frame spatial refs only required when preferred spatial is on.
+    env.setdefault("MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", "0")
+    env.setdefault("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "0")
+    env.setdefault("MORPHEUSWIRE_PRIOR_FRAME_REF", "0")
+    env.setdefault("MORPHEUSWIRE_SPATIAL_BACKEND", "native3d")
     # Windows-only: pin the subprocess's stdin/stdout/stderr to utf-8 so
     # `print()` of pipeline log headers ("PHASE 2 -- Parser → Frame
     # Enricher → Grok → Validator") doesn't crash with `UnicodeEncodeError`
@@ -3199,6 +3774,8 @@ async def _run_claimed_job_body(
     env["MORPHEUSWIRE_CURRENT_PROJECT_ID"] = project_id
     env["MORPHEUSWIRE_CURRENT_RUN_ID"] = job_key
     env["MORPHEUSWIRE_CURRENT_PHASE"] = f"phase_{target_phase}"
+    if target_phase == 2:
+        env["MORPHEUSWIRE_RUN_ID"] = _workflow_run_uuid(job, project_id, job_key)
     if usage_handle is not None:
         # Internal-API clients forward this to the sidecar as the
         # X-MorpheusWire-Usage-Job-Id header so media cost rows carry
@@ -3206,7 +3783,22 @@ async def _run_claimed_job_body(
         # attach media spend to this pipeline_run. The id itself must
         # travel: usage_jobs.run_id holds the job_key, not a join key.
         env["MORPHEUSWIRE_CURRENT_USAGE_JOB_ID"] = usage_handle.id
-    env["MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY"] = "1" if full_observability_enabled else "0"
+    # Only the worker's database-validated consent decision crosses the process
+    # boundary. Clear the legacy flag so a Railway/operator environment cannot
+    # accidentally authorize raw content capture.
+    env["MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY"] = "0"
+    decision = improvement_capture_decision or {}
+    env["MORPHEUSWIRE_IMPROVEMENT_CAPTURE"] = "1" if full_observability_enabled else "0"
+    if full_observability_enabled:
+        env["MORPHEUSWIRE_IMPROVEMENT_CONSENT_EVENT_ID"] = str(
+            decision.get("consent_event_id") or ""
+        )
+        env["MORPHEUSWIRE_IMPROVEMENT_POLICY_VERSION"] = str(
+            decision.get("policy_version") or IMPROVEMENT_POLICY_VERSION
+        )
+    else:
+        env.pop("MORPHEUSWIRE_IMPROVEMENT_CONSENT_EVENT_ID", None)
+        env.pop("MORPHEUSWIRE_IMPROVEMENT_POLICY_VERSION", None)
     if target_phase == 6 and (
         payload.get("forcePhase6Regeneration")
         or payload.get("force_phase6_regeneration")
@@ -3227,16 +3819,18 @@ async def _run_claimed_job_body(
     try:
         from observability.otel_setup import get_traceparent as _get_traceparent
         worker_traceparent = _get_traceparent() or ""
-    except Exception:
+    except Exception:  # noqa: bare-except-ok
         worker_traceparent = ""
     if worker_traceparent:
         env["OTEL_TRACE_PARENT"] = worker_traceparent
     if owner_user_id:
         env["MORPHEUSWIRE_CURRENT_USER_ID"] = owner_user_id
-        # OWNER_USER_ID is a hint, not a context — keep the original
-        # setdefault semantics (caller may have already set it).
-        if "MORPHEUSWIRE_OWNER_USER_ID" not in env:
-            env["MORPHEUSWIRE_OWNER_USER_ID"] = owner_user_id
+        # OWNER_USER_ID is a hint — only fill when absent/blank. An empty
+        # string already in the env (historic gateway path-derivation miss)
+        # must NOT block the job's real owner from being stamped.
+        from core.project_paths import stamp_owner_user_id
+
+        stamp_owner_user_id(env, owner_user_id)
     if resolved_team_id:
         env["MORPHEUSWIRE_CURRENT_TEAM_ID"] = resolved_team_id
     # The project-scaffolding template lives inside the image at
@@ -3260,16 +3854,68 @@ async def _run_claimed_job_body(
     env.setdefault("SW_SERVER_URL", f"http://127.0.0.1:{sidecar_port}")
     # Let the pipeline know the owner so media_mirror keys match the bucket RLS.
     try:
-        owner_candidate = project_dir.resolve().parent
-        if owner_candidate != PROJECTS_DIR.resolve():
-            if "MORPHEUSWIRE_OWNER_USER_ID" not in env:
-                env["MORPHEUSWIRE_OWNER_USER_ID"] = owner_candidate.name
+        from core.project_paths import owner_user_id_from_project_layout, stamp_owner_user_id
+
+        layout_owner = owner_user_id_from_project_layout(project_dir, PROJECTS_DIR)
+        stamp_owner_user_id(env, layout_owner)
     except Exception as _exc:
         LOGGER.debug("Owner detection failed for %s: %s", project_dir.name, _exc, exc_info=True)
     env.setdefault("PROJECT_DIR", str(project_dir))
 
     sidecar_url = env["SW_SERVER_URL"]
-    if not await _wait_for_internal_sidecar(sidecar_url):
+    # Surface preflight wait to the studio while the slot is "taken" but
+    # work has not started — otherwise UI shows progress=7 with a stale
+    # "Queued: …" message and looks like a free-slot hang.
+    persistence_client = get_persistence_client()
+    if persistence_client is not None:
+        with suppress(Exception):
+            preflight_payload = dict(job.get("payload") or {})
+            preflight_payload["wait_reason"] = "sidecar_preflight"
+            await persistence_client.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="running",
+                progress=int(job.get("progress") or 0),
+                message="Waiting for local sidecar preflight (not a free-slot delay)…",
+                active_phase=target_phase,
+                target_phase=target_phase,
+                payload=preflight_payload,
+                worker_name=WORKER_NAME,
+            )
+    preflight = await _wait_for_internal_sidecar(
+        sidecar_url,
+        project_id=project_id,
+        job_key=job_key,
+    )
+    if persistence_client is not None:
+        with suppress(Exception):
+            await persistence_client.append_pipeline_event(
+                project_id=project_id,
+                event="worker_sidecar_preflight_wait",
+                level=(
+                    "info"
+                    if preflight.ready and preflight.wait_ms < 5000
+                    else "warning"
+                ),
+                job_key=job_key,
+                message=(
+                    f"Sidecar preflight {'ok' if preflight.ready else 'failed'} "
+                    f"in {preflight.wait_ms:.0f}ms "
+                    f"(attempts={preflight.attempts}, http={preflight.http_status})."
+                ),
+                details={
+                    "wait_reason": "sidecar_preflight",
+                    "preflight_wait_ms": preflight.wait_ms,
+                    "attempts": preflight.attempts,
+                    "http_status": preflight.http_status,
+                    "ready": preflight.ready,
+                    "degraded": preflight.degraded,
+                    "last_error": preflight.last_error,
+                    "sidecar_url": sidecar_url,
+                },
+            )
+            # Keep structured stdout aligned with the pipeline_events row.
+    if not preflight.ready:
         # Sidecar didn't respond within the preflight window. Treat as
         # an INTERRUPT (transient unavailability), not a hard error:
         # mark the row back to status=queued so the next worker tick
@@ -3289,23 +3935,26 @@ async def _run_claimed_job_body(
             project_id=project_id,
             job_key=job_key,
             sidecar_url=sidecar_url,
+            preflight_wait_ms=preflight.wait_ms,
+            attempts=preflight.attempts,
         )
-        persistence_client = get_persistence_client()
         if persistence_client is not None:
             interrupt_payload: dict[str, Any] = dict(job.get("payload") or {})
             interrupt_payload["interrupted_at"] = _utc_iso()
             interrupt_payload["interrupted_by"] = WORKER_NAME
             interrupt_payload["interrupt_reason"] = "sidecar_preflight_unreachable"
             interrupt_payload["interrupt_sidecar_url"] = sidecar_url
+            interrupt_payload["preflight_wait_ms"] = preflight.wait_ms
+            interrupt_payload["wait_reason"] = "sidecar_preflight"
             await persistence_client.update_pipeline_job(
                 project_id=project_id,
                 job_key=job_key,
                 status="queued",
                 progress=0,
                 message=(
-                    f"Sidecar preflight slow/unreachable at {sidecar_url} — "
-                    "requeued for the next worker tick. (Will not count "
-                    "against attempt_count.)"
+                    f"Sidecar preflight unreachable after {preflight.wait_ms:.0f}ms "
+                    f"({preflight.attempts} attempts) — requeued ~30s. "
+                    "Not a free-slot delay."
                 ),
                 active_phase=target_phase,
                 target_phase=target_phase,
@@ -3329,7 +3978,9 @@ async def _run_claimed_job_body(
     command = _build_pipeline_command(
         project_id,
         target_phase,
+        project_dir=project_dir,
         skeleton_only=bool(payload.get("skeletonOnly") or payload.get("skeleton_only")),
+        operation=job_key,
     )
     # Pre-spawn cancel check. The mid-execution loop below polls
     # `cancel_requested` every iteration, but a cancel that lands between
@@ -3406,12 +4057,19 @@ async def _run_claimed_job_body(
         env=env,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        **isolated_process_kwargs(),
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
+    # Script/beat authoring (phase 5) may sit on one message for 10–30+ minutes.
+    stuck_threshold = (
+        STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5
+        if int(target_phase or 0) >= 5
+        else STUCK_PROGRESS_REQUEUE_SECONDS
+    )
     stuck_watchdog = StuckProgressWatchdog(
         target_phase=target_phase,
-        threshold_seconds=STUCK_PROGRESS_REQUEUE_SECONDS,
+        threshold_seconds=stuck_threshold,
         enabled_phases=STUCK_PROGRESS_PHASES,
     )
     # Rolling stderr/stdout tails for the circuit breaker + classifier.
@@ -3450,12 +4108,7 @@ async def _run_claimed_job_body(
 
     async def _abort_for_ownership_loss(row: dict | None, *, source: str) -> None:
         """Stop the local subprocess without writing the job row back."""
-        proc.terminate()
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=5)
-        except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
+        await terminate_process_tree(proc, grace_seconds=5)
         row_status = str((row or {}).get("status") or "").strip()
         row_worker = str(
             (row or {}).get("worker_name") or (row or {}).get("claimed_by") or ""
@@ -3502,16 +4155,13 @@ async def _run_claimed_job_body(
     last_sync_at = time.monotonic()
     next_sync_not_before = 0.0
     sync_failures = 0
+    artifact_progress: dict[str, Any] = {}
+    next_artifact_probe_at = 0.0
     try:
         while not wait_task.done():
             current = await _current_job_row(persistence, project_id, job_key)
             if current and bool(current.get("cancel_requested")):
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
+                await terminate_process_tree(proc, grace_seconds=5)
                 # Best-effort partial sync on user cancel so the user can see
                 # what was done before they hit stop.
                 try:
@@ -3555,12 +4205,7 @@ async def _run_claimed_job_body(
                 # The DB row was deleted (project deleted or hard-purged).
                 # Terminate the subprocess immediately so we don't burn
                 # compute against a vanished project.
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=5)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
+                await terminate_process_tree(proc, grace_seconds=5)
                 log_event(
                     LOGGER,
                     logging.WARNING,
@@ -3579,6 +4224,28 @@ async def _run_claimed_job_body(
 
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
             payload = progress_state.snapshot_payload(target_phase=target_phase)
+            probe_now = time.monotonic()
+            if probe_now >= next_artifact_probe_at:
+                try:
+                    artifact_progress = _artifact_progress(project_dir, target_phase)
+                except Exception as artifact_exc:  # pragma: no cover - defensive observability path
+                    log_exception(
+                        LOGGER,
+                        "worker_artifact_progress_probe_failed",
+                        artifact_exc,
+                        level=logging.WARNING,
+                        project_id=project_id,
+                        job_key=job_key,
+                        target_phase=target_phase,
+                    )
+                    artifact_progress = {}
+                next_artifact_probe_at = probe_now + ARTIFACT_PROGRESS_PROBE_INTERVAL_SECONDS
+            if artifact_progress:
+                payload["artifactProgress"] = artifact_progress
+                payload["completedCount"] = max(
+                    int(payload.get("completedCount") or 0),
+                    int(artifact_progress.get("done") or 0),
+                )
             # Promote the most useful runtime context into the visible message
             # so the UI's primary line stays informative without forcing the
             # frontend to dig through the payload. Falls back to the
@@ -3591,6 +4258,11 @@ async def _run_claimed_job_body(
                 display_message = f"{message} · {action} {target_label}".strip(" ·")
             elif progress_state.sub_stage and progress_state.sub_stage.get("label"):
                 display_message = f"{message} · {progress_state.sub_stage['label']}".strip(" ·")
+            if not progress_state.current_activity and not progress_state.sub_stage and artifact_progress and artifact_progress.get("expected"):
+                display_message = (
+                    f"{message} - artifacts "
+                    f"{artifact_progress.get('done', 0)}/{artifact_progress.get('expected', 0)}"
+                )
             is_stuck, stuck_idle_seconds, stuck_signature = stuck_watchdog.observe(
                 active_phase=active_phase,
                 progress=progress,
@@ -3608,18 +4280,31 @@ async def _run_claimed_job_body(
                     active_phase=active_phase,
                     progress=progress,
                     idle_seconds=int(stuck_idle_seconds),
-                    threshold_seconds=int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                    threshold_seconds=int(stuck_watchdog.threshold_seconds),
                     message=display_message[:500],
                 )
-                proc.terminate()
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=10)
-                except asyncio.TimeoutError:
-                    proc.kill()
-                    await proc.wait()
+                await terminate_process_tree(proc, grace_seconds=10)
                 with suppress(Exception):
                     await asyncio.gather(stdout_task, stderr_task)
 
+                prior_payload = job.get("payload") if isinstance(job.get("payload"), dict) else {}
+                prior_stuck_recoveries = _safe_marker_int(
+                    str(prior_payload.get("stuckRecoveryCount") or prior_payload.get("stuck_recovery_count") or "0"),
+                    0,
+                )
+                stuck_recovery_count = prior_stuck_recoveries + 1
+                stuck_recovery_exhausted = stuck_recovery_count > STUCK_PROGRESS_RECOVERY_LIMIT
+                stuck_status = "error" if stuck_recovery_exhausted else "queued"
+                stuck_message = (
+                    "Pipeline stopped after "
+                    f"{stuck_recovery_count} stalled progress recoveries; "
+                    "check provider and worker health before retrying."
+                    if stuck_recovery_exhausted
+                    else (
+                        "Recovered stalled job; queued to hydrate checkpoints and resume "
+                        f"(recovery {stuck_recovery_count}/{STUCK_PROGRESS_RECOVERY_LIMIT})."
+                    )
+                )
                 stuck_payload = _clear_dispatch_revision_metadata(dict(payload))
                 stuck_payload.update(
                     {
@@ -3627,8 +4312,13 @@ async def _run_claimed_job_body(
                         "stuck_requeued_by": WORKER_NAME,
                         "stuck_requeue_reason": "semantic_progress_heartbeat_stale",
                         "stuck_idle_seconds": int(stuck_idle_seconds),
-                        "stuck_threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                        "stuck_threshold_seconds": int(stuck_watchdog.threshold_seconds),
                         "stuck_signature": stuck_signature,
+                        "stuckRecoveryCount": stuck_recovery_count,
+                        "stuckRecoveryLimit": STUCK_PROGRESS_RECOVERY_LIMIT,
+                        "stuck_recovery_count": stuck_recovery_count,
+                        "stuck_recovery_limit": STUCK_PROGRESS_RECOVERY_LIMIT,
+                        "stuck_recovery_exhausted": stuck_recovery_exhausted,
                         "rehydrate_hint": (
                             "Next claim will hydrate checkpointed project state "
                             "and resume missing work."
@@ -3644,15 +4334,21 @@ async def _run_claimed_job_body(
                     await persistence.update_pipeline_job(
                         project_id=project_id,
                         job_key=job_key,
-                        status="queued",
+                        status=stuck_status,
                         progress=progress,
-                        message="Recovered stalled job; queued to hydrate checkpoints and resume.",
+                        message=stuck_message,
                         active_phase=active_phase,
                         target_phase=target_phase,
                         payload=stuck_payload,
                         worker_name=None,
                         owner_user_id=owner_user_id,
                         owner_email=str(job.get("owner_email") or "").strip() or None,
+                        next_eligible_at=(
+                            datetime.now(timezone.utc)
+                            + timedelta(seconds=STUCK_PROGRESS_REQUEUE_DELAY_SECONDS)
+                        ).isoformat()
+                        if not stuck_recovery_exhausted
+                        else None,
                     )
                 except Exception as queue_exc:
                     log_exception(
@@ -3726,16 +4422,36 @@ async def _run_claimed_job_body(
                         event="worker_job_stuck_requeued",
                         level="warning",
                         job_key=job_key,
-                        message="Recovered job after semantic progress heartbeat went stale.",
+                        message=stuck_message,
                         details={
                             "active_phase": active_phase,
                             "target_phase": target_phase,
                             "progress": progress,
                             "idle_seconds": int(stuck_idle_seconds),
-                            "threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                            "threshold_seconds": int(stuck_watchdog.threshold_seconds),
                             "worker_name": WORKER_NAME,
+                            "recovery_count": stuck_recovery_count,
+                            "recovery_limit": STUCK_PROGRESS_RECOVERY_LIMIT,
+                            "recovery_exhausted": stuck_recovery_exhausted,
+                            "artifact_progress": artifact_progress,
                         },
                     )
+                if usage_handle is not None and tracker is not None:
+                    with suppress(Exception):
+                        await tracker.complete_job(
+                            usage_handle,
+                            status="failed" if stuck_recovery_exhausted else "interrupted",
+                            metadata={
+                                "reason": (
+                                    "stuck_progress_limit_exceeded"
+                                    if stuck_recovery_exhausted
+                                    else "stuck_progress_requeued"
+                                ),
+                                "recovery_count": stuck_recovery_count,
+                                "recovery_limit": STUCK_PROGRESS_RECOVERY_LIMIT,
+                                "artifact_progress": artifact_progress,
+                            },
+                        )
                 return
             # Ownership-conditional heartbeat (filtered PATCH on
             # worker_name + status='running'). A blind upsert here used to
@@ -3942,6 +4658,11 @@ async def _run_claimed_job_body(
                         )
                         raise
                     await asyncio.sleep(0.5 * (2 ** (mark_attempt - 1)))
+            listing_fields = await _sync_completed_project_listing(
+                persistence,
+                project_id,
+                project_dir,
+            )
             await _append_worker_lifecycle_event(
                 persistence,
                 project_id=project_id,
@@ -3955,8 +4676,28 @@ async def _run_claimed_job_body(
                     "synced": int(sync_result.get("synced") or 0),
                     "unlinked": int(sync_result.get("unlinked") or 0),
                     "freed_bytes": int(sync_result.get("freed_bytes") or 0),
+                    "listing_status": listing_fields.get("status"),
+                    "listing_progress": listing_fields.get("progress"),
                 },
             )
+            # Northstar Stage 2: spatial/preproduction auto-chains into
+            # reference renders — no human park at entity_review.
+            if str(job_key or "").strip() in {"preproduction_build"}:
+                try:
+                    await _auto_chain_stage2_reference_build(
+                        persistence,
+                        project_id=project_id,
+                        project_dir=project_dir,
+                        parent_job=job,
+                    )
+                except Exception as chain_exc:  # noqa: BLE001
+                    log_exception(
+                        LOGGER,
+                        "worker_stage2_reference_auto_chain_failed",
+                        chain_exc,
+                        project_id=project_id,
+                        job_key=job_key,
+                    )
 
             # Generate Phase Translation Audit PDF report.
             # The DB row write is decoupled from the PDF subprocess: even
@@ -3965,7 +4706,7 @@ async def _run_claimed_job_body(
             # still lands so the Reports hub reflects "this job
             # completed" with `pdf_status`. Pre-fix the upsert was
             # gated on returncode==0 → silent zero rows in production.
-            report_filename = f"phase_translation_audit_{job_key}_{_utc_iso()}.pdf"
+            report_filename = f"phase_translation_audit_{job_key}_{_utc_file_stamp()}.pdf"
             report_dir = project_dir / "reports"
             report_dir.mkdir(parents=True, exist_ok=True)
             report_path = report_dir / report_filename
@@ -4061,8 +4802,14 @@ async def _run_claimed_job_body(
                     error=str(_row_exc),
                 )
 
-            if FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED:
-                full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_iso()}.pdf"
+            if (
+                FULL_PIPELINE_OUTPUTS_REPORTS_ENABLED
+                and await _improvement_capture_still_allowed(
+                    persistence,
+                    improvement_capture_decision or {},
+                )
+            ):
+                full_report_filename = f"full_pipeline_outputs_log_{job_key}_{_utc_file_stamp()}.pdf"
                 full_report_path = report_dir / full_report_filename
                 full_findings_summary: dict[str, Any] = {
                     "beta_observability_enabled": bool(full_observability_enabled),
@@ -4087,7 +4834,7 @@ async def _run_claimed_job_body(
                         for row in event_rows
                         if not row.get("job_key") or str(row.get("job_key")) == job_key
                     ]
-                except Exception:
+                except Exception:  # noqa: bare-except-ok
                     event_rows = []
                 try:
                     api_rows = await persistence.select_rows(
@@ -4104,7 +4851,7 @@ async def _run_claimed_job_body(
                             "error_message,raw_payload_captured,created_at"
                         ),
                     )
-                except Exception:
+                except Exception:  # noqa: bare-except-ok
                     api_rows = []
                 try:
                     events_json_path.write_text(json.dumps(event_rows, default=str), encoding="utf-8")
@@ -4211,7 +4958,7 @@ async def _run_claimed_job_body(
                 else:
                     _tr_dir = APP_DIR / "docs" / "tests"
                 _tr_dir.mkdir(parents=True, exist_ok=True)
-                test_report_path = _tr_dir / f"Test_report_{job_key}_{_utc_iso()}.pdf"
+                test_report_path = _tr_dir / f"Test_report_{job_key}_{_utc_file_stamp()}.pdf"
                 test_report_cmd = [
                     sys.executable,
                     str(APP_DIR / "scripts" / "generate_test_report.py"),
@@ -4338,11 +5085,17 @@ async def _run_claimed_job_body(
                 signal_name="SIGTERM" if effective_returncode == -15 else "SIGINT",
             )
             interrupt_payload = dict(payload or {})
+            # Drop build-revision pin: the next claim is almost always a
+            # *new* deploy (Railway SIGTERM on roll). Keeping this worker's
+            # SHA leaves the row unclaimable until manual ops clear it.
+            interrupt_payload = _clear_dispatch_revision_metadata(interrupt_payload)
+            interrupt_payload["_clear_dispatch_revision_metadata"] = True
             interrupt_payload["interrupted_at"] = _utc_iso()
             interrupt_payload["interrupted_by"] = WORKER_NAME
             interrupt_payload["interrupt_signal"] = (
                 "SIGTERM" if effective_returncode == -15 else "SIGINT"
             )
+            interrupt_payload["wait_reason"] = "shutdown_requeue"
             # Preserve the worker_origin tag and correlation_id so the
             # next claim by the same worker class lands on the same row
             # without re-routing or losing the trace chain.
@@ -4351,7 +5104,10 @@ async def _run_claimed_job_body(
                 job_key=job_key,
                 status="queued",
                 progress=0,
-                message="Interrupted by shutdown — requeued for the next worker",
+                message=(
+                    "Interrupted by shutdown — requeued for the next worker "
+                    "(revision pin cleared)."
+                ),
                 active_phase=active_phase,
                 target_phase=target_phase,
                 cancel_requested=False,
@@ -4515,8 +5271,18 @@ async def _run_claimed_job_body(
             stderr_summary = _last_stderr_line_summary(stderr_tail, stdout_tail)
             stderr_tail_snippet = "\n".join(stderr_tail[-5:]) if stderr_tail else ""
             stdout_tail_snippet = "\n".join(stdout_tail[-5:]) if stdout_tail else ""
-            failure_payload["stderr_tail_summary"] = stderr_tail_snippet[:2000] or None
-            failure_payload["stdout_tail_summary"] = stdout_tail_snippet[:2000] or None
+            failure_payload["stderr_tail_summary"] = None
+            failure_payload["stdout_tail_summary"] = None
+            failure_payload["output_fingerprints"] = {
+                "stderr_line_count": len(stderr_tail),
+                "stdout_line_count": len(stdout_tail),
+                "stderr_sha256": hashlib.sha256(stderr_tail_snippet.encode("utf-8")).hexdigest()
+                if stderr_tail_snippet
+                else None,
+                "stdout_sha256": hashlib.sha256(stdout_tail_snippet.encode("utf-8")).hexdigest()
+                if stdout_tail_snippet
+                else None,
+            }
             # User-facing message — phrased by failure class. Recoverable
             # validator gates (graph_validation, phase_4_references_blocked,
             # phase_6_video_generation_blocked) read as "needs your input"
@@ -4645,8 +5411,16 @@ async def _run_claimed_job_body(
                     details={
                         "return_code": effective_returncode,
                         "stderr_signature": new_signature,
-                        "stderr_tail_summary": stderr_tail_snippet[:2000] or None,
-                        "stdout_tail_summary": stdout_tail_snippet[:2000] or None,
+                        "stderr_tail_sha256": hashlib.sha256(
+                            stderr_tail_snippet.encode("utf-8")
+                        ).hexdigest()
+                        if stderr_tail_snippet
+                        else None,
+                        "stdout_tail_sha256": hashlib.sha256(
+                            stdout_tail_snippet.encode("utf-8")
+                        ).hexdigest()
+                        if stdout_tail_snippet
+                        else None,
                         "failure_cause": failure_cause,
                         "failure_detail": failure_detail,
                         "circuit_breaker": breaker_state,
@@ -4662,8 +5436,7 @@ async def _run_claimed_job_body(
                 )
     finally:
         if proc.returncode is None:
-            proc.kill()
-            await proc.wait()
+            await terminate_process_tree(proc, grace_seconds=5)
         stdout_task.cancel()
         stderr_task.cancel()
 
@@ -4752,6 +5525,25 @@ async def main() -> None:
     last_rep_health_publish = 0.0
     last_worker_heartbeat = 0.0
     last_stale_running_repair = 0.0
+    last_privacy_purge = 0.0
+
+    async def _purge_expired_privacy_data_if_due() -> None:
+        nonlocal last_privacy_purge
+        now = time.monotonic()
+        if now - last_privacy_purge < 3600:
+            return
+        last_privacy_purge = now
+        try:
+            await persistence.rpc("purge_expired_morpheuswire_improvement_samples")
+            await persistence.rpc("purge_expired_morpheuswire_api_call_logs")
+        except Exception as exc:  # noqa: BLE001 - maintenance is retried hourly
+            log_exception(
+                LOGGER,
+                "worker_privacy_purge_failed",
+                exc,
+                level=logging.WARNING,
+                worker_name=WORKER_NAME,
+            )
 
     async def _publish_rep_health_if_due() -> None:
         nonlocal last_rep_health_publish
@@ -5027,9 +5819,15 @@ async def main() -> None:
             active_phase = int(job.get("active_phase") or target_phase or 0) or target_phase
             existing_payload = job.get("payload")
             interrupt_payload = dict(existing_payload) if isinstance(existing_payload, dict) else {}
+            # Clear dispatch_revision so the post-deploy worker (new git SHA)
+            # can claim immediately. Without this, live ops saw rows stuck
+            # queued forever after every Railway rolling deploy.
+            interrupt_payload = _clear_dispatch_revision_metadata(interrupt_payload)
+            interrupt_payload["_clear_dispatch_revision_metadata"] = True
             interrupt_payload["interrupted_at"] = _utc_iso()
             interrupt_payload["interrupted_by"] = WORKER_NAME
             interrupt_payload["interrupt_signal"] = signal_name
+            interrupt_payload["wait_reason"] = "shutdown_requeue"
             try:
                 # Mirror the subprocess -15/-2 requeue path (status='queued',
                 # progress=0, worker_name cleared). update_pipeline_job zeros
@@ -5041,7 +5839,10 @@ async def main() -> None:
                     job_key=job_key,
                     status="queued",
                     progress=0,
-                    message="Interrupted by worker shutdown — requeued for the next worker",
+                    message=(
+                        "Interrupted by worker shutdown — requeued for the next "
+                        "worker (revision pin cleared)."
+                    ),
                     active_phase=active_phase,
                     target_phase=target_phase,
                     cancel_requested=False,
@@ -5134,6 +5935,7 @@ async def main() -> None:
         while not shutdown_event.is_set():
             await _publish_rep_health_if_due()
             await _publish_worker_heartbeat_if_due()
+            await _purge_expired_privacy_data_if_due()
             if local_claims_blocked:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue
@@ -5274,5 +6076,5 @@ if __name__ == "__main__":
             from persistence.runtime import shutdown_persistence
 
             shutdown_persistence()
-        except Exception:
+        except Exception:  # noqa: bare-except-ok
             pass

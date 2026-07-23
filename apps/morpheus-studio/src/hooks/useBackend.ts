@@ -13,7 +13,6 @@ import type {
   TimelineFrame,
   DialogueBlock,
   WorkerStatus,
-  VideoExport,
   AgentMessage,
 } from '../types';
 
@@ -660,24 +659,10 @@ export function useTimeline(projectId: string | null) {
 // ============================================================================
 
 export function useVideo(projectId: string | null) {
-  const [exports, setExports] = useState<VideoExport[]>([]);
   const [activeJob, setActiveJob] = useState<string | null>(null);
   const [jobProgress, setJobProgress] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const fetchExports = useCallback(async () => {
-    if (!projectId) return;
-    setIsLoading(true);
-    try {
-      const data = await API.video.getExports(projectId);
-      setExports(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to fetch exports');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [projectId]);
 
   const generateVideo = useCallback(async (options: Parameters<typeof API.video.generate>[1] = {}) => {
     if (!projectId) return;
@@ -701,43 +686,21 @@ export function useVideo(projectId: string | null) {
       setJobProgress(status.progress);
       if (status.status === 'completed') {
         setActiveJob(null);
-        fetchExports();
       }
       return status;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to check status');
       throw err;
     }
-  }, [fetchExports]);
-
-  const deleteExport = useCallback(async (exportId: string) => {
-    if (!projectId) return;
-    setIsLoading(true);
-    try {
-      await API.video.deleteExport(projectId, exportId);
-      setExports((prev) => prev.filter((e) => e.id !== exportId));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete export');
-      throw err;
-    } finally {
-      setIsLoading(false);
-    }
-  }, [projectId]);
-
-  useEffect(() => {
-    fetchExports();
-  }, [fetchExports]);
+  }, []);
 
   return {
-    exports,
     activeJob,
     jobProgress,
     isLoading,
     error,
-    fetchExports,
     generateVideo,
     checkJobStatus,
-    deleteExport,
   };
 }
 

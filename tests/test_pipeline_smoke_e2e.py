@@ -24,8 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
-from dotenv import load_dotenv
-
+import pytest
 from pipeline.graph.api import get_frame_context
 from pipeline.graph.materializer import materialize_all
 from pipeline.graph.prompt_assembler import assemble_all_prompts
@@ -55,9 +54,13 @@ from pipeline.graph.store import GraphStore
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-def _load_local_env_defaults() -> None:
-    load_dotenv(REPO_ROOT / ".env")
-    load_dotenv(REPO_ROOT / ".env.local", override=True)
+def _load_explicit_env_aliases() -> None:
+    """Resolve already-provisioned aliases without loading repository dotenv files.
+
+    Live smoke credentials must be injected deliberately by the caller.  A
+    normal pytest import must never discover local/shared credentials and turn
+    a test collection into a paid live run.
+    """
     aliases = {
         "SUPABASE_URL": ("MORPHEUSWIRE_SUPABASE_URL", "VITE_SUPABASE_URL"),
         "SUPABASE_ANON_KEY": ("MORPHEUSWIRE_SUPABASE_ANON_KEY", "VITE_SUPABASE_ANON_KEY"),
@@ -74,7 +77,7 @@ def _load_local_env_defaults() -> None:
                 break
 
 
-_load_local_env_defaults()
+_load_explicit_env_aliases()
 
 SERVER_URL = (os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_SIDECAR_URL") or "http://127.0.0.1:8000").rstrip("/")
 GATEWAY_URL = (os.getenv("MORPHEUSWIRE_PIPELINE_SMOKE_GATEWAY_URL") or "http://127.0.0.1:3000").rstrip("/")
@@ -92,6 +95,7 @@ STYLE_PREFIX = (
     "and cool city spill carving subjects out of shadow. "
 )
 LIVE_SMOKE_FLAG = "MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE"
+pytestmark = [pytest.mark.live, pytest.mark.network, pytest.mark.e2e]
 TRUE_VALUES = {"1", "true", "yes", "on"}
 FALSE_VALUES = {"0", "false", "no", "off"}
 
@@ -102,7 +106,7 @@ FALSE_VALUES = {"0", "false", "no", "off"}
 # story->N-frame live path.
 SMOKE_BASE_STORY_PATH = Path(
     os.getenv("MORPHEUSWIRE_SMOKE_BASE_STORY")
-    or "/home/nikoles16/Documents/scripts/the_orchid_and_the_florist.md"
+    or (REPO_ROOT / "agent_prompts" / "phase1" / "story.md")
 )
 SMOKE_FRAME_BUDGET = int(os.getenv("MORPHEUSWIRE_SMOKE_FRAME_BUDGET") or "30")
 
@@ -121,9 +125,9 @@ def _load_smoke_base_story() -> str:
 
 
 def _live_smoke_requested() -> bool:
-    # Smoke defaults to LIVE (real API + LLM usage). Opt OUT by setting the flag
-    # to 0/false/no/off. (Previously this was opt-IN.)
-    return str(os.getenv(LIVE_SMOKE_FLAG) or "").strip().lower() not in FALSE_VALUES
+    # Paid/shared-infrastructure smoke is an explicit opt-in.  Unknown values
+    # are treated as disabled so typos cannot authorize external calls.
+    return str(os.getenv(LIVE_SMOKE_FLAG) or "").strip().lower() in TRUE_VALUES
 
 
 def _prov(chunk: str, generated_by: str = "pipeline_smoke_live") -> Provenance:
@@ -537,15 +541,11 @@ def _write_summary(
 class PipelineSmokeE2ETest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        # Smoke now runs LIVE by default (real API + LLM usage). Opt out with
-        # MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE=0. Per the "no rail" directive
-        # there is no dry-run/cost prompt — but env or stack ABSENCE is a clean
-        # SKIP (not an error) so a plain `pytest tests/` on a machine without the
-        # gateway/sidecar/keys up doesn't turn red. Bring the stack up (and set
-        # the keys) and it runs live automatically.
+        # This suite can spend real money and mutate a shared Supabase project.
+        # It must never run unless the operator opts in explicitly.
         if not _live_smoke_requested():
             raise unittest.SkipTest(
-                f"Live pipeline smoke opted OUT via {LIVE_SMOKE_FLAG}=0."
+                f"Live pipeline smoke is opt-in; set {LIVE_SMOKE_FLAG}=1."
             )
         try:
             _require_env()

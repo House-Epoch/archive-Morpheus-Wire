@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://morpheuswire.local/schemas/agent-prompt-contracts-v1.json",
+  "title": "MorpheusWire agent prompt contract registry",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string", "minLength": 1},
+    "contract_version": {"type": "integer", "const": 1},
+    "description": {"type": "string", "minLength": 1},
+    "transport_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "json_schema": {"type": "string", "minLength": 1},
+        "structured_text": {"type": "string", "minLength": 1},
+        "marker_dsl": {"type": "string", "minLength": 1}
+      },
+      "required": ["json_schema", "structured_text", "marker_dsl"]
+    },
+    "prompt_contracts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/promptContract"}
+    },
+    "inline_contracts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/inlineContract"}
+    }
+  },
+  "required": [
+    "$schema",
+    "contract_version",
+    "description",
+    "transport_policy",
+    "prompt_contracts",
+    "inline_contracts"
+  ],
+  "$defs": {
+    "baseContractProperties": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+        "lifecycle": {
+          "type": "string",
+          "enum": ["active", "conditional", "retired"]
+        },
+        "output_mode": {
+          "type": "string",
+          "enum": ["json_schema", "structured_text", "marker_dsl", "not_loaded"]
+        },
+        "schema_name": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+        },
+        "schema_source": {"type": "string", "pattern": "^[^:]+:[^:]+$"},
+        "schema_args": {"type": "array"},
+        "schema_kwargs": {"type": "object"},
+        "schema_name_variants": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "uniqueItems": true
+        },
+        "validator_source": {"type": "string", "pattern": "^[^:]+:[^:]+$"}
+      },
+      "required": ["id", "output_mode"]
+    },
+    "promptContract": {
+      "unevaluatedProperties": false,
+      "allOf": [
+        {"$ref": "#/$defs/baseContractProperties"},
+        {
+          "type": "object",
+          "properties": {
+            "prompt_file": {"type": "string", "pattern": "^[^\\\\]+\\.md$"}
+          },
+          "required": ["prompt_file", "lifecycle"]
+        },
+        {"$ref": "#/$defs/modeRequirements"}
+      ]
+    },
+    "inlineContract": {
+      "unevaluatedProperties": false,
+      "allOf": [
+        {"$ref": "#/$defs/baseContractProperties"},
+        {"$ref": "#/$defs/modeRequirements"}
+      ]
+    },
+    "modeRequirements": {
+      "oneOf": [
+        {
+          "properties": {
+            "output_mode": {"enum": ["json_schema", "structured_text"]}
+          },
+          "required": ["schema_name", "schema_source"]
+        },
+        {
+          "properties": {"output_mode": {"const": "marker_dsl"}},
+          "required": ["validator_source"]
+        },
+        {
+          "properties": {"output_mode": {"const": "not_loaded"}},
+          "required": ["lifecycle"]
+        }
+      ]
+    }
+  }
+}

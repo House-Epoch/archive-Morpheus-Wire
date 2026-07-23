@@ -23,12 +23,27 @@ class VideoPreflightRepairJobDependencies:
     monotonic: Callable[[], float] = time.monotonic
 
 
+def _is_direct_v5_project(project_dir: Path) -> bool:
+    """True for direct v0.2.1 ensemble projects (graph-v5 is canonical)."""
+    from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
+
+    return is_direct_graph(load_graph_v5(project_dir))
+
+
 def video_generation_preflight_error(
     project_dir: Path,
     *,
     graph_store_factory: Callable[[Path], Any] | None = None,
     frame_payload_fn: Callable[[Any, str], Any] | None = None,
 ) -> str | None:
+    # Direct v0.2.1 ensemble projects drive clips from graph-v5 through the
+    # ensemble media runtime, which validates its own inputs. The legacy
+    # GraphStore preflight below always fails on them (only
+    # narrative_graph.v5.json exists on disk) and spawns a doomed
+    # video_preflight_repair job — same stale-legacy-check class as the
+    # phase-1 skeleton contract and references-gate fixes.
+    if _is_direct_v5_project(project_dir):
+        return None
     try:
         if graph_store_factory is None:
             from pipeline.graph.store import GraphStore
@@ -65,6 +80,12 @@ async def repair_video_preflight_blockers(
     job: dict[str, Any] | None = None,
     graph_store_factory: Callable[[Path], Any] | None = None,
 ) -> None:
+    # Ensemble projects never need the legacy repair scripts; a stray
+    # invocation (stale queue row, old cooldown) must not error out on the
+    # absent legacy graph.
+    if _is_direct_v5_project(project_dir):
+        return
+
     if graph_store_factory is None:
         from pipeline.graph.store import GraphStore
 

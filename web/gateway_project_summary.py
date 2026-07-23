@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pipeline.project_runtime_config import project_scopes_from_config
+from web.workspace_graph_v5 import direct_script_status, load_graph_v5
+
 from fastapi import HTTPException
 
 from web.workspace_api import (
@@ -39,12 +42,9 @@ def read_json_if_exists(path: Path, fallback: Any) -> Any:
 
 
 def should_force_cloud_scaffold() -> bool:
-    import os
+    from core.storage_policy import should_force_cloud_scaffold as _policy
 
-    raw = os.getenv("MORPHEUSWIRE_CLOUD_FIRST_SCAFFOLD")
-    if raw is None:
-        return True
-    return raw.strip().lower() in {"1", "true", "yes", "on"}
+    return _policy()
 
 
 def slugify_project_id(name: str) -> str:
@@ -54,9 +54,31 @@ def slugify_project_id(name: str) -> str:
 
 
 def normalize_creativity(value: str | None) -> str:
-    if value in {"strict", "balanced", "creative", "unbounded"}:
+    if value == "unbounded":
+        return "creative"
+    if value in {"strict", "balanced", "creative"}:
         return value
     return "balanced"
+
+
+def normalize_project_scope(value: str | None) -> str:
+    normalized = str(value or "film").strip().lower()
+    return normalized if normalized in {"film", "comic", "trailer"} else "film"
+
+
+def normalize_beat_budget(value: Any, *, legacy_frame_budget: Any = None) -> str | int:
+    raw = value if value not in (None, "") else None
+    if raw is None and legacy_frame_budget not in (None, "", "auto"):
+        try:
+            return max(1, (int(legacy_frame_budget) + 5) // 6)
+        except (TypeError, ValueError):
+            return "auto"
+    if raw in (None, "", "auto"):
+        return "auto"
+    try:
+        return max(1, int(raw))
+    except (TypeError, ValueError):
+        return "auto"
 
 
 def latest_completed_at(manifest: dict[str, Any]) -> str | None:
@@ -151,8 +173,28 @@ def derive_workflow_status(
     has_submitted_concept = bool((onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (phases.get("phase_1") or {}).get("status") in {"running", "in_progress", "complete"}
 
+    # Direct v0.2.1 ensemble projects derive workflow status from the
+    # graph-v5 gate ladder + native artifact fields.
+    from web.workspace_progress_v5 import ensemble_phase_status, ensemble_renders_video
+
+    graph_v5 = load_graph_v5(project_dir)
+    v5_status = ensemble_phase_status(
+        graph_v5,
+        approvals,
+        concept_submitted=has_submitted_concept,
+        renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
+    )
+    if v5_status is not None:
+        return {"status": v5_status[0], "progress": v5_status[1]}
+
     invalidations = _normalize_pipeline_invalidations(workspace_state.get("pipelineInvalidations"))
     artifact_progress = pipeline_artifact_progress(project_dir, manifest, graph)
+    script_status = direct_script_status(load_graph_v5(project_dir), approvals)
+    if script_status is not None:
+        return {
+            "status": script_status,
+            "progress": max(progress, 58 if script_status == "generating_script" else 66),
+        }
     if invalidations:
         dirty_status = resolve_dirty_phase_status(
             approvals,
@@ -188,6 +230,7 @@ def current_gate_for_status(status: str) -> str | None:
         "skeleton_review": "skeleton",
         "entity_review": "entity_review",
         "reference_review": "references",
+        "script_review": "script",
         "timeline_review": "timeline",
     }
     return mapping.get(str(status or "").strip().lower())
@@ -324,6 +367,14 @@ def build_project_summary_from_dir(
         "createdAt": created_at,
         "updatedAt": updated_at,
         "creativityLevel": normalize_creativity(onboarding.get("creativeFreedom")),
+        "projectScope": normalize_project_scope(onboarding.get("projectScope")),
+        # Full ordered scope list (primary first) so wizard re-entry never
+        # collapses a multi-scope selection back to the scalar mirror.
+        "projectScopes": project_scopes_from_config(onboarding),
+        "beatBudget": normalize_beat_budget(
+            onboarding.get("beatBudget"),
+            legacy_frame_budget=onboarding.get("frameBudget"),
+        ),
         "generationMode": "assisted",
         "progress": phase_summary["progress"],
         "currentGate": current_gate_for_status(phase_summary["status"]),

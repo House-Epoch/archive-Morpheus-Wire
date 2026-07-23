@@ -92,7 +92,9 @@ def test_queued_job_stamps_current_dispatch_revision(monkeypatch):
     assert captured[0]["payload"]["dispatch_revision"] == "abcdef123456"
 
 
-def test_service_build_revision_falls_back_to_railway_deployment(monkeypatch):
+def test_service_build_revision_ignores_railway_deployment_id(monkeypatch):
+    # Deployment IDs differ per Railway service and must not be used as the
+    # shared web/worker dispatch pin (claim→stale-release thrash).
     for name in (
         "MORPHEUSWIRE_BUILD_REVISION",
         "RAILWAY_GIT_COMMIT_SHA",
@@ -102,7 +104,7 @@ def test_service_build_revision_falls_back_to_railway_deployment(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RAILWAY_DEPLOYMENT_ID", "deployment-abcdef123456")
 
-    assert _current_service_build_revision() == "deployment-a"
+    assert _current_service_build_revision() == "dev"
 
 
 def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
@@ -123,6 +125,36 @@ def test_queued_job_preserves_explicit_dispatch_revision(monkeypatch):
     )
 
     assert captured[0]["payload"]["dispatch_revision"] == "customrev0000"
+
+
+def test_queued_job_clear_revision_marker_drops_pin(monkeypatch):
+    """Shutdown requeue must not leave the dying worker's pin on the row."""
+    client, captured = _client_with_captured_upserts()
+    monkeypatch.setenv("MORPHEUSWIRE_BUILD_REVISION", "abcdef1234567890")
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="preproduction_build",
+            status="queued",
+            progress=0,
+            message="Interrupted by shutdown",
+            active_phase=3,
+            target_phase=3,
+            payload={
+                "dispatch_revision": "oldrevdead00",
+                "required_worker_revision": "oldrevdead00",
+                "_clear_dispatch_revision_metadata": True,
+                "worker_origin": "deploy-hermetic-v2",
+            },
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert "dispatch_revision" not in payload
+    assert "required_worker_revision" not in payload
+    assert "_clear_dispatch_revision_metadata" not in payload
+    assert payload.get("worker_origin") == "deploy-hermetic-v2"
 
 
 def test_running_job_payload_preserves_dispatch_metadata():
@@ -304,7 +336,11 @@ def _client_with_captured_patches(*, patch_result):
     )
     captured = []
 
-    async def fake_update_rows(table, payload, *, filters):
+    async def fake_update_rows(table, *args, payload=None, filters=None):
+        if args and payload is None:
+            payload = args[0]
+        if payload is None or filters is None:
+            raise TypeError("payload and filters required")
         captured.append({"table": table, "payload": payload, "filters": filters})
         return list(patch_result)
 

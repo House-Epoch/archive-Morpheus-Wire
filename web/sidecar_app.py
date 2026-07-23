@@ -53,7 +53,12 @@ from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
-from pipeline.orchestrator import ORCHESTRATOR_PATH
+from pipeline.ensemble.spec import uses_ensemble_engine
+from pipeline.runtime.processes import isolated_process_kwargs
+from pipeline.kernel.workflow_ledger import (
+    record_latest_approval_revocations,
+    record_latest_timeline_selection,
+)
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, XAIClient
 from media.paths import (
     cast_id_from_composite_path,
@@ -118,9 +123,10 @@ from persistence import (
     get_projects_persistence,
 )
 from persistence.assets import should_persist_rel_path
-from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
+from persistence.pipeline_events import PipelineEvents, MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from persistence.runtime import (
+    get_events_dropped_count,
     prefer_remote_graph_source,
     schedule_manifest_sync,
     sync_graph_snapshot_to_local,
@@ -161,6 +167,15 @@ from web.routes.internal import (
     XAIImageRequest,
     create_internal_generation_router,
 )
+from web.routes.observability import (
+    ObservabilityRouteDependencies,
+    create_observability_router,
+)
+from web.routes.output import OutputRouteDependencies, create_output_router
+from web.routes.media_spend import (
+    MediaSpendRouteDependencies,
+    create_media_spend_router,
+)
 from web.routes.project_files import (
     ProjectFileRouteDependencies,
     create_project_file_router,
@@ -172,6 +187,10 @@ from web.routes.schema import SchemaRouteDependencies, create_schema_router
 from web.routes.skeleton import SkeletonRouteDependencies, create_skeleton_router
 from web.routes.static import mount_static_web
 from web.routes.timeline import TimelineRouteDependencies, create_timeline_router
+from web.routes.transactional_runs import (
+    TransactionalRunRouteDependencies,
+    create_transactional_run_router,
+)
 from web.routes.workspace import WorkspaceRouteDependencies, create_workspace_router
 from web.routes.workers import WorkerRouteDependencies, create_worker_router
 from web.sidecar_audit_middleware import (
@@ -196,6 +215,7 @@ from web.sidecar_project_context import (
     default_project_dir as _context_default_project_dir,
     extract_project_id_from_path as _context_extract_project_id_from_path,
     iter_local_project_dirs as _context_iter_local_project_dirs,
+    optional_current_project_dir as _context_optional_current_project_dir,
     sanitize_project_id as _context_sanitize_project_id,
     set_project_context as _context_set_project_context,
 )
@@ -215,6 +235,17 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 
+# identity_context is imported above (before dotenv). Re-resolve spawn owner
+# so a blank import-time snapshot can still pick up env/layout after dotenv
+# or after gateway-stamped values that arrived via the process environment
+# but were empty when the module first evaluated.
+from web.sidecar_identity_context import resolve_spawn_owner_user_id as _resolve_spawn_owner
+
+_SPAWN_OWNER_USER_ID = _resolve_spawn_owner()
+import web.sidecar_identity_context as _sidecar_identity_context
+
+_sidecar_identity_context._SPAWN_OWNER_USER_ID = _SPAWN_OWNER_USER_ID
+
 # The legacy MORPHEUSWIRE_* env-var compat layer was retired in C.1 step 5.
 # Downstream sidecar imports read canonical MORPHEUSWIRE_* names directly.
 
@@ -224,7 +255,7 @@ LOGGER = configure_logging("morpheuswire-web")
 # with [cid=<uuid>] whenever a request/job has bound a correlation_id via
 # bind_correlation_id() (set by ui_route_audit_middleware below). Operators
 # grep the same ID from a pipeline_events JSONB row straight into Railway
-# stdout. See docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+# stdout. See docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 
 _project_dir_env = str(os.getenv("PROJECT_DIR") or "").strip()
@@ -263,6 +294,10 @@ def _current_project_dir() -> Path:
     return _context_current_project_dir(_project_dir_var, _default_project_dir)
 
 
+def _optional_current_project_dir() -> Path | None:
+    return _context_optional_current_project_dir(_project_dir_var, _default_project_dir)
+
+
 def _current_project_id() -> str:
     return _current_project_dir().name
 
@@ -281,7 +316,13 @@ PROJECT_DIR = ProjectDirProxy(_current_project_dir)
 REPLICATE_API_TOKEN = os.getenv("REPLICATE_API_TOKEN", "")
 XAI_API_KEY = os.getenv("XAI_API_KEY", "")
 ENABLE_MANIFEST_QUEUE = os.getenv("MORPHEUSWIRE_ENABLE_MANIFEST_QUEUE", "").strip().lower() in {"1", "true", "yes", "on"}
-QUEUE_EXECUTION_MODE_LABEL = "queue"
+LOCAL_PIPELINE_EXECUTION = str(
+    os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_EXECUTION") or ""
+).strip().lower() in {"1", "true", "yes", "on"}
+LOCAL_PIPELINE_SYNC_TO_SUPABASE = str(
+    os.getenv("MORPHEUSWIRE_LOCAL_PIPELINE_SYNC_TO_SUPABASE") or ""
+).strip().lower() in {"1", "true", "yes", "on"}
+QUEUE_EXECUTION_MODE_LABEL = "local_subprocess" if LOCAL_PIPELINE_EXECUTION else "queue"
 
 # Two-tier safety hold for prelaunch jobs (frame_generation / video_generation).
 # These jobs run a background prelaunch coroutine (applying review edits, rebuilding
@@ -305,14 +346,38 @@ _PRELAUNCH_LOST_TASK_FALLBACK_SECONDS = max(
 
 def _parse_allowed_origins() -> list[str]:
     raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
+    if not raw:
+        # Legacy env name kept as a fallback after the SCREENWIRE_*→
+        # MORPHEUSWIRE_* callsite migration (8d07a2f3); mirrors gateway_app.
+        raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+        if raw:
+            logging.getLogger("morpheuswire-runtime").warning(
+                "SCREENWIRE_ALLOWED_ORIGINS is deprecated; rename it to MORPHEUSWIRE_ALLOWED_ORIGINS"
+            )
     if raw:
-        return [item.strip() for item in raw.split(",") if item.strip()]
-    return [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-    ]
+        # Trailing slashes never appear in the browser Origin header; mirror
+        # gateway_app's normalization + order-preserving de-duplication.
+        origins = list(
+            dict.fromkeys(
+                item.strip().rstrip("/") for item in raw.split(",") if item.strip().rstrip("/")
+            )
+        )
+    else:
+        origins = [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:4173",
+            "http://127.0.0.1:4173",
+            "http://host.docker.internal:3000",
+        ]
+    public_domain = str(os.getenv("RAILWAY_PUBLIC_DOMAIN") or "").strip().rstrip("/")
+    if public_domain:
+        self_origin = f"https://{public_domain.removeprefix('https://').removeprefix('http://')}"
+        if self_origin not in origins:
+            origins.append(self_origin)
+    return origins
 
 
 ALLOWED_ORIGINS = _parse_allowed_origins()
@@ -404,6 +469,8 @@ def _extract_project_id_from_path(path: str) -> str | None:
 
 
 def _queue_execution_enabled() -> bool:
+    if LOCAL_PIPELINE_EXECUTION:
+        return False
     return get_pipeline_jobs_persistence(http_client) is not None
 
 
@@ -646,6 +713,17 @@ app.include_router(
             execution_mode_label=QUEUE_EXECUTION_MODE_LABEL,
             replicate_configured=bool(REPLICATE_API_TOKEN),
             xai_configured=bool(XAI_API_KEY),
+            internal_secret_required=str(
+                os.getenv("MORPHEUSWIRE_REQUIRE_INTERNAL_SHARED_SECRET")
+                or ("1" if os.getenv("RAILWAY_ENVIRONMENT_NAME") else "0")
+            ).strip().lower()
+            in {"1", "true", "yes", "on"},
+            internal_secret_configured=bool(
+                str(os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
+            ),
+            get_observability_dropped_count=lambda: (
+                get_events_dropped_count() + PipelineEvents.events_dropped_count()
+            ),
         )
     )
 )
@@ -720,11 +798,22 @@ app.middleware("http")(_sidecar_internal_generation.usage_job_binding_middleware
 # usage context is resolved.
 _INTERNAL_SHARED_SECRET = (os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
 _INTERNAL_SECRET_HEADER = "x-morpheuswire-internal-secret"
+_REQUIRE_INTERNAL_SHARED_SECRET = str(
+    os.getenv("MORPHEUSWIRE_REQUIRE_INTERNAL_SHARED_SECRET")
+    or ("1" if os.getenv("RAILWAY_ENVIRONMENT_NAME") else "0")
+).strip().lower() in {"1", "true", "yes", "on"}
 
 
 @app.middleware("http")
 async def _internal_shared_secret_guard(request: Request, call_next):
-    if _INTERNAL_SHARED_SECRET and request.url.path.startswith("/internal/"):
+    internal_request = request.url.path.startswith("/internal/")
+    trusted_internal_request = False
+    if internal_request and _REQUIRE_INTERNAL_SHARED_SECRET and not _INTERNAL_SHARED_SECRET:
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "internal_shared_secret_not_configured"},
+        )
+    if _INTERNAL_SHARED_SECRET and internal_request:
         provided = (request.headers.get(_INTERNAL_SECRET_HEADER) or "").strip()
         # Constant-time compare so a mismatch length/prefix can't be timed.
         if not hmac.compare_digest(provided, _INTERNAL_SHARED_SECRET):
@@ -732,6 +821,34 @@ async def _internal_shared_secret_guard(request: Request, call_next):
                 status_code=401,
                 content={"detail": "invalid_internal_shared_secret"},
             )
+        trusted_internal_request = True
+
+    if trusted_internal_request and request.headers.get(
+        "X-MorpheusWire-Improvement-Capture"
+    ) == "1":
+        user_id = str(request.headers.get("X-MorpheusWire-User-Id") or "").strip()
+        consent_event_id = str(
+            request.headers.get("X-MorpheusWire-Improvement-Consent-Event") or ""
+        ).strip()
+        policy_version = str(
+            request.headers.get("X-MorpheusWire-Improvement-Policy") or ""
+        ).strip()
+        if user_id and consent_event_id and policy_version == "improvement-v1":
+            from observability.api_call_logger import activate_full_pipeline_observability
+
+            with activate_full_pipeline_observability(
+                True,
+                project_id=str(
+                    request.headers.get("X-MorpheusWire-Project-Id") or ""
+                ).strip()
+                or None,
+                run_id=str(request.headers.get("X-MorpheusWire-Run-Id") or "").strip()
+                or None,
+                user_id=user_id,
+                consent_event_id=consent_event_id,
+                policy_version=policy_version,
+            ):
+                return await call_next(request)
     return await call_next(request)
 
 
@@ -901,7 +1018,10 @@ def _workspace_snapshot(project_id: str, workers: list[dict[str, Any]] | None = 
         )
         target_phase = int(active_worker.get("targetPhase") or active_worker.get("activePhase") or 0)
         project = dict(snapshot.get("project") or {})
-        project["status"] = _pipeline_status_for_phase(target_phase)
+        project["status"] = _sidecar_pipeline_jobs.pipeline_status_for_phase(
+            target_phase,
+            str(active_worker.get("id") or ""),
+        )
         project["progress"] = max(
             int(project.get("progress") or 0),
             int(active_worker.get("progress") or 0),
@@ -1118,8 +1238,11 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
 
 
 def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
-    if job_name == "skeleton_generation":
+    if job_name in {"atom_outline", "skeleton_generation"}:
+        # atom_outline = Story Atom stages 1–4 only (stop after scene outline).
         return {"skeleton_only": True}
+    if job_name == "script_generation":
+        return {}
     if job_name == "frame_generation" or target_phase == 5:
         return {
             "prelaunch": _finalize_review_and_resume_phase4,
@@ -1201,13 +1324,19 @@ def _next_pipeline_target(
     )
 
 
-def _build_pipeline_job_command(target_phase: int, *, skeleton_only: bool = False) -> list[str]:
+def _build_pipeline_job_command(
+    target_phase: int,
+    *,
+    operation: str = "",
+    skeleton_only: bool = False,
+) -> list[str]:
     return _sidecar_pipeline_jobs.build_pipeline_job_command(
         executable=sys.executable,
-        orchestrator_path=ORCHESTRATOR_PATH,
         project_id=_current_project_id(),
         target_phase=target_phase,
+        operation=operation,
         skeleton_only=skeleton_only,
+        project_dir=_current_project_dir(),
     )
 
 
@@ -1258,7 +1387,7 @@ def _job_sub_progress(
     When `pipeline_job_status` is provided (a cached pipeline_jobs row
     projected via `_pipeline_job_status_from_row`) the returned dict may
     carry `kind="failure"` or `kind="stalled"` sentinels per
-    graph_state_persistence 2026-04-23 Fix 1, so the UI can render a
+    workflow ledger observability contract, so the UI can render a
     red failure badge or an amber stalled indicator instead of a frozen
     progress bar."""
     manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
@@ -1270,6 +1399,45 @@ def _job_sub_progress(
     )
     sub = details.get("subProgress")
     if isinstance(sub, dict) and "kind" in sub:
+        # Disk is deliberately eventually consistent while a live worker is
+        # uploading frame media.  Its durable queue row, however, is updated
+        # for every successfully composed item.  Prefer that monotonic worker
+        # count for the live strip so it never says "0/24" after the worker
+        # has already reported completed frames; keep the on-disk count as the
+        # source of truth once the job is terminal.
+        payload = (
+            pipeline_job_status.get("payload")
+            if isinstance(pipeline_job_status, dict)
+            and isinstance(pipeline_job_status.get("payload"), dict)
+            else {}
+        )
+        if str(pipeline_job_status.get("status") if isinstance(pipeline_job_status, dict) else "").lower() in {
+            "running",
+            "idle",
+        }:
+            try:
+                reported_done = max(0, int(payload.get("completedCount") or 0))
+                expected = max(0, int(sub.get("expected") or 0))
+            except (TypeError, ValueError):
+                reported_done = 0
+                expected = 0
+            # Some legacy/local runners publish the current count in the
+            # durable message before their payload counter catches up.  That
+            # message is still transactionally owned by the worker, so it is
+            # a safe secondary source during the upload window.
+            message_match = re.search(
+                r"\((\d+)\s+of\s+(\d+)\)",
+                str(pipeline_job_status.get("message") or "")
+                if isinstance(pipeline_job_status, dict)
+                else "",
+                flags=re.IGNORECASE,
+            )
+            if message_match:
+                message_done, message_expected = map(int, message_match.groups())
+                if message_expected == expected:
+                    reported_done = max(reported_done, message_done)
+            if expected and reported_done > int(sub.get("done") or 0):
+                sub = {**sub, "done": min(reported_done, expected)}
         return sub
     return None
 
@@ -1331,7 +1499,10 @@ async def _clear_invalid_video_generation_state(
 
 def _job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[str, ...]] | None:
     target_phase = int(job.get("targetPhase") or 0)
-    return _sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(target_phase)
+    return _sidecar_pipeline_jobs.stop_phase_and_approvals_for_target_phase(
+        target_phase,
+        str(job.get("id") or ""),
+    )
 
 
 async def _terminate_job_process(job: dict[str, Any]) -> None:
@@ -1566,6 +1737,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                 "skeletonApprovedAt": 1,
                 "preAssetsApprovedAt": 3,
                 "referencesApprovedAt": 4,
+                "scriptApprovedAt": 5,
                 "timelineApprovedAt": 5,
                 "videoApprovedAt": 6,
             }
@@ -1929,40 +2101,177 @@ _approval_runtime = _sidecar_approval_runtime.SidecarApprovalRuntime(
 _approval_key = _approval_runtime.approval_key
 _current_gate_for_approval_gate = _approval_runtime.current_gate_for_approval_gate
 _implied_approval_keys = _approval_runtime.implied_approval_keys
+_approval_keys_to_revoke = _approval_runtime.approval_keys_to_revoke
 _target_phase_threshold_for_gate_revoke = _approval_runtime.target_phase_threshold_for_gate_revoke
 _apply_gate_approval = _approval_runtime.apply_gate_approval
 _sync_checkpoint_state_to_supabase = _approval_runtime.sync_checkpoint_state_to_supabase
 
+_CANONICAL_APPROVAL_GATE_BY_KEY = {
+    "skeletonApprovedAt": "skeleton",
+    "preAssetsApprovedAt": "entity",
+    "referencesApprovedAt": "references",
+    "scriptApprovedAt": "script",
+    "timelineApprovedAt": "timeline",
+    "videoApprovedAt": "video",
+}
+
+
+def _record_checkpoint_approval_revocations(
+    project_id: str,
+    source_gate: str,
+    approval_keys: tuple[str, ...],
+    feedback: str,
+) -> bool:
+    project_dir = _assert_project(project_id)
+    gates = tuple(
+        _CANONICAL_APPROVAL_GATE_BY_KEY[key]
+        for key in approval_keys
+        if key in _CANONICAL_APPROVAL_GATE_BY_KEY
+    )
+    return record_latest_approval_revocations(
+        project_dir,
+        project_id=project_id,
+        gates=gates,
+        feedback=feedback,
+        source_gate=source_gate,
+    )
+
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
-    _assert_project(project_id)
+    project_dir = _assert_project(project_id)
     state = _workspace_state()
+
+    def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
+        """Step approval *is* the spend approval for the next paid media stage.
+
+        Writes a gate voucher + plan-bound authorization so auto-chained
+        workers (Stage 2 reference_build after preproduction) can re-bind
+        when the graph mutates within the approved ceiling. Wallet holds are
+        placed later when the job is spawned (economy preflight).
+        """
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return
+        from pipeline.ensemble.spend import (
+            SpendAuthorizationError,
+            authorize_spend_for_gate_approval,
+            build_spend_plan,
+            spend_authorization_required,
+        )
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        if not spend_authorization_required():
+            return
+        # The timeline gate only requests clips spend when a video-render
+        # scope is active (_video_render_scope_active) and pages spend when
+        # the comic scope is active, so an empty selection here is a real
+        # conflict (no curated timeline frames / no pageable content), never
+        # the inactive-scope skip — build_spend_plan raises and we 409.
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+            scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
+            plan = build_spend_plan(graph, stage, **scoped)
+            actor_id = str(current_request_user_ctx().get("id") or "").strip()
+            if not actor_id:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Authentication is required to authorize media spend",
+                )
+            authorize_spend_for_gate_approval(
+                project_dir,
+                plan,
+                actor_id=actor_id,
+                gate=gate_name,
+            )
+        except SpendAuthorizationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # Back-compat alias used by older call sites / tests that still check for
+    # a pre-existing plan-bound authorization rather than gate-step approve.
+    def require_media_spend(stage: str) -> None:
+        authorize_media_spend_for_gate(stage, gate_name=str(gate or "gate"))
+
+    def _video_render_scope_active() -> bool:
+        """Legacy projects (no v5 graph) always render video via phase 6."""
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return True
+        from pipeline.ensemble.media_plan import video_render_scope_active
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        return video_render_scope_active(graph, project_dir)
+
+    def _comic_render_scope_active() -> bool:
+        """Legacy projects (no v5 graph) never ship the comic deliverable."""
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return False
+        from pipeline.ensemble.media_plan import comic_render_scope_active
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return comic_render_scope_active(graph, project_dir)
 
     normalized_gate = str(gate or "").strip().lower()
     if normalized_gate == "timeline":
+        renders_video = _video_render_scope_active()
+        if renders_video:
+            require_media_spend("clips")
+        # Comic-active mixes render pages inside the same phase-6 job
+        # (worker_bridge --comic-pages), so the spend must be authorized
+        # before the job spawns or the render 409s on missing authorization.
+        if _comic_render_scope_active():
+            require_media_spend("pages")
         # Validate gate name explicitly (raises HTTPException on unknown gates).
         _approval_key(gate)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
-        preflight_error = _video_generation_preflight_error()
-        if preflight_error:
-            await _spawn_video_preflight_repair_job()
-            return await _workspace_snapshot_async(project_id)
+        if renders_video:
+            preflight_error = _video_generation_preflight_error()
+            if preflight_error:
+                await _spawn_video_preflight_repair_job()
+                return await _workspace_snapshot_async(project_id)
+        # Comic-active mixes run the phase-5 authoring pass, then the pages
+        # render and comic export (worker_bridge --comic-pages children).
         await _spawn_pipeline_phase_job(
             "video_generation",
             6,
-            display_name="Video Generation",
+            display_name="Film Render" if renders_video else "Page Assembly",
             **_pipeline_spawn_kwargs("video_generation", 6),
         )
         return await _workspace_snapshot_async(project_id)
 
     if normalized_gate == "skeleton":
+        # Stage 2 northstar: outline approve starts spatial + auto-chained
+        # reference renders. Approving this step authorizes references spend
+        # (with buffer for preproduction graph growth) so the worker does not
+        # fail on a missing separate media-spend click.
+        authorize_media_spend_for_gate("references", gate_name="skeleton")
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
             "preproduction_build",
             3,
-            display_name="Script Build",
+            display_name="Spatial Scene Plan",
+        )
+    elif normalized_gate in {"script", "script_review"}:
+        require_media_spend("frames")
+        approvals = _apply_gate_approval(state, gate)
+        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        await _spawn_pipeline_phase_job(
+            "frame_generation",
+            5,
+            display_name="Story Atom Frame Images",
+            **_pipeline_spawn_kwargs("frame_generation", 5),
         )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
         # Gate approvals are user-driven and should make routing decisions
@@ -1984,7 +2293,18 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 reason="phase_4_artifact_complete_reference_gate",
             )
         existing_approvals = state.get("approvals") or {}
+        onboarding = load_json(PROJECT_DIR / "source_files" / "onboarding_config.json", {})
+        direct_pipeline = uses_ensemble_engine(onboarding)
         phase4_manifest_complete = _manifest_phase_complete(manifest, 4)
+        if direct_pipeline and not phase4_manifest_complete:
+            # Direct v0.2.1 projects never write legacy manifest phase rows;
+            # references readiness lives on the graph-v5 artifact fields.
+            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+            from web.workspace_progress_v5 import ensemble_references_rendered
+
+            phase4_manifest_complete = ensemble_references_rendered(
+                _load_graph_v5(PROJECT_DIR)
+            )
         # References gate: trust the manifest as the authoritative Phase 4
         # completion signal.  The previous dual-check (manifest AND artifact
         # evidence via _phase_ready_for_downstream) caused approval-gate
@@ -2010,14 +2330,19 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             return await _workspace_snapshot_async(project_id)
         if references_gate and existing_approvals.get("preAssetsApprovedAt") and phase4_manifest_complete:
             approvals = _apply_gate_approval(state, gate)
-            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+            next_gate = "script" if direct_pipeline else None
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
             await _spawn_pipeline_phase_job(
-                "frame_generation",
+                "script_generation" if direct_pipeline else "frame_generation",
                 5,
-                display_name="Frame Generation",
-                **_pipeline_spawn_kwargs("frame_generation", 5),
+                display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
+                **_pipeline_spawn_kwargs(
+                    "script_generation" if direct_pipeline else "frame_generation",
+                    5,
+                ),
             )
         elif pre_asset_gate or not phase4_manifest_complete:
+            require_media_spend("references")
             approvals = dict(existing_approvals)
             timestamp = datetime.now(timezone.utc).isoformat()
             for implied_key in _implied_approval_keys("pre_assets"):
@@ -2030,17 +2355,32 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await _spawn_pipeline_phase_job(
                 "reference_build",
                 4,
-                display_name="Reference Image Populate",
+                display_name="Entity Reference Rendering",
             )
         else:
             approvals = _apply_gate_approval(state, gate)
-            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+            next_gate = "script" if direct_pipeline else None
+            await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=next_gate)
             await _spawn_pipeline_phase_job(
-                "frame_generation",
+                "script_generation" if direct_pipeline else "frame_generation",
                 5,
-                display_name="Frame Generation",
-                **_pipeline_spawn_kwargs("frame_generation", 5),
+                display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
+                **_pipeline_spawn_kwargs(
+                    "script_generation" if direct_pipeline else "frame_generation",
+                    5,
+                ),
             )
+    elif normalized_gate == "video":
+        manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
+        readiness_error = _sidecar_pipeline_gates.video_approval_readiness_error(
+            manifest,
+            dict(state.get("approvals") or {}),
+            phase_complete=_phase_complete,
+        )
+        if readiness_error:
+            raise HTTPException(status_code=409, detail=readiness_error)
+        approvals = _apply_gate_approval(state, gate)
+        await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
     else:
         _approval_key(gate)
 
@@ -2140,7 +2480,19 @@ async def _spawn_pipeline_phase_job(
             5,
             reason="phase_4_artifact_complete_frame_spawn",
         )
-    if target_phase == 5 and not _phase_ready_for_downstream(manifest, 4):
+    references_downstream_ready = _phase_ready_for_downstream(manifest, 4)
+    if target_phase == 5 and not references_downstream_ready:
+        # Direct v0.2.1 projects never write legacy manifest phase rows;
+        # references readiness lives on the graph-v5 artifact fields.
+        onboarding_config = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+        if uses_ensemble_engine(onboarding_config):
+            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+            from web.workspace_progress_v5 import ensemble_references_rendered
+
+            references_downstream_ready = ensemble_references_rendered(
+                _load_graph_v5(project_dir)
+            )
+    if target_phase == 5 and not references_downstream_ready:
         log(
             "Pipeline",
             "Routing phase 5 request through phase 4 because references are not downstream-ready",
@@ -2151,7 +2503,7 @@ async def _spawn_pipeline_phase_job(
         job_name = "reference_build"
         phases = [4]
         target_phase = 4
-        display_name = "Reference Image Populate"
+        display_name = "Entity Reference Rendering"
         running_message = None
         completion_message = None
         prelaunch = None
@@ -2593,7 +2945,11 @@ async def _spawn_pipeline_phase_job(
     # on handoff failure; it must never fall through to this subprocess path.
     # Persistence is still used opportunistically so manual local runs can sync
     # artifacts, but production/parity runs should use queue mode instead.
-    persistence = get_assets_persistence(http_client)
+    persistence = (
+        get_assets_persistence(http_client)
+        if not LOCAL_PIPELINE_EXECUTION or LOCAL_PIPELINE_SYNC_TO_SUPABASE
+        else None
+    )
 
     dirty_preproduction_phase = _dirty_preproduction_start_phase(target_phase)
     if dirty_preproduction_phase is not None:
@@ -2657,13 +3013,37 @@ async def _spawn_pipeline_phase_job(
                     job_name=job_name,
                 )
 
-            cmd = _build_pipeline_job_command(target_phase, skeleton_only=skeleton_only)
+            cmd = _build_pipeline_job_command(
+                target_phase,
+                operation=job_name,
+                skeleton_only=skeleton_only,
+            )
             child_env = dict(os.environ)
             current_port = str(os.environ.get("SW_PORT", "8000")).strip() or "8000"
             # All readers are on canonical names after C.1 step 3.
             child_env["MORPHEUSWIRE_SKIP_SERVER_BOOT"] = "1"
             child_env["MORPHEUSWIRE_PROJECTS_ROOT"] = str(PROJECT_DIR.parent)
             child_env["SW_SERVER_URL"] = f"http://127.0.0.1:{current_port}"
+            # Owner-scoped PROJECTS_ROOT loses the global-root layout signal;
+            # re-stamp OWNER from spawn identity / parent dir so media mirror
+            # + cost attribution still see the authenticated owner.
+            from core.project_paths import stamp_owner_user_id
+
+            stamp_owner_user_id(
+                child_env,
+                _SPAWN_OWNER_USER_ID or PROJECT_DIR.parent.name,
+            )
+            # Explicit local-execution branch: record the real frontend-driven
+            # phase process in the per-project shadow ledger.  This does not
+            # alter queue/claim authority (queue mode returned above).  Respect
+            # an explicit shadow/primary value, but heal unset/off/legacy
+            # values to shadow so local Studio testing is observable by
+            # default.
+            if str(child_env.get("MORPHEUSWIRE_WORKFLOW_LEDGER") or "").strip().lower() not in {
+                "shadow",
+                "primary",
+            }:
+                child_env["MORPHEUSWIRE_WORKFLOW_LEDGER"] = "shadow"
             # Force UTF-8 stdout/stderr so the subprocess can print Unicode
             # glyphs (arrows, emojis, box-drawing chars used in banners) even
             # when the host console is cp1252 (Windows default). Without this
@@ -2678,6 +3058,7 @@ async def _spawn_pipeline_phase_job(
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 env=child_env,
+                **isolated_process_kwargs(),
             )
             job["process"] = proc
 
@@ -2791,6 +3172,31 @@ app.include_router(
     )
 )
 app.include_router(
+    create_observability_router(
+        ObservabilityRouteDependencies(assert_project=_assert_project)
+    )
+)
+app.include_router(
+    create_media_spend_router(
+        MediaSpendRouteDependencies(
+            assert_project=_assert_project,
+            current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
+            get_persistence_bundle=get_persistence_bundle,
+            get_http_client=lambda: http_client,
+        )
+    )
+)
+app.include_router(
+    create_transactional_run_router(
+        TransactionalRunRouteDependencies(
+            assert_project=_assert_project,
+            continue_workflow_gate=_continue_workflow_gate,
+            spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
+            current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
+        )
+    )
+)
+app.include_router(
     create_schema_router(
         SchemaRouteDependencies(
             assert_project=_assert_project,
@@ -2869,8 +3275,11 @@ app.include_router(
             save_workspace_state_file=_save_workspace_state_file,
             sync_checkpoint_state_to_supabase=_sync_checkpoint_state_to_supabase,
             approval_key=_approval_key,
+            approval_keys_to_revoke=_approval_keys_to_revoke,
             current_gate_for_approval_gate=_current_gate_for_approval_gate,
             target_phase_threshold_for_gate_revoke=_target_phase_threshold_for_gate_revoke,
+            mark_pipeline_invalidation=mark_pipeline_invalidation,
+            record_approval_revocations=_record_checkpoint_approval_revocations,
             active_queue_jobs=_active_queue_jobs,
             cancel_queue_job=_cancel_queue_job,
             log_exception=log_exception_with_context,
@@ -2977,6 +3386,16 @@ app.include_router(
 
 
 app.include_router(
+    create_output_router(
+        OutputRouteDependencies(
+            assert_project=_assert_project,
+            workspace_snapshot=_workspace_snapshot,
+        )
+    )
+)
+
+
+app.include_router(
     create_timeline_router(
         TimelineRouteDependencies(
             assert_project=_assert_project,
@@ -3004,6 +3423,9 @@ app.include_router(
             sync_project_asset_if_needed=_sync_project_asset_if_needed,
             project_file_url=_project_file_url,
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
+            record_timeline_selection=lambda **kwargs: record_latest_timeline_selection(
+                PROJECT_DIR, **kwargs
+            ),
         )
     )
 )

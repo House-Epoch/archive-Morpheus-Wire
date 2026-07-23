@@ -1,16 +1,34 @@
 # Architecture Workflow
 
+## Active versus historical architecture
+
+The active source-of-truth chain is:
+
+1. `docs/morpheus_wire_v0.2.1.md` — product and pipeline contract.
+2. `GRAPH_V5_ENSEMBLE_PIPELINE.md` — implemented graph-v5 runtime.
+3. `PRODUCTION_OPERATIONS.md` and `WORKFLOW_LEDGER_OBSERVABILITY.md` — hosted
+   operations, transaction, consent, and integrity invariants.
+
+Documents in `docs/archive/` are historical context only. Historical maps and
+prior architecture drafts must not be used to define new runtime behavior. Compatibility
+code remains in the source tree only where existing-project migration or the
+pre-release Studio media bridge requires it; new graph-v5 features belong in
+`pipeline/ensemble/` and its explicit contracts.
+
 `docs/Architectural_Report.md` is the stable architecture snapshot entrypoint
 for agents and reviewers. After major code changes or architectural decisions,
 refresh it with:
 
-```bat
-docs\Architecture\run_architecture_reports.bat
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\Update-ArchitecturalReport.ps1
 ```
 
 ```bash
 bash docs/Architecture/run_architecture_reports.sh
 ```
+
+The PowerShell entrypoint delegates to `run_architecture_reports.bat` and
+propagates its exit code.
 
 The generated snapshot must include representative codebase context and
 instruction material such as `docs/AGENT_READ_HERE_FIRST/`, while excluding `.env`,
@@ -31,29 +49,70 @@ source of truth; local project directories are cache only after cloud
 authorization succeeds. The old flat `PROJECTS_ROOT/{project_id}` layout and
 read-side local asset/media backfills are no longer supported.
 Bare `pytest` is configured by `pytest.ini` to collect the canonical `tests/`
-suite only; local `experimenting/` worktrees are not default check inputs. Live
-smoke and probe harnesses must use the same Supabase-backed auth path. The live
-pipeline smoke is always active in the default suite; that run loads repo `.env`
-then `.env.local`, requires
-`TEST_ACCOUNT_USER` / `TEST_USER_PASSWORD` or the
-`MORPHEUSWIRE_DEV_USER_EMAIL` / `MORPHEUSWIRE_DEV_USER_PASSWORD` aliases, signs
-in through Supabase Auth, and bootstraps through the gateway before any local
-sidecar operation. Missing auth or live-stack readiness is a failing live test,
-not a local-only fallback.
+suite only; local `experimenting/` worktrees are not default check inputs. The
+default harness removes live Supabase/provider credentials and blocks outbound
+sockets so ordinary unit/integration tests cannot mutate the shared backend.
+Live smoke and probe harnesses must use the same Supabase-backed auth path and
+require an explicit opt-in such as
+`MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE=1`. An opted-in run loads repo `.env` then
+`.env.local`, signs in through Supabase Auth, and bootstraps through the gateway
+before any sidecar operation. Missing auth or live-stack readiness is a failing
+live test, never a local-only fallback.
 
-Pipeline snapshot rule: the active story-to-graph contract is the Phase 1
-hermetic manifest writer, which asks `grok-latest` for strict JSON construction
-blocks in a skeleton pass plus per-beat frame waves. The runtime deterministically
-projects those blocks to `creative_output/manifest.md` for the current parser;
-model-authored delimiter/DSL output is retired. Retired outline/prose artifacts
-are compatibility data only and should not be described as the active graph
-source in refreshed architecture reports. Phase 2 is mandatory Stage 2
-node-REP frame-contract authoring; the retired prose REP fallback, graph
-healers, schema auto-coercion, entity enricher, guiding agents, QA tidy agent,
-and prose counterwave stack are removed. Phase 3 owns deterministic parse plus
-prompt assembly/materialization only; project cover art is generated in Phase 4
-with the reference pack. Phase 5 does not inject previous-frame continuity
-ladder/lookback media into frame prompts.
+Terminal testbed rule: `python -m pipeline.testbed` is the local terminal-only
+driver for the active graph-v5 path. Live provider execution is the only
+authoring lane and requires an explicit project directory. There is no
+credential-free, network-blocked Phase 0-5 fixture/smoke mode. Every invocation
+writes stage evidence plus a local PDF under `reports/cli_runs/<run-id>/` and a
+content-free Central-Docs process log. Paid media remains a separate live-only
+`--render` operation subject to existing spend authorization. Exact live model
+I/O remains consent-gated. See
+`../AGENT_READ_HERE_FIRST/TERMINAL_PIPELINE_TESTBED.md`.
+
+Pipeline snapshot rule: `docs/morpheus_wire_v0.2.1.md` controls. New projects use
+the direct graph-v5 named-agent engine documented in
+`docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md`. The legacy hermetic manifest
+and stage2 node-REP route is compatibility-only during migration and must not be
+described as the active engine for `pipelineEngine: ensemble_v0_2_1`.
+
+Native spatial snapshot rule: scene construction defaults to
+`full` + `native3d` + required. Phase 2 authors explicit set geometry, camera,
+and every visible cast/prop placement. Phase 3 compiles a content-addressed
+`LocationConstruct` and exact `ActFrame` before prompt materialization. Phase 4
+location assets retain construct lineage; Phase 5 uses only the verified clean
+POV as its spatial generation reference. Review-label and top-plan plates are
+audit artifacts. The runtime is in-process and must not depend on MapCog HTTP,
+a Node/Chromium sidecar, or a sibling repository. See
+`docs/Architecture/NATIVE_3D_ENGINE.md`.
+
+Workflow transaction and observability snapshot rule: jobs remain queue/claim
+authority. Every worker subprocess uses the canonical Stage 0-7 registry and a
+shadow ledger. Stage 2 additionally requires a fenced lease, strict handoff
+bundle, content-addressed output objects, and one atomic commit covering the
+stage, work item, attempt, artifact evidence, lease, run, and outbox event.
+Portable reports and the Admin Console reconcile those facts against the
+manifest, quality gates, telemetry, filesystem, and native-3D handoff. See
+`docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md` for the transaction and
+handoff constraints.
+
+Schema snapshot rule: graph v5 is the authored project authority. Story owns
+events; scenes reference event IDs; beats own state bindings, compiled acts,
+and ordered timeline slots; frames carry bound states and ActFrame hashes.
+V3/v4 files and adapters are migration compatibility only.
+
+Improvement-data snapshot rule: exact provider inputs/outputs are off by
+default and may be submitted only by an active beta user with a current,
+versioned opt-in event. Operational logs are content-free. Consent changes and
+sample insertion serialize in the database; opt-out marks samples for immediate
+purge. Staff can suppress capture or purge samples but cannot enable it. See
+`docs/Architecture/PRODUCTION_OPERATIONS.md`.
+
+Agent-output contract rule: every live structured agent has a stable schema
+name in `agent_prompts/contracts.json`. The runtime validates each Draft 2020-12
+schema before provider contact and validates the parsed response against the
+same schema before application. Text agents use the strict `{text: string}`
+wrapper; only the documented Phase-1 weak-provider marker-DSL route is exempt.
+See `docs/Architecture/AGENT_OUTPUT_CONTRACTS.md`.
 
 Pipeline dispatch rule: server and worker subprocesses enter through
 `pipeline/orchestrator.py`. Compatibility helpers remain internal to the phase
@@ -85,8 +144,9 @@ stops instead of issuing the same remaining-dialogue prompt again.
 Rebuild architecture snapshot rule: `docs/AGENT_READ_HERE_FIRST/` is now the
 small first-read instruction surface aligned to the Morpheus redesign document
 and REP definition. Architecture reports should describe Phase 3 prompt
-assembly as direct `FrameNode` / prompt-node flow. Deleted packet/storyboard
-concepts must not be documented as active runtime architecture.
+assembly as direct `FrameNode` / prompt-node flow after the native spatial
+handoff. Deleted packet/storyboard concepts must not be documented as active
+runtime architecture.
 
 Admin Console reporting rule: LLM/API/media generation spend is
 project-attributed from `screenwire_token_usage`, not inferred from handler
@@ -94,3 +154,18 @@ names on usage jobs. Mechanical project reporting lives in
 `web/admin_console_mechanics.py` and combines token cost, image/video generation
 metadata, prompt-input metadata, onboarding/source text size, pipeline events,
 usage jobs, and infra sessions for the Costs and Projects tabs.
+
+Admin Console operations rule: the staff navigation is organized as Overview,
+Pipeline, Health & IT, Costs & Finance, Users & Access, Analytics, and
+Administration. These are read/repair surfaces over authoritative queue,
+workflow, cost, access, and consent records; project debug toggles must never
+become capture authority.
+
+Paid-media and staff-stream rule: provider construction is gated by an exact,
+immutable spend plan covering authored hash, provider/model, item count, and
+worst-case USD. Stale or underfunded authorizations fail closed, and live
+canaries have a hard maximum of USD 10. Pipeline invalidations reach staff only
+through private Supabase Broadcast topic `staff:pipeline`; the database emits
+minimal identifiers from the durable outbox, and Studio retains adaptive
+polling whenever the private channel is unavailable. See
+`docs/Architecture/PRODUCTION_OPERATIONS.md`.

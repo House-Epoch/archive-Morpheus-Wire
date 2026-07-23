@@ -12,6 +12,7 @@ export type PollingAction =
   | 'idle'
   | 'generating_assets'
   | 'generating_references'
+  | 'generating_script'
   | 'generating_frames'
   | 'generating_video'
   | 'review'
@@ -26,6 +27,7 @@ export const DEFAULT_POLLING_STRATEGY: Required<PollingStrategy> = {
   idle: 15_000,
   generating_assets: 4_000,
   generating_references: 5_000,
+  generating_script: 4_000,
   generating_frames: 3_000,
   generating_video: 6_000,
   review: 30_000,

@@ -1,12 +1,17 @@
 """Pipeline job utility helpers used by the sidecar app."""
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from pipeline.ensemble.spec import PIPELINE_OPERATIONS
 
-def pipeline_status_for_phase(phase_number: int) -> str:
+
+def pipeline_status_for_phase(phase_number: int, job_name: str = "") -> str:
+    if job_name == "script_generation":
+        return "generating_script"
     if phase_number <= 3:
         return "generating_assets"
     if phase_number == 4:
@@ -16,90 +21,158 @@ def pipeline_status_for_phase(phase_number: int) -> str:
     return "generating_video"
 
 
+def _is_atom_outline_job(job_name: str) -> bool:
+    return job_name in {"atom_outline", "skeleton_generation"}
+
+
 def default_job_name(job_name: str, target_phase: int) -> str:
-    if job_name == "skeleton_generation":
-        return "Creative Outline"
+    if _is_atom_outline_job(job_name):
+        # Story Atom stages 1–4 (world → story → enrich → scenes)
+        return "Atom Outline"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Script Build"
+        return "Spatial Scene Plan"
     if job_name == "reference_build" or target_phase == 4:
-        return "Reference Image Populate"
+        return "Entity Reference Rendering"
+    if job_name == "script_generation":
+        return "Script Authoring"
     if job_name == "frame_generation" or target_phase == 5:
-        return "Frame Generation"
+        return "Story Atom Frame Images"
     if job_name == "video_generation" or target_phase == 6:
-        return "Video Generation"
+        return "Film Render"
     return job_name.replace("_", " ").title()
 
 
 def default_job_running_message(job_name: str, target_phase: int, active_phase: int) -> str:
-    if job_name == "skeleton_generation":
-        return "Building creative outline..."
+    if _is_atom_outline_job(job_name):
+        return "Running Story Atom outline (world → story → enrich → scenes)..."
     if job_name == "preproduction_build" or target_phase == 3:
         if active_phase <= 0:
-            return "Initializing creative build..."
+            return "Preparing the spatial scene plan..."
         if active_phase == 1:
-            return "Building creative outline..."
+            return "Drafting the scene outline..."
         if active_phase == 2:
-            return "Running Stage 2 frame contracts..."
-        return "Preparing writer-authored frame contracts..."
+            return "Building the spatial scene plan..."
+        return "Validating the spatial scene graph..."
     if job_name == "reference_build" or target_phase == 4:
-        return "Populating reference images..."
+        return "Rendering entity reference images..."
+    if job_name == "script_generation":
+        return "Authoring per-scene beats for script review..."
     if job_name == "frame_generation" or target_phase == 5:
-        return "Generating approved frames..."
+        return "Rendering Story Atom frame images..."
     if job_name == "video_generation" or target_phase == 6:
-        return "Generating approved video clips..."
+        return "Rendering film clips from approved frames..."
     return f"Running pipeline phase {active_phase}"
 
 
 def default_job_complete_message(job_name: str, target_phase: int) -> str:
-    if job_name == "skeleton_generation":
-        return "Creative outline completed"
+    if _is_atom_outline_job(job_name):
+        return "Atom outline completed (Story Atom stages 1–4)"
     if job_name == "preproduction_build" or target_phase == 3:
-        return "Script build completed"
+        return "Spatial scene plan completed"
     if job_name == "reference_build" or target_phase == 4:
-        return "Reference image populate completed"
+        return "Entity reference rendering completed"
+    if job_name == "script_generation":
+        return "Script authoring completed"
     if job_name == "frame_generation" or target_phase == 5:
-        return "Frame generation completed"
+        return "Story Atom frame images completed"
     if job_name == "video_generation" or target_phase == 6:
-        return "Video generation completed"
+        return "Film render completed"
     if target_phase >= 0:
         return f"Phase {target_phase} completed"
     return "Pipeline phases completed"
 
 
-def stop_phase_and_approvals_for_target_phase(target_phase: int) -> tuple[int, tuple[str, ...]] | None:
+def stop_phase_and_approvals_for_target_phase(
+    target_phase: int,
+    operation: str = "",
+) -> tuple[int, tuple[str, ...]] | None:
+    if operation == "script_generation":
+        return 5, ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt")
     if target_phase >= 6:
-        return 6, ("timelineApprovedAt", "videoApprovedAt")
+        return 6, ("videoApprovedAt",)
     if target_phase == 5:
-        return 5, ("referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+        return 5, ("timelineApprovedAt", "videoApprovedAt")
     return None
+
+
+def _graph_dict(project_dir: Path) -> dict[str, Any]:
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+    try:
+        graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        graph = {}
+    return graph if isinstance(graph, dict) else {}
+
+
+def _video_render_scope_active(project_dir: Path, config: dict[str, Any]) -> bool:
+    """Whether the active scope mix renders video (and so ships a final export).
+
+    Mirrors ``sidecar_app._video_render_scope_active``: the primary scope is
+    the graph-v5 scalar, extra passes come from the onboarding ``projectScopes``
+    list. A missing/unreadable graph defaults the primary to film, keeping the
+    export step for legacy-shaped projects.
+    """
+    from web.workspace_progress_v5 import ensemble_renders_video
+
+    return ensemble_renders_video(_graph_dict(project_dir), config)
+
+
+def _comic_render_scope_active(project_dir: Path, config: dict[str, Any]) -> bool:
+    """Whether the active scope mix ships the comic deliverable (pages + PDF).
+
+    Same scope derivation as :func:`_video_render_scope_active`; a missing
+    graph defaults the primary to film, so legacy-shaped projects never
+    schedule the pages render.
+    """
+    from pipeline.project_runtime_config import active_project_scopes
+
+    graph = _graph_dict(project_dir)
+    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+    return "comic" in active_project_scopes(config, str(project.get("scope") or ""))
 
 
 def build_pipeline_job_command(
     *,
     executable: str,
-    orchestrator_path: Path,
     project_id: str,
     target_phase: int,
+    operation: str = "",
     skeleton_only: bool = False,
+    project_dir: Path | None = None,
 ) -> list[str]:
-    cmd = [
+    if project_dir is None:
+        raise ValueError("project_dir is required to build a pipeline job command")
+    config_path = project_dir / "source_files" / "onboarding_config.json"
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        config = {}
+    command = [
         executable,
-        str(orchestrator_path),
-        "--project",
+        "-m",
+        "pipeline.ensemble.worker_bridge",
+        "--project-dir",
+        str(project_dir),
+        "--project-id",
         project_id,
+        "--target-phase",
+        str(target_phase),
     ]
+    if operation in PIPELINE_OPERATIONS:
+        command.extend(["--operation", operation])
     if skeleton_only:
-        cmd.extend(["--phase", "1", "--skeleton-only"])
-    elif target_phase == 6:
-        cmd.extend(["--resume", "--through-phase", "7"])
-    elif target_phase in {3, 4}:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    elif target_phase >= 5:
-        cmd.extend(["--phase", str(target_phase)])
-    else:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    cmd.append("--live")
-    return cmd
+        command.append("--skeleton-only")
+    # Per-scope phase-6 ladder: video scopes render clips and ship the
+    # final export; the comic scope renders pages and ships the comic
+    # export. worker_bridge derives the child plan from these flags —
+    # comic-only mixes drop the clip render but keep the export
+    # (render_export assembles the pages zip + PDF).
+    if target_phase == 6:
+        if _video_render_scope_active(project_dir, config):
+            command.append("--compat-through-export")
+        if _comic_render_scope_active(project_dir, config):
+            command.append("--comic-pages")
+    return command
 
 
 def pipeline_job_status_from_row(row: dict[str, Any] | None) -> dict[str, Any] | None:

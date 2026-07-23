@@ -87,17 +87,77 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
 def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -> None:
     """Run Phase 5 final frame generation and post-generation reporting."""
     context.log_header("PHASE 5 -- Final Frame Generation")
-    context.emit_substage(phase=5, stage="5", label="Composing frames")
+    context.emit_substage(phase=5, stage="5", label="Rendering authored frame images")
     timer = context.timer_factory()
     context.phase_timers["phase_5"] = timer
     base = context.project_dir
 
     if not dry_run:
         _phase_5_world_lock_check(context)
+        # Batch every missing native camera plate before generation. Explicit
+        # bypass/degraded mode is the only path where the requirement is relaxed.
+        try:
+            from pipeline.spatial.runtime_defaults import (
+                ensure_frame_cam_previs,
+                ensure_pipeline_visual_standards,
+                require_frame_spatial_reference,
+            )
+
+            require_spatial_reference = require_frame_spatial_reference()
+            standards = ensure_pipeline_visual_standards()
+            context.log(
+                "Phase 5 visual standards: "
+                f"grid={standards.get('MORPHEUSWIRE_LOCATION_GRID_MODE')} "
+                f"previs={standards.get('MORPHEUSWIRE_LOCATION_PREVIS')} "
+                f"density={standards.get('MORPHEUSWIRE_LOCATION_PROMPT_DENSITY')} "
+                f"spatial={standards.get('MORPHEUSWIRE_SPATIAL_BACKEND')} "
+                f"preferred={standards.get('MORPHEUSWIRE_PREFERRED_SPATIAL')} "
+                f"require_spatial={int(require_spatial_reference)}"
+            )
+            cam_summary = ensure_frame_cam_previs(context.project_dir, save_graph=True)
+            written = int(cam_summary.get("written") or 0)
+            missing_before = int(cam_summary.get("missing_before") or 0)
+            skipped_reason = str(cam_summary.get("skipped_reason") or "").strip()
+            if skipped_reason:
+                context.log_ok(
+                    f"Frame cam previs skipped ({skipped_reason}) — "
+                    "Group A spatial not active"
+                )
+            elif cam_summary.get("skipped_all_present"):
+                context.log_ok(
+                    "Frame cam previs already present for all frames "
+                    f"({cam_summary.get('requested', '?')} plates)"
+                )
+            elif written:
+                context.log_ok(
+                    f"Frame cam previs ready: wrote/refreshed {written} plate(s) "
+                    f"(missing before={missing_before})"
+                )
+            elif cam_summary.get("ok"):
+                context.log_ok("Frame cam previs complete")
+            else:
+                detail = f"Frame cam previs incomplete: {cam_summary.get('errors') or cam_summary}"
+                if require_spatial_reference:
+                    raise RuntimeError(detail)
+                context.log_warn(detail)
+        except Exception as exc:  # noqa: BLE001
+            # Re-evaluate in case standards import failed before assignment.
+            try:
+                from pipeline.spatial.runtime_defaults import (
+                    require_frame_spatial_reference as _require_spatial,
+                )
+
+                if _require_spatial():
+                    raise
+            except RuntimeError:
+                raise
+            except Exception:  # noqa: BLE001
+                pass
+            context.log_warn(f"Frame cam previs pre-pass skipped: {exc}")
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        "(location reference first; prior frame appended last as a stamped continuity anchor)..."
+        "(cam POV previs first, then location/cast/prop; prior frame last when enabled)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
@@ -624,15 +684,25 @@ def _run_inline_frame_qc(
 def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     """Generate final frames from FramePromptNode/FrameNode prompt packets."""
     cfg = _require_active()
+    # Phase 5 is grid-first: each beat makes one native-previs-conditioned 4K
+    # request, then the deterministic cutter delivers its authored camera
+    # frames and alternate coverage. The per-frame runner is retained below as
+    # an explicit emergency escape hatch for legacy incidents only.
+    if os.getenv("MORPHEUSWIRE_FRAME_GRID_MODE", "2x4").strip().lower() not in {"off", "0", "false", "legacy"}:
+        return _generate_final_frame_grids(dry_run)
     from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
     from pipeline.graph.runtime_state import mark_frame_composed, project_relative_path, save_graph_projection
     from pipeline.graph.store import GraphStore
+    from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
+
+    ensure_pipeline_visual_standards()
 
     store = GraphStore(str(cfg.project_dir))
     graph = store.load()
 
     composed_dir = cfg.project_dir / "frames" / "composed"
     composed_dir.mkdir(parents=True, exist_ok=True)
+    (cfg.project_dir / "frames" / "grounding").mkdir(parents=True, exist_ok=True)
 
     generated = 0
     skipped = 0
@@ -732,7 +802,7 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
-        # Continuity anchor: the immediately prior composed frame (scene-scoped)
+        # continuity anchor: the immediately prior composed frame (scene-scoped)
         # is APPENDED as the LAST reference image — the reference pack ships the
         # LOCATION reference first and the stamped "(prior frame)" copy last, so
         # the canonical cast/location refs own identity and positioning while
@@ -896,6 +966,67 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
     if graph_dirty and not dry_run:
         save_graph_projection(graph, cfg.project_dir, store=store)
 
+    return generated, skipped, failed
+
+
+def _generate_final_frame_grids(dry_run: bool) -> tuple[int, int, int]:
+    """Render one 4K, 2x4 spatial camera grid per beat and cut delivery cells."""
+    from pipeline.frame_grid import FrameGridError, build_beat_grid_packet, slice_beat_grid
+    from pipeline.graph.prompt_assembler import assemble_image_prompt, frame_prompt_node_to_handler_prompt
+    from pipeline.graph.runtime_state import mark_frame_composed, save_graph_projection
+    from pipeline.graph.store import GraphStore
+
+    cfg = _require_active()
+    graph = GraphStore(str(cfg.project_dir)).load()
+    beats: dict[str, list[str]] = {}
+    for frame_id in graph.frame_order:
+        frame = graph.frames.get(frame_id)
+        beat_id = str(getattr(frame, "beat_id", "") or getattr(frame, "scene_id", "") or "ungrouped").strip()
+        beats.setdefault(beat_id or "ungrouped", []).append(frame_id)
+
+    generated = skipped = failed = 0
+    for beat_id, frame_ids in beats.items():
+        try:
+            packets: list[tuple[str, dict[str, Any]]] = []
+            for frame_id in frame_ids:
+                try:
+                    packet = frame_prompt_node_to_handler_prompt(graph, frame_id, project_dir=cfg.project_dir)
+                except KeyError:
+                    packet = assemble_image_prompt(graph, frame_id, project_dir=cfg.project_dir)
+                packets.append((frame_id, packet))
+            grid_packet = build_beat_grid_packet(beat_id, packets)
+            grid_rel = f"frames/grids/{beat_id}_4k_grid.png"
+            if dry_run:
+                log(f"  [GRID] {beat_id}: would render one 2x4 4K grid for {len(frame_ids)} camera candidate(s)")
+                generated += len(frame_ids)
+                continue
+
+            log(
+                f"  [GRID] {beat_id}: one 2x4 4K request for {len(frame_ids)} camera candidate(s), "
+                f"conditioned on {len(grid_packet['native_previs_references'])} native previs plate(s)"
+            )
+            result = _run_final_frame_worker(f"{beat_id}_grid", grid_packet, grid_rel)
+            if result.get("returncode") != 0:
+                raise FrameGridError(str(result.get("stderr") or result.get("stdout") or "grid request failed"))
+            output_paths = slice_beat_grid(
+                result["out_path"], beat_id=beat_id, frame_ids=frame_ids, project_dir=cfg.project_dir
+            )
+            for frame_id, out_rel in output_paths.items():
+                mark_frame_composed(
+                    graph,
+                    frame_id,
+                    out_rel,
+                    refs_used=list(result.get("reference_images") or []),
+                    run_id=cfg.pipeline_run_id,
+                    actor="frame_grid_generation",
+                    phase=os.environ.get(PHASE_ENV, ""),
+                )
+                generated += 1
+            save_graph_projection(graph, cfg.project_dir, store=GraphStore(str(cfg.project_dir)))
+        except Exception as exc:  # noqa: BLE001 - one beat failure blocks Phase 5 transaction
+            failed += len(frame_ids)
+            log_err(f"  [GRID] {beat_id}: spatial camera grid failed: {exc}")
+            break
     return generated, skipped, failed
 
 

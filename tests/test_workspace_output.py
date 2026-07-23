@@ -1,0 +1,205 @@
+"""Tranche 5 Output tab read model: deliverables per active scope."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from pipeline.graph.v5.models import ExportNode, stamp_content_hash
+from web.routes.output import OutputRouteDependencies, create_output_router
+from web.workspace_output import build_workspace_output, comic_export_rels
+
+from tests.test_ensemble_story_order import _graph as _story_order_graph
+
+
+def _write_graph(project_dir: Path, graph: Any) -> None:
+    graph.project.pipeline_engine = "ensemble_v0_2_1"
+    graph_dir = project_dir / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        stamp_content_hash(graph).model_dump_json(), encoding="utf-8"
+    )
+
+
+def _write_onboarding(project_dir: Path, config: dict[str, Any]) -> None:
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps(config), encoding="utf-8"
+    )
+
+
+def _touch(project_dir: Path, rel: str, payload: bytes = b"x") -> None:
+    target = project_dir / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
+
+
+def _snapshot(*, clips: int = 0, images: int = 0, final_export: str | None = None) -> dict[str, Any]:
+    return {
+        "timelineFrames": [
+            {"id": f"t_{index}", "videoUrl": f"/api/x/{index}.mp4"} for index in range(clips)
+        ],
+        "storyboardFrames": [
+            {"id": f"s_{index}", "imageUrl": f"/api/x/{index}.png"} for index in range(images)
+        ],
+        "reports": {"finalExport": final_export},
+    }
+
+
+def _items(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {item["id"]: item for item in payload["outputs"]}
+
+
+def test_output_read_model_lists_film_and_comic_deliverables(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project_story_order"
+    graph = _story_order_graph("film")
+    _touch(project_dir, "video/export/project_project_story_order_final.mp4")
+    _touch(project_dir, "comic/export/project_project_story_order_comic_pages.zip")
+    _touch(project_dir, "comic/export/project_project_story_order_comic.pdf")
+    graph.exports.append(
+        ExportNode(
+            export_id="export_film",
+            scope="film",
+            artifact_id="video/export/project_project_story_order_final.mp4",
+            status="complete",
+        )
+    )
+    graph.exports.append(
+        ExportNode(
+            export_id="export_comic",
+            scope="comic",
+            artifact_id="comic/export/project_project_story_order_comic.pdf",
+            status="complete",
+        )
+    )
+    _write_graph(project_dir, graph)
+    _write_onboarding(project_dir, {"projectScopes": ["film", "comic"]})
+
+    payload = build_workspace_output(
+        "project_story_order", project_dir, _snapshot(clips=2, images=3)
+    )
+
+    assert payload["scopes"] == ["film", "comic"]
+    items = _items(payload)
+    assert set(items) == {"film-final", "clips-zip", "images-zip", "comic-pages-zip", "comic-pdf"}
+    assert items["film-final"]["available"] is True
+    assert items["film-final"]["url"].startswith(
+        "/api/projects/project_story_order/file/video/export/"
+    )
+    assert items["clips-zip"]["url"] == "/api/projects/project_story_order/video/clips.zip"
+    assert items["clips-zip"]["count"] == 2
+    assert items["images-zip"]["url"] == "/api/projects/project_story_order/storyboard/images.zip"
+    assert items["images-zip"]["count"] == 3
+    assert items["comic-pages-zip"]["url"].startswith(
+        "/api/projects/project_story_order/file/comic/export/"
+    )
+    assert items["comic-pdf"]["available"] is True
+    assert items["comic-pdf"]["form"] == "comic"
+
+
+def test_output_read_model_legacy_manifest_falls_back_to_snapshot(tmp_path: Path) -> None:
+    # No graph checkpoint at all — a legacy manifest project. The final video
+    # comes from the snapshot's resolved finalExport; zips stay unavailable
+    # until frames/clips exist; comic never appears without the scope.
+    project_dir = tmp_path / "legacy_project"
+    project_dir.mkdir()
+
+    payload = build_workspace_output(
+        "legacy_project",
+        project_dir,
+        _snapshot(final_export="/api/projects/legacy_project/file/video/export/x_final.mp4"),
+    )
+
+    assert payload["scopes"] == ["film"]
+    items = _items(payload)
+    assert set(items) == {"film-final", "clips-zip", "images-zip"}
+    assert items["film-final"]["available"] is True
+    assert items["film-final"]["url"].endswith("x_final.mp4")
+    assert items["clips-zip"]["available"] is False
+    assert items["clips-zip"]["url"] is None
+    assert items["images-zip"]["available"] is False
+
+
+def test_output_read_model_surfaces_failed_comic_export(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project_story_order"
+    graph = _story_order_graph("comic")
+    graph.exports.append(
+        ExportNode(
+            export_id="export_comic",
+            scope="comic",
+            status="failed",
+            error="missing rendered pages: page_x",
+        )
+    )
+    _write_graph(project_dir, graph)
+    _write_onboarding(project_dir, {"projectScopes": ["comic"]})
+
+    payload = build_workspace_output("project_story_order", project_dir, _snapshot())
+
+    items = _items(payload)
+    # Comic-only project: no video deliverables, images zip still listed.
+    assert set(items) == {"images-zip", "comic-pages-zip", "comic-pdf"}
+    assert items["comic-pdf"]["available"] is False
+    assert items["comic-pdf"]["error"] == "missing rendered pages: page_x"
+    assert items["comic-pages-zip"]["error"] == "missing rendered pages: page_x"
+
+
+def test_comic_export_rels_matches_only_export_naming(tmp_path: Path) -> None:
+    assert comic_export_rels(tmp_path) == {"pagesZip": None, "pdf": None}
+    _touch(tmp_path, "comic/export/project_demo_comic_pages.zip")
+    _touch(tmp_path, "comic/export/project_demo_comic.pdf")
+    _touch(tmp_path, "comic/export/unrelated.txt")
+    assert comic_export_rels(tmp_path) == {
+        "pagesZip": "comic/export/project_demo_comic_pages.zip",
+        "pdf": "comic/export/project_demo_comic.pdf",
+    }
+
+
+def test_output_route_serves_read_model(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project_story_order"
+    graph = _story_order_graph("film")
+    _write_graph(project_dir, graph)
+    _write_onboarding(project_dir, {"projectScopes": ["film"]})
+
+    app = FastAPI()
+    app.include_router(
+        create_output_router(
+            OutputRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                workspace_snapshot=lambda _project_id: _snapshot(clips=1),
+            )
+        )
+    )
+    response = TestClient(app).get("/api/projects/project_story_order/output")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["projectId"] == "project_story_order"
+    assert payload["scopes"] == ["film"]
+    items = _items(payload)
+    assert items["clips-zip"]["available"] is True
+    # No export node and no legacy fallback -> final video listed but pending.
+    assert items["film-final"]["available"] is False
+
+
+def test_workspace_snapshot_reports_carry_comic_deliverables(tmp_path: Path) -> None:
+    from web.workspace_snapshot import _build_workspace_snapshot_uncached
+
+    project_dir = tmp_path / "project_story_order"
+    _touch(project_dir, "comic/export/project_project_story_order_comic_pages.zip")
+    _touch(project_dir, "comic/export/project_project_story_order_comic.pdf")
+
+    reports = _build_workspace_snapshot_uncached("project_story_order", project_dir)["reports"]
+
+    assert reports["comicPagesZip"] == (
+        "/api/projects/project_story_order/file/comic/export/"
+        "project_project_story_order_comic_pages.zip"
+    )
+    assert reports["comicPdf"] == (
+        "/api/projects/project_story_order/file/comic/export/"
+        "project_project_story_order_comic.pdf"
+    )

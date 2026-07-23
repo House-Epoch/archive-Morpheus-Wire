@@ -357,15 +357,33 @@ class Economy(Usage):
 
     # -- Sum job cost for settlement -------------------------------------------
 
-    async def resolve_usage_job_ids(self, pipeline_job_id: str) -> list[str]:
+    # Only the successful attempt is charged to the user. Prior failed /
+    # interrupted / canceled attempts for the same run_id are platform loss
+    # (error-recovery redos, deploy interrupts, transient requeues).
+    BILLABLE_USAGE_JOB_STATUSES = frozenset({"succeeded"})
+    PLATFORM_LOSS_USAGE_JOB_STATUSES = frozenset({
+        "failed",
+        "error",
+        "interrupted",
+        "canceled",
+    })
+
+    async def resolve_usage_job_ids(
+        self,
+        pipeline_job_id: str,
+        *,
+        statuses: frozenset[str] | set[str] | None = None,
+    ) -> list[str]:
         """Map a hold's composite pipeline job key to usage_jobs UUIDs.
 
         Holds are keyed by ``"{project_id}:{job_key}"`` (sidecar preflight),
         while token_usage rows carry a ``usage_job_id`` UUID pointing at the
         usage_jobs row the worker opened via ``start_job(run_id=job_key)``.
         The join is (project_id, run_id) — retries open a fresh usage_jobs
-        row per attempt with the same run_id, and all attempts' API spend is
-        billable, so every matching row is included.
+        row per attempt with the same run_id.
+
+        When *statuses* is set, only matching usage_jobs rows are returned
+        (used to charge succeeded attempts and log failed redos as loss).
         """
         composite = str(pipeline_job_id or "").strip()
         if ":" not in composite:
@@ -379,26 +397,28 @@ class Economy(Usage):
                 "project_id": f"eq.{project_id}",
                 "run_id": f"eq.{run_id}",
             },
-            columns="id",
+            columns="id,status",
         )
-        return [str(row.get("id")) for row in rows if row.get("id")]
+        out: list[str] = []
+        for row in rows:
+            job_id = row.get("id")
+            if not job_id:
+                continue
+            if statuses is not None:
+                status = str(row.get("status") or "").strip().lower()
+                if status not in statuses:
+                    continue
+            out.append(str(job_id))
+        return out
 
-    async def sum_job_cost(self, pipeline_job_id: str) -> float:
-        """Sum estimated_cost_usd from token_usage rows for a pipeline job.
-
-        Accepts either a composite ``"{project_id}:{job_key}"`` key (the hold
-        namespace) or a raw usage_jobs UUID. Composite keys are resolved to
-        the run's usage_jobs UUIDs first — token_usage.usage_job_id is a UUID
-        FK, so filtering it by the composite key would always match nothing
-        and settle every job at $0.
-        """
-        usage_job_ids = await self.resolve_usage_job_ids(pipeline_job_id)
-        if not usage_job_ids:
-            usage_job_ids = [str(pipeline_job_id or "").strip()]
+    async def _sum_token_cost_for_usage_jobs(self, usage_job_ids: list[str]) -> float:
+        ids = [str(j).strip() for j in usage_job_ids if str(j or "").strip()]
+        if not ids:
+            return 0.0
         rows = await self.select_rows(
             "morpheuswire_token_usage",
             filters={
-                "usage_job_id": f"in.({','.join(usage_job_ids)})",
+                "usage_job_id": f"in.({','.join(ids)})",
             },
             columns="estimated_cost_usd",
         )
@@ -409,6 +429,68 @@ class Economy(Usage):
             except (TypeError, ValueError):
                 pass
         return total
+
+    async def sum_job_cost(self, pipeline_job_id: str) -> float:
+        """Sum **billable** API cost for a pipeline job (succeeded usage_jobs).
+
+        Accepts either a composite ``"{project_id}:{job_key}"`` key (the hold
+        namespace) or a raw usage_jobs UUID. Composite keys resolve to
+        usage_jobs UUIDs first — token_usage.usage_job_id is a UUID FK.
+
+        Error-recovery redos (failed / interrupted / canceled attempts) are
+        excluded here and counted via :meth:`sum_job_loss_cost` instead so
+        users are not charged for recoveries.
+        """
+        usage_job_ids = await self.resolve_usage_job_ids(
+            pipeline_job_id,
+            statuses=self.BILLABLE_USAGE_JOB_STATUSES,
+        )
+        if not usage_job_ids:
+            # Raw UUID path: only bill if that usage_job itself is billable.
+            raw = str(pipeline_job_id or "").strip()
+            if raw and ":" not in raw:
+                rows = await self.select_rows(
+                    "morpheuswire_usage_jobs",
+                    filters={"id": f"eq.{raw}", "limit": "1"},
+                    columns="id,status",
+                )
+                if rows:
+                    status = str(rows[0].get("status") or "").strip().lower()
+                    if status in self.BILLABLE_USAGE_JOB_STATUSES:
+                        usage_job_ids = [raw]
+                else:
+                    # Unknown row (tests / legacy): treat raw id as billable.
+                    usage_job_ids = [raw]
+        return await self._sum_token_cost_for_usage_jobs(usage_job_ids)
+
+    async def sum_job_loss_cost(self, pipeline_job_id: str) -> float:
+        """Sum platform-loss API spend for failed / interrupted / canceled redos."""
+        usage_job_ids = await self.resolve_usage_job_ids(
+            pipeline_job_id,
+            statuses=self.PLATFORM_LOSS_USAGE_JOB_STATUSES,
+        )
+        if not usage_job_ids:
+            raw = str(pipeline_job_id or "").strip()
+            if raw and ":" not in raw:
+                rows = await self.select_rows(
+                    "morpheuswire_usage_jobs",
+                    filters={"id": f"eq.{raw}", "limit": "1"},
+                    columns="id,status",
+                )
+                if rows:
+                    status = str(rows[0].get("status") or "").strip().lower()
+                    if status in self.PLATFORM_LOSS_USAGE_JOB_STATUSES:
+                        usage_job_ids = [raw]
+        return await self._sum_token_cost_for_usage_jobs(usage_job_ids)
+
+    async def sum_job_total_api_cost(self, pipeline_job_id: str) -> float:
+        """Sum all API spend for a run (billable + platform loss)."""
+        usage_job_ids = await self.resolve_usage_job_ids(pipeline_job_id)
+        if not usage_job_ids:
+            raw = str(pipeline_job_id or "").strip()
+            if raw:
+                usage_job_ids = [raw]
+        return await self._sum_token_cost_for_usage_jobs(usage_job_ids)
 
     # -- Per-user usage (jobs + token totals for the Usage panel) ---------------
 

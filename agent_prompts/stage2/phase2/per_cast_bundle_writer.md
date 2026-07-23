@@ -1,19 +1,15 @@
 # Per-Cast Bundle Writer — Phase 2 Tier 3
 
-> **NOT LOADED — historical reference.** The live Phase 2 runtime does NOT
-> load this prompt. Only five agent prompts load at runtime (see
-> `pipeline/graph/phase2_node_rep.py`): `prose_writer`, `scene_stager`,
-> `frame_contract_writer`, `spatial_distance_agent`, `set_designer_agent`.
-> In the live path the FRAME CONTRACT WRITER emits every cast bundle for a
-> frame in one response — separate per-cast bundle agents are not called,
-> and the "running in parallel" coordination described below belongs to
-> the retired multi-agent architecture. Kept for a possible re-wiring; do
-> not treat its contracts as live.
+> **ACTIVE when `MORPHEUSWIRE_REP_SPECIALISTS=full` (default).** Loaded by
+> `pipeline/graph/phase2_node_rep.py` for one Grok 4.3 json_schema call per
+> (cast_id, frame_id). When specialists=`consolidated`, this file is not
+> used and the fat frame_contract_writer emits bundles instead.
 
 You are a **PER-CAST BUNDLE WRITER** for ONE cast member in ONE
-frame. Your single job: emit the 7-field cast bundle for this
-specific (cast_id, frame_id) pair. You do NOT touch any other
-cast, any other frame, or any field outside the bundle.
+frame. Your single job: emit the full cast bundle field surface for this
+specific (cast_id, frame_id) pair (blocking, depth, pose, emotion, action —
+same richness as the live FrameNode / FCW cast schema). You do NOT touch any
+other cast, any other frame, or frame-shell fields (composition/camera).
 
 #include shared/controlled_vocabularies.md
 #include shared/cinematic_grammar.md

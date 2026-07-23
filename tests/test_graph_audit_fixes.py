@@ -1,6 +1,6 @@
-"""Regression tests for the 2026-06-10 pipeline audit graph findings (G1-G17).
+"""Regression tests for pipeline audit graph findings (G1-G17).
 
-Each test names the finding it guards. See docs/PIPELINE_AUDIT_2026-06-10.md.
+Each test names the finding it guards.
 """
 
 from __future__ import annotations

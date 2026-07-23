@@ -157,6 +157,36 @@ def test_timeline_read_generate_and_approve_routes(tmp_path: Path) -> None:
     assert calls == [("gate", ("project-a", "references")), ("gate", ("project-a", "timeline"))]
 
 
+def test_select_beat_hero_requires_ready_member_and_persists_selection(tmp_path: Path) -> None:
+    calls: list[tuple[str, Any]] = []
+    frames = [
+        {"id": f"f_{index:03d}", "status": "complete", "imageUrl": f"/frames/f_{index:03d}.png"}
+        for index in range(1, 7)
+    ]
+    snapshot = {
+        "timelineFrames": frames,
+        "dialogueBlocks": [],
+        "beatFrameSets": [
+            {
+                "beatId": "beat_1",
+                "frameIds": [frame["id"] for frame in frames],
+                "selectedFrameId": "f_001",
+            }
+        ],
+    }
+    overrides = {"expandedFrames": [], "heroFrameByBeat": {"beat_1": "f_001"}}
+    client = _client_for(tmp_path / "project-a", snapshot=snapshot, overrides=overrides, calls=calls)
+
+    response = client.put(
+        "/api/projects/project-a/timeline/beats/beat_1/hero-frame",
+        json={"frameId": "f_004"},
+    )
+
+    assert response.status_code == 200
+    assert overrides["heroFrameByBeat"] == {"beat_1": "f_004"}
+    assert any(name == "dirty" for name, _payload in calls)
+
+
 def test_timeline_frame_update_saves_overrides_and_returns_frame(tmp_path: Path) -> None:
     calls: list[tuple[str, Any]] = []
 

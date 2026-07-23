@@ -1,7 +1,17 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+import subprocess
+
 from pipeline.graph.directional_bridge import spatial_grounding_lines
 from pipeline.graph.scene_construction import cold_place_items
+from pipeline.graph.schema_support import (
+    CameraIntent,
+    EntityPlacement,
+    Floorplan,
+    FloorplanObject,
+    FrameSceneIntent,
+)
 
 
 def _solve_fixture() -> dict:
@@ -89,3 +99,155 @@ def test_live_engine_solve_emits_spatial_metrics() -> None:
     assert pair["higher"] == "cast_mei"
     lines = spatial_grounding_lines(solve)
     assert any("VERTICAL separation" in line for line in lines)
+
+
+def test_packaged_media3d_grounding_does_not_require_external_mapcog(
+    tmp_path, monkeypatch
+) -> None:
+    from pipeline.spatial.act_frame import load_act_frame, validate_act_frame_lineage
+    from pipeline.spatial.grounding_pipeline import run_native_grounding
+
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("native grounding must not launch a subprocess")
+        ),
+    )
+    frame = SimpleNamespace(
+        frame_id="f_001",
+        scene_id="scene_001",
+        parent_beat_id="beat_001",
+        location_id="loc_lab",
+        camera_facing="north",
+        camera_setup="wide eye-level",
+        shot_description="wide eye-level room view",
+        lighting="soft daylight",
+        background_visual_description="simple test room",
+        cast_visible=[],
+        prop_visible=[],
+        spatial_grounding=[],
+        act_frame=None,
+        scene_intent=FrameSceneIntent(
+            placements=[
+                EntityPlacement(
+                    entity_id="cast_ada",
+                    x=0.45,
+                    z=-0.35,
+                    facing="west",
+                ),
+                EntityPlacement(
+                    entity_id="prop_console",
+                    x=-0.3,
+                    z=0.4,
+                    shape="low_box",
+                    size="medium",
+                ),
+            ],
+            camera=CameraIntent(
+                mode="global",
+                x=0.7,
+                z=-0.6,
+                facing="west",
+            ),
+        ),
+    )
+    floorplan = Floorplan(
+        grid_width=10.0,
+        grid_depth=9.0,
+        objects=[
+            FloorplanObject(
+                object_id="console",
+                desc="central control console",
+                x=-0.2,
+                z=0.3,
+                shape="low_box",
+                size="medium",
+                landmark=True,
+            )
+        ],
+    )
+    location = SimpleNamespace(
+        location_id="loc_lab",
+        name="Lab",
+        description="A compact rectangular test lab.",
+        size="8m x 8m",
+        structures="table, door, window",
+        floorplan=floorplan,
+        spatial_construct=None,
+    )
+    graph = SimpleNamespace(
+        frames={"f_001": frame},
+        frame_order=["f_001"],
+        locations={"loc_lab": location},
+        sublocations={},
+        spatial_world=None,
+    )
+
+    result = run_native_grounding(tmp_path, graph=graph, save_graph=False)
+
+    assert result["health"]["ok"] is True
+    assert result["health"]["backend"] == "native3d"
+    assert result["health"]["in_process"] is True
+    assert result["written"] == 1
+    assert (tmp_path / "frames/grounding/f_001_cam.png").is_file()
+    assert (tmp_path / "frames/grounding/f_001_review.png").is_file()
+    assert (tmp_path / "frames/grounding/f_001_plan.png").is_file()
+    assert (
+        (tmp_path / "frames/grounding/f_001_cam.png").read_bytes()
+        != (tmp_path / "frames/grounding/f_001_review.png").read_bytes()
+    )
+    assert result["frames"][0]["ok"] is True
+    assert frame.camera_facing == "west"
+    assert frame.act_frame is not None
+    assert frame.spatial_grounding
+
+    payload = load_act_frame(tmp_path, ref=frame.act_frame, frame_id="f_001")
+    assert payload is not None
+    assert validate_act_frame_lineage(tmp_path, payload, ref=frame.act_frame) == []
+    assert payload.camera["authored_intent"]["x"] == 0.7
+    assert payload.camera["authored_intent"]["facing"] == "west"
+    assert payload.camera["eye"]["x"] != 0.0
+    by_id = {
+        item["entity_id"]: item
+        for item in payload.cast_placement + payload.prop_placement
+    }
+    assert by_id["cast_ada"]["position"]["x"] != 0.0
+    assert by_id["prop_console"]["position"]["z"] != 0.0
+
+
+def test_native_grounding_refuses_to_infer_missing_floorplan(tmp_path) -> None:
+    from pipeline.spatial.grounding_pipeline import run_native_grounding
+
+    frame = SimpleNamespace(
+        frame_id="f_missing",
+        scene_id="scene_001",
+        parent_beat_id="beat_001",
+        location_id="loc_missing",
+        scene_intent=FrameSceneIntent(
+            placements=[EntityPlacement(entity_id="cast_ada", x=0.2, z=0.3)],
+            camera=CameraIntent(mode="global", x=0.6, z=0.4, facing="south"),
+        ),
+        act_frame=None,
+        spatial_grounding=[],
+    )
+    location = SimpleNamespace(
+        location_id="loc_missing",
+        description="Prose is deliberately insufficient geometry.",
+        floorplan=None,
+        spatial_construct=None,
+    )
+    graph = SimpleNamespace(
+        frames={"f_missing": frame},
+        frame_order=["f_missing"],
+        locations={"loc_missing": location},
+        sublocations={},
+        spatial_world=None,
+    )
+
+    result = run_native_grounding(tmp_path, graph=graph, save_graph=False)
+
+    assert result["ok"] is False
+    assert result["written"] == 0
+    assert any("no authored floorplan" in error for error in result["errors"])
+    assert frame.act_frame is None

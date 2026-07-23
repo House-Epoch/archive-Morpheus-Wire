@@ -98,10 +98,17 @@ def _run_phase_2_node_rep(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         fail("Phase 2 node-REP requires XAI_API_KEY or GROK_API_KEY")
     try:
         from pipeline.graph.phase2_node_rep import run_phase2_node_rep
-        from pipeline.llm.xai_client import XAIClient
+        from pipeline.llm.task_routes import get_async_phase2_client, rep_specialists_mode
 
-        log("Phase 2 node-REP fan-out — frame-contract agents from the hermetic manifest...")
-        client = XAIClient(api_key=enrich_key)
+        # Pin provider=xAI even when .env.local sets MORPHEUSWIRE_LLM_PROVIDER=deepseek.
+        # Historical lesson (fcb08f08 / 588559f4 / bf6fa97b): global DeepSeek default
+        # steals Grok model ids → DeepSeek 400 "unsupported model grok-4-3".
+        specialists = rep_specialists_mode()
+        log(
+            f"Phase 2 node-REP fan-out — specialists={specialists}, "
+            "provider=xai (Grok schema agents from the hermetic manifest)..."
+        )
+        client = get_async_phase2_client(api_key=enrich_key)
 
         class _NodeRepAdapter:
             # BOTH methods must be exposed: _phase2_generate_json routes the
@@ -144,9 +151,24 @@ def _run_phase_2_node_rep(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 log_warn(f"  agent error: {err}")
         node_rep_issues = quality_gate_phase_2(base)
         if not node_rep_issues:
+            from pipeline.contracts.stage2_bundle import publish_stage2_bundle
+
+            stage2_bundle = publish_stage2_bundle(
+                base,
+                run_id=(
+                    os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")
+                    or os.getenv("MORPHEUSWIRE_RUN_ID")
+                    or "local"
+                ),
+            )
+            log_ok(
+                "Stage 2 handoff committed: "
+                f"{stage2_bundle.counts.scenes} scene(s), "
+                f"{stage2_bundle.counts.frames} frame contract(s), "
+                f"contract={stage2_bundle.stage_contract_hash[:12]}"
+            )
             created_files = _pipeline_reporting.collect_files_in(base / "creative_output")
             cfg.save_phase_report_fn(2, timer, "phase_2_node_rep", None, created_files)
-            advance_phase(2, 3, dry_run)
             log_ok(f"Phase 2 Creative Writer node-REP complete in {timer.elapsed_str()}")
             return
         block_phase(
@@ -212,7 +234,7 @@ def run_phase_2_writer(context: Phase2WriterContext, *, dry_run: bool = False) -
     context.phase_timers["phase_2"] = timer
 
     base = context.project_dir
-    context.emit_substage(phase=2, stage="2", label="Preparing Stage 2 node-REP")
+    context.emit_substage(phase=2, stage="2", label="Building the spatial scene plan")
     manifest_path = context.manifest_doc_path(base)
 
     if dry_run:

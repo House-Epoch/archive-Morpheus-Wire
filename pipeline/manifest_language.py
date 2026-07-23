@@ -1451,6 +1451,8 @@ def _xai_generate_with_model(
         prompt=prompt,
         system_prompt=system_prompt,
         model=resolve_model_alias(model, task_hint="manifest_language"),
+        task_hint="manifest_canonical_cleanup",
+        schema_name="manifest_canonical_cleanup_text",
         cache_key=cache_key,
         max_tokens=max_output_tokens,
         temperature=temperature,
@@ -3075,26 +3077,40 @@ def _manifest_source_slices_for_beats(
     source_inputs: str,
     beats: list[dict[str, Any]],
     *,
-    pad: int = 1200,
+    pad: int = 0,
 ) -> dict[str, str]:
+    """Return ordered source partitions for beat authoring.
+
+    The old 1,200-character padding made adjacent frame workers see and author
+    the same events.  The default is now a complete, non-overlapping partition;
+    callers may still request explicit padding for diagnostics.
+    """
     if not beats:
         return {}
     source = source_inputs or ""
     fallback_span = max(1, len(source) // max(1, len(beats)))
     starts: list[int] = []
+    previous_start = 0
     for index, beat in enumerate(beats):
         pos = _manifest_find_anchor_position(source, str(beat.get("source_anchor") or ""))
         if pos < 0:
             pos = min(len(source), index * fallback_span)
+        if index and pos <= previous_start and previous_start < len(source):
+            pos = min(
+                len(source),
+                max(previous_start + 1, index * fallback_span),
+            )
         starts.append(pos)
+        previous_start = pos
 
     slices: dict[str, str] = {}
     for index, beat in enumerate(beats):
-        start = max(0, starts[index] - pad)
+        logical_start = 0 if index == 0 else starts[index]
+        start = max(0, logical_start - max(0, pad))
         next_start = starts[index + 1] if index + 1 < len(starts) else len(source)
         if next_start <= starts[index]:
             next_start = min(len(source), starts[index] + fallback_span)
-        end = min(len(source), next_start + pad)
+        end = min(len(source), next_start + max(0, pad))
         slices[str(beat["id"])] = source[start:end].strip()
     return slices
 
@@ -3131,11 +3147,10 @@ def _manifest_allocate_frame_targets(
         return {str(beat["id"]): 0 for beat in beats}
     if total < n:
         selected: set[int] = set()
-        if total == 1:
-            selected.add(0)
-        else:
-            for k in range(total):
-                selected.add(round(k * (n - 1) / max(1, total - 1)))
+        for group_index in range(total):
+            group_start = math.floor(group_index * n / total)
+            group_end = max(group_start, math.floor((group_index + 1) * n / total) - 1)
+            selected.add((group_start + group_end) // 2)
         targets = {str(beat["id"]): (1 if index in selected else 0) for index, beat in enumerate(beats)}
         while sum(targets.values()) < total:
             for beat in beats:
@@ -3165,6 +3180,46 @@ def _manifest_allocate_frame_targets(
     for index, _value in remainders[:leftover]:
         targets[str(beats[index]["id"])] += 1
     return targets
+
+
+def _manifest_budget_groups(
+    beats: list[dict[str, Any]],
+    targets: dict[str, int],
+) -> dict[str, list[dict[str, Any]]]:
+    """Assign every beat to one positive-target beat in contiguous order.
+
+    When a frame budget is smaller than the beat count, zero-target beats are
+    coverage inputs to a neighboring authored frame instead of silently dropped
+    work.  Ties resolve to the earlier representative for deterministic output.
+    """
+
+    selected = [
+        index
+        for index, beat in enumerate(beats)
+        if targets.get(str(beat.get("id") or ""), 0) > 0
+    ]
+    if not selected:
+        return {}
+    groups: dict[str, list[dict[str, Any]]] = {
+        str(beats[index]["id"]): [] for index in selected
+    }
+    for index, beat in enumerate(beats):
+        representative = min(selected, key=lambda candidate: (abs(candidate - index), candidate))
+        groups[str(beats[representative]["id"])].append(beat)
+    return groups
+
+
+def _manifest_group_source_slice(
+    beat_group: list[dict[str, Any]],
+    slices: dict[str, str],
+) -> str:
+    """Merge a coverage group's disjoint source partitions in story order."""
+
+    return "\n\n".join(
+        chunk
+        for beat in beat_group
+        if (chunk := str(slices.get(str(beat.get("id") or "")) or "").strip())
+    )
 
 
 def _manifest_sanitize_frame_output(raw: str) -> str:

@@ -346,7 +346,7 @@ def mark_project_file_change(
             source=source,
             subject_type="file",
             subject_id=normalized,
-            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
         rewind_manifest_phases(project_dir, 1, reason, source=source)
         return {"startPhase": 1, "reason": reason}
@@ -360,7 +360,7 @@ def mark_project_file_change(
             source=source,
             subject_type="file",
             subject_id=normalized,
-            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
         rewind_manifest_phases(project_dir, 3, reason, source=source)
         return {"startPhase": 3, "reason": reason}
@@ -387,7 +387,7 @@ def mark_project_file_change(
             source=source,
             subject_type="file",
             subject_id=normalized,
-            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
         return {"startPhase": 5, "reason": reason}
 
@@ -498,6 +498,7 @@ def load_timeline_overrides(project_dir: Path) -> dict[str, Any]:
             "expandedFrames": [],
             "frameOverrides": {},
             "dialogueOverrides": {},
+            "heroFrameByBeat": {},
         },
     )
     if not isinstance(data, dict):
@@ -507,6 +508,7 @@ def load_timeline_overrides(project_dir: Path) -> dict[str, Any]:
         "expandedFrames": list(data.get("expandedFrames") or []),
         "frameOverrides": dict(data.get("frameOverrides") or {}),
         "dialogueOverrides": dict(data.get("dialogueOverrides") or {}),
+        "heroFrameByBeat": dict(data.get("heroFrameByBeat") or {}),
     }
 
 
@@ -517,6 +519,7 @@ def save_timeline_overrides(project_dir: Path, overrides: dict[str, Any], *, mar
         "expandedFrames": list(overrides.get("expandedFrames") or []),
         "frameOverrides": dict(overrides.get("frameOverrides") or {}),
         "dialogueOverrides": dict(overrides.get("dialogueOverrides") or {}),
+        "heroFrameByBeat": dict(overrides.get("heroFrameByBeat") or {}),
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     invalidate_workspace_snapshot_cache(project_dir)

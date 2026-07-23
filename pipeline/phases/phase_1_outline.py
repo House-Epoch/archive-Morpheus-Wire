@@ -158,7 +158,7 @@ def run_phase_1_outline(context: Phase1OutlineContext, *, dry_run: bool = False)
 
 # ---------------------------------------------------------------------------
 # Active config + phase 1 drivers (moved from pipeline.legacy_runner per
-# B.2 slice 13 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md).
+# legacy-runner drain, slice 13).
 # ---------------------------------------------------------------------------
 
 
@@ -283,7 +283,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     """Phase 1 -- hermetic skeleton + per-beat frame waves -> manifest.md."""
     cfg = _require_active()
     log_header("PHASE 1 -- Hermetic Manifest")
-    emit_substage(phase=1, stage="1", label="Drafting the story outline")
+    emit_substage(phase=1, stage="1", label="Drafting the scene outline")
     timer = Timer()
     phase_timers["phase_1"] = timer
 
@@ -460,6 +460,12 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         that marker's frame blocks — or None when alignment is unsafe).
         """
         beat_id = str(beat["id"])
+        coverage_beat_ids = [
+            str(value)
+            for value in beat.get("coverage_beat_ids") or [beat_id]
+            if str(value).strip()
+        ]
+        compressed_coverage = len(coverage_beat_ids) > 1
         log(f"Dispatching frame layer for {beat_id} (target={target_count}, {attempt})")
         if target_count <= 0:
             return "", None
@@ -485,6 +491,7 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             + ledger_skeleton_text
             + "\n---END SKELETON---\n\n"
             f"TARGET BEAT ID: {beat_id}\n"
+            f"SOURCE COVERAGE BEAT IDS: {', '.join(coverage_beat_ids)}\n"
             f"TARGET FRAME COUNT FOR THIS BEAT: {target_count}\n"
             "\n"
             + _charter_text(creative_freedom)
@@ -501,6 +508,15 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
             "---BEGIN SOURCE SLICE---\n"
             + source_slice
             + "\n---END SOURCE SLICE---\n"
+            + (
+                "\nLOW-BUDGET COMPRESSION CONTRACT: this one output beat represents every "
+                "SOURCE COVERAGE BEAT ID listed above. Preserve their decisive causal "
+                "state change in one readable visual moment; use visible aftermath or "
+                "setup as context instead of stacking multiple actions. Do not repeat "
+                "events assigned to neighboring output beats.\n"
+                if compressed_coverage
+                else ""
+            )
             + correction
             + "\nOutput only the JSON frame batch object for this target beat."
         )
@@ -575,6 +591,25 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
 
         slices = _manifest_language._manifest_source_slices_for_beats(source_inputs, beats)
         targets = _manifest_language._manifest_allocate_frame_targets(beats, slices, frame_budget)
+        coverage_groups = _manifest_language._manifest_budget_groups(beats, targets)
+        dispatch_beats: dict[str, dict[str, Any]] = {}
+        dispatch_slices: dict[str, str] = {}
+        for beat in beats:
+            beat_id = str(beat["id"])
+            if targets.get(beat_id, 0) <= 0:
+                continue
+            group = coverage_groups.get(beat_id) or [beat]
+            dispatch_beat = dict(beat)
+            dispatch_beat["coverage_beat_ids"] = [str(item["id"]) for item in group]
+            dispatch_beat["header_text"] = "\n\n".join(
+                str(item.get("header_text") or "").strip()
+                for item in group
+                if str(item.get("header_text") or "").strip()
+            )
+            dispatch_beats[beat_id] = dispatch_beat
+            dispatch_slices[beat_id] = _manifest_language._manifest_group_source_slice(
+                group, slices
+            )
         target_total = sum(targets.values())
         log(
             "Hermetic manifest plan: "
@@ -585,14 +620,14 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
         frame_outputs: dict[str, str] = {}
         frame_room_intents: dict[str, list[dict[str, Any]] | None] = {}
         failures: list[str] = []
-        positive_beats = [beat for beat in beats if targets.get(str(beat["id"]), 0) > 0]
+        positive_beats = list(dispatch_beats.values())
         with ThreadPoolExecutor(max_workers=min(PHASE_1_MANIFEST_FRAME_WORKERS, max(1, len(positive_beats)))) as executor:
             futures = {
                 executor.submit(
                     _request_frames_for_beat,
                     beat,
                     skeleton_text=skeleton_text,
-                    source_slice=slices.get(str(beat["id"]), ""),
+                    source_slice=dispatch_slices.get(str(beat["id"]), ""),
                     target_count=targets.get(str(beat["id"]), 0),
                     attempt=attempt,
                 ): beat
@@ -633,9 +668,9 @@ def phase_1_manifest_agent(dry_run: bool, phase_timers: dict[str, Any]) -> None:
                 futures = {
                     executor.submit(
                         _request_frames_for_beat,
-                        beat,
+                        dispatch_beats.get(str(beat["id"]), beat),
                         skeleton_text=skeleton_text,
-                        source_slice=slices.get(str(beat["id"]), ""),
+                        source_slice=dispatch_slices.get(str(beat["id"]), ""),
                         target_count=targets.get(str(beat["id"]), 0),
                         attempt=f"{attempt}-repair",
                         previous_output=frame_outputs.get(str(beat["id"]), ""),
@@ -811,7 +846,7 @@ def phase_1_narrative(dry_run: bool, phase_timers: dict[str, Any]) -> None:
     """
     cfg = _require_active()
     log_header("PHASE 1 -- Legacy Narrative Contracts")
-    emit_substage(phase=1, stage="1", label="Writing the script")
+    emit_substage(phase=1, stage="1", label="Finalizing the scene outline")
     timer = Timer()
     phase_timers["phase_1"] = timer
 

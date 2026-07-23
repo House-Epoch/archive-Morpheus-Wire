@@ -116,6 +116,21 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
                 materialized["generatedImagePath"] = graph_frame.get("composed_image_path")
             if not materialized.get("videoPath") and graph_frame.get("video_path"):
                 materialized["videoPath"] = graph_frame.get("video_path")
+            if not materialized.get("beatId"):
+                materialized["beatId"] = (
+                    graph_frame.get("parent_beat_id")
+                    or graph_frame.get("beat_id")
+                    or frame.get("parentBeatId")
+                )
+            for source_key, target_key in (
+                ("scene_ordinal", "sceneOrdinal"),
+                ("beat_ordinal", "beatOrdinal"),
+                ("camera_ordinal", "cameraOrdinal"),
+                ("camera_role", "cameraRole"),
+                ("sublocation_id", "sublocationId"),
+            ):
+                if materialized.get(target_key) in (None, "") and graph_frame.get(source_key) not in (None, ""):
+                    materialized[target_key] = graph_frame.get(source_key)
             for key in (
                 "storage_object_path",
                 "storage_bucket",
@@ -127,6 +142,7 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
             materialized.update(_frame_qc_summary(graph_frame))
         manifest_frames.append(materialized)
     scene_registry = _graph_registry(graph, "scenes")
+    beat_registry = _graph_registry(graph, "beats")
     order = list(graph.get("frame_order") or [])
 
     existing_ids = {
@@ -147,9 +163,15 @@ def _materialized_manifest_frames(manifest: dict[str, Any], graph: dict[str, Any
             {
                 "frameId": frame_id,
                 "sceneId": frame.get("scene_id"),
+                "beatId": frame.get("parent_beat_id") or frame.get("beat_id"),
+                "sceneOrdinal": frame.get("scene_ordinal") or scene.get("ordinal") or 0,
+                "beatOrdinal": frame.get("beat_ordinal") or (beat_registry.get(str(frame.get("beat_id") or "")) or {}).get("ordinal") or 0,
+                "cameraOrdinal": frame.get("camera_ordinal") or 0,
+                "cameraRole": frame.get("camera_role") or ((frame.get("camera") or {}).get("role") if isinstance(frame.get("camera"), dict) else ""),
                 "sequenceIndex": frame.get("sequence_index") or fallback_index,
                 "castIds": cast_ids,
                 "locationId": frame.get("location_id"),
+                "sublocationId": frame.get("sublocation_id") or (beat_registry.get(str(frame.get("beat_id") or "")) or {}).get("sublocation_id"),
                 "propIds": prop_ids,
                 "narrativeBeat": frame.get("narrative_beat") or frame.get("source_text") or "",
                 "actionSummary": frame.get("action_summary") or "",
@@ -247,6 +269,11 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "id": frame_id,
             "storyboardId": frame_id,
             "sceneId": frame.get("sceneId") or "",
+            "beatId": frame.get("beatId") or frame.get("parentBeatId") or frame.get("sceneId") or "",
+            "sceneOrdinal": frame.get("sceneOrdinal") or 0,
+            "beatOrdinal": frame.get("beatOrdinal") or 0,
+            "cameraOrdinal": frame.get("cameraOrdinal") or 0,
+            "cameraRole": frame.get("cameraRole") or "",
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
             "imageUrl": _project_file_url(project_dir, image_display_rel),
             "thumbnailUrl": _project_thumbnail_url(project_dir, image_display_rel),
@@ -254,7 +281,20 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "imagePath": image_display_rel,
             "videoPath": video_rel,
             "mediaShape": "image_frame",
-            "prompt": image_prompt.get("prompt") or frame.get("narrativeBeat") or frame.get("sourceText") or "",
+            "prompt": (
+                image_prompt.get("prompt")
+                or frame.get("shotDescription")
+                or frame.get("shot_description")
+                or frame.get("image_prompt")
+                or frame.get("narrativeBeat")
+                or frame.get("sourceText")
+                or ""
+            ),
+            "cameraAngle": frame.get("cameraAngle") or frame.get("camera_angle") or frame.get("cameraRole") or "",
+            "cameraFocus": frame.get("cameraFocus") or frame.get("camera_focus") or "",
+            "castBlocking": frame.get("castBlocking") or frame.get("cast_blocking") or frame.get("cast_visible") or [],
+            "propBlocking": frame.get("propBlocking") or frame.get("prop_blocking") or frame.get("prop_visible") or [],
+            "timeOfDay": frame.get("timeOfDay") or frame.get("time_of_day") or frame.get("time_of_day_note") or "",
             "status": "complete" if image_ready_rel else "pending",
             "duration": max(2, min(10, base_duration)),
             "dialogueId": dialogue_id,
@@ -275,6 +315,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         if not source_frame_id or source_frame_id not in base_by_id:
             continue
         expanded_frame = _build_expanded_frame(project_dir, base_by_id[source_frame_id], override)
+        expanded_frame["beatId"] = base_by_id[source_frame_id].get("beatId") or ""
         bucket = expanded_before if override.get("direction") == "before" else expanded_after
         bucket.setdefault(source_frame_id, []).append(expanded_frame)
 
@@ -290,9 +331,77 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
     for index, frame in enumerate(timeline, start=1):
         frame["sequence"] = index
 
+    # Hero selection is a persisted production decision, not transient UI
+    # state. Group semantically by beat id; frames remain in authored order.
+    hero_by_beat = dict(overrides.get("heroFrameByBeat") or {})
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    legacy_counts: dict[str, int] = {}
+    for frame in timeline:
+        beat_id = str(frame.get("beatId") or "").strip()
+        if not beat_id:
+            scene_key = str(frame.get("sceneId") or "unknown").strip() or "unknown"
+            scene_index = legacy_counts.get(scene_key, 0)
+            legacy_counts[scene_key] = scene_index + 1
+            beat_id = f"legacy_beat_{scene_key}_{scene_index + 1:02d}"
+            frame["beatId"] = beat_id
+        grouped.setdefault(beat_id, []).append(frame)
+    for beat_id, beat_frames in grouped.items():
+        beat_frames.sort(key=lambda item: int(item.get("sequence") or 0))
+        selected_id = str(hero_by_beat.get(beat_id) or "").strip()
+        candidate_ids = {str(item.get("id") or "") for item in beat_frames}
+        if selected_id not in candidate_ids:
+            ready = next((item for item in beat_frames if item.get("status") == "complete" and item.get("imageUrl")), None)
+            selected_id = str((ready or beat_frames[0]).get("id") or "")
+        for item in beat_frames:
+            item["isHero"] = item.get("id") == selected_id
+
     _annotate_timeline_video_pushes(timeline)
 
     return timeline
+
+
+def _build_beat_frame_sets(timeline: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for frame in timeline:
+        beat_id = str(frame.get("beatId") or "").strip()
+        if not beat_id:
+            continue
+        grouped.setdefault(beat_id, []).append(frame)
+
+    result: list[dict[str, Any]] = []
+    ordered_groups = sorted(
+        grouped.items(),
+        key=lambda item: (
+            int(next((frame.get("sceneOrdinal") for frame in item[1] if frame.get("sceneOrdinal")), 0) or 0),
+            int(next((frame.get("beatOrdinal") for frame in item[1] if frame.get("beatOrdinal")), 0) or 0),
+            int(next((frame.get("sequence") for frame in item[1] if frame.get("sequence")), 0) or 0),
+        ),
+    )
+    for sequence, (beat_id, frames) in enumerate(ordered_groups, start=1):
+        frames = sorted(frames, key=lambda item: int(item.get("sequence") or 0))
+        selected = next((frame for frame in frames if frame.get("isHero")), None)
+        ready_count = sum(
+            1 for frame in frames
+            if frame.get("status") == "complete" and bool(frame.get("imageUrl"))
+        )
+        result.append(
+            {
+                "beatId": beat_id,
+                "sequence": sequence,
+                "sceneId": next((str(frame.get("sceneId") or "") for frame in frames if frame.get("sceneId")), ""),
+                "sceneOrdinal": next((frame.get("sceneOrdinal") for frame in frames if frame.get("sceneOrdinal")), 0),
+                "beatOrdinal": next((frame.get("beatOrdinal") for frame in frames if frame.get("beatOrdinal")), sequence),
+                "frameIds": [str(frame.get("id") or "") for frame in frames if frame.get("id")],
+                "selectedFrameId": str(selected.get("id") or "") if selected else None,
+                "expectedFrameCount": len(frames),
+                "readyFrameCount": ready_count,
+                # Existing projects predate explicit board events. V2 runs can
+                # override this when the board-approval ledger is available.
+                "boardApproved": True,
+                "ready": bool(frames) and ready_count == len(frames) and selected is not None,
+            }
+        )
+    return result
 
 
 def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> list[dict[str, Any]]:
@@ -308,7 +417,6 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
         source_frame_id = frame.get("sourceFrameId") or frame["id"]
         manifest_frame = manifest_frames.get(source_frame_id, {})
         shot_description = str(manifest_frame.get("shotDescription") or "").strip()
-        shot_type = shot_description.split("|", 1)[0].strip() if shot_description else ""
         storyboard.append(
             {
                 "id": frame["id"],
@@ -320,7 +428,18 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
                     or shot_description
                     or frame["prompt"]
                 ),
-                "shotType": (shot_type or manifest_frame.get("formulaTag") or ("expanded" if frame.get("isExpanded") else "frame")).title(),
+                "prompt": frame.get("prompt") or shot_description or "",
+                "shotDescription": shot_description,
+                "beatId": frame.get("beatId") or manifest_frame.get("beatId") or "",
+                "locationId": manifest_frame.get("locationId") or "",
+                "sublocationId": manifest_frame.get("sublocationId") or "",
+                "castIds": list(manifest_frame.get("castIds") or []),
+                "propIds": list(manifest_frame.get("propIds") or []),
+                "dialogueIds": list(frame.get("dialogueIds") or manifest_frame.get("dialogueIds") or []),
+                # Frames are authored image records, not a camera-plan review
+                # surface. Keep the card label semantic and leave shot detail
+                # in the prompt text for the prompt/image toggle.
+                "shotType": ("expanded" if frame.get("isExpanded") else "frame").title(),
                 "imageUrl": frame["imageUrl"],
                 "thumbnailUrl": frame.get("thumbnailUrl"),
                 "status": "approved" if frame.get("status") == "complete" else "pending",

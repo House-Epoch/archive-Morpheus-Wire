@@ -171,7 +171,14 @@ function toProject(summary: BridgeProjectSummary): Project {
     createdAt: new Date(summary.createdAt),
     updatedAt: new Date(summary.updatedAt),
     lastOpenedAt,
-    creativityLevel: summary.creativityLevel,
+    creativityLevel: summary.creativityLevel === 'creative' || summary.creativityLevel === 'strict'
+      ? summary.creativityLevel
+      : 'balanced',
+    projectScope: summary.projectScope ?? 'film',
+    projectScopes: summary.projectScopes?.length
+      ? summary.projectScopes
+      : [summary.projectScope ?? 'film'],
+    beatBudget: summary.beatBudget ?? 'auto',
     generationMode: summary.generationMode,
     progress: summary.progress,
     coverImageUrl: withBridgeAccessToken(summary.coverImageUrl) ?? null,

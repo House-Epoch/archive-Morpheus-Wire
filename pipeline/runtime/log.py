@@ -1,7 +1,7 @@
 """Pipeline logging helpers + ANSI color constants + worker-stdout markers.
 
 Extracted from ``pipeline.legacy_runner`` per B.2 slice 2 of
-``docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
+the legacy-runner drain.
 
 Four layers live in this module:
 

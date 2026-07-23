@@ -65,12 +65,33 @@ def test_run_phase_3_graph_dry_run_advances_without_legacy(tmp_path: Path) -> No
     assert not any(call[0] == "legacy_graphing" for call in calls)
 
 
-def test_run_phase_3_graph_fast_path_advances_without_legacy(tmp_path: Path) -> None:
+def test_run_phase_3_graph_fast_path_refreshes_native_before_prompts(
+    tmp_path: Path, monkeypatch
+) -> None:
     calls: list[Any] = []
+    from pipeline.phases import phase_3_graph
+
+    monkeypatch.setattr(
+        phase_3_graph,
+        "_run_native_spatial_handoff",
+        lambda *_a, **_k: calls.append(("native_handoff",)) or {"ok": True},
+    )
+    monkeypatch.setattr(
+        phase_3_graph,
+        "_run_phase_3_postprocessing",
+        lambda *_a, **_k: calls.append(("prompt_materialization",)),
+    )
+    monkeypatch.setattr(
+        phase_3_graph,
+        "_assert_native_prompt_handoff",
+        lambda *_a, **_k: calls.append(("handoff_assertion",)) or {},
+    )
 
     run_phase_3_graph(_context(tmp_path, calls), dry_run=False)
 
     assert ("advance_phase", 3, 4, False) in calls
+    assert calls.index(("native_handoff",)) < calls.index(("prompt_materialization",))
+    assert calls.index(("prompt_materialization",)) < calls.index(("handoff_assertion",))
     assert not any(call[0] == "ensure_cover" for call in calls)
     assert not any(call[0] == "legacy_graphing" for call in calls)
 

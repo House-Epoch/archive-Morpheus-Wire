@@ -85,6 +85,7 @@ MODEL_COSTS: dict[str, dict[str, Any]] = {
     "prunaai/p-image":            {"unit": "image",  "usd": 0.005,  "use": "Cast reference image (= 1 credit floor)"},
     "prunaai/p-image-upscale":    {"unit": "image",  "usd": 0.0075, "use": "Live-action upscale (1-8MP)"},
     "google/nano-banana-2":       {"unit": "image",  "usd": 0.07,   "use": "Frame composition (1K)"},
+    "google/nano-banana-2-lite":  {"unit": "image",  "usd": 0.07,   "use": "Northstar image generation (1K)"},
     "google/nano-banana-pro":     {"unit": "image",  "usd": 0.15,   "use": "Location grid / frame (1K-2K)"},
     "google/nano-banana-pro-4k":  {"unit": "image",  "usd": 0.30,   "use": "Frame fallback (4K)"},
     "grok-imagine-image-pro":     {"unit": "image",  "usd": 0.07,   "use": "xAI image rescue"},

@@ -48,6 +48,20 @@ def test_agent_tool_list_exposes_current_schema_actions() -> None:
     assert "regenerate_cast_composite" in names
     assert "regenerate_location_reference" in names
     assert "regenerate_prop_reference" in names
+    assert {
+        "graph_read",
+        "graph_search",
+        "graph_write",
+        "graph_add",
+        "graph_delete",
+        "source_excerpt",
+        "plan_preview",
+        "plan_commit",
+        "job_status",
+        "phase_state",
+        "approve",
+        "upload_request",
+    } <= names
 
 
 def test_storyboard_audit_tool_accepts_rep_context_arguments() -> None:
@@ -69,6 +83,70 @@ def test_read_only_tool_list_excludes_mutations() -> None:
     assert "update_manifest_frame_blocks" not in names
     assert "update_graph_node" not in names
     assert "regenerate_frame_image" not in names
+    assert "graph_read" in names
+    assert "graph_search" in names
+    assert "plan_preview" in names
+    assert "graph_write" not in names
+    assert "plan_commit" not in names
+    assert "approve" not in names
+    assert "upload_request" not in names
+
+
+def test_morpheus_operation_aliases_preview_without_mutation(tmp_path: Path, monkeypatch) -> None:
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    node = json.loads(executor("graph_read", json.dumps({"node_type": "cast", "node_id": "cast_nova"})))
+    assert node["cast_id"] == "cast_nova"
+    search = json.loads(executor("graph_search", json.dumps({"query": "nova"})))
+    assert search["matches"]
+    preview = json.loads(
+        executor(
+            "plan_preview",
+            json.dumps({"request": "inspect scene", "target_refs": ["scene 1"]}),
+        )
+    )
+    assert preview["preview_id"].startswith("preview_")
+    assert preview["graph_content_hash"]
+    assert preview["status"] == "ready"
+
+    mutation_preview = json.loads(
+        executor(
+            "plan_preview",
+            json.dumps(
+                {
+                    "request": "update cast name",
+                    "target_refs": ["cast_nova"],
+                    "operation": {
+                        "kind": "update_graph_node",
+                        "node_type": "cast",
+                        "node_id": "cast_nova",
+                        "updates": {"name": "Nova Prime"},
+                    },
+                }
+            ),
+        )
+    )
+    committed = json.loads(
+        executor(
+            "plan_commit",
+            json.dumps(
+                {
+                    "preview_id": mutation_preview["preview_id"],
+                    "idempotency_key": "test-operation-1",
+                    "confirmed": True,
+                }
+            ),
+        )
+    )
+    assert committed["committed"] is True
+    updated = json.loads(executor("graph_read", json.dumps({"node_type": "cast", "node_id": "cast_nova"})))
+    assert updated["name"] == "Nova Prime"
 
 
 def test_find_frames_with_cast_resolves_ordered_presence(tmp_path: Path, monkeypatch) -> None:
@@ -794,3 +872,125 @@ def test_storyboard_rep_audit_uses_grok_fast_reasoning_and_caps_at_8_images(tmp_
     assert rep["fixes"][0]["edit_prompt"].startswith("Edit image1")
     assert "reference frame image2" in rep["fixes"][0]["edit_prompt"]
     assert rep["fixes"][0]["recommended_tool_sequence"]
+
+
+def test_entity_propagation_scope_prefers_graph_dirty_records(tmp_path: Path, monkeypatch) -> None:
+    # Direct graph-v5 project whose ledger already carries frame records from
+    # an entity edit: the sweep must scope from the records (filtered to the
+    # edited entity's provenance), not re-derive frames by presence.
+    from pipeline.graph.v5.models import DirtyRecord
+    from tests.test_graph_v5_dirty_convergence import make_direct_project
+
+    _disable_remote_persistence(monkeypatch)
+    make_direct_project(
+        tmp_path,
+        dirty=[
+            DirtyRecord(kind="entity", target_id="cast_nova", reason="edit"),
+            DirtyRecord(kind="frame", target_id="frame_1", reason="edit", source_id="cast_nova"),
+            DirtyRecord(kind="frame", target_id="frame_2", reason="edit", source_id="cast_nova"),
+            DirtyRecord(kind="frame", target_id="frame_3", reason="edit", source_id="prop_lantern"),
+        ],
+    )
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    report = json.loads(
+        executor(
+            "update_entity_reference_and_propagate",
+            json.dumps({"entity_kind": "cast", "entity_id": "cast_nova", "dry_run": True}),
+        )
+    )
+
+    assert report["frame_scope_source"] == "graph_dirty_records"
+    assert report["frames_matched"] == ["frame_1", "frame_2"]
+    assert report["frames_planned"] == ["frame_1", "frame_2"]
+    assert report["propagated"] is False
+
+
+def test_entity_propagation_records_scope_honors_state_tag(tmp_path: Path, monkeypatch) -> None:
+    # state_tag must filter the graph-dirty-records path exactly like the
+    # sweep filters detail: only frames whose state binding for the target
+    # entity matches are planned, while the ledger stays the scope source.
+    from pipeline.graph.v5.models import DirtyRecord, EntityStateBinding, stamp_content_hash
+    from tests.test_graph_v5_dirty_convergence import build_direct_graph
+
+    _disable_remote_persistence(monkeypatch)
+    graph = build_direct_graph()
+    graph.frames[0].bound_states = [
+        EntityStateBinding(entity_id="cast_nova", state_id="base")
+    ]
+    graph.frames[1].bound_states = [
+        EntityStateBinding(entity_id="cast_nova", state_id="wounded")
+    ]
+    graph.dirty = [
+        DirtyRecord(kind="frame", target_id="frame_1", reason="edit", source_id="cast_nova"),
+        DirtyRecord(kind="frame", target_id="frame_2", reason="edit", source_id="cast_nova"),
+    ]
+    graph = stamp_content_hash(graph)
+    source_dir = tmp_path / "source_files"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": graph.project.pipeline_engine}),
+        encoding="utf-8",
+    )
+    graph_path = tmp_path / "graph" / "narrative_graph.v5.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    graph_path.write_text(graph.model_dump_json(indent=2), encoding="utf-8")
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    scoped = json.loads(
+        executor(
+            "update_entity_reference_and_propagate",
+            json.dumps(
+                {
+                    "entity_kind": "cast",
+                    "entity_id": "cast_nova",
+                    "state_tag": "wounded",
+                    "dry_run": True,
+                }
+            ),
+        )
+    )
+
+    assert scoped["frame_scope_source"] == "graph_dirty_records"
+    assert scoped["frames_planned"] == ["frame_2"]
+
+    unfiltered = json.loads(
+        executor(
+            "update_entity_reference_and_propagate",
+            json.dumps({"entity_kind": "cast", "entity_id": "cast_nova", "dry_run": True}),
+        )
+    )
+
+    assert unfiltered["frame_scope_source"] == "graph_dirty_records"
+    assert unfiltered["frames_planned"] == ["frame_1", "frame_2"]
+
+
+def test_entity_propagation_scope_falls_back_to_sweep_without_records(tmp_path: Path, monkeypatch) -> None:
+    # Legacy manifest project (no graph-v5 ledger): the presence sweep stays
+    # the scope authority, exactly as before convergence.
+    _disable_remote_persistence(monkeypatch)
+    _seed_graph(tmp_path)
+    executor = make_project_tool_executor(
+        project_root=tmp_path,
+        repo_root=Path.cwd(),
+        skills_dir=Path.cwd() / "pipeline" / "agent" / "skills",
+    )
+
+    report = json.loads(
+        executor(
+            "update_entity_reference_and_propagate",
+            json.dumps({"entity_kind": "cast", "entity_id": "cast_nova", "dry_run": True}),
+        )
+    )
+
+    assert report["frame_scope_source"] == "entity_sweep_fallback"
+    assert report["frames_matched"]
+    assert report["propagated"] is False

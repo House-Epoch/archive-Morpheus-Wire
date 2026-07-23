@@ -75,10 +75,21 @@ export interface UserProfile {
   updated_at: string | null;
 }
 
+export interface PrivacyPreferences {
+  policyVersion: 'improvement-v1';
+  eligible: boolean;
+  submitDataForImprovement: boolean;
+  consentEventId: string | null;
+  source: 'beta_onboarding' | 'profile' | 'admin_suppression' | null;
+  updatedAt: string | null;
+  retentionDays: number;
+}
+
 export interface AuthBootstrapPayload {
   authenticated: boolean;
   supportEmail: string;
   viewer: AuthViewerState;
   consent?: ConsentStatus | null;
   profile?: UserProfile;
+  privacyPreferences?: PrivacyPreferences;
 }

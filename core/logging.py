@@ -15,6 +15,35 @@ from typing import Any, Callable
 _CONFIGURED: set[str] = set()
 _ROOT_CONFIGURED = False
 
+
+class _ContentionTolerantRotatingFileHandler(RotatingFileHandler):
+    """Keep logging when another Windows process owns the rollover file.
+
+    Gateway, sidecar, and worker processes can share the same runtime log.
+    ``RotatingFileHandler`` closes its stream and then renames the file; on
+    Windows another process's open handle can make that rename fail with
+    ``WinError 32``. A rollover miss should not print an internal logging
+    traceback or discard the application event. Reopen the active file and
+    retry rotation on a later record instead.
+    """
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            if self.shouldRollover(record):
+                try:
+                    self.doRollover()
+                except PermissionError:
+                    if self.stream is None:
+                        self.stream = self._open()
+                except OSError as exc:
+                    if getattr(exc, "winerror", None) not in {32, 33}:
+                        raise
+                    if self.stream is None:
+                        self.stream = self._open()
+            logging.FileHandler.emit(self, record)
+        except Exception:
+            self.handleError(record)
+
 # Pluggable persistent-event sink. When set, every log_event / log_exception
 # call with level >= WARNING is forwarded fire-and-forget into Supabase via
 # SupabasePersistence.append_pipeline_event. Defined as a callable so this
@@ -188,7 +217,7 @@ def _json_safe(value: Any) -> Any:
     if value is None or isinstance(value, (bool, int, float, str)):
         return value
     if isinstance(value, Path):
-        return str(value)
+        return value.as_posix()
     if isinstance(value, dict):
         return {str(key): _json_safe(item) for key, item in value.items()}
     if isinstance(value, (list, tuple, set)):
@@ -322,7 +351,7 @@ def configure_logging(service_name: str) -> logging.Logger:
     if log_dir_value:
         log_dir = Path(log_dir_value).expanduser().resolve()
         log_dir.mkdir(parents=True, exist_ok=True)
-        file_handler = RotatingFileHandler(
+        file_handler = _ContentionTolerantRotatingFileHandler(
             log_dir / f"{service_name}.log",
             maxBytes=10 * 1024 * 1024,
             backupCount=5,

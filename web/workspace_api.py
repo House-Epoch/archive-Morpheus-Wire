@@ -113,6 +113,7 @@ from web.workspace_media import (
     _video_push_base_id,
 )
 from web.workspace_timeline import (
+    _build_beat_frame_sets,
     _build_storyboard_frames,
     _build_timeline_frames,
     _materialized_manifest_frames,
@@ -143,6 +144,7 @@ from web.workspace_outline import (
     _outline_frame_dialogue_text,
     _outline_scene_blocks,
     _outline_section_text,
+    _outline_scene_projection,
     _outline_summary_conditions,
     _parse_outline_embedded_fields,
     _parse_outline_frames,

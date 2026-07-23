@@ -49,8 +49,10 @@ def test_gateway_health_and_version_routes() -> None:
     assert health["running"] is True
     assert health["runningProjectCount"] == 2
     assert health["activeProjectId"] == "project-a"
+    assert health["readinessState"] == "initializing"
     assert ready.status_code == 503
     assert ready.json()["supabaseStatus"] == "initializing"
+    assert ready.json()["readinessState"] == "initializing"
 
 
 def test_supabase_readiness_reports_auth_errors_as_unready() -> None:

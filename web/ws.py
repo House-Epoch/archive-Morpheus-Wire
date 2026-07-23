@@ -10,6 +10,21 @@ import websockets
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 
 
+PUBLIC_WEBSOCKET_PROTOCOL = "morpheuswire-v1"
+
+
+def negotiated_websocket_protocol(websocket: WebSocket) -> str | None:
+    """Return the stable protocol when the browser offered it.
+
+    The separate credential-bearing offered protocol is deliberately never
+    echoed back to the client.
+    """
+
+    offered = websocket.headers.get("sec-websocket-protocol", "")
+    protocols = {value.strip() for value in offered.split(",") if value.strip()}
+    return PUBLIC_WEBSOCKET_PROTOCOL if PUBLIC_WEBSOCKET_PROTOCOL in protocols else None
+
+
 @dataclass(frozen=True)
 class RuntimeWebSocketContext:
     require_authenticated_user: Callable[[WebSocket], Awaitable[dict[str, Any]]]
@@ -67,7 +82,7 @@ async def proxy_runtime_ws(
                 max_size=context.runtime_ws_max_size_bytes,
                 additional_headers={"x-correlation-id": context.current_correlation_id()},
             ) as upstream:
-                await websocket.accept()
+                await websocket.accept(subprotocol=negotiated_websocket_protocol(websocket))
 
                 async def client_to_upstream() -> None:
                     while True:
@@ -98,14 +113,28 @@ async def proxy_runtime_ws(
             return
         except Exception as exc:
             correlation_id = context.current_correlation_id()
+            # Client navigates away / reloads mid-proxy: ConnectionClosed* and
+            # CancelledError are expected, not infra faults. Keep them off the
+            # operator warning feed so real WS failures stay visible.
+            exc_name = type(exc).__name__
+            benign = exc_name in {
+                "ConnectionClosed",
+                "ConnectionClosedOK",
+                "ConnectionClosedError",
+                "CancelledError",
+                "ClientDisconnected",
+            } or "ConnectionClosed" in exc_name
             context.gateway_log(
-                logging.WARNING,
+                logging.DEBUG if benign else logging.WARNING,
                 "proxy_runtime_ws_unhandled",
                 project_id=project_id,
-                error_type=type(exc).__name__,
+                error_type=exc_name,
                 error=str(exc)[:500],
                 correlation_id=correlation_id,
+                benign=benign,
             )
+            if benign:
+                return
             reason = f"internal error cid={correlation_id}" if correlation_id else "internal error"
             try:
                 await websocket.close(code=1011, reason=reason[:120])

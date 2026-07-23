@@ -141,7 +141,7 @@ def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> 
         return
 
     context.log_header("PHASE 6 -- Video Generation (Pipelined REP Prompt -> Generate)")
-    context.emit_substage(phase=6, stage="6a", label="Rendering video clips")
+    context.emit_substage(phase=6, stage="6a", label="Rendering film clips")
     context.phase_timers["phase_6"] = context.timer_factory()
     context.log_warn("No frames available for video generation -- nothing to generate")
     context.advance_phase(6, 7, dry_run)
@@ -149,7 +149,7 @@ def run_phase_6_video(context: Phase6VideoContext, *, dry_run: bool = False) -> 
 
 # ---------------------------------------------------------------------------
 # Active config + wrapper helpers (moved from pipeline.legacy_runner per
-# B.2 slice 18 part 2 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md).
+# legacy-runner drain, slice 18 part 2).
 # ---------------------------------------------------------------------------
 
 

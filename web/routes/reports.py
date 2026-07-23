@@ -23,7 +23,7 @@ def create_report_router(deps: ReportRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         path = deps.write_ui_phase_report(project_id, project_dir)
         payload = deps.load_ui_phase_report(project_dir) | {
-            "path": deps.project_file_url(path.relative_to(project_dir))
+            "path": deps.project_file_url(path.relative_to(project_dir).as_posix())
         }
         if agent is not None:
             payload["agent"] = agent

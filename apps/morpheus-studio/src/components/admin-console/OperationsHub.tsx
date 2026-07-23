@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   AlertTriangle,
   Activity,
@@ -31,6 +32,7 @@ import {
   type OpsHealthStatus,
 } from '../../lib/adminConsoleApi';
 import { useAdaptivePolling } from '../../hooks/useAdaptivePolling';
+import { useStaffPipelineStream } from '../../hooks/useStaffPipelineStream';
 import { ReportsHub } from './ReportsHub';
 
 type OperationsEvent = OperationsSnapshot['recent_events'][number];
@@ -38,6 +40,7 @@ type DiagnosticCopyState = 'idle' | 'copying' | 'copied' | 'error';
 
 interface OperationsHubProps {
   accessToken: string | null;
+  supabaseClient: SupabaseClient | null;
 }
 
 type OpsTabId = 'agent_feed' | 'projects' | 'jobs' | 'events' | 'errors' | 'reports';
@@ -174,7 +177,7 @@ async function copyTextToClipboard(text: string): Promise<void> {
   }
 }
 
-export function OperationsHub({ accessToken }: OperationsHubProps) {
+export function OperationsHub({ accessToken, supabaseClient }: OperationsHubProps) {
   const [teamId, setTeamId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<OpsTabId>('agent_feed');
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -245,11 +248,16 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
   };
 
   const { data, loading, error, lastFetchedAt, refresh } = useAdaptivePolling(fetcher, {
-    idleIntervalMs: 15000,
-    activeIntervalMs: 5000,
+    idleIntervalMs: 60000,
+    activeIntervalMs: 30000,
     isActive,
     enabled: !!teamId && !!accessToken,
   });
+  const streamStatus = useStaffPipelineStream(
+    supabaseClient,
+    Boolean(accessToken && teamId),
+    refresh,
+  );
 
   const snapshot = data?.snapshot;
 
@@ -403,6 +411,16 @@ export function OperationsHub({ accessToken }: OperationsHubProps) {
                 </span>
               </>
             )}
+            <span
+              className="admin-console-pill"
+              title={streamStatus === 'live' ? 'Private Supabase Broadcast is connected.' : 'Polling remains active while streaming reconnects.'}
+              style={{
+                background: streamStatus === 'live' ? 'rgba(34,197,94,0.12)' : 'rgba(245,158,11,0.12)',
+                color: streamStatus === 'live' ? '#4ade80' : '#fbbf24',
+              }}
+            >
+              <Activity size={12} /> {streamStatus === 'live' ? 'Live stream' : 'Polling fallback'}
+            </span>
             <button
               className="admin-console-usage-refresh"
               onClick={refreshAll}

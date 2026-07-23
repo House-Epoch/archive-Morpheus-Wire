@@ -13,6 +13,7 @@ from web.sidecar_project_context import (
     default_project_dir,
     extract_project_id_from_path,
     iter_local_project_dirs,
+    optional_current_project_dir,
     sanitize_project_id,
     set_project_context,
 )
@@ -60,6 +61,15 @@ def test_current_project_dir_and_proxy_use_bound_context(tmp_path: Path) -> None
         assert proxy / "project_manifest.json" == bound.resolve() / "project_manifest.json"
     finally:
         project_dir_var.reset(token)
+
+
+def test_optional_current_project_dir_allows_missing_context(tmp_path: Path) -> None:
+    project_dir_var: contextvars.ContextVar[Path | None] = contextvars.ContextVar("project_dir", default=None)
+
+    assert optional_current_project_dir(project_dir_var, lambda: None) is None
+
+    fallback = tmp_path / "fallback"
+    assert optional_current_project_dir(project_dir_var, lambda: fallback) == fallback.resolve()
 
 
 def test_extract_project_id_from_path() -> None:

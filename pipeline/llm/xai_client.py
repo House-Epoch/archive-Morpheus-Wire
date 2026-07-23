@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import logging
+import math
 import mimetypes
 import os
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Optional
+
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError, ValidationError
 
 logger = logging.getLogger("pipeline.llm.xai_client")
 
@@ -21,6 +27,239 @@ _JSON_FENCE_RE = re.compile(
     r"^\s*```(?:json|JSON)?\s*(.*?)\s*```\s*$",
     re.DOTALL,
 )
+
+_SCHEMA_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+
+
+class StructuredOutputSchemaError(ValueError):
+    """Raised before an agent call when its declared JSON Schema is invalid."""
+
+
+class StructuredOutputValidationError(ValueError):
+    """Raised when a parsed agent response violates its declared schema."""
+
+
+@lru_cache(maxsize=256)
+def _compiled_response_validator(schema_blob: str) -> Draft202012Validator:
+    schema = json.loads(schema_blob)
+    Draft202012Validator.check_schema(schema)
+    return Draft202012Validator(schema)
+
+
+def validate_response_schema(
+    schema: dict[str, Any],
+    *,
+    schema_name: str,
+) -> Draft202012Validator:
+    """Validate and compile an agent response schema before provider contact."""
+    if not isinstance(schema, dict):
+        raise StructuredOutputSchemaError(
+            f"{schema_name or 'unnamed schema'} must be a JSON object"
+        )
+    if not _SCHEMA_NAME_RE.fullmatch(str(schema_name or "")):
+        raise StructuredOutputSchemaError(
+            "schema_name must match [A-Za-z][A-Za-z0-9_-]{0,63}: "
+            f"{schema_name!r}"
+        )
+    try:
+        schema_blob = json.dumps(
+            schema,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+    except (TypeError, ValueError) as exc:
+        raise StructuredOutputSchemaError(
+            f"{schema_name} is not JSON-serializable: {exc}"
+        ) from exc
+    try:
+        return _compiled_response_validator(schema_blob)
+    except SchemaError as exc:
+        path = ".".join(str(part) for part in exc.path) or "$"
+        raise StructuredOutputSchemaError(
+            f"{schema_name} is not valid Draft 2020-12 JSON Schema at {path}: "
+            f"{exc.message}"
+        ) from exc
+
+
+def _bounds_coercion_enabled() -> bool:
+    raw = str(os.getenv("MORPHEUSWIRE_STRUCTURED_OUTPUT_COERCE", "1")).strip().lower()
+    return raw not in {"0", "false", "no", "off"}
+
+
+def _first_non_finite_number_path(value: Any, *, path: str = "$") -> str | None:
+    """Return the first NaN/Infinity path, which JSON must never contain."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return path
+    if isinstance(value, dict):
+        for key, item in value.items():
+            found = _first_non_finite_number_path(item, path=f"{path}.{key}")
+            if found:
+                return found
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            found = _first_non_finite_number_path(item, path=f"{path}[{index}]")
+            if found:
+                return found
+    return None
+
+
+def _coerce_payload_bounds(
+    payload: Any,
+    schema: dict[str, Any],
+    *,
+    path: str = "$",
+    notes: list[str],
+) -> None:
+    """Mechanically repair BOUNDED drift in a parsed payload, in place.
+
+    Grok's strict json_schema mode enforces structure (types/required/enums)
+    but not numeric minimum/maximum or string maxLength, so models routinely
+    overshoot those by small margins and burn whole authoring rounds on
+    otherwise-usable output (93.8% of phase2_frame_contract calls failed on
+    the 2026-07-14 stability run). Two repairs only, both loss-minimal and
+    logged loudly:
+      * numbers clamp into [minimum, maximum]
+      * strings over maxLength truncate at a word boundary
+    Everything else — wrong types, missing required fields, enum violations,
+    minLength (content cannot be invented) — still fails closed.
+    """
+    if not isinstance(schema, dict):
+        return
+    if isinstance(payload, dict) and isinstance(schema.get("properties"), dict):
+        for key, sub_schema in schema["properties"].items():
+            if key in payload:
+                _coerce_payload_bounds(
+                    payload[key], sub_schema, path=f"{path}.{key}", notes=notes,
+                )
+                payload[key] = _coerce_scalar_bounds(
+                    payload[key], sub_schema, path=f"{path}.{key}", notes=notes,
+                )
+        return
+    if isinstance(payload, list) and isinstance(schema.get("items"), dict):
+        item_schema = schema["items"]
+        for index, item in enumerate(payload):
+            _coerce_payload_bounds(
+                item, item_schema, path=f"{path}[{index}]", notes=notes,
+            )
+            payload[index] = _coerce_scalar_bounds(
+                item, item_schema, path=f"{path}[{index}]", notes=notes,
+            )
+
+
+def _coerce_scalar_bounds(
+    value: Any,
+    schema: dict[str, Any],
+    *,
+    path: str,
+    notes: list[str],
+) -> Any:
+    if isinstance(value, bool) or not isinstance(schema, dict):
+        return value
+    # Coercion must never rescue a value that already violates the declared
+    # JSON type, enum, or const.  In particular, clamping ``-1.2`` to the
+    # integer bound ``0`` or truncating ``approvedx`` to enum ``approved``
+    # would silently turn a fail-closed contract error into valid output.
+    # Only values that already satisfy those non-boundary constraints are
+    # eligible for the two bounded repairs below.
+    if "enum" in schema or "const" in schema:
+        return value
+    declared_type = schema.get("type")
+    if isinstance(declared_type, str):
+        declared_types = (declared_type,)
+    elif isinstance(declared_type, list):
+        declared_types = tuple(
+            item for item in declared_type if isinstance(item, str)
+        )
+    else:
+        declared_types = ()
+    if declared_types and not any(
+        Draft202012Validator.TYPE_CHECKER.is_type(value, item)
+        for item in declared_types
+    ):
+        return value
+    if isinstance(value, (int, float)):
+        minimum = schema.get("minimum")
+        maximum = schema.get("maximum")
+        clamped = value
+        if isinstance(minimum, (int, float)) and clamped < minimum:
+            clamped = minimum
+        if isinstance(maximum, (int, float)) and clamped > maximum:
+            clamped = maximum
+        if clamped != value:
+            notes.append(f"{path}: {value} clamped to {clamped}")
+        return clamped
+    if isinstance(value, str):
+        max_length = schema.get("maxLength")
+        if isinstance(max_length, int) and len(value) > max_length:
+            cut = value[:max_length]
+            trimmed = cut.rsplit(" ", 1)[0].rstrip() if " " in cut else cut
+            trimmed = trimmed or cut
+            notes.append(f"{path}: string len {len(value)} truncated to {len(trimmed)}")
+            return trimmed
+    return value
+
+
+def validate_response_payload(
+    payload: Any,
+    *,
+    schema: dict[str, Any],
+    schema_name: str,
+) -> dict[str, Any]:
+    """Fail closed when a provider (or weak-provider fallback) drifts shape."""
+    validator = validate_response_schema(schema, schema_name=schema_name)
+    non_finite_path = _first_non_finite_number_path(payload)
+    if non_finite_path:
+        raise StructuredOutputValidationError(
+            f"{schema_name} response contains a non-finite number at {non_finite_path}"
+        )
+
+    # Inspect the original payload first. Coercion is eligible only when every
+    # violation is one of the three explicitly repairable boundary keywords.
+    # This catches constraints composed through allOf/anyOf/not as well as
+    # ordinary sibling enum/type/pattern rules, so truncation or clamping can
+    # never turn a different contract violation into a valid value.
+    original_errors = sorted(
+        validator.iter_errors(payload),
+        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    )
+    repairable_validators = {"minimum", "maximum", "maxLength"}
+    if (
+        _bounds_coercion_enabled()
+        and isinstance(payload, (dict, list))
+        and original_errors
+        and all(error.validator in repairable_validators for error in original_errors)
+    ):
+        candidate = copy.deepcopy(payload)
+        coercion_notes: list[str] = []
+        _coerce_payload_bounds(candidate, schema, notes=coercion_notes)
+        if coercion_notes:
+            logger.warning(
+                "%s: mechanically repaired %d bounded field(s): %s",
+                schema_name,
+                len(coercion_notes),
+                "; ".join(coercion_notes[:12]),
+            )
+        payload = candidate
+    errors = sorted(
+        validator.iter_errors(payload),
+        key=lambda error: tuple(str(part) for part in error.absolute_path),
+    )
+    if errors:
+        error: ValidationError = errors[0]
+        location = "$" + "".join(
+            f"[{part}]" if isinstance(part, int) else f".{part}"
+            for part in error.absolute_path
+        )
+        raise StructuredOutputValidationError(
+            f"{schema_name} response violates JSON Schema at {location}: "
+            f"{error.message}"
+        )
+    if not isinstance(payload, dict):
+        raise StructuredOutputValidationError(
+            f"{schema_name} response must be a JSON object"
+        )
+    return payload
 
 
 def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
@@ -42,9 +281,12 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
        trailing text.
     4. If raw_decode returns a non-dict (preamble scenario), scan for the
        first `{` that begins a balanced JSON object and retry from there.
-    5. Re-raise the original JSONDecodeError if nothing resembling a dict
-       can be recovered. A single ERROR-level preview is logged so the
-       offending response shape can be inspected without a redeploy.
+    5. Complete a truncated object/array wrapper when every delimiter seen so
+       far is structurally valid and only closing delimiters are missing.
+    6. Try json_repair for other malformed provider output.
+    7. Re-raise the original JSONDecodeError if nothing resembling a dict can
+       be recovered. A single ERROR-level preview is logged so the offending
+       response shape can be inspected without a redeploy.
     """
     text = (raw_text or "").strip()
     fence_match = _JSON_FENCE_RE.match(text)
@@ -130,6 +372,61 @@ def _parse_json_response(raw_text: str, *, context: str = "") -> dict[str, Any]:
                 )
             return payload
 
+        # Deterministic truncated-wrapper repair. Python/json-repair versions
+        # disagree on whether a fully valid object missing only its final `}`
+        # is recoverable. Balance delimiters ourselves, but only when strings
+        # are closed and every closing delimiter already present matches the
+        # most recent opener. This cannot rewrite values or punctuation.
+        def _complete_truncated_container(candidate: str) -> dict[str, Any] | None:
+            stack: list[str] = []
+            in_string = False
+            escape = False
+            matching_open = {"}": "{", "]": "["}
+            for ch in candidate:
+                if escape:
+                    escape = False
+                    continue
+                if ch == "\\" and in_string:
+                    escape = True
+                    continue
+                if ch == '"':
+                    in_string = not in_string
+                    continue
+                if in_string:
+                    continue
+                if ch in "{[":
+                    stack.append(ch)
+                    continue
+                if ch in "}]":
+                    if not stack or stack[-1] != matching_open[ch]:
+                        return None
+                    stack.pop()
+
+            if in_string or escape or not stack:
+                return None
+            suffix = "".join("}" if opener == "{" else "]" for opener in reversed(stack))
+            try:
+                completed = json.loads(candidate + suffix)
+            except json.JSONDecodeError:
+                return None
+            return completed if isinstance(completed, dict) and completed else None
+
+        truncated_candidates = [
+            text[idx:]
+            for idx in (i for i, ch in enumerate(text) if ch == "{")
+            if _is_top_level_candidate(idx)
+        ]
+        for candidate in truncated_candidates:
+            completed = _complete_truncated_container(candidate)
+            if completed is None:
+                continue
+            logger.warning(
+                "Recovered JSON object by completing truncated delimiters%s (len=%d)",
+                f" ({context})" if context else "",
+                len(candidate),
+            )
+            return completed
+
         # Final fallback: structurally repair malformed JSON. Providers without
         # strict json_schema enforcement (e.g. DeepSeek's json_object mode) can
         # emit a large object with a single stray missing colon / unescaped
@@ -174,11 +471,13 @@ if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
 # creds (core.usage_tracking.get_usage_tracker() returns None in that case).
 try:  # pragma: no cover - exercised via integration
     from core.usage_tracking import (
+        estimate_token_cost,
         extract_usage_from_response,
         get_current_context,
         get_usage_tracker,
     )
 except Exception:  # noqa: BLE001 — tracking is advisory
+    estimate_token_cost = None  # type: ignore[assignment]
     extract_usage_from_response = None  # type: ignore[assignment]
     get_current_context = None  # type: ignore[assignment]
     get_usage_tracker = None  # type: ignore[assignment]
@@ -347,23 +646,137 @@ def _track_xai_usage(
     request_kind: str,
     cache_key: str = "",
     metadata: dict[str, Any] | None = None,
-) -> None:
-    """Record token usage for a completed xAI call.
+    provider: str = "xai",
+) -> dict[str, Any]:
+    """Record token usage for a completed chat call (xAI or DeepSeek).
 
     Thin shim around :meth:`core.cost_tracking.CostTracker.record_xai` —
     Phase B.3 consolidated the attribution-resolution + fire-and-forget
     scheduling boilerplate into ``core/cost_tracking.py``. This function
     stays so existing call sites don't have to change.
     """
+    completed = _completed_usage_metadata(
+        response,
+        provider=provider,
+        model=model,
+        metadata=metadata,
+    )
     context = get_current_context() if get_current_context is not None else None
     _COST_TRACKER.record_xai(
         response=response,
         model=model,
         request_kind=request_kind,
         cache_key=cache_key,
-        metadata=metadata,
+        metadata=completed,
         context=context,
+        provider=provider,
     )
+    return completed
+
+
+def _numeric_field(value: Any, key: str) -> float | None:
+    raw = value.get(key) if isinstance(value, dict) else getattr(value, key, None)
+    try:
+        parsed = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _provider_reported_cost_usd(response: Any) -> float | None:
+    """Return a provider-supplied charged amount without guessing one."""
+    containers = [response]
+    for key in ("usage", "billing", "cost_details"):
+        nested = response.get(key) if isinstance(response, dict) else getattr(response, key, None)
+        if nested is not None:
+            containers.append(nested)
+    for container in containers:
+        for key in (
+            "charged_amount_usd",
+            "charged_amount",
+            "total_cost_usd",
+            "total_cost",
+            "cost_usd",
+            "cost",
+        ):
+            value = _numeric_field(container, key)
+            if value is not None:
+                return round(value, 6)
+    return None
+
+
+def _completed_usage_metadata(
+    response: Any,
+    *,
+    provider: str,
+    model: str,
+    metadata: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Build the content-free per-call metering record used by DB and reports."""
+    completed = dict(metadata or {})
+    usage = (
+        extract_usage_from_response(response)
+        if extract_usage_from_response is not None
+        else {
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "reasoning_tokens": 0,
+            "cached_input_tokens": 0,
+        }
+    )
+    completed.update(usage)
+    usage_container = (
+        response.get("usage") if isinstance(response, dict) else getattr(response, "usage", None)
+    )
+    provider_total = _numeric_field(usage_container, "total_tokens")
+    completed["total_tokens"] = int(
+        provider_total
+        if provider_total is not None
+        else usage.get("input_tokens", 0) + usage.get("output_tokens", 0)
+    )
+    response_model = (
+        response.get("model") if isinstance(response, dict) else getattr(response, "model", None)
+    )
+    response_id = response.get("id") if isinstance(response, dict) else getattr(response, "id", None)
+    completed["provider"] = provider
+    completed["model"] = str(response_model or model)
+    completed["response_id"] = str(response_id or "")
+    reported_cost = _provider_reported_cost_usd(response)
+    estimated = 0.0
+    if estimate_token_cost is not None:
+        estimated = estimate_token_cost(provider=provider, model=model, **usage)
+    completed["estimated_cost_usd"] = float(estimated)
+    completed["provider_reported_cost_usd"] = reported_cost
+    completed["cost_source"] = (
+        "provider_reported" if reported_cost is not None else "rate_card_estimate"
+    )
+    return completed
+
+
+def _notify_usage_callback(
+    callback: Callable[[dict[str, Any]], None] | None,
+    usage: dict[str, Any],
+) -> None:
+    if callback is None:
+        return
+    try:
+        callback(dict(usage))
+    except Exception as exc:  # noqa: BLE001 — observability cannot fail a model call
+        logger.debug("usage_callback_failed: %s", exc)
+
+
+def _agent_usage_context_kwargs() -> dict[str, Any]:
+    if get_current_context is None:
+        return {}
+    context = get_current_context()
+    return {
+        "project_id": context.project_id,
+        "team_id": context.team_id,
+        "user_id": context.user_id,
+        "run_id": context.run_id,
+        "phase": context.phase,
+        "creative_freedom_tier": context.tier,
+    }
 
 
 def _request_usage_metadata(
@@ -423,9 +836,17 @@ def _request_usage_metadata(
         metadata["schema_name"] = schema_name
     if schema is not None:
         try:
-            metadata["request_json_schema_chars"] = len(
-                json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
+            schema_blob = json.dumps(
+                schema,
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
             )
+            metadata["request_json_schema_chars"] = len(schema_blob)
+            metadata["request_json_schema_sha256"] = hashlib.sha256(
+                schema_blob.encode("utf-8")
+            ).hexdigest()
+            metadata["request_json_schema_draft"] = "2020-12"
         except (TypeError, ValueError):
             metadata["request_json_schema_chars"] = 0
     if max_tokens is not None:
@@ -434,18 +855,31 @@ def _request_usage_metadata(
 
 
 def _api_response_summary(response: Any) -> dict[str, Any]:
+    model_dump = getattr(response, "model_dump", None)
+    if callable(model_dump):
+        try:
+            dumped = model_dump(mode="json")
+            if isinstance(dumped, dict):
+                return dumped
+        except Exception:  # noqa: BLE001 - capture is best effort
+            pass
     usage: dict[str, Any] = {}
     if extract_usage_from_response is not None:
         try:
             usage = extract_usage_from_response(response)
         except Exception:
             usage = {}
-    return {
+    summary: dict[str, Any] = {
         "id": getattr(response, "id", None),
         "model": getattr(response, "model", None),
         "usage": usage,
         "choice_count": len(getattr(response, "choices", []) or []),
     }
+    choices = getattr(response, "choices", None) or []
+    if choices:
+        message = getattr(choices[0], "message", None)
+        summary["output_text"] = getattr(message, "content", None)
+    return summary
 
 
 def _agent_prompt_identity(
@@ -549,6 +983,7 @@ def _json_schema_response_format(
     lean on `_augment_messages_for_json_object` + the tolerant parser to keep
     the output shaped like the requested schema.
     """
+    validate_response_schema(schema, schema_name=schema_name)
     profile = profile or _DEFAULT_PROFILE
     if profile.supports_json_schema:
         return {
@@ -569,26 +1004,30 @@ def _augment_messages_for_json_object(
     *,
     profile: "_ProviderProfile | None" = None,
 ) -> list[dict[str, Any]]:
-    """Inline the JSON schema as prose for json_object-only providers.
+    """Attach the named JSON contract to every structured agent prompt.
 
-    Providers without strict `json_schema` do not enforce the shape, so we
-    describe it in the system prompt. This also satisfies DeepSeek's hard
-    requirement that the word "json" appear somewhere in the input when
-    `response_format={"type":"json_object"}` is set.
+    Strict providers receive the full schema through ``response_format`` and
+    a concise no-prose reminder in the system message. Providers without
+    strict ``json_schema`` receive the complete serialized schema in that
+    message as well. This also satisfies DeepSeek's hard requirement that the
+    word "json" appear in the input for ``json_object`` mode.
     """
     profile = profile or _DEFAULT_PROFILE
-    if profile.supports_json_schema:
-        return messages
-    try:
-        schema_blob = json.dumps(schema, ensure_ascii=False, separators=(",", ":"))
-    except (TypeError, ValueError):
-        schema_blob = "{}"
+    validate_response_schema(schema, schema_name=schema_name)
     instruction = (
-        "Output contract: respond with exactly one JSON object and nothing else "
-        "(no prose, no markdown fences). The object must conform to this JSON "
-        f"Schema named {schema_name!r}:\n{schema_blob}\n"
-        "Include every required property; do not emit properties outside the schema."
+        "Runtime output contract: respond with exactly one JSON object matching "
+        f"the response schema named {schema_name!r}. Return no prose, markdown "
+        "fences, or commentary outside the object. Include every required "
+        "property and do not emit undeclared properties."
     )
+    if not profile.supports_json_schema:
+        schema_blob = json.dumps(
+            schema,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        instruction += f"\nAuthoritative JSON Schema:\n{schema_blob}"
     copied = [dict(message) for message in messages]
     for message in copied:
         if message.get("role") == "system" and isinstance(message.get("content"), str):
@@ -621,7 +1060,11 @@ def _with_structured_text_contract(messages: list[dict[str, Any]]) -> list[dict[
 
 
 def _extract_structured_text(raw_text: str, *, schema_name: str = "morpheuswire_text_response") -> str:
-    payload = _parse_json_response(raw_text, context=schema_name)
+    payload = validate_response_payload(
+        _parse_json_response(raw_text, context=schema_name),
+        schema=STRUCTURED_TEXT_SCHEMA,
+        schema_name=schema_name,
+    )
     text = payload.get("text")
     if not isinstance(text, str):
         raise ValueError(f"{schema_name} response missing string 'text' field")
@@ -662,22 +1105,34 @@ def is_multi_agent_model(model: str) -> bool:
 
 
 def resolve_model_alias(model: str, *, task_hint: str = "") -> str:
-    """Normalize any caller-supplied model name to the single grok-latest surface.
+    """Resolve model for a call.
 
-    Kept as a function (rather than inlined) so external callers and tests
-    that import it keep working. The `task_hint` argument is preserved for
-    signature compatibility but no longer routes between tiers.
+    When ``MORPHEUSWIRE_TASK_ROUTING`` is on (default), ``task_hint`` selects a
+    specialist/shell/judge model (Grok 4.3-class) via ``pipeline.llm.task_routes``.
+    Explicit ``model`` still wins when task routing is on and the caller passed a
+    non-empty id different from the legacy flatten.
 
-    NOTE: this intentionally flattens EVERY name to DEFAULT_MODEL (asserted by
-    scripts/verify_json_dsl_replacement.py). A per-call override therefore has to
-    bypass this and pass a distinct model straight to the client, which honours it
-    only when MORPHEUSWIRE_HONOR_PER_CALL_MODEL is set (see
-    _BaseXAIClient._resolve_call_model); the single-surface default is preserved.
-    TODO(out-of-scope: per-task provider routing table): replace this single-
-    surface flatten with a task_hint -> (provider, model) routing table so
-    subsystems can be pinned per task without env plumbing.
+    When routing is off, preserves the historical single-surface flatten to
+    DEFAULT_MODEL (``grok-latest`` / MORPHEUSWIRE_GROK_MODEL).
     """
-    del task_hint  # tier hints retired; structured outputs apply uniformly.
+    try:
+        from pipeline.llm.task_routes import model_for_task, task_routing_enabled
+    except Exception:  # noqa: BLE001
+        return DEFAULT_MODEL
+
+    if not task_routing_enabled():
+        return DEFAULT_MODEL
+
+    if task_hint:
+        routed = model_for_task(task_hint, default=DEFAULT_MODEL)
+        # Explicit non-empty model from caller (already a concrete id) wins when
+        # it is not the generic "grok-latest" placeholder alone.
+        if model and model not in {"", DEFAULT_MODEL, "grok-latest"}:
+            return model
+        return routed
+
+    if model and model not in {"", "grok-latest"}:
+        return model
     return DEFAULT_MODEL
 
 
@@ -963,21 +1418,51 @@ class _BaseXAIClient:
             )
 
     def _resolve_call_model(self, model: str) -> str:
-        """Honour an explicit per-call model override when opted in, else profile default.
+        """Honour an explicit per-call model when routing/honor flags allow it.
 
-        The pipeline runs a single grok-latest surface: every generate method
-        defaults ``model`` to the module DEFAULT_MODEL sentinel, and that single
-        surface is asserted by the client unit tests + verify_json_dsl_replacement.
-        So overrides are OFF by default — any value resolves to this client's own
-        profile model (what a vision-pinned client needs: its profile stays grok
-        even when DEFAULT_MODEL points elsewhere). Set
-        MORPHEUSWIRE_HONOR_PER_CALL_MODEL=1 to let a DISTINCT per-call/env model
-        (e.g. MORPHEUSWIRE_MANIFEST_CLEANUP_MODEL passed straight to the client)
-        win, with default_model as the fallback.
+        - ``MORPHEUSWIRE_TASK_ROUTING=1`` (default): distinct specialist models
+          (e.g. grok-4-3) pass through so Phase 2 schema agents can pin seats.
+        - ``MORPHEUSWIRE_HONOR_PER_CALL_MODEL=1``: same for any caller override.
+        - Otherwise: profile default (usually grok-latest).
         """
-        if _HONOR_PER_CALL_MODEL and model and model != DEFAULT_MODEL:
+        try:
+            from pipeline.llm.task_routes import task_routing_enabled
+
+            routing_on = task_routing_enabled()
+        except Exception:  # noqa: BLE001
+            routing_on = False
+        if (
+            (_HONOR_PER_CALL_MODEL or routing_on)
+            and model
+            and model != DEFAULT_MODEL
+            and model != self.profile.default_model
+        ):
             return model
+        if (
+            (_HONOR_PER_CALL_MODEL or routing_on)
+            and model
+            and model not in {"", "grok-latest"}
+        ):
+            # Specialist ids that happen to equal DEFAULT_MODEL string still run
+            # as profile default; non-default concrete ids win.
+            if model != self.profile.default_model:
+                return model
         return self.profile.default_model
+
+    def _should_reroute_to_xai(self, *, model: str = "", task_hint: str = "") -> bool:
+        """DeepSeek profile cannot host Grok model ids / Phase 2 schema seats."""
+        if self.profile.name != "deepseek":
+            return False
+        try:
+            from pipeline.llm.task_routes import looks_like_grok_model, provider_for_task
+
+            if looks_like_grok_model(model):
+                return True
+            pin = provider_for_task(task_hint, model=model)
+            return pin == "xai"
+        except Exception:  # noqa: BLE001
+            m = (model or "").strip().lower()
+            return m.startswith("grok")
 
 
 class XAIClient(_BaseXAIClient):
@@ -1110,6 +1595,7 @@ class XAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             if structured_text:
@@ -1127,16 +1613,16 @@ class XAIClient(_BaseXAIClient):
                 structured_output=structured_text,
             ),
             metadata=usage_metadata,
+            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = await self._chat_create(**request)
-            if extract_usage_from_response is not None:
-                agent_run.set_token_usage(extract_usage_from_response(response))
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             agent_run.set_response(raw_text)
@@ -1161,7 +1647,17 @@ class XAIClient(_BaseXAIClient):
         schema_name: str = "morpheuswire_output",
         **kwargs: Any,
     ) -> dict[str, Any]:
+        validate_response_schema(schema, schema_name=schema_name)
         if not self.profile.supports_vision and _messages_have_images(messages):
+            return await _get_vision_client_async().generate_json(
+                schema=schema, prompt=prompt, system_prompt=system_prompt,
+                messages=messages, model=model, task_hint=task_hint,
+                temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
+                schema_name=schema_name, **kwargs,
+            )
+        # Defense in depth: global DeepSeek default must not host Grok Phase-2
+        # seats (DeepSeek 400 on model name + no strict json_schema).
+        if self._should_reroute_to_xai(model=model, task_hint=task_hint):
             return await _get_vision_client_async().generate_json(
                 schema=schema, prompt=prompt, system_prompt=system_prompt,
                 messages=messages, model=model, task_hint=task_hint,
@@ -1201,8 +1697,13 @@ class XAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
-            return _parse_json_response(_extract_chat_text(response), context=schema_name)
+            return validate_response_payload(
+                _parse_json_response(_extract_chat_text(response), context=schema_name),
+                schema=schema,
+                schema_name=schema_name,
+            )
 
         async with record_agent_run_async(
             agent_name=schema_name,
@@ -1215,20 +1716,28 @@ class XAIClient(_BaseXAIClient):
                 structured_output=True,
             ),
             metadata=usage_metadata,
+            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = await self._chat_create(**request)
-            if extract_usage_from_response is not None:
-                agent_run.set_token_usage(extract_usage_from_response(response))
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             agent_run.set_response(raw_text)
-            payload = _parse_json_response(raw_text, context=schema_name)
+            try:
+                payload = validate_response_payload(
+                    _parse_json_response(raw_text, context=schema_name),
+                    schema=schema,
+                    schema_name=schema_name,
+                )
+            except (StructuredOutputSchemaError, StructuredOutputValidationError):
+                agent_run.set_parse_result(success=False, success_rate=0.0)
+                raise
             agent_run.set_parse_result(success=True, success_rate=1.0)
             return payload
 
@@ -1446,6 +1955,7 @@ class SyncXAIClient(_BaseXAIClient):
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             if structured_text:
@@ -1463,16 +1973,16 @@ class SyncXAIClient(_BaseXAIClient):
                 structured_output=structured_text,
             ),
             metadata=usage_metadata,
+            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = self._chat_create(**request)
-            if extract_usage_from_response is not None:
-                agent_run.set_token_usage(extract_usage_from_response(response))
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
             raw_text = _extract_chat_text(response)
             agent_run.set_response(raw_text)
@@ -1495,14 +2005,23 @@ class SyncXAIClient(_BaseXAIClient):
         max_tokens: int | None = 4096,
         cache_key: str = "",
         schema_name: str = "morpheuswire_output",
+        usage_callback: Callable[[dict[str, Any]], None] | None = None,
         **kwargs: Any,
     ) -> dict[str, Any]:
+        validate_response_schema(schema, schema_name=schema_name)
         if not self.profile.supports_vision and _messages_have_images(messages):
             return _get_vision_client_sync().generate_json(
                 schema=schema, prompt=prompt, system_prompt=system_prompt,
                 messages=messages, model=model, task_hint=task_hint,
                 temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
-                schema_name=schema_name, **kwargs,
+                schema_name=schema_name, usage_callback=usage_callback, **kwargs,
+            )
+        if self._should_reroute_to_xai(model=model, task_hint=task_hint):
+            return _get_vision_client_sync().generate_json(
+                schema=schema, prompt=prompt, system_prompt=system_prompt,
+                messages=messages, model=model, task_hint=task_hint,
+                temperature=temperature, max_tokens=max_tokens, cache_key=cache_key,
+                schema_name=schema_name, usage_callback=usage_callback, **kwargs,
             )
         resolved_model = self._resolve_call_model(model)
 
@@ -1531,14 +2050,20 @@ class SyncXAIClient(_BaseXAIClient):
             from observability.agent_telemetry import record_agent_run
         except Exception:
             response = self._chat_create(**request)
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
-            return _parse_json_response(_extract_chat_text(response), context=schema_name)
+            _notify_usage_callback(usage_callback, completed_usage)
+            return validate_response_payload(
+                _parse_json_response(_extract_chat_text(response), context=schema_name),
+                schema=schema,
+                schema_name=schema_name,
+            )
 
         with record_agent_run(
             agent_name=schema_name,
@@ -1551,20 +2076,30 @@ class SyncXAIClient(_BaseXAIClient):
                 structured_output=True,
             ),
             metadata=usage_metadata,
+            **_agent_usage_context_kwargs(),
         ) as agent_run:
             response = self._chat_create(**request)
-            if extract_usage_from_response is not None:
-                agent_run.set_token_usage(extract_usage_from_response(response))
-            _track_xai_usage(
+            completed_usage = _track_xai_usage(
                 response,
                 model=resolved_model,
                 request_kind="chat",
                 cache_key=cache_key,
                 metadata=usage_metadata,
+                provider=self.profile.name,
             )
+            agent_run.set_token_usage(completed_usage)
+            _notify_usage_callback(usage_callback, completed_usage)
             raw_text = _extract_chat_text(response)
             agent_run.set_response(raw_text)
-            payload = _parse_json_response(raw_text, context=schema_name)
+            try:
+                payload = validate_response_payload(
+                    _parse_json_response(raw_text, context=schema_name),
+                    schema=schema,
+                    schema_name=schema_name,
+                )
+            except (StructuredOutputSchemaError, StructuredOutputValidationError):
+                agent_run.set_parse_result(success=False, success_rate=0.0)
+                raise
             agent_run.set_parse_result(success=True, success_rate=1.0)
             return payload
 
@@ -1676,6 +2211,7 @@ class SyncXAIClient(_BaseXAIClient):
             system_prompt=system_prompt,
             model=resolved_model,
             task_hint=task_hint,
+            schema_name="morpheus_action_synthesis_text",
             cache_key=f"{cache_key}:synthesis" if cache_key else "",
         )
 

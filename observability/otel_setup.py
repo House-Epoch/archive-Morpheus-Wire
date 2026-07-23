@@ -103,6 +103,24 @@ def get_tracer(name: str = "morpheuswire") -> Any:
         return _NoOpTracer()
 
 
+def current_trace_and_span_ids() -> tuple[str, str]:
+    """Return lowercase W3C trace/span IDs for the active valid span."""
+    try:
+        from opentelemetry import trace
+
+        context = trace.get_current_span().get_span_context()
+        if not context or not context.is_valid:
+            return "", ""
+        return f"{context.trace_id:032x}", f"{context.span_id:016x}"
+    except Exception:
+        return "", ""
+
+
+def current_traceparent() -> str:
+    trace_id, span_id = current_trace_and_span_ids()
+    return f"00-{trace_id}-{span_id}-01" if trace_id and span_id else ""
+
+
 class _NoOpSpan:
     """Minimal no-op span for environments without the OTel SDK."""
 

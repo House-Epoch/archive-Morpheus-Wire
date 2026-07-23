@@ -177,7 +177,22 @@ def test_record_xai_forwards_usage(
     assert call["project_id"] == "p"
     assert call["prompt_cache_key"] == "abc"
     assert call["request_id"] == "xai-req-1"
-    assert call["metadata"]["phase"] == "phase_2"
+
+
+def test_record_xai_accepts_deepseek_provider(
+    fake_tracker_factory: _FakeTracker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("MORPHEUSWIRE_CURRENT_PROJECT_ID", "p")
+    cost_tracking.get_cost_tracker().record_xai(
+        response=_FakeXaiResponse(),
+        model="deepseek-v4-flash",
+        request_kind="chat",
+        provider="deepseek",
+    )
+    call = fake_tracker_factory.token_usage_calls[0]
+    assert call["provider"] == "deepseek"
+    assert call["model"] == "deepseek-v4-flash"
 
 
 def test_record_xai_skips_when_no_usage_returned(

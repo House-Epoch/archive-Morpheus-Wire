@@ -38,11 +38,13 @@ def health_base_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
     service_role = str(os.getenv("MORPHEUSWIRE_SERVICE_ROLE") or "web").strip().lower() or "web"
     inline_worker_enabled = False
     running_project_count = deps.runtime_running_count()
+    configured = bool(deps.supabase_url and deps.supabase_service_role_key)
     return {
         "mode": "morpheuswire-web-gateway",
         "serviceRole": service_role,
         "executionMode": "queue",
-        "supabaseConfigured": bool(deps.supabase_url and deps.supabase_service_role_key),
+        "supabaseConfigured": configured,
+        "readinessState": "healthy" if configured else "initializing",
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
         "inlineWorkerEnabled": inline_worker_enabled,
@@ -150,11 +152,12 @@ def register_gateway_health_routes(
         supabase_status = await probe_supabase_readiness(deps)
         base["supabaseStatus"] = supabase_status
         if supabase_status != "ok":
+            state = "initializing" if supabase_status == "initializing" else "degraded"
             return JSONResponse(
                 status_code=503,
-                content={"ok": False, "degraded": ["supabase"], **base},
+                content={"ok": False, "degraded": ["supabase"], **base, "readinessState": state},
             )
-        return JSONResponse(content={"ok": True, **base})
+        return JSONResponse(content={"ok": True, **base, "readinessState": "healthy"})
 
     @app.post("/api/client-errors")
     async def ingest_client_error_route(request: Request) -> JSONResponse:

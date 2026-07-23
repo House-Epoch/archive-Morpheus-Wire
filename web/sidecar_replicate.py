@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 import mimetypes
@@ -22,7 +23,7 @@ from core.media_safety import prediction_has_safety_flag, safety_flag_error
 
 
 IMAGE_MODEL_CHAIN = [
-    "google/nano-banana-2",
+    "google/nano-banana-2-lite",
     "google/nano-banana-pro",
 ]
 
@@ -206,7 +207,7 @@ def build_pro_capacity_rescue_input(pred_input: dict[str, Any]) -> dict[str, Any
 def adapt_input_for_model(model: str, base_input: dict[str, Any]) -> dict[str, Any]:
     """Adapt prediction input params for each model's supported schema."""
     inp = dict(base_input)
-    if model == "google/nano-banana-2":
+    if model in {"google/nano-banana-2", "google/nano-banana-2-lite"}:
         inp.pop("safety_filter_level", None)
         inp.pop("allow_fallback_model", None)
     elif model == "google/nano-banana-pro":
@@ -412,7 +413,14 @@ async def generate_with_fallback(
                     "upstream_status": last_error.response.status_code,
                 },
             )
-        raise HTTPException(status_code=last_error.response.status_code, detail=last_error.response.text)
+        raise HTTPException(
+            status_code=last_error.response.status_code,
+            detail={
+                "error": "Replicate image generation failed",
+                "failure_type": "UPSTREAM_ERROR",
+                "upstream_status": last_error.response.status_code,
+            },
+        )
     raise HTTPException(
         status_code=last_error_status or 502,
         detail=last_error if isinstance(last_error, dict) else {"error": "All models failed"},
@@ -619,7 +627,10 @@ async def replicate_predict(
             model=model,
             input_keys=sorted(str(key) for key in pred_input.keys()),
             status_code=response.status_code if response is not None else None,
-            response_preview=deps.tail_text(response.text if response is not None else ""),
+            response_bytes=len(response.content) if response is not None else 0,
+            response_sha256=hashlib.sha256(response.content).hexdigest()
+            if response is not None and response.content
+            else None,
             **deps.replicate_trace_fields(headers),
         )
         raise
@@ -705,7 +716,10 @@ async def poll_replicate_prediction(
                 prediction_id=prediction_id,
                 attempt=attempt,
                 status_code=response.status_code if response is not None else None,
-                response_preview=deps.tail_text(response.text if response is not None else ""),
+                response_bytes=len(response.content) if response is not None else 0,
+                response_sha256=hashlib.sha256(response.content).hexdigest()
+                if response is not None and response.content
+                else None,
                 **deps.replicate_trace_fields(headers),
             )
             raise

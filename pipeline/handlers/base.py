@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import logging
 import mimetypes
 import os
@@ -173,7 +174,7 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
 
     if "nano-banana-pro" in lowered:
         # Nano Banana Pro: 1K/2K is $0.15, 4K is $0.30 per
-        # docs/AGENT_READ_HERE_FIRST/replicate_nano-banana-pro.md.
+        # The provider contract is maintained with the handler architecture.
         # Base rate is 1K/2K; 4K doubles the multiplier.
         resolution = str(adapted_input.get("resolution") or "2K").upper()
         if resolution == "4K":
@@ -390,7 +391,7 @@ def adapt_input_for_model(model: str, base_input: dict) -> dict:
     """
     inp = dict(base_input)
 
-    if model == "google/nano-banana-2":
+    if model in {"google/nano-banana-2", "google/nano-banana-2-lite"}:
         inp.pop("safety_filter_level", None)
         inp.pop("allow_fallback_model", None)
 
@@ -761,7 +762,10 @@ class BaseHandler(ABC):
                 model=model,
                 input_keys=sorted(str(key) for key in pred_input.keys()),
                 status_code=response.status_code if response is not None else None,
-                response_preview=_tail_text(response.text if response is not None else ""),
+                response_bytes=len(response.content) if response is not None else 0,
+                response_sha256=hashlib.sha256(response.content).hexdigest()
+                if response is not None and response.content
+                else None,
                 **_trace_fields(extra_headers),
             )
             _prompt_trace.record_replicate_call(
@@ -904,7 +908,10 @@ class BaseHandler(ABC):
                     consecutive_failures=consecutive_failures,
                     max_consecutive_failures=POLL_TRANSIENT_ERROR_RETRIES,
                     status_code=response.status_code if response is not None else None,
-                    response_preview=_tail_text(response.text if response is not None else ""),
+                    response_bytes=len(response.content) if response is not None else 0,
+                    response_sha256=hashlib.sha256(response.content).hexdigest()
+                    if response is not None and response.content
+                    else None,
                     **_trace_fields(extra_headers),
                 )
                 if consecutive_failures <= POLL_TRANSIENT_ERROR_RETRIES:
@@ -1151,7 +1158,10 @@ class BaseHandler(ABC):
                         message=f"Model {model} HTTP {exc.response.status_code} after retries, trying next",
                         model=model,
                         status_code=exc.response.status_code,
-                        response_preview=_tail_text(exc.response.text),
+                        response_bytes=len(exc.response.content),
+                        response_sha256=hashlib.sha256(exc.response.content).hexdigest()
+                        if exc.response.content
+                        else None,
                         **_trace_fields(extra_headers),
                     )
                     last_error = {"status": "failed", "error": str(exc)}

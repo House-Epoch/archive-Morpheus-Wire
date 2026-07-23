@@ -1,12 +1,9 @@
-"""JSONL trace of xAI + Replicate prompts for E2E debrief PDFs.
+"""Explicit test-only JSONL trace of xAI and Replicate prompts.
 
-ON BY DEFAULT for project runs, mirroring observability/continuity_report.py:
-``GraphStore.__init__`` sets the process default to ``<project>/logs`` via
-:func:`set_default_trace_dir`, so worker/orchestrator runs land their trace in
-``<project>/logs/prompts.jsonl`` — exactly where the report intake
-(``observability/pipeline_intake.discover_prompts``) looks. The
-`MORPHEUSWIRE_PROMPT_TRACE_DIR` env var remains the explicit override and takes
-precedence. With neither set, every call is a no-op and the module is invisible.
+Hosted runs never write prompt content into project logs. Opted-in beta content
+uses the consent-checked, seven-day improvement sample store. This legacy trace
+requires both ``MORPHEUSWIRE_PROMPT_TRACE_TEST_MODE=1`` and an explicit trace
+directory, and exists only for local/E2E report fixtures.
 """
 
 from __future__ import annotations
@@ -43,8 +40,13 @@ def set_default_trace_dir(directory: str | Path | None) -> None:
 
 
 def _trace_path() -> Path | None:
+    test_mode = str(os.getenv("MORPHEUSWIRE_PROMPT_TRACE_TEST_MODE") or "").strip().lower()
+    if test_mode not in {"1", "true", "yes", "on"}:
+        return None
     raw = os.getenv(_TRACE_DIR_ENV, "").strip()
-    root = Path(raw) if raw else _DEFAULT_DIR
+    # Hosted project defaults are intentionally ignored. Exact opted-in data is
+    # stored by the consent-checked improvement sampler, never in synced logs.
+    root = Path(raw) if raw else None
     if root is None:
         return None
     try:

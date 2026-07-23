@@ -15,6 +15,15 @@ from web.workspace_state import (
     mark_pipeline_invalidation,
     save_workspace_state,
 )
+from web.workspace_graph_data import load_workspace_graph_data
+from web.workspace_graph_v5 import (
+    attach_direct_entity_image,
+    create_direct_entity,
+    delete_direct_entity,
+    is_direct_graph,
+    load_graph_v5,
+    patch_direct_graph_node,
+)
 
 
 _GRAPH_COLLECTIONS = {
@@ -55,7 +64,7 @@ def graph_collection_name(node_type: str) -> str:
 
 
 def get_graph_node(project_dir: Path, node_type: str, node_id: str) -> dict[str, Any] | None:
-    graph = load_graph(project_dir)
+    graph = load_workspace_graph_data(project_dir)
     collection_name = graph_collection_name(node_type)
     collection = graph.get(collection_name) or {}
     if not isinstance(collection, dict):
@@ -87,6 +96,20 @@ def patch_graph_node(
 ) -> dict[str, Any]:
     if not isinstance(updates, dict):
         raise ValueError("Graph updates must be an object")
+
+    # The direct-graph choke point plans DirtyRecords AND emits the legacy
+    # workspace phase-row projection; the local mark_pipeline_invalidation
+    # calls below then only run for legacy manifest projects (no double rows).
+    direct_updated = patch_direct_graph_node(
+        project_dir,
+        node_type,
+        node_id,
+        updates,
+        reason=f"{modified_by}_graph_patch",
+        source=modified_by,
+        emit_projection=not suppress_invalidation,
+    )
+    direct_projection_emitted = direct_updated is not None and not suppress_invalidation
 
     collection_name = graph_collection_name(node_type)
     from pipeline.graph.runtime_state import save_graph_projection
@@ -120,7 +143,7 @@ def patch_graph_node(
     )
     if collection_name in {"cast", "locations", "props"}:
         record_review_entity_change(project_dir, node_type, node_id, action="updated")
-        if not suppress_invalidation:
+        if not suppress_invalidation and not direct_projection_emitted:
             mark_pipeline_invalidation(
                 project_dir,
                 4,
@@ -128,9 +151,21 @@ def patch_graph_node(
                 source=modified_by,
                 subject_type=node_type,
                 subject_id=node_id,
-                clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+                clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
             )
-    elif not suppress_invalidation and collection_name in {"scenes", "frames", "dialogue"}:
+    elif not suppress_invalidation and direct_projection_emitted:
+        pass
+    elif not suppress_invalidation and collection_name in {"scenes", "dialogue"}:
+        mark_pipeline_invalidation(
+            project_dir,
+            5,
+            "graph_downstream_updated",
+            source=modified_by,
+            subject_type=node_type,
+            subject_id=node_id,
+            clear_approvals=("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        )
+    elif not suppress_invalidation and collection_name == "frames":
         mark_pipeline_invalidation(
             project_dir,
             5,
@@ -140,7 +175,7 @@ def patch_graph_node(
             subject_id=node_id,
             clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
         )
-    return updated_model.model_dump()
+    return direct_updated or updated_model.model_dump()
 
 
 def _slug_token(value: str) -> str:
@@ -294,6 +329,34 @@ def create_graph_node(
         },
     )
     save_graph_projection(graph, project_dir, store=store)
+    direct_payload: dict[str, Any] = {"id": node_id, "name": name}
+    if normalized_type == "cast":
+        direct_payload.update(
+            {
+                "age": str(metadata_identity.get("age_descriptor") or metadata.get("age") or ""),
+                "genotype": {
+                    "gender": str(metadata_identity.get("gender") or metadata.get("gender") or ""),
+                    "hair_color": str(metadata.get("hair_color") or ""),
+                    "eye_color": str(metadata.get("eye_color") or ""),
+                    "species": str(metadata.get("species") or "human"),
+                },
+                "phenotype": {
+                    "hair_length": str(metadata.get("hair_length") or ""),
+                    "height": str(metadata.get("height") or ""),
+                    "stature": str(metadata_identity.get("stature") or metadata.get("stature") or ""),
+                },
+            }
+        )
+    elif normalized_type == "location":
+        direct_payload["description"] = description
+    else:
+        direct_payload.update(
+            {
+                "appearance": str(metadata.get("appearance") or appearance or description),
+                "function": str(metadata.get("use") or metadata.get("operation") or ""),
+            }
+        )
+    direct_created = create_direct_entity(project_dir, normalized_type, direct_payload)
     schedule_graph_persistence(
         project_dir,
         operation="create",
@@ -310,9 +373,9 @@ def create_graph_node(
         source=modified_by,
         subject_type=normalized_type,
         subject_id=node_id,
-        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
-    return getattr(graph, collection_name)[node_id].model_dump()
+    return direct_created or getattr(graph, collection_name)[node_id].model_dump()
 
 
 def delete_graph_node(
@@ -368,6 +431,7 @@ def delete_graph_node(
     ]
     registry.pop(node_id, None)
     save_graph_projection(graph, project_dir, store=store)
+    delete_direct_entity(project_dir, normalized_type, node_id)
     schedule_graph_persistence(
         project_dir,
         operation="delete",
@@ -384,7 +448,7 @@ def delete_graph_node(
         source=modified_by,
         subject_type=normalized_type,
         subject_id=node_id,
-        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
 
 
@@ -459,6 +523,38 @@ def attach_entity_image(
         if is_user_upload
         else "agent_locked" if is_agent_upload else "complete"
     )
+    if is_direct_graph(load_graph_v5(project_dir)):
+        updated = attach_direct_entity_image(
+            project_dir,
+            entity_type,
+            entity_id,
+            rel_path,
+            reason=(
+                "user_reference_image_uploaded"
+                if is_user_upload
+                else "agent_reference_image_locked"
+                if is_agent_upload
+                else "entity_reference_image_updated"
+            ),
+        )
+        if updated is None:
+            raise KeyError(entity_id)
+        invalidate_workspace_snapshot_cache(project_dir)
+        record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
+        mark_pipeline_invalidation(
+            project_dir,
+            5 if is_locked_upload else 4,
+            "user_reference_image_uploaded" if is_user_upload else "agent_reference_image_locked" if is_agent_upload else "entity_reference_image_updated",
+            source=modified_by,
+            subject_type=entity_type,
+            subject_id=entity_id,
+            clear_approvals=(
+                ("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+                if is_locked_upload
+                else ("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt")
+            ),
+        )
+        return updated
     if entity_type == "cast":
         updates = {
             "composite_path": rel_path,
@@ -493,7 +589,7 @@ def attach_entity_image(
             source=modified_by,
             subject_type=entity_type,
             subject_id=entity_id,
-            clear_approvals=("timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
     else:
         mark_pipeline_invalidation(
@@ -503,6 +599,6 @@ def attach_entity_image(
             source=modified_by,
             subject_type=entity_type,
             subject_id=entity_id,
-            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
     return updated

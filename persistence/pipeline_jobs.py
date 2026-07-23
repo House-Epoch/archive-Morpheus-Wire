@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -11,19 +12,50 @@ from persistence.projects import USER_PROJECTS_TABLE
 MORPHEUSWIRE_PIPELINE_JOBS_TABLE = "morpheuswire_pipeline_jobs"
 MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_morpheuswire_pipeline_job"
 
+# Git SHAs only. Railway deployment UUIDs contain hyphens (e.g. "43cbe151-cec")
+# and differ per service — stamping those as dispatch_revision makes jobs
+# unclaimable by the peer service (live incident 2026-07-11 / 2026-07-23).
+_GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+
+
+def normalize_service_build_revision(raw: str | None) -> str:
+    """Return a claim-safe revision: git SHA prefix or ``dev``.
+
+    Rejects Railway deployment IDs and other non-SHA tokens that would pin
+    queue jobs to a single service replica identity.
+    """
+    value = str(raw or "").strip()
+    if not value:
+        return "dev"
+    # Allow an explicit open pin.
+    if value.lower() == "dev":
+        return "dev"
+    # Take leading 12 chars for comparison with claim RPC left(..., 12).
+    candidate = value[:12]
+    if _GIT_SHA_RE.fullmatch(candidate) or _GIT_SHA_RE.fullmatch(value):
+        return (value if _GIT_SHA_RE.fullmatch(value) else candidate)[:12].lower()
+    return "dev"
+
 
 def _current_service_build_revision() -> str:
-    return (
-        str(
-            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
-            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-            or os.getenv("GIT_COMMIT_SHA")
-            or os.getenv("SOURCE_COMMIT")
-            or os.getenv("RAILWAY_DEPLOYMENT_ID")
-            or ""
-        ).strip()[:12]
-        or "dev"
-    )
+    # Prefer git SHAs shared by web + worker. Never stamp RAILWAY_DEPLOYMENT_ID
+    # (even if something exported it into MORPHEUSWIRE_BUILD_REVISION).
+    for key in (
+        "MORPHEUSWIRE_BUILD_REVISION",
+        "RAILWAY_GIT_COMMIT_SHA",
+        "GIT_COMMIT_SHA",
+        "SOURCE_COMMIT",
+    ):
+        raw = str(os.getenv(key) or "").strip()
+        if not raw:
+            continue
+        normalized = normalize_service_build_revision(raw)
+        if normalized != "dev":
+            return normalized
+        if raw.lower() == "dev":
+            return "dev"
+        # Non-empty but rejected (e.g. deployment UUID) — try next candidate.
+    return "dev"
 
 
 def _pipeline_payload_revision(payload: dict[str, Any]) -> str:
@@ -65,6 +97,20 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     "dead_lettered",
     "dead_lettered_at",
     "dead_lettered_by",
+    # Bounded semantic-stall recovery state. Heartbeats replace JSONB payloads
+    # wholesale, so this counter must survive every ownership-conditional
+    # update between recovery attempts.
+    "stuckRecoveryCount",
+    "stuckRecoveryLimit",
+    "stuck_recovery_count",
+    "stuck_recovery_limit",
+    "stuck_recovery_exhausted",
+    "stuck_requeued_at",
+    "stuck_requeued_by",
+    "stuck_requeue_reason",
+    "stuck_idle_seconds",
+    "stuck_threshold_seconds",
+    "stuck_signature",
 )
 
 _PIPELINE_DISPATCH_REVISION_KEYS = {
@@ -189,11 +235,21 @@ class PipelineJobs(GraphSnapshots):
         if status == "queued":
             for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
                 payload_out.pop(key, None)
-            dispatch_revision = _pipeline_payload_revision(payload_out)
-            if dispatch_revision:
-                payload_out.setdefault("dispatch_revision", dispatch_revision)
+            # Shutdown / recovery requeues set this marker so a dying deploy
+            # does not leave its own build pin on the row — the replacement
+            # worker (new RAILWAY_GIT_COMMIT_SHA) would otherwise never claim.
+            clear_revision_pin = bool(
+                payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, False)
+            )
+            if clear_revision_pin:
+                for key in _PIPELINE_DISPATCH_REVISION_KEYS:
+                    payload_out.pop(key, None)
             else:
-                payload_out["dispatch_revision"] = _current_service_build_revision()
+                dispatch_revision = _pipeline_payload_revision(payload_out)
+                if dispatch_revision:
+                    payload_out.setdefault("dispatch_revision", dispatch_revision)
+                else:
+                    payload_out["dispatch_revision"] = _current_service_build_revision()
         elif payload is not None:
             try:
                 existing_rows = await self.select_rows(
@@ -313,7 +369,11 @@ class PipelineJobs(GraphSnapshots):
             "status": f"eq.{status}",
             "worker_name": f"eq.{worker_name}" if worker_name else "is.null",
         }
-        rows = await self.update_rows(MORPHEUSWIRE_PIPELINE_JOBS_TABLE, row, filters=filters)
+        rows = await self.update_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            payload=row,
+            filters=filters,
+        )
         return bool(rows)
 
     _PROJECT_OWNER_CACHE_TTL_SECONDS = 300.0

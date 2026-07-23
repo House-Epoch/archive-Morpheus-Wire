@@ -13,7 +13,7 @@ image ``locations/variants/{location_id}_{facing}.png`` — NOT LLM prose.
     facing came from the engine, recording location_id / facing / variant /
     selected.
 
-Requires the Node directional engine (skipped when unavailable).
+Uses the packaged native directional engine in-process.
 """
 
 from __future__ import annotations
@@ -139,7 +139,6 @@ def _build_graph(facing: str, *, llm_camera_facing: str = "") -> NarrativeGraph:
     )
 
 
-@pytest.mark.skipif(not _engine_available(), reason="Node directional engine unavailable")
 @pytest.mark.parametrize("facing", ["north", "east", "west", "south"])
 def test_pointer_resolves_to_engine_facing_variant(facing: str, tmp_path: Path, monkeypatch) -> None:
     report_dir = tmp_path / "continuity"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import os
 import socket
@@ -67,7 +68,11 @@ from persistence import (
 from persistence.pipeline_events import MORPHEUSWIRE_PIPELINE_EVENTS_TABLE
 from persistence.pipeline_jobs import MORPHEUSWIRE_PIPELINE_JOBS_TABLE
 from core.logging import configure_logging, log_event
-from core.project_paths import default_projects_root, project_template_root
+from core.project_paths import (
+    default_projects_root,
+    project_template_root,
+    resolve_owner_user_id,
+)
 from core.telemetry import generate_run_id
 from persistence.runtime import install_pipeline_event_sink
 from web.workspace_api import (
@@ -126,13 +131,14 @@ USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",
     "preAssetsApprovedAt": "pre_assets_approved_at",
     "referencesApprovedAt": "references_approved_at",
+    "scriptApprovedAt": "script_approved_at",
     "timelineApprovedAt": "timeline_approved_at",
     "videoApprovedAt": "video_approved_at",
 }
 USER_PROJECT_SELECT_COLUMNS = (
     "id,ulid,owner_user_id,owner_email,name,description,status,progress,concept,"
     "manifest_summary,cover_image_url,storage_prefix,current_gate,skeleton_approved_at,"
-    "pre_assets_approved_at,references_approved_at,timeline_approved_at,"
+    "pre_assets_approved_at,references_approved_at,script_approved_at,timeline_approved_at,"
     "video_approved_at,created_at,updated_at,last_opened_at"
 )
 
@@ -185,11 +191,13 @@ except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
 # with [cid=<uuid>] whenever a request has bound a correlation_id via the
 # correlation_middleware below. Same ID threads browser -> gateway -> sidecar
 # -> worker so `grep <id> <railway_log>` is a one-step operator drill. See
-# docs/AGENT_READ_HERE_FIRST/OBSERVABILITY.md section 1.3.
+# docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md section 1.3.
 install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = default_projects_root()
 PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
-TEMPLATE_ROOT = Path(os.getenv("MORPHEUSWIRE_TEMPLATE_ROOT", project_template_root(APP_DIR))).resolve()
+# project_template_root ignores a missing/stale MORPHEUSWIRE_TEMPLATE_ROOT and
+# uses the scaffold shipped with this checkout (pipeline/project_template).
+TEMPLATE_ROOT = project_template_root(APP_DIR)
 FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
 SIDECAR_APP_MODULE = os.getenv("MORPHEUSWIRE_SIDECAR_APP_MODULE", "web.sidecar:app")
 CREATE_PROJECT_SCRIPT = APP_DIR / "scripts" / "create_project.py"
@@ -226,16 +234,46 @@ http_client: httpx.AsyncClient | None = None
 
 def _parse_allowed_origins() -> list[str]:
     raw = str(os.getenv("MORPHEUSWIRE_ALLOWED_ORIGINS") or "").strip()
+    if not raw:
+        # The 2026-05-26 SCREENWIRE_*→MORPHEUSWIRE_* callsite migration
+        # (8d07a2f3) dropped the old name without a fallback, so deployments
+        # whose env still carries SCREENWIRE_ALLOWED_ORIGINS silently fell
+        # back to the defaults below and 400'd preflights from their own
+        # origin (observed live on web-dev-7e7d 2026-07-16).
+        raw = str(os.getenv("SCREENWIRE_ALLOWED_ORIGINS") or "").strip()
+        if raw:
+            logging.getLogger("morpheuswire-gateway").warning(
+                "SCREENWIRE_ALLOWED_ORIGINS is deprecated; rename it to MORPHEUSWIRE_ALLOWED_ORIGINS"
+            )
     if raw:
-        return [item.strip() for item in raw.split(",") if item.strip()]
-    return [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-        "http://127.0.0.1:4173",
-        "https://app.morpheuswire.io",
-        "https://web-production-8fa2c.up.railway.app",
-    ]
+        # Trailing slashes never appear in the browser Origin header, so a
+        # configured "https://foo.example/" would otherwise silently fail to
+        # match. Normalize and de-duplicate while preserving order.
+        origins = list(
+            dict.fromkeys(
+                item.strip().rstrip("/") for item in raw.split(",") if item.strip().rstrip("/")
+            )
+        )
+    else:
+        origins = [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+            "http://localhost:4173",
+            "http://127.0.0.1:4173",
+            "http://host.docker.internal:3000",
+            "https://app.morpheuswire.io",
+            "https://web-production-8fa2c.up.railway.app",
+        ]
+    # A deployment must always accept its own public origin; Railway injects
+    # RAILWAY_PUBLIC_DOMAIN for every service with a public domain.
+    public_domain = str(os.getenv("RAILWAY_PUBLIC_DOMAIN") or "").strip().rstrip("/")
+    if public_domain:
+        self_origin = f"https://{public_domain.removeprefix('https://').removeprefix('http://')}"
+        if self_origin not in origins:
+            origins.append(self_origin)
+    return origins
 
 
 ALLOWED_ORIGINS = _parse_allowed_origins()
@@ -275,6 +313,23 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _upstream_error_evidence(response: httpx.Response) -> dict[str, Any]:
+    """Content-free evidence for a failed upstream persistence response."""
+    error_code: str | None = None
+    try:
+        payload = response.json()
+        if isinstance(payload, dict):
+            error_code = str(payload.get("code") or "").strip() or None
+    except ValueError:
+        pass
+    content = response.content or b""
+    return {
+        "upstream_error_code": error_code,
+        "response_bytes": len(content),
+        "response_sha256": hashlib.sha256(content).hexdigest() if content else None,
+    }
+
+
 async def supabase_rest_write(
     method: str,
     table: str,
@@ -309,10 +364,8 @@ async def supabase_rest_write(
     if response.status_code >= 400:
         # HIGH-1 (inspection §4) — do NOT embed response.text in the
         # HTTPException.detail. PostgREST payloads routinely echo column names,
-        # constraint names, and row values into error responses; surfacing that
-        # to the browser leaks DB-internal schema (and occasionally another
-        # session's user data on concurrent-conflict 502s). Keep the full body
-        # server-side, return an opaque message + correlation_id to the client.
+        # constraint names, and row values into error responses. Keep only a
+        # non-reversible fingerprint and the PostgREST error code.
         cid = current_correlation_id()
         gateway_log(
             logging.ERROR,
@@ -320,8 +373,8 @@ async def supabase_rest_write(
             method=method.upper(),
             table=table,
             status_code=response.status_code,
-            body=response.text[:2000],
             correlation_id=cid,
+            **_upstream_error_evidence(response),
         )
         raise HTTPException(
             status_code=502,
@@ -373,17 +426,16 @@ async def supabase_rest_select(
 
     if response.status_code >= 400:
         # HIGH-1 (inspection §4) — do NOT leak the upstream body into the
-        # client-visible detail. Keep the full body in the structured
-        # server-side log; return opaque message + correlation_id.
+        # client-visible detail or operational logs.
         cid = current_correlation_id()
         gateway_log(
             logging.ERROR,
             "supabase_rest_select_failed",
             table=table,
             status_code=response.status_code,
-            params=params,
-            body=response.text[:2000],
+            param_keys=sorted(params),
             correlation_id=cid,
+            **_upstream_error_evidence(response),
         )
         raise HTTPException(
             status_code=502,
@@ -426,8 +478,8 @@ async def supabase_admin_delete_user(user_id: str) -> None:
             logging.ERROR,
             "supabase_admin_delete_user_failed",
             status_code=response.status_code,
-            body=response.text[:2000],
             correlation_id=cid,
+            **_upstream_error_evidence(response),
         )
         raise HTTPException(
             status_code=502,
@@ -919,40 +971,52 @@ async def _mirror_project_to_admin_console(
 ) -> None:
     """Insert/update the morpheuswire_projects row that Admin Console reads.
 
-    Resolves the owner's team via morpheuswire_team_members so jobs +
-    token usage roll up to the right team. No-op when the user has no
-    team membership yet (returns silently to keep solo-mode users
-    untouched).
+    Always writes the mirror row — even for solo users with no team —
+    because graph snapshots, pipeline jobs, and asset rows all FK to
+    ``morpheuswire_projects``. Skipping solo users left those writes
+    failing with PostgREST 409 (FK 23503) while the graph still traveled
+    as a storage asset.
+
+    When the owner has a team membership, ``team_id`` is stamped so
+    Operations / Reports / Usage hubs can roll up jobs + costs. Solo
+    users get ``team_id`` null; a later team-bind backfill can stamp it.
     """
     if not owner_user_id or not project_id:
         return
-    member_rows = await supabase_rest_select(
-        "morpheuswire_team_members",
-        params={
-            "user_id": f"eq.{owner_user_id}",
-            "select": "team_id",
-            "limit": "1",
-        },
-    )
     team_id: str | None = None
-    if isinstance(member_rows, list) and member_rows:
-        team_id = member_rows[0].get("team_id")
-    if not team_id:
-        # Solo mode (no team yet) — skip the mirror; usage will still
-        # land on the project_id and a future team-bind backfill can
-        # stamp team_id retroactively.
-        return
-    payload = {
+    try:
+        member_rows = await supabase_rest_select(
+            "morpheuswire_team_members",
+            params={
+                "user_id": f"eq.{owner_user_id}",
+                "select": "team_id",
+                "limit": "1",
+            },
+        )
+        if isinstance(member_rows, list) and member_rows:
+            team_id = member_rows[0].get("team_id") or None
+    except Exception as exc:
+        # Team lookup is enrichment only — never block the parent-row
+        # write that unblocks graph-snapshot FKs.
+        gateway_log(
+            logging.WARNING,
+            "admin_console_team_lookup_failed",
+            project_id=project_id,
+            owner_user_id=owner_user_id,
+            error=str(exc),
+        )
+    payload: dict[str, Any] = {
         "id": project_id,
         "slug": project_id,
         "name": name or project_id,
         "manifest_project_id": project_id,
         "ulid": ulid,
         "owner_user_id": owner_user_id,
-        "team_id": team_id,
         "status": status or "ready",
         "storage_prefix": f"{owner_user_id}/{project_id}",
     }
+    if team_id:
+        payload["team_id"] = team_id
     await supabase_rest_write(
         "POST",
         "morpheuswire_projects",
@@ -1070,22 +1134,33 @@ class RuntimeManager:
             self._handle(project_id)
         return len(self.backends)
 
-    def backend_env(self, project_dir: Path, port: int) -> dict[str, str]:
+    def backend_env(
+        self,
+        project_dir: Path,
+        port: int,
+        *,
+        owner_user_id: str = "",
+    ) -> dict[str, str]:
         env = os.environ.copy()
-        # Derive the owner from the per-user layout: PROJECTS_ROOT/{owner}/{id}/.
+        # Owner resolution priority:
+        #   1. Explicit caller (authenticated select / ensure_runtime_backend)
+        #   2. Existing non-empty env (operator override)
+        #   3. On-disk layout PROJECTS_ROOT/{owner}/{id} (or owner-scoped root)
         # The media-mirror hook in server.py reads MORPHEUSWIRE_OWNER_USER_ID to
         # prefix Supabase Storage object keys with the correct auth.uid() so
         # the bucket RLS accepts the upload. Empty string means legacy flat
         # layout — the mirror is a no-op in that case.
-        owner_user_id = ""
-        try:
-            candidate = project_dir.resolve().parent
-            if str(candidate).startswith(str(PROJECTS_ROOT.resolve())) and candidate != PROJECTS_ROOT.resolve():
-                owner_user_id = candidate.name
-        except (OSError, RuntimeError):
-            # Broken symlinks / loops / perm errors — fall back to the legacy
-            # flat layout (empty owner means media-mirror is a no-op).
-            owner_user_id = ""
+        #
+        # Critical: never treat a blank env value as "already set". Path
+        # derivation used to stamp "" into the child env, after which
+        # worker subprocesses refused to overwrite with the job's real
+        # owner (`if key not in env` is true for empty strings).
+        resolved_owner = resolve_owner_user_id(
+            owner_user_id,
+            env.get("MORPHEUSWIRE_OWNER_USER_ID"),
+            project_dir=project_dir,
+            projects_root=PROJECTS_ROOT,
+        )
         env.update(
             {
                 "PYTHONUNBUFFERED": "1",
@@ -1101,7 +1176,7 @@ class RuntimeManager:
                 "MORPHEUSWIRE_APP_ROOT": str(APP_DIR),
                 "MORPHEUSWIRE_PROJECTS_ROOT": str(PROJECTS_ROOT),
                 "MORPHEUSWIRE_TEMPLATE_ROOT": str(TEMPLATE_ROOT),
-                "MORPHEUSWIRE_OWNER_USER_ID": owner_user_id,
+                "MORPHEUSWIRE_OWNER_USER_ID": resolved_owner,
                 "PYTHONPATH": os.pathsep.join(
                     value for value in [str(APP_DIR), env.get("PYTHONPATH", "")] if value
                 ),
@@ -1256,6 +1331,7 @@ class RuntimeManager:
         project_id: str,
         *,
         project_root: Path | None = None,
+        owner_user_id: str = "",
     ) -> int:
         async with self.lock:
             # project_root is the per-user path resolved by the caller (select
@@ -1275,7 +1351,11 @@ class RuntimeManager:
             process = subprocess.Popen(
                 sidecar_launch_command(port),
                 cwd=str(APP_DIR),
-                env=self.backend_env(project_dir, port),
+                env=self.backend_env(
+                    project_dir,
+                    port,
+                    owner_user_id=owner_user_id,
+                ),
                 stdout=sys.stdout,
                 stderr=sys.stderr,
             )
@@ -1435,8 +1515,17 @@ async def _hydrate_project_assets_for_replica(
             # _WEB_SCAFFOLD_ASSET_KINDS). project_manifest.json /
             # onboarding_config.json are still guaranteed by
             # hydrate_project_tree's required-scaffolds re-download pass.
+            # force_refresh: scaffold files (manifest, graph) are MUTABLE —
+            # the worker rewrites them every phase. Presence-based hydration
+            # froze this replica's copies at first pull, so status/summary
+            # derivations here trailed the pipeline until pod restart. The
+            # mtime-vs-updated_at check inside keeps the per-call cost to
+            # O(changed files).
             hydrate_coro = persistence.hydrate_project_tree(
-                project_id, owner_root, asset_kinds=_WEB_SCAFFOLD_ASSET_KINDS
+                project_id,
+                owner_root,
+                asset_kinds=_WEB_SCAFFOLD_ASSET_KINDS,
+                force_refresh=True,
             )
         await asyncio.wait_for(hydrate_coro, timeout=10.0)
         if not targeted:
@@ -1471,12 +1560,20 @@ async def ensure_runtime_backend(
     # _HYDRATE_TTL_SECONDS. bridge_select (first project open) can pass
     # force_hydrate=True to guarantee a cold replica's first render
     # waits for the pull; all other callers piggyback on the cache.
-    effective_owner = owner_user_id or (project_dir.parent.name if project_dir else "")
+    effective_owner = resolve_owner_user_id(
+        owner_user_id,
+        project_dir=project_dir,
+        projects_root=PROJECTS_ROOT,
+    )
     await _hydrate_project_assets_for_replica(
         project_id, effective_owner, project_dir, force=force_hydrate
     )
     try:
-        return await runtime_manager.ensure_backend(project_id, project_root=project_dir)
+        return await runtime_manager.ensure_backend(
+            project_id,
+            project_root=project_dir,
+            owner_user_id=effective_owner,
+        )
     except HTTPException:
         raise
     except Exception as exc:
@@ -1856,7 +1953,7 @@ except Exception as _err_handler_exc:  # pragma: no cover - defensive import gua
 # overrides the authoritative ID. ``bind_correlation_id`` enforces this
 # trust policy at the helper layer; the middleware passes the claim
 # through so the helper records it. See docs/AGENT_READ_HERE_FIRST/
-# OBSERVABILITY.md "Server-owned trace IDs".
+# WORKFLOW_LEDGER_OBSERVABILITY.md "Server-owned trace IDs".
 @app.middleware("http")
 async def correlation_middleware(request: Request, call_next):
     client_claim = (
@@ -2039,6 +2136,25 @@ async def startup_event() -> None:
             error=str(exc)[:300],
         )
 
+    # Publish transactional stage-commit outbox evidence to the staff-only
+    # Supabase Broadcast channel. The RPC locks and marks each row atomically;
+    # this loop only selects IDs and retries dependency outages.
+    try:
+        from persistence.outbox_publisher import outbox_publisher_loop
+
+        bundle = get_persistence_bundle(http_client)
+        if bundle is not None:
+            app.state.outbox_publisher_task = asyncio.create_task(
+                outbox_publisher_loop(bundle.client),
+                name="morpheuswire_staff_outbox_publisher",
+            )
+    except Exception as exc:  # pragma: no cover - fail-open at boot, visible in logs
+        gateway_log(
+            logging.WARNING,
+            "staff_outbox_publisher_scheduler_failed",
+            error_type=type(exc).__name__,
+        )
+
 
 @app.on_event("shutdown")
 async def shutdown_event() -> None:
@@ -2060,6 +2176,20 @@ async def shutdown_event() -> None:
                 error=str(exc)[:300],
             )
         app.state.stalled_sweep_task = None
+    outbox_task = getattr(app.state, "outbox_publisher_task", None)
+    if outbox_task is not None:
+        outbox_task.cancel()
+        try:
+            await outbox_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:  # noqa: BLE001 - shutdown remains best-effort
+            gateway_log(
+                logging.WARNING,
+                "staff_outbox_publisher_shutdown_exception",
+                error_type=type(exc).__name__,
+            )
+        app.state.outbox_publisher_task = None
     await runtime_manager.stop()
     if http_client is not None:
         await http_client.aclose()
@@ -2095,6 +2225,12 @@ def _gateway_auth_dependencies() -> _gateway_auth.GatewayAuthDependencies:
         ),
         gateway_log=gateway_log,
         fetch_profile=_gateway_profile.fetch_profile_for_bootstrap,
+        fetch_improvement_preference=lambda user_id, email: _gateway_privacy.fetch_improvement_preference(
+            user_id,
+            email,
+            supabase_rest_select=supabase_rest_select,
+            now_utc=now_utc,
+        ),
     )
 
 

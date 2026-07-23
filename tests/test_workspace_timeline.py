@@ -17,6 +17,7 @@ def _write_json(path, payload):
 
 def test_workspace_api_reexports_timeline_helpers_for_compatibility():
     helper_names = [
+        "_build_beat_frame_sets",
         "_build_storyboard_frames",
         "_build_timeline_frames",
         "_materialized_manifest_frames",
@@ -168,15 +169,67 @@ def test_build_storyboard_frames_projects_timeline_status_and_shot_type(tmp_path
 
     storyboard = workspace_timeline._build_storyboard_frames(tmp_path, manifest)
 
-    assert storyboard == [
+    assert storyboard[0] == {
+        "id": "f_001",
+        "sceneId": "scene_1",
+        "sequence": 1,
+        "description": "A rooftop signal blinks.",
+        "prompt": "close-up | signal light",
+        "shotDescription": "close-up | signal light",
+        "beatId": "scene_1",
+        "locationId": "",
+        "sublocationId": "",
+        "castIds": [],
+        "propIds": [],
+        "dialogueIds": [],
+        "shotType": "Frame",
+        "imageUrl": storyboard[0]["imageUrl"],
+        "thumbnailUrl": storyboard[0]["thumbnailUrl"],
+        "status": "approved",
+    }
+    assert storyboard[0]["imageUrl"].startswith(f"/api/projects/{tmp_path.name}/file/frames/composed/f_001.png?v=")
+
+
+def test_authored_frames_group_by_semantic_beat_and_persist_one_hero(tmp_path):
+    frames = {}
+    for index in range(1, 7):
+        frame_id = f"f_{index:03d}"
+        rel = f"frames/composed/{frame_id}.png"
+        _touch(tmp_path / rel)
+        frames[frame_id] = {
+            "frame_id": frame_id,
+            "scene_id": "scene_1",
+            "parent_beat_id": "beat_1",
+            "sequence_index": index,
+            "composed_image_path": rel,
+        }
+    _write_json(
+        tmp_path / "graph/narrative_graph.json",
+        {"frame_order": list(frames), "frames": frames},
+    )
+    _write_json(
+        tmp_path / "logs/ui_timeline_overrides.json",
+        {"heroFrameByBeat": {"beat_1": "f_004"}},
+    )
+
+    timeline = workspace_timeline._build_timeline_frames(tmp_path, {"frames": []})
+    beat_sets = workspace_timeline._build_beat_frame_sets(timeline)
+
+    assert [frame["beatId"] for frame in timeline] == ["beat_1"] * 6
+    assert [frame["cameraOrdinal"] for frame in timeline] == [0, 0, 0, 0, 0, 0]
+    assert [frame["id"] for frame in timeline if frame["isHero"]] == ["f_004"]
+    assert beat_sets == [
         {
-            "id": "f_001",
-            "sceneId": "scene_1",
-            "sequence": 1,
-            "description": "A rooftop signal blinks.",
-            "shotType": "Close-Up",
-            "imageUrl": storyboard[0]["imageUrl"],
-            "status": "approved",
+            "beatId": "beat_1",
+                "sequence": 1,
+                "sceneId": "scene_1",
+                "sceneOrdinal": 0,
+                "beatOrdinal": 1,
+                "frameIds": [f"f_{index:03d}" for index in range(1, 7)],
+            "selectedFrameId": "f_004",
+            "expectedFrameCount": 6,
+            "readyFrameCount": 6,
+            "boardApproved": True,
+            "ready": True,
         }
     ]
-    assert storyboard[0]["imageUrl"].startswith(f"/api/projects/{tmp_path.name}/file/frames/composed/f_001.png?v=")

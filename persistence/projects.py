@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from datetime import datetime, timezone
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any
 
 from persistence.client import SupabaseClient
 from core.logging import configure_logging, log_event
+from core.project_paths import resolve_owner_user_id
 
 LOGGER = configure_logging("morpheuswire-runtime")
 
@@ -19,6 +21,7 @@ USER_PROJECT_APPROVAL_COLUMNS = {
     "skeletonApprovedAt": "skeleton_approved_at",
     "preAssetsApprovedAt": "pre_assets_approved_at",
     "referencesApprovedAt": "references_approved_at",
+    "scriptApprovedAt": "script_approved_at",
     "timelineApprovedAt": "timeline_approved_at",
     "videoApprovedAt": "video_approved_at",
 }
@@ -48,13 +51,21 @@ def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
     onboarding = _read_json(project_dir / "source_files" / "onboarding_config.json", {})
     name = str(manifest.get("projectName") or onboarding.get("projectName") or project_dir.name)
     slug = str(manifest.get("slug") or project_dir.name)
-    return {
+    owner_user_id = resolve_owner_user_id(
+        os.getenv("MORPHEUSWIRE_OWNER_USER_ID"),
+        os.getenv("MORPHEUSWIRE_CURRENT_USER_ID"),
+        project_dir=project_dir,
+    )
+    storage_prefix = (
+        f"{owner_user_id}/{project_dir.name}" if owner_user_id else project_dir.name
+    )
+    payload: dict[str, Any] = {
         "id": project_dir.name,
         "slug": slug,
         "name": name,
         "manifest_project_id": str(manifest.get("projectId") or ""),
         "status": _project_phase_status(manifest),
-        "storage_prefix": project_dir.name,
+        "storage_prefix": storage_prefix,
         "metadata": {
             "frameBudget": onboarding.get("frameBudget"),
             "mediaStyle": onboarding.get("mediaStyle"),
@@ -64,6 +75,11 @@ def project_metadata_from_dir(project_dir: Path) -> dict[str, Any]:
             "sourceFiles": onboarding.get("sourceFiles") or [],
         },
     }
+    if owner_user_id:
+        # Only stamp when known — merge-duplicates upserts must not null out
+        # an existing admin-mirror owner for flat-layout / local runs.
+        payload["owner_user_id"] = owner_user_id
+    return payload
 
 
 def stable_project_slug(base_slug: str, project_id: str) -> str:
@@ -125,7 +141,9 @@ class Projects(SupabaseClient):
             )
             payload["slug"] = fallback_slug
             rows = await self.upsert_rows(MORPHEUSWIRE_PROJECTS_TABLE, payload, on_conflict="id")
-        if include_graph_snapshot and (project_dir / "graph" / "narrative_graph.json").exists():
+        from persistence.graph_snapshots import resolve_local_graph_path
+
+        if include_graph_snapshot and resolve_local_graph_path(project_dir) is not None:
             await self.upsert_graph_snapshot(project_dir, reason="project_ensure")
         manifest = _read_json(project_dir / "project_manifest.json", {})
         export_rel = str(manifest.get("exportPath") or "").strip()
@@ -192,6 +210,36 @@ class Projects(SupabaseClient):
             params={"id": f"eq.{project_id_clean}"},
             headers=self._headers({"Prefer": "return=minimal"}),
             json=row,
+        )
+
+    async def update_user_project_listing_fields(
+        self,
+        project_id: str,
+        fields: dict[str, Any],
+    ) -> None:
+        """Patch user-facing listing fields without touching the admin mirror.
+
+        ``user_projects`` carries the Studio workflow status/progress, while
+        ``morpheuswire_projects`` is the Admin Console mirror and has a
+        different schema. Completion reconciliation must therefore update the
+        user-owned row directly instead of routing through
+        ``update_project_listing_fields`` (which patches both tables).
+        """
+        project_id_clean = str(project_id or "").strip()
+        if not project_id_clean:
+            raise ValueError("project_id is required")
+        patch = dict(fields or {})
+        if not patch:
+            return
+        patch["updated_at"] = _utc_now()
+        await self._request(
+            "PATCH",
+            f"/rest/v1/{USER_PROJECTS_TABLE}",
+            params={"id": f"eq.{project_id_clean}"},
+            headers=self._headers(
+                {"Prefer": "return=minimal", "Content-Type": "application/json"}
+            ),
+            json=patch,
         )
 
     async def update_project_listing_fields(

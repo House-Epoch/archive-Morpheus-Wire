@@ -41,11 +41,46 @@ def _cache_control_for(url_path: str) -> str:
     return _STATIC_CACHE_CONTROL
 
 
+# API / infrastructure prefixes must never fall through to the SPA shell.
+# Returning index.html for unknown /api/* paths makes stale clients and
+# probes silently JSON-parse the HTML body (200) instead of a clear 404.
+_API_PREFIXES = (
+    "api/",
+    "bridge/",
+    "runtime/",
+    "auth/",
+    "internal/",
+    "ws/",
+    "admin/",
+    "health",
+    "healthz",
+    "ready",
+    "metrics",
+)
+
+
+def _is_api_or_infra_path(full_path: str) -> bool:
+    normalized = str(full_path or "").lstrip("/")
+    if not normalized:
+        return False
+    lower = normalized.lower()
+    for prefix in _API_PREFIXES:
+        if lower == prefix.rstrip("/") or lower.startswith(prefix):
+            return True
+    return False
+
+
 async def frontend(
     full_path: str,
     *,
     deps: GatewayStaticDependencies,
 ) -> Response:
+    if _is_api_or_infra_path(full_path):
+        return JSONResponse(
+            status_code=404,
+            content={"detail": "Route not found", "path": f"/{str(full_path or '').lstrip('/')}"},
+        )
+
     if not deps.frontend_dist.exists():
         return JSONResponse(
             status_code=503,
@@ -67,7 +102,7 @@ async def frontend(
             headers={"Cache-Control": _cache_control_for(relative_path)},
         )
 
-    # SPA fallback: any unknown path renders the client shell, which then
+    # SPA fallback: any unknown *page* path renders the client shell, which then
     # client-routes. This is index.html, so it must revalidate.
     index_path = deps.frontend_dist / "index.html"
     if index_path.exists():

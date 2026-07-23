@@ -157,7 +157,6 @@ def test_frame_intent_hydrates_scene_intent(tmp_path) -> None:
     assert warnings == []
 
 
-@pytest.mark.skipif(not _engine_available(), reason="Node directional engine unavailable")
 def test_frame_intent_drives_engine_geometry(tmp_path) -> None:
     project_dir = tmp_path
     (project_dir / "creative_output").mkdir(parents=True, exist_ok=True)

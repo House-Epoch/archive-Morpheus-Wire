@@ -168,6 +168,37 @@ export async function listFrameReferenceAssets(
   return normalizeFrameReferenceAssetsResponse(payload);
 }
 
+export interface EditPresetCandidate {
+  entity_id?: string;
+  entity_name?: string;
+  prior_description?: string;
+  prompt: string;
+}
+
+export interface EditPreset {
+  preset_id: string;
+  mode: string;
+  scope: string;
+  placeholders: string[];
+  requires_reference: boolean;
+  template: string;
+  prompt_candidates: EditPresetCandidate[];
+}
+
+export interface EditPresetsResponse {
+  frame_id: string;
+  presets: EditPreset[];
+}
+
+export async function listEditPresets(
+  projectId: string,
+  frameId: string,
+): Promise<EditPresetsResponse> {
+  return bridgeFetch<EditPresetsResponse>(
+    `/bridge/projects/${encodeURIComponent(projectId)}/media/edit-presets?frame_id=${encodeURIComponent(frameId)}`,
+  );
+}
+
 export async function uploadFrameReferenceAsset(
   projectId: string,
   frameId: string,

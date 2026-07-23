@@ -1,0 +1,7 @@
+{
+  "ok": true,
+  "backend": "native3d",
+  "in_process": true,
+  "packaged": true,
+  "ops": ["ping", "build_location", "solve_frame", "render_capture"]
+}

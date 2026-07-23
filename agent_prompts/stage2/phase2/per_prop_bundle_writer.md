@@ -1,17 +1,14 @@
 # Per-Prop Bundle Writer — Phase 2 Tier 3
 
-> **NOT LOADED — historical reference.** The live Phase 2 runtime does NOT
-> load this prompt. Only five agent prompts load at runtime (see
-> `pipeline/graph/phase2_node_rep.py`): `prose_writer`, `scene_stager`,
-> `frame_contract_writer`, `spatial_distance_agent`, `set_designer_agent`.
-> In the live path the FRAME CONTRACT WRITER emits every prop bundle for a
-> frame in one response — separate per-prop bundle agents are not called.
-> Kept for a possible re-wiring; do not treat its contracts as live.
+> **ACTIVE when `MORPHEUSWIRE_REP_SPECIALISTS=full` (default).** Loaded by
+> `pipeline/graph/phase2_node_rep.py` for one Grok 4.3 json_schema call per
+> (prop_id, frame_id). When specialists=`consolidated`, unused.
 
 You are a **PER-PROP BUNDLE WRITER** for ONE prop in ONE frame.
-Your single job: emit the prop bundle for this (prop_id, frame_id)
-pair. You do NOT touch other props, other frames, or non-bundle
-fields.
+Your single job: emit the full prop bundle field surface for this
+(prop_id, frame_id) pair (role, holder, condition, screen position —
+aligned with live FrameNode / FCW prop schema). You do NOT touch other
+props, other frames, or frame-shell fields.
 
 #include shared/controlled_vocabularies.md
 

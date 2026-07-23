@@ -15,6 +15,11 @@ from ._placeholders import log_missing_reference
 
 CAST_CELL = 748
 LOCATION_MAX = 1024
+# Location is multi-slot (northstar Stage 4: previs -> location(s) -> cast_state
+# -> prop -> prompt_sheet). The cap keeps the image_input payload bounded on a
+# par with the 4-deep prior-frame ladder; refs beyond it are dropped FIRST-N-KEPT
+# in input order and recorded as provenance drop entries, never silently.
+LOCATION_MAX_SLOTS = 4
 DIRECTIONAL_MAX = 1024
 PREVIOUS_MAX = 1024
 PROP_CELL = 512
@@ -39,9 +44,39 @@ class PackedReferenceSet:
     # Mechanical provenance manifest, one entry per packed reference IN SEND
     # ORDER: {packed, packed_sha256, packed_bytes, bucket, sources[],
     # source_sha256[]}. Entries with packed="" record source refs that were
-    # DROPPED by single-slot buckets (location/directional keep only [0]) —
-    # the harness asserts against this instead of guessing what shipped.
+    # DROPPED by capped buckets (directional keeps [0]; location keeps the
+    # first LOCATION_MAX_SLOTS; previous keeps the first 4) — the harness
+    # asserts against this instead of guessing what shipped.
     provenance: list[dict] = field(default_factory=list)
+
+
+def input_asset_manifest(provenance: list[dict]) -> list[dict]:
+    """Convert a pack provenance list into the ordered input-image manifest
+    recorded on ``morpheuswire_api_call_logs.input_assets``: one entry per
+    reference IN SEND ORDER — ``{position, label, kind, sha256, source}`` —
+    plus ``{dropped: true}`` entries for refs dropped by capped buckets,
+    so reference-usage faults (wrong/missing/misordered refs) are visible in
+    the admin Debug View exactly as the request shipped."""
+    manifest: list[dict] = []
+    position = 0
+    for entry in provenance or []:
+        packed = str(entry.get("packed") or "")
+        sources = [str(s) for s in (entry.get("sources") or []) if s]
+        label_source = sources[0] if sources else packed
+        label = Path(label_source).stem if label_source else "unknown"
+        item: dict = {
+            "label": label,
+            "kind": str(entry.get("bucket") or ""),
+            "sha256": str(entry.get("packed_sha256") or ""),
+            "source": sources[0] if sources else "",
+        }
+        if packed:
+            position += 1
+            item["position"] = position
+        else:
+            item["dropped"] = True
+        manifest.append(item)
+    return manifest
 
 
 def _sha256(path: Path) -> str:
@@ -204,7 +239,15 @@ def build_reference_pack(
     reference_images: list[Path],
     prompt_sheet_nodes_text: str = "",
     include_prompt_image: bool = False,
+    reference_mode: str = "frame",
 ) -> PackedReferenceSet:
+    # "page_panels" (comic page composition) re-buckets every frames/ ref as
+    # first-class panel artwork: shipped FIRST in input (panel) order, one
+    # slot per panel with no cap and no "(prior frame)" stamp — path-based
+    # classification alone cannot tell panel artwork from a continuity guide.
+    # Cast identity composites also ship in this mode: the panels carry state
+    # continuity, so the no-composites contract for frame packs does not apply.
+    page_mode = reference_mode == "page_panels"
     pack_dir.mkdir(parents=True, exist_ok=True)
 
     always_include_prompt_image = os.getenv("MORPHEUSWIRE_ENABLE_PROMPT_IMAGE", "").strip().lower() in {
@@ -227,6 +270,7 @@ def build_reference_pack(
         truncated_prompt, overflow_prompt = _split_prompt_for_image(prompt_text)
 
     buckets: dict[str, list[Path]] = {
+        "panel": [],
         "previous": [],
         "cast": [],
         "location": [],
@@ -237,7 +281,9 @@ def build_reference_pack(
     for path in reference_images:
         if path.exists():
             bucket = _classify_ref(path)
-            if bucket == "cast" and not _is_cast_state_ref(path):
+            if page_mode and bucket == "previous":
+                bucket = "panel"
+            if bucket == "cast" and not page_mode and not _is_cast_state_ref(path):
                 log_missing_reference(
                     "cast",
                     path,
@@ -275,7 +321,7 @@ def build_reference_pack(
         return packed
 
     def _prov_dropped(bucket: str, sources: list[Path]) -> None:
-        """Record source refs a single-slot bucket silently dropped."""
+        """Record source refs a capped bucket dropped."""
         if sources:
             provenance.append(
                 {
@@ -286,30 +332,34 @@ def build_reference_pack(
                 }
             )
 
-    # Send order: the location/sublocation reference ships FIRST — it is the
-    # single source of truth for the background, so the model binds the
-    # environment before identity and props. The (optional, off-by-default)
-    # directional blocking guide follows when explicitly enabled; then cast
-    # identity refs; then props; prompt sheets next; prior-frame continuity
-    # guides ship LAST so they anchor background/lighting/time-of-day WITHOUT
-    # locking blocking. The prior frame attaches by default and is
-    # center-stamped "(prior frame)"; MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches
-    # it — see pipeline/frame_continuity.py.
-    if buckets["location"]:
-        _prov_dropped("location", buckets["location"][1:])
+    # Page-composition packs ship the panel artwork FIRST, in panel order,
+    # one slot per panel (uncapped — the caller passes exactly the page's
+    # panel frames) and never stamped: these are the images to reproduce,
+    # not temporal anchors.
+    for idx, panel_ref in enumerate(buckets["panel"], start=1):
         packed_refs.append(
             _prov(
                 _resize_to_box(
-                    buckets["location"][0],
-                    pack_dir / "location.jpg",
-                    LOCATION_MAX,
-                    LOCATION_MAX,
+                    panel_ref,
+                    pack_dir / f"panel_{idx:02d}.jpg",
+                    PREVIOUS_MAX,
+                    PREVIOUS_MAX,
                 ),
-                "location",
-                [buckets["location"][0]],
+                "panel",
+                [panel_ref],
             )
         )
 
+    # Send order (northstar Stage 4 / frame_handler):
+    #   1. previs (directional / spatial act plate)
+    #   2. location reference grid(s)
+    #   3. cast_state references
+    #   4. prop references
+    #   5. prior frames (continuity, stamped)
+    #   6. prompt_sheet (overflow text)
+    # Prior ships before prompt_sheet so sheet text cannot displace visual
+    # continuity slots. MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches priors —
+    # see pipeline/frame_continuity.py.
     if buckets["directional"]:
         _prov_dropped("directional", buckets["directional"][1:])
         packed_refs.append(
@@ -324,6 +374,39 @@ def build_reference_pack(
                 [buckets["directional"][0]],
             )
         )
+
+    packed_location_refs: list[Path] = []
+    if buckets["location"]:
+        location_refs = buckets["location"][:LOCATION_MAX_SLOTS]
+        _prov_dropped("location", buckets["location"][LOCATION_MAX_SLOTS:])
+        if len(location_refs) == 1:
+            packed_location_refs.append(
+                _prov(
+                    _resize_to_box(
+                        location_refs[0],
+                        pack_dir / "location.jpg",
+                        LOCATION_MAX,
+                        LOCATION_MAX,
+                    ),
+                    "location",
+                    [location_refs[0]],
+                )
+            )
+        else:
+            for idx, location_ref in enumerate(location_refs, start=1):
+                packed_location_refs.append(
+                    _prov(
+                        _resize_to_box(
+                            location_ref,
+                            pack_dir / f"location_{idx:02d}.jpg",
+                            LOCATION_MAX,
+                            LOCATION_MAX,
+                        ),
+                        "location",
+                        [location_ref],
+                    )
+                )
+        packed_refs.extend(packed_location_refs)
 
     packed_cast_refs: list[Path] = []
     if buckets["cast"]:
@@ -385,12 +468,6 @@ def build_reference_pack(
             )
         )
 
-    if overflow_prompt:
-        prompt_sheet_image = _prompt_sheet(overflow_prompt, pack_dir / "prompt_sheet.png")
-        packed_refs.append(_prov(prompt_sheet_image, "prompt_sheet", []))
-    if prompt_sheet_nodes_image:
-        packed_refs.append(_prov(prompt_sheet_nodes_image, "prompt_sheet_nodes", []))
-
     previous_refs = buckets["previous"][:4]
     _prov_dropped("previous", buckets["previous"][4:])
     for idx, previous_ref in enumerate(previous_refs, start=1):
@@ -410,15 +487,20 @@ def build_reference_pack(
             )
         )
 
+    if overflow_prompt:
+        prompt_sheet_image = _prompt_sheet(overflow_prompt, pack_dir / "prompt_sheet.png")
+        packed_refs.append(_prov(prompt_sheet_image, "prompt_sheet", []))
+    if prompt_sheet_nodes_image:
+        packed_refs.append(_prov(prompt_sheet_nodes_image, "prompt_sheet_nodes", []))
+
     # Reference-protocol preamble (operator A/B). Nano-banana flattens
     # every `image_input` entry into one bag, so the model can't infer
     # whether a reference is a cast state, location, prop, or prompt
     # sheet. We don't have ip-adapter slots on this model — the
     # next-best lever is a short prompt-text preamble that names the
     # role of each image in the order they're passed. The order matches
-    # packed_refs construction above: location (sublocation) → directional
-    # (camera view, optional) → cast states → prop → misc → prompt sheets →
-    # previous frames.
+    # packed_refs construction above: previs → location → cast → prop →
+    # misc → previous → prompt sheets.
     #
     # Operators can disable the preamble by setting
     # MORPHEUSWIRE_FRAME_REF_PROTOCOL_PREAMBLE=0 to compare quality.
@@ -428,14 +510,23 @@ def build_reference_pack(
     if preamble_enabled and packed_refs:
         protocol_lines: list[str] = ["Reference protocol (in order):"]
         idx = 1
-        if buckets["location"]:
-            protocol_lines.append(f"  {idx}. location reference (architecture, materials, lighting)")
+        for panel_idx, _panel_ref in enumerate(buckets["panel"], start=1):
+            protocol_lines.append(
+                f"  {idx}. panel {panel_idx} source frame — reproduce exactly as "
+                f"panel {panel_idx} of the page grid"
+            )
             idx += 1
         if buckets["directional"]:
             protocol_lines.append(
-                f"  {idx}. directional blocking guide (camera-POV layout — match the camera "
-                "framing, subject screen positions, and facing; it defines spatial blocking, "
-                "NOT the final art style or rendering)"
+                f"  {idx}. clean native 3D camera POV (match camera, architecture, "
+                "subject scale/placement, and props exactly; neutral geometry only, "
+                "not final identity, materials, lighting, or style)"
+            )
+            idx += 1
+        for location_ref_index, _location_ref in enumerate(packed_location_refs, start=1):
+            protocol_lines.append(
+                f"  {idx}. location view reference {location_ref_index} (architecture, "
+                "materials, lighting; preserve the spatial plate's solved camera)"
             )
             idx += 1
         for cast_ref_index, _cast_ref in enumerate(packed_cast_refs, start=1):
@@ -449,12 +540,6 @@ def build_reference_pack(
         for misc_index, _misc_ref in enumerate(buckets["misc"], start=1):
             protocol_lines.append(f"  {idx}. additional context reference {misc_index}")
             idx += 1
-        if prompt_sheet_image is not None:
-            protocol_lines.append(f"  {idx}. prompt overflow sheet (rendered prompt text, not scene imagery)")
-            idx += 1
-        if prompt_sheet_nodes_image is not None:
-            protocol_lines.append(f"  {idx}. frame packet sheet (rendered frame instructions, not scene imagery)")
-            idx += 1
         for previous_idx, _previous_ref in enumerate(previous_refs, start=1):
             suffix = "most recent" if previous_idx == 1 else f"{previous_idx} back"
             protocol_lines.append(
@@ -463,6 +548,12 @@ def build_reference_pack(
                 "views; do NOT copy its camera framing or subject positions (the frame packet owns "
                 "positioning) and never render the stamp text in the output"
             )
+            idx += 1
+        if prompt_sheet_image is not None:
+            protocol_lines.append(f"  {idx}. prompt overflow sheet (rendered prompt text, not scene imagery)")
+            idx += 1
+        if prompt_sheet_nodes_image is not None:
+            protocol_lines.append(f"  {idx}. frame packet sheet (rendered frame instructions, not scene imagery)")
             idx += 1
         truncated_prompt = "\n".join(protocol_lines) + "\n\n" + truncated_prompt
 

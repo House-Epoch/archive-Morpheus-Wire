@@ -231,3 +231,193 @@ def test_build_entities_merges_manifest_and_graph_records(tmp_path):
     assert by_id["loc_rooftop"]["status"] == "complete"
     assert by_id["prop_signal"]["type"] == "prop"
     assert by_id["prop_signal"]["status"] == "complete"
+
+
+def test_location_entity_surfaces_versioned_spectrum_bundle(tmp_path):
+    location_id = "loc_spectrum_lab"
+    primary_rel = f"locations/primary/{location_id}.png"
+    rough_rel = f"locations/rough_location_{location_id}_grid.png"
+    keys = [
+        f"{scale}_{height}"
+        for height in ("high", "eye", "low")
+        for scale in ("wide", "mid", "close")
+    ]
+    _touch(tmp_path / primary_rel)
+    _touch(tmp_path / rough_rel)
+    variants = {}
+    for key in keys:
+        rel = f"locations/variants/{location_id}_{key}.png"
+        _touch(tmp_path / rel)
+        variants[key] = {"media_path": rel, "state_tag": key}
+    provenance = tmp_path / f"locations/variants/{location_id}.grid.json"
+    provenance.write_text(
+        json.dumps(
+            {
+                "location_id": location_id,
+                "grid_mode": "shot_spectrum_3x3",
+                "cut_at": "2026-07-10T00:00:00+00:00",
+                "cells": keys,
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Spectrum Lab",
+                    "primary_image_path": primary_rel,
+                    "direction_variants": variants,
+                }
+            }
+        },
+    )
+
+    entities = workspace_entities._build_entities(
+        tmp_path,
+        {
+            "locations": [
+                {
+                    "locationId": location_id,
+                    "name": "Spectrum Lab",
+                    "primaryImagePath": primary_rel,
+                }
+            ]
+        },
+    )
+    location = next(item for item in entities if item["id"] == location_id)
+    artifact = location["locationGrid"]
+
+    assert artifact["contractVersion"] == "1.0"
+    assert artifact["mode"] == "shot_spectrum_3x3"
+    assert artifact["status"] == "ready"
+    assert (artifact["columns"], artifact["rows"]) == (3, 3)
+    assert [cell["key"] for cell in artifact["cells"]] == keys
+    assert artifact["buildUp"]["available"] is True
+    assert artifact["provenance"]["available"] is True
+    assert "spatialPrevisEnabled" in artifact
+    assert "exterior" in artifact["grids"]
+    assert "interior" in artifact["grids"]
+    assert artifact["grids"]["exterior"]["kind"] == "exterior"
+    assert artifact["grids"]["interior"]["kind"] == "interior"
+    assert location["directionalCells"] == []
+
+
+def test_location_grid_available_after_cloud_sync_unlinks_local_files(tmp_path):
+    """Ensemble (v5) projects: the worker unlinks local media after syncing to
+    Storage, so grid availability must follow the graph-declared render
+    pointers (which v5 only backfills post-render), not local disk presence."""
+    location_id = "loc_lighthouse_interior"
+    grid_rel = f"locations/{location_id}_grid.png"
+    keys = [
+        f"{scale}_{height}"
+        for height in ("high", "eye", "low")
+        for scale in ("wide", "mid", "close")
+    ]
+    # Shape mirrors project_graph_v5_for_workspace's location_item output.
+    variants = {key: {"media_path": f"variants/{location_id}_{key}.png"} for key in keys}
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Lighthouse Interior",
+                    "primary_image_path": grid_rel,
+                    "image_status": "complete",
+                    "storage_object_path": grid_rel,
+                    "direction_variants": variants,
+                }
+            }
+        },
+    )
+    # No local media files exist at all — everything lives in Storage.
+
+    entities = workspace_entities._build_entities(tmp_path, {"locations": []})
+    location = next(item for item in entities if item["id"] == location_id)
+    artifact = location["locationGrid"]
+
+    assert location["status"] == "complete"
+    assert artifact["mode"] == "shot_spectrum_3x3"
+    assert artifact["status"] == "ready"
+    assert artifact["primary"]["available"] is True
+    # No rough/build-up was declared or present — spatial card stays pending.
+    assert artifact["buildUp"]["available"] is False
+    # Legacy single ``*_grid.png`` maps into the interior tour slot.
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == grid_rel
+    assert artifact["grids"]["exterior"]["available"] is False
+    assert all(cell["available"] for cell in artifact["cells"])
+    assert [cell["key"] for cell in artifact["cells"]] == keys
+
+
+def test_location_entity_surfaces_dual_exterior_interior_grids(tmp_path):
+    location_id = "loc_dual_house"
+    base_rel = f"locations/primary/{location_id}.png"
+    exterior_rel = f"locations/{location_id}_exterior_grid.png"
+    interior_rel = f"locations/{location_id}_interior_grid.png"
+    _touch(tmp_path / base_rel)
+    _touch(tmp_path / exterior_rel)
+    _touch(tmp_path / interior_rel)
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Dual House",
+                    "primary_image_path": base_rel,
+                }
+            }
+        },
+    )
+
+    entities = workspace_entities._build_entities(
+        tmp_path,
+        {
+            "locations": [
+                {
+                    "locationId": location_id,
+                    "name": "Dual House",
+                    "primaryImagePath": base_rel,
+                }
+            ]
+        },
+    )
+    location = next(item for item in entities if item["id"] == location_id)
+    artifact = location["locationGrid"]
+
+    assert artifact["grids"]["exterior"]["available"] is True
+    assert artifact["grids"]["exterior"]["relPath"] == exterior_rel
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == interior_rel
+    # Prefer an available photo-grid composite on the legacy primary slot.
+    assert artifact["primary"]["available"] is True
+    assert artifact["primary"]["relPath"] in {exterior_rel, interior_rel}
+
+
+def test_graph_empty_location_grid_hides_stale_root_grid_files(tmp_path):
+    location_id = "loc_stale_root"
+    base_rel = f"locations/primary/{location_id}.png"
+    stale_rel = f"locations/{location_id}_interior_grid.png"
+    _touch(tmp_path / base_rel)
+    _touch(tmp_path / stale_rel)
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Stale Root",
+                    "primary_image_path": base_rel,
+                    "spatial": {"grid_artifact_ids": []},
+                }
+            }
+        },
+    )
+
+    entities = workspace_entities._build_entities(tmp_path, {"locations": []})
+    artifact = next(item for item in entities if item["id"] == location_id)["locationGrid"]
+
+    assert artifact["primary"]["relPath"] == base_rel
+    assert artifact["grids"]["interior"]["available"] is False
+    assert artifact["grids"]["exterior"]["available"] is False
+    assert not any(cell["available"] for cell in artifact["cells"])

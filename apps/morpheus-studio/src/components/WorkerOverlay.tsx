@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import { getWorkerDisplayState } from './workerActivityState';
 import { WorkerStopButton } from './WorkerActivity';
+import { pipelineOperationCopy } from '../lib/pipelineDisplay';
 
 const RECENT_EVENT_POLL_INTERVAL_MS = 10_000;
 const RECENT_EVENT_LIMIT = 20;
@@ -296,7 +297,7 @@ function SubStageRow({ subStage }: { subStage: WorkerSubStage }) {
   return (
     <div className="worker-substage-row" data-testid="worker-substage-row">
       <span className="worker-substage-chip">Step {subStage.stage || subStage.phase}</span>
-      <span className="worker-substage-label">{subStage.label}</span>
+      <span className="worker-substage-label">{pipelineOperationCopy(subStage.label)}</span>
       {elapsed ? <span className="worker-substage-elapsed">{elapsed}</span> : null}
     </div>
   );
@@ -331,7 +332,7 @@ function getWorkerIcon(worker: WorkerStatus, size = 14) {
 }
 
 export function WorkerOverlay() {
-  const { currentProject, workers } = useMorpheusStore();
+  const { currentProject, workers, pipelineBlocked } = useMorpheusStore();
   const [isVisible, setIsVisible] = useState(true);
   const [displayProgress, setDisplayProgress] = useState(0);
   const animationFrameRef = useRef<number | null>(null);
@@ -348,7 +349,7 @@ export function WorkerOverlay() {
     headline,
     supportingMessage,
     isQueuedOnly,
-  } = getWorkerDisplayState(currentProject, workers);
+  } = getWorkerDisplayState(currentProject, workers, pipelineBlocked);
   const projectKey = currentProject?.id ?? 'no-project';
 
   useEffect(() => {
@@ -461,7 +462,7 @@ export function WorkerOverlay() {
             </div>
             <div className="worker-summary-copy">
               <span className="worker-summary-name">{headline}</span>
-              <p className="worker-summary-message">{supportingMessage}</p>
+              <p className="worker-summary-message">{pipelineOperationCopy(supportingMessage)}</p>
             </div>
           </div>
           <div className="worker-summary-stats">
@@ -524,6 +525,11 @@ export function WorkerOverlay() {
           <span className="worker-summary-chip">{displayWorkers.length} total</span>
           {primaryWorker?.completedCount ? (
             <span className="worker-summary-chip">{primaryWorker.completedCount} items done</span>
+          ) : null}
+          {primaryWorker?.artifactProgress && primaryWorker.artifactProgress.expected > 0 ? (
+            <span className="worker-summary-chip">
+              {primaryWorker.artifactProgress.done}/{primaryWorker.artifactProgress.expected} artifacts
+            </span>
           ) : null}
           {primaryWorker?.failedCount ? (
             <span className="worker-summary-chip is-warning">

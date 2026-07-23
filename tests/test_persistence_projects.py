@@ -72,8 +72,11 @@ def test_update_user_project_checkpoint_state_patches_user_project_row():
     asyncio.run(
         client.update_user_project_checkpoint_state(
             "project_123",
-            {"skeletonApprovedAt": "2026-01-02T03:04:05Z"},
-            current_gate="references",
+            {
+                "skeletonApprovedAt": "2026-01-02T03:04:05Z",
+                "scriptApprovedAt": "2026-01-02T04:05:06Z",
+            },
+            current_gate="script",
         )
     )
 
@@ -82,7 +85,8 @@ def test_update_user_project_checkpoint_state_patches_user_project_row():
     assert path == f"/rest/v1/{USER_PROJECTS_TABLE}"
     assert kwargs["params"] == {"id": "eq.project_123"}
     assert kwargs["json"]["skeleton_approved_at"] == "2026-01-02T03:04:05Z"
-    assert kwargs["json"]["current_gate"] == "references"
+    assert kwargs["json"]["script_approved_at"] == "2026-01-02T04:05:06Z"
+    assert kwargs["json"]["current_gate"] == "script"
 
 
 def test_update_project_listing_fields_patches_project_and_user_rows():
@@ -105,3 +109,29 @@ def test_update_project_listing_fields_patches_project_and_user_rows():
         assert kwargs["params"] == {"id": "eq.project_123"}
         assert kwargs["json"]["name"] == "New Name"
         assert "updated_at" in kwargs["json"]
+
+
+def test_update_user_project_listing_fields_only_patches_user_row():
+    client = _client()
+    calls = []
+
+    async def fake_request(method, path, **kwargs):
+        calls.append((method, path, kwargs))
+
+    client._request = fake_request
+
+    asyncio.run(
+        client.update_user_project_listing_fields(
+            "project_123",
+            {"status": "entity_review", "progress": 42},
+        )
+    )
+
+    assert len(calls) == 1
+    method, path, kwargs = calls[0]
+    assert method == "PATCH"
+    assert path == f"/rest/v1/{USER_PROJECTS_TABLE}"
+    assert kwargs["params"] == {"id": "eq.project_123"}
+    assert kwargs["json"]["status"] == "entity_review"
+    assert kwargs["json"]["progress"] == 42
+    assert "updated_at" in kwargs["json"]

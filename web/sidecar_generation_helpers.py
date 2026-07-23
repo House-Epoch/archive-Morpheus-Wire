@@ -8,7 +8,11 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from media.paths import entity_descriptor_from_relative_path
+from media.paths import (
+    entity_descriptor_from_relative_path,
+    location_grid_provenance_path,
+    location_variant_path,
+)
 
 
 IMAGE_SIZE_ASPECT_MAP = {
@@ -108,6 +112,75 @@ def publish_handler_output(
         requested_output.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(generated), str(requested_output))
     return requested_output
+
+
+def _publish_bundle_file(source: Path | None, target: Path) -> Path | None:
+    """Atomically publish one derivative while leaving the source bundle intact."""
+
+    if source is None:
+        return None
+    source = Path(source)
+    if not source.is_file():
+        return None
+    if source.resolve() == target.resolve():
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        prefix=f".{target.name}.", suffix=".publish", dir=str(target.parent), delete=False
+    ) as staged_file:
+        staged = Path(staged_file.name)
+    try:
+        shutil.copy2(source, staged)
+        staged.replace(target)
+    finally:
+        if staged.exists():
+            staged.unlink()
+    return target
+
+
+def publish_location_grid_bundle(
+    *,
+    project_dir: Path,
+    requested_output: Path,
+    location_id: str,
+    image_path: Path | None,
+    rough_grid_path: Path | None = None,
+    variant_paths: dict[str, Path] | None = None,
+    provenance_path: Path | None = None,
+) -> dict[str, Any]:
+    """Publish the final grid and every derivative generated with it.
+
+    Single-location generation runs in a temporary directory to protect locked
+    references.  Publishing only the composite used to delete the 3D build-up,
+    dissected cells, and provenance when that directory was cleaned.  This
+    function makes the bundle the unit of publication.
+    """
+
+    primary = publish_handler_output(
+        image_path,
+        requested_output,
+        handler="location_grid",
+        asset_id=location_id,
+    )
+    published: dict[str, Any] = {
+        "primary": primary,
+        "rough_grid": None,
+        "variants": {},
+        "provenance": None,
+    }
+
+    rough_target = project_dir / "locations" / f"rough_location_{location_id}_grid.png"
+    published["rough_grid"] = _publish_bundle_file(rough_grid_path, rough_target)
+
+    for key, source in (variant_paths or {}).items():
+        target = project_dir / location_variant_path(location_id, str(key))
+        result = _publish_bundle_file(source, target)
+        if result is not None:
+            published["variants"][str(key)] = result
+
+    provenance_target = project_dir / location_grid_provenance_path(location_id)
+    published["provenance"] = _publish_bundle_file(provenance_path, provenance_target)
+    return published
 
 
 def entity_type_for_asset_kind(asset_kind: str) -> str:

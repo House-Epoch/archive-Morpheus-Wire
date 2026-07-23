@@ -23,6 +23,8 @@ function sharedPayloadToProject(payload: Awaited<ReturnType<typeof openSharedPro
     createdAt: meta.createdAt ? new Date(meta.createdAt) : new Date(),
     updatedAt: meta.updatedAt ? new Date(meta.updatedAt) : new Date(),
     creativityLevel: (meta.creativityLevel as Project['creativityLevel']) || 'balanced',
+    projectScope: (meta.projectScope as Project['projectScope']) || 'film',
+    beatBudget: (meta.beatBudget as Project['beatBudget']) || 'auto',
     generationMode: (meta.generationMode as Project['generationMode']) || 'assisted',
     progress: typeof meta.progress === 'number' ? meta.progress : 0,
     coverImageUrl: null,

@@ -36,6 +36,7 @@ def test_timeline_runtime_delegates_override_persistence(tmp_path: Path) -> None
         "expandedFrames": [{"id": "f_extra", "duration": 4}],
         "frameOverrides": {"f_001": {"dialogueId": "dlg_1"}},
         "dialogueOverrides": {"dlg_1": {"duration": 6}},
+        "heroFrameByBeat": {},
     }
 
 

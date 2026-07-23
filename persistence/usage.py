@@ -14,7 +14,42 @@ MORPHEUSWIRE_MODEL_PRICING_TABLE = "morpheuswire_model_pricing"
 MORPHEUSWIRE_RESOLVE_TEAM_QUOTA_RPC = "resolve_morpheuswire_team_quota"
 MORPHEUSWIRE_TEAM_USAGE_MTD_RPC = "morpheuswire_team_usage_mtd"
 
-USAGE_JOB_STATUSES = frozenset({"queued", "running", "succeeded", "failed", "canceled"})
+# ``interrupted`` = graceful shutdown / transient requeue (not user-billable).
+# Allowed at the app layer even if an older DB check constraint only lists the
+# original five statuses — complete_job writes via PATCH and will log+drop if
+# the constraint rejects; callers still stamp cost_class=platform_loss.
+USAGE_JOB_STATUSES = frozenset({
+    "queued",
+    "running",
+    "succeeded",
+    "failed",
+    "canceled",
+    "interrupted",
+})
+
+# Settlement / admin cost accounting: only succeeded attempts are charged.
+BILLABLE_USAGE_JOB_STATUSES = frozenset({"succeeded"})
+PLATFORM_LOSS_USAGE_JOB_STATUSES = frozenset({
+    "failed",
+    "error",
+    "interrupted",
+    "canceled",
+})
+
+
+def usage_job_cost_class(status: str | None) -> str:
+    """Classify a usage_job status for billing vs platform-loss accounting.
+
+    Returns ``billable``, ``platform_loss``, ``in_flight``, or ``unknown``.
+    """
+    value = str(status or "").strip().lower()
+    if value in BILLABLE_USAGE_JOB_STATUSES:
+        return "billable"
+    if value in PLATFORM_LOSS_USAGE_JOB_STATUSES:
+        return "platform_loss"
+    if value in {"running", "queued"}:
+        return "in_flight"
+    return "unknown"
 TOKEN_REQUEST_KINDS = frozenset({
     "chat",
     "responses",

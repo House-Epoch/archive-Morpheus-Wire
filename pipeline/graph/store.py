@@ -34,8 +34,8 @@ def _drift_from_validation_error(
     """Convert a pydantic ValidationError into a GraphSchemaDriftError.
 
     Extracts the first validation error so callers see a structured
-    field_path / error_msg instead of a raw multi-line dump. See
-    ``docs/inspections/graph_state_persistence_2026-04-23.md`` Section 5 Fix 3C.
+    field_path / error_msg instead of a raw multi-line dump. See the graph-v5
+    persistence contract in ``docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md``.
     """
     errors = exc.errors()
     first = errors[0] if errors else None
@@ -119,7 +119,7 @@ def _raw_model_data(value, _seen=None, _depth=0):
 def _backfill_provenance(node_dict: dict, fallback_source: str) -> None:
     """Ensure a serialized node dict carries non-empty provenance.source_prose_chunk.
 
-    Defensive fix for the graph_state_persistence 2026-04-23 M3 category:
+    Defensive compatibility handling for older graph payloads:
     older generation paths occasionally created nodes with a default
     Provenance(source_prose_chunk=""). Rather than hunting every creation
     site, we backfill at the load boundary so old or partially-enriched
@@ -318,7 +318,7 @@ class GraphStore:
         raw = _raw_model_data(g)
         # Defensive provenance backfill — same boundary as migrate_graph_payload
         # so any in-memory creation path that forgets provenance doesn't blow up
-        # validation (see graph_state_persistence_2026-04-23.md §Fix 3).
+        # validation (see the graph-v5 persistence contract).
         for registry_name in (
             "cast", "locations", "props", "scenes", "frames",
             "dialogue",
@@ -360,6 +360,36 @@ class GraphStore:
             except OSError:
                 pass
             raise
+
+        graph_schema_mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SCHEMA") or "5").strip().lower()
+        if graph_schema_mode in {"5", "v5", "dual"}:
+            from pipeline.graph.v5.adapters import v3_to_v5
+            from pipeline.ensemble.spec import uses_ensemble_engine
+
+            v5_path = self.graph_dir / "narrative_graph.v5.json"
+            onboarding_path = self.project_dir / "source_files" / "onboarding_config.json"
+            try:
+                onboarding = json.loads(onboarding_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                onboarding = {}
+            # The direct ensemble owns graph-v5. Its retained media adapter may
+            # still save graph-v3 paths, but must never project that compatibility
+            # graph back over the authored v5 checkpoint.
+            if not (v5_path.is_file() and uses_ensemble_engine(onboarding)):
+                authored_v5 = v3_to_v5(g)
+                fd_v5, tmp_v5 = tempfile.mkstemp(
+                    dir=str(self.graph_dir), suffix=".tmp", prefix="graph_v5_"
+                )
+                try:
+                    with os.fdopen(fd_v5, "w", encoding="utf-8") as stream:
+                        stream.write(authored_v5.model_dump_json(indent=2))
+                        stream.write("\n")
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(tmp_v5, v5_path)
+                except BaseException:
+                    Path(tmp_v5).unlink(missing_ok=True)
+                    raise
 
         self._graph = g
 

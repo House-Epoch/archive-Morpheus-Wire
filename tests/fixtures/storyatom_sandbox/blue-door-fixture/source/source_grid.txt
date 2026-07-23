@@ -1,0 +1,11 @@
+short_story.txt
+  1| Title: The Blue Door
+  2|
+  3| In the rain-slicked town of Marrow Bay, cartographer Lila Chen kept a brass compass that pointed toward secrets.
+  4| On a Thursday near dusk, Officer Marco Ruiz knocked with news: three fishermen had vanished near the pier.
+  5| "The pier lights failed at 6:12," Marco said. "Same minute your compass spun."
+  6|
+  7| Lila pocketed the compass and followed Marco through fog to the pier where a blue door waited.
+  8| "It points at the door," Lila whispered.
+  9| "Then we map what is behind it," Marco answered.
+ 10|

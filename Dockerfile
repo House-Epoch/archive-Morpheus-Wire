@@ -15,19 +15,6 @@ RUN npm ci
 COPY apps/morpheus-studio/ ./
 RUN npm run build:web
 
-# ── Directional engine JS deps ───────────────────────────────────────────────
-# Build the engine's node_modules (three + puppeteer — a MANDATORY dependency:
-# the 3D camera-POV previsual is a core feature, not an opt-in). Chromium is
-# installed via apt in the runtime stage, so skip puppeteer's own ~300MB browser
-# download here (PUPPETEER_SKIP_DOWNLOAD); puppeteer drives the system chromium
-# via PUPPETEER_EXECUTABLE_PATH at runtime.
-FROM node:22-bookworm-slim AS engine-build
-ENV PUPPETEER_SKIP_DOWNLOAD=1
-WORKDIR /app/pipeline/directional/js
-COPY pipeline/directional/js/package.json pipeline/directional/js/package-lock.json* ./
-RUN npm ci --omit=dev --no-audit --no-fund \
-    || npm install --omit=dev --no-audit --no-fund
-
 FROM python:3.11-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -37,27 +24,33 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     MORPHEUSWIRE_PROJECTS_ROOT=/data/projects \
     MORPHEUSWIRE_LOG_DIR=/data/logs \
     MORPHEUSWIRE_SERVICE_ROLE=web \
-    PORT=8000 \
-    PUPPETEER_SKIP_DOWNLOAD=1 \
-    PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
+    PORT=8000
 
-# Frame conditioning default: drop the directional camera-POV previs from each
-# frame's reference_images so the LOCATION reference is the dominant (image #1)
-# conditioning signal and backgrounds stay locked to the canonical room. The
-# previs render still runs for storyboarding — this only removes it as an image
-# input. Overridable from the Railway dashboard if a project wants the previs back.
+ENV MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full
+# Spatial is opt-in (product default off). Enable with PREFERRED_SPATIAL=1 in
+# the deploy env when SpatialLang previz is intentionally active.
+ENV MORPHEUSWIRE_PREFERRED_SPATIAL=0
+ENV MORPHEUSWIRE_SPATIAL_BACKEND=native3d
+ENV MORPHEUSWIRE_NATIVE3D_REQUIRED=0
+ENV MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE=0
+ENV MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE=0
 ENV MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=0
+ENV MORPHEUSWIRE_PRIOR_FRAME_REF=1
+ENV MORPHEUSWIRE_WORKFLOW_LEDGER=shadow
+ENV MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED=1
+ENV MORPHEUSWIRE_GRAPH_SCHEMA=5
+ENV MORPHEUSWIRE_REQUIRE_INTERNAL_SHARED_SECRET=1
+ENV MORPHEUSWIRE_IMPROVEMENT_CAPTURE=0
+ENV MORPHEUSWIRE_FULL_PIPELINE_OBSERVABILITY=0
+ENV MORPHEUSWIRE_FULL_PIPELINE_OUTPUTS_REPORTS=0
 
 WORKDIR /app
 
-# ffmpeg/curl/git as before; chromium = the browser the directional engine's
-# render_capture drives via puppeteer; libcairo2 = cairosvg's native lib (the
-# SVG-raster fallback when Chromium/3D is unavailable). chromium also pulls the
-# shared libs (libstdc++6 etc.) the copied node binary needs.
+# Native previs is NumPy/Pillow software rendering; no browser or Node runtime
+# is needed in the backend image. libcairo2 remains for non-spatial SVG tools.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ffmpeg curl git \
-        chromium \
         fonts-liberation fonts-dejavu-core fonts-noto-core \
         libcairo2 \
     && rm -rf /var/lib/apt/lists/*
@@ -65,14 +58,44 @@ RUN apt-get update \
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Node runtime + the directional engine's JS deps, so the engine actually RUNS
-# in prod (solve + SVG render via node; 3D camera-POV via chromium). engine.py
-# finds `node` on PATH; puppeteer uses PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium.
-COPY --from=engine-build /usr/local/bin/node /usr/local/bin/node
-
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
-COPY --from=engine-build /app/pipeline/directional/js/node_modules /app/pipeline/directional/js/node_modules
+
+# Story Atom is a git submodule (vendors/story_atom, branch morpheus). Railway
+# GitHub checkouts do not populate submodule trees, so restore the pin when the
+# package is missing. Set service variable GITHUB_TOKEN (repo scope) so the
+# private houseepoch/story-atom clone succeeds at build time.
+#
+# Railway Metal builders do NOT support BuildKit secret mounts
+# (`--mount=type=secret` → "only type=cache is supported"). Service variables
+# are only visible to this RUN when declared as ARG (Railway maps matching
+# vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
+# extraHeader fails on Metal with "could not read Username for https://github.com".
+ARG STORY_ATOM_REF=bcb04577209847797adce516238108549ca68d1a
+ARG GITHUB_TOKEN
+ARG GH_TOKEN
+RUN set -eu; \
+    if [ -f /app/vendors/story_atom/storyatom/__init__.py ]; then \
+      echo "story_atom submodule already present"; \
+    else \
+      echo "story_atom submodule missing; cloning morpheus @ ${STORY_ATOM_REF}"; \
+      rm -rf /app/vendors/story_atom; \
+      TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"; \
+      if [ -z "$TOKEN" ]; then \
+        echo "FATAL: vendors/story_atom empty and GITHUB_TOKEN not set." >&2; \
+        echo "Railway does not checkout git submodules; set GITHUB_TOKEN on web/worker." >&2; \
+        exit 1; \
+      fi; \
+      git clone --depth 1 -b morpheus \
+        "https://x-access-token:${TOKEN}@github.com/houseepoch/story-atom.git" \
+        /app/vendors/story_atom; \
+      git -C /app/vendors/story_atom fetch --depth 1 origin "${STORY_ATOM_REF}" \
+        && git -C /app/vendors/story_atom checkout -q "${STORY_ATOM_REF}" \
+        || echo "warn: using morpheus tip (pin checkout failed)"; \
+      rm -rf /app/vendors/story_atom/.git; \
+    fi; \
+    test -f /app/vendors/story_atom/storyatom/__init__.py \
+      || (echo "FATAL: vendors/story_atom still missing after fetch" >&2; exit 1)
 
 RUN chmod +x /app/bin/start-service.sh \
     && useradd --create-home --shell /bin/bash morpheuswire \

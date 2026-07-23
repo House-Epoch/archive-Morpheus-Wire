@@ -182,6 +182,11 @@ export function UsageHub({ accessToken }: UsageHubProps) {
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(null);
   const [overview, setOverview] = useState<TeamOverview | null>(null);
   const [jobs, setJobs] = useState<UsageJobRow[]>([]);
+  const [jobChargeTotals, setJobChargeTotals] = useState<{
+    billable_usd: number;
+    platform_loss_usd: number;
+    api_cost_usd: number;
+  } | null>(null);
   const [breakdown, setBreakdown] = useState<TokenBreakdownItem[]>([]);
   const [trendDaily, setTrendDaily] = useState<TrendDaily[]>([]);
   const [alerts, setAlerts] = useState<UsageAlert[]>([]);
@@ -244,6 +249,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
         if (controller.signal.aborted) return;
         setOverview(overviewResult);
         setJobs(jobsResult.jobs);
+        setJobChargeTotals(jobsResult.totals ?? null);
         setBreakdown(tokensResult.breakdown);
         setTrendDaily(trendsResult.daily);
         setAlerts(alertsResult.alerts);
@@ -307,6 +313,19 @@ export function UsageHub({ accessToken }: UsageHubProps) {
   const attributedInfraUsd = costOverview?.totals.project_attributed_infra ?? null;
   const unattributedInfraUsd = costOverview?.totals.unattributed_infra ?? null;
   const costReconciliationNote = costOverview?.cost_reconciliation?.note ?? null;
+  // Prefer month-level charge split from costs/overview; fall back to the
+  // recent-jobs window totals so the cards still render when overview is empty.
+  const billableApiUsd =
+    costOverview?.charge_split?.billable_usd ??
+    costOverview?.totals.billable_api ??
+    jobChargeTotals?.billable_usd ??
+    jobStats.billableCost;
+  const platformLossApiUsd =
+    costOverview?.charge_split?.platform_loss_usd ??
+    costOverview?.totals.platform_loss_api ??
+    jobChargeTotals?.platform_loss_usd ??
+    jobStats.lossCost;
+  const chargeSplitNote = costOverview?.charge_split?.note ?? null;
 
   return (
     <div className="admin-console-usage-hub">
@@ -563,36 +582,66 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                   </span>
                 </div>
               </div>
-              {attributedInfraUsd !== null || unattributedInfraUsd !== null ? (
-                <ul className="admin-console-mix-list" style={{ marginTop: 12 }}>
-                  <li>
-                    <span className="dot" style={{ backgroundColor: '#a855f7' }} />
+              <ul className="admin-console-mix-list" style={{ marginTop: 12 }} data-testid="admin-console-charge-split">
+                <li>
+                  <span className="dot" style={{ backgroundColor: '#22c55e' }} />
+                  <div>
+                    <strong>Billable to users</strong>
+                    <span>Succeeded job attempts — charged on settle</span>
+                  </div>
+                  <span style={{ fontWeight: 600 }}>{formatUsd(billableApiUsd)}</span>
+                </li>
+                <li>
+                  <span className="dot" style={{ backgroundColor: '#ef4444' }} />
+                  <div>
+                    <strong>Platform loss</strong>
+                    <span>Error-recovery redos, interrupts, failed attempts — not charged</span>
+                  </div>
+                  <span style={{ fontWeight: 600, color: platformLossApiUsd > 0 ? '#ef4444' : undefined }}>
+                    {formatUsd(platformLossApiUsd)}
+                  </span>
+                </li>
+                {chargeSplitNote ? (
+                  <li style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 6, paddingTop: 8 }}>
+                    <span className="dot" style={{ backgroundColor: 'transparent' }} />
                     <div>
-                      <strong>Project-attributed infra</strong>
-                      <span>Month-to-date Railway cost matched to projects and jobs</span>
+                      <strong>Charge policy</strong>
+                      <span>{chargeSplitNote}</span>
                     </div>
-                    <span>{formatUsd(attributedInfraUsd ?? 0)}</span>
+                    <span />
                   </li>
-                  <li>
-                    <span className="dot" style={{ backgroundColor: '#a855f7', opacity: 0.35 }} />
-                    <div>
-                      <strong>Unattributed infra</strong>
-                      <span>Gateway, idle, shared, or untagged Railway sessions</span>
-                    </div>
-                    <span>{formatUsd(unattributedInfraUsd ?? 0)}</span>
-                  </li>
-                  {costReconciliationNote ? (
-                    <li style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 6, paddingTop: 8 }}>
-                      <span className="dot" style={{ backgroundColor: 'transparent' }} />
+                ) : null}
+                {attributedInfraUsd !== null || unattributedInfraUsd !== null ? (
+                  <>
+                    <li>
+                      <span className="dot" style={{ backgroundColor: '#a855f7' }} />
                       <div>
-                        <strong>Cost reconciliation</strong>
-                        <span>{costReconciliationNote}</span>
+                        <strong>Project-attributed infra</strong>
+                        <span>Month-to-date Railway cost matched to projects and jobs</span>
                       </div>
-                      <span />
+                      <span>{formatUsd(attributedInfraUsd ?? 0)}</span>
                     </li>
-                  ) : null}
-                </ul>
-              ) : null}
+                    <li>
+                      <span className="dot" style={{ backgroundColor: '#a855f7', opacity: 0.35 }} />
+                      <div>
+                        <strong>Unattributed infra</strong>
+                        <span>Gateway, idle, shared, or untagged Railway sessions</span>
+                      </div>
+                      <span>{formatUsd(unattributedInfraUsd ?? 0)}</span>
+                    </li>
+                  </>
+                ) : null}
+                {costReconciliationNote ? (
+                  <li style={{ borderTop: '1px solid var(--border-subtle)', marginTop: 6, paddingTop: 8 }}>
+                    <span className="dot" style={{ backgroundColor: 'transparent' }} />
+                    <div>
+                      <strong>Cost reconciliation</strong>
+                      <span>{costReconciliationNote}</span>
+                    </div>
+                    <span />
+                  </li>
+                ) : null}
+              </ul>
             </article>
 
             {canonicalRollup.map((item, index) => {
@@ -743,7 +792,13 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                 <div>
                   <p className="admin-console-eyebrow">Recent jobs</p>
                   <h3>
-                    {jobStats.total} jobs · {jobStats.succeeded} ok · {jobStats.failed} failed · {formatUsd(jobStats.cost)}
+                    {jobStats.total} jobs · {jobStats.succeeded} ok · {jobStats.failed} failed
+                    {' · '}
+                    billable {formatUsd(jobStats.billableCost)}
+                    {' · '}
+                    <span style={{ color: jobStats.lossCost > 0 ? '#ef4444' : undefined }}>
+                      loss {formatUsd(jobStats.lossCost)}
+                    </span>
                   </h3>
                 </div>
                 <div className="admin-console-usage-export">
@@ -773,6 +828,7 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                       <th>Job</th>
                       <th>Phase</th>
                       <th>Status</th>
+                      <th>Charge</th>
                       <th>Duration</th>
                       <th>Cost</th>
                     </tr>
@@ -780,12 +836,14 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                   <tbody>
                     {jobs.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="admin-console-jobs-empty">
+                        <td colSpan={7} className="admin-console-jobs-empty">
                           No jobs recorded yet.
                         </td>
                       </tr>
                     ) : (
-                      jobs.slice(0, 50).map((job) => (
+                      jobs.slice(0, 50).map((job) => {
+                        const charge = resolveJobChargeClass(job);
+                        return (
                         <tr key={job.id}>
                           <td>{job.started_at ? new Date(job.started_at).toLocaleString() : '—'}</td>
                           <td>
@@ -801,10 +859,33 @@ export function UsageHub({ accessToken }: UsageHubProps) {
                           <td>
                             <span className={`admin-console-status admin-console-status-${job.status}`}>{job.status}</span>
                           </td>
+                          <td>
+                            <span
+                              className={`admin-console-status admin-console-status-${charge === 'platform_loss' ? 'failed' : charge === 'billable' ? 'succeeded' : 'running'}`}
+                              title={
+                                charge === 'platform_loss'
+                                  ? 'Error-recovery / failed attempt — platform loss, not charged to user'
+                                  : charge === 'billable'
+                                    ? 'Charged to user on successful settlement'
+                                    : 'In-flight or unclassified'
+                              }
+                            >
+                              {charge === 'platform_loss'
+                                ? 'Loss'
+                                : charge === 'billable'
+                                  ? 'User'
+                                  : charge === 'in_flight'
+                                    ? 'Hold'
+                                    : '—'}
+                            </span>
+                          </td>
                           <td>{formatDuration(job.duration_ms)}</td>
-                          <td>{formatUsd(job.estimated_cost_usd)}</td>
+                          <td style={{ color: charge === 'platform_loss' && job.estimated_cost_usd > 0 ? '#ef4444' : undefined }}>
+                            {formatUsd(job.estimated_cost_usd)}
+                          </td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -938,12 +1019,43 @@ function formatDuration(ms: number | null | undefined): string {
   return `${minutes}m ${remaining}s`;
 }
 
-function summarizeJobs(jobs: UsageJobRow[]): { total: number; succeeded: number; failed: number; cost: number } {
+function resolveJobChargeClass(job: UsageJobRow): string {
+  if (job.cost_class) return job.cost_class;
+  const metaClass = job.metadata && typeof job.metadata.cost_class === 'string'
+    ? String(job.metadata.cost_class)
+    : '';
+  if (metaClass) return metaClass;
+  const status = String(job.status || '').toLowerCase();
+  if (status === 'succeeded') return 'billable';
+  if (['failed', 'error', 'interrupted', 'canceled'].includes(status)) return 'platform_loss';
+  if (['running', 'queued'].includes(status)) return 'in_flight';
+  return 'unknown';
+}
+
+function summarizeJobs(jobs: UsageJobRow[]): {
+  total: number;
+  succeeded: number;
+  failed: number;
+  cost: number;
+  billableCost: number;
+  lossCost: number;
+} {
   const total = jobs.length;
   const succeeded = jobs.filter((job) => job.status === 'succeeded').length;
-  const failed = jobs.filter((job) => job.status === 'failed').length;
-  const cost = jobs.reduce((sum, job) => sum + (Number(job.estimated_cost_usd) || 0), 0);
-  return { total, succeeded, failed, cost };
+  const failed = jobs.filter((job) =>
+    ['failed', 'error', 'interrupted', 'canceled'].includes(String(job.status || '').toLowerCase()),
+  ).length;
+  let cost = 0;
+  let billableCost = 0;
+  let lossCost = 0;
+  for (const job of jobs) {
+    const amount = Number(job.estimated_cost_usd) || 0;
+    cost += amount;
+    const charge = resolveJobChargeClass(job);
+    if (charge === 'billable' || charge === 'in_flight') billableCost += amount;
+    else if (charge === 'platform_loss') lossCost += amount;
+  }
+  return { total, succeeded, failed, cost, billableCost, lossCost };
 }
 
 function formatHistoryDays(overview: TeamOverview | null): string {

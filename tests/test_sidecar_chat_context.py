@@ -105,6 +105,6 @@ def test_stage_context_summary_includes_status_approvals_and_latest_change(tmp_p
 
     assert "Current project pipeline status: generating_frames." in summary
     assert "Derived workflow status: timeline_review (72% complete)." in summary
-    assert "Phase 4 (Reference Image Populate): complete." in summary
+    assert "Phase 4 (Entity References): complete." in summary
     assert "Reference images approved at 2026-05-01T00:00:00Z." in summary
     assert "Latest review change request: timeline at 2026-05-02T00:00:00Z." in summary

@@ -21,6 +21,8 @@ jobs:
         with:
           python-version: '3.11'
           cache: pip
+      - name: Install media tools
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - name: Install dependencies
         run: pip install -r requirements.txt
       - name: Install test / audit tools
@@ -29,14 +31,15 @@ jobs:
         env:
           MORPHEUSWIRE_PROJECTS_ROOT: /tmp/projects
           MORPHEUSWIRE_LOG_DIR: /tmp/logs
+          MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE: full
+          MORPHEUSWIRE_PREFERRED_SPATIAL: '1'
+          MORPHEUSWIRE_SPATIAL_BACKEND: native3d
+          MORPHEUSWIRE_NATIVE3D_REQUIRED: '1'
+          MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE: '0'
+          MORPHEUSWIRE_ALLOW_NETWORK_TESTS: '0'
         run: |
           mkdir -p /tmp/projects /tmp/logs
-          python -m pytest tests/ --tb=short -q \
-            --ignore=tests/test_pipeline_smoke_e2e.py \
-            --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready \
-            --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete \
-            --deselect tests/test_server_phase_gate_routing.py::test_reference_approval_routes_to_phase_5_after_phase_4_is_complete \
-            --deselect tests/test_dialogue_extension_tracking.py::test_dialogue_extension_continues_past_planned_count_until_green
+          python -m pytest tests/ -m "not live and not network and not e2e" --tb=short -q
       - name: Dependency audit
         # Was silently neutered with "|| true"; surface audit results instead.
         # Kept non-blocking for now so a freshly-published CVE can't wedge the
@@ -62,12 +65,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Lint
-        # Pre-existing lint errors tracked in backlog; gate on typecheck + build.
-        # TODO: make blocking (drop continue-on-error) once lint is green.
-        continue-on-error: true
+        # Frontend lint is part of the merge gate.
         run: npx eslint .
       - name: Typecheck
         run: npx tsc -b
+      - name: Unit tests
+        run: npm test
       - name: Build
         run: npm run build
 

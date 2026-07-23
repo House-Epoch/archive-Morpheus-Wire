@@ -14,9 +14,8 @@ import { Toaster } from './components/ui/sonner'
 //   2. unhandledrejection — fire-and-forget Promise rejections
 //      (`void fetch(...).catch(...)` patterns that forget the catch)
 //
-// Both forward to the same `/auth/telemetry` endpoint the React
-// ErrorBoundary uses, so every uncaught client error lands in
-// `screenwire_pipeline_events` for SQL queryability. The handlers are
+// Both forward to the durable `/api/client-errors` sink the React
+// ErrorBoundary uses, so every uncaught client error is queryable. The handlers are
 // installed before React mounts so we catch errors during the initial
 // render phase too.
 if (typeof window !== 'undefined') {

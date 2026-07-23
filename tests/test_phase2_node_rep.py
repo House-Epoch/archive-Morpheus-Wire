@@ -1,5 +1,13 @@
 import asyncio
+import json
+import os
+import shutil
+import threading
 from pathlib import Path
+
+from jsonschema import Draft202012Validator
+
+import pipeline.graph.phase2_node_rep as phase2_node_rep
 
 from pipeline.graph.parser import (
     extract_cast_tags,
@@ -14,17 +22,212 @@ from pipeline.graph.phase2_node_rep import (
     _enforce_camera_movement,
     _frame_id_for,
     _frame_contract_schema,
+    _checkpoint_io_path,
+    _checkpoint_path,
+    _checkpoint_safe_key,
     _normalize_frame_writer_bundles,
+    _normalize_frame_contract,
+    _read_checkpoint_payload,
     _parse_scene_blocks,
     _run_scene_stager,
     _run_prose_writer,
     _run_checkpointed_jobs,
     _run_rep_coordination_wave,
+    _write_checkpoint_payload,
     _write_scene_drafts,
     assemble_creative_output,
     derive_spawn_manifest,
 )
 from pipeline.graph.schema import CastFrameRole, ProjectNode, PropFrameRole
+
+
+def test_frame_contract_normalization_backfills_spatial_camera_intent() -> None:
+    contract = _normalize_frame_contract({"frame_id": "frame_01"})
+
+    assert contract["camera_intent"] == {
+        "mode": "global",
+        "x": 0.0,
+        "z": 0.0,
+        "facing": "north",
+        "targets": [],
+        "position": "",
+        "on": "",
+        "also": [],
+        "ots": "",
+        "angle": "",
+        "dist": 0.0,
+        "pos_dist": None,
+    }
+
+
+def test_frame_contract_normalization_canonicalizes_ambiguous_rig_camera() -> None:
+    contract = {
+        "camera_intent": {
+            "mode": "rig", "x": 0.0, "z": -1.0, "facing": "north",
+            "targets": ["cast_courier", "prop_brass_key"],
+            "position": "cast_courier:behind:1.2",
+        },
+        "cast_bundles": [{"cast_id": "cast_courier", "fields": {}}],
+        "prop_bundles": [{"prop_id": "prop_brass_key", "fields": {}}],
+    }
+
+    camera = _normalize_frame_contract(contract)["camera_intent"]
+
+    assert camera == {
+        "mode": "focus", "x": 0.0, "z": 0.0, "facing": "north",
+        "targets": [], "position": "", "on": "cast_courier", "also": [],
+        "ots": "", "angle": "", "dist": 0.0, "pos_dist": None,
+    }
+
+
+def test_stub_frame_contract_has_spatial_camera_intent() -> None:
+    contract = phase2_node_rep._stub_frame_contract(
+        {"scene_id": "scene_01", "location": "loc_observatory", "mood": [], "pacing": "measured"},
+        {"local_frame": 1, "cam_direction": "west", "cast_in_frame": ["cast_courier"]},
+        "frame_01",
+    )
+
+    assert contract["camera_intent"] == {
+        "mode": "rig",
+        "x": 0.0,
+        "z": 0.0,
+        "facing": "west",
+        "targets": ["cast_courier"],
+        "position": "",
+    }
+
+
+def test_checkpoint_publish_uses_unique_temp_files_for_overlapping_workers(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    target = tmp_path / "checkpoints" / "scene__spatial.json"
+    barrier = threading.Barrier(2)
+    real_replace = os.replace
+    thread_state = threading.local()
+
+    def coordinated_replace(source: str | bytes, destination: str | bytes) -> None:
+        if not getattr(thread_state, "coordinated", False):
+            thread_state.coordinated = True
+            barrier.wait(timeout=5)
+        real_replace(source, destination)
+
+    monkeypatch.setattr(phase2_node_rep.os, "replace", coordinated_replace)
+    errors: list[BaseException] = []
+
+    def publish(value: int) -> None:
+        try:
+            _write_checkpoint_payload(
+                target,
+                tier="t0_scene_construction",
+                key="scene__spatial",
+                label="spatial",
+                payload={"value": value},
+            )
+        except BaseException as exc:  # pragma: no cover - asserted below
+            errors.append(exc)
+
+    workers = [threading.Thread(target=publish, args=(value,)) for value in (1, 2)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join(timeout=10)
+
+    assert not errors
+    assert all(not worker.is_alive() for worker in workers)
+    saved = json.loads(target.read_text(encoding="utf-8"))
+    assert saved["payload"]["value"] in {1, 2}
+    assert list(target.parent.glob("*.tmp")) == []
+
+
+def test_checkpoint_layout_stays_below_failed_live_windows_path_length() -> None:
+    project = Path(
+        r"C:\Users\Nikoles\.morpheuswire-local-data\projects"
+        r"\9835f239-5a5d-4797-a1b2-b3f8915e6e44"
+        r"\tesdt_1783748883869_01kx7vfxcx041hajxr9w291fp6"
+    )
+    target = _checkpoint_path(
+        project,
+        "76800cc3fe0e6554",
+        "t0_scene_construction",
+        "scene_beat_03_petey_evening__spatial",
+    )
+
+    # The failed implementation produced a 268-char temp source and a
+    # 259-char destination.  Leave additional headroom for the short mkstemp
+    # suffix and for slightly longer future scene ids.
+    assert len(str(target)) < 220
+    assert target.parts[-3] == "76800cc3fe0e6554"
+    assert len(target.parts[-2]) <= 18
+    assert len(target.stem) <= 20
+
+
+def test_checkpoint_safe_key_hashes_long_colliding_prefixes() -> None:
+    first = _checkpoint_safe_key("scene_" + "a" * 80 + "_first")
+    second = _checkpoint_safe_key("scene_" + "a" * 80 + "_second")
+
+    assert len(first) <= 24
+    assert len(second) <= 24
+    assert first != second
+
+
+def test_checkpoint_publish_recreates_a_vanished_temp_source(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    target = tmp_path / "checkpoints" / "scene__spatial.json"
+    real_replace = os.replace
+    calls = 0
+
+    def vanish_once(source: str | bytes, destination: str | bytes) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            os.unlink(source)
+        real_replace(source, destination)
+
+    monkeypatch.setattr(phase2_node_rep.os, "replace", vanish_once)
+    _write_checkpoint_payload(
+        target,
+        tier="t0_scene_construction",
+        key="scene__spatial",
+        label="spatial",
+        payload={"value": 7},
+    )
+
+    assert calls == 2
+    assert _read_checkpoint_payload(target) == {"value": 7}
+    assert list(target.parent.glob("*.tmp")) == []
+
+
+def test_checkpoint_publish_supports_extended_length_windows_roots(tmp_path: Path) -> None:
+    if os.name != "nt":
+        return
+
+    project = (
+        tmp_path
+        / ("owner_" + "x" * 90)
+        / ("project_" + "y" * 90)
+    )
+    target = _checkpoint_path(
+        project,
+        "namespace_" + "n" * 80,
+        "tier_" + "t" * 80,
+        "scene_" + "s" * 120,
+    )
+    assert len(str(target)) > 260
+
+    try:
+        _write_checkpoint_payload(
+            target,
+            tier="tier",
+            key="key",
+            label="label",
+            payload={"ok": True},
+        )
+        assert _read_checkpoint_payload(target) == {"ok": True}
+    finally:
+        shutil.rmtree(_checkpoint_io_path(project), ignore_errors=True)
 
 
 def test_checkpointed_jobs_repush_missing_nodes(tmp_path: Path, capsys) -> None:
@@ -201,6 +404,18 @@ def test_frame_contract_writer_schema_accepts_manifest_state_contract_fields() -
     assert "state" in prop_fields["required"]
     assert "condition_or_action" in prop_fields["required"]
     assert "spatial_position" in prop_fields["required"]
+
+
+def test_frame_contract_writer_schema_allows_depth_blocking_and_empty_reaction() -> None:
+    schema = _frame_contract_schema()
+    composition = schema["properties"]["composition"]["properties"]
+    reaction_target = schema["properties"]["directing"]["properties"][
+        "reaction_target"
+    ]
+
+    assert composition["blocking"]["maxLength"] == 240
+    assert "minLength" not in reaction_target
+    assert list(Draft202012Validator(reaction_target).iter_errors("")) == []
 
 
 def test_node_rep_assembly_places_text_after_marker_and_binds_dialogue(tmp_path: Path) -> None:

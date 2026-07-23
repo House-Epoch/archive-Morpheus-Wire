@@ -9,6 +9,7 @@ from typing import Any, Awaitable, Callable
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import Response
+from starlette.requests import ClientDisconnect
 
 from web.project_share_links import observer_method_allowed
 
@@ -77,8 +78,30 @@ async def proxy_runtime_http(
         session_id = context.session_id_from_request(request) or context.implicit_session_id(owner_user_id)
     project_dir = await context.resolve_authorized_project_dir(owner_user_id, project_id)
 
-    port = await context.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
     target_path = full_path.lstrip("/")
+    try:
+        # Read the body before starting/claiming a per-project runtime or
+        # renewing its writer lease. Browsers routinely cancel superseded
+        # focus/workspace requests during navigation; Starlette reports that
+        # as ClientDisconnect. It is an expected client outcome, not an ASGI
+        # application error and not a project failure.
+        body = await request.body()
+    except ClientDisconnect:
+        correlation_id = context.current_correlation_id()
+        context.gateway_log(
+            logging.INFO,
+            "proxy_runtime_http_client_disconnected",
+            project_id=project_id,
+            target_path=target_path,
+            method=request.method,
+            correlation_id=correlation_id,
+        )
+        return Response(
+            status_code=499,
+            headers={"x-correlation-id": correlation_id} if correlation_id else None,
+        )
+
+    port = await context.ensure_runtime_backend(project_id, project_dir, owner_user_id=owner_user_id)
     target_url = f"http://127.0.0.1:{port}/{target_path}"
     if request.url.query:
         target_url = f"{target_url}?{request.url.query}"
@@ -149,7 +172,6 @@ async def proxy_runtime_http(
     # once for idempotent methods, then degrade to a poll-retryable 503 logged at
     # WARNING — so the admin Errors list stops accruing proxy_runtime_http_upstream
     # _failed for normal runtime-startup races. Genuine errors still hard-fail 502.
-    body = await request.body()
     client = context.get_http_client()
     transient = (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ConnectTimeout)
     idempotent = request.method.upper() in ("GET", "HEAD", "OPTIONS")

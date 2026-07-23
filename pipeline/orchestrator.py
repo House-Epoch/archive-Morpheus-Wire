@@ -32,7 +32,7 @@ _repo_root_str = str(REPO_ROOT)
 if _repo_root_str not in sys.path:
     sys.path.insert(0, _repo_root_str)
 # The legacy MORPHEUSWIRE_* env-var compat layer (core/env_compat.py) was
-# retired in C.1 step 5 of docs/CLEANUP_PLAN.md. All readers now reference
+# retired during the architecture cleanup. All readers now reference
 # the canonical MORPHEUSWIRE_* names directly; the Railway dev env was
 # scrubbed of legacy keys in C.1 step 4.
 
@@ -125,6 +125,7 @@ from core.morpheuswire_contracts import (
     minimum_scene_count_for_frame_budget,
 )
 from core.telemetry import PHASE_ENV, RUN_ID_ENV, emit_event, generate_run_id, with_run_context
+from pipeline.kernel.workflow_ledger import create_local_workflow_ledger
 from pipeline.graph.api import bind_correlation_id, install_correlation_log_filter
 from pipeline.video_prompt_projection import build_video_request_projection, generate_video_prompt_projection
 from pipeline import whisper_check as _whisper_check
@@ -134,7 +135,7 @@ from pipeline import whisper_check as _whisper_check
 # ---------------------------------------------------------------------------
 #
 # State + leaf primitives moved to pipeline/runtime/processes.py per B.2
-# slice 1 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. _shutdown_handler stays
+# the legacy-runner drain. _shutdown_handler stays
 # here because it calls stop_server() (slice 5) and prints with the color
 # constants; once those land it can follow.
 from pipeline.runtime import processes as _proc_state
@@ -235,7 +236,7 @@ PHASE_1_HEALER_MODEL = resolve_model_alias(
     os.getenv("MORPHEUSWIRE_STAGE1_HEALER_MODEL", "grok-latest"),
     task_hint="phase1_graph_healer",
 )
-REBUILD_GRAPH = False  # Set to True via --rebuild-graph flag to force Phase 3a parser to overwrite an existing narrative_graph.json (ops escape hatch; see docs/inspections/graph_state_persistence_2026-04-23.md §Fix 2).
+REBUILD_GRAPH = False  # Set to True via --rebuild-graph to force Phase 3a to overwrite narrative_graph.json (ops escape hatch; see docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md).
 MANIFEST_DOC_REL = Path("creative_output") / "manifest.md"
 
 
@@ -269,14 +270,14 @@ LIVE_ENV = "MORPHEUSWIRE_LIVE"
 
 # Phase names for reporting
 PHASE_NAMES = {
-    0: "Onboard",
-    1: "Hermetic Manifest",
-    2: "Stage 2 node-REP Frame Contracts",
-    3: "Graphing",
-    4: "Reference Image Populate",
-    5: "Frame Generation",
-    6: "Video Generation",
-    7: "Video Export",
+    0: "Project Setup",
+    1: "Outline",
+    2: "Spatial Scene Plan",
+    3: "Spatial Scene Graph",
+    4: "Entity References",
+    5: "Story Atom Frame Images",
+    6: "Film Render",
+    7: "Film Export",
 }
 
 # ---------------------------------------------------------------------------
@@ -296,7 +297,7 @@ if _INBOUND_CORRELATION_ID:
     _TRACE_CONTEXT_TOKENS = bind_correlation_id(_INBOUND_CORRELATION_ID, "pipeline", trusted=True)
 
 # Logging helpers + ANSI color constants + worker-stdout markers moved
-# to pipeline/runtime/log.py per B.2 slice 2 of docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
+# to pipeline/runtime/log.py during the legacy-runner drain.
 # LIVE_MODE stays here because main() mutates the module-level constant via
 # the --live CLI flag; live_log() reads that constant directly.
 from pipeline.runtime.log import (
@@ -332,7 +333,7 @@ def live_log(msg: str, color: str = CYAN) -> None:
 # ---------------------------------------------------------------------------
 #
 # Implementation moved to pipeline/runtime/streaming.py per B.2 slice 3 of
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Imports preserved at the original
+# the legacy-runner drain. Imports preserved at the original
 # location so all phase-driver callsites continue to resolve unchanged.
 from pipeline.runtime.streaming import _stream_subprocess, _stream_subprocess_windows
 
@@ -342,7 +343,7 @@ from pipeline.runtime.streaming import _stream_subprocess, _stream_subprocess_wi
 # ---------------------------------------------------------------------------
 #
 # Timer moved to pipeline/runtime/timer.py per B.2 slice 4 of
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md.
+# the legacy-runner drain.
 from pipeline.runtime.timer import Timer
 
 
@@ -351,7 +352,7 @@ from pipeline.runtime.timer import Timer
 # ---------------------------------------------------------------------------
 #
 # Implementation moved to pipeline/runtime/server.py per B.2 slice 5 of
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Env-derived configuration
+# the legacy-runner drain. Env-derived configuration
 # (SW_SERVER_URL, MORPHEUSWIRE_SKIP_SERVER_BOOT, etc.) is resolved inside
 # the new module; the few runtime values that depend on --project
 # (LOGS_DIR, PROJECT_DIR, PIPELINE_RUN_ID) are passed as kwargs from
@@ -389,7 +390,7 @@ def wait_for_server(dry_run: bool) -> None:
 # ---------------------------------------------------------------------------
 #
 # The thin wrappers around _manifest_runtime were retired in B.2 slice 6 per
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. main() now calls
+# the legacy-runner drain. main() now calls
 # _manifest_runtime.setup_manifest_runtime(...) once at boot, after which the
 # public no-arg API (read_manifest / write_manifest / block_phase /
 # advance_phase / mark_project_complete) is re-exported below for the ~38
@@ -457,7 +458,7 @@ from pipeline.runtime.phase_reports import (  # noqa: E402
 # ---------------------------------------------------------------------------
 #
 # Definitions moved to pipeline/quality_gates.py per B.2 slice 7 of
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md. Imports preserved at the original
+# the legacy-runner drain. Imports preserved at the original
 # location so all phase-driver callsites continue to resolve unchanged.
 from pipeline.quality_gates import (
     MAX_QUALITY_RETRIES,
@@ -932,16 +933,38 @@ def main() -> None:
     # ContextVar and instead rely on the same env vars via the fallback
     # in pipeline.llm.xai_client._track_xai_usage.
     try:
-        from core.usage_tracking import set_current_context
+        from core.usage_tracking import install_usage_tracker, set_current_context
         set_current_context(
             project_id=(os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID") or args.project) or None,
             user_id=(os.environ.get("MORPHEUSWIRE_CURRENT_USER_ID") or os.environ.get("MORPHEUSWIRE_OWNER_USER_ID")) or None,
             team_id=os.environ.get("MORPHEUSWIRE_CURRENT_TEAM_ID") or None,
             run_id=os.environ.get("MORPHEUSWIRE_CURRENT_RUN_ID") or PIPELINE_RUN_ID,
-            phase=os.environ.get("MORPHEUSWIRE_CURRENT_PHASE") or "pipeline_boot",
+            phase=os.environ.get("MORPHEUSWIRE_CURRENT_PHASE") or os.environ.get("MORPHEUSWIRE_PHASE") or "pipeline_boot",
         )
+        # Orchestrator is a short-lived subprocess: install the drain loop so
+        # token_usage rows actually flush to Supabase (and Admin Console cost
+        # panels) instead of dying with the process when only create_task is used.
+        install_usage_tracker()
     except Exception as _exc:
         _PIPELINE_LOGGER.warning("Usage tracking context setup failed: %s", _exc, exc_info=True)
+
+    # Location spectrum + solid-lit previs + frame cam packing standards.
+    # Applied once at boot so Phase 4/5 and handlers share the same defaults
+    # after deploy to dev without requiring operator env flags.
+    try:
+        from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
+
+        _std = ensure_pipeline_visual_standards()
+        log(
+            "Visual standards: "
+            f"grid={_std.get('MORPHEUSWIRE_LOCATION_GRID_MODE')} "
+            f"loc_previs={_std.get('MORPHEUSWIRE_LOCATION_PREVIS')} "
+            f"density={_std.get('MORPHEUSWIRE_LOCATION_PROMPT_DENSITY')} "
+            f"spatial={_std.get('MORPHEUSWIRE_SPATIAL_BACKEND')}"
+        )
+    except Exception as _exc:
+        _PIPELINE_LOGGER.warning("Visual standards setup failed: %s", _exc, exc_info=True)
+
     if LIVE_MODE:
         log("Live mode enabled — long-running batch phases will stream progress", CYAN)
 
@@ -965,9 +988,42 @@ def main() -> None:
     pipeline_timer = Timer()
     phase_timers: dict[str, Timer] = {}
 
+    # Local-first shadow ledger.  This never participates in claims or leases;
+    # pipeline_jobs remains the sole execution authority.  The UI-side local
+    # launcher sets MORPHEUSWIRE_WORKFLOW_LEDGER=shadow by default, while
+    # direct/hosted runs remain opt-in through the exact three-value flag.
+    workflow_ledger = create_local_workflow_ledger(
+        PROJECT_DIR,
+        run_id=PIPELINE_RUN_ID,
+        project_id=(os.environ.get("MORPHEUSWIRE_CURRENT_PROJECT_ID") or args.project),
+    )
+    if workflow_ledger is not None and not workflow_ledger.safe_start_run(
+        dry_run=dry_run,
+        start_phase=only_phase if only_phase is not None else 0,
+        end_phase=only_phase if only_phase is not None else (7 if through_phase is None else through_phase),
+        only_phase=only_phase,
+        job_id=os.environ.get("MORPHEUSWIRE_CURRENT_RUN_ID", ""),
+        metadata={
+            "resume": bool(args.resume),
+            "skeletonOnly": bool(SKELETON_ONLY_MODE),
+            "live": bool(LIVE_MODE),
+        },
+    ):
+        workflow_ledger = None
+
     # Start and verify server (needed even for single-phase runs -- pipeline skills call it)
-    start_server(dry_run)
-    wait_for_server(dry_run)
+    try:
+        start_server(dry_run)
+        wait_for_server(dry_run)
+    except BaseException as exc:
+        if workflow_ledger is not None:
+            workflow_ledger.safe_finish_run(
+                status="failed",
+                duration_seconds=pipeline_timer.elapsed(),
+                error=exc,
+            )
+            workflow_ledger.safe_export_report()
+        raise
 
     export_path: str | None = None
 
@@ -982,19 +1038,87 @@ def main() -> None:
         )
         if through_phase is not None and start_phase > through_phase:
             log_ok(f"Phases through {through_phase} are already complete — nothing to resume.")
+            if workflow_ledger is not None:
+                workflow_ledger.safe_update_run_scope(
+                    start_phase=start_phase,
+                    end_phase=through_phase,
+                    only_phase=only_phase,
+                )
+                workflow_ledger.safe_finish_run(
+                    status="skipped",
+                    duration_seconds=pipeline_timer.elapsed(),
+                    metadata={"reason": "requested_phases_already_complete"},
+                )
+                workflow_ledger.safe_export_report()
             stop_server()
             return
         if start_phase >= 8:
             log_ok("All phases already complete — nothing to resume.")
+            if workflow_ledger is not None:
+                workflow_ledger.safe_update_run_scope(
+                    start_phase=start_phase,
+                    end_phase=7,
+                    only_phase=only_phase,
+                )
+                workflow_ledger.safe_finish_run(
+                    status="skipped",
+                    duration_seconds=pipeline_timer.elapsed(),
+                    metadata={"reason": "pipeline_already_complete"},
+                )
+                workflow_ledger.safe_export_report()
             stop_server()
             return
         log(f"Resuming from phase {start_phase} ({PHASE_NAMES.get(start_phase, '?')})")
     end_phase = 7 if through_phase is None else through_phase
+    if workflow_ledger is not None:
+        workflow_ledger.safe_update_run_scope(
+            start_phase=only_phase if only_phase is not None else start_phase,
+            end_phase=only_phase if only_phase is not None else end_phase,
+            only_phase=only_phase,
+        )
 
     def _run_phase(n: int) -> str | None:
         """Run phase n. Returns export path for phase 7, else None."""
         phase_label = _phase_label(n)
         os.environ[PHASE_ENV] = phase_label
+        # Keep usage-context phase in lockstep so token_usage.metadata.phase
+        # (and Admin Console cost-by-stage) attribute to the live phase, not
+        # the boot-time "pipeline_boot" sticky value.
+        try:
+            from core.usage_tracking import set_current_context
+            set_current_context(phase=phase_label)
+        except Exception:
+            pass
+        ledger_stage = (
+            workflow_ledger.safe_begin_stage(
+                n,
+                metadata={
+                    "telemetryPhase": phase_label,
+                    "dryRun": bool(dry_run),
+                    "onlyPhase": only_phase,
+                },
+            )
+            if workflow_ledger is not None
+            else None
+        )
+
+        def _commit_stage_2_handoff() -> None:
+            if dry_run or n != 2:
+                return
+            if workflow_ledger is None or ledger_stage is None:
+                if os.getenv("MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED") == "1":
+                    raise RuntimeError(
+                        "Stage 2 transactional commit requires MORPHEUSWIRE_WORKFLOW_LEDGER=shadow"
+                    )
+                return
+            from pipeline.kernel.transactional_stage import commit_existing_stage_outputs
+
+            commit = commit_existing_stage_outputs(workflow_ledger, ledger_stage)
+            log_ok(
+                "Stage 2 transaction committed: "
+                f"fence={commit.fence_version}, artifacts={len(commit.artifacts)}, "
+                f"contract={commit.contract_hash[:12]}"
+            )
         emit_event(
             PROJECT_DIR,
             event="phase_started",
@@ -1007,6 +1131,15 @@ def main() -> None:
                 reusable, issues = _phase_reuse_status(n, PROJECT_DIR)
                 if reusable:
                     log_ok(f"Skipping phase {n} — existing outputs are intact and reusable")
+                    if n == 2 and not dry_run:
+                        from pipeline.contracts.stage2_bundle import publish_stage2_bundle
+
+                        bundle = publish_stage2_bundle(PROJECT_DIR, run_id=PIPELINE_RUN_ID)
+                        log_ok(
+                            "Published Stage 2 handoff before reuse: "
+                            f"contract={bundle.stage_contract_hash[:12]}"
+                        )
+                        _commit_stage_2_handoff()
                     emit_event(
                         PROJECT_DIR,
                         event="phase_skipped",
@@ -1037,6 +1170,14 @@ def main() -> None:
                     next_phase = n + 1
                     if next_phase <= 7:
                         advance_phase(n, next_phase, dry_run)
+                    if workflow_ledger is not None:
+                        workflow_ledger.safe_finish_stage(
+                            ledger_stage,
+                            status="skipped",
+                            skip_reason="existing_outputs_reusable",
+                            issues=[],
+                        )
+                        workflow_ledger.safe_export_report()
                     return None
                 log_warn(
                     f"Re-running phase {n} to heal incomplete artifacts: "
@@ -1050,7 +1191,20 @@ def main() -> None:
                 dry_run=dry_run,
                 phase_timers=phase_timers,
             )
+            _commit_stage_2_handoff()
+            if n == 2 and not dry_run:
+                # The project lifecycle marker advances only after the fenced,
+                # content-addressed Stage 2 commit is authoritative.
+                advance_phase(2, 3, dry_run)
             if n == 7:
+                if workflow_ledger is not None:
+                    workflow_ledger.safe_finish_stage(
+                        ledger_stage,
+                        status="completed",
+                        issues=[],
+                        diagnostics={"exportPath": result},
+                    )
+                    workflow_ledger.safe_export_report()
                 emit_event(
                     PROJECT_DIR,
                     event="phase_completed",
@@ -1059,7 +1213,14 @@ def main() -> None:
                     details={"phase_number": n, "phase_name": PHASE_NAMES.get(n, str(n))},
                 )
                 return result
-        except Exception as exc:
+        except BaseException as exc:
+            if workflow_ledger is not None:
+                workflow_ledger.safe_finish_stage(
+                    ledger_stage,
+                    status="failed",
+                    error=exc,
+                )
+                workflow_ledger.safe_export_report()
             emit_event(
                 PROJECT_DIR,
                 event="phase_failed",
@@ -1073,6 +1234,22 @@ def main() -> None:
                 },
             )
             raise
+
+        quality_issues: list[str] = []
+        if not dry_run and n in (1, 2, 3, 4, 5, 6) and not (SKELETON_ONLY_MODE and n == 1):
+            try:
+                reusable, quality_issues = _phase_reuse_status(n, PROJECT_DIR)
+                if reusable:
+                    quality_issues = []
+            except Exception as exc:
+                quality_issues = [f"post-stage quality check failed: {type(exc).__name__}: {exc}"]
+        if workflow_ledger is not None:
+            workflow_ledger.safe_finish_stage(
+                ledger_stage,
+                status="completed",
+                issues=quality_issues,
+            )
+            workflow_ledger.safe_export_report()
 
         emit_event(
             PROJECT_DIR,
@@ -1115,7 +1292,7 @@ def main() -> None:
             # Full or resumed pipeline — run from start_phase through end_phase
             for phase_num in range(start_phase, end_phase + 1):
                 export_path = _run_phase(phase_num)
-    except Exception as exc:
+    except BaseException as exc:
         # Emit a structured pipeline_failed event with the exception class +
         # message so Railway log aggregation can classify failures without
         # parsing free-text stack traces. The traceback still goes to stderr
@@ -1134,6 +1311,14 @@ def main() -> None:
                 "only_phase": only_phase,
             },
         )
+        if workflow_ledger is not None:
+            workflow_ledger.safe_finish_run(
+                status="failed",
+                duration_seconds=pipeline_timer.elapsed(),
+                error=exc,
+                metadata={"startPhase": start_phase, "endPhase": end_phase, "onlyPhase": only_phase},
+            )
+            workflow_ledger.safe_export_report()
         raise
 
     finally:
@@ -1159,6 +1344,13 @@ def main() -> None:
             },
         },
     )
+    if workflow_ledger is not None:
+        workflow_ledger.safe_finish_run(
+            status="completed",
+            duration_seconds=pipeline_timer.elapsed(),
+            metadata={"exportPath": export_path},
+        )
+        workflow_ledger.safe_export_report()
     print_summary(pipeline_timer, phase_timers, export_path)
 
 

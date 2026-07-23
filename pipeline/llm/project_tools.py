@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import base64
+import hashlib
 import mimetypes
 import os
 import re
 import shlex
 import shutil
 import subprocess
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -31,6 +33,7 @@ from web.workspace_api import (
     patch_graph_node,
     write_context_review_from_graph,
 )
+from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
 from pipeline.video_prompt_projection import build_video_request_projection
 from .xai_client import SyncXAIClient, build_prompt_cache_key
 
@@ -191,6 +194,12 @@ def _format_storyboard_edit_prompt(value: Any) -> str:
 
 
 _MUTATING_PROJECT_TOOLS = {
+    "graph_write",
+    "graph_add",
+    "graph_delete",
+    "plan_commit",
+    "approve",
+    "upload_request",
     "update_graph_node",
     "update_graph_nodes",
     "update_manifest_frame_blocks",
@@ -228,6 +237,172 @@ _MUTATING_PROJECT_TOOLS = {
     # Composite workflow: entity reference refresh + frame propagation
     "update_entity_reference_and_propagate",
 }
+
+
+def _morpheus_operation_tool_specs() -> list[dict[str, Any]]:
+    """Stable operation names used by the Morpheus conversational surface.
+
+    These are deliberately thin contracts over the existing project tools and
+    workflow services. Keeping the names stable lets the prompt library and a
+    future MCP adapter use one operation vocabulary without removing the older
+    granular names used by current projects.
+    """
+    return [
+        {
+            "type": "function",
+            "name": "graph_read",
+            "description": "Read one graph node or a bounded graph collection through the validated graph API.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string"},
+                    "node_id": {"type": "string"},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["node_type"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "graph_search",
+            "description": "Search graph nodes, frame text, and relations without mutating the project.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "node_type": {"type": "string"},
+                    "max_results": {"type": "integer", "minimum": 1},
+                },
+                "required": ["query"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "graph_write",
+            "description": "Submit validated graph patch operations; application requires plan_commit confirmation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "operation": {"type": "object"},
+                    "expected_graph_hash": {"type": "string"},
+                    "idempotency_key": {"type": "string"},
+                },
+                "required": ["operation"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "graph_add",
+            "description": "Propose creation of one validated cast, location, or prop graph node.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "data": {"type": "object"},
+                },
+                "required": ["node_type", "data"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "graph_delete",
+            "description": "Propose deletion of one validated cast, location, or prop graph node.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "node_type": {"type": "string", "enum": ["cast", "location", "prop"]},
+                    "node_id": {"type": "string"},
+                },
+                "required": ["node_type", "node_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "source_excerpt",
+            "description": "Read an exact excerpt from a project's frozen normalized source document.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "document_id": {"type": "string"},
+                    "start": {"type": "integer", "minimum": 0},
+                    "end": {"type": "integer", "minimum": 0},
+                    "excerpt": {"type": "string"},
+                },
+                "required": ["document_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "plan_preview",
+            "description": "Resolve targets and estimate the downstream impact of a proposed operation without mutation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "request": {"type": "string"},
+                    "target_refs": {"type": "array", "items": {"type": "string"}},
+                    "operation": {"type": "object"},
+                },
+                "required": ["target_refs"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "plan_commit",
+            "description": "Apply a previously previewed operation only after explicit confirmation and hash validation.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "preview_id": {"type": "string"},
+                    "idempotency_key": {"type": "string"},
+                    "confirmed": {"type": "boolean"},
+                },
+                "required": ["preview_id", "idempotency_key", "confirmed"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "job_status",
+            "description": "Read normalized status for a background operation or pipeline job.",
+            "parameters": {
+                "type": "object",
+                "properties": {"job_id": {"type": "string"}},
+                "required": ["job_id"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "phase_state",
+            "description": "Read the graph-derived active phase, gate, progress, and blocking state.",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+        },
+        {
+            "type": "function",
+            "name": "approve",
+            "description": "Approve a workflow gate through the authoritative approval service and ledger.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "gate": {"type": "string"},
+                    "idempotency_key": {"type": "string"},
+                },
+                "required": ["gate", "idempotency_key"],
+            },
+        },
+        {
+            "type": "function",
+            "name": "upload_request",
+            "description": "Validate a media-upload target and return the existing authenticated upload route and requirements.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target_type": {"type": "string"},
+                    "target_id": {"type": "string"},
+                    "media_kind": {"type": "string"},
+                },
+                "required": ["target_type", "target_id"],
+            },
+        },
+    ]
 
 
 def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool = True) -> list[dict[str, Any]]:
@@ -1212,6 +1387,7 @@ def build_project_tools(*, allow_raw_writes: bool = False, allow_mutations: bool
     # below — read tools stay regardless.
     from pipeline.llm.media_tools_agent import build_media_tools_agent_tools
     tools.extend(build_media_tools_agent_tools())
+    tools.extend(_morpheus_operation_tool_specs())
     if not allow_mutations:
         tools = [tool for tool in tools if str(tool.get("name") or "") not in _MUTATING_PROJECT_TOOLS]
     return tools
@@ -1228,6 +1404,8 @@ def make_project_tool_executor(
     project_root = project_root.resolve()
     repo_root = repo_root.resolve()
     skills_dir = skills_dir.resolve()
+    preview_store: dict[str, dict[str, Any]] = {}
+    idempotency_results: dict[str, str] = {}
 
     def _resolve_read_path(raw_path: str) -> Path:
         if not raw_path:
@@ -1282,6 +1460,44 @@ def make_project_tool_executor(
         if not store.exists():
             raise FileNotFoundError("narrative graph not found")
         return store.load()
+
+    def _authoritative_graph_payload() -> dict[str, Any]:
+        graph_v5 = load_graph_v5(project_root)
+        if is_direct_graph(graph_v5):
+            return graph_v5
+        return _load_graph_store().model_dump(mode="json")
+
+    def _graph_content_hash() -> str:
+        payload = json.dumps(
+            _authoritative_graph_payload(),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def _record_operation_event(event_type: str, details: dict[str, Any]) -> None:
+        """Best-effort operation audit using the existing workflow ledger run."""
+        try:
+            from pipeline.kernel.workflow_ledger import LEDGER_REL_PATH, LocalWorkflowLedger
+
+            db_path = project_root / LEDGER_REL_PATH
+            if not db_path.is_file():
+                return
+            import sqlite3
+
+            with sqlite3.connect(str(db_path), timeout=5.0) as connection:
+                row = connection.execute(
+                    "SELECT run_id FROM pipeline_runs ORDER BY started_at DESC LIMIT 1"
+                ).fetchone()
+            if row:
+                LocalWorkflowLedger(
+                    project_root,
+                    run_id=str(row[0]),
+                    project_id=project_root.name,
+                ).record_event(event_type, details=details)
+        except Exception:  # noqa: BLE001 - audit must not block the operation surface
+            logging.getLogger(__name__).debug("morpheus_operation_event_failed", exc_info=True)
 
     def _project_relative(path: Path) -> str:
         return path.resolve().relative_to(project_root).as_posix()
@@ -2750,11 +2966,46 @@ def make_project_tool_executor(
         filters: dict[str, Any] | None = None,
         max_results: int | None = None,
     ) -> str:
-        store = GraphStore(project_root)
-        if not store.exists():
-            raise FileNotFoundError("narrative graph not found")
-        graph = store.load()
-        results = query_graph(graph, node_type, filters or None)
+        graph_v5 = load_graph_v5(project_root)
+        if is_direct_graph(graph_v5):
+            normalized_type = str(node_type or "").strip().lower().rstrip("s")
+            collection_name = dict(
+                event="events",
+                cast="cast",
+                location="locations",
+                sublocation="sublocations",
+                prop="props",
+                dialogue="dialogue",
+                scene="scenes",
+                beat="beats",
+                frame="frames",
+                clip="video_clips",
+                page="pages",
+            ).get(normalized_type)
+            if normalized_type in {"project", "world", "story", "spatial_world"}:
+                candidate = graph_v5.get(normalized_type)
+                results = [candidate] if isinstance(candidate, dict) else []
+            elif collection_name is not None:
+                results = [item for item in graph_v5.get(collection_name) or [] if isinstance(item, dict)]
+            else:
+                results = []
+
+            def matches(item: dict[str, Any]) -> bool:
+                for key, expected in (filters or {}).items():
+                    actual = item.get(key)
+                    if isinstance(actual, list):
+                        if expected not in actual and actual != expected:
+                            return False
+                    elif actual != expected:
+                        return False
+                return True
+
+            results = [item for item in results if matches(item)]
+        else:
+            store = GraphStore(project_root)
+            if not store.exists():
+                raise FileNotFoundError("narrative graph not found")
+            results = query_graph(store.load(), node_type, filters or None)
         if max_results:
             results = results[: max(1, int(max_results))]
         return json.dumps(results, ensure_ascii=False, indent=2)
@@ -2765,8 +3016,7 @@ def make_project_tool_executor(
         return json.dumps(context, ensure_ascii=False, indent=2, default=str)
 
     def _get_full_graph_snapshot(max_chars: int | None = None) -> str:
-        graph = _load_graph_store()
-        payload = json.dumps(graph.model_dump(mode="json"), ensure_ascii=False, indent=2)
+        payload = json.dumps(_authoritative_graph_payload(), ensure_ascii=False, indent=2)
         limit = max_chars or 200000
         if len(payload) > limit:
             payload = payload[:limit] + "\n...TRUNCATED..."
@@ -3255,6 +3505,290 @@ def make_project_tool_executor(
             indent=2,
         )
 
+    def _graph_read(node_type: str, node_id: str | None = None, max_results: int | None = None) -> str:
+        if node_id:
+            normalized = str(node_type or "").strip().lower().rstrip("s")
+            collections = {
+                "event": "event" + "s",
+                "cast": "cast",
+                "location": "locations",
+                "prop": "props",
+                "scene": "scenes",
+                "beat": "beats",
+                "frame": "frames",
+                "dialogue": "dialogue",
+            }
+            payload = _authoritative_graph_payload()
+            collection = payload.get(collections.get(normalized, normalized))
+            candidates = collection.values() if isinstance(collection, dict) else collection or []
+            id_keys = {"id", f"{normalized}_id", "node_id"}
+            for candidate in candidates:
+                if isinstance(candidate, dict) and str(next((candidate.get(key) for key in id_keys if candidate.get(key)), "")) == str(node_id):
+                    return json.dumps(candidate, ensure_ascii=False, indent=2)
+            raise FileNotFoundError(f"graph node not found: {node_type}:{node_id}")
+        return _query_graph_database(node_type, max_results=max_results)
+
+    def _graph_search(query: str, node_type: str | None = None, max_results: int | None = None) -> str:
+        needle = str(query or "").strip().lower()
+        if not needle:
+            raise ValueError("query is required")
+        types = [str(node_type).strip()] if node_type else [
+            "cast", "location", "prop", "scene", "beat", "frame", "dialogue"
+        ]
+        matches: list[dict[str, Any]] = []
+        for current_type in types:
+            try:
+                rows = json.loads(_query_graph_database(current_type))
+            except Exception:
+                rows = []
+            if not isinstance(rows, list):
+                rows = [rows] if isinstance(rows, dict) else []
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                haystack = json.dumps(row, ensure_ascii=False, sort_keys=True).lower()
+                if needle in haystack:
+                    matches.append({"node_type": current_type, "node": row})
+        if max_results:
+            matches = matches[: max(1, int(max_results))]
+        return json.dumps({"query": query, "matches": matches}, ensure_ascii=False, indent=2)
+
+    def _source_excerpt(
+        document_id: str,
+        start: int | None = None,
+        end: int | None = None,
+        excerpt: str | None = None,
+    ) -> str:
+        index_path = project_root / "source_files" / "source_index.json"
+        try:
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise FileNotFoundError("source index not found") from exc
+        record = (index.get("documents") or {}).get(str(document_id))
+        if not isinstance(record, dict):
+            raise FileNotFoundError(f"source document not found: {document_id}")
+        normalized_path = str(record.get("normalized_path") or "").replace("\\", "/")
+        path = _resolve_read_path(normalized_path)
+        text_value = path.read_text(encoding="utf-8")
+        if excerpt:
+            needle = str(excerpt)
+            start_offset = text_value.find(needle)
+            if start_offset < 0:
+                raise ValueError("excerpt is not present in normalized source")
+            end_offset = start_offset + len(needle)
+        else:
+            start_offset = max(0, int(start or 0))
+            end_offset = len(text_value) if end is None else int(end)
+        if end_offset < start_offset or end_offset > len(text_value):
+            raise ValueError("source excerpt bounds are invalid")
+        value = text_value[start_offset:end_offset]
+        return json.dumps(
+            {
+                "document_id": document_id,
+                "normalized_sha256": record.get("normalized_sha256") or "",
+                "start": start_offset,
+                "end": end_offset,
+                "excerpt": value,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _plan_preview(
+        request: str = "",
+        target_refs: list[str] | None = None,
+        operation: dict[str, Any] | None = None,
+    ) -> str:
+        refs = [str(item).strip() for item in (target_refs or []) if str(item).strip()]
+        try:
+            resolved = json.loads(_plan_edit(request=request, target_refs=refs))
+        except Exception as exc:  # noqa: BLE001 - preview should report unresolved targets
+            resolved = {"target_refs": refs, "resolved_frame_ids": [], "missing_refs": [str(exc)]}
+        preview_id = "preview_" + uuid.uuid4().hex[:16]
+        operation_payload = dict(operation or {})
+        current_graph_hash = _graph_content_hash()
+        expected_graph_hash = str(operation_payload.get("expected_graph_hash") or "").strip()
+        if expected_graph_hash and expected_graph_hash != current_graph_hash:
+            raise ValueError("expected_graph_hash does not match the current graph")
+        affected_ids = list(dict.fromkeys([
+            *(str(item) for item in resolved.get("resolved_frame_ids") or []),
+            *(str(item) for item in operation_payload.get("target_ids") or []),
+        ]))
+        payload = {
+            "preview_id": preview_id,
+            "project_id": project_root.name,
+            "graph_content_hash": current_graph_hash,
+            "request": str(request or ""),
+            "target_refs": refs,
+            "resolved_frame_ids": resolved.get("resolved_frame_ids") or [],
+            "missing_refs": resolved.get("missing_refs") or [],
+            "affected_ids": affected_ids,
+            "operation": operation_payload,
+            "estimated_provider_calls": int(operation_payload.get("estimated_provider_calls") or (1 if operation_payload else 0)),
+            "estimated_asset_count": len(affected_ids),
+            "estimated_cost_units": operation_payload.get("estimated_cost_units"),
+            "status": "ready" if not resolved.get("missing_refs") else "needs_review",
+        }
+        preview_store[preview_id] = payload
+        _record_operation_event("morpheus_plan_preview", {"preview_id": preview_id, "affected_ids": affected_ids})
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
+    def _apply_operation(operation: dict[str, Any]) -> str:
+        kind = str(operation.get("kind") or operation.get("type") or "").strip().lower()
+        if kind in {"update_graph_node", "graph_write"}:
+            patches = operation.get("patches")
+            if isinstance(patches, list):
+                return _update_graph_nodes(patches, verify=True)
+            return _update_graph_node(
+                str(operation.get("node_type") or ""),
+                str(operation.get("node_id") or ""),
+                dict(operation.get("updates") or {}),
+            )
+        if kind in {"create_graph_node", "graph_add"}:
+            return _create_graph_node(str(operation.get("node_type") or ""), dict(operation.get("data") or {}))
+        if kind in {"delete_graph_node", "graph_delete"}:
+            return _delete_graph_node(str(operation.get("node_type") or ""), str(operation.get("node_id") or ""))
+        raise ValueError(f"unsupported plan operation: {kind or 'missing kind'}")
+
+    def _plan_commit(preview_id: str, idempotency_key: str, confirmed: bool) -> str:
+        if not confirmed:
+            raise PermissionError("plan_commit requires explicit confirmed=true")
+        key = str(idempotency_key or "").strip()
+        if not key:
+            raise ValueError("idempotency_key is required")
+        if key in idempotency_results:
+            return idempotency_results[key]
+        preview = preview_store.get(str(preview_id or "").strip())
+        if not preview:
+            raise KeyError("preview not found or expired")
+        current_hash = _graph_content_hash()
+        if current_hash != preview.get("graph_content_hash"):
+            raise ValueError("graph changed after preview; create a new plan_preview")
+        operation = dict(preview.get("operation") or {})
+        result = json.loads(_apply_operation(operation)) if operation else {"applied": False, "detail": "preview had no mutation operation"}
+        payload = {
+            "committed": bool(operation),
+            "preview_id": preview_id,
+            "idempotency_key": key,
+            "graph_content_hash_before": current_hash,
+            "result": result,
+        }
+        encoded = json.dumps(payload, ensure_ascii=False, indent=2)
+        idempotency_results[key] = encoded
+        _record_operation_event("morpheus_plan_commit", {"preview_id": preview_id, "idempotency_key": key})
+        return encoded
+
+    def _job_status(job_id: str) -> str:
+        payload = json.loads(_get_operation_status(job_id))
+        if not payload.get("found"):
+            try:
+                import asyncio
+                from persistence import get_pipeline_jobs_persistence
+
+                persistence = get_pipeline_jobs_persistence()
+                getter = getattr(persistence, "get_pipeline_job", None) if persistence is not None else None
+                row = asyncio.run(getter(project_root.name, str(job_id))) if getter else None
+                if row:
+                    job_payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+                    payload = {
+                        "found": True,
+                        "status": row.get("status"),
+                        "progress": job_payload.get("progress") or row.get("progress") or 0,
+                        "message": job_payload.get("message") or row.get("message") or "",
+                        "result": job_payload.get("result") or row.get("result"),
+                        "error": row.get("error") or job_payload.get("error"),
+                    }
+            except Exception:  # noqa: BLE001 - job polling remains best-effort
+                logging.getLogger(__name__).debug("pipeline_job_status_unavailable", exc_info=True)
+        return json.dumps(
+            {
+                "job_id": job_id,
+                "found": bool(payload.get("found")),
+                "status": payload.get("status") or "unknown",
+                "progress": payload.get("progress") or 0,
+                "message": payload.get("message") or payload.get("detail") or "",
+                "result": payload.get("result"),
+                "failure": payload.get("error") or payload.get("failure"),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _phase_state() -> str:
+        from web.workspace_progress_v5 import ensemble_runtime_progress
+        from web.workspace_state import load_workspace_state
+
+        state = load_workspace_state(project_root)
+        progress = ensemble_runtime_progress(project_root, dict(state.get("approvals") or {}))
+        if progress is None:
+            return json.dumps({"project_id": project_root.name, "status": "unknown"}, indent=2)
+        return json.dumps(
+            {
+                "project_id": project_root.name,
+                **progress,
+                "approvals": dict(state.get("approvals") or {}),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+
+    def _approve(gate: str, idempotency_key: str) -> str:
+        normalized_gate = str(gate or "").strip().lower()
+        key = str(idempotency_key or "").strip()
+        if not normalized_gate or not key:
+            raise ValueError("gate and idempotency_key are required")
+        if key in idempotency_results:
+            return idempotency_results[key]
+        from web.sidecar_identity_context import current_request_user_ctx
+
+        actor = current_request_user_ctx()
+        if os.getenv("RAILWAY_ENVIRONMENT_NAME") and not str(actor.get("id") or "").strip():
+            raise PermissionError("authenticated actor is required for workflow approval")
+        import asyncio
+        from web.sidecar_app import _continue_workflow_gate
+
+        result = asyncio.run(_continue_workflow_gate(project_root.name, normalized_gate))
+        payload = json.dumps(
+            {"approved": True, "gate": normalized_gate, "idempotency_key": key, "actor_id": actor.get("id") or "", "workspace": result},
+            ensure_ascii=False,
+            indent=2,
+        )
+        idempotency_results[key] = payload
+        _record_operation_event("morpheus_approval", {"gate": normalized_gate, "actor_id": actor.get("id") or ""})
+        return payload
+
+    def _upload_request(target_type: str, target_id: str, media_kind: str | None = None) -> str:
+        kind = str(target_type or "").strip().lower()
+        target = str(target_id or "").strip()
+        if not kind or not target:
+            raise ValueError("target_type and target_id are required")
+        if kind in {"cast", "location", "prop", "entity"}:
+            entity_type = kind if kind != "entity" else "entity"
+            if kind != "entity" and get_graph_node(project_root, entity_type, target) is None:
+                raise FileNotFoundError(f"graph node not found: {entity_type}:{target}")
+            route = f"/api/projects/{project_root.name}/entities/{target}/upload"
+        elif kind in {"cover", "project"}:
+            route = f"/api/projects/{project_root.name}/cover"
+        elif kind in {"frame", "storyboard"}:
+            route = f"/api/projects/{project_root.name}/storyboard/{target}/upload"
+        elif kind == "timeline":
+            route = f"/api/projects/{project_root.name}/timeline/{target}/upload"
+        else:
+            raise ValueError("unsupported upload target_type")
+        request_id = "upload_" + uuid.uuid4().hex[:16]
+        payload = {
+            "request_id": request_id,
+            "target_type": kind,
+            "target_id": target,
+            "media_kind": str(media_kind or "image"),
+            "method": "POST",
+            "route": route,
+            "requirements": {"content_type": "image/*", "binary_upload": True},
+            "graph_mutation": False,
+        }
+        _record_operation_event("morpheus_upload_request", {"request_id": request_id, "target_type": kind, "target_id": target})
+        return json.dumps(payload, ensure_ascii=False, indent=2)
+
     def _ledger_record(tool_name: str, target_ids: list[str], result_json: str) -> str:
         """Append a compact ledger entry for a graph/manifest mutation and return
         the original tool result JSON unchanged."""
@@ -3504,10 +4038,9 @@ def make_project_tool_executor(
                 ),
             }, ensure_ascii=False, indent=2)
         except httpx.HTTPStatusError as exc:
-            detail = exc.response.text[:500] if exc.response is not None else str(exc)
             return json.dumps({
                 "ok": False,
-                "error": f"Internal API call {route} failed with HTTP {exc.response.status_code}: {detail}",
+                "error": f"Internal API call {route} failed with HTTP {exc.response.status_code}.",
             }, ensure_ascii=False, indent=2)
 
     def _generate_image_with_nanobanana(
@@ -3686,24 +4219,46 @@ def make_project_tool_executor(
         response["cast_id"] = cast_id
         return json.dumps(response, ensure_ascii=False, indent=2)
 
-    def _refresh_location_direction_cells(location_id: str) -> dict[str, Any]:
-        """Re-cut cardinal cells from the grid primary and re-point frames.
+    def _refresh_location_view_cells(location_id: str) -> dict[str, Any]:
+        """Re-cut the active grid layout from the primary and re-point frames.
 
         EVERY path that changes locations/primary/{id}.png must run this:
-        the per-frame resolver serves locations/variants/{id}_{facing}.png,
-        so a changed primary otherwise leaves frames on stale cells (or
-        quartering a non-grid primary into garbage crops). The cut also
+        the per-frame resolver serves locations/variants/{id}_{view}.png,
+        so a changed primary otherwise leaves frames on stale cells. The cut also
         rewrites the {id}.grid.json provenance sidecar the resolver checks.
         """
-        from pipeline.handlers.location_grid import extract_directional_location_variants
+        from media.paths import location_grid_provenance_path
+        from pipeline.handlers.location_grid import extract_location_variants
+        from pipeline.spatial.location_contract import infer_location_grid_mode
 
-        summary: dict[str, Any] = {"cells_recut": [], "frames_repointed": 0}
+        summary: dict[str, Any] = {
+            "cells_recut": [],
+            "frames_repointed": 0,
+            "grid_mode": "",
+        }
         grid_primary = project_root / "locations" / "primary" / f"{location_id}.png"
         if not grid_primary.exists():
             summary["note"] = "grid primary missing; cells not re-cut"
             return summary
+        provenance = project_root / location_grid_provenance_path(location_id)
+        persisted_mode = ""
+        persisted_cells: list[str] = []
+        if provenance.exists():
+            try:
+                metadata = json.loads(provenance.read_text(encoding="utf-8")) or {}
+                persisted_mode = str(metadata.get("grid_mode") or "")
+                persisted_cells = [str(key) for key in metadata.get("cells") or []]
+            except Exception:  # noqa: BLE001 - a fresh cut rewrites bad provenance
+                pass
+        mode = infer_location_grid_mode(
+            persisted_mode=persisted_mode,
+            variant_keys=persisted_cells,
+        )
+        summary["grid_mode"] = mode
         try:
-            variants = extract_directional_location_variants(grid_primary, location_id)
+            variants = extract_location_variants(
+                grid_primary, location_id, grid_mode=mode
+            )
         except Exception as exc:  # noqa: BLE001 - cut is best-effort
             summary["note"] = f"cell re-cut failed: {exc}"
             return summary
@@ -3712,15 +4267,15 @@ def make_project_tool_executor(
             store = GraphStore(project_root)
             if store.exists():
                 from pipeline.graph.runtime_state import (
-                    mark_location_direction_variant_asset,
+                    mark_location_view_variant_asset,
                     refresh_frame_location_media_paths,
                 )
 
                 graph = store.load()
                 stamped = False
-                for direction in variants.keys():
+                for view_key in variants.keys():
                     try:
-                        if mark_location_direction_variant_asset(graph, location_id, direction):
+                        if mark_location_view_variant_asset(graph, location_id, view_key):
                             stamped = True
                     except Exception:  # noqa: BLE001 - one bad variant must not break the rest
                         continue
@@ -3730,10 +4285,10 @@ def make_project_tool_executor(
                     store.save(graph)
         except Exception as exc:  # noqa: BLE001 - pointer refresh is additive
             summary["note"] = f"variant/pointer refresh incomplete: {exc}"
-        for direction in variants.keys():
+        for view_key in variants.keys():
             mark_project_file_change(
                 project_root,
-                f"locations/variants/{location_id}_{direction}.png",
+                f"locations/variants/{location_id}_{view_key}.png",
                 source="morpheus_location_cell_refresh",
             )
         return summary
@@ -3751,9 +4306,9 @@ def make_project_tool_executor(
         if force and output_abs.exists():
             output_abs.unlink()
 
-        # The primary IS the 2x2 directional grid: generate through the grid
+        # The primary IS the configured versioned grid (3x3 spectrum by default):
         # handler (same endpoint as Phase 4), never /internal/generate-frame —
-        # a flat image here poisons every cardinal cell cut from it.
+        # a flat image here poisons every view cell cut from it.
         grid_request: dict[str, Any] = {
             "prompt": prompt_payload.get("prompt") or "",
             "location_id": location_id,
@@ -3761,7 +4316,14 @@ def make_project_tool_executor(
             "output_format": output_abs.suffix.lstrip(".") or "png",
             "template_type": prompt_payload.get("template_type") or "exterior",
         }
-        for key in ("seed", "cardinal_views", "floorplan", "root_floorplan", "sub_anchor"):
+        for key in (
+            "seed",
+            "cardinal_views",
+            "floorplan",
+            "root_floorplan",
+            "sub_anchor",
+            "spatial_construct",
+        ):
             value = prompt_payload.get(key)
             if value:
                 grid_request[key] = value
@@ -3781,7 +4343,7 @@ def make_project_tool_executor(
             modified_by="morpheus_apply_mode",
         )
         mark_project_file_change(project_root, rel_output, source="morpheus_regenerate_location")
-        response["direction_cells"] = _refresh_location_direction_cells(location_id)
+        response["location_views"] = _refresh_location_view_cells(location_id)
         response["graph_image_path"] = rel_output
         response["prompt_path"] = _project_relative(prompt_path)
         response["location_id"] = location_id
@@ -3985,6 +4547,56 @@ def make_project_tool_executor(
             frame_id=kwargs.get("frame_id"),
         ),
         "get_operation_status": lambda **kwargs: _get_operation_status(kwargs["job_id"]),
+        "graph_read": lambda **kwargs: _graph_read(
+            kwargs["node_type"],
+            node_id=kwargs.get("node_id"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "graph_search": lambda **kwargs: _graph_search(
+            kwargs["query"],
+            node_type=kwargs.get("node_type"),
+            max_results=kwargs.get("max_results"),
+        ),
+        "graph_write": lambda **kwargs: _plan_preview(
+            request="graph_write",
+            target_refs=list(kwargs.get("operation", {}).get("target_refs") or []),
+            operation={
+                **dict(kwargs.get("operation") or {}),
+                "kind": "graph_write",
+                "expected_graph_hash": kwargs.get("expected_graph_hash"),
+                "idempotency_key": kwargs.get("idempotency_key"),
+            },
+        ),
+        "graph_add": lambda **kwargs: _plan_preview(
+            request="graph_add",
+            target_refs=[],
+            operation={"kind": "graph_add", "node_type": kwargs["node_type"], "data": kwargs["data"]},
+        ),
+        "graph_delete": lambda **kwargs: _plan_preview(
+            request="graph_delete",
+            target_refs=[],
+            operation={"kind": "graph_delete", "node_type": kwargs["node_type"], "node_id": kwargs["node_id"]},
+        ),
+        "source_excerpt": lambda **kwargs: _source_excerpt(
+            kwargs["document_id"],
+            start=kwargs.get("start"),
+            end=kwargs.get("end"),
+            excerpt=kwargs.get("excerpt"),
+        ),
+        "plan_preview": lambda **kwargs: _plan_preview(
+            request=kwargs.get("request") or "",
+            target_refs=kwargs.get("target_refs") or [],
+            operation=kwargs.get("operation"),
+        ),
+        "plan_commit": lambda **kwargs: _plan_commit(
+            kwargs["preview_id"], kwargs["idempotency_key"], bool(kwargs.get("confirmed")),
+        ),
+        "job_status": lambda **kwargs: _job_status(kwargs["job_id"]),
+        "phase_state": lambda **kwargs: _phase_state(),
+        "approve": lambda **kwargs: _approve(kwargs["gate"], kwargs["idempotency_key"]),
+        "upload_request": lambda **kwargs: _upload_request(
+            kwargs["target_type"], kwargs["target_id"], kwargs.get("media_kind"),
+        ),
         "get_graph_node": lambda **kwargs: _get_graph_node(kwargs["node_type"], kwargs["node_id"]),
         "update_manifest_frame_blocks": lambda **kwargs: _ledger_record(
             "update_manifest_frame_blocks",
@@ -4182,11 +4794,33 @@ def make_project_tool_executor(
         }
 
         # 1. Node property updates (description, state variant text, name...).
+        # Northstar edit tree: graph dirty is the single cascade authority.
+        node_before = get_graph_node(project_root, kind, target) or {}
         if updates:
             patch_graph_node(
                 project_root, kind, target, dict(updates), modified_by="morpheus_apply_mode"
             )
             report["steps"].append({"step": "update_node", "ok": True, "fields": sorted(updates)})
+            try:
+                from pipeline.graph.v5.invalidation import mark_dirty
+
+                if is_direct_graph(load_graph_v5(project_root)):
+                    mark_dirty(
+                        project_root,
+                        kind="entity",
+                        target_id=target,
+                        reason="morpheus_entity_edit",
+                        source="update_entity_reference_and_propagate",
+                    )
+                    report["steps"].append({"step": "mark_dirty", "ok": True, "target_id": target})
+            except Exception as dirty_exc:  # noqa: BLE001
+                report["steps"].append(
+                    {
+                        "step": "mark_dirty",
+                        "ok": False,
+                        "error": f"{type(dirty_exc).__name__}: {dirty_exc}"[:200],
+                    }
+                )
 
         # 2. Reference image refresh.
         new_ref_rel = ""
@@ -4269,18 +4903,61 @@ def make_project_tool_executor(
             new_ref_rel = str(node.get(pointer_field) or "").strip()
         report["reference_path"] = new_ref_rel
 
-        # 3. Scope: every frame showing the entity (optionally one state/scene).
-        frames_payload = json.loads(
-            _find_frames_with_entity(kind, target, scene_id=scene_id)
-        )
-        frames = list(frames_payload.get("frames") or [])
+        # 3. Scope: on direct-graph projects the authoritative scope is the
+        # graph-v5 dirty ledger (records planned by the node patch above,
+        # filtered to this entity's provenance). The entity sweep stays as
+        # the legacy-manifest fallback and as the safety net when the ledger
+        # carries no records for this entity.
+        direct_graph_model = None
+        matched_ids: list[str] = []
         wanted_state = str(state_tag or "").strip().lower()
-        if wanted_state:
-            frames = [
-                f for f in frames
-                if wanted_state in str(f.get("detail") or "").strip().lower()
-            ]
-        matched_ids = [str(f.get("frame_id")) for f in frames if f.get("frame_id")]
+        if is_direct_graph(load_graph_v5(project_root)):
+            from pipeline.graph.v5.invalidation import dirty_targets
+            from pipeline.graph.v5.models import NarrativeGraphV5
+
+            try:
+                direct_graph_model = NarrativeGraphV5.model_validate(
+                    load_graph_v5(project_root)
+                )
+            except Exception:  # noqa: BLE001 - fall back to the sweep on any load fault
+                direct_graph_model = None
+            if direct_graph_model is not None:
+                frame_records = dirty_targets(direct_graph_model, "frame")
+                # scene_id filters on the owning beat, matching the legacy
+                # sweep's beat-keyed scope contract. state_tag filters on the
+                # frame's state binding for this entity (mirroring the
+                # sweep's per-frame state semantics; locations bind no states
+                # and correctly match nothing).
+                scene_filter = str(scene_id or "").strip()
+                matched_ids = [
+                    frame.frame_id
+                    for frame in direct_graph_model.frames
+                    if frame.frame_id in frame_records
+                    and frame_records[frame.frame_id].source_id == target
+                    and (not scene_filter or frame.beat_id == scene_filter)
+                    and (
+                        not wanted_state
+                        or any(
+                            binding.entity_id == target
+                            and wanted_state in str(binding.state_id).strip().lower()
+                            for binding in frame.bound_states
+                        )
+                    )
+                ]
+        if matched_ids:
+            report["frame_scope_source"] = "graph_dirty_records"
+        else:
+            frames_payload = json.loads(
+                _find_frames_with_entity(kind, target, scene_id=scene_id)
+            )
+            frames = list(frames_payload.get("frames") or [])
+            if wanted_state:
+                frames = [
+                    f for f in frames
+                    if wanted_state in str(f.get("detail") or "").strip().lower()
+                ]
+            matched_ids = [str(f.get("frame_id")) for f in frames if f.get("frame_id")]
+            report["frame_scope_source"] = "entity_sweep_fallback"
         report["frames_matched"] = matched_ids
         scoped_ids = matched_ids[: max(0, int(max_frames))]
         report["frames_beyond_max"] = matched_ids[len(scoped_ids):]
@@ -4294,10 +4971,16 @@ def make_project_tool_executor(
         edit_handler = tool_map.get("edit_frame")
         if edit_handler is None:
             raise RuntimeError("edit_frame media tool is unavailable in this executor")
-        prompt = str(frame_edit_prompt or "").strip() or (
-            f"Update {target} in this frame to exactly match the attached reference image "
-            f"(the entity's current canonical look). Change nothing else about the composition."
-        )
+        prompt = str(frame_edit_prompt or "").strip()
+        if not prompt:
+            prompt = _default_propagation_prompt(
+                kind,
+                target,
+                node_before=node_before,
+                updates=updates,
+                reference_changed=bool(new_ref_rel)
+                and (bool(str(reference_edit_prompt or "").strip()) or regenerate_reference),
+            )
         edited: list[dict[str, Any]] = []
         failed: list[dict[str, Any]] = []
         for fid in scoped_ids:
@@ -4315,6 +4998,14 @@ def make_project_tool_executor(
                     if result.get("error"):
                         entry["failure"] = str(result["error"])
                 (edited if entry.get("committed") else failed).append(entry)
+                if entry.get("committed") and direct_graph_model is not None:
+                    # Converged consumer: a committed frame edit resolves that
+                    # frame's dirty record so a later dirty-scoped render does
+                    # not edit the same frame twice. The clip/page downstream
+                    # records stay for the video/pages lane.
+                    from pipeline.graph.v5.invalidation import clear_resolved_records
+
+                    clear_resolved_records(project_root, [("frame", fid)])
             except Exception as exc:  # noqa: BLE001 — keep sweeping, report at the end
                 failed.append({"frame_id": fid, "failure": f"{type(exc).__name__}: {exc}"})
         report["frames_edited"] = edited
@@ -4369,6 +5060,67 @@ def make_project_tool_executor(
         return json.dumps(result, ensure_ascii=False)
 
     return _execute
+
+
+def _brief_field_value(value: Any) -> str:
+    if isinstance(value, (dict, list)):
+        try:
+            text = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        except (TypeError, ValueError):
+            text = str(value)
+    else:
+        text = str(value if value is not None else "")
+    text = " ".join(text.split())
+    return (text[:157] + "...") if len(text) > 160 else (text or "unset")
+
+
+def _default_propagation_prompt(
+    kind: str,
+    entity_id: str,
+    *,
+    node_before: dict[str, Any],
+    updates: dict[str, Any] | None,
+    reference_changed: bool,
+) -> str:
+    """Canned per-frame edit prompt from the northstar preset catalogue.
+
+    replace_entity when the reference image changed; edit_textual_difference
+    when only node fields changed. Any preset fault falls back to the legacy
+    hardcoded prompt so the sweep never dies on prompt assembly.
+    """
+    from pipeline.ensemble.edit_presets import render_preset
+
+    entity_name = str(
+        node_before.get("name") or node_before.get("display_name") or entity_id
+    )
+    try:
+        if reference_changed:
+            prior = str(
+                node_before.get("description")
+                or node_before.get("appearance")
+                or entity_name
+            )
+            return render_preset(
+                "replace_entity",
+                prior_description=_brief_field_value(prior),
+                entity_name=entity_name,
+            )
+        if updates:
+            difference = "; ".join(
+                f"{field}: {_brief_field_value(node_before.get(field))} -> "
+                f"{_brief_field_value(value)}"
+                for field, value in sorted(updates.items())
+            )
+            return render_preset(
+                "edit_textual_difference", textual_difference=difference
+            )
+    except (KeyError, ValueError, OSError):
+        pass
+    del kind
+    return (
+        f"Update {entity_id} in this frame to exactly match the attached reference image "
+        f"(the entity's current canonical look). Change nothing else about the composition."
+    )
 
 
 def _is_within(path: Path, root: Path) -> bool:

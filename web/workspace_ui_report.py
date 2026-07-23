@@ -16,9 +16,37 @@ from web.workspace_state import (
     load_json,
     load_ui_events,
     load_workspace_state,
+    read_text,
     ui_phase_report_path,
 )
 from web.workspace_utils import _graph_registry, _safe_float, _safe_int
+
+
+def _count_frame_intent_frames(project_dir: Path) -> int:
+    """Count hermetic phase-1 frames from creative_output/frame_intent.json."""
+    payload = load_json(project_dir / "creative_output" / "frame_intent.json", {})
+    if not isinstance(payload, dict):
+        return 0
+    return sum(1 for key, value in payload.items() if str(key).strip() and isinstance(value, dict))
+
+
+def _count_manifest_marker_blocks(project_dir: Path, marker: str) -> int:
+    """Count top-level ///Marker blocks in creative_output/manifest.md."""
+    text = read_text(project_dir / "creative_output" / "manifest.md") or ""
+    if not text.strip():
+        text = read_text(project_dir / "creative_output" / "outline_skeleton.md") or ""
+    if not text.strip():
+        return 0
+    # Match both `///Beats` and `///Beat` style headers at line start.
+    needle = str(marker or "").strip()
+    if not needle:
+        return 0
+    count = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped == needle or stripped.startswith(needle + " ") or stripped.startswith(needle + "/"):
+            count += 1
+    return count
 
 
 def classify_ui_gate(path: str) -> str:
@@ -65,7 +93,33 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         project_dir,
         manifest=manifest,
     )
-    frame_count = len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else len(manifest.get("frames") or [])
+    graph_frame_count = (
+        len(graph.get("frames") or {}) if isinstance(graph.get("frames"), dict) else 0
+    )
+    manifest_frame_count = len(manifest.get("frames") or []) if isinstance(manifest.get("frames"), list) else 0
+    frame_intent_count = _count_frame_intent_frames(project_dir)
+    # Pre-graph (phase 1 skeleton) projects have frames only in frame_intent.json.
+    # Without this fallback the UI/admin counters stay at 0 despite a valid skeleton.
+    frame_count = max(graph_frame_count, manifest_frame_count, frame_intent_count)
+    # Direct graph-v5 owns the authored frame count. Do not retain a stale
+    # legacy six-per-beat expectation after Story Atom phase 3 clears frames.
+    expected_frame_count = (
+        frame_count
+        if isinstance(graph.get("frames"), dict)
+        else max(int(artifact_progress.get("expectedFrameCount") or 0), frame_count)
+    )
+    graph_scene_count = len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0
+    graph_beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}
+    # Hermetic skeleton uses ///Beats blocks before a graph exists.
+    beat_count = max(len(graph_beats), _count_manifest_marker_blocks(project_dir, "///Beats"))
+    beat_records = list(graph_beats.values())
+    script_ready = bool(beat_records) and all(
+        isinstance(record, dict)
+        and isinstance(record.get("act"), dict)
+        and str(record["act"].get("status") or "") == "compiled"
+        for record in beat_records
+    )
+    scene_count = max(graph_scene_count, beat_count)
     image_prompt_count = count((project_dir / "frames" / "prompts").glob("*_image.json"))
     video_prompt_count = count((project_dir / "video" / "prompts").glob("*_video.json"))
     if frame_count and _manifest_phase_complete(manifest, 3):
@@ -84,7 +138,11 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
             or (project_dir / "creative_output" / "manifest.md").exists()
         ),
         "hasCreativeOutput": (project_dir / "creative_output" / "creative_output.md").exists(),
-        "hasGraph": (project_dir / "graph" / "narrative_graph.json").exists(),
+        "hasGraph": (
+            (project_dir / "graph" / "narrative_graph.json").exists()
+            or (project_dir / "graph" / "narrative_graph.v5.json").exists()
+        ),
+        "scriptReady": script_ready,
         "hasDialogue": (project_dir / "dialogue.json").exists(),
         "castReferenceCount": cast_reference_count,
         "locationReferenceCount": location_reference_count,
@@ -95,10 +153,15 @@ def _artifact_stats(project_dir: Path, graph: dict[str, Any], manifest: dict[str
         "composedFrameCount": artifact_progress["composedFrameCount"],
         "clipCount": artifact_progress["clipCount"],
         "projectCoverPresent": project_cover_present,
-        "sceneCount": len(graph.get("scenes") or {}) if isinstance(graph.get("scenes"), dict) else 0,
+        "sceneCount": scene_count,
+        "beatCount": beat_count,
         "frameCount": frame_count,
-        "expectedFrameCount": artifact_progress["expectedFrameCount"],
+        "frameIntentCount": frame_intent_count,
+        "expectedFrameCount": expected_frame_count,
         "dialogueNodeCount": len(graph.get("dialogue") or {}) if isinstance(graph.get("dialogue"), dict) else 0,
+        "skeletonCastCount": _count_manifest_marker_blocks(project_dir, "///Cast"),
+        "skeletonLocationCount": _count_manifest_marker_blocks(project_dir, "///Locations"),
+        "skeletonPropCount": _count_manifest_marker_blocks(project_dir, "///Props"),
     }
 
 
@@ -161,6 +224,8 @@ def _ui_break_findings(workflow: dict[str, Any], artifacts: dict[str, Any], rout
         artifacts["castReferenceCount"] + artifacts["locationReferenceCount"] + artifacts["propReferenceCount"] == 0
     ):
         add("error", "approved_without_references", "References were approved but no cast/location/prop reference images exist.")
+    if approvals.get("scriptApprovedAt") and not artifacts.get("scriptReady"):
+        add("error", "approved_without_script", "Script was approved but no compiled Beat-owned spatial acts exist.")
     expected_frames = _safe_int(artifacts.get("expectedFrameCount") or artifacts.get("frameCount"), 0)
     if approvals.get("timelineApprovedAt") and expected_frames and artifacts["composedFrameCount"] < expected_frames:
         add(

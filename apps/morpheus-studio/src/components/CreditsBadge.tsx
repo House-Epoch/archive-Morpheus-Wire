@@ -1,16 +1,22 @@
 import { useEffect, useState } from 'react';
+import { Wallet } from 'lucide-react';
 import { getEconomyBalance } from '../lib/economyApi';
+import { formatCredits } from '../lib/projectSpend';
 
-const REFRESH_VISIBLE_MS = 60_000;
+const REFRESH_VISIBLE_MS = 45_000;
+const LOW_BALANCE_THRESHOLD = 5;
 
 interface CreditsBadgeProps {
   onClick?(): void;
 }
 
-/** Tiny wallet balance shown in the topbar. Falls back to zero when the
- *  economy endpoint is unavailable so the control keeps a stable footprint. */
+/**
+ * Top-bar wallet readout (project selection + studio chrome).
+ * Read-only display of credits available in the wallet — not project spend.
+ */
 export function CreditsBadge({ onClick }: CreditsBadgeProps) {
   const [credits, setCredits] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -20,6 +26,7 @@ export function CreditsBadge({ onClick }: CreditsBadgeProps) {
       const balance = await getEconomyBalance(controller.signal);
       if (cancelled) return;
       setCredits(balance ? balance.credits : null);
+      setLoading(false);
     };
 
     void tick();
@@ -37,19 +44,38 @@ export function CreditsBadge({ onClick }: CreditsBadgeProps) {
     };
   }, []);
 
-  const value = credits ?? 0;
-  const shortLabel = `cr: ${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
-  const title = `${value.toLocaleString('en-US', { maximumFractionDigits: 2 })} credits available`;
-  const content = <span>{shortLabel}</span>;
+  const balance = credits ?? 0;
+  const isLow = balance > 0 && balance < LOW_BALANCE_THRESHOLD;
+  const isEmpty = balance <= 0;
+  const balanceLabel = loading && credits == null ? '…' : formatCredits(balance);
+  const title = `${formatCredits(balance, 2)} credits in wallet`;
+
+  const className = [
+    'nav-credits-wallet',
+    isLow ? 'is-low' : '',
+    isEmpty ? 'is-empty' : '',
+    loading ? 'is-loading' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  const content = (
+    <>
+      <Wallet size={14} aria-hidden="true" className="nav-credits-wallet-icon" />
+      <span className="nav-credits-wallet-value" data-testid="nav-credits-balance">
+        {balanceLabel}
+      </span>
+    </>
+  );
 
   if (onClick) {
     return (
       <button
         type="button"
-        className="nav-credits-badge"
+        className={className}
         data-testid="nav-credits-badge"
         title={title}
-        aria-label={`${title}. Open billing and credits.`}
+        aria-label={`${title}. Open wallet and billing.`}
         onClick={onClick}
       >
         {content}
@@ -58,12 +84,7 @@ export function CreditsBadge({ onClick }: CreditsBadgeProps) {
   }
 
   return (
-    <span
-      className="nav-credits-badge"
-      data-testid="nav-credits-badge"
-      title={title}
-      aria-label={title}
-    >
+    <span className={className} data-testid="nav-credits-badge" title={title} aria-label={title}>
       {content}
     </span>
   );

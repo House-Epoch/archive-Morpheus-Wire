@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
 from core.ulid import new_ulid
+from pipeline.project_runtime_config import project_scopes_from_config
 
 # Max projects hydrated concurrently by bridge_list_projects. The studio home
 # lists up to 100 projects and previously fanned out an unbounded
@@ -32,9 +33,25 @@ class BridgeCreateProjectRequest(BaseModel):
     name: str
     description: str = ""
     creativityLevel: str = "balanced"
-    frameBudget: str | int = "auto"
+    projectScope: str = "film"
+    # Multi-scope selection; when present it wins over the single projectScope.
+    projectScopes: list[str] = []
+    beatBudget: str | int = "auto"
+    frameBudget: str | int | None = None
     mediaStyle: str = "live_clear"
     seedFile: str | None = None
+
+
+_KNOWN_PROJECT_SCOPES = ("film", "comic", "trailer")
+
+
+def normalize_project_scopes(project_scopes: list[str], project_scope: str) -> list[str]:
+    """Deduped known scopes; unknown entries coerce away and film backstops."""
+    requested = [str(item or "").strip().lower() for item in (project_scopes or [])]
+    if not any(requested):
+        requested = [str(project_scope or "film").strip().lower()]
+    scopes = [item for item in dict.fromkeys(requested) if item in _KNOWN_PROJECT_SCOPES]
+    return scopes or ["film"]
 
 
 @dataclass(frozen=True)
@@ -155,7 +172,17 @@ def summary_from_row(
         "createdAt": row.get("created_at"),
         "updatedAt": row.get("updated_at"),
         "lastOpenedAt": row.get("last_opened_at"),
-        "creativityLevel": (row.get("concept") or {}).get("creativeFreedom") or "balanced",
+        "creativityLevel": (
+            "creative"
+            if (row.get("concept") or {}).get("creativeFreedom") == "unbounded"
+            else (row.get("concept") or {}).get("creativeFreedom") or "balanced"
+        ),
+        "projectScope": (row.get("concept") or {}).get("projectScope") or "film",
+        # The concept column persists onboarding_config; emit the full scope
+        # list (scalar fallback included) so wizard re-entry off a row-only
+        # summary keeps the multi-scope selection.
+        "projectScopes": project_scopes_from_config(row.get("concept") or {}),
+        "beatBudget": (row.get("concept") or {}).get("beatBudget") or "auto",
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
         "currentGate": row.get("current_gate") or deps.current_gate_for_status(str(row.get("status") or "")),
@@ -211,6 +238,18 @@ def _summary_checkpoint_patch(row: dict[str, Any], summary: dict[str, Any]) -> d
     if existing_manifest != next_manifest:
         patch["manifest_summary"] = next_manifest
 
+    # Listing refresh is read-path cache maintenance, never an authoritative
+    # workflow transition. On multi-pod deploys the worker pod runs the phases
+    # while this web pod's scaffold may hold only the intake files, so a local
+    # derivation can trail the checkpoint the worker reconciled onto the row
+    # (e.g. deriving onboarding/2 after skeleton completion already recorded
+    # skeleton_review/20). Regressions must come only from explicit transition
+    # endpoints (gate approvals, seed resets), which write the row themselves.
+    if next_progress < _int_value(row.get("progress")):
+        patch.pop("status", None)
+        patch.pop("progress", None)
+        patch.pop("current_gate", None)
+
     return patch
 
 
@@ -228,6 +267,8 @@ async def bridge_create_project(
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Project name is required.")
 
+    requested_scopes = normalize_project_scopes(payload.projectScopes, payload.projectScope)
+
     project_ulid = new_ulid()
     project_id = f"{deps.slugify_project_id(payload.name)}_{project_ulid.lower()}"
     owner_root = (deps.projects_root / owner_user_id).resolve()
@@ -242,8 +283,10 @@ async def bridge_create_project(
         project_id,
         "--creative-freedom",
         deps.normalize_creativity(payload.creativityLevel),
-        "--frame-budget",
-        str(payload.frameBudget or "auto"),
+        "--scopes",
+        *requested_scopes,
+        "--beat-budget",
+        str(payload.beatBudget or "auto"),
         "--media-style",
         payload.mediaStyle or "live_clear",
     ]

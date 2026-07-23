@@ -1,4 +1,4 @@
-"""Workspace outline and skeleton plan helpers."""
+"""Workspace outline / atom_outline plan helpers (Story Atom stages 1–4)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
+from web.workspace_graph_v5 import direct_outline_scenes
 from web.workspace_state import load_json, read_text
 from web.workspace_dialogue import _frame_dialogue_records_from_graph
 from web.workspace_utils import _graph_registry, _safe_int
@@ -95,11 +96,103 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
     cast = cast_payload.get("cast") if isinstance(cast_payload, dict) else []
     locations = locations_payload.get("locations") if isinstance(locations_payload, dict) else []
     props = props_payload.get("props") if isinstance(props_payload, dict) else []
+    graph_payload = _graph_data(project_dir)
+    graph = graph_payload.get("graph_v5") if isinstance(graph_payload.get("graph_v5"), dict) else {}
+
+    # Story Atom's graph-v5 is authoritative after stage 1. Keep the bible
+    # files as a compatibility cache, but repair the read model from the graph
+    # when a vendor run wrote an older or partial bible.
+    if isinstance(graph.get("cast"), list) and graph.get("cast"):
+        cast = graph["cast"]
+    if isinstance(graph.get("locations"), list) and graph.get("locations"):
+        locations = graph["locations"]
+    if isinstance(graph.get("props"), list) and graph.get("props"):
+        props = graph["props"]
+
+    summary_source = summary_payload if isinstance(summary_payload, dict) else {}
+    story = graph.get("story") if isinstance(graph.get("story"), dict) else {}
+    scenes = [item for item in graph.get("scenes") or [] if isinstance(item, dict)]
+    entity_counts = summary_source.get("entity_counts") if isinstance(summary_source.get("entity_counts"), dict) else {}
+    summary_source = {
+        **summary_source,
+        "foundation_excerpt": summary_source.get("foundation_excerpt")
+        or story.get("synopsis")
+        or story.get("premise")
+        or story.get("logline")
+        or story.get("summary")
+        or "",
+        "story_premise": summary_source.get("story_premise")
+        or story.get("synopsis")
+        or story.get("premise")
+        or story.get("logline")
+        or story.get("summary")
+        or "",
+        "arc_summary": summary_source.get("arc_summary") or story.get("arc") or "",
+        "scene_count": summary_source.get("scene_count") or len(scenes),
+        "scene_titles": summary_source.get("scene_titles")
+        or [
+            str(item.get("title") or item.get("scene_id") or "").strip()
+            for item in sorted(scenes, key=lambda item: int(item.get("ordinal") or 0))
+        ],
+        "entity_counts": {
+            "cast": entity_counts.get("cast") or len(cast or []),
+            "locations": entity_counts.get("locations") or len(locations or []),
+            "props": entity_counts.get("props") or len(props or []),
+        },
+    }
+    narrative_edges: dict[str, dict[str, list[str]]] = {}
+    for scene in scenes:
+        narrative_id = str(scene.get("narrative_id") or "").strip()
+        if not narrative_id:
+            continue
+        edge = narrative_edges.setdefault(
+            narrative_id,
+            {"scene_ids": [], "cast_ids": [], "location_ids": [], "prop_ids": []},
+        )
+        edge["scene_ids"].append(str(scene.get("scene_id") or ""))
+        for field, edge_key in (
+            ("cast_ids", "cast_ids"),
+            ("location_ids", "location_ids"),
+            ("prop_ids", "prop_ids"),
+        ):
+            edge[edge_key].extend(str(value) for value in scene.get(field) or [] if str(value).strip())
+
+    def unique(values: list[str]) -> list[str]:
+        return list(dict.fromkeys(value for value in values if value))
+
+    narratives = []
+    for item in story.get("narratives") or []:
+        if not isinstance(item, dict):
+            continue
+        narrative_id = str(item.get("narrative_id") or "").strip()
+        if not (narrative_id or item.get("title") or item.get("description")):
+            continue
+        edge = narrative_edges.get(
+            narrative_id,
+            {"scene_ids": [], "cast_ids": [], "location_ids": [], "prop_ids": []},
+        )
+        cast_ids = unique([*(str(value) for value in item.get("cast_ids") or []), *edge["cast_ids"]])
+        location_ids = unique([*(str(value) for value in item.get("location_ids") or []), *edge["location_ids"]])
+        prop_ids = unique([*(str(value) for value in item.get("prop_ids") or []), *edge["prop_ids"]])
+        narratives.append(
+            {
+                "id": narrative_id,
+                "title": str(item.get("title") or item.get("name") or narrative_id).strip(),
+                "description": str(item.get("description") or item.get("summary") or "").strip(),
+                "eventIds": [str(event_id) for event_id in item.get("event_ids") or [] if str(event_id).strip()],
+                "sceneIds": unique([*(str(value) for value in item.get("scene_ids") or []), *edge["scene_ids"]]),
+                "castIds": cast_ids,
+                "locationIds": location_ids,
+                "propIds": prop_ids,
+                "entityIds": unique([*cast_ids, *location_ids, *prop_ids]),
+            }
+        )
     return {
         "cast": cast if isinstance(cast, list) else [],
         "locations": locations if isinstance(locations, list) else [],
         "props": props if isinstance(props, list) else [],
-        "summary": _camel_summary(summary_payload if isinstance(summary_payload, dict) else {}),
+        "summary": _camel_summary(summary_source),
+        "narratives": narratives,
         "warnings": _unique_warnings(cast_payload, locations_payload, props_payload, summary_payload),
         "artifactPaths": {
             "cast": "bible/bible_cast.json",
@@ -170,6 +263,46 @@ def _location_name_map_from_bible(bible: dict[str, Any]) -> dict[str, str]:
         if loc_id and name:
             out[loc_id] = name
     return out
+
+
+def _outline_scene_projection(
+    frames: list[dict[str, Any]],
+    *,
+    start: Any = "",
+    end: Any = "",
+    entity_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Produce the card-facing scene flow without changing the source artifact."""
+    events = [
+        str(frame.get("actionSummary") or frame.get("narrativeBeat") or frame.get("description") or "").strip()
+        for frame in frames
+    ]
+    events = [event for event in events if event]
+    dialogue: dict[str, str] | None = None
+    for frame in frames:
+        for record in frame.get("dialogueLines") or []:
+            if not isinstance(record, dict):
+                continue
+            text = str(record.get("line") or record.get("text") or record.get("dialogue") or "").strip()
+            if text:
+                dialogue = {
+                    "speaker": str(record.get("speaker") or record.get("castId") or record.get("speaker_id") or "Dialogue").strip(),
+                    "text": text,
+                }
+                break
+        if dialogue is None:
+            text = str(frame.get("dialogue") or "").strip()
+            if text:
+                dialogue = {"speaker": "Dialogue", "text": text}
+        if dialogue is not None:
+            break
+    return {
+        "start": str(start or (events[0] if events else "")).strip() or None,
+        "events": events[:5],
+        "end": str(end or (events[-1] if events else "")).strip() or None,
+        "presentEntityIds": list(dict.fromkeys(item for item in (entity_ids or []) if item)),
+        "dialogueExcerpt": dialogue,
+    }
 
 
 def _parse_outline_tag_fields(body: str) -> dict[str, str]:
@@ -826,7 +959,16 @@ def _build_outline_sections(
             if not isinstance(frame, dict):
                 continue
             local_frame = _safe_int(frame.get("localFrame"), len(beat_items) + 1)
-            frame_id = f"{scene_id}:frame_{local_frame}" if scene_id else f"scene_{scene_number:02d}:frame_{local_frame}"
+            beat_id = str(frame.get("beatId") or frame.get("frameId") or scene_id).strip()
+            frame_id = (
+                f"{scene_id}:beat_{local_frame}"
+                if frame.get("isBeat") and scene_id
+                else f"scene_{scene_number:02d}:beat_{local_frame}"
+                if frame.get("isBeat")
+                else f"{scene_id}:frame_{local_frame}"
+                if scene_id
+                else f"scene_{scene_number:02d}:frame_{local_frame}"
+            )
             cast_ids = frame.get("cast") if isinstance(frame.get("cast"), list) else []
             prop_ids = frame.get("props") if isinstance(frame.get("props"), list) else []
             dialogue = str(frame.get("dialogue") or "").strip()
@@ -835,12 +977,20 @@ def _build_outline_sections(
                 "id": frame_id,
                 "sceneId": scene_id,
                 "sceneNumber": scene_number,
-                "beatId": scene_id,
+                "beatId": beat_id,
+                "beatOrdinal": _safe_int(frame.get("beatOrdinal"), local_frame),
+                "isBeat": bool(frame.get("isBeat")),
+                "candidateFrameIds": frame.get("candidateFrameIds") if isinstance(frame.get("candidateFrameIds"), list) else [],
+                "frameCount": _safe_int(frame.get("frameCount"), 0),
                 "beatTimeOfDay": scene.get("timeOfDay") or "",
                 "beatPrimaryLocation": scene.get("location") or scene.get("locationId") or "",
                 "beatCastPresent": scene.get("characters") if isinstance(scene.get("characters"), list) else [],
                 "beatPropsPresent": scene.get("propsPresent") if isinstance(scene.get("propsPresent"), list) else [],
-                "name": f"Beat {scene_number} · Frame {local_frame}",
+                "name": (
+                    f"Scene {scene_number} · Beat {local_frame}"
+                    if frame.get("isBeat")
+                    else f"Beat {scene_number} · Frame {local_frame}"
+                ),
                 "localFrame": local_frame,
                 "description": frame.get("description") or "",
                 "camera": frame.get("camera") or "",
@@ -849,6 +999,11 @@ def _build_outline_sections(
                 "actionSummary": frame.get("actionSummary") or "",
                 "narrativeBeat": frame.get("narrativeBeat") or "",
                 "locationId": frame.get("locationId") or "",
+                "sublocationId": frame.get("sublocationId") or "",
+                "narrativeIds": frame.get("narrativeIds") if isinstance(frame.get("narrativeIds"), list) else [],
+                "narratives": frame.get("narratives") if isinstance(frame.get("narratives"), list) else [],
+                "castStates": frame.get("castStates") if isinstance(frame.get("castStates"), list) else [],
+                "propStates": frame.get("propStates") if isinstance(frame.get("propStates"), list) else [],
                 "cast": cast_ids,
                 "castVariants": frame.get("castVariants") if isinstance(frame.get("castVariants"), dict) else {},
                 "props": prop_ids,
@@ -856,12 +1011,16 @@ def _build_outline_sections(
                 "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
                 "dialogueLines": dialogue_lines,
                 "blocking": frame.get("blocking") or "",
-                "focusType": "outline_frame",
+                "focusType": "beat" if frame.get("isBeat") else "outline_frame",
                 "editSectionType": "scene_spec",
                 "editEntityId": scene_id,
                 "focusContext": (
-                    f"Stage 1 frame in {scene_title}: local_frame={local_frame}; "
-                    f"description={frame.get('description') or 'none'}; camera={frame.get('camera') or 'unspecified'}; "
+                    (
+                        f"Beat {local_frame} in {scene_title}: "
+                        if frame.get("isBeat")
+                        else f"Stage 1 frame in {scene_title}: local_frame={local_frame}; "
+                    )
+                    + f"description={frame.get('description') or 'none'}; camera={frame.get('camera') or 'unspecified'}; "
                     f"shot={frame.get('shotTypeTag') or 'unspecified'}; cast={', '.join(str(item) for item in cast_ids) or 'none'}; "
                     f"props={', '.join(str(item) for item in prop_ids) or 'none'}; dialogue={dialogue or 'none'}."
                 ),
@@ -922,21 +1081,68 @@ def _scene_items_from_scene_packs(scene_packs: list[dict[str, Any]], bible: dict
                 "exitConditions": None,
                 "continuityNotes": None,
                 "scenePack": pack,
+                **_outline_scene_projection(
+                    [],
+                    start=contract.get("entry_conditions") or contract.get("scene_start"),
+                    end=contract.get("exit_conditions") or contract.get("scene_end"),
+                    entity_ids=[*(contract.get("cast_present") or []), *(contract.get("props_present") or []), location_id],
+                ),
             }
         )
     return items
 
 
+def _atom_outline_markdown(project_dir: Path) -> str:
+    """Prefer atom_outline.md (Story Atom 1–4), then legacy outline_skeleton.md."""
+    for relative in (
+        "creative_output/atom_outline.md",
+        "creative_output/outline_skeleton.md",
+        "creative_output/manifest.md",
+    ):
+        text = read_text(project_dir / relative)
+        if str(text or "").strip():
+            return text
+    return ""
+
+
 def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
+    """Build Studio outline plan from atom_outline (Story Atom stages 1–4).
+
+    Graph-v5 scenes produced by atom_outline / stage1 are authoritative.
+    """
     graph = _graph_data(project_dir)
+
+    # Direct v0.2.1 / Story Atom projects: scene cards come from graph-v5 SCENES
+    # (title, ordinal, start/end, entity ids) with beats folded in as the
+    # scene flow — v5 beats are sub-scene units, never cards of their own.
+    graph_v5 = graph.get("graph_v5") if isinstance(graph.get("graph_v5"), dict) else {}
+    if not graph_v5 and int(graph.get("schema_version") or 0) == 5:
+        graph_v5 = graph
+    direct_items = direct_outline_scenes(graph_v5)
+    if direct_items:
+        outline_markdown = _atom_outline_markdown(project_dir)
+        bible = _build_outline_bible(project_dir)
+        return {
+            "scenes": direct_items,
+            "totalScenes": len(direct_items),
+            "estimatedDuration": max(0, len(direct_items) * 8),
+            "markdown": outline_markdown,
+            "outlineSections": _build_outline_sections(
+                outline_markdown, direct_items, bible, graph
+            ),
+            "summary": bible.get("summary") or {},
+            "bible": bible,
+            "scenePacks": [],
+            "source": "atom_outline",
+            "storyAtomPhases": ["world", "story", "enrich", "scenes"],
+        }
+
     beats = graph.get("beats") if isinstance(graph.get("beats"), dict) else {}
     beat_order = graph.get("beat_order") if isinstance(graph.get("beat_order"), list) else []
     legacy_scenes = graph.get("scenes") or {}
     legacy_scene_order = graph.get("scene_order") or sorted(legacy_scenes.keys())
     locations = _graph_registry(graph, "locations")
-    skeleton_markdown = read_text(project_dir / "creative_output" / "outline_skeleton.md")
-    if not skeleton_markdown.strip():
-        skeleton_markdown = read_text(project_dir / "creative_output" / "manifest.md")
+    skeleton_markdown = _atom_outline_markdown(project_dir)
     bible = _build_outline_bible(project_dir)
     scene_packs = _build_outline_scene_packs(project_dir)
     scene_pack_by_id = {str(pack.get("beatId") or pack.get("sceneId") or ""): pack for pack in scene_packs}
@@ -954,6 +1160,12 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             location_node = locations.get(location_id, {})
             location_name = location_node.get("name") or location_id or ""
             frames_for_beat = outline_frames_by_scene.get(str(beat_id), [])
+            flow = _outline_scene_projection(
+                frames_for_beat,
+                start=beat.get("scene_start") or beat.get("initial_action") or beat.get("entry_conditions"),
+                end=beat.get("scene_end") or beat.get("resolving_action") or beat.get("exit_conditions"),
+                entity_ids=[*(beat.get("cast_present") or []), *(beat.get("props_present") or []), location_id],
+            )
             items.append(
                 {
                     "id": beat_id,
@@ -982,6 +1194,7 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "continuityNotes": None,
                     "scenePack": scene_pack_by_id.get(str(beat_id)),
                     "frames": frames_for_beat,
+                    **flow,
                 }
             )
 
@@ -995,6 +1208,13 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
             scene_pack = scene_pack_by_id.get(str(scene_id))
             pack_summary = str((scene_pack or {}).get("summary") or "").strip()
             pack_contract = (scene_pack or {}).get("contract") if isinstance((scene_pack or {}).get("contract"), dict) else {}
+            frames_for_scene = outline_frames_by_scene.get(str(scene_id), [])
+            flow = _outline_scene_projection(
+                frames_for_scene,
+                start=scene.get("entry_conditions") or pack_contract.get("entry_conditions"),
+                end=scene.get("exit_conditions") or pack_contract.get("exit_conditions"),
+                entity_ids=[*(scene.get("cast_present") or []), *(scene.get("props_present") or []), str(location_id or "")],
+            )
             items.append(
                 {
                     "id": scene_id,
@@ -1015,7 +1235,8 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
                     "exitConditions": scene.get("exit_conditions") or None,
                     "continuityNotes": scene.get("continuity_notes") or None,
                     "scenePack": scene_pack,
-                    "frames": outline_frames_by_scene.get(str(scene_id), []),
+                    "frames": frames_for_scene,
+                    **flow,
                 }
             )
 
@@ -1024,7 +1245,8 @@ def _build_skeleton_plan(project_dir: Path) -> dict[str, Any]:
     if not items:
         items = _scene_items_from_scene_packs(scene_packs, bible) or _parse_scene_drafts(project_dir)
         for item in items:
-            item["frames"] = outline_frames_by_scene.get(str(item.get("id") or ""), [])
+            if not item.get("frames"):
+                item["frames"] = outline_frames_by_scene.get(str(item.get("id") or ""), [])
 
     return {
         "scenes": items,

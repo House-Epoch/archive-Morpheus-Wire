@@ -6,7 +6,10 @@ export interface BridgeProjectSummary {
   createdAt: string;
   updatedAt: string;
   lastOpenedAt?: string | null;
-  creativityLevel: 'strict' | 'balanced' | 'creative' | 'unbounded';
+  creativityLevel: 'strict' | 'balanced' | 'creative';
+  projectScope?: 'film' | 'comic' | 'trailer';
+  projectScopes?: ('film' | 'comic' | 'trailer')[];
+  beatBudget?: 'auto' | number;
   generationMode: 'guided' | 'assisted' | 'open';
   progress: number;
   coverImageUrl?: string | null;
@@ -16,8 +19,11 @@ export interface BridgeProjectSummary {
 export interface BridgeCreateProjectRequest {
   name: string;
   description?: string;
-  creativityLevel?: 'strict' | 'balanced' | 'creative' | 'unbounded';
-  frameBudget?: string | number;
+  creativityLevel?: 'strict' | 'balanced' | 'creative';
+  // Legacy single-scope mirror; projectScopes wins on the backend when present.
+  projectScope?: 'film' | 'comic' | 'trailer';
+  projectScopes?: ('film' | 'comic' | 'trailer')[];
+  beatBudget?: 'auto' | number;
   mediaStyle?: string;
   seedFile?: string;
 }

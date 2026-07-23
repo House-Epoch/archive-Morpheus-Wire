@@ -19,14 +19,14 @@ class ChatContextDependencies:
 
 
 PHASE_NAMES = {
-    0: "Onboard",
-    1: "Creative Outline",
-    2: "Stage 2 node-REP Frame Contracts",
-    3: "Story Assembly",
-    4: "Reference Image Populate",
-    5: "Frame Generation",
-    6: "Video Generation",
-    7: "Video Export",
+    0: "Project Setup",
+    1: "Outline",
+    2: "Spatial Scene Plan",
+    3: "Spatial Scene Graph",
+    4: "Entity References",
+    5: "Story Atom Frame Images",
+    6: "Film Render",
+    7: "Film Export",
 }
 
 USER_FACING_PROJECT_STATUSES = {
@@ -37,6 +37,8 @@ USER_FACING_PROJECT_STATUSES = {
     "entity_review",
     "generating_references",
     "reference_review",
+    "generating_script",
+    "script_review",
     "generating_frames",
     "timeline_review",
     "generating_video",
@@ -141,8 +143,9 @@ def stage_context_summary(deps: ChatContextDependencies) -> str:
     approvals = state.get("approvals") if isinstance(state.get("approvals"), dict) else {}
     approval_labels = {
         "skeletonApprovedAt": "Creative outline",
-        "preAssetsApprovedAt": "Script review",
+        "preAssetsApprovedAt": "Entities",
         "referencesApprovedAt": "Reference images",
+        "scriptApprovedAt": "Script",
         "timelineApprovedAt": "Frames",
         "videoApprovedAt": "Video",
     }

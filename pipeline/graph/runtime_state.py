@@ -788,6 +788,68 @@ def mark_location_asset(
     touch_provenance(location.provenance, run_id=run_id, actor=actor, phase=phase)
 
 
+def mark_location_view_variant_asset(
+    graph: NarrativeGraph,
+    location_id: str,
+    view_key: str,
+    *,
+    run_id: str = "",
+    actor: str = "",
+    phase: str = "",
+) -> bool:
+    """Persist one canonical location-grid view cell onto a location node.
+
+    ``direction_variants`` is the legacy serialized field name; its keys may now
+    be cardinal directions or shot-spectrum keys such as ``mid_eye``.  Keeping
+    publication behind this view-oriented function prevents new callers from
+    baking the retired four-direction assumption into their code.
+    """
+    node = graph.locations.get(location_id)
+    if node is None:
+        node = (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    if node is None or not hasattr(node, "direction_variants"):
+        return False
+    normalized_key = safe_state_tag(view_key)
+    if not normalized_key:
+        raise ValueError(f"Missing view key for location variant {location_id}")
+    from .location_variant_keys import (
+        classify_location_variant_key,
+        dual_write_location_variant,
+        legacy_mirror_enabled,
+    )
+    from .schema import LocationViewVariant
+
+    media = location_variant_path(location_id, normalized_key)
+    kind = classify_location_variant_key(normalized_key)
+    # Prefer first-class bags for lookup
+    existing = None
+    if kind == "cardinal" and isinstance(getattr(node, "cardinal_views", None), dict):
+        existing = node.cardinal_views.get(normalized_key) or node.cardinal_views.get(
+            normalized_key.replace("facing", "")
+        )
+    if kind == "coverage" and isinstance(getattr(node, "coverage_views", None), dict):
+        existing = node.coverage_views.get(normalized_key)
+    if existing is None:
+        existing = node.direction_variants.get(normalized_key)
+    variant = existing
+    if variant is None:
+        variant = LocationViewVariant(
+            parent_node_id=location_id, state_tag=normalized_key
+        )
+    variant.parent_node_id = variant.parent_node_id or location_id
+    variant.state_tag = normalized_key
+    variant.media_path = media
+    variant.image_path = media
+    dual_write_location_variant(
+        node,
+        normalized_key,
+        variant,
+        legacy_mirror=legacy_mirror_enabled(),
+    )
+    touch_provenance(node.provenance, run_id=run_id, actor=actor, phase=phase)
+    return True
+
+
 def mark_location_direction_variant_asset(
     graph: NarrativeGraph,
     location_id: str,
@@ -797,39 +859,16 @@ def mark_location_direction_variant_asset(
     actor: str = "",
     phase: str = "",
 ) -> bool:
-    """Persist a (sub)location's CANONICAL directional cell onto the node.
+    """Backward-compatible name for :func:`mark_location_view_variant_asset`."""
 
-    Records ``node.direction_variants[facing] = LocationDirectionVariant(...)`` with
-    ``media_path`` = the canonical ``locations/variants/{id}_{facing}.png`` path, so
-    the cardinal cell is FIRST-CLASS node state (durable across asset
-    unlink-after-sync) rather than an ephemeral on-disk crop the resolver must
-    re-cut. Mirrors :func:`mark_cast_variant_asset` / :func:`mark_prop_variant_asset`
-    and resolves ROOT or SUB-location nodes. Returns True when stamped, False when
-    the node is absent. The cell IMAGE is produced by
-    :func:`pipeline.handlers.location_grid.extract_directional_location_variants`;
-    this only records the durable pointer that ``_resolve_location`` prefers.
-    """
-    node = graph.locations.get(location_id)
-    if node is None:
-        node = (getattr(graph, "sublocations", {}) or {}).get(location_id)
-    if node is None or not hasattr(node, "direction_variants"):
-        return False
-    facing = safe_state_tag(direction)
-    if not facing:
-        raise ValueError(f"Missing direction tag for location variant {location_id}")
-    from .schema import LocationDirectionVariant
-
-    media = location_variant_path(location_id, facing)
-    variant = node.direction_variants.get(facing)
-    if variant is None:
-        variant = LocationDirectionVariant(parent_node_id=location_id, state_tag=facing)
-        node.direction_variants[facing] = variant
-    variant.parent_node_id = variant.parent_node_id or location_id
-    variant.state_tag = facing
-    variant.media_path = media
-    variant.image_path = media
-    touch_provenance(node.provenance, run_id=run_id, actor=actor, phase=phase)
-    return True
+    return mark_location_view_variant_asset(
+        graph,
+        location_id,
+        direction,
+        run_id=run_id,
+        actor=actor,
+        phase=phase,
+    )
 
 
 def mark_prop_asset(

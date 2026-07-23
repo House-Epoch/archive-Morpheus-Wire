@@ -39,7 +39,7 @@ function derivePollingAction(
   if (!projectStatus) return 'idle';
 
   const REVIEW_SET = new Set<string>([
-    'skeleton_review', 'entity_review', 'reference_review', 'timeline_review',
+    'skeleton_review', 'entity_review', 'reference_review', 'script_review', 'timeline_review',
   ]);
   if (REVIEW_SET.has(projectStatus)) return 'review';
 
@@ -47,6 +47,7 @@ function derivePollingAction(
     switch (projectStatus) {
       case 'generating_assets': return 'generating_assets';
       case 'generating_references': return 'generating_references';
+      case 'generating_script': return 'generating_script';
       case 'generating_frames': return 'generating_frames';
       case 'generating_video': return 'generating_video';
     }
@@ -63,6 +64,8 @@ const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'entity_review',
   'generating_references',
   'reference_review',
+  'generating_script',
+  'script_review',
   'generating_frames',
   'timeline_review',
   'generating_video',
@@ -73,6 +76,7 @@ const REVIEW_STATUSES = new Set<ProjectStatus>([
   'skeleton_review',
   'entity_review',
   'reference_review',
+  'script_review',
   'timeline_review',
 ]);
 
@@ -92,6 +96,8 @@ export function ProjectWorkspace() {
     updateWorkerStatus,
     updateProjectStatus,
     updateProjectProgress,
+    uploadEntityImage,
+    updateFrameImage,
     addMessage,
     selectProject,
     setCurrentView,
@@ -111,7 +117,7 @@ export function ProjectWorkspace() {
       worker.status === 'idle' ||
       worker.status === 'error',
   );
-  const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_frames', 'generating_video'].includes(
+  const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_script', 'generating_frames', 'generating_video'].includes(
     projectStatus ?? '',
   );
   const isActiveGeneration =
@@ -159,25 +165,30 @@ export function ProjectWorkspace() {
       injectedCheckpointKeysRef.current.delete(`${projectId}:${previous}`);
     }
     const checkpointByStatus: Partial<Record<ProjectStatus, {
-      gate: Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'timeline'>;
+      gate: Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline'>;
       content: string;
       actions: Array<'new_seed' | 'edit' | 'accept'>;
     }>> = {
       skeleton_review: {
         gate: 'skeleton',
-        content: 'Outline is ready. Review the story outline — beats, cast, and locations — on the Idea tab, request changes, or accept it to start script writing.',
+        content: 'Outline is ready. Review the scenes, present entities, dialogue excerpts, and scene flow on the Outline tab, request changes, or accept it to continue.',
         actions: ['new_seed', 'edit', 'accept'],
       },
 	      reference_review: {
 	        gate: 'references',
-	        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin frame generation.',
+	        content: 'Reference images are ready. Review cast, location, and prop images, request changes, or accept them to begin script authoring.',
 	        actions: ['edit', 'accept'],
 	      },
 	      entity_review: {
 	        gate: 'entity_review',
-	        content: 'Reference upload is ready. Review the script, open Cast, Locations, or Props, upload any reference images you already have, then accept to generate the missing reference assets.',
+	        content: 'Entity review is ready. Open Cast, Locations, or Props, review the authored entities, upload any references you already have, then accept to generate the missing reference assets.',
 	        actions: ['edit', 'accept'],
 	      },
+      script_review: {
+        gate: 'script',
+        content: 'The script and beat details are ready. Review every scene, beat, and dialogue block, request changes, or accept the script to generate Story Atom frame prompts.',
+        actions: ['edit', 'accept'],
+      },
       timeline_review: {
         gate: 'timeline',
         content: 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',
@@ -510,6 +521,16 @@ export function ProjectWorkspace() {
       }
       updateWorkerStatus(worker.id, worker);
     });
+    const offEntityImage = API.ws.on<{ entityId: string; imageUrl: string }>('entity_image_generated', (asset) => {
+      if (!cancelled && asset?.entityId && asset.imageUrl) {
+        uploadEntityImage(asset.entityId, asset.imageUrl);
+      }
+    });
+    const offFrameImage = API.ws.on<{ frameId: string; imageUrl: string }>('frame_generated', (asset) => {
+      if (!cancelled && asset?.frameId && asset.imageUrl) {
+        updateFrameImage(asset.frameId, asset.imageUrl, asset.imageUrl);
+      }
+    });
     return () => {
       cancelled = true;
       wsConnectedRef.current = false;
@@ -528,9 +549,11 @@ export function ProjectWorkspace() {
       offDisconnected();
       offProjectUpdate();
       offWorkerUpdate();
+      offEntityImage();
+      offFrameImage();
       API.ws.disconnect();
     };
-  }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers, updateProjectProgress, updateProjectStatus, updateWorkerStatus]);
+  }, [projectId, refreshWorkspace, hydrateWorkspace, setWorkers, updateFrameImage, updateProjectProgress, updateProjectStatus, updateWorkerStatus, uploadEntityImage]);
 
   // C3 audit finding: `refreshIntervalMs` is derived from `workers[].status`,
   // which mutates on every `worker_update` event (~multiple Hz during a

@@ -1,7 +1,7 @@
 """Pipeline child-process tracking + graceful-shutdown state.
 
 Extracted from ``pipeline.legacy_runner`` per B.2 slice 1 of
-``docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
+the legacy-runner drain.
 
 What is **here**:
 
@@ -28,9 +28,12 @@ What is **not** here:
 
 from __future__ import annotations
 
+import asyncio
 import os
+import signal
 import subprocess
 from pathlib import Path
+from typing import Any
 
 _active_procs: list[subprocess.Popen] = []
 _shutting_down = False
@@ -86,11 +89,92 @@ def _with_repo_pythonpath(env: dict[str, str]) -> dict[str, str]:
     return env
 
 
+# Windows-only constant (0x200); resolved via getattr so the "nt" branch stays
+# evaluable when tests force os.name="nt" on a POSIX host.
+_CREATE_NEW_PROCESS_GROUP = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x0200)
+
+
+def isolated_process_kwargs() -> dict[str, Any]:
+    """Return platform-specific flags that make a child tree controllable."""
+    if os.name == "nt":
+        return {"creationflags": _CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+async def _taskkill_tree(pid: int, *, force: bool) -> None:
+    command = ["taskkill", "/PID", str(pid), "/T"]
+    if force:
+        command.append("/F")
+    helper = await asyncio.create_subprocess_exec(
+        *command,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    await helper.wait()
+
+
+def _posix_group_exists(process_group_id: int) -> bool:
+    try:
+        os.killpg(process_group_id, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+async def terminate_process_tree(
+    process: asyncio.subprocess.Process,
+    *,
+    grace_seconds: float = 8.0,
+) -> None:
+    """Stop an isolated subprocess and all descendants, then reap the parent."""
+    if process.returncode is not None:
+        await process.wait()
+        return
+
+    if os.name == "nt":
+        try:
+            process.send_signal(signal.CTRL_BREAK_EVENT)
+        except (AttributeError, OSError, ProcessLookupError, ValueError):
+            process.terminate()
+        try:
+            await asyncio.wait_for(process.wait(), timeout=grace_seconds)
+            return
+        except asyncio.TimeoutError:
+            pid = getattr(process, "pid", None)
+            if isinstance(pid, int) and pid > 0:
+                await _taskkill_tree(pid, force=True)
+            else:
+                process.kill()
+            await process.wait()
+            return
+
+    try:
+        os.killpg(process.pid, signal.SIGTERM)
+    except (OSError, ProcessLookupError):
+        process.terminate()
+
+    wait_task = asyncio.create_task(process.wait())
+    deadline = asyncio.get_running_loop().time() + max(0.0, grace_seconds)
+    while asyncio.get_running_loop().time() < deadline and _posix_group_exists(process.pid):
+        await asyncio.sleep(0.1)
+    if _posix_group_exists(process.pid):
+        try:
+            os.killpg(process.pid, getattr(signal, "SIGKILL", 9))
+        except (OSError, ProcessLookupError):
+            if process.returncode is None:
+                process.kill()
+    await wait_task
+
+
 __all__ = [
     "_active_procs",
     "_register_proc",
     "_unregister_proc",
     "_with_repo_pythonpath",
+    "isolated_process_kwargs",
     "is_shutting_down",
     "set_shutting_down",
+    "terminate_process_tree",
 ]

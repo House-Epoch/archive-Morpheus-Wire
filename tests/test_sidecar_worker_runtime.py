@@ -73,6 +73,7 @@ def test_worker_runtime_projects_local_jobs_for_current_project(tmp_path: Path) 
                 "projectId": "project_1",
                 "targetPhase": 5,
                 "activePhase": 5,
+                "startedAt": "2026-07-15T01:00:00+00:00",
             }
         },
     )
@@ -91,7 +92,9 @@ def test_worker_runtime_projects_local_jobs_for_current_project(tmp_path: Path) 
         "lastCompleted": None,
         "completedCount": 0,
         "failedCount": 0,
-        "phaseStartedAt": None,
+        "artifactProgress": None,
+        "phaseStartedAt": "2026-07-15T01:00:00+00:00",
+        "statusAsOf": "2026-07-15T01:00:00+00:00",
     }
 
 
@@ -111,6 +114,129 @@ def test_worker_runtime_projects_supabase_queue_rows() -> None:
     assert payload["name"] == "Frame Generation"
     assert payload["status"] == "queued"
     assert payload["message"] == "Waiting in queue — 1 job ahead"
+
+
+def test_worker_runtime_forwards_artifact_progress() -> None:
+    payload = _runtime(Path("/tmp/project")).supabase_job_to_worker_payload(
+        {
+            "job_key": "reference_build",
+            "status": "running",
+            "progress": 50,
+            "target_phase": 4,
+            "payload": {
+                "artifactProgress": {"phase": 4, "done": 3, "expected": 10},
+            },
+        }
+    )
+
+    assert payload["artifactProgress"] == {"phase": 4, "done": 3, "expected": 10}
+
+
+def test_worker_runtime_prefers_operator_wait_reason_over_slot_copy() -> None:
+    reason = (
+        "Waiting for a worker on the job's build revision "
+        "(required abc123, this worker def456) — requeued for ~60s. "
+        "Not a free-slot delay."
+    )
+    payload = _runtime(Path("/tmp/project")).supabase_job_to_worker_payload(
+        {
+            "job_key": "skeleton_generation",
+            "status": "queued",
+            "progress": 0,
+            "target_phase": 1,
+            "message": reason,
+            "payload": {"wait_reason": "stale_revision"},
+        },
+        queue_position=0,
+    )
+
+    assert payload["status"] == "queued"
+    assert payload["message"] == reason
+    assert payload["waitReason"] == "stale_revision"
+    assert "slot is available" not in payload["message"]
+
+
+@pytest.mark.asyncio
+async def test_local_runtime_recovers_terminal_workers_after_sidecar_restart(tmp_path: Path) -> None:
+    persistence = FakePipelineJobsPersistence(tmp_path)
+    persistence.rows = [
+        {
+            "id": "preprod-row",
+            "job_key": "preproduction_build",
+            "status": "error",
+            "progress": 100,
+            "target_phase": 3,
+            "active_phase": 2,
+            "updated_at": "2026-07-11T05:55:02+00:00",
+            "message": "Script Build failed before phase 3 completed",
+            "payload": {"worker_origin": "local-dev"},
+        },
+        {
+            "id": "stale-running-row",
+            "job_key": "frame_generation",
+            "status": "running",
+            "progress": 42,
+            "target_phase": 5,
+            "active_phase": 5,
+            "updated_at": "2026-07-11T05:54:00+00:00",
+            "message": "No longer attached",
+            "payload": {"worker_origin": "local-dev"},
+        },
+    ]
+
+    workers = await _runtime(
+        tmp_path,
+        persistence=persistence,
+        queue_enabled=False,
+    ).project_workers_payload_async(
+        "project_1",
+        local_project_workers_payload=lambda: [],
+    )
+
+    assert [worker["id"] for worker in workers] == ["preproduction_build"]
+    assert workers[0]["status"] == "error"
+    assert workers[0]["activePhase"] == 2
+
+
+@pytest.mark.asyncio
+async def test_local_runtime_prefers_attached_in_memory_worker(tmp_path: Path) -> None:
+    persistence = FakePipelineJobsPersistence(tmp_path)
+    persistence.rows = [
+        {
+            "id": "old-row",
+            "job_key": "preproduction_build",
+            "status": "error",
+            "target_phase": 3,
+            "payload": {"worker_origin": "local-dev"},
+        }
+    ]
+    attached = {
+        "id": "preproduction_build",
+        "name": "Script Build",
+        "status": "running",
+        "progress": 29,
+        "message": "Running Stage 2 frame contracts",
+        "targetPhase": 3,
+        "activePhase": 2,
+        "cancellable": False,
+        "subStage": None,
+        "currentActivity": None,
+        "lastCompleted": None,
+        "completedCount": 0,
+        "failedCount": 0,
+        "phaseStartedAt": None,
+    }
+
+    workers = await _runtime(
+        tmp_path,
+        persistence=persistence,
+        queue_enabled=False,
+    ).project_workers_payload_async(
+        "project_1",
+        local_project_workers_payload=lambda: [attached],
+    )
+
+    assert workers == [attached]
 
 
 @pytest.mark.asyncio

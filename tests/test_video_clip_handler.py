@@ -7,7 +7,40 @@ import pytest
 from PIL import Image
 
 from pipeline.handlers.models import VideoClipInput
-from pipeline.handlers.video_clip import VideoClipHandler
+from pipeline.handlers.video_clip import (
+    VideoClipHandler,
+    _slim_motion_prompt,
+    video_prompt_sheet_overflow,
+)
+
+
+def test_video_prompt_sheet_overflow_is_exact_complement_of_slimming() -> None:
+    prompt = (
+        "Lead intent line.\n\n"
+        'DIALOGUE:\n- Danny: "hold position."\n\n'
+        "CAMERA:\nSlow push toward the window.\n\n"
+        "MOTION:\n- Danny turns to the door.\n\n"
+        "NEGATIVE CONSTRAINTS:\nNo subtitles or watermarks."
+    )
+
+    overflow = video_prompt_sheet_overflow(prompt)
+    slim = _slim_motion_prompt(prompt)
+
+    assert overflow == (
+        "CAMERA:\nSlow push toward the window.\n\n"
+        "NEGATIVE CONSTRAINTS:\nNo subtitles or watermarks."
+    )
+    # Every section the handler slims out of the text prompt survives on the
+    # sheet; sections the text prompt keeps stay off it.
+    assert "CAMERA:" not in slim and "NEGATIVE CONSTRAINTS:" not in slim
+    assert "DIALOGUE:" in slim and "MOTION:" in slim
+    assert "DIALOGUE:" not in overflow and "MOTION:" not in overflow
+
+
+def test_video_prompt_sheet_overflow_empty_when_nothing_overflows() -> None:
+    assert video_prompt_sheet_overflow("") == ""
+    assert video_prompt_sheet_overflow("Plain motion intent with no sections.") == ""
+    assert video_prompt_sheet_overflow('DIALOGUE:\n- "line."\n\nMOTION:\n- move.') == ""
 
 
 @pytest.mark.asyncio

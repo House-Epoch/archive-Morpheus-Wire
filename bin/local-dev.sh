@@ -220,10 +220,22 @@ require_supabase_env_for_mode() {
   fi
 }
 
+spawn_grouped() {
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$@" &
+    SPAWNED_GROUPED=1
+  else
+    "$@" &
+    SPAWNED_GROUPED=0
+  fi
+  SPAWNED_PID=$!
+}
+
 spawn_sidecar() {
   echo "[local-dev] Starting web.sidecar_app sidecar on :${SW_PORT} (MORPHEUSWIRE_SERVICE_ROLE=web)"
-  MORPHEUSWIRE_SERVICE_ROLE=web SCREENWIRE_SERVICE_ROLE=web "${PY}" -m web.sidecar_app &
-  SIDECAR_PID=$!
+  spawn_grouped env MORPHEUSWIRE_SERVICE_ROLE=web SCREENWIRE_SERVICE_ROLE=web "${PY}" -m web.sidecar_app
+  SIDECAR_PID="${SPAWNED_PID}"
+  SIDECAR_GROUPED="${SPAWNED_GROUPED}"
 }
 
 spawn_worker() {
@@ -232,14 +244,16 @@ spawn_worker() {
   # the sidecar has already been started by this script. When running
   # `bin/local-dev.sh worker` standalone we assume the dev is pointing
   # SW_SERVER_URL at another running sidecar.
-  MORPHEUSWIRE_SERVICE_ROLE=worker SCREENWIRE_SERVICE_ROLE=worker "${PY}" workers/supabase_pipeline_worker.py &
-  WORKER_PID=$!
+  spawn_grouped env MORPHEUSWIRE_SERVICE_ROLE=worker SCREENWIRE_SERVICE_ROLE=worker "${PY}" workers/supabase_pipeline_worker.py
+  WORKER_PID="${SPAWNED_PID}"
+  WORKER_GROUPED="${SPAWNED_GROUPED}"
 }
 
 spawn_gateway() {
   echo "[local-dev] Starting web.gateway on :${WEB_PORT}"
-  PORT="${WEB_PORT}" "${PY}" -m web.gateway &
-  GATEWAY_PID=$!
+  spawn_grouped env PORT="${WEB_PORT}" "${PY}" -m web.gateway
+  GATEWAY_PID="${SPAWNED_PID}"
+  GATEWAY_GROUPED="${SPAWNED_GROUPED}"
 }
 
 spawn_studio() {
@@ -257,19 +271,77 @@ spawn_studio() {
     return 0
   fi
   echo "[local-dev] Starting studio Vite dev server on :${STUDIO_PORT} (HMR, VITE_API_URL=${VITE_API_URL})"
-  ( cd "${studio_dir}" && npm run dev:web ) &
+  if command -v setsid >/dev/null 2>&1; then
+    ( cd "${studio_dir}" && exec setsid npm run dev:web ) &
+    STUDIO_GROUPED=1
+  else
+    ( cd "${studio_dir}" && exec npm run dev:web ) &
+    STUDIO_GROUPED=0
+  fi
   STUDIO_PID=$!
 }
 
+stop_child_tree() {
+  local pid="${1:-}"
+  local grouped="${2:-0}"
+  [[ -z "${pid}" ]] && return 0
+  if [[ "${grouped}" == "1" ]]; then
+    kill -TERM -- "-${pid}" 2>/dev/null || true
+  else
+    signal_child_tree "${pid}" TERM
+  fi
+}
+
+signal_child_tree() {
+  local pid="${1:-}"
+  local signal_name="${2:-TERM}"
+  local child
+  [[ -z "${pid}" ]] && return 0
+  if command -v pgrep >/dev/null 2>&1; then
+    while IFS= read -r child; do
+      [[ -n "${child}" ]] && signal_child_tree "${child}" "${signal_name}"
+    done < <(pgrep -P "${pid}" 2>/dev/null || true)
+  fi
+  kill "-${signal_name}" "${pid}" 2>/dev/null || true
+}
+
+reap_child_tree() {
+  local pid="${1:-}"
+  local grouped="${2:-0}"
+  [[ -z "${pid}" ]] && return 0
+  local attempt
+  for attempt in 1 2 3 4 5; do
+    kill -0 "${pid}" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "${pid}" 2>/dev/null; then
+    if [[ "${grouped}" == "1" ]]; then
+      kill -KILL -- "-${pid}" 2>/dev/null || true
+    else
+      signal_child_tree "${pid}" KILL
+    fi
+  fi
+  wait "${pid}" 2>/dev/null || true
+}
+
+CLEANUP_STARTED=0
 cleanup() {
+  if [[ "${CLEANUP_STARTED}" == "1" ]]; then
+    return
+  fi
+  CLEANUP_STARTED=1
   if [[ -z "${GATEWAY_PID:-}" && -z "${WORKER_PID:-}" && -z "${SIDECAR_PID:-}" && -z "${STUDIO_PID:-}" ]]; then
     return
   fi
   echo "[local-dev] Shutting down child processes"
-  [[ -n "${STUDIO_PID:-}" ]]  && kill "${STUDIO_PID}"  2>/dev/null || true
-  [[ -n "${GATEWAY_PID:-}" ]] && kill "${GATEWAY_PID}" 2>/dev/null || true
-  [[ -n "${WORKER_PID:-}" ]]  && kill "${WORKER_PID}"  2>/dev/null || true
-  [[ -n "${SIDECAR_PID:-}" ]] && kill "${SIDECAR_PID}" 2>/dev/null || true
+  stop_child_tree "${STUDIO_PID:-}" "${STUDIO_GROUPED:-0}"
+  stop_child_tree "${GATEWAY_PID:-}" "${GATEWAY_GROUPED:-0}"
+  stop_child_tree "${WORKER_PID:-}" "${WORKER_GROUPED:-0}"
+  stop_child_tree "${SIDECAR_PID:-}" "${SIDECAR_GROUPED:-0}"
+  reap_child_tree "${STUDIO_PID:-}" "${STUDIO_GROUPED:-0}"
+  reap_child_tree "${GATEWAY_PID:-}" "${GATEWAY_GROUPED:-0}"
+  reap_child_tree "${WORKER_PID:-}" "${WORKER_GROUPED:-0}"
+  reap_child_tree "${SIDECAR_PID:-}" "${SIDECAR_GROUPED:-0}"
 }
 
 trap cleanup EXIT INT TERM

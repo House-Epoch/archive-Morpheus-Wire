@@ -1,0 +1,271 @@
+{
+  "$schema": "./contracts.schema.json",
+  "contract_version": 1,
+  "description": "Machine-readable registry binding every output-producing prompt file and inline agent to its runtime response contract.",
+  "transport_policy": {
+    "json_schema": "Schema is validated before provider contact, sent through response_format, named explicitly, and applied again to the parsed response.",
+    "structured_text": "Plain-text tasks use the strict {text:string} JSON wrapper; callers receive only the validated text field.",
+    "marker_dsl": "Only the documented weak-provider Phase-1 skeleton fallback may return raw marker DSL; a deterministic marker validator gates it."
+  },
+  "prompt_contracts": [
+    {
+      "id": "manifest_skeleton",
+      "prompt_file": "manifest_hermetic_skeleton.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "manifest_skeleton",
+      "schema_source": "pipeline.manifest_language:MANIFEST_SKELETON_SCHEMA"
+    },
+    {
+      "id": "manifest_skeleton_dsl_fallback",
+      "prompt_file": "manifest_hermetic_skeleton_dsl.md",
+      "lifecycle": "conditional",
+      "output_mode": "marker_dsl",
+      "validator_source": "pipeline.manifest_language:_manifest_marker_has_core_sections"
+    },
+    {
+      "id": "manifest_frame_batch",
+      "prompt_file": "manifest_hermetic_frame.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "manifest_frame_batch",
+      "schema_source": "pipeline.manifest_language:MANIFEST_FRAME_BATCH_SCHEMA"
+    },
+    {
+      "id": "manifest_canonical_cleanup",
+      "prompt_file": "manifest_canonical_cleanup.md",
+      "lifecycle": "active",
+      "output_mode": "structured_text",
+      "schema_name": "manifest_canonical_cleanup_text",
+      "schema_source": "pipeline.llm.xai_client:STRUCTURED_TEXT_SCHEMA"
+    },
+    {
+      "id": "phase2_prose_writer",
+      "prompt_file": "stage2/phase2/prose_writer.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "phase2_prose_writer",
+      "schema_source": "pipeline.graph.phase2_node_rep:_prose_writer_schema",
+      "schema_args": [["cast_example"], 2]
+    },
+    {
+      "id": "phase2_scene_stager",
+      "prompt_file": "stage2/phase2/scene_stager.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "phase2_scene_stager",
+      "schema_source": "pipeline.graph.phase2_node_rep:_scene_stager_schema",
+      "schema_args": [["cast_example"], ["prop_example"], 2]
+    },
+    {
+      "id": "phase2_frame_contract",
+      "prompt_file": "stage2/phase2/frame_contract_writer.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "phase2_frame_contract",
+      "schema_source": "pipeline.graph.phase2_node_rep:_frame_contract_schema",
+      "schema_kwargs": {"shell_only": false},
+      "schema_name_variants": ["phase2_frame_contract", "phase2_frame_contract_shell"]
+    },
+    {
+      "id": "phase2_spatial_distance",
+      "prompt_file": "stage2/phase2/spatial_distance_agent.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "phase2_spatial_distance",
+      "schema_source": "pipeline.graph.phase2_node_rep:_spatial_distance_schema",
+      "schema_args": [["cast_example"], ["prop_example"]]
+    },
+    {
+      "id": "phase2_set_designer",
+      "prompt_file": "stage2/phase2/set_designer_agent.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "phase2_set_designer",
+      "schema_source": "pipeline.graph.phase2_node_rep:_set_designer_schema"
+    },
+    {
+      "id": "phase2_per_cast_bundle",
+      "prompt_file": "stage2/phase2/per_cast_bundle_writer.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "phase2_per_cast_bundle",
+      "schema_source": "pipeline.graph.phase2_node_rep:_per_cast_bundle_schema",
+      "schema_args": ["cast_example"]
+    },
+    {
+      "id": "phase2_per_prop_bundle",
+      "prompt_file": "stage2/phase2/per_prop_bundle_writer.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "phase2_per_prop_bundle",
+      "schema_source": "pipeline.graph.phase2_node_rep:_per_prop_bundle_schema",
+      "schema_args": ["prop_example"]
+    },
+    {
+      "id": "ensemble_spatial_act_agent",
+      "prompt_file": "phase3/act_operation.md",
+      "lifecycle": "active",
+      "output_mode": "json_schema",
+      "schema_name": "spatial_act_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["spatial_act_schema"]
+    },
+    {
+      "id": "retired_manifest_agent",
+      "prompt_file": "manifest_agent_prompt.md",
+      "lifecycle": "retired",
+      "output_mode": "not_loaded"
+    },
+    {
+      "id": "retired_cast_state_tracker",
+      "prompt_file": "stage2/phase2/cast_state_tracker.md",
+      "lifecycle": "retired",
+      "output_mode": "not_loaded"
+    },
+    {
+      "id": "retired_eyeline_coordinator",
+      "prompt_file": "stage2/phase2/eyeline_coordinator.md",
+      "lifecycle": "retired",
+      "output_mode": "not_loaded"
+    },
+    {
+      "id": "retired_pace_shaper",
+      "prompt_file": "stage2/phase2/pace_shaper.md",
+      "lifecycle": "retired",
+      "output_mode": "not_loaded"
+    },
+    {
+      "id": "retired_prop_continuity_tracker",
+      "prompt_file": "stage2/phase2/prop_continuity_tracker.md",
+      "lifecycle": "retired",
+      "output_mode": "not_loaded"
+    }
+  ],
+  "inline_contracts": [
+    {
+      "id": "phase1_graph_healer",
+      "output_mode": "json_schema",
+      "schema_name": "phase1_graph_healer",
+      "schema_source": "pipeline.phase1_blueprints:PHASE1_GRAPH_HEALER_SCHEMA"
+    },
+    {
+      "id": "scene_mapper",
+      "output_mode": "json_schema",
+      "schema_name": "scene_map",
+      "schema_source": "pipeline.graph.scene_map.mapper:SCENE_MAPPER_RESPONSE_SCHEMA"
+    },
+    {
+      "id": "frame_direction",
+      "output_mode": "json_schema",
+      "schema_name": "frame_direction",
+      "schema_source": "pipeline.frame_director:FrameDirection.model_json_schema"
+    },
+    {
+      "id": "frame_qc",
+      "output_mode": "json_schema",
+      "schema_name": "frame_qc_verdict",
+      "schema_source": "pipeline.frame_qc:FrameQCVerdict.model_json_schema"
+    },
+    {
+      "id": "visual_consistency_chunk",
+      "output_mode": "json_schema",
+      "schema_name": "chunk_evaluation_form",
+      "schema_source": "pipeline.agent.evaluators.visual_consistency_chunk:ChunkEvaluationForm.model_json_schema"
+    },
+    {
+      "id": "morpheus_intent",
+      "output_mode": "json_schema",
+      "schema_name": "morpheus_intent",
+      "schema_source": "pipeline.llm.morpheus_agent:MorpheusAgent.INTENT_SCHEMA"
+    },
+    {
+      "id": "storyboard_rep_audit",
+      "output_mode": "json_schema",
+      "schema_name": "morpheus_storyboard_rep_audit",
+      "schema_source": "pipeline.llm.project_tools:STORYBOARD_REP_SCHEMA"
+    },
+    {
+      "id": "morpheus_action_plan",
+      "output_mode": "json_schema",
+      "schema_name": "morpheus_action_plan",
+      "schema_source": "pipeline.llm.xai_client:ACTION_PLAN_SCHEMA"
+    },
+    {
+      "id": "default_text_agents",
+      "output_mode": "structured_text",
+      "schema_name": "morpheuswire_text_response",
+      "schema_source": "pipeline.llm.xai_client:STRUCTURED_TEXT_SCHEMA"
+    },
+    {
+      "id": "ensemble_world",
+      "output_mode": "json_schema",
+      "schema_name": "world_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["world_schema"]
+    },
+    {
+      "id": "ensemble_story",
+      "output_mode": "json_schema",
+      "schema_name": "story_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["story_schema"]
+    },
+    {
+      "id": "ensemble_scene",
+      "output_mode": "json_schema",
+      "schema_name": "scene_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["scene_schema"]
+    },
+    {
+      "id": "ensemble_cast",
+      "output_mode": "json_schema",
+      "schema_name": "cast_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["cast_schema"]
+    },
+    {
+      "id": "ensemble_prop",
+      "output_mode": "json_schema",
+      "schema_name": "prop_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["prop_schema"]
+    },
+    {
+      "id": "ensemble_spatial",
+      "output_mode": "json_schema",
+      "schema_name": "spatial_3d_location_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["spatial_3d_location_schema"]
+    },
+    {
+      "id": "ensemble_beat",
+      "output_mode": "json_schema",
+      "schema_name": "beat_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["beat_schema"]
+    },
+    {
+      "id": "ensemble_frame_validator",
+      "output_mode": "json_schema",
+      "schema_name": "frame_validator_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["frame_validator_schema"]
+    },
+    {
+      "id": "ensemble_trailer_cut",
+      "output_mode": "json_schema",
+      "schema_name": "trailer_cut_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["trailer_cut_schema"]
+    },
+    {
+      "id": "ensemble_page_batch",
+      "output_mode": "json_schema",
+      "schema_name": "page_batch_schema",
+      "schema_source": "pipeline.ensemble.contracts:schema_for",
+      "schema_args": ["page_batch_schema"]
+    }
+  ]
+}

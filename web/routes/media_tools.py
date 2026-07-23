@@ -89,6 +89,12 @@ from pipeline.agent.skills.media_tools.transform_media import (
     TransformMediaResult,
     run_transform_media,
 )
+from pipeline.agent.skills.media_tools.reframe_media import (
+    ReframeMediaInput,
+    ReframeMediaResult,
+    run_reframe_media,
+)
+from pipeline.ensemble.edit_presets import preset_catalogue, preset_template, render_preset
 from web.media_tools_service import (
     get_assets_persistence,
     list_revision_events,
@@ -96,6 +102,7 @@ from web.media_tools_service import (
 )
 from web.workspace_assets import project_file_url
 from web.workspace_graph import load_graph
+from web.workspace_graph_v5 import attach_direct_frame_image, is_direct_graph, load_graph_v5
 from web.workspace_state import invalidate_workspace_snapshot_cache
 
 
@@ -710,6 +717,88 @@ class TransformMediaRequest(BaseModel):
     media_kind: Literal["image", "video"] = "image"  # used when frame_id is provided
 
 
+class ReframeMediaRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    frame_id: str = Field(min_length=1)
+    pan_degrees: float = Field(default=0.0, ge=-180.0, le=180.0)
+    tilt_degrees: float = Field(default=0.0, ge=-89.0, le=89.0)
+    zoom_factor: float = Field(default=1.0, gt=0.0, le=8.0)
+    target_aspect: str | None = None
+    mode: Literal["auto", "resolve", "crop", "outpaint"] = "auto"
+
+
+def _direct_graph_model(project_dir: Path):
+    """Validated NarrativeGraphV5 for direct projects, else None."""
+    payload = load_graph_v5(project_dir)
+    if not is_direct_graph(payload):
+        return None
+    from pipeline.graph.v5.models import NarrativeGraphV5
+
+    try:
+        return NarrativeGraphV5.model_validate(payload)
+    except Exception:  # noqa: BLE001 - degraded graph falls back to path B
+        return None
+
+
+def _edit_preset_payloads(project_dir: Path, frame_id: str | None) -> list[dict[str, Any]]:
+    """Preset catalogue with server-resolved placeholder candidates.
+
+    ``replace_entity`` resolves one rendered candidate per entity visible in
+    the requested frame; text-difference/outpaint presets ship the template
+    for the client to prefill. Chips are prefills — free text stays primary.
+    """
+    graph = _direct_graph_model(project_dir)
+    entities: list[dict[str, str]] = []
+    if graph is not None and frame_id:
+        frame = next((item for item in graph.frames if item.frame_id == frame_id), None)
+        if frame is not None:
+            by_id: dict[str, tuple[str, str]] = {}
+            for cast in graph.cast:
+                phenotype = ", ".join(str(v) for v in cast.phenotype.values() if str(v).strip())
+                by_id[cast.cast_id] = (cast.name or cast.cast_id, phenotype or cast.name or cast.cast_id)
+            for prop in graph.props:
+                by_id[prop.prop_id] = (prop.name or prop.prop_id, prop.appearance or prop.name or prop.prop_id)
+            for location in [*graph.locations, *graph.sublocations]:
+                by_id[location.location_id] = (
+                    location.name or location.location_id,
+                    getattr(location, "description", "") or location.name or location.location_id,
+                )
+            for entity_id in frame.visible_entity_ids:
+                name, prior = by_id.get(entity_id, (entity_id, entity_id))
+                entities.append(
+                    {"entity_id": entity_id, "entity_name": name, "prior_description": prior}
+                )
+    payloads: list[dict[str, Any]] = []
+    for preset in preset_catalogue():
+        item: dict[str, Any] = {
+            "preset_id": preset.preset_id,
+            "mode": preset.mode,
+            "scope": preset.scope,
+            "placeholders": list(preset.placeholders),
+            "requires_reference": preset.requires_reference,
+            "template": preset_template(preset.preset_id),
+        }
+        if preset.preset_id == "replace_entity":
+            item["prompt_candidates"] = [
+                {
+                    **entity,
+                    "prompt": render_preset(
+                        "replace_entity",
+                        prior_description=entity["prior_description"],
+                        entity_name=entity["entity_name"],
+                    ),
+                }
+                for entity in entities
+            ]
+        elif not preset.placeholders:
+            item["prompt_candidates"] = [{"prompt": render_preset(preset.preset_id)}]
+        else:
+            item["prompt_candidates"] = []
+        payloads.append(item)
+    return payloads
+
+
 def register_media_tools_routes(app: FastAPI) -> None:
     # Imports are local to dodge gateway_app ↔ routes circular-import risk
     # during module load. Resolved at registration time.
@@ -1249,6 +1338,13 @@ def register_media_tools_routes(app: FastAPI) -> None:
                 detail=f"commit failed: {outcome.failed_pairs[0][1]}",
             )
         await _sync_committed_head(project_dir, head_rel)
+        attach_direct_frame_image(
+            project_dir,
+            frame_id,
+            head_rel,
+            reason="frame_reference_uploaded",
+        )
+        invalidate_workspace_snapshot_cache(project_dir)
         await record_revision_event(
             project_id=project_id,
             media_id=f"frame:{frame_id}",
@@ -1387,6 +1483,135 @@ def register_media_tools_routes(app: FastAPI) -> None:
             "output_size_bytes": result.output_size_bytes,
             "output_media_id": result.output_media_ref.media_id,
             "output_media_kind": result.output_media_ref.kind,
+        }
+
+    @app.get("/bridge/projects/{project_id}/media/edit-presets")
+    async def bridge_list_edit_presets(
+        project_id: str,
+        request: Request,
+        frame_id: str | None = None,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+        return {
+            "frame_id": frame_id or "",
+            "presets": _edit_preset_payloads(project_dir, frame_id),
+        }
+
+    @app.post("/bridge/projects/{project_id}/media/reframe")
+    async def bridge_reframe_media(
+        project_id: str,
+        request: Request,
+        body: ReframeMediaRequest,
+    ) -> dict[str, Any]:
+        user = await require_authenticated_user(request)
+        owner_user_id = str(user.get("id") or "")
+        if not owner_user_id:
+            raise HTTPException(status_code=401, detail="missing user id")
+        project_dir = await resolve_authorized_project_dir(owner_user_id, project_id)
+
+        head_rel = frame_image_path(body.frame_id)
+        await _require_media_head(project_dir, head_rel, f"frame image missing: {head_rel}")
+        source_ref = MediaRef(
+            project_id=project_id,
+            media_id=f"frame:{body.frame_id}",
+            kind="image",
+            rel_path=head_rel,
+        )
+        sidecar_url = await _resolve_sidecar_url(project_id, project_dir)
+        try:
+            async with httpx.AsyncClient(timeout=900.0) as http_client:
+                result: ReframeMediaResult = await run_reframe_media(
+                    inp=ReframeMediaInput(
+                        media_ref=source_ref,
+                        pan_degrees=body.pan_degrees,
+                        tilt_degrees=body.tilt_degrees,
+                        zoom_factor=body.zoom_factor,
+                        target_aspect=body.target_aspect,
+                        mode=body.mode,
+                    ),
+                    project_dir=project_dir,
+                    graph=_direct_graph_model(project_dir),
+                    sidecar_url=sidecar_url,
+                    http_client=http_client,
+                )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc))
+
+        manifest_commit_id = ""
+        if result.path_used != "camera_resolve" and result.output_rel_path:
+            # Commit the reframed output onto the frame head (prior archived).
+            outcome = commit_chunk_edits(
+                project_dir,
+                [
+                    EditPair(
+                        head_rel_path=head_rel,
+                        new_artifact_rel_path=result.output_rel_path,
+                    )
+                ],
+            )
+            if outcome.failed_pairs:
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"reframe commit failed: {outcome.failed_pairs[0][1]}",
+                )
+            manifest_commit_id = outcome.commit_id
+            await _sync_committed_head(project_dir, head_rel)
+            # Route invalidation through the choke point: the frame record's
+            # clip/page downstream plus the legacy phase-row/approval
+            # projection (the timeline marker's approval clearing comes free).
+            from pipeline.graph.v5.invalidation import clear_resolved_records, mark_dirty
+
+            mark_dirty(
+                project_dir,
+                kind="frame",
+                target_id=body.frame_id,
+                reason=f"reframe_{result.path_used}",
+                source="media_tools",
+                subject_type="frame",
+                subject_id=body.frame_id,
+            )
+            # Converged consumer (mirrors project_tools frame-edit resolution):
+            # the committed head IS this frame's new truth, so its own record
+            # resolves immediately — a dirty-scoped frames render must not
+            # re-render the beat grid over the committed edit. The clip/page
+            # downstream records planned above stay for the video/pages lanes.
+            clear_resolved_records(project_dir, [("frame", body.frame_id)])
+            await record_revision_event(
+                project_id=project_id,
+                media_id=f"frame:{body.frame_id}",
+                head_rel_path=head_rel,
+                owner_user_id=owner_user_id,
+                local_rel_path=head_rel,
+                prompt=None,
+                model=result.model,
+                prediction_id=result.prediction_id,
+                manifest_commit_id=manifest_commit_id,
+                origin="media_tools",
+            )
+        try:
+            invalidate_workspace_snapshot_cache(project_dir)
+        except Exception:  # noqa: bare-except-ok
+            pass
+        image_url = project_file_url(project_dir, head_rel)
+        return {
+            "frame_id": body.frame_id,
+            "head_rel_path": head_rel,
+            "path_used": result.path_used,
+            "marked_dirty": result.marked_dirty,
+            "output_rel_path": result.output_rel_path,
+            "manifest_commit_id": manifest_commit_id,
+            "prediction_id": result.prediction_id,
+            "model": result.model,
+            "image_url": image_url,
+            "thumbnail_url": image_url,
         }
 
     @app.post("/bridge/projects/{project_id}/clips/transition")

@@ -26,6 +26,72 @@ class Provenance(BaseModel):
     run_id: Optional[str] = None            # Pipeline run that last touched this datum
 
 
+class SpatialArtifactRef(BaseModel):
+    """Content-addressed pointer to one native spatial artifact."""
+
+    kind: str = ""
+    path: str = ""
+    sha256: str = ""
+    media_type: str = ""
+    width: int = 0
+    height: int = 0
+
+
+class LocationConstructRef(BaseModel):
+    """Graph pointer to an authoritative persisted location construct."""
+
+    schema_version: str = "morpheus.location_construct/v1"
+    location_id: str = ""
+    construct_id: str = ""
+    construct_path: str = ""
+    construct_hash: str = ""
+    revision: int = 1
+    coordinate_system: str = "morpheus_world_v1"
+    status: str = ""  # built | failed | stale
+    artifacts: dict[str, SpatialArtifactRef] = Field(default_factory=dict)
+
+
+class ActFrameRef(BaseModel):
+    """Graph pointer to the exact native 3D realization of one frame."""
+
+    schema_version: str = "morpheus.act_frame/v2"
+    scene_id: str = ""
+    beat_id: str = ""
+    frame_id: str = ""
+    act_frame_path: str = ""
+    storage_key: str = ""
+    storage_bucket: str = ""
+    act_place_ref: str = ""
+    world_version: str = ""
+    location_construct_path: str = ""
+    location_construct_hash: str = ""
+    intent_hash: str = ""
+    solve_hash: str = ""
+    act_frame_hash: str = ""
+    pov_path: str = ""  # compatibility alias: always the clean POV
+    clean_pov_path: str = ""
+    review_pov_path: str = ""
+    plan_path: str = ""
+    depth_path: str = ""
+    segmentation_path: str = ""
+    labels_path: str = ""
+    status: str = ""  # draft | stamped | failed | degraded_text_only
+    artifacts: dict[str, SpatialArtifactRef] = Field(default_factory=dict)
+
+
+class SpatialWorldState(BaseModel):
+    """Project-level index of content-addressed native location constructs."""
+
+    schema_version: str = "morpheus.spatial_world/v1"
+    provider: str = "native3d"
+    world_version: str = ""
+    world_hash: str = ""
+    world_pin_path: str = ""
+    construct_ref_map: dict[str, LocationConstructRef] = Field(default_factory=dict)
+    unmapped_location_ids: list[str] = Field(default_factory=list)
+    status: str = ""  # built | incomplete | failed
+
+
 # ─── Composite-ID helpers (cast→age→state, location→sub→landmark, prop→state) ──
 #
 # Canonical identifier convention for every nested-entity reference in the
@@ -645,43 +711,42 @@ class CastStateVariant(BaseModel):
 CastAgeVariant.model_rebuild()
 
 
-class LocationDirectionVariant(BaseModel):
-    """A persisted CANONICAL directional view of a (sub)location — one cardinal
-    facing of its directional 2x2 grid, dissected into a standalone cell and stored
-    FIRST-CLASS on the node (mirrors :class:`CastStateVariant` / :class:`PropStateVariant`).
+class LocationViewVariant(BaseModel):
+    """Shared artifact fields for one addressable location-reference view.
 
-    WHAT IT IS
-        The per-(sub)location, per-direction location-reference image the frame
-        pipeline hands the image model. ``state_tag`` is the cardinal facing
-        (``north`` | ``east`` | ``west`` | ``south``); ``media_path`` is the canonical
-        path ``locations/variants/{location_id}_{facing}.png`` produced by
-        :func:`media.paths.location_variant_path`. It is the SAME image the grid
-        tagger cuts — but recorded ON THE NODE so it is durable and addressable
-        rather than an ephemeral on-disk crop that has to be re-cut on demand.
-
-    HOW IT IS USED (the pointing contract — identical to cast/prop state variants)
-        1. STORE: ``LocationNode.direction_variants[facing]`` /
-           ``SubLocationNode.direction_variants[facing]`` hold this record.
-        2. POINT: :meth:`ReferenceImageCollector._resolve_location` resolves the
-           frame's ``camera_facing`` (directional-engine solve, else authored),
-           looks up ``node.direction_variants[facing].media_path`` and returns it
-           as the frame's single location reference — PREFERRED over the ephemeral
-           grid-cut lookup.
-        3. PERSIST: :func:`pipeline.graph.runtime_state.mark_location_direction_variant_asset`
-           writes these after :func:`extract_directional_location_variants` cuts the
-           grid (Phase-4), so they survive the asset unlink-after-sync.
-        4. SURFACE: the studio Locations tab reads ``media_path`` for the cells.
-
-        ADDITIVE + FAIL-SAFE: when ``direction_variants`` is empty the resolver
-        falls back to the deterministic grid-cut path unchanged — zero behaviour
-        change for graphs that predate this field.
+    This base exists for import compatibility only. Canonical graph fields use
+    either :class:`LocationCardinalViewVariant` or
+    :class:`LocationCoverageVariant`; direction identity and shot coverage are
+    deliberately different concepts.
     """
+
     parent_node_id: str = ""
-    state_tag: str = ""        # cardinal facing: north | east | west | south
+    state_tag: str = ""
     description: str = ""
     image_path: Optional[str] = Field(default=None, exclude=True)
     media_path: Optional[str] = None
     field_provenance: dict[str, FieldProvenance] = Field(default_factory=dict)
+
+
+class LocationCardinalViewVariant(LocationViewVariant):
+    """Stable location-identity reference for north/east/south/west."""
+
+
+class LocationCoverageVariant(LocationViewVariant):
+    """Shot-coverage reference selected by scale and camera height.
+
+    ``state_tag`` is a key such as ``wide_high`` or ``mid_eye``. Camera
+    direction is intentionally absent: exact per-frame direction belongs to the
+    spatial/ActFrame projection, not to this coverage grid.
+    """
+
+    shot_scale: str = ""
+    camera_height: str = ""
+    facing: Optional[str] = None
+
+
+# Import compatibility for extensions that still use the pre-split class name.
+LocationDirectionVariant = LocationCardinalViewVariant
 
 
 class PropStateVariant(BaseModel):

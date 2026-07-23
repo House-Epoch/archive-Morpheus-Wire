@@ -49,17 +49,18 @@ function consumeSessionValue(key: string): string | null {
   return value;
 }
 
-// Map ProjectStatus → broad pipeline stage (0..7) so the project-card
+// Map ProjectStatus → broad pipeline stage (0..8) so the project-card
 // glow ring can change color as a project progresses. Stages map to
-// classic 7-phase cuts:
+// the six approval gates plus setup and generation transitions:
 //   0  draft / onboarding
 //   1  skeleton_review
 //   2  generating_assets
 //   3  entity_review
 //   4  generating_references / reference_review
-//   5  generating_frames / timeline_review
-//   6  generating_video
-//   7  complete
+//   5  generating_script / script_review
+//   6  generating_frames / timeline_review
+//   7  generating_video
+//   8  complete
 function projectPhaseStage(status: string): number {
   switch (status) {
     case 'draft':
@@ -74,13 +75,16 @@ function projectPhaseStage(status: string): number {
     case 'generating_references':
     case 'reference_review':
       return 4;
+    case 'generating_script':
+    case 'script_review':
+      return 5;
     case 'generating_frames':
     case 'timeline_review':
-      return 5;
-    case 'generating_video':
       return 6;
-    case 'complete':
+    case 'generating_video':
       return 7;
+    case 'complete':
+      return 8;
     default:
       return 0;
   }
@@ -410,26 +414,41 @@ export function HomeScreen() {
         // redundant and often skipped.
         description: '',
         creativityLevel: 'balanced',
-        frameBudget: 'auto',
+        // No scope here: the onboarding wizard's scope step is the authority
+        // and submits the full projectScopes multi-select; the backend
+        // defaults new projects to film until then.
+        beatBudget: 'auto',
         mediaStyle: 'live_clear',
       });
       if (!created) {
         setActionError('Project creation returned no project. Restart Morpheus and try again.');
         return;
       }
-      const selected = await bridgeService.selectProject(created.id);
-      if (!selected) {
-        setActionError('Project runtime failed to start. Check the deployment logs and try again.');
-        return;
-      }
+      // Project row exists — surface it immediately and close the modal so a
+      // slow sidecar select cannot leave "Creating…" stuck while the card is
+      // already visible in the list (live 2026-07-23 Railway validation).
       rememberProject(created);
       setProjectListPage(0);
       setProjectListTotal((total) => total + 1);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-      selectProject(created);
-      setCurrentView('onboarding');
       setShowNewProjectModal(false);
       setNewProjectName('');
+      setIsCreatingProject(false);
+
+      setOpeningProjectId(created.id);
+      try {
+        const selected = await bridgeService.selectProject(created.id);
+        if (!selected) {
+          setActionError(
+            'Project was created but the runtime failed to start. Open it from the list to retry.',
+          );
+          return;
+        }
+        selectProject(created);
+        setCurrentView('onboarding');
+      } finally {
+        setOpeningProjectId(null);
+      }
     } catch (error) {
       console.error('Failed to create Morpheus project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');
@@ -676,7 +695,7 @@ export function HomeScreen() {
   const projectSummary = (project: Project) =>
     project.description ||
     project.coverSummary ||
-    'Open the workspace to keep turning the idea into cast, scenes, frames, and film.';
+    'Open the workspace to keep turning the idea into scenes, entities, script, frames, and film.';
 
   // Stat counts retired with the old "Creation pulse" panel — recompute
   // here only if a future surface re-introduces them.
@@ -689,8 +708,9 @@ export function HomeScreen() {
     // Phase-driven glow color matching the user's spec:
     //   0–3 (draft → entity_review)        → red
     //   4 (generating_references / review) → orange
-    //   5 (generating_frames / review)     → yellow
-    //   6 (generating_video)               → muted green
+    //   5 (generating_script / review)     → yellow
+    //   6 (generating_frames / review)     → green
+    //   7 (generating_video)               → muted green
     //   complete                           → bright neon green
     const phaseStage = projectPhaseStage(project.status);
     const isUploading = uploadingCoverId === project.id;

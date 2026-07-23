@@ -6,37 +6,67 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
+from pipeline.ensemble.spec import GATE_CONTRACTS
 
 APPROVAL_KEY_BY_GATE = {
-    "skeleton": "skeletonApprovedAt",
-    "entity": "preAssetsApprovedAt",
-    "entity_review": "preAssetsApprovedAt",
-    "pre_asset": "preAssetsApprovedAt",
-    "pre_assets": "preAssetsApprovedAt",
-    "references": "referencesApprovedAt",
-    "reference": "referencesApprovedAt",
-    "timeline": "timelineApprovedAt",
-    "video": "videoApprovedAt",
+    alias: contract.approval_key
+    for contract in GATE_CONTRACTS
+    for alias in {contract.gate, contract.studio_gate}
 }
-
-APPROVAL_LADDER = (
-    "skeletonApprovedAt",
-    "preAssetsApprovedAt",
-    "referencesApprovedAt",
-    "timelineApprovedAt",
-    "videoApprovedAt",
+APPROVAL_KEY_BY_GATE.update(
+    {
+        # Soft Stage-2 mid key (auto-stamped; not a blocking human park).
+        "entity": "preAssetsApprovedAt",
+        "entity_review": "preAssetsApprovedAt",
+        "pre_asset": "preAssetsApprovedAt",
+        "pre_assets": "preAssetsApprovedAt",
+        "reference": "referencesApprovedAt",
+        "script_review": "scriptApprovedAt",
+    }
 )
 
+APPROVAL_LADDER = tuple(contract.approval_key for contract in GATE_CONTRACTS)
+# Soft Stage-2 mid key (auto-stamped; not a blocking human gate). Kept after
+# outline in the implied cascade so older clients still see a full ladder.
+_LEGACY_ENTITY_KEY = "preAssetsApprovedAt"
+
+
+def _implied_with_soft_entity(*human_keys: str) -> tuple[str, ...]:
+    out: list[str] = []
+    for key in human_keys:
+        out.append(key)
+        if key == "skeletonApprovedAt":
+            out.append(_LEGACY_ENTITY_KEY)
+    return tuple(out)
+
+
 IMPLIED_APPROVAL_KEYS_BY_GATE = {
-    "skeleton": APPROVAL_LADDER[:1],
-    "entity": APPROVAL_LADDER[:2],
-    "entity_review": APPROVAL_LADDER[:2],
-    "pre_asset": APPROVAL_LADDER[:2],
-    "pre_assets": APPROVAL_LADDER[:2],
-    "reference": APPROVAL_LADDER[:3],
-    "references": APPROVAL_LADDER[:3],
-    "timeline": APPROVAL_LADDER[:4],
-    "video": APPROVAL_LADDER[:5],
+    "skeleton": _implied_with_soft_entity("skeletonApprovedAt"),
+    "entity": _implied_with_soft_entity("skeletonApprovedAt"),
+    "entity_review": _implied_with_soft_entity("skeletonApprovedAt"),
+    "pre_asset": _implied_with_soft_entity("skeletonApprovedAt"),
+    "pre_assets": _implied_with_soft_entity("skeletonApprovedAt"),
+    "reference": _implied_with_soft_entity("skeletonApprovedAt", "referencesApprovedAt"),
+    "references": _implied_with_soft_entity("skeletonApprovedAt", "referencesApprovedAt"),
+    "script": _implied_with_soft_entity(
+        "skeletonApprovedAt", "referencesApprovedAt", "scriptApprovedAt"
+    ),
+    "script_review": _implied_with_soft_entity(
+        "skeletonApprovedAt", "referencesApprovedAt", "scriptApprovedAt"
+    ),
+    "timeline": _implied_with_soft_entity(
+        "skeletonApprovedAt",
+        "referencesApprovedAt",
+        "scriptApprovedAt",
+        "timelineApprovedAt",
+    ),
+    "video": _implied_with_soft_entity(
+        "skeletonApprovedAt",
+        "referencesApprovedAt",
+        "scriptApprovedAt",
+        "timelineApprovedAt",
+        "videoApprovedAt",
+    ),
 }
 
 CURRENT_GATE_BY_APPROVAL_GATE = {
@@ -47,6 +77,8 @@ CURRENT_GATE_BY_APPROVAL_GATE = {
     "pre_assets": "entity_review",
     "reference": "references",
     "references": "references",
+    "script": "script_review",
+    "script_review": "script_review",
     "timeline": "timeline",
     "video": "video",
 }
@@ -59,7 +91,10 @@ TARGET_PHASE_THRESHOLD_BY_GATE_REVOKE = {
     "pre_assets": 4,
     "reference": 5,
     "references": 5,
+    "script": 5,
+    "script_review": 5,
     "timeline": 6,
+    "video": 6,
 }
 
 
@@ -73,6 +108,14 @@ def approval_key(gate: str) -> str | None:
 
 def implied_approval_keys(gate: str) -> tuple[str, ...]:
     return tuple(IMPLIED_APPROVAL_KEYS_BY_GATE.get(normalize_gate(gate)) or ())
+
+
+def approval_keys_to_revoke(gate: str) -> tuple[str, ...]:
+    """Return the selected approval rung and every dependent rung above it."""
+    key = approval_key(gate)
+    if key is None:
+        return ()
+    return APPROVAL_LADDER[APPROVAL_LADDER.index(key) :]
 
 
 def current_gate_for_approval_gate(gate: str) -> str | None:

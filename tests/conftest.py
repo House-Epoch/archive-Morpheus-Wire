@@ -1,4 +1,5 @@
 import os
+import socket
 import sys
 import time
 from pathlib import Path
@@ -11,89 +12,70 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-# The 3D scene-construction layer defaults to BYPASS in production; the text-only
-# path uses cardinal view descriptions and skips floorplan attachment / engine
-# solves unless MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full is explicitly set.
-# The pin below keeps broad unit suites in full mode so the retained 3D machinery
-# is still exercised deliberately.
+# Unit tests must not touch real cloud services unless explicitly opted in.
+# Set MORPHEUSWIRE_ALLOW_NETWORK_TESTS=1 for live integration/smoke suites.
+_ALLOW_NETWORK = (os.getenv("MORPHEUSWIRE_ALLOW_NETWORK_TESTS") or "").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+
+# Prevent later imports from rehydrating real credentials from the repository's
+# dotenv files. Socket monkeypatching alone does not cover every async resolver
+# path used by httpx. Live suites must opt in before pytest starts.
+if not _ALLOW_NETWORK:
+    for _credential_key in (
+        "SUPABASE_URL",
+        "SUPABASE_SERVICE_ROLE_KEY",
+        "SUPABASE_ANON_KEY",
+        "DATABASE_URL",
+        "REPLICATE_API_TOKEN",
+        "XAI_API_KEY",
+        "STRIPE_SECRET_KEY",
+    ):
+        os.environ.pop(_credential_key, None)
+    os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
+
+@pytest.fixture(autouse=True)
+def _deny_network_by_default(request, monkeypatch):
+    """Block outbound sockets for unit tests unless live-test flag is set."""
+    if _ALLOW_NETWORK:
+        yield
+        return
+    # Live / e2e markers opt out
+    if request.node.get_closest_marker("live") or request.node.get_closest_marker("network"):
+        yield
+        return
+    if request.node.get_closest_marker("e2e"):
+        yield
+        return
+
+    real_connect = socket.socket.connect
+
+    def _blocked_connect(self, address):  # type: ignore[no-untyped-def]
+        host = None
+        if isinstance(address, tuple) and address:
+            host = address[0]
+        elif isinstance(address, str):
+            host = address
+        # Allow loopback for local test servers; block external cloud.
+        if host in {"127.0.0.1", "localhost", "::1"}:
+            return real_connect(self, address)
+        raise RuntimeError(
+            f"Network disabled in unit tests (attempted connect to {address!r}). "
+            "Set MORPHEUSWIRE_ALLOW_NETWORK_TESTS=1 for live tests."
+        )
+
+    monkeypatch.setattr(socket.socket, "connect", _blocked_connect)
+    yield
+
+# The packaged 3D scene-construction layer is the production default. Pin the
+# broad unit suite to the same contract; bypass-specific tests override it.
 # Bypass-specific tests (tests/test_scene_construction_bypass.py)
 # monkeypatch.setenv/delenv per test, which overrides this default.
 os.environ.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
-
-
-# ── Directional-engine test quarantine (2026-07-01, CI-gating enablement) ─────
-# Enabling CI on `dev` surfaced 26 pre-existing failures in the directional /
-# spatial-layout suites. The directional renderer was overhauled (commit
-# 0b5f19a3, 2026-06-26) AFTER these tests were written, and the layer is being
-# extracted into a separate service (see MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE
-# above); the geometry/contract expectations are stale relative to that work.
-# Quarantined as non-strict xfail so CI can gate the REST of the suite and catch
-# NEW regressions. This is tracked DEBT, not a fix — reconcile each test against
-# the current engine (intended drift → update expectation; real regression →
-# fix engine) and delete it from this map. Tracking + full list:
-# docs/PRODUCTION_READINESS.md ("Directional test quarantine").
-_DIRECTIONAL_XFAIL: dict[str, set[str]] = {
-    "test_directional_engine_node.py": {
-        "test_focus_facing_sets_authored_background_wall",
-        "test_master_shot_places_cast_left_and_right",
-        "test_opposite_corner_layout_drops_second_and_keeps_angles_distinct",
-        "test_ots_onto_kenji_reverses_camera_east",
-        "test_ots_onto_nova_reverses_camera_west",
-        "test_to_frame_cast_fields_projects_active_schema",
-    },
-    "test_directional_frame_wiring_e2e.py": {
-        "test_room_intent_drives_camera_swap_pointer_and_blocking_e2e",
-    },
-    "test_directional_stable_layer_pinning.py": {
-        "test_claim_on_cast_id_is_ignored",
-        "test_claimed_prop_pinned_entity_identical_across_shots",
-        "test_claimed_prop_solves_to_identical_world_pos_across_shots",
-        "test_dangling_home_self_heals_to_host",
-        "test_gate_off_restores_legacy_per_frame_placement",
-        "test_literal_home_override_wins",
-        "test_per_frame_placement_of_claimed_prop_is_dropped",
-    },
-    "test_focus_camera_background_contract.py": {
-        "test_focus_facings_solve_to_distinct_cardinal_cells",
-    },
-    "test_frame_intent_sidecar_roundtrip.py": {
-        "test_frame_intent_drives_engine_geometry",
-    },
-    "test_grid_blocking_e2e.py": {
-        "test_grid_blocking_chain_end_to_end",
-    },
-    "test_location_grid_floorplan_conditioning.py": {
-        "test_build_env_from_floorplan_maps_geometry",
-        "test_cardinal_camera_anchor_shifts_perpendicular_axis",
-    },
-    "test_reference_collector_cardinal_pointer.py": {
-        "test_pointer_resolves_to_engine_facing_variant",
-    },
-    "test_scene_construction.py": {
-        "test_intent_drives_engine_solve",
-    },
-    "test_workspace_timeline.py": {
-        "test_build_storyboard_frames_projects_timeline_status_and_shot_type",
-    },
-}
-
-_DIRECTIONAL_XFAIL_REASON = (
-    "Quarantined (2026-07-01): stale vs. the 2026-06-26 directional renderer "
-    "overhaul / scene-construction extraction. Reconcile engine vs. test, then "
-    "remove from conftest _DIRECTIONAL_XFAIL. See docs/PRODUCTION_READINESS.md."
-)
-
-
-def pytest_collection_modifyitems(config, items):
-    """Mark the quarantined directional tests xfail (non-strict, still run)."""
-    for item in items:
-        path = getattr(item, "path", None) or getattr(item, "fspath", None)
-        funcs = _DIRECTIONAL_XFAIL.get(os.path.basename(str(path))) if path else None
-        if not funcs:
-            continue
-        name = getattr(item, "originalname", None) or item.name.split("[", 1)[0]
-        if name in funcs:
-            item.add_marker(pytest.mark.xfail(reason=_DIRECTIONAL_XFAIL_REASON, strict=False))
 
 
 # ── Observability: mechanical all-contact reports as part of the test harness ──
@@ -135,6 +117,7 @@ def pytest_configure(config):
     # Only set if the operator hasn't pinned their own capture dirs.
     os.environ.setdefault("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(run_dir))
     os.environ.setdefault("MORPHEUSWIRE_PROMPT_TRACE_DIR", str(run_dir))
+    os.environ.setdefault("MORPHEUSWIRE_PROMPT_TRACE_TEST_MODE", "1")
     config._mw_obs_run_dir = str(run_dir)
     # Stamp the session start so sessionfinish can find the pipeline project(s)
     # this run produced and emit the rich Test_report over the freshest one.

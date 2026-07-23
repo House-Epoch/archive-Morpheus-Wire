@@ -206,14 +206,16 @@ def apply_frame_continuity_ladder(
             seen.add(normalized)
 
     # SHOT-VARIETY guard: the prior composed frame is the second-strongest
-    # conditioning signal nano-banana-2 sees — the test_37 audit showed stuck
+    # conditioning signal nano-banana-2-lite sees — the test_37 audit showed stuck
     # consecutive pairs carried it even appended LAST. It now ships LAST again
     # (a soft temporal anchor for background/lighting/time-of-day), mitigated
     # by the anti-copy CONTINUITY LADDER line and the mechanical camera EDIT
     # suffix below. Set MORPHEUSWIRE_PRIOR_FRAME_REF=0 to detach it and re-run
     # the NCC stuck-pair audit for comparison.
+    # Product default OFF (KD-4 / CANONICAL_REBUILD_ARCHITECTURE): continuity
+    # comes from graph + spatial stamp, not prior rendered texture.
     include_prior_image = str(
-        os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1") or "1"
+        os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "0") or "0"
     ).strip().lower() not in {"0", "false", "no", "off"}
 
     prior = prior_frames[:FRAME_CONTINUITY_LOOKBACK]

@@ -151,9 +151,36 @@ def test_reference_pack_ships_directional_camera_view_first(tmp_path: Path) -> N
     packed_names = [path.name for path in packed.reference_images]
     assert packed_names[0] == "directional.jpg"
     assert packed_names[-1] == "previous_1.jpg"
-    assert packed.prompt_text.find("directional blocking guide") < packed.prompt_text.find(
+    assert 0 <= packed.prompt_text.find("clean native 3D camera POV") < packed.prompt_text.find(
         "previous-frame continuity guide"
     )
+
+
+def test_reference_pack_preserves_unified_spatial_identity_location_order(tmp_path: Path) -> None:
+    # Northstar Stage-4 send order: previs POV -> location -> cast_state -> prop.
+    spatial = tmp_path / "frames" / "grounding" / "f_002_cam.png"
+    cast_ref = tmp_path / "cast" / "states" / "cast_nova_state_alert.png"
+    prop_ref = tmp_path / "props" / "variants" / "prop_key_state_held.png"
+    location_ref = tmp_path / "locations" / "variants" / "loc_lab_mid_eye.png"
+    for path in (spatial, cast_ref, prop_ref, location_ref):
+        _write_frame(path)
+
+    packed = build_reference_pack(
+        pack_dir=tmp_path / "pack",
+        prompt_text="Generate one final cinematic frame.",
+        reference_images=[spatial, cast_ref, prop_ref, location_ref],
+    )
+
+    assert [path.name for path in packed.reference_images] == [
+        "directional.jpg",
+        "location.jpg",
+        "cast.jpg",
+        "prop.jpg",
+    ]
+    protocol = packed.prompt_text
+    assert 0 <= protocol.find("clean native 3D camera POV") < protocol.find("location view reference")
+    assert protocol.find("location view reference") < protocol.find("cast state reference")
+    assert protocol.find("cast state reference") < protocol.find("prop reference")
 
 
 def test_reference_pack_keeps_multiple_cast_state_refs_separate(tmp_path: Path) -> None:
@@ -240,8 +267,8 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
 
 def test_apply_frame_continuity_ladder_append_places_prior_frame_last(monkeypatch) -> None:
     # append=True keeps the canonical refs authoritative (first) and adds the
-    # prior generated frame as the LAST reference (the recommended placement).
-    monkeypatch.delenv("MORPHEUSWIRE_PRIOR_FRAME_REF", raising=False)
+    # prior generated frame as the LAST reference when the experimental flag is on.
+    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     prompt_data = {
         "prompt": "Generate one final cinematic frame.",
         "reference_images": [
@@ -338,13 +365,32 @@ def test_location_reference_path_picks_location_bucket() -> None:
     assert location_reference_path(["cast/variants/cast_mei_attire.png"]) == ""
 
 
-def test_apply_frame_continuity_ladder_attaches_prior_image_by_default(monkeypatch) -> None:
-    """Continuity default: the prior composed frame IS attached, appended
-    LAST, and the anchor line names the "(prior frame)" stamp; the ladder
-    text + EDIT block still ship and the ladder references are recorded."""
+def test_apply_frame_continuity_ladder_prior_image_off_by_default(monkeypatch) -> None:
+    """Product default: prior composed frame is NOT attached (KD-4)."""
     from pipeline.frame_continuity import apply_frame_continuity_ladder
 
     monkeypatch.delenv("MORPHEUSWIRE_PRIOR_FRAME_REF", raising=False)
+    prompt_data = {
+        "prompt": "base prompt",
+        "reference_images": ["frames/blocking/f_002_cam.png", "cast/variants/cast_a_base.png"],
+    }
+    out = apply_frame_continuity_ladder(
+        prompt_data,
+        prior_frames=[("f_001", "frames/composed/f_001_gen.png")],
+        append=True,
+        camera_text="wide; high",
+    )
+    assert "frames/composed/f_001_gen.png" not in out["reference_images"]
+    assert out["continuity_ladder_references"][0]["frame_id"] == "f_001"
+    assert "no prior image is attached" in out["prompt"]
+    assert "EDIT (apply to this frame):" in out["prompt"]
+
+
+def test_apply_frame_continuity_ladder_opt_in_attaches_prior_image(monkeypatch) -> None:
+    """MORPHEUSWIRE_PRIOR_FRAME_REF=1 re-enables experimental prior texture."""
+    from pipeline.frame_continuity import apply_frame_continuity_ladder
+
+    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     prompt_data = {
         "prompt": "base prompt",
         "reference_images": ["frames/blocking/f_002_cam.png", "cast/variants/cast_a_base.png"],
@@ -363,8 +409,7 @@ def test_apply_frame_continuity_ladder_attaches_prior_image_by_default(monkeypat
 
 
 def test_apply_frame_continuity_ladder_env_gate_detaches_prior_image(monkeypatch) -> None:
-    """MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches the prior-frame image (the
-    test_37 A/B lever): text-only continuity, refs unchanged."""
+    """MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches the prior-frame image."""
     from pipeline.frame_continuity import apply_frame_continuity_ladder
 
     monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "0")
@@ -387,10 +432,10 @@ def test_apply_frame_continuity_ladder_env_gate_detaches_prior_image(monkeypatch
 def test_apply_frame_continuity_ladder_never_attaches_same_view_anchor(monkeypatch) -> None:
     """The same-view anchor stays retired: even when passed in, it is NOT
     attached. Only the immediate prior frame(s) from prior_frames attach
-    (appended LAST); the anchor param is accepted for compatibility only."""
+    when prior-frame texture is opted in."""
     from pipeline.frame_continuity import apply_frame_continuity_ladder
 
-    monkeypatch.delenv("MORPHEUSWIRE_PRIOR_FRAME_REF", raising=False)
+    monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     prompt_data = {
         "prompt": "base prompt",
         "reference_images": ["frames/blocking/f_004_cam.png", "cast/variants/cast_a_base.png"],

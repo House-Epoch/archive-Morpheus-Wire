@@ -7,12 +7,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from web.workspace_graph_v5 import direct_script_status, load_graph_v5
+
 from pipeline.frame_contract import frame_is_ready
-from pipeline.phase6_transitions import (
-    required_transition_pair_ids,
-    transition_record_by_pair,
-    transition_record_is_tracked,
-)
 from web.workspace_entities import (
     _completed_reference_entity_count,
     _expected_reference_entity_count,
@@ -41,6 +38,13 @@ def _manifest_export_path(manifest: dict[str, Any]) -> str | None:
     return text or None
 
 
+def _frame_intent_count(project_dir: Path) -> int:
+    payload = load_json(project_dir / "creative_output" / "frame_intent.json", {})
+    if not isinstance(payload, dict):
+        return 0
+    return sum(1 for key, value in payload.items() if str(key).strip() and isinstance(value, dict))
+
+
 def pipeline_artifact_progress(
     project_dir: Path,
     manifest: dict[str, Any],
@@ -48,7 +52,11 @@ def pipeline_artifact_progress(
 ) -> dict[str, Any]:
     graph_data = graph if graph is not None else _graph_data(project_dir)
     manifest_frames = _materialized_manifest_frames(manifest, graph_data)
-    expected_frame_count = len(manifest_frames)
+    # Skeleton-era projects materialize frames into frame_intent.json before
+    # the graph / project_manifest.frames list exists. Once the runtime graph
+    # has a materialized frame list, it is canonical: frame_intent contains
+    # planning alternates and must not double the delivery denominator.
+    expected_frame_count = len(manifest_frames) or _frame_intent_count(project_dir)
 
     composed_frame_count = 0
     clip_count = 0
@@ -73,31 +81,20 @@ def pipeline_artifact_progress(
         if clip_rel or str(video_path_declared or "").strip():
             clip_count += 1
 
-    frame_ids = [
-        str(frame.get("frameId") or "").strip()
-        for frame in manifest_frames
-        if str(frame.get("frameId") or "").strip()
-    ]
-    transition_pair_ids = required_transition_pair_ids(frame_ids)
-    transition_records_by_pair = transition_record_by_pair(project_dir) if transition_pair_ids else {}
-    transition_count = sum(
-        1
-        for pair_id in transition_pair_ids
-        if transition_record_is_tracked(transition_records_by_pair.get(pair_id))
-    )
-    expected_transition_count = len(transition_pair_ids)
-
+    # Legacy phase6 transition tracking is retired with the manifest lineage;
+    # the graph-v5 clip plan carries no separate transition ledger. Keys stay
+    # for read-model compatibility with zeroed/neutral values.
     return {
         "expectedFrameCount": expected_frame_count,
         "composedFrameCount": composed_frame_count,
         "clipCount": clip_count,
-        "expectedTransitionCount": expected_transition_count,
-        "transitionCount": transition_count,
+        "expectedTransitionCount": 0,
+        "transitionCount": 0,
         "hasAnyComposedFrames": composed_frame_count > 0,
         "hasAnyClips": clip_count > 0,
         "allComposedFramesReady": expected_frame_count > 0 and composed_frame_count >= expected_frame_count,
         "allClipsReady": expected_frame_count > 0 and clip_count >= expected_frame_count,
-        "allTransitionsTracked": expected_transition_count == 0 or transition_count >= expected_transition_count,
+        "allTransitionsTracked": True,
     }
 
 
@@ -144,6 +141,7 @@ CHECKPOINT_PROGRESS = {
     "skeleton_review": 20,
     "entity_review": 42,
     "reference_review": 58,
+    "script_review": 66,
     "timeline_review": 75,
     "complete": 100,
 }
@@ -319,8 +317,8 @@ def _active_phase_detail(
     ``{"status": str, "updated_at": str, "message": str,
     "payload": {"failure_cause": str | None, "circuit_breaker": {...}}}``)
     the function honours `morpheuswire_pipeline_jobs.status` per Pillar 2.4B
-    of `docs/operational_symmetry_and_observability_plan.md` and Fix 1 of
-    `docs/inspections/graph_state_persistence_2026-04-23.md`:
+    of `docs/Architecture/PRODUCTION_OPERATIONS.md` and the workflow ledger
+    contract in `docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`:
 
     * ``status == "error"`` → progress pinned at end-of-active-phase,
       message set to ``payload.failure_cause`` (or ``"Build failed"``),
@@ -404,8 +402,8 @@ def _compute_active_phase_detail(
     """Deterministic-from-disk progress computation.
 
     Factored out of `_active_phase_detail` so the new
-    `pipeline_job_status` gate (Fix 1 — graph_state_persistence
-    2026-04-23) can wrap this pure on-disk pass without churning the
+    `pipeline_job_status` gate defined by the workflow ledger contract can
+    wrap this pure on-disk pass without churning the
     existing per-phase early-return ladder. Behaviour must match the
     pre-Fix-1 implementation byte-for-byte when the workspace is not
     consulting `morpheuswire_pipeline_jobs`.
@@ -617,11 +615,25 @@ def pipeline_runtime_progress(
     `morpheuswire_pipeline_jobs` row (or an equivalent dict shape) that
     matches the active phase. When supplied, `_active_phase_detail`
     will surface failure / stalled sentinels via `subProgress.kind`
-    per graph_state_persistence 2026-04-23 Fix 1 (Pillar 2.4B). The
+    per the workflow ledger contract. The
     caller is responsible for looking the row up at most once per
     workspace snapshot and forwarding it here — the function itself
     performs no Supabase I/O.
     """
+    # Direct v0.2.1 ensemble projects: progress derives from graph-v5 gates
+    # and native artifact fields, never from REP checkpoints or manifest.md.
+    from web.workspace_progress_v5 import ensemble_runtime_progress
+
+    v5_state = load_workspace_state(project_dir)
+    v5_progress = ensemble_runtime_progress(project_dir, v5_state.get("approvals") or {})
+    if v5_progress is not None:
+        return {
+            "activePhase": v5_progress["activePhase"],
+            "progress": v5_progress["progress"],
+            "message": v5_progress["message"],
+            "subProgress": v5_progress["subProgress"],
+        }
+
     completion_state = completion_state or phase_completion_state(project_dir, manifest)
     dirty_phases = set(phase for phase in dirty_pipeline_phases(project_dir) if phase <= int(target_phase))
     active_phase = int(target_phase)
@@ -810,13 +822,15 @@ def _approval_ladder_flags(approvals: dict[str, Any]) -> dict[str, bool]:
     approvals = approvals or {}
     video = bool(approvals.get("videoApprovedAt"))
     timeline = bool(approvals.get("timelineApprovedAt") or video)
-    references = bool(approvals.get("referencesApprovedAt") or timeline)
+    script = bool(approvals.get("scriptApprovedAt") or timeline)
+    references = bool(approvals.get("referencesApprovedAt") or script)
     pre_assets = bool(approvals.get("preAssetsApprovedAt") or references)
     skeleton = bool(approvals.get("skeletonApprovedAt") or pre_assets)
     return {
         "skeleton": skeleton,
         "pre_assets": pre_assets,
         "references": references,
+        "script": script,
         "timeline": timeline,
         "video": video,
     }
@@ -1026,6 +1040,23 @@ def _status_from_phase_files(
     manifest: dict[str, Any],
     completion_state: dict[int, bool] | None = None,
 ) -> tuple[str, int]:
+    # Direct v0.2.1 ensemble projects derive status from the graph-v5 gate
+    # ladder; the legacy REP-artifact engine below never applies to them.
+    from web.workspace_progress_v5 import ensemble_phase_status, ensemble_renders_video
+
+    v5_state = load_workspace_state(project_dir)
+    onboarding_cfg = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    has_submitted_concept = bool(str(onboarding_cfg.get("conceptSubmittedAt") or "").strip())
+    graph_v5 = load_graph_v5(project_dir)
+    v5_status = ensemble_phase_status(
+        graph_v5,
+        v5_state.get("approvals") or {},
+        concept_submitted=has_submitted_concept,
+        renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
+    )
+    if v5_status is not None:
+        return v5_status
+
     completion_state = completion_state or phase_completion_state(project_dir, manifest)
     try:
         runtime = pipeline_runtime_progress(project_dir, manifest, 7, completion_state=completion_state)
@@ -1050,13 +1081,15 @@ def _status_from_phase_files(
     phase_2_complete = bool(completion_state.get(2))
     phase_3_complete = bool(completion_state.get(3))
     pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
-    onboarding_cfg = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-    has_submitted_concept = bool(str(onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (manifest.get("phases") or {}).get("phase_1", {}).get("status") in {
         "running",
         "in_progress",
         "complete",
     }
+
+    script_status = direct_script_status(load_graph_v5(project_dir), approvals)
+    if script_status is not None:
+        return script_status, max(progress, 58 if script_status == "generating_script" else 66)
 
     # Dirty-phase resolution is delegated to the shared helper so the
     # web_gateway and sidecar produce identical statuses for the same
@@ -1088,13 +1121,13 @@ def _status_from_phase_files(
 
 
 _PIPELINE_BLOCKED_PHASE_LABELS = {
-    1: "Creative Outline",
-    2: "Stage 2 node-REP Frame Contracts",
-    3: "Graphing",
-    4: "Reference Image Populate",
-    5: "Frame Generation",
-    6: "Video Generation",
-    7: "Video Export",
+    1: "Outline",
+    2: "Spatial Scene Plan",
+    3: "Spatial Scene Graph",
+    4: "Entity References",
+    5: "Story Atom Frame Images",
+    6: "Film Render",
+    7: "Film Export",
 }
 
 

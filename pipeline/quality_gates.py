@@ -473,7 +473,7 @@ def quality_gate_phase_6(base: Path) -> list[str]:
 # ---------------------------------------------------------------------------
 # Phase 1 + Phase 2 gates + verify_files + dispatch table
 # (moved from pipeline.legacy_runner per B.2 slice 7 of
-# docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md)
+# the legacy-runner drain)
 # ---------------------------------------------------------------------------
 
 MAX_QUALITY_RETRIES = 1  # Re-run a phase at most once if quality gate fails
@@ -594,6 +594,7 @@ def _phase2_node_rep_json_issues(base: Path) -> list[str]:
         "shot_type_sensitivities",
         "cast_bundles",
         "prop_bundles",
+        "camera_intent",
     }
     for index, contract in enumerate(frame_contracts, start=1):
         if not isinstance(contract, dict):
@@ -627,6 +628,91 @@ def _phase2_node_rep_json_issues(base: Path) -> list[str]:
         if not isinstance(contract.get("shot_type_sensitivities"), list):
             issues.append(f"frame_contracts[{index}].shot_type_sensitivities must be a list")
             break
+        camera_intent = contract.get("camera_intent")
+        if not isinstance(camera_intent, dict):
+            issues.append(f"frame_contracts[{index}].camera_intent must be an object")
+            break
+        for field_name in ("mode", "x", "z", "facing"):
+            if camera_intent.get(field_name) in (None, ""):
+                issues.append(
+                    f"frame_contracts[{index}].camera_intent.{field_name} is required"
+                )
+                break
+        for bundle_kind, id_field in (("cast_bundles", "cast_id"), ("prop_bundles", "prop_id")):
+            for bundle in contract.get(bundle_kind) or []:
+                fields = bundle.get("fields") if isinstance(bundle, dict) else None
+                if not isinstance(fields, dict) or not isinstance(fields.get("x"), (int, float)) \
+                        or not isinstance(fields.get("z"), (int, float)):
+                    issues.append(
+                        f"frame_contracts[{index}] {bundle_kind} item "
+                        f"{(bundle or {}).get(id_field) if isinstance(bundle, dict) else ''} "
+                        "requires authored x/z"
+                    )
+                    break
+            if issues:
+                break
+        if issues:
+            break
+
+    try:
+        from pipeline.spatial.runtime_defaults import native_spatial_required
+
+        require_native = native_spatial_required()
+    except Exception:  # noqa: BLE001
+        require_native = True
+    if require_native:
+        room_path = co_dir / "room_intent.json"
+        frame_path = co_dir / "frame_intent.json"
+        if not room_path.is_file():
+            issues.append("room_intent.json missing required native floorplans")
+        if not frame_path.is_file():
+            issues.append("frame_intent.json missing required native frame intents")
+        if issues:
+            return issues
+        try:
+            from pipeline.graph.schema_support import Floorplan, FrameSceneIntent
+
+            rooms = json.loads(room_path.read_text(encoding="utf-8"))
+            intents = json.loads(frame_path.read_text(encoding="utf-8"))
+            if not isinstance(rooms, dict) or not rooms:
+                issues.append("room_intent.json has no authored location floorplans")
+            else:
+                for location_id, raw in rooms.items():
+                    floorplan = Floorplan.model_validate(raw)
+                    if floorplan.grid_width <= 0 or floorplan.grid_depth <= 0:
+                        issues.append(f"room_intent.json {location_id} has invalid extent")
+            if not isinstance(intents, dict):
+                issues.append("frame_intent.json root must be an object")
+            else:
+                for contract in frame_contracts:
+                    frame_id = str(contract.get("frame_id") or "")
+                    raw = intents.get(frame_id)
+                    if not isinstance(raw, dict):
+                        issues.append(f"frame_intent.json missing {frame_id}")
+                        continue
+                    intent = FrameSceneIntent.model_validate(raw)
+                    if intent.camera is None:
+                        issues.append(f"frame_intent.json {frame_id} has no camera")
+                    expected_ids = {
+                        str(bundle.get("cast_id") or "")
+                        for bundle in contract.get("cast_bundles") or []
+                        if isinstance(bundle, dict)
+                    }
+                    expected_ids.update(
+                        str(bundle.get("prop_id") or "")
+                        for bundle in contract.get("prop_bundles") or []
+                        if isinstance(bundle, dict)
+                    )
+                    expected_ids.discard("")
+                    actual_ids = {placement.entity_id for placement in intent.placements}
+                    missing_ids = sorted(expected_ids - actual_ids)
+                    if missing_ids:
+                        issues.append(
+                            f"frame_intent.json {frame_id} missing placements: "
+                            + ", ".join(missing_ids)
+                        )
+        except Exception as exc:  # noqa: BLE001
+            issues.append(f"native spatial sidecar validation failed: {type(exc).__name__}: {exc}")
     return issues
 
 

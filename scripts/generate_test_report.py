@@ -138,8 +138,29 @@ def _strawman_svg(obs: PipelineObservability) -> str:
     so it works even when graph['edges'] is empty (it usually is)."""
     W = 800
     frames = obs.frames
-    scenes = list(obs.scenes) if obs.scenes else sorted({f.scene_id for f in frames if f.scene_id})
-    locations = list(obs.locations) if obs.locations else sorted({f.location_id for f in frames if f.location_id and f.location_id != "-"})
+
+    def _node_ids(value: Any, id_keys: tuple[str, ...]) -> list[str]:
+        if isinstance(value, dict):
+            return [str(key) for key in value if str(key).strip()]
+        if isinstance(value, (list, tuple, set)):
+            result: list[str] = []
+            for item in value:
+                if isinstance(item, dict):
+                    node_id = next((item.get(key) for key in id_keys if item.get(key)), "")
+                else:
+                    node_id = item
+                text = str(node_id or "").strip()
+                if text:
+                    result.append(text)
+            return result
+        return []
+
+    scenes = _node_ids(obs.scenes, ("scene_id", "id", "name")) or sorted(
+        {f.scene_id for f in frames if f.scene_id}
+    )
+    locations = _node_ids(obs.locations, ("location_id", "id", "name")) or sorted(
+        {f.location_id for f in frames if f.location_id and f.location_id != "-"}
+    )
 
     # Cap the frames drawn so the diagram stays skeletal; the table shows them all.
     max_frames = 24

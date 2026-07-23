@@ -24,7 +24,12 @@ export MORPHEUSWIRE_PROJECTS_ROOT="${MORPHEUSWIRE_PROJECTS_ROOT:-${SCREENWIRE_PR
 export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-${MORPHEUSWIRE_PROJECTS_ROOT}}"
 export MORPHEUSWIRE_LOG_DIR="${MORPHEUSWIRE_LOG_DIR:-${SCREENWIRE_LOG_DIR:-/data/logs}}"
 export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-${MORPHEUSWIRE_LOG_DIR}}"
-export MORPHEUSWIRE_BUILD_REVISION="${MORPHEUSWIRE_BUILD_REVISION:-${RAILWAY_GIT_COMMIT_SHA:-${GIT_COMMIT_SHA:-${SOURCE_COMMIT:-${RAILWAY_DEPLOYMENT_ID:-dev}}}}}"
+# Prefer git SHAs shared by web + worker. Never fall back to
+# RAILWAY_DEPLOYMENT_ID here: that id differs per Railway service, so web
+# would pin payload.dispatch_revision to a value the worker never claims
+# (claim RPC returns empty forever). Without a git SHA, use "dev" so the
+# revision filter is open (see persistence.pipeline_jobs and worker claim).
+export MORPHEUSWIRE_BUILD_REVISION="${MORPHEUSWIRE_BUILD_REVISION:-${RAILWAY_GIT_COMMIT_SHA:-${GIT_COMMIT_SHA:-${SOURCE_COMMIT:-dev}}}}"
 export SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY="${SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY:-4}"
 export SUPABASE_HYDRATE_CONCURRENCY="${SUPABASE_HYDRATE_CONCURRENCY:-8}"
 mkdir -p "${MORPHEUSWIRE_PROJECTS_ROOT}" "${MORPHEUSWIRE_LOG_DIR}" /data/tmp
@@ -146,7 +151,26 @@ if [[ "${ROLE}" == "worker" ]]; then
   # POST /internal/generate-image. Without this the
   # worker claims jobs but every asset generation call fails with connection refused.
   export SW_PORT="${SW_PORT:-8000}"
-  export SW_SERVER_URL="${SW_SERVER_URL:-http://127.0.0.1:${SW_PORT}}"
+  # Always force loopback 127.0.0.1 for the co-located sidecar. A mis-set
+  # SW_SERVER_URL (or redacted-looking 127.0.0.0) would make preflight fail
+  # even when uvicorn is healthy on :SW_PORT.
+  case "${SW_SERVER_URL:-}" in
+    ""|*"127.0.0.0"*|*"0.0.0.0"*)
+      export SW_SERVER_URL="http://127.0.0.1:${SW_PORT}"
+      ;;
+    *)
+      export SW_SERVER_URL="${SW_SERVER_URL}"
+      ;;
+  esac
+  # Worker public health must not steal the sidecar port. Railway injects PORT
+  # for the public domain; default worker health to that when provided, else 8080.
+  if [[ -z "${MORPHEUSWIRE_WORKER_HEALTH_PORT:-}" ]]; then
+    if [[ -n "${PORT:-}" && "${PORT}" != "${SW_PORT}" ]]; then
+      export MORPHEUSWIRE_WORKER_HEALTH_PORT="${PORT}"
+    else
+      export MORPHEUSWIRE_WORKER_HEALTH_PORT="8080"
+    fi
+  fi
 
   spawn_server() {
     log_jsonl info worker_sidecar_spawn "Starting web.sidecar_app sidecar on port ${SW_PORT}"

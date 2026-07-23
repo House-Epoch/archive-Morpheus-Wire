@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -27,6 +28,9 @@ def _client_for(
     active_jobs: list[dict[str, Any]] | None = None,
     cancelled: list[tuple[str, str]] | None = None,
     events: list[tuple[str, dict[str, Any]]] | None = None,
+    invalidations: list[tuple[Path, int, str, dict[str, Any]]] | None = None,
+    revocations: list[tuple[str, str, tuple[str, ...], str]] | None = None,
+    revocation_error: Exception | None = None,
 ) -> TestClient:
     async def spawn_pipeline_phase_job(*args: Any, **kwargs: Any) -> dict[str, Any]:
         if spawned is not None:
@@ -68,6 +72,21 @@ def _client_for(
         if events is not None:
             events.append((event_name, fields))
 
+    def mark_invalidation(path: Path, phase: int, reason: str, **kwargs: Any) -> None:
+        if invalidations is not None:
+            invalidations.append((path, phase, reason, kwargs))
+
+    def record_revocations(
+        project_id: str,
+        gate: str,
+        approval_keys: tuple[str, ...],
+        feedback: str,
+    ) -> None:
+        if revocation_error is not None:
+            raise revocation_error
+        if revocations is not None:
+            revocations.append((project_id, gate, approval_keys, feedback))
+
     app = FastAPI()
     app.include_router(
         create_skeleton_router(
@@ -85,6 +104,20 @@ def _client_for(
                     "skeleton": "skeletonApprovedAt",
                     "references": "referencesApprovedAt",
                 }[str(gate).strip().lower()],
+                approval_keys_to_revoke=lambda gate: {
+                    "skeleton": (
+                        "skeletonApprovedAt",
+                        "preAssetsApprovedAt",
+                        "referencesApprovedAt",
+                        "timelineApprovedAt",
+                        "videoApprovedAt",
+                    ),
+                    "references": (
+                        "referencesApprovedAt",
+                        "timelineApprovedAt",
+                        "videoApprovedAt",
+                    ),
+                }[str(gate).strip().lower()],
                 current_gate_for_approval_gate=lambda gate: {
                     "skeleton": "skeleton",
                     "references": "references",
@@ -93,6 +126,8 @@ def _client_for(
                     "skeleton": 2,
                     "references": 5,
                 }.get(str(gate).strip().lower()),
+                mark_pipeline_invalidation=mark_invalidation,
+                record_approval_revocations=record_revocations,
                 active_queue_jobs=get_active_jobs,
                 cancel_queue_job=cancel_queue_job,
                 log_exception=lambda *args, **kwargs: None,
@@ -122,8 +157,8 @@ def test_skeleton_generate_requires_source_and_spawns_skeleton_job(tmp_path: Pat
     }
     assert spawned == [
         (
-            ("skeleton_generation", 1),
-            {"display_name": "Creative Outline", "skeleton_only": True},
+            ("atom_outline", 1),
+            {"display_name": "Atom Outline", "skeleton_only": True},
         )
     ]
 
@@ -157,13 +192,15 @@ def test_request_changes_revokes_approval_cancels_invalidated_jobs_and_returns_w
     tmp_path: Path,
 ) -> None:
     state = {
-        "approvals": {"skeletonApprovedAt": "old", "referencesApprovedAt": "kept"},
+        "approvals": {"skeletonApprovedAt": "old", "referencesApprovedAt": "stale"},
         "changeRequests": [],
     }
     saved: list[dict[str, Any]] = []
     synced: list[tuple[str, dict[str, Any], str | None]] = []
     cancelled: list[tuple[str, str]] = []
     events: list[tuple[str, dict[str, Any]]] = []
+    invalidations: list[tuple[Path, int, str, dict[str, Any]]] = []
+    revocations: list[tuple[str, str, tuple[str, ...], str]] = []
 
     response = _client_for(
         tmp_path / "project-a",
@@ -176,6 +213,8 @@ def test_request_changes_revokes_approval_cancels_invalidated_jobs_and_returns_w
         ],
         cancelled=cancelled,
         events=events,
+        invalidations=invalidations,
+        revocations=revocations,
     ).post(
         "/api/projects/project-a/request-changes",
         json={"gate": "skeleton", "feedback": "Tighten the outline."},
@@ -183,13 +222,61 @@ def test_request_changes_revokes_approval_cancels_invalidated_jobs_and_returns_w
 
     assert response.status_code == 200
     assert response.json() == {"projectId": "project-a", "snapshot": True}
-    assert saved[0]["approvals"] == {"referencesApprovedAt": "kept"}
+    assert saved[0]["approvals"] == {}
     assert saved[0]["changeRequests"][0]["gate"] == "skeleton"
     assert saved[0]["changeRequests"][0]["feedback"] == "Tighten the outline."
     assert "timestamp" in saved[0]["changeRequests"][0]
-    assert synced == [("project-a", {"referencesApprovedAt": "kept"}, "skeleton")]
+    assert synced == [("project-a", {}, "skeleton")]
     assert cancelled == [("cancel", "Approval revoked: skeleton")]
+    assert invalidations == [
+        (
+            tmp_path / "project-a",
+            2,
+            "Approval revoked: skeleton",
+            {
+                "source": "checkpoint_change_request",
+                "subject_type": "approval_gate",
+                "subject_id": "skeleton",
+                "clear_approvals": (
+                    "skeletonApprovedAt",
+                    "preAssetsApprovedAt",
+                    "referencesApprovedAt",
+                    "timelineApprovedAt",
+                    "videoApprovedAt",
+                ),
+            },
+        )
+    ]
+    assert revocations == [
+        (
+            "project-a",
+            "skeleton",
+            (
+                "skeletonApprovedAt",
+                "preAssetsApprovedAt",
+                "referencesApprovedAt",
+                "timelineApprovedAt",
+                "videoApprovedAt",
+            ),
+            "Tighten the outline.",
+        )
+    ]
     assert events == [
+        (
+            "approval_ladder_revoked",
+            {
+                "project_id": "project-a",
+                "gate": "skeleton",
+                "dirty_from_phase": 2,
+                "cleared_approval_keys": [
+                    "skeletonApprovedAt",
+                    "preAssetsApprovedAt",
+                    "referencesApprovedAt",
+                    "timelineApprovedAt",
+                    "videoApprovedAt",
+                ],
+            },
+        ),
         (
             "request_changes_jobs_cancelled",
             {
@@ -218,3 +305,26 @@ def test_skeleton_edit_request_appends_feedback_and_returns_plan(tmp_path: Path)
     logged = json.loads(requests_path.read_text(encoding="utf-8"))
     assert [item["feedback"] for item in logged] == ["old", "Add a midpoint turn."]
     assert "timestamp" in logged[1]
+
+
+def test_request_changes_aborts_before_workspace_mutation_when_revocation_fails(
+    tmp_path: Path,
+) -> None:
+    saved: list[dict[str, Any]] = []
+    synced: list[tuple[str, dict[str, Any], str | None]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        workspace_state={"approvals": {"skeletonApprovedAt": "old"}},
+        saved_states=saved,
+        synced=synced,
+        revocation_error=RuntimeError("ledger unavailable"),
+    )
+
+    with pytest.raises(RuntimeError, match="ledger unavailable"):
+        client.post(
+            "/api/projects/project-a/request-changes",
+            json={"gate": "skeleton", "feedback": "Rebuild it."},
+        )
+
+    assert saved == []
+    assert synced == []

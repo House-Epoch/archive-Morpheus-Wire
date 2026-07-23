@@ -1,0 +1,408 @@
+"""Native media executor: renders Studio media from graph-v5 with no legacy pass."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from PIL import Image, ImageDraw
+
+from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, run_render_operation
+from pipeline.ensemble.runner import EnsemblePipeline
+from pipeline.graph.v5.models import NarrativeGraphV5, SubLocationNode
+
+from tests.test_ensemble_pipeline_v31 import FakeClient, _project
+
+
+class _FakeHandler:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def __aenter__(self) -> "_FakeHandler":
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        return None
+
+    async def generate(self, inp):  # noqa: ANN001 - mirrors handler duck-type
+        output_dir = Path(inp.output_dir)
+        if self.name == "cast_image":
+            # Honor explicit output_path so cast base → age → state cascade
+            # lands distinct artifacts (production FrameHandler does this).
+            if getattr(inp, "output_path", None):
+                path = Path(inp.output_path)
+            else:
+                path = output_dir / "cast" / "composites" / f"{inp.cast_id}_ref.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"png:" + inp.cast_id.encode() + b":" + path.name.encode())
+            return SimpleNamespace(image_path=path)
+        if self.name == "location_grid":
+            primary = output_dir / "locations" / f"{inp.location_id}_grid.png"
+            primary.parent.mkdir(parents=True, exist_ok=True)
+            primary.write_bytes(b"grid")
+            variants = {}
+            for cell in ("north", "east", "south", "west"):
+                cell_path = (
+                    output_dir / "locations" / "variants" / f"{inp.location_id}_{cell}.png"
+                )
+                cell_path.parent.mkdir(parents=True, exist_ok=True)
+                cell_path.write_bytes(b"cell:" + cell.encode())
+                variants[cell] = cell_path
+            rough = output_dir / "locations" / f"rough_{inp.location_id}_grid.png"
+            rough.write_bytes(b"rough")
+            return SimpleNamespace(
+                image_path=primary, variant_paths=variants, rough_grid_path=rough
+            )
+        if self.name == "frame":
+            path = output_dir / "frames" / "composed" / f"{inp.frame_id}_gen.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            image = Image.new("RGB", (800, 400), "black")
+            draw = ImageDraw.Draw(image)
+            colors = ("red", "green", "blue", "yellow", "magenta", "cyan", "orange", "white")
+            for index, color in enumerate(colors):
+                row, column = divmod(index, 4)
+                draw.rectangle(
+                    (column * 200, row * 200, (column + 1) * 200 - 1, (row + 1) * 200 - 1),
+                    fill=color,
+                )
+            image.save(path, format="PNG")
+            return SimpleNamespace(image_path=path, refs_used=[str(p) for p in inp.reference_images])
+        if self.name == "video_clip":
+            path = output_dir / "video" / "clips" / f"{inp.frame_id}.mp4"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"mp4")
+            return SimpleNamespace(video_path=path, duration=inp.suggested_duration)
+        raise AssertionError(f"unexpected handler {self.name}")
+
+
+def _fake_factory(name: str, **_kwargs) -> _FakeHandler:
+    return _FakeHandler(name)
+
+
+def _built_pipeline(tmp_path: Path) -> EnsemblePipeline:
+    project, document_id = _project(tmp_path)
+    pipeline = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    pipeline.run(through_phase=4, auto_approve=True, approval_actor="test")
+    return pipeline
+
+
+def _runtime(pipeline: EnsemblePipeline) -> EnsembleMediaRuntime:
+    return EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=_fake_factory,
+    )
+
+
+def test_reference_render_emits_item_progress_markers(tmp_path: Path, capsys) -> None:
+    pipeline = _built_pipeline(tmp_path)
+
+    import asyncio
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+    output = capsys.readouterr().out
+
+    assert not report.failures
+    assert "[SUBSTAGE] phase=4 stage=references" in output
+    assert "[ACTIVITY] kind=cast" in output
+    assert "[CHECKPOINT] kind=prop" in output
+    assert "done=3" in output
+
+
+def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+
+    assert not report.failures
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    cast = graph.cast[0]
+    # Cast base always stamped; wardrobe states may also attach a variant plate
+    # (cascade: cast base → age → state).
+    assert "cast/composites/cast_mara_ref.png" in cast.states[0].reference_artifact_ids
+    assert (pipeline.project_dir / "cast/composites/cast_mara_ref.png").exists()
+    prop = graph.props[0]
+    assert prop.states[0].reference_artifact_ids == ["props/generated/prop_lantern.png"]
+    assert (pipeline.project_dir / "props/generated/prop_lantern.png").exists()
+    location = graph.locations[0]
+    assert location.spatial.grid_artifact_ids == []
+    assert location.uploaded_base_identity == "locations/primary/loc_observatory.png"
+    assert (pipeline.project_dir / location.uploaded_base_identity).exists()
+
+
+def test_cast_prompt_uses_story_atom_custom_species_anatomy(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    cast = graph.cast[0].model_copy(
+        update={"genotype": {"species": "Dragonkin", "gender": "woman"}}
+    )
+    graph = graph.model_copy(
+        update={
+            "cast": [cast, *graph.cast[1:]],
+            "world": graph.world.model_copy(
+                update={
+                    "species_records": [
+                        {
+                            "name": "Dragonkin",
+                            "description": "Scaled mountain people.",
+                            "anatomy": "Winged shoulders and heatproof scales.",
+                        }
+                    ]
+                }
+            ),
+        }
+    )
+    pipeline.graph = graph
+
+    prompt = _runtime(pipeline)._cast_prompt(cast, cast.states[0], kind="base")
+
+    assert "Species: Dragonkin (Winged shoulders and heatproof scales.). Honor" in prompt
+
+
+def test_reference_render_generates_graph_owned_sublocation_grid_and_frame_uses_it(
+    tmp_path: Path,
+) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    parent = graph.locations[0]
+    sub = SubLocationNode(
+        location_id="subloc_observatory_dome",
+        parent_location_id=parent.location_id,
+        name="Observatory Dome",
+        description="Interior dome with the telescope platform.",
+        space_kind="interior",
+    )
+    graph = graph.model_copy(
+        update={
+            "sublocations": [sub],
+            "beats": [graph.beats[0].model_copy(update={"sublocation_id": sub.location_id}), *graph.beats[1:]],
+            "frames": [graph.frames[0].model_copy(update={"sublocation_id": sub.location_id}), *graph.frames[1:]],
+        }
+    )
+    pipeline.graph = graph
+    pipeline._save_graph()
+
+    import asyncio
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+
+    assert not report.failures
+    saved = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    saved_parent = saved.locations[0]
+    saved_sub = saved.sublocations[0]
+    assert saved_parent.spatial.grid_artifact_ids == []
+    assert saved_sub.spatial.grid_artifact_ids == [
+        "locations/subloc_observatory_dome_grid.png"
+    ]
+    assert (pipeline.project_dir / saved_sub.spatial.grid_artifact_ids[0]).exists()
+    refs = _runtime(pipeline)._frame_reference_images(saved, saved.frames[0])
+    assert pipeline.project_dir / saved_sub.spatial.grid_artifact_ids[0] in refs
+
+
+def test_frame_render_writes_one_composed_image_per_authored_frame(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    asyncio.run(_runtime(pipeline).render_references())
+    report = asyncio.run(_runtime(pipeline).render_frames())
+
+    assert not report.failures
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    selected = {
+        selection.frame_id
+        for beat in graph.beats
+        for selection in beat.timeline_slot.frames
+    }
+    all_frame_ids = {frame.frame_id for frame in graph.frames}
+    assert selected
+    # Product path: one composed image per authored SA frame (not six-camera).
+    assert len(all_frame_ids) >= 1
+    rendered = {
+        frame.frame_id: frame.image_artifact_id
+        for frame in graph.frames
+        if frame.image_artifact_id
+    }
+    assert set(rendered) == all_frame_ids
+    assert graph.frame_grids == []
+    for artifact in rendered.values():
+        assert (pipeline.project_dir / artifact).exists()
+
+
+def test_clip_render_executes_phase5_plan_and_marks_beats(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    asyncio.run(_runtime(pipeline).render_references())
+    asyncio.run(_runtime(pipeline).render_frames())
+    report = asyncio.run(_runtime(pipeline).render_clips())
+
+    assert not report.failures
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    assert graph.video_clips
+    for clip in graph.video_clips:
+        assert clip.video_artifact_id.startswith("video/clips/")
+        assert (pipeline.project_dir / clip.video_artifact_id).exists()
+    for beat in graph.beats:
+        assert beat.clip.status == "complete"
+        assert beat.timeline_slot.clip_id == f"clip_{beat.beat_id}"
+
+
+class _RecordingFactory:
+    """Handler factory that captures every VideoClipInput the runtime builds."""
+
+    def __init__(self) -> None:
+        self.video_inputs: list = []
+
+    def __call__(self, name: str, **_kwargs) -> _FakeHandler:
+        handler = _FakeHandler(name)
+        if name == "video_clip":
+            inner = handler.generate
+
+            async def generate(inp):  # noqa: ANN001 - mirrors handler duck-type
+                self.video_inputs.append(inp)
+                return await inner(inp)
+
+            handler.generate = generate  # type: ignore[method-assign]
+        return handler
+
+
+def _rendered_clip_inputs(pipeline: EnsemblePipeline) -> list:
+    import asyncio
+
+    factory = _RecordingFactory()
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=factory,
+    )
+    asyncio.run(runtime.render_references())
+    asyncio.run(runtime.render_frames())
+    report = asyncio.run(runtime.render_clips())
+    assert not report.failures
+    return factory.video_inputs
+
+
+def test_clip_render_carries_prompt_sheet_text_when_prompt_overflows(
+    monkeypatch, tmp_path: Path
+) -> None:
+    # A beat prompt with sections the video handler slims out of the text
+    # prompt (assuming they ride prompt_sheet_video.png) must ship them in
+    # prompt_sheet_video_text — parity with the legacy phase6 CLI's
+    # --prompt-sheet-video-text flow.
+    import pipeline.ensemble.media_plan as media_plan
+
+    template = (
+        "Input: active frame for beat {beat_id} (start image), cast references for {cast_visible}.\n"
+        "Motion: {beat.resolving_action}. Duration target: {s}s.\n\n"
+        "CAMERA:\n"
+        "Hold the authored composition; motion belongs to subjects only.\n\n"
+        "NEGATIVE CONSTRAINTS:\n"
+        "No subtitles, captions, watermarks, or UI overlays.\n"
+    )
+    monkeypatch.setattr(media_plan, "read_prompt_module", lambda _name: template)
+
+    pipeline = _built_pipeline(tmp_path)
+    clip_inputs = _rendered_clip_inputs(pipeline)
+
+    assert clip_inputs
+    for inp in clip_inputs:
+        assert inp.prompt_sheet_video_text == (
+            "CAMERA:\nHold the authored composition; motion belongs to subjects only.\n\n"
+            "NEGATIVE CONSTRAINTS:\nNo subtitles, captions, watermarks, or UI overlays."
+        )
+        # The full assembled prompt still travels as motion_prompt; slimming
+        # the overlapping sections back out stays the handler's job.
+        assert "CAMERA:" in inp.motion_prompt
+
+
+def test_clip_render_omits_prompt_sheet_text_without_overflow(tmp_path: Path) -> None:
+    # The stock video_beat template has no sheet-bound sections, so the
+    # reserved final r2v slot must stay empty — matching the legacy CLI when
+    # the assembler ships no sheet text.
+    pipeline = _built_pipeline(tmp_path)
+    clip_inputs = _rendered_clip_inputs(pipeline)
+
+    assert clip_inputs
+    for inp in clip_inputs:
+        assert inp.prompt_sheet_video_text == ""
+
+
+def test_trailer_clip_render_honors_scope_authoring_selection(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    graph = pipeline._graph()
+    selected_beat = graph.beats[0].beat_id
+    pipeline.graph = graph.model_copy(
+        update={
+            "project": graph.project.model_copy(update={"scope": "trailer"}),
+        }
+    )
+    pipeline._save_graph()
+    authoring_path = pipeline.project_dir / "reports" / "scope_authoring.json"
+    authoring_path.write_text(
+        json.dumps(
+            {
+                "slots": [
+                    {"role": "hook", "beat": selected_beat},
+                    {"role": "escalation", "beat": selected_beat},
+                    {"role": "button", "beat": selected_beat},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    asyncio.run(_runtime(pipeline).render_references())
+    asyncio.run(_runtime(pipeline).render_frames())
+    report = asyncio.run(_runtime(pipeline).render_clips())
+
+    assert not report.failures
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    assert graph.beats[0].clip.status == "complete"
+    assert all(beat.clip.status != "complete" for beat in graph.beats[1:])
+
+
+def test_run_render_operation_is_idempotent(monkeypatch, tmp_path: Path) -> None:
+    import pipeline.ensemble.media_runtime as media_runtime
+
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_MEDIA_SPEND_AUTHORIZATION", "0")
+    monkeypatch.setattr(media_runtime, "get_handler", _fake_factory)
+    pipeline = _built_pipeline(tmp_path)
+
+    first = run_render_operation(pipeline, "references")
+    assert first.rendered
+    assert not first.failures
+
+    second = run_render_operation(pipeline, "references")
+    assert not second.rendered
+    assert second.skipped
+    assert not second.failures
+
+    # The worker's unlink-after-sync deletes local media once published;
+    # the graph record must still prevent a re-render (and re-spend).
+    for rel in ("cast/composites", "cast/variants", "props/generated", "locations"):
+        target = pipeline.project_dir / rel
+        if target.exists():
+            for f in target.rglob("*.png"):
+                f.unlink()
+    third = run_render_operation(pipeline, "references")
+    assert not third.rendered
+    assert not third.failures

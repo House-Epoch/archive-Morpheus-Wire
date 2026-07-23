@@ -81,7 +81,7 @@ async def _resolve_chunk_media_refs(
             local_path = await ensure_media_head_local(project_dir, rel_path)
         except FileNotFoundError:
             continue
-        snap.body["local_abs_path"] = str(local_path)
+        snap.body["local_abs_path"] = local_path.as_posix()
         snap.body["local_exists"] = True
     return list(snapshots)
 

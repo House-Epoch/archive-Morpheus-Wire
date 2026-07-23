@@ -243,6 +243,44 @@ _PHASE1_EYE_DIRECTION_VALUES = {
     "glancing_down",
     "at_target",
 }
+
+
+PHASE1_GRAPH_HEALER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        "patches": {
+            "type": "array",
+            "maxItems": 80,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "scene": {"type": "string", "minLength": 1},
+                    "local_frame": {"type": "integer", "minimum": 1},
+                    "fields": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            field: {"type": "string", "minLength": 1}
+                            for field in (
+                                *_PHASE1_FRAME_REQUIRED_FIELDS,
+                                *_PHASE1_FRAME_LEVEL_REQUIRED_FIELDS,
+                            )
+                        },
+                    },
+                },
+                "required": ["scene", "local_frame", "fields"],
+            },
+        },
+        "notes": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {"type": "string", "minLength": 1},
+        },
+    },
+    "required": ["patches", "notes"],
+}
 _PHASE1_FRAME_ORDER = (
     "scene",
     "local_frame",
@@ -821,19 +859,17 @@ def _phase1_run_frame_state_healer(project_dir: Path, issues: list[str]) -> dict
     )
     model = resolve_model_alias(PHASE_1_HEALER_MODEL, task_hint="phase1_graph_healer")
     try:
-        raw = SyncXAIClient().generate_text(
+        payload = SyncXAIClient().generate_json(
             prompt=prompt,
             system_prompt=system_prompt,
+            schema=PHASE1_GRAPH_HEALER_SCHEMA,
+            schema_name="phase1_graph_healer",
             model=model,
             task_hint="phase1_graph_healer",
             cache_key=cache_key,
         )
     except Exception as exc:
         return {"applied": False, "reason": f"healer_call_failed:{type(exc).__name__}:{exc}"}
-
-    payload = _phase1_parse_healer_json(raw)
-    if not payload:
-        return {"applied": False, "reason": "healer_returned_non_json"}
 
     result = _phase1_apply_healer_payload(project_dir, payload, issues)
     result["model"] = model

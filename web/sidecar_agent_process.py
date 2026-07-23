@@ -6,6 +6,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree
+
 
 LogFn = Callable[[str, str], None]
 
@@ -55,6 +57,7 @@ class AgentProcessManager:
             stderr=asyncio.subprocess.PIPE,
             cwd=cwd,
             env=env,
+            **isolated_process_kwargs(),
         )
         self.registry[agent_id] = proc
         self.log("AgentProcessManager", f"Spawned agent '{agent_id}' (pid={proc.pid})")
@@ -72,12 +75,7 @@ class AgentProcessManager:
         proc = self.registry.pop(agent_id, None)
         if proc is None:
             return
-        proc.terminate()
-        try:
-            await asyncio.wait_for(proc.wait(), timeout=5)
-        except asyncio.TimeoutError:
-            proc.kill()
-            await proc.wait()
+        await terminate_process_tree(proc, grace_seconds=5)
         self.log("AgentProcessManager", f"Killed agent '{agent_id}'")
 
     async def kill_all(self) -> None:

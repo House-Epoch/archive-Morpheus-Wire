@@ -1,6 +1,6 @@
 """AST-enforced import rules for the Media-Tools subpackages.
 
-The spec (docs/archive/build_specs/media_tools_plan.md) requires hard import
+The current architecture contract requires hard import
 boundaries between layers:
 
 - skills/media_tools/  -- mutate, may NOT import orchestrator, manifest_*,

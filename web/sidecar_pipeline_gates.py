@@ -5,6 +5,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from web.workspace_graph_v5 import load_graph_v5
+
 PhaseComplete = Callable[[dict[str, Any], int], bool]
 
 
@@ -25,6 +27,22 @@ def phase_ready_for_downstream(
     # approval-gate loops when storage pointers lagged the manifest
     # (observed on references gate and frame-generation gate).
     return manifest_phase_complete(manifest, phase_number)
+
+
+def video_approval_readiness_error(
+    manifest: dict[str, Any],
+    approvals: dict[str, Any],
+    *,
+    phase_complete: PhaseComplete,
+) -> str | None:
+    """Return why final video review cannot be approved yet, if anything."""
+    if not approvals.get("timelineApprovedAt"):
+        return "Timeline approval is required before video approval"
+    if not manifest_phase_complete(manifest, 6):
+        return "Video approval is not ready because Phase 6 is not complete"
+    if not phase_complete(manifest, 6):
+        return "Video approval is not ready because rendered clip evidence is incomplete"
+    return None
 
 
 def phases_complete_through(
@@ -74,63 +92,14 @@ def next_pipeline_target(
         if phase_blocked(manifest, blocked_phase):
             return None
 
-    dirty_phases = dirty_phases_from_invalidations(invalidations)
-    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    manifest_doc_path = project_dir / "creative_output" / "manifest.md"
-    has_skeleton = skeleton_path.exists() or manifest_doc_path.exists()
+    # Progression derives from the graph-v5 gate ladder + native artifact
+    # fields, never from manifest phase rows.
+    from pipeline.project_runtime_config import read_onboarding_config
+    from web.workspace_progress_v5 import ensemble_next_operation, ensemble_renders_video
 
-    skeleton_gate_approved = (
-        approvals.get("skeletonApprovedAt")
-        or approvals.get("preAssetsApprovedAt")
-        or approvals.get("referencesApprovedAt")
-        or approvals.get("timelineApprovedAt")
-        or approvals.get("videoApprovedAt")
+    graph_v5 = load_graph_v5(project_dir)
+    return ensemble_next_operation(
+        graph_v5,
+        approvals,
+        renders_video=ensemble_renders_video(graph_v5, read_onboarding_config(project_dir)),
     )
-    pre_assets_gate_approved = (
-        approvals.get("preAssetsApprovedAt")
-        or approvals.get("referencesApprovedAt")
-        or approvals.get("timelineApprovedAt")
-        or approvals.get("videoApprovedAt")
-    )
-    references_gate_approved = (
-        approvals.get("referencesApprovedAt")
-        or approvals.get("timelineApprovedAt")
-        or approvals.get("videoApprovedAt")
-    )
-    timeline_gate_approved = approvals.get("timelineApprovedAt") or approvals.get("videoApprovedAt")
-
-    if not phase_complete(manifest, 1) or 1 in dirty_phases:
-        if has_skeleton and not skeleton_gate_approved:
-            return None
-        if not has_skeleton:
-            return ("skeleton_generation", 1)
-        if skeleton_gate_approved:
-            return ("preproduction_build", 3)
-        return None
-
-    if not phase_complete(manifest, 2) or 2 in dirty_phases:
-        if skeleton_gate_approved:
-            return ("preproduction_build", 3)
-        return None
-
-    if not phase_complete(manifest, 3) or 3 in dirty_phases:
-        if skeleton_gate_approved:
-            return ("preproduction_build", 3)
-        return None
-
-    if not phase_ready_for_downstream(manifest, 4, phase_complete=phase_complete) or 4 in dirty_phases:
-        if pre_assets_gate_approved or references_gate_approved:
-            return ("reference_build", 4)
-        return None
-
-    if references_gate_approved and (
-        5 in dirty_phases
-        or not phases_complete_through(manifest, 5, phase_complete=phase_complete)
-    ):
-        return ("frame_generation", 5)
-    if timeline_gate_approved and (
-        6 in dirty_phases
-        or not phases_complete_through(manifest, 6, phase_complete=phase_complete)
-    ):
-        return ("video_generation", 6)
-    return None

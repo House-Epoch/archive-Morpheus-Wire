@@ -77,13 +77,34 @@ def _scene_map_budget(project_dir: Path) -> dict[int, int]:
 
 
 def _allocated_budget(scene_number: int, scene_count: int, total_budget: int | None, explicit: dict[int, int]) -> int | None:
-    if scene_number in explicit:
-        return explicit[scene_number]
-    if not total_budget or scene_count <= 0:
+    """Return one scene's share without ever exceeding the project budget.
+
+    Explicit scene-map values are treated as weights, not unchecked absolute
+    allocations.  This keeps their relative emphasis while allowing zero-frame
+    coverage beats when the project budget is smaller than the scene count.
+    """
+
+    if scene_count <= 0:
         return None
-    base = max(1, total_budget // scene_count)
-    remainder = max(0, total_budget - (base * scene_count))
-    return base + (1 if scene_number <= remainder else 0)
+    if total_budget is None:
+        return explicit.get(scene_number)
+
+    total = max(0, int(total_budget))
+    weights = [max(1, int(explicit.get(index, 1))) for index in range(1, scene_count + 1)]
+    weight_total = sum(weights)
+    raw = [total * weight / weight_total for weight in weights]
+    allocated = [int(value) for value in raw]
+    leftover = total - sum(allocated)
+    order = sorted(
+        range(scene_count),
+        key=lambda index: (raw[index] - allocated[index], weights[index], -index),
+        reverse=True,
+    )
+    for index in order[:leftover]:
+        allocated[index] += 1
+    if not 1 <= scene_number <= scene_count:
+        return 0
+    return allocated[scene_number - 1]
 
 
 def _extract_dialogue_by_scene(skeleton_text: str) -> dict[str, dict[str, list[str]]]:

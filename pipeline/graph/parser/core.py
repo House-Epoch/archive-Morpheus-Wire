@@ -6354,7 +6354,7 @@ def parse_cc_output(
     creative_output.md carrying Stage-2 node-REP frame contracts overrides the
     manifest frame projection. Callers that detect the prose is STALE relative
     to a re-authored manifest.md (its frame census contradicts the manifest's
-    //:Frames blocks — G2 in docs/PROMPT_PIPELINE_REFINEMENT_2026-07-01.md)
+    //:Frames blocks — G2 in the graph architecture contract)
     pass False so the manifest projection stays the frame authority. Legacy
     skeleton-only projects (no manifest.md) are unaffected: their prose is the
     primary source, not an override.
@@ -6367,7 +6367,12 @@ def parse_cc_output(
     co_dir      = project_dir / "creative_output"
     manifest_path = co_dir / "manifest.md"
     skel_path   = co_dir / "outline_skeleton.md"
-    prose_path  = co_dir / "creative_output.md"
+    # Stage 3 consumes the hash-verified Stage 2 bundle when present. Legacy
+    # projects without a bundle retain a controlled compatibility fallback;
+    # hosted workers set MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED=1.
+    from pipeline.contracts.stage2_bundle import resolve_stage2_creative_output
+
+    prose_path = resolve_stage2_creative_output(project_dir)
 
     global _CURRENT_CC_SOURCE_PATH
     previous_source_path = _CURRENT_CC_SOURCE_PATH

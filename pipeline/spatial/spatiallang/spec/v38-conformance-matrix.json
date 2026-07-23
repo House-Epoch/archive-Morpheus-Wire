@@ -1,0 +1,2651 @@
+{
+  "format": "spatiallang-v38-conformance-matrix",
+  "formatVersion": "1.0.0",
+  "generator": {
+    "path": "scripts/v38-conformance.mjs",
+    "version": "1.0.1"
+  },
+  "requirementsSource": "spec/v38-conformance-requirements.json",
+  "northstar": {
+    "path": "docs/SpatialLang_v3_8.mmap",
+    "rootTopic": "SpatialLang v3.8 — symbolic world language",
+    "rootOId": "lkUpZb5N+0rGDaItCXn1Z8+5",
+    "executionPlanPath": "15",
+    "executionPlanOId": "fPj2kMcBsis2Oc405tTAKKCv",
+    "authority": "Section 15 supersedes section 9. This v3.8 matrix is a roadmap and gate audit; spec/conformance-matrix.json remains a lower-level implementation ledger and cannot certify Gate 4.",
+    "sha256": "sha256:0bb0dc73f60745947fc80d5a5e7e0c95aa181ed855047e5d6a7ff00815a1c1f1"
+  },
+  "evidenceDigest": "sha256:b61c46840cca9d796600c41265f8251f997a129dbe9b02e8dcfbc1c70a69c628",
+  "policy": {
+    "statuses": {
+      "missing": "One or more required implementation artifacts are absent or lack their declared marker.",
+      "implemented": "Implementation artifacts exist, but declared verification has not passed in the current evidence run.",
+      "verified": "Implementation artifacts exist and every declared focused test file passed in the current evidence run.",
+      "empirical_pending": "Code/test evidence exists, but a required empirical certificate is absent or invalid.",
+      "deferred": "The northstar explicitly schedules this work beyond Gate 4.",
+      "certified": "Reserved for a gate whose complete evidence policy is satisfied; Gate 4 additionally requires a valid real-target-tokenizer certificate."
+    },
+    "gate4": "Certification is impossible without both verified requirements and a valid certificate produced by the real target-model tokenizer. Proxy and estimated counts are rejected."
+  },
+  "summary": {
+    "requirementCount": 21,
+    "statusCounts": {
+      "missing": 2,
+      "implemented": 0,
+      "verified": 13,
+      "empirical_pending": 3,
+      "deferred": 3,
+      "certified": 0
+    },
+    "verifiedGateCount": 1,
+    "certifiedGateCount": 0,
+    "residualGapCount": 11
+  },
+  "phases": [
+    {
+      "id": "phase-0",
+      "order": 0,
+      "title": "Build the valve: registry validator and prompt generator",
+      "mapPath": "15.4.1",
+      "mapOId": "t6/ZCaM/C8nYz5nN1dq024KM",
+      "status": "verified",
+      "ongoing": false,
+      "requirements": [
+        {
+          "id": "SL38-P0-REGISTRY-VALVE",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P0-PROMPT-GENERATOR",
+          "status": "verified"
+        }
+      ],
+      "exitGates": []
+    },
+    {
+      "id": "phase-1",
+      "order": 1,
+      "title": "Interiors, vehicles, placement, scope, and viewing slice",
+      "mapPath": "15.4.2",
+      "mapOId": "nHeqhlxAofOU3qnj8sMiGElO",
+      "status": "missing",
+      "ongoing": false,
+      "requirements": [
+        {
+          "id": "SL38-P1-LANGUAGE-SURFACE",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P1-INTERIORS",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P1-ASSEMBLIES",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P1-SCOPE-LOD",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P1-VEHICLES-PARENTING",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P1-VIEWING",
+          "status": "missing"
+        },
+        {
+          "id": "SL38-EMP-GATE1-ROOM-TOKENS",
+          "status": "empirical_pending"
+        },
+        {
+          "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
+          "status": "empirical_pending"
+        }
+      ],
+      "exitGates": [
+        "GATE-1",
+        "GATE-2"
+      ]
+    },
+    {
+      "id": "phase-2",
+      "order": 2,
+      "title": "Open the continuously running catalog agent farm",
+      "mapPath": "15.4.3",
+      "mapOId": "muZUvpQETFjGDPOq3PxUxCc4",
+      "status": "verified",
+      "ongoing": true,
+      "requirements": [
+        {
+          "id": "SL38-P2-AGENT-FARM-VALVE",
+          "status": "verified"
+        }
+      ],
+      "exitGates": []
+    },
+    {
+      "id": "phase-3",
+      "order": 3,
+      "title": "Settlement population logic and LOD shells",
+      "mapPath": "15.4.4",
+      "mapOId": "c49R/yJFKoYbFNKNyunly9rs",
+      "status": "verified",
+      "ongoing": false,
+      "requirements": [
+        {
+          "id": "SL38-P3-SETTLEMENT-POP",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P3-LOD-SHELLS",
+          "status": "verified"
+        }
+      ],
+      "exitGates": []
+    },
+    {
+      "id": "phase-4",
+      "order": 4,
+      "title": "Round-trip demo and measured compression headline",
+      "mapPath": "15.4.5",
+      "mapOId": "9PQj4lihEeVsBBG0HeVZiEmK",
+      "status": "empirical_pending",
+      "ongoing": false,
+      "requirements": [
+        {
+          "id": "SL38-P4-ROUNDTRIP",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P4-COMPRESSION-HARNESS",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-EMP-GATE4-COMPRESSION",
+          "status": "empirical_pending"
+        }
+      ],
+      "exitGates": [
+        "GATE-3",
+        "GATE-4"
+      ]
+    },
+    {
+      "id": "continuous",
+      "order": 5,
+      "title": "Adversarial QA through every phase",
+      "mapPath": "15.4.6",
+      "mapOId": "BzELPZ801GvTQ8v4yD2PacvV",
+      "status": "missing",
+      "ongoing": true,
+      "requirements": [
+        {
+          "id": "SL38-QA-ADVERSARIAL",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-DELIVERY-OUTPUTS",
+          "status": "missing"
+        }
+      ],
+      "exitGates": []
+    },
+    {
+      "id": "horizon",
+      "order": 6,
+      "title": "Beyond Gate 4",
+      "mapPath": "15.5",
+      "mapOId": "231ntTgF/vGfYyT6n632+ph5",
+      "status": "deferred",
+      "ongoing": false,
+      "requirements": [
+        {
+          "id": "SL38-H-AUTOPATH",
+          "status": "deferred"
+        },
+        {
+          "id": "SL38-H-TERRAIN",
+          "status": "deferred"
+        },
+        {
+          "id": "SL38-H-FULL-LADDER",
+          "status": "deferred"
+        }
+      ],
+      "exitGates": []
+    }
+  ],
+  "requirements": [
+    {
+      "id": "SL38-P0-REGISTRY-VALVE",
+      "title": "Staging-only registry contribution valve with deterministic fixtures and E! repairs",
+      "phase": "phase-0",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "16.3-16.6",
+          "oId": "S3W1KR9iPg8ZIcYmd/a61BN8"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/registry/staging-validator.mjs",
+          "exists": true,
+          "sha256": "sha256:b909b2d09c80ea47aeb7212fc0fd7e3c44cf7fd09bfd3b44b0817255fe20cd78",
+          "markers": [
+            {
+              "marker": "validateRegistryCandidate",
+              "present": true
+            },
+            {
+              "marker": "formatRegistryRepairLine",
+              "present": true
+            },
+            {
+              "marker": "deterministicFixture",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "scripts/validate-registry-staging.mjs",
+          "exists": true,
+          "sha256": "sha256:8de06051b9e609c6845f243add5a85a5d4ecef67e3ba21cf21829f18316e62ae",
+          "markers": [
+            {
+              "marker": "validateStagingDirectory",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/phase0-registry-prompt.test.mjs",
+          "exists": true,
+          "sha256": "sha256:43cfc704e403a4973295129a83ffa0f80c918b5ab652869f661d370125cf5392",
+          "markers": [
+            {
+              "marker": "staging validator accepts a complete isolated candidate",
+              "present": true
+            },
+            {
+              "marker": "staging failures use E! repairs",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P0-PROMPT-GENERATOR",
+      "title": "Registry-derived, hash-stamped BUILD and ACTS prompt profiles",
+      "phase": "phase-0",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "17",
+          "oId": "aJ5TTcKx5Pw2Yz8Zp8lgFvnz"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/prompt/registry-config.mjs",
+          "exists": true,
+          "sha256": "sha256:48329b387eb7b59b7ac35abbb7118552d6731bf0f56959843c138b398aaf4f72",
+          "markers": [
+            {
+              "marker": "PROMPT_REGISTRY_CONFIG",
+              "present": true
+            },
+            {
+              "marker": "M8",
+              "present": true
+            },
+            {
+              "marker": "M9",
+              "present": true
+            },
+            {
+              "marker": "M2slim",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/prompt/generator.mjs",
+          "exists": true,
+          "sha256": "sha256:af263e38df7c448bb363320f1f6bae6ab9dc5f38382cc2c8bd1707f9843a712d",
+          "markers": [
+            {
+              "marker": "generatePromptArtifacts",
+              "present": true
+            },
+            {
+              "marker": "registrySha256",
+              "present": true
+            },
+            {
+              "marker": "writePromptArtifacts",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "scripts/generate-prompt-artifacts.mjs",
+          "exists": true,
+          "sha256": "sha256:c26788abddf72665f174cbec67adf7a3a1a83805067f636b109defec963befd8",
+          "markers": [
+            {
+              "marker": "writePromptArtifacts",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/phase0-registry-prompt.test.mjs",
+          "exists": true,
+          "sha256": "sha256:43cfc704e403a4973295129a83ffa0f80c918b5ab652869f661d370125cf5392",
+          "markers": [
+            {
+              "marker": "canonical registry publishes the complete v3.8 module inventory",
+              "present": true
+            },
+            {
+              "marker": "registry, module, and fixed-profile stamps are deterministic",
+              "present": true
+            },
+            {
+              "marker": "the live agent consumes only generated fixed-profile prompt text",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P1-LANGUAGE-SURFACE",
+      "title": "v3.8 world, assembly, dependency, intentional-size, cut, error-severity, and delta surface",
+      "phase": "phase-1",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "10",
+          "oId": "t2FGg5j2uWlSevlHtez25otx"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/mtl/parser.mjs",
+          "exists": true,
+          "sha256": "sha256:1e9ad52dd3ffb3edf633f4f6863d9025edb6b4f8a162313a63e940d790446602",
+          "markers": [
+            {
+              "marker": "sizeIntentional",
+              "present": true
+            },
+            {
+              "marker": "instanceId",
+              "present": true
+            },
+            {
+              "marker": "E?",
+              "present": true
+            },
+            {
+              "marker": "D add",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/mtl/errors.mjs",
+          "exists": true,
+          "sha256": "sha256:6f6519645bf1bc385add250ba1b5b6a8a5e362f52f09a53370d55cfdfb92e699",
+          "markers": [
+            {
+              "marker": "E! ",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/camera/compiler.mjs",
+          "exists": true,
+          "sha256": "sha256:86c4cd3db87779d17e1b6b8d4a92344fef073682dcd66364d7f3fc8eee3b510d",
+          "markers": [
+            {
+              "marker": "case 'cut'",
+              "present": true
+            },
+            {
+              "marker": "cutaway",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "spec/spatiallang-v3.ebnf",
+          "exists": true,
+          "sha256": "sha256:3025f08f800a7e5dcb62dfdf1325a7a97dcd6cd7ad02c22b41c659a3d0e0cfb0",
+          "markers": [
+            {
+              "marker": "intentional-size",
+              "present": true
+            },
+            {
+              "marker": "error-prefix",
+              "present": true
+            },
+            {
+              "marker": "assembly-code",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/v38-language-surface.test.mjs",
+          "exists": true,
+          "sha256": "sha256:2243c5462e7a32ee2ad359db268c36633048870bef27a96adee26e238b446c17",
+          "markers": [
+            {
+              "marker": "v3.8 W fields parse",
+              "present": true
+            },
+            {
+              "marker": "cut compiles to a concrete dollhouse shot",
+              "present": true
+            },
+            {
+              "marker": "D add accepts exactly P, C, or X",
+              "present": true
+            },
+            {
+              "marker": "targeted relations remove a redundant targeted pose",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P1-INTERIORS",
+      "title": "Anchor-first 0.25m room placement, arrangements, adjacency, and wet-wall checks",
+      "phase": "phase-1",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "13.1-13.4",
+          "oId": "+zZO/1lKQrhH7A0IDYce7a1G"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/pcg/interiors.mjs",
+          "exists": true,
+          "sha256": "sha256:c6b94fea4b9c50838e91b4c0b3c96b51e5fe7f754985a4cb670658f05ddf4db5",
+          "markers": [
+            {
+              "marker": "INTERIOR_GRID_STEP_M",
+              "present": true
+            },
+            {
+              "marker": "planRoomInterior",
+              "present": true
+            },
+            {
+              "marker": "buildFloorplanGraph",
+              "present": true
+            },
+            {
+              "marker": "planDiningSet",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/pcg/building.mjs",
+          "exists": true,
+          "sha256": "sha256:0653c31242af1723149efec192df52aec65df7ca1226374b5a4e67486f2d0d2d",
+          "markers": [
+            {
+              "marker": "gateAssertions",
+              "present": true
+            },
+            {
+              "marker": "interiors",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/interiors-v38.test.mjs",
+          "exists": true,
+          "sha256": "sha256:592f9694ec71ee941957e508232f949daf27bc5678b328e5d94d3bb3a878f3f7",
+          "markers": [
+            {
+              "marker": "room fill is anchor-first",
+              "present": true
+            },
+            {
+              "marker": "half-bath keeps the toilet wall-mounted",
+              "present": true
+            },
+            {
+              "marker": "floor graph prefers kit-liv adjacency",
+              "present": true
+            },
+            {
+              "marker": "building integration preserves legacy furniture IDs",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P1-ASSEMBLIES",
+      "title": "First-class named assemblies, disclosures, hermetic dep= clusters, and compressed rules",
+      "phase": "phase-1",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "11",
+          "oId": "p5r0iSrGMeDwH7bZ+claPrhU"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/mtl/compiler.mjs",
+          "exists": true,
+          "sha256": "sha256:f515dd18d3cb585f1a80d02ee80067e5a1910a445a0eda41e34a5caa69f189a6",
+          "markers": [
+            {
+              "marker": "expandArrangement",
+              "present": true
+            },
+            {
+              "marker": "expandRoom",
+              "present": true
+            },
+            {
+              "marker": "atomic-hermetic-cluster",
+              "present": true
+            },
+            {
+              "marker": "statement.instanceId",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/world/scope.mjs",
+          "exists": true,
+          "sha256": "sha256:2b6ca74e06035e007b25ca8595b3b0ba514ad16cbfb64c3c93aa7f0e7deb860c",
+          "markers": [
+            {
+              "marker": "ASSEMBLY_LADDER",
+              "present": true
+            },
+            {
+              "marker": "inferDefaultScope",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/assemblies-v38.test.mjs",
+          "exists": true,
+          "sha256": "sha256:fb35008ad9d59f83a84cdf41930c6747ed0845d8aecd0f811baa6be575b41462",
+          "markers": [
+            {
+              "marker": "named population settlement honors disclosure",
+              "present": true
+            },
+            {
+              "marker": "room, story, and arrangement assemblies are first-class",
+              "present": true
+            },
+            {
+              "marker": "explicit dep= creates the only non-hermetic dependency cluster",
+              "present": true
+            },
+            {
+              "marker": "D add accepts C and X payloads",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P1-SCOPE-LOD",
+      "title": "One-rung-above scope, hermetic lazy solve, focus expansion, and eager/lazy identity",
+      "phase": "phase-1",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "12",
+          "oId": "QJxyYdrrVOa8TMHJMvXS8Uta"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/world/scope.mjs",
+          "exists": true,
+          "sha256": "sha256:2b6ca74e06035e007b25ca8595b3b0ba514ad16cbfb64c3c93aa7f0e7deb860c",
+          "markers": [
+            {
+              "marker": "inferDefaultScope",
+              "present": true
+            },
+            {
+              "marker": "collectFocusReferences",
+              "present": true
+            },
+            {
+              "marker": "applyLazyShellLod",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/mtl/compiler.mjs",
+          "exists": true,
+          "sha256": "sha256:f515dd18d3cb585f1a80d02ee80067e5a1910a445a0eda41e34a5caa69f189a6",
+          "markers": [
+            {
+              "marker": "applyLazyShellLod",
+              "present": true
+            },
+            {
+              "marker": "scene.lod",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/scope-lod-v38.test.mjs",
+          "exists": true,
+          "sha256": "sha256:aad85ed45e8c0e023b37e6cb3c79ea6240f281db6a8fe41d48925e07d41b9e77",
+          "markers": [
+            {
+              "marker": "scope ladder and default scope",
+              "present": true
+            },
+            {
+              "marker": "lazy and eager compilation are hash/canonical identical",
+              "present": true
+            },
+            {
+              "marker": "query into an assembly triggers its lazy expansion",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P1-VEHICLES-PARENTING",
+      "title": "Transform parenting, immutable sockets, and small/large vehicle identity",
+      "phase": "phase-1",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "14",
+          "oId": "BYWtZzy8nQhYTVPWWx07iXW9"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/pcg/vehicles.mjs",
+          "exists": true,
+          "sha256": "sha256:a0e4ea4afeb2ed898991e4e284d727e61599267c6d9db4c9b8dee0b0b648fbf9",
+          "markers": [
+            {
+              "marker": "instantiateVehicleAnchors",
+              "present": true
+            },
+            {
+              "marker": "planVehicleAssembly",
+              "present": true
+            },
+            {
+              "marker": "immutable",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/world/parenting.mjs",
+          "exists": true,
+          "sha256": "sha256:a09827e2704dc5af2379135624cf76e80383490f6d840a8f1ec88cb9620ee7ee",
+          "markers": [
+            {
+              "marker": "composeTransform",
+              "present": true
+            },
+            {
+              "marker": "translateHierarchy",
+              "present": true
+            },
+            {
+              "marker": "attachToParent",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/vehicles-parenting-v38.test.mjs",
+          "exists": true,
+          "sha256": "sha256:072db833a18dcecc9e0305be7da6f04f410da2bda3130d1e702881b5f7e22710",
+          "markers": [
+            {
+              "marker": "small vehicle sockets are stable immutable",
+              "present": true
+            },
+            {
+              "marker": "large vehicle solve is deterministic",
+              "present": true
+            },
+            {
+              "marker": "dotted parent and on-parent attachment",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/assemblies-v38.test.mjs",
+          "exists": true,
+          "sha256": "sha256:fb35008ad9d59f83a84cdf41930c6747ed0845d8aecd0f811baa6be575b41462",
+          "markers": [
+            {
+              "marker": "large vehicle occupants inherit seat and vehicle movement",
+              "present": true
+            },
+            {
+              "marker": "vehicle sockets reject mutation",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P1-VIEWING",
+      "title": "Dollhouse cutaway metadata and explorable first-person/orbit navigation",
+      "phase": "phase-1",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "13.5",
+          "oId": "npq3dz9/8969Itb5bhVX6lC0"
+        }
+      ],
+      "assessment": {
+        "status": "missing",
+        "implemented": false,
+        "verificationDeclared": false,
+        "testsPassed": false,
+        "verified": false,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/camera/compiler.mjs",
+          "exists": true,
+          "sha256": "sha256:86c4cd3db87779d17e1b6b8d4a92344fef073682dcd66364d7f3fc8eee3b510d",
+          "markers": [
+            {
+              "marker": "dollhouse",
+              "present": true
+            },
+            {
+              "marker": "hideOccludingNearWalls",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "public/renderer.js",
+          "exists": false,
+          "sha256": null,
+          "markers": [
+            {
+              "marker": "toggleNavigationMode",
+              "present": false
+            },
+            {
+              "marker": "cutawayActive",
+              "present": false
+            }
+          ],
+          "satisfied": false
+        },
+        {
+          "path": "public/app.js",
+          "exists": false,
+          "sha256": null,
+          "markers": [
+            {
+              "marker": "navigation-toggle",
+              "present": false
+            },
+            {
+              "marker": "toggleNavigationMode",
+              "present": false
+            }
+          ],
+          "satisfied": false
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/v38-language-surface.test.mjs",
+          "exists": true,
+          "sha256": "sha256:2243c5462e7a32ee2ad359db268c36633048870bef27a96adee26e238b446c17",
+          "markers": [
+            {
+              "marker": "cut compiles to a concrete dollhouse shot",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/navigation-ui-v38.test.mjs",
+          "exists": false,
+          "sha256": null,
+          "markers": [
+            {
+              "marker": "viewer exposes an accessible Walk/Orbit navigation control",
+              "present": false
+            },
+            {
+              "marker": "navigation control calls the renderer",
+              "present": false
+            }
+          ],
+          "satisfied": false
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P2-AGENT-FARM-VALVE",
+      "title": "Open, staging-bounded catalog contribution lane",
+      "phase": "phase-2",
+      "classification": "continuous",
+      "ongoing": true,
+      "map": [
+        {
+          "path": "16",
+          "oId": "qRfMDnXwGSDsQ7kSGQhqAnFD"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/registry/staging-validator.mjs",
+          "exists": true,
+          "sha256": "sha256:b909b2d09c80ea47aeb7212fc0fd7e3c44cf7fd09bfd3b44b0817255fe20cd78",
+          "markers": [
+            {
+              "marker": "validateStagingDirectory",
+              "present": true
+            },
+            {
+              "marker": "editDistance",
+              "present": true
+            },
+            {
+              "marker": "fixtureSha256",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "scripts/validate-registry-staging.mjs",
+          "exists": true,
+          "sha256": "sha256:8de06051b9e609c6845f243add5a85a5d4ecef67e3ba21cf21829f18316e62ae",
+          "markers": [
+            {
+              "marker": "staging",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/phase0-registry-prompt.test.mjs",
+          "exists": true,
+          "sha256": "sha256:43cfc704e403a4973295129a83ffa0f80c918b5ab652869f661d370125cf5392",
+          "markers": [
+            {
+              "marker": "staging validator accepts a complete isolated candidate",
+              "present": true
+            },
+            {
+              "marker": "edit distance",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": "The valve can be verified at a point in time; catalog growth intentionally never completes."
+    },
+    {
+      "id": "SL38-P3-SETTLEMENT-POP",
+      "title": "Concrete pop-to-stock curve, overrides, disclosures, and deterministic settlement solve",
+      "phase": "phase-3",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "11.5",
+          "oId": "vdPMRV44wbzo7zlA+eRfj5+2"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/pcg/city.mjs",
+          "exists": true,
+          "sha256": "sha256:af64a2363bb1a5a10861a0eca2b6290cdcd99bf3e8751030476668c4388c99af",
+          "markers": [
+            {
+              "marker": "POP_TO_STOCK_CURVE",
+              "present": true
+            },
+            {
+              "marker": "deriveSettlementStock",
+              "present": true
+            },
+            {
+              "marker": "population",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/mtl/compiler.mjs",
+          "exists": true,
+          "sha256": "sha256:f515dd18d3cb585f1a80d02ee80067e5a1910a445a0eda41e34a5caa69f189a6",
+          "markers": [
+            {
+              "marker": "statement.code === 'stl'",
+              "present": true
+            },
+            {
+              "marker": "disclosures",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/settlement-v38.test.mjs",
+          "exists": true,
+          "sha256": "sha256:656bb5e42e54c23b87afdc1d4a80251abe3a0f808cbd9e05a0fd3edcf2ffcf39",
+          "markers": [
+            {
+              "marker": "pop-to-stock curve has the locked",
+              "present": true
+            },
+            {
+              "marker": "explicit stock modifiers override",
+              "present": true
+            },
+            {
+              "marker": "named settlement root and disclosed tower",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/assemblies-v38.test.mjs",
+          "exists": true,
+          "sha256": "sha256:fb35008ad9d59f83a84cdf41930c6747ed0845d8aecd0f811baa6be575b41462",
+          "markers": [
+            {
+              "marker": "named population settlement honors disclosure",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P3-LOD-SHELLS",
+      "title": "Settlement/building shell degradation with deterministic focus expansion",
+      "phase": "phase-3",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "12.2",
+          "oId": "Ac/sL2zztrUaT3b3kUoP299z"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/world/scope.mjs",
+          "exists": true,
+          "sha256": "sha256:2b6ca74e06035e007b25ca8595b3b0ba514ad16cbfb64c3c93aa7f0e7deb860c",
+          "markers": [
+            {
+              "marker": "shellEntityIds",
+              "present": true
+            },
+            {
+              "marker": "deferredEntityIds",
+              "present": true
+            },
+            {
+              "marker": "semanticSolve",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/pcg/city.mjs",
+          "exists": true,
+          "sha256": "sha256:af64a2363bb1a5a10861a0eca2b6290cdcd99bf3e8751030476668c4388c99af",
+          "markers": [
+            {
+              "marker": "lod",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/scope-lod-v38.test.mjs",
+          "exists": true,
+          "sha256": "sha256:aad85ed45e8c0e023b37e6cb3c79ea6240f281db6a8fe41d48925e07d41b9e77",
+          "markers": [
+            {
+              "marker": "lazy and eager compilation are hash/canonical identical",
+              "present": true
+            },
+            {
+              "marker": "query into an assembly triggers its lazy expansion",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/settlement-v38.test.mjs",
+          "exists": true,
+          "sha256": "sha256:656bb5e42e54c23b87afdc1d4a80251abe3a0f808cbd9e05a0fd3edcf2ffcf39",
+          "markers": [
+            {
+              "marker": "disclosed.lod",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P4-ROUNDTRIP",
+      "title": "Hash-identical world round trip and two-pass exact/selector act references",
+      "phase": "phase-4",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "4",
+          "oId": "VN+XdkWjatJHRjC7xi468eSu"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/world/world-state.mjs",
+          "exists": true,
+          "sha256": "sha256:b624038205a3706eab2cc770604fcf3e5025569c29ccf2eaa154e00e1f8f1c6d",
+          "markers": [
+            {
+              "marker": "roundTripWorldHash",
+              "present": true
+            },
+            {
+              "marker": "hashWorldState",
+              "present": true
+            },
+            {
+              "marker": "deserializeWorldState",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/world/two-pass.mjs",
+          "exists": true,
+          "sha256": "sha256:13a76c38dc7eabe0b7138460490d02247fef6b2469d0252e780b3032d0f7cc76",
+          "markers": [
+            {
+              "marker": "compileTwoPass",
+              "present": true
+            },
+            {
+              "marker": "validatePassTwoReferences",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/world-registry-freeze.test.mjs",
+          "exists": true,
+          "sha256": "sha256:7fda4dd46b75dcfadc6072cf575a12fb8f588e744dd04c89fa326bd56150c22b",
+          "markers": [
+            {
+              "marker": "source→world→canonical→world round-trip helper",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/security-twopass.test.mjs",
+          "exists": true,
+          "sha256": "sha256:184487c65391c2386e499a0cef14421aa7eb6d5df5b3bfa6d615d8afae26a50c",
+          "markers": [
+            {
+              "marker": "two-pass compile retains generated IDs",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/lang-surface-ir.test.mjs",
+          "exists": true,
+          "sha256": "sha256:2ed40c3bfe4f6bd85554b20bd6711e080bfa6caefe71ded16cde1358db37c392",
+          "markers": [
+            {
+              "marker": "selector nearest + lexical tiebreak",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-P4-COMPRESSION-HARNESS",
+      "title": "Pinned forty-object compression fixture and non-certifying proxy benchmark harness",
+      "phase": "phase-4",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "15.4.5",
+          "oId": "9PQj4lihEeVsBBG0HeVZiEmK"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "bench/fixtures/gate4-settlement-40.fixture.json",
+          "exists": true,
+          "sha256": "sha256:7e175c88b01f76bfae36f146cce8bf51533cf6f720e1799e89e4c62d06b4e69a",
+          "markers": [
+            {
+              "marker": "gate4.settlement.40",
+              "present": true
+            },
+            {
+              "marker": "\"objectCount\": 40",
+              "present": true
+            },
+            {
+              "marker": "semanticDigest",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/bench/gate4-compression.mjs",
+          "exists": true,
+          "sha256": "sha256:6a78705a0b82a24ccc56f66148600c9860d7c11a1936885757b02d665da88326",
+          "markers": [
+            {
+              "marker": "verifyGate4Fixture",
+              "present": true
+            },
+            {
+              "marker": "runGate4CompressionBenchmark",
+              "present": true
+            },
+            {
+              "marker": "headlineClaimAllowed",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/bench/gate4-tokenizers.mjs",
+          "exists": true,
+          "sha256": "sha256:e184242405d162d5157b8fa7238d5d199ef22f7e91b7c1eacee9bec22c775ac0",
+          "markers": [
+            {
+              "marker": "createProxyTokenizerAdapter",
+              "present": true
+            },
+            {
+              "marker": "TOKENIZER_PROXY",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "scripts/gate4-compression.mjs",
+          "exists": true,
+          "sha256": "sha256:998c0675934cc293a9c27f9a330d4b34063522d125a3b6a644f5f57c75f4fa83",
+          "markers": [
+            {
+              "marker": "--require-certified",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/gate4-compression.test.mjs",
+          "exists": true,
+          "sha256": "sha256:81ab2536edf204e1da51d107f509f39c95c1284cbef4c4387b358f4b210508fc",
+          "markers": [
+            {
+              "marker": "exactly forty semantic objects",
+              "present": true
+            },
+            {
+              "marker": "offline proxy measurements are deterministic",
+              "present": true
+            },
+            {
+              "marker": "CLI defaults to a non-certifying proxy",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": "Passing proxy-tokenizer tests verifies the harness only; it is not Gate 4 empirical evidence."
+    },
+    {
+      "id": "SL38-EMP-GATE1-ROOM-TOKENS",
+      "title": "Gate 1 room serialization is below 150 tokens on the real target tokenizer",
+      "phase": "phase-1",
+      "classification": "empirical",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "15.3.1",
+          "oId": "9qCUyaTEMIPSNXiPc7KIgK4E"
+        }
+      ],
+      "assessment": {
+        "status": "empirical_pending",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": false,
+        "empiricalRequired": true,
+        "empiricalValid": false,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/agent/context-bench.mjs",
+          "exists": true,
+          "sha256": "sha256:69a3c3b0127a9b28bb4bae4174393bdb186288dd7e05c972fb9f6b5d93cfa102",
+          "markers": [
+            {
+              "marker": "ROADMAP_GATE_SOURCES",
+              "present": true
+            },
+            {
+              "marker": "room",
+              "present": true
+            },
+            {
+              "marker": "canonicalSource",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/bench/v38-budget-xai-capture.mjs",
+          "exists": true,
+          "sha256": "sha256:d47e012bbc010bbb4bcc16f50eecc1734df4a192a665e85f7b0fce90fdb39de3",
+          "markers": [
+            {
+              "marker": "buildV38BudgetBindings",
+              "present": true
+            },
+            {
+              "marker": "captureV38BudgetCertificates",
+              "present": true
+            },
+            {
+              "marker": "GATE-1",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "scripts/v38-capture-xai-budgets.mjs",
+          "exists": true,
+          "sha256": "sha256:a7f6f8be54a51ea9aec7bfcd926da06b6ff333d97c5693a5d36ed4de570cb6e5",
+          "markers": [
+            {
+              "marker": "XAI_API_KEY",
+              "present": true
+            },
+            {
+              "marker": "GATE4_XAI_MODEL",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/gate-h-bench.test.mjs",
+          "exists": true,
+          "sha256": "sha256:7d3cd79cf9b575fb38930830f69410d62309ee224857a5f5dbd4bde7ec1c174e",
+          "markers": [
+            {
+              "marker": "room building city context benches",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/v38-budget-xai-capture.test.mjs",
+          "exists": true,
+          "sha256": "sha256:e940175a0ea9cc46db7e3e95a8b62695b29272ff4d05688f7c8e03a9808b493c",
+          "markers": [
+            {
+              "marker": "Gate 1/2 binding recompiles exact roadmap sources",
+              "present": true
+            },
+            {
+              "marker": "official grok-4.3 capture emits secret-free threshold certificates",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": {
+        "id": "gate1-room-target-tokenizer",
+        "path": "evidence/v38/gate1-room-target-tokenizer.json",
+        "gate": "GATE-1",
+        "measurement": "room-token-budget",
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
+        "companions": {
+          "evidence": null,
+          "report": null,
+          "fixture": null
+        }
+      },
+      "notes": null
+    },
+    {
+      "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
+      "title": "Gate 2 building serialization is below 800 tokens on the real target tokenizer",
+      "phase": "phase-1",
+      "classification": "empirical",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "15.3.2.1",
+          "oId": "7G6xx1Pv0Yh22lZ7ZD+l2BpH"
+        }
+      ],
+      "assessment": {
+        "status": "empirical_pending",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": false,
+        "empiricalRequired": true,
+        "empiricalValid": false,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/agent/context-bench.mjs",
+          "exists": true,
+          "sha256": "sha256:69a3c3b0127a9b28bb4bae4174393bdb186288dd7e05c972fb9f6b5d93cfa102",
+          "markers": [
+            {
+              "marker": "ROADMAP_GATE_SOURCES",
+              "present": true
+            },
+            {
+              "marker": "building",
+              "present": true
+            },
+            {
+              "marker": "canonicalSource",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/bench/v38-budget-xai-capture.mjs",
+          "exists": true,
+          "sha256": "sha256:d47e012bbc010bbb4bcc16f50eecc1734df4a192a665e85f7b0fce90fdb39de3",
+          "markers": [
+            {
+              "marker": "buildV38BudgetBindings",
+              "present": true
+            },
+            {
+              "marker": "captureV38BudgetCertificates",
+              "present": true
+            },
+            {
+              "marker": "GATE-2",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "scripts/v38-capture-xai-budgets.mjs",
+          "exists": true,
+          "sha256": "sha256:a7f6f8be54a51ea9aec7bfcd926da06b6ff333d97c5693a5d36ed4de570cb6e5",
+          "markers": [
+            {
+              "marker": "XAI_API_KEY",
+              "present": true
+            },
+            {
+              "marker": "GATE4_XAI_MODEL",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/gate-h-bench.test.mjs",
+          "exists": true,
+          "sha256": "sha256:7d3cd79cf9b575fb38930830f69410d62309ee224857a5f5dbd4bde7ec1c174e",
+          "markers": [
+            {
+              "marker": "room building city context benches",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/v38-budget-xai-capture.test.mjs",
+          "exists": true,
+          "sha256": "sha256:e940175a0ea9cc46db7e3e95a8b62695b29272ff4d05688f7c8e03a9808b493c",
+          "markers": [
+            {
+              "marker": "Gate 1/2 binding recompiles exact roadmap sources",
+              "present": true
+            },
+            {
+              "marker": "official grok-4.3 capture emits secret-free threshold certificates",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": {
+        "id": "gate2-building-target-tokenizer",
+        "path": "evidence/v38/gate2-building-target-tokenizer.json",
+        "gate": "GATE-2",
+        "measurement": "building-token-budget",
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
+        "companions": {
+          "evidence": null,
+          "report": null,
+          "fixture": null
+        }
+      },
+      "notes": null
+    },
+    {
+      "id": "SL38-EMP-GATE4-COMPRESSION",
+      "title": "Forty-object SpatialLang versus prose compression measured by the real target tokenizer",
+      "phase": "phase-4",
+      "classification": "empirical",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "15.3.4",
+          "oId": "SAZCwgTw6KcZeZtohnOeYKUZ"
+        }
+      ],
+      "assessment": {
+        "status": "empirical_pending",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": false,
+        "empiricalRequired": true,
+        "empiricalValid": false,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/bench/gate4-xai-capture.mjs",
+          "exists": true,
+          "sha256": "sha256:b95993eacb256a26b2c08b428230d43f146bf0eae76f0b151abc941a369fb679",
+          "markers": [
+            {
+              "marker": "captureGate4WithXai",
+              "present": true
+            },
+            {
+              "marker": "writeGate4XaiArtifacts",
+              "present": true
+            },
+            {
+              "marker": "gate4-xai-certificate.json",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/bench/gate4-tokenizers.mjs",
+          "exists": true,
+          "sha256": "sha256:e184242405d162d5157b8fa7238d5d199ef22f7e91b7c1eacee9bec22c775ac0",
+          "markers": [
+            {
+              "marker": "XAI_TOKENIZE_TEXT_URL",
+              "present": true
+            },
+            {
+              "marker": "tokenizeText",
+              "present": true
+            },
+            {
+              "marker": "createXaiUsageEvidenceAdapter",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "scripts/gate4-capture-xai.mjs",
+          "exists": true,
+          "sha256": "sha256:af14cf233f785678e7000f95c9d8ae86184a326d0a2e0e920ba81254a5f78557",
+          "markers": [
+            {
+              "marker": "XAI_API_KEY",
+              "present": true
+            },
+            {
+              "marker": "GATE4_XAI_MODEL",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/xai-tokenizer-capture.test.mjs",
+          "exists": true,
+          "sha256": "sha256:f56898d422c8b9d2e5c7d012e4af263e8b04054277b0145f5b40ade344e7f715",
+          "markers": [
+            {
+              "marker": "official endpoint shape",
+              "present": true
+            },
+            {
+              "marker": "Gate 4 live capture writes exact-text evidence",
+              "present": true
+            },
+            {
+              "marker": "without the key",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/gate4-compression.test.mjs",
+          "exists": true,
+          "sha256": "sha256:81ab2536edf204e1da51d107f509f39c95c1284cbef4c4387b358f4b210508fc",
+          "markers": [
+            {
+              "marker": "captured xAI usage evidence is bound",
+              "present": true
+            },
+            {
+              "marker": "semantic fixture drift blocks measurement",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": {
+        "id": "gate4-compression-target-tokenizer",
+        "path": "generated/bench/gate4-xai/gate4-xai-certificate.json",
+        "gate": "GATE-4",
+        "measurement": "forty-object-compression",
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
+        "companions": {
+          "evidence": {
+            "path": "generated/bench/gate4-xai/gate4-xai-token-evidence.json",
+            "exists": false,
+            "sha256": null,
+            "parseError": null
+          },
+          "report": {
+            "path": "generated/bench/gate4-xai/gate4-xai-compression-report.json",
+            "exists": false,
+            "sha256": null,
+            "parseError": null
+          },
+          "fixture": {
+            "path": "bench/fixtures/gate4-settlement-40.fixture.json",
+            "exists": true,
+            "sha256": "sha256:7e175c88b01f76bfae36f146cce8bf51533cf6f720e1799e89e4c62d06b4e69a",
+            "parseError": null
+          }
+        }
+      },
+      "notes": "Proxy counts, byte counts, estimates, and model-name claims without a target-tokenizer certificate are never sufficient."
+    },
+    {
+      "id": "SL38-QA-ADVERSARIAL",
+      "title": "Continuous parser, solver, repair-loop, and security adversarial QA",
+      "phase": "continuous",
+      "classification": "continuous",
+      "ongoing": true,
+      "map": [
+        {
+          "path": "16.2.7",
+          "oId": "XQ+AlMrGOun9cHzSEyWxxNWu"
+        }
+      ],
+      "assessment": {
+        "status": "verified",
+        "implemented": true,
+        "verificationDeclared": true,
+        "testsPassed": true,
+        "verified": true,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/agent/adversarial.mjs",
+          "exists": true,
+          "sha256": "sha256:90363a9d5f655526e853b7fcca62abe5cb4eeedef57ae439ce149c8768cb1397",
+          "markers": [
+            {
+              "marker": "scanAgentSource",
+              "present": true
+            },
+            {
+              "marker": "INJECTION_PROBES",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/agent-pipeline.mjs",
+          "exists": true,
+          "sha256": "sha256:3cee34ddf3eb413a71933ca66aa2240df25d9a10534609ff6fab335c54cf6ca9",
+          "markers": [
+            {
+              "marker": "repairLine",
+              "present": true
+            },
+            {
+              "marker": "generationAttempts",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/agent-pipeline.test.mjs",
+          "exists": true,
+          "sha256": "sha256:6568c7a36da521a7018c95db4b39bc5db8a5ee320b34f2bee463a37371d0de75",
+          "markers": [
+            {
+              "marker": "caps hard failures",
+              "present": true
+            },
+            {
+              "marker": "after three failed E! repairs",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/security-twopass.test.mjs",
+          "exists": true,
+          "sha256": "sha256:184487c65391c2386e499a0cef14421aa7eb6d5df5b3bfa6d615d8afae26a50c",
+          "markers": [
+            {
+              "marker": "scanAgentSource rejects hostile payloads",
+              "present": true
+            },
+            {
+              "marker": "injection probes are flagged",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-DELIVERY-OUTPUTS",
+      "title": "Explorable HTML, PNG/storyboard shots, canonical IR, and portable bundle",
+      "phase": "continuous",
+      "classification": "build",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "7",
+          "oId": "rOtOpYtCH0+chMH6w01y+abL"
+        }
+      ],
+      "assessment": {
+        "status": "missing",
+        "implemented": false,
+        "verificationDeclared": false,
+        "testsPassed": false,
+        "verified": false,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": false
+      },
+      "implementationEvidence": [
+        {
+          "path": "src/render/png.mjs",
+          "exists": true,
+          "sha256": "sha256:37589858dc52c773a0b953a631a70fb8f9164b9bd66f8b6f88cf198656a2da85",
+          "markers": [
+            {
+              "marker": "encodePngRgba",
+              "present": true
+            },
+            {
+              "marker": "pngSha256",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "src/bundle/writer.mjs",
+          "exists": true,
+          "sha256": "sha256:548da9cc27ef493c3453bc1b6b9c892b056f171a6fdf6fc9c2543b82ffe2022e",
+          "markers": [
+            {
+              "marker": "buildPortableBundle",
+              "present": true
+            },
+            {
+              "marker": "fileHashes",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "public/renderer.js",
+          "exists": false,
+          "sha256": null,
+          "markers": [
+            {
+              "marker": "class",
+              "present": false
+            },
+            {
+              "marker": "render",
+              "present": false
+            }
+          ],
+          "satisfied": false
+        }
+      ],
+      "verificationEvidence": [
+        {
+          "path": "test/storyboard-agent.test.mjs",
+          "exists": true,
+          "sha256": "sha256:97ef279eaa65e1e228338403840f4c5db92f50ab3fc23be74c47047d9ef34465",
+          "markers": [
+            {
+              "marker": "renderShotPng is deterministic",
+              "present": true
+            },
+            {
+              "marker": "buildStoryboard emits one frame per K shot",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/bundle-structural.test.mjs",
+          "exists": true,
+          "sha256": "sha256:f922944d010719bce5f4bcf5f960d6e64dbd9db8c5060a70bf29c49348271a23",
+          "markers": [
+            {
+              "marker": "portable bundle contains required files and stable hashes",
+              "present": true
+            }
+          ],
+          "satisfied": true
+        },
+        {
+          "path": "test/navigation-ui-v38.test.mjs",
+          "exists": false,
+          "sha256": null,
+          "markers": [
+            {
+              "marker": "Walk/Orbit navigation control",
+              "present": false
+            }
+          ],
+          "satisfied": false
+        }
+      ],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-H-AUTOPATH",
+      "title": "Activate reserved waypoint interpolation",
+      "phase": "horizon",
+      "classification": "deferred",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "15.5.1",
+          "oId": "wdSULs6JL9JmH3DXsiHRIIqY"
+        }
+      ],
+      "assessment": {
+        "status": "deferred",
+        "implemented": false,
+        "verificationDeclared": false,
+        "testsPassed": false,
+        "verified": false,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": true
+      },
+      "implementationEvidence": [],
+      "verificationEvidence": [],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-H-TERRAIN",
+      "title": "Seeded terrain heightfields and biome palettes",
+      "phase": "horizon",
+      "classification": "deferred",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "15.5.2",
+          "oId": "mLX3k3+qcJcf2cWLO7LiE3ut"
+        }
+      ],
+      "assessment": {
+        "status": "deferred",
+        "implemented": false,
+        "verificationDeclared": false,
+        "testsPassed": false,
+        "verified": false,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": true
+      },
+      "implementationEvidence": [],
+      "verificationEvidence": [],
+      "empiricalEvidence": null,
+      "notes": null
+    },
+    {
+      "id": "SL38-H-FULL-LADDER",
+      "title": "Full ten-rung assembly solve including planet and sol",
+      "phase": "horizon",
+      "classification": "deferred",
+      "ongoing": false,
+      "map": [
+        {
+          "path": "15.5.3",
+          "oId": "wyF16qsO2DxJNREsk83JPARw"
+        }
+      ],
+      "assessment": {
+        "status": "deferred",
+        "implemented": false,
+        "verificationDeclared": false,
+        "testsPassed": false,
+        "verified": false,
+        "empiricalRequired": false,
+        "empiricalValid": null,
+        "deferred": true
+      },
+      "implementationEvidence": [],
+      "verificationEvidence": [],
+      "empiricalEvidence": null,
+      "notes": null
+    }
+  ],
+  "gates": [
+    {
+      "id": "GATE-1",
+      "title": "ROOM",
+      "mapPath": "15.3.1",
+      "mapOId": "9qCUyaTEMIPSNXiPc7KIgK4E",
+      "evidencePolicy": "verification-and-empirical",
+      "status": "empirical_pending",
+      "requirements": [
+        {
+          "id": "SL38-P1-INTERIORS",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P1-SCOPE-LOD",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-EMP-GATE1-ROOM-TOKENS",
+          "status": "empirical_pending"
+        }
+      ],
+      "certificate": {
+        "id": "gate1-room-target-tokenizer",
+        "path": "evidence/v38/gate1-room-target-tokenizer.json",
+        "gate": "GATE-1",
+        "measurement": "room-token-budget",
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
+        "companions": {
+          "evidence": null,
+          "report": null,
+          "fixture": null
+        }
+      },
+      "certificationBlockedReason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE1-ROOM-TOKENS."
+    },
+    {
+      "id": "GATE-2",
+      "title": "BUILDING",
+      "mapPath": "15.3.2",
+      "mapOId": "+lfU5IAaMQ41Oaxzx5V1PZ3B",
+      "evidencePolicy": "verification-and-empirical",
+      "status": "empirical_pending",
+      "requirements": [
+        {
+          "id": "SL38-P1-INTERIORS",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P1-ASSEMBLIES",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P1-SCOPE-LOD",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
+          "status": "empirical_pending"
+        }
+      ],
+      "certificate": {
+        "id": "gate2-building-target-tokenizer",
+        "path": "evidence/v38/gate2-building-target-tokenizer.json",
+        "gate": "GATE-2",
+        "measurement": "building-token-budget",
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
+        "companions": {
+          "evidence": null,
+          "report": null,
+          "fixture": null
+        }
+      },
+      "certificationBlockedReason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE2-BUILDING-TOKENS."
+    },
+    {
+      "id": "GATE-3",
+      "title": "ROUND-TRIP",
+      "mapPath": "15.3.3",
+      "mapOId": "PJxbxeGsGbt0oELZVWobOlvV",
+      "evidencePolicy": "verification",
+      "status": "verified",
+      "requirements": [
+        {
+          "id": "SL38-P4-ROUNDTRIP",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-P1-LANGUAGE-SURFACE",
+          "status": "verified"
+        }
+      ],
+      "certificate": null,
+      "certificationBlockedReason": null
+    },
+    {
+      "id": "GATE-4",
+      "title": "HEADLINE",
+      "mapPath": "15.3.4",
+      "mapOId": "SAZCwgTw6KcZeZtohnOeYKUZ",
+      "evidencePolicy": "real-target-tokenizer-certificate-required",
+      "status": "empirical_pending",
+      "requirements": [
+        {
+          "id": "SL38-P4-COMPRESSION-HARNESS",
+          "status": "verified"
+        },
+        {
+          "id": "SL38-EMP-GATE4-COMPRESSION",
+          "status": "empirical_pending"
+        }
+      ],
+      "certificate": {
+        "id": "gate4-compression-target-tokenizer",
+        "path": "generated/bench/gate4-xai/gate4-xai-certificate.json",
+        "gate": "GATE-4",
+        "measurement": "forty-object-compression",
+        "exists": false,
+        "sha256": null,
+        "valid": false,
+        "errors": [
+          "certificate file is absent"
+        ],
+        "claims": null,
+        "companions": {
+          "evidence": {
+            "path": "generated/bench/gate4-xai/gate4-xai-token-evidence.json",
+            "exists": false,
+            "sha256": null,
+            "parseError": null
+          },
+          "report": {
+            "path": "generated/bench/gate4-xai/gate4-xai-compression-report.json",
+            "exists": false,
+            "sha256": null,
+            "parseError": null
+          },
+          "fixture": {
+            "path": "bench/fixtures/gate4-settlement-40.fixture.json",
+            "exists": true,
+            "sha256": "sha256:7e175c88b01f76bfae36f146cce8bf51533cf6f720e1799e89e4c62d06b4e69a",
+            "parseError": null
+          }
+        }
+      },
+      "certificationBlockedReason": "A valid real-target-tokenizer Gate 4 certificate is absent."
+    }
+  ],
+  "certificates": [
+    {
+      "id": "gate1-room-target-tokenizer",
+      "path": "evidence/v38/gate1-room-target-tokenizer.json",
+      "gate": "GATE-1",
+      "measurement": "room-token-budget",
+      "exists": false,
+      "sha256": null,
+      "valid": false,
+      "errors": [
+        "certificate file is absent"
+      ],
+      "claims": null,
+      "companions": {
+        "evidence": null,
+        "report": null,
+        "fixture": null
+      }
+    },
+    {
+      "id": "gate2-building-target-tokenizer",
+      "path": "evidence/v38/gate2-building-target-tokenizer.json",
+      "gate": "GATE-2",
+      "measurement": "building-token-budget",
+      "exists": false,
+      "sha256": null,
+      "valid": false,
+      "errors": [
+        "certificate file is absent"
+      ],
+      "claims": null,
+      "companions": {
+        "evidence": null,
+        "report": null,
+        "fixture": null
+      }
+    },
+    {
+      "id": "gate4-compression-target-tokenizer",
+      "path": "generated/bench/gate4-xai/gate4-xai-certificate.json",
+      "gate": "GATE-4",
+      "measurement": "forty-object-compression",
+      "exists": false,
+      "sha256": null,
+      "valid": false,
+      "errors": [
+        "certificate file is absent"
+      ],
+      "claims": null,
+      "companions": {
+        "evidence": {
+          "path": "generated/bench/gate4-xai/gate4-xai-token-evidence.json",
+          "exists": false,
+          "sha256": null,
+          "parseError": null
+        },
+        "report": {
+          "path": "generated/bench/gate4-xai/gate4-xai-compression-report.json",
+          "exists": false,
+          "sha256": null,
+          "parseError": null
+        },
+        "fixture": {
+          "path": "bench/fixtures/gate4-settlement-40.fixture.json",
+          "exists": true,
+          "sha256": "sha256:7e175c88b01f76bfae36f146cce8bf51533cf6f720e1799e89e4c62d06b4e69a",
+          "parseError": null
+        }
+      }
+    }
+  ],
+  "testRuns": [
+    {
+      "path": "test/agent-pipeline.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/assemblies-v38.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/bundle-structural.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/gate-h-bench.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/gate4-compression.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/interiors-v38.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/lang-surface-ir.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/navigation-ui-v38.test.mjs",
+      "passed": false,
+      "exitCode": 1,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/phase0-registry-prompt.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/scope-lod-v38.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/security-twopass.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/settlement-v38.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/storyboard-agent.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/v38-budget-xai-capture.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/v38-language-surface.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/vehicles-parenting-v38.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/world-registry-freeze.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    },
+    {
+      "path": "test/xai-tokenizer-capture.test.mjs",
+      "passed": true,
+      "exitCode": 0,
+      "signal": null,
+      "timedOut": false,
+      "error": null
+    }
+  ],
+  "residualGaps": [
+    {
+      "kind": "requirement",
+      "id": "SL38-P1-VIEWING",
+      "phase": "phase-1",
+      "status": "missing",
+      "title": "Dollhouse cutaway metadata and explorable first-person/orbit navigation"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-EMP-GATE1-ROOM-TOKENS",
+      "phase": "phase-1",
+      "status": "empirical_pending",
+      "title": "Gate 1 room serialization is below 150 tokens on the real target tokenizer"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-EMP-GATE2-BUILDING-TOKENS",
+      "phase": "phase-1",
+      "status": "empirical_pending",
+      "title": "Gate 2 building serialization is below 800 tokens on the real target tokenizer"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-EMP-GATE4-COMPRESSION",
+      "phase": "phase-4",
+      "status": "empirical_pending",
+      "title": "Forty-object SpatialLang versus prose compression measured by the real target tokenizer"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-DELIVERY-OUTPUTS",
+      "phase": "continuous",
+      "status": "missing",
+      "title": "Explorable HTML, PNG/storyboard shots, canonical IR, and portable bundle"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-H-AUTOPATH",
+      "phase": "horizon",
+      "status": "deferred",
+      "title": "Activate reserved waypoint interpolation"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-H-TERRAIN",
+      "phase": "horizon",
+      "status": "deferred",
+      "title": "Seeded terrain heightfields and biome palettes"
+    },
+    {
+      "kind": "requirement",
+      "id": "SL38-H-FULL-LADDER",
+      "phase": "horizon",
+      "status": "deferred",
+      "title": "Full ten-rung assembly solve including planet and sol"
+    },
+    {
+      "kind": "gate",
+      "id": "GATE-1",
+      "status": "empirical_pending",
+      "title": "ROOM",
+      "reason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE1-ROOM-TOKENS."
+    },
+    {
+      "kind": "gate",
+      "id": "GATE-2",
+      "status": "empirical_pending",
+      "title": "BUILDING",
+      "reason": "Required real-target-tokenizer evidence is pending: SL38-EMP-GATE2-BUILDING-TOKENS."
+    },
+    {
+      "kind": "gate",
+      "id": "GATE-4",
+      "status": "empirical_pending",
+      "title": "HEADLINE",
+      "reason": "A valid real-target-tokenizer Gate 4 certificate is absent."
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 """Phase-driver Timer.
 
 Extracted from ``pipeline.legacy_runner`` per B.2 slice 4 of
-``docs/archive/B2_LEGACY_RUNNER_DRAIN_PLAN.md``.
+the legacy-runner drain.
 
 Every phase driver wraps its body in ``t = Timer(); ...; log_ok(f"done in
 {t.elapsed_str()}")`` so the operator gets a per-phase wall-clock readout

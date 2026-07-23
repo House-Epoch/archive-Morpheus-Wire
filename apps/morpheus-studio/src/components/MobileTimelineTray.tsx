@@ -1,9 +1,11 @@
 // Mobile Timeline Tray Component
 import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useRef } from 'react';
 import { useMorpheusStore } from '../store';
+import API from '../services/api';
 import { useLongPress } from '../hooks/useLongPress';
 import { X, Image, FileText, Play } from 'lucide-react';
-import type { MediaView, TimelineFrame } from '../types';
+import type { BeatFrameSet, MediaView, TimelineFrame } from '../types';
 import { MediaImage } from './MediaImage';
 import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
@@ -20,11 +22,11 @@ function TimelineFrameCard({
   selectedFrameId: string | null;
   mediaView: MediaView;
   onLongPress: (frame: TimelineFrame) => void;
-  onSelect: (frameId: string) => void;
+  onSelect: (frame: TimelineFrame) => void;
 }) {
   const { handlers, isPressing } = useLongPress({
     onLongPress: () => onLongPress(frame),
-    onClick: () => onSelect(frame.id),
+    onClick: () => onSelect(frame),
     ms: 600,
   });
 
@@ -80,6 +82,7 @@ function TimelineFrameCard({
   return (
     <div
       {...handlers}
+      data-mobile-frame-id={frame.id}
       style={{
         position: 'relative',
         borderRadius: '8px',
@@ -161,6 +164,7 @@ export function MobileTimelineTray() {
   const trayTopOffset = 84;
   const { 
     timelineFrames, 
+    beatFrameSets,
     dialogueBlocks,
     selectedFrameId, 
     setSelectedFrameId,
@@ -169,7 +173,40 @@ export function MobileTimelineTray() {
     isTimelineTrayOpen,
     setIsTimelineTrayOpen,
     injectFocusToChat,
+    currentProject,
+    hydrateWorkspace,
+    isObserver,
   } = useMorpheusStore();
+  const selectionTimersRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const selectionTimers = selectionTimersRef.current;
+    return () => {
+      selectionTimers.forEach((timer) => window.clearTimeout(timer));
+      selectionTimers.clear();
+    };
+  }, []);
+
+  const resolvedBeatFrameSets = useMemo<BeatFrameSet[]>(() => {
+    if (beatFrameSets.length > 0) return beatFrameSets;
+    const grouped = new Map<string, TimelineFrame[]>();
+    timelineFrames.forEach((frame, index) => {
+      const beatId = frame.beatId || frame.sceneId || `legacy_beat_${Math.floor(index / 6) + 1}`;
+      grouped.set(beatId, [...(grouped.get(beatId) || []), frame]);
+    });
+    return Array.from(grouped.entries()).map(([beatId, frames], index) => ({
+      beatId,
+      sequence: index + 1,
+      sceneId: frames[0]?.sceneId,
+      frameIds: frames.map((frame) => frame.id),
+      frames,
+      selectedFrameId: frames.find((frame) => frame.isHero)?.id || frames[0]?.id || null,
+      expectedFrameCount: frames.length,
+      readyFrameCount: frames.filter((frame) => frame.status === 'complete' && Boolean(frame.imageUrl)).length,
+      boardApproved: true,
+      ready: frames.length > 0 && frames.every((frame) => frame.status === 'complete' && Boolean(frame.imageUrl)),
+    }));
+  }, [beatFrameSets, timelineFrames]);
 
   const getDialogueCaptionForFrame = (frame: typeof timelineFrames[0]) =>
     dialogueCaptionEntriesForFrame(frame, dialogueBlocks)[0]?.text || '';
@@ -183,8 +220,25 @@ export function MobileTimelineTray() {
     setIsTimelineTrayOpen(false);
   };
 
-  const handleFrameClick = (frameId: string) => {
-    setSelectedFrameId(frameId);
+  const handleFrameClick = (beatSet: BeatFrameSet, frame: TimelineFrame) => {
+    const previousSelectedId = selectedFrameId;
+    setSelectedFrameId(frame.id);
+    document.querySelector<HTMLElement>(`[data-mobile-frame-id="${CSS.escape(frame.id)}"]`)
+      ?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    if (isObserver || !currentProject || frame.status !== 'complete' || !frame.imageUrl || beatSet.selectedFrameId === frame.id) return;
+    const existing = selectionTimersRef.current.get(beatSet.beatId);
+    if (existing !== undefined) window.clearTimeout(existing);
+    const timer = window.setTimeout(() => {
+      selectionTimersRef.current.delete(beatSet.beatId);
+      void API.timeline.selectHeroFrame(currentProject.id, beatSet.beatId, frame.id)
+        .then(() => API.workspace.get(currentProject.id))
+        .then(hydrateWorkspace)
+        .catch(() => {
+          // Persist failed — restore the prior selection so UI matches server.
+          setSelectedFrameId(previousSelectedId);
+        });
+    }, 240);
+    selectionTimersRef.current.set(beatSet.beatId, timer);
   };
 
   if (!isTimelineTrayOpen) return null;
@@ -283,23 +337,46 @@ export function MobileTimelineTray() {
           ))}
         </div>
 
-        {/* Frames List */}
+        {/* Horizontal beat pages; each page vertically snap-scrolls its authored frames. */}
         <div style={{
           flex: 1,
-          overflowY: 'auto',
+          overflowX: 'auto',
+          overflowY: 'hidden',
           padding: '12px',
+          scrollSnapType: 'x mandatory',
         }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {timelineFrames.map((frame) => (
-              <TimelineFrameCard
-                key={frame.id}
-                frame={frame}
-                dialogueCaption={getDialogueCaptionForFrame(frame)}
-                selectedFrameId={selectedFrameId}
-                mediaView={mediaView}
-                onLongPress={handleFrameLongPress}
-                onSelect={handleFrameClick}
-              />
+          <div style={{ display: 'flex', height: '100%', gap: '12px' }}>
+            {resolvedBeatFrameSets.map((beatSet) => (
+              <section
+                key={beatSet.beatId}
+                style={{
+                  minWidth: '100%',
+                  height: '100%',
+                  display: 'grid',
+                  gridTemplateRows: 'auto minmax(0, 1fr)',
+                  gap: '8px',
+                  scrollSnapAlign: 'center',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: 'var(--text-muted)' }}>
+                  <strong style={{ color: 'var(--text-primary)' }}>Beat {beatSet.sequence}</strong>
+                  <span>{beatSet.readyFrameCount}/6 frames ready</span>
+                </div>
+                <div style={{ overflowY: 'auto', scrollSnapType: 'y mandatory', display: 'grid', gap: '12px' }}>
+                  {beatSet.frames.map((frame) => (
+                    <div key={frame.id} style={{ scrollSnapAlign: 'center' }}>
+                      <TimelineFrameCard
+                        frame={frame}
+                        dialogueCaption={getDialogueCaptionForFrame(frame)}
+                        selectedFrameId={selectedFrameId}
+                        mediaView={mediaView}
+                        onLongPress={handleFrameLongPress}
+                        onSelect={(selected) => handleFrameClick(beatSet, selected)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
             ))}
           </div>
         </div>
@@ -313,7 +390,7 @@ export function MobileTimelineTray() {
           alignItems: 'center',
         }}>
           <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-            {timelineFrames.length} frames. Use Continue in the top bar when review is ready.
+            {resolvedBeatFrameSets.filter((beatSet) => beatSet.ready).length}/{resolvedBeatFrameSets.length} beats ready. The selected frame is timeline media.
           </span>
         </div>
       </div>

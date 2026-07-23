@@ -198,6 +198,14 @@ function readSurfaceFromLocation(): AppSurface {
   if (pathname === '/admin-console' || pathname === '/adminconsole') {
     return 'admin_console';
   }
+  // Deep link /?project=<id> (and share tokens) should open the studio shell
+  // rather than the marketing landing — otherwise authenticated users land on
+  // "Open studio" and never enter the workspace without surface=studio.
+  const projectId = url.searchParams.get('project')?.trim();
+  const shareToken = url.searchParams.get('share')?.trim();
+  if (projectId || shareToken) {
+    return 'studio';
+  }
   return 'landing';
 }
 
@@ -1162,6 +1170,27 @@ function App() {
     } catch (error) {
       const raw = error instanceof Error ? error.message : '';
       const lowerMessage = raw.toLowerCase();
+      // Browser TypeError / offline / blocked third-party: do not burn
+      // lockout attempts or masquerade as a bad password.
+      const looksLikeNetworkFailure =
+        error instanceof TypeError
+        || lowerMessage === 'failed to fetch'
+        || lowerMessage.includes('networkerror')
+        || lowerMessage.includes('load failed')
+        || lowerMessage.includes('network request failed');
+      if (looksLikeNetworkFailure) {
+        setStatusMessage(
+          'Cannot reach the authentication service (Failed to fetch). Stay on http://localhost:3000 with the local gateway running, disable blockers for supabase.co, then retry.',
+        );
+        reportAuthTelemetry({
+          event: 'signin_failed',
+          email: normalized,
+          errorMessage: raw || 'Failed to fetch',
+          context: { reason: 'network' },
+        });
+        return;
+      }
+
       const looksLikeCredentialMismatch =
         lowerMessage.includes('invalid login credentials')
         || lowerMessage.includes('invalid credentials')
@@ -1443,7 +1472,10 @@ function App() {
           <ConsentGate
             accessToken={session.access_token}
             supportEmail={supportEmail}
-            onAccepted={(consent) => setBootstrap((prev) => (prev ? { ...prev, consent } : prev))}
+            improvementOptInAvailable={bootstrap.viewer.role === 'beta_user'}
+            onAccepted={(consent, privacyPreferences) => setBootstrap((prev) => (
+              prev ? { ...prev, consent, privacyPreferences: privacyPreferences ?? prev.privacyPreferences } : prev
+            ))}
             onSignOut={() => {
               void resetAccessFlow();
             }}
@@ -1510,6 +1542,7 @@ function App() {
             viewer={bootstrap.viewer}
             supportEmail={supportEmail}
             initialProfile={profileOverride ?? bootstrap.profile ?? null}
+            initialPrivacyPreferences={bootstrap.privacyPreferences ?? null}
             onBack={() => moveToSurface('studio')}
           />
         </Suspense>
@@ -1523,6 +1556,7 @@ function App() {
             viewer={bootstrap.viewer}
             supportEmail={supportEmail}
             accessToken={session.access_token}
+            supabaseClient={supabaseClient}
             onBack={() => moveToSurface('studio')}
             onOpenLanding={() => moveToSurface('landing')}
             onSignOut={() => {

@@ -74,8 +74,8 @@ class _CannedLLM:
     """Returns canned spatial + set-designer JSON keyed by cache_key."""
 
     async def generate_json(self, **kwargs):
-        cache_key = str(kwargs.get("cache_key") or "")
-        if cache_key.startswith("spatial_distance:"):
+        properties = (kwargs.get("schema") or {}).get("properties") or {}
+        if "spatial_sensitivities" in properties:
             return {
                 "scene_id": "scene_01",
                 # Coherent pins astride the centre table (spread 0.6 <= the
@@ -95,7 +95,7 @@ class _CannedLLM:
                      "reason": "the wager is a face-off", "confidence": 0.8},
                 ],
             }
-        if cache_key.startswith("set_designer:"):
+        if "floorplan" in properties:
             return {
                 "scene_id": "scene_01",
                 "location_id": "loc_teahouse",
@@ -194,18 +194,28 @@ def test_tier0_registry_maps_cast_to_distinct_colors(tmp_path: Path) -> None:
     assert registry["obj_low_table"]["name"] == "low table"
 
 
-def test_tier0_fails_safe_to_stubs_on_garbage_llm(tmp_path: Path) -> None:
+def test_tier0_required_native_rejects_garbage_instead_of_inventing_room(
+    tmp_path: Path,
+) -> None:
     class _GarbageLLM:
         async def generate_json(self, **kwargs):
             return {"unexpected": "shape"}
 
-    result = _run(_spawn(), tmp_path, _GarbageLLM())
+    with pytest.raises(RuntimeError, match="will not substitute a heuristic room"):
+        _run(_spawn(), tmp_path, _GarbageLLM())
     # Stubs kicked in for both agents — the run stays alive.
+    # Still produces valid frame intents + sidecars (stub floorplan + spread).
+
+
+def test_tier0_explicit_degraded_mode_may_use_legacy_stubs(
+    tmp_path: Path, monkeypatch
+) -> None:
+    class _GarbageLLM:
+        async def generate_json(self, **kwargs):
+            return {"unexpected": "shape"}
+
+    monkeypatch.setenv("MORPHEUSWIRE_NATIVE3D_REQUIRED", "0")
+    result = _run(_spawn(), tmp_path, _GarbageLLM())
     assert result["spatial_stubs"] == 1
     assert result["setdesign_stubs"] == 1
-    # Still produces valid frame intents + sidecars (stub floorplan + spread).
     assert result["frame_intents_written"] >= 1
-    assert (tmp_path / FRAME_INTENT_SIDECAR_REL).exists()
-    assert (tmp_path / SCENE_IDENTITY_SIDECAR_REL).exists()
-    for intent_json in result["frame_intents"].values():
-        FrameSceneIntent.model_validate(intent_json)

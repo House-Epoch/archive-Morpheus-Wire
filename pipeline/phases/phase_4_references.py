@@ -54,37 +54,32 @@ class Phase4ReferencesContext:
     reference_block_exit_code: int = 42
 
 
-def _build_directional_location_variants(project_dir: Path) -> dict[str, list[str]]:
-    """STEP 4(a) — cut the four cardinal variants from each PHOTOGRAPHIC grid primary.
+def _build_location_view_variants(
+    project_dir: Path,
+    *,
+    legacy_fallback_mode: str | None = None,
+) -> dict[str, list[str]]:
+    """STEP 4(a) — cut location-grid cells from each PHOTOGRAPHIC primary.
 
-    Phase 4a generates every location via ``/internal/generate-location-grid``
-    (``LocationGridHandler``, nano-banana-pro), so ``locations/primary/{id}.png``
-    is already the photographic **2x2 directional grid composite** (NORTH/EAST over
-    WEST/SOUTH), floorplan-conditioned. This step splits that real grid into the
-    four single-direction views
-    (``locations/variants/{loc}_{north|east|west|south}.png``) — exactly the path
-    :meth:`ReferenceImageCollector._resolve_location` resolves against per frame.
+    Phase 4a generates every location via ``LocationGridHandler``. Primaries are
+    either a **shot-spectrum 3×3** (default: wide/mid/close × high/eye/low) or
+    legacy **2×2 cardinal** (N/E/W/S). This step splits the real photographic
+    grid into per-cell variants under ``locations/variants/{id}_{cell}.png`` —
+    exactly the paths the frame reference collector resolves.
 
-    Why this changed: the previous implementation re-rendered a *rough engine
-    schematic* grid (384x256 SVG/placeholder panels) and cut the cardinal variants
-    from THAT, so floorplan-bearing locations — the ones with the most directional
-    intent — ended up with crude top-down schematic crops as their per-frame
-    location reference, shadowing the photographic crops the lazy re-cut would
-    otherwise produce. We now always carve from the photographic grid composite so
-    the reference a frame receives looks like the generated location. The rough
-    engine grid still earns its keep as *conditioning* for the photographic grid
-    inside ``LocationGridHandler``; it is no longer a variant source.
+    The solid-lit rough grid (``locations/rough_location_*_grid.png``) is
+    conditioning only; cells are always cut from the photographic primary.
 
-    Additive + fail-safe by contract: a location whose primary is missing is
-    skipped (the lazy per-frame re-cut still covers it); any cut error leaves the
-    location untouched and never breaks the run.
+    Additive + fail-safe: missing primary skipped; cut errors never break Phase 4.
 
-    Returns ``{location_id: [variant_filenames...]}`` for the locations that
-    produced cardinal variants (empty when none did).
+    Returns ``{location_id: [variant_filenames...]}``.
     """
     produced: dict[str, list[str]] = {}
     try:
-        from pipeline.handlers.location_grid import extract_directional_location_variants
+        from pipeline.handlers.location_grid import (
+            extract_location_variants,
+            location_grid_mode,
+        )
     except Exception:  # noqa: BLE001
         return produced
 
@@ -115,21 +110,40 @@ def _build_directional_location_variants(project_dir: Path) -> dict[str, list[st
         location_ids = sorted(p.stem for p in primary_dir.glob("*.png"))
 
     # PERSIST the cut cells onto each (sub)location node as first-class
-    # direction_variants (canonical, durable across unlink-after-sync) so that
+    # direction_variants (legacy serialized name; canonical view-cell records,
+    # durable across unlink-after-sync) so that
     # _resolve_location and the Locations tab PREFER them over the ephemeral
     # on-disk crops. Additive + fail-safe; a missing graph simply skips this.
     try:
-        from pipeline.graph.runtime_state import mark_location_direction_variant_asset
+        from pipeline.graph.runtime_state import mark_location_view_variant_asset
     except Exception:  # noqa: BLE001
-        mark_location_direction_variant_asset = None
+        mark_location_view_variant_asset = None
     stamped = False
+
+    # Prefer provenance sidecar grid_mode when present; else env default.
+    try:
+        default_mode = legacy_fallback_mode or location_grid_mode()
+    except Exception:  # noqa: BLE001
+        default_mode = "shot_spectrum_3x3"
 
     for loc_id in location_ids:
         grid_primary = primary_dir / f"{loc_id}.png"
         if not grid_primary.exists():
             continue
+        mode = default_mode
         try:
-            variants = extract_directional_location_variants(grid_primary, str(loc_id))
+            side = primary_dir.parent / "variants" / f"{loc_id}.grid.json"
+            if side.exists():
+                meta = json.loads(side.read_text(encoding="utf-8")) or {}
+                gm = str(meta.get("grid_mode") or "").strip()
+                if gm:
+                    mode = gm
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            variants = extract_location_variants(
+                grid_primary, str(loc_id), grid_mode=mode
+            )
         except Exception:  # noqa: BLE001 - cut is best-effort
             continue
         names = [
@@ -139,10 +153,12 @@ def _build_directional_location_variants(project_dir: Path) -> dict[str, list[st
         ]
         if names:
             produced[str(loc_id)] = names
-        if graph is not None and mark_location_direction_variant_asset is not None:
-            for direction in variants.keys():
+        if graph is not None and mark_location_view_variant_asset is not None:
+            for view_key in variants.keys():
                 try:
-                    if mark_location_direction_variant_asset(graph, str(loc_id), str(direction)):
+                    if mark_location_view_variant_asset(
+                        graph, str(loc_id), str(view_key)
+                    ):
                         stamped = True
                 except Exception:  # noqa: BLE001 - one bad variant must not break the rest
                     continue
@@ -153,6 +169,15 @@ def _build_directional_location_variants(project_dir: Path) -> dict[str, list[st
         except Exception:  # noqa: BLE001 - persistence is additive; never break Phase 4
             pass
     return produced
+
+
+def _build_directional_location_variants(project_dir: Path) -> dict[str, list[str]]:
+    """Legacy 2x2 cutter retained for explicit compatibility callers."""
+
+    return _build_location_view_variants(
+        project_dir,
+        legacy_fallback_mode="cardinal_2x2",
+    )
 
 
 def _reference_ready_counts(manifest: dict[str, Any]) -> tuple[int, int, dict[str, int]]:
@@ -186,6 +211,19 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
     timer = context.timer_factory()
     context.phase_timers["phase_4"] = timer
 
+    try:
+        from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
+
+        standards = ensure_pipeline_visual_standards()
+        context.log(
+            "Phase 4 location standards: "
+            f"grid={standards.get('MORPHEUSWIRE_LOCATION_GRID_MODE')} "
+            f"previs={standards.get('MORPHEUSWIRE_LOCATION_PREVIS')} "
+            f"density={standards.get('MORPHEUSWIRE_LOCATION_PROMPT_DENSITY')}"
+        )
+    except Exception as exc:  # noqa: BLE001
+        context.log_warn(f"Phase 4 visual standards setup skipped: {exc}")
+
     tag_watcher = None
     stop_tag_watcher = None
     if not dry_run:
@@ -198,7 +236,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
             context.log_warn(f"Image tagger watcher failed to start: {exc}")
 
     context.log("--- Phase 4a: Programmatic reference image generation (cast, locations, props) ---")
-    context.emit_substage(phase=4, stage="4a", label="Generating cast, locations and props")
+    context.emit_substage(phase=4, stage="4a", label="Rendering entity references")
     if not dry_run:
         gen_result = context.stream_subprocess(
             [
@@ -242,22 +280,18 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
             context.log_warn(f"Image tagger batch failed: {exc}")
 
     if not dry_run:
-        # STEP 4(a): split each PHOTOGRAPHIC 2x2 grid primary (locations/primary/
-        # {id}.png, generated by the location-grid handler in 4a) into the four
-        # single-direction views locations/variants/{loc}_{facing}.png so the
-        # per-frame location pointer resolves a real cardinal view of the place —
-        # not a schematic. Additive + fail-safe: a missing primary is skipped and
-        # the per-frame lazy re-cut still covers it.
+        # STEP 4(a): split photographic location grids into per-cell variants
+        # (spectrum 3×3 mid_eye/… or legacy N/E/W/S). Soft-fail.
         try:
-            produced = _build_directional_location_variants(context.project_dir)
+            produced = _build_location_view_variants(context.project_dir)
             if produced:
                 total_variants = sum(len(v) for v in produced.values())
                 context.log_ok(
-                    f"Directional cardinal variants built for {len(produced)} "
-                    f"location(s) ({total_variants} variant image(s))"
+                    f"Location grid variants built for {len(produced)} "
+                    f"location(s) ({total_variants} cell image(s))"
                 )
         except Exception as exc:  # noqa: BLE001 - never break Phase 4 on the grid step
-            context.log_warn(f"Directional location variant step skipped: {exc}")
+            context.log_warn(f"Location grid variant step skipped: {exc}")
 
     context.log("--- Phase 4b: Project prompt audit logs from graph ---")
     if not dry_run:
@@ -276,7 +310,7 @@ def run_phase_4_references(context: Phase4ReferencesContext, *, dry_run: bool = 
         context.log_ok("Prompt audit logs refreshed from graph state")
 
     context.log("--- Phase 4c: Project cover artwork poster ---")
-    context.emit_substage(phase=4, stage="4c", label="Creating the project poster")
+    context.emit_substage(phase=4, stage="4c", label="Preparing the project cover")
     if not dry_run:
         context.generate_project_cover_art(
             context.project_dir,

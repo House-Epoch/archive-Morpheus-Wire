@@ -90,7 +90,10 @@ def list_dir_files(directory: Path, indent: str = "  ") -> int:
         return 0
     for path in sorted(directory.rglob("*")):
         if path.is_file():
-            print(f"{indent}{path.relative_to(directory)}  ({_size_label(path)})", flush=True)
+            print(
+                f"{indent}{path.relative_to(directory).as_posix()}  ({_size_label(path)})",
+                flush=True,
+            )
             count += 1
     return count
 
@@ -107,7 +110,7 @@ def expand_includes(text: str, base_dir: Path, *, warn_fn: LogFn) -> str:
 
 
 def deploy_shared_conventions(project_dir: Path, *, app_dir: Path, log_fn: LogFn) -> None:
-    source = app_dir / "docs" / "shared_conventions.md"
+    source = app_dir / "CONTRIBUTING.md"
     target = project_dir / "CLAUDE.md"
     if not source.exists():
         return

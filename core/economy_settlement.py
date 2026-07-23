@@ -14,14 +14,14 @@ logger = logging.getLogger("core.economy_settlement")
 
 
 async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | None:
-    """Settle a held credit amount against actual job costs.
+    """Settle a held credit amount against **billable** job costs only.
 
     1. Look up the hold row.
-    2. Sum actual API costs from token_usage rows for the job.
-    3. Apply the tier markup: actual_cost * (1 + markup_rate).
-    4. Compare to held amount.
-    5. If actual < held: credit excess back to wallet.
-    6. Mark hold as 'settled' with actual figures.
+    2. Sum billable API costs (succeeded usage_jobs) from token_usage.
+    3. Sum platform-loss spend from failed/interrupted/canceled redos (not charged).
+    4. Apply the tier markup: billable_cost * (1 + markup_rate).
+    5. Compare to held amount; refund excess or debit overage.
+    6. Mark hold as 'settled' with billable figures; log loss separately.
     """
     if not economy_enabled():
         return None
@@ -41,6 +41,11 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
     held_credits = float(hold.get("hold_credits") or 0)
 
     actual_base_cost = await persistence.sum_job_cost(pipeline_job_id)
+    try:
+        platform_loss_usd = await persistence.sum_job_loss_cost(pipeline_job_id)
+    except Exception as exc:  # pragma: no cover - best-effort loss accounting
+        logger.debug("settle_job_loss_sum_failed hold=%s err=%s", hold_id, exc)
+        platform_loss_usd = 0.0
     actual_credits = actual_base_cost * (1.0 + markup_rate)
 
     if actual_credits < held_credits:
@@ -84,12 +89,26 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
 
     # No separate "marker" ledger row: the job_hold debit plus the
     # hold_release refund (or job_settle overage) already net out to the
-    # actual charge, and the settled hold row carries the actual figures
-    # (actual_cost_usd / settled_credits) that the Usage panel reads.
+    # billable charge. Error-recovery API spend is logged as platform loss
+    # (not charged to the user) for admin cost accounting.
 
+    if platform_loss_usd > 0:
+        logger.warning(
+            "economy_platform_loss hold=%s job=%s loss_usd=%.6f billable_usd=%.6f "
+            "(error-recovery redos / interrupted attempts — not charged to user)",
+            hold_id,
+            pipeline_job_id,
+            platform_loss_usd,
+            actual_base_cost,
+        )
     logger.info(
-        "economy_settle_job hold=%s job=%s held=%.4f actual=%.4f base_cost=%.4f",
-        hold_id, pipeline_job_id, held_credits, actual_credits, actual_base_cost,
+        "economy_settle_job hold=%s job=%s held=%.4f actual=%.4f base_cost=%.4f platform_loss=%.4f",
+        hold_id,
+        pipeline_job_id,
+        held_credits,
+        actual_credits,
+        actual_base_cost,
+        platform_loss_usd,
     )
     return {
         "hold_id": hold_id,
@@ -97,13 +116,17 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
         "held_credits": held_credits,
         "actual_credits": actual_credits,
         "actual_base_cost_usd": actual_base_cost,
+        "platform_loss_usd": platform_loss_usd,
         "refunded": max(0, held_credits - actual_credits),
         "overage": max(0, actual_credits - held_credits),
     }
 
 
 async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | None:
-    """Release a hold back to the wallet on job failure/cancel. No credits consumed."""
+    """Release a hold back to the wallet on job failure/cancel. No credits consumed.
+
+    Any API spend already recorded for the run is platform loss (user not charged).
+    """
     if not economy_enabled():
         return None
 
@@ -119,6 +142,12 @@ async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | N
     tier_id = str(hold.get("tier_id") or "payg")
     held_credits = float(hold.get("hold_credits") or 0)
 
+    try:
+        platform_loss_usd = await persistence.sum_job_total_api_cost(pipeline_job_id)
+    except Exception as exc:  # pragma: no cover - best-effort
+        logger.debug("release_hold_loss_sum_failed hold=%s err=%s", hold_id, exc)
+        platform_loss_usd = 0.0
+
     if held_credits > 0:
         try:
             await persistence.credit_credits(
@@ -129,6 +158,10 @@ async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | N
                 reference_kind="pipeline_job",
                 tier_id=tier_id,
                 description=f"Released hold for cancelled/failed job {pipeline_job_id}",
+                metadata={
+                    "platform_loss_usd": platform_loss_usd,
+                    "cost_class": "platform_loss",
+                },
             )
         except Exception as exc:
             logger.warning("release_hold_credit_failed hold=%s err=%s", hold_id, exc)
@@ -138,9 +171,24 @@ async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | N
     except Exception as exc:
         logger.warning("release_hold_update_failed hold=%s err=%s", hold_id, exc)
 
-    logger.info("economy_release_hold hold=%s job=%s credits=%.4f", hold_id, pipeline_job_id, held_credits)
+    if platform_loss_usd > 0:
+        logger.warning(
+            "economy_platform_loss hold=%s job=%s loss_usd=%.6f "
+            "(failed/canceled job — hold released, user not charged)",
+            hold_id,
+            pipeline_job_id,
+            platform_loss_usd,
+        )
+    logger.info(
+        "economy_release_hold hold=%s job=%s credits=%.4f platform_loss=%.4f",
+        hold_id,
+        pipeline_job_id,
+        held_credits,
+        platform_loss_usd,
+    )
     return {
         "hold_id": hold_id,
         "pipeline_job_id": pipeline_job_id,
         "released_credits": held_credits,
+        "platform_loss_usd": platform_loss_usd,
     }

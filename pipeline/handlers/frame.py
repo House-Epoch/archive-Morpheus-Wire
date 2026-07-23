@@ -1,7 +1,7 @@
 """
 Frame Handler — Generate composed frame images at 4K.
 
-Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
+Model chain: google/nano-banana-2-lite -> fallback google/nano-banana-pro.
 Aspect: 16:9 | Resolution: 4K.
 Reference images: ALL cast/prop/location reference images relevant to the
 frame.
@@ -37,7 +37,21 @@ from .models import (
     FrameInput,
     FrameOutput,
 )
-from .reference_pack import build_reference_pack, prompt_image_retry_threshold
+from .reference_pack import (
+    LOCATION_MAX_SLOTS,
+    build_reference_pack,
+    input_asset_manifest,
+    prompt_image_retry_threshold,
+)
+
+try:
+    from observability.api_call_logger import generation_ledger
+except Exception:  # noqa: BLE001 - ledger capture is optional observability
+    from contextlib import contextmanager
+
+    @contextmanager
+    def generation_ledger(**_kwargs):  # type: ignore[misc]
+        yield
 
 logger = logging.getLogger("pipeline.handlers.frame")
 
@@ -165,11 +179,16 @@ def _record_ref_provenance(inp: FrameInput, pack, *, stage: str) -> None:
 
 def _assert_location_ref_strict(inp: FrameInput, pack) -> None:
     """Harness assertion at the API boundary (MORPHEUSWIRE_DIRECTIONAL_STRICT):
-    exactly ONE location reference must ship, and it must not be the raw grid
-    composite/primary from ``locations/primary/``. Mirrors the resolver-side
-    strict raise — this is the second net at the point of send."""
+    at least one and at most LOCATION_MAX_SLOTS location references must ship
+    (the pack already caps at the upper bound; checking it is defensive), and
+    NONE may be the raw grid composite/primary from ``locations/primary/``.
+    Mirrors the resolver-side strict raise — this is the second net at the
+    point of send. Page-composition packs are exempt: a composed comic page
+    has no location plate contract (panel frames carry the sets)."""
     import os
 
+    if getattr(inp, "reference_mode", "frame") == "page_panels":
+        return
     if os.getenv("MORPHEUSWIRE_DIRECTIONAL_STRICT", "").strip().lower() not in {
         "1", "true", "yes", "on",
     }:
@@ -178,18 +197,20 @@ def _assert_location_ref_strict(inp: FrameInput, pack) -> None:
     location_entries = [
         e for e in prov if e.get("bucket") == "location" and e.get("packed")
     ]
-    if len(location_entries) != 1:
+    if not 1 <= len(location_entries) <= LOCATION_MAX_SLOTS:
         raise RuntimeError(
-            f"frame {inp.frame_id}: strict directional check — expected exactly 1 "
-            f"location reference in the request, got {len(location_entries)}"
+            f"frame {inp.frame_id}: strict directional check — expected 1 to "
+            f"{LOCATION_MAX_SLOTS} location references in the request, got "
+            f"{len(location_entries)}"
         )
-    src = str((location_entries[0].get("sources") or [""])[0]).replace("\\", "/")
-    if "/locations/primary/" in src:
-        raise RuntimeError(
-            f"frame {inp.frame_id}: strict directional check — location reference "
-            f"resolves to the raw primary/grid composite ({src}), not a cardinal "
-            "variant cell"
-        )
+    for entry in location_entries:
+        src = str((entry.get("sources") or [""])[0]).replace("\\", "/")
+        if "/locations/primary/" in src:
+            raise RuntimeError(
+                f"frame {inp.frame_id}: strict directional check — location reference "
+                f"resolves to the raw primary/grid composite ({src}), not a cardinal "
+                "variant cell"
+            )
 
 
 class FrameHandler(BaseHandler):
@@ -198,7 +219,7 @@ class FrameHandler(BaseHandler):
 
     Pipeline:
     1. Upload all reference images (cast + prop + location)
-    2. Generate at 16:9 4K via nano-banana-2 (fallback: pro)
+    2. Generate at 16:9 1K via nano-banana-2-lite (fallback: pro)
     3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
     """
 
@@ -253,6 +274,7 @@ class FrameHandler(BaseHandler):
             prompt_text=inp.prompt,
             reference_images=[p for p in inp.reference_images if p.exists()],
             prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
+            reference_mode=inp.reference_mode,
         )
         upload_paths: list[Path] = list(packed_refs.reference_images)
         _assert_location_ref_strict(inp, packed_refs)
@@ -287,24 +309,36 @@ class FrameHandler(BaseHandler):
             frame_id=inp.frame_id,
         )
 
-        # Run model chain: nano-banana-2 -> nano-banana-pro
+        # Run model chain: nano-banana-2-lite -> nano-banana-pro
         downshifted = False
         rescue_resolution: str | None = None
         model_used = ""
 
+        # Generation ledger for the admin Debug View: ordered input images
+        # exactly as packed/sent + the assembled prompt + the output path.
+        # Updated whenever a retry re-packs the references.
+        rel_output_path = str(output_path.relative_to(inp.output_dir))
+        ledger_assets = input_asset_manifest(packed_refs.provenance)
+        ledger_prompt = packed_refs.prompt_text
+
         try:
-            prediction, model_used = await self._run_model_chain(
-                self.handler_name,
-                pred_input,
-                extra_headers=request_headers,
-                generation_metadata={
-                    "asset_kind": "composed_frame",
-                    "output_asset_path": str(output_path.relative_to(inp.output_dir)),
-                    "raw_reference_image_count": len(ref_paths),
-                    "packed_reference_image_count": len(upload_paths),
-                    "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
-                },
-            )
+            with generation_ledger(
+                input_assets=ledger_assets,
+                prompt_text=ledger_prompt,
+                output_asset_path=rel_output_path,
+            ):
+                prediction, model_used = await self._run_model_chain(
+                    self.handler_name,
+                    pred_input,
+                    extra_headers=request_headers,
+                    generation_metadata={
+                        "asset_kind": "composed_frame",
+                        "output_asset_path": rel_output_path,
+                        "raw_reference_image_count": len(ref_paths),
+                        "packed_reference_image_count": len(upload_paths),
+                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                    },
+                )
         except Exception as exc:
             return FrameOutput(
                 success=False,
@@ -331,6 +365,7 @@ class FrameHandler(BaseHandler):
                     reference_images=[p for p in inp.reference_images if p.exists()],
                     prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
                     include_prompt_image=True,
+                    reference_mode=inp.reference_mode,
                 )
                 retry_upload_paths: list[Path] = list(retry_pack.reference_images)
                 _record_ref_provenance(inp, retry_pack, stage="prompt_sheet_overflow_retry")
@@ -339,19 +374,26 @@ class FrameHandler(BaseHandler):
                 retry_input["prompt"] = retry_pack.prompt_text
                 if retry_image_uris:
                     retry_input["image_input"] = retry_image_uris
-                prediction, model_used = await self._run_model_chain(
-                    self.handler_name,
-                    retry_input,
-                    extra_headers=request_headers,
-                    generation_metadata={
-                        "asset_kind": "composed_frame",
-                        "generation_stage": "prompt_sheet_overflow_retry",
-                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
-                        "raw_reference_image_count": len(ref_paths),
-                        "packed_reference_image_count": len(retry_upload_paths),
-                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
-                    },
-                )
+                ledger_assets = input_asset_manifest(retry_pack.provenance)
+                ledger_prompt = retry_pack.prompt_text
+                with generation_ledger(
+                    input_assets=ledger_assets,
+                    prompt_text=ledger_prompt,
+                    output_asset_path=rel_output_path,
+                ):
+                    prediction, model_used = await self._run_model_chain(
+                        self.handler_name,
+                        retry_input,
+                        extra_headers=request_headers,
+                        generation_metadata={
+                            "asset_kind": "composed_frame",
+                            "generation_stage": "prompt_sheet_overflow_retry",
+                            "output_asset_path": rel_output_path,
+                            "raw_reference_image_count": len(ref_paths),
+                            "packed_reference_image_count": len(retry_upload_paths),
+                            "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                        },
+                    )
                 pred_input = retry_input
                 upload_paths = retry_upload_paths
                 error_msg = prediction.get("error", "")
@@ -368,18 +410,23 @@ class FrameHandler(BaseHandler):
                     inp.frame_id,
                     " + downshift" if has_downshift else "",
                 )
-                rescue = await self._try_capacity_rescue(
-                    pred_input,
-                    extra_headers=request_headers,
-                    generation_metadata={
-                        "asset_kind": "composed_frame",
-                        "generation_stage": "capacity_rescue",
-                        "output_asset_path": str(output_path.relative_to(inp.output_dir)),
-                        "raw_reference_image_count": len(ref_paths),
-                        "packed_reference_image_count": len(upload_paths),
-                        "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
-                    },
-                )
+                with generation_ledger(
+                    input_assets=ledger_assets,
+                    prompt_text=ledger_prompt,
+                    output_asset_path=rel_output_path,
+                ):
+                    rescue = await self._try_capacity_rescue(
+                        pred_input,
+                        extra_headers=request_headers,
+                        generation_metadata={
+                            "asset_kind": "composed_frame",
+                            "generation_stage": "capacity_rescue",
+                            "output_asset_path": rel_output_path,
+                            "raw_reference_image_count": len(ref_paths),
+                            "packed_reference_image_count": len(upload_paths),
+                            "prompt_sheet_nodes_chars": len(inp.prompt_sheet_nodes_text or ""),
+                        },
+                    )
                 if rescue:
                     prediction, model_used, rescue_resolution = rescue
                     downshifted = bool(rescue_resolution) and (

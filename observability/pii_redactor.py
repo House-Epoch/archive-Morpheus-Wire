@@ -54,17 +54,62 @@ _IPV4_RE = re.compile(
 _BEARER_RE = re.compile(
     r"(?i)\bBearer\s+\S{20,}\b",
 )
+_UUID_RE = re.compile(
+    r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b",
+)
+
+
+def _luhn_valid(digits: str) -> bool:
+    total = 0
+    parity = len(digits) % 2
+    for index, character in enumerate(digits):
+        value = int(character)
+        if index % 2 == parity:
+            value *= 2
+            if value > 9:
+                value -= 9
+        total += value
+    return total % 10 == 0
+
+
+def _redact_credit_card(match: re.Match[str]) -> str:
+    candidate = match.group(0)
+    digits = re.sub(r"\D", "", candidate)
+    return "[CC]" if 13 <= len(digits) <= 19 and _luhn_valid(digits) else candidate
+
+
+def _placeholder_suffix(index: int) -> str:
+    letters = ""
+    value = index
+    while True:
+        letters = chr(ord("A") + (value % 26)) + letters
+        value = value // 26 - 1
+        if value < 0:
+            return letters
 
 
 def _redact_string(value: str) -> str:
     """Apply all pattern-based redactions to a single string."""
+    # A UUID's numeric groups previously matched the permissive card regex and
+    # appeared as [CC][CC], destroying run/attempt correlation. Protect valid
+    # UUIDs during pattern passes and require a Luhn-valid card candidate.
+    protected_uuids: list[tuple[str, str]] = []
+
+    def protect_uuid(match: re.Match[str]) -> str:
+        token = f"MWUUIDPLACEHOLDER{_placeholder_suffix(len(protected_uuids))}END"
+        protected_uuids.append((token, match.group(0)))
+        return token
+
+    value = _UUID_RE.sub(protect_uuid, value)
     value = _JWT_RE.sub("[TOKEN]", value)
     value = _BEARER_RE.sub("Bearer [TOKEN]", value)
     value = _EMAIL_RE.sub("[EMAIL]", value)
     value = _SSN_RE.sub("[SSN]", value)
-    value = _CC_RE.sub("[CC]", value)
+    value = _CC_RE.sub(_redact_credit_card, value)
     value = _PHONE_RE.sub("[PHONE]", value)
     value = _IPV4_RE.sub(r"\1.0", value)
+    for token, original in protected_uuids:
+        value = value.replace(token, original)
     return value
 
 
@@ -90,10 +135,20 @@ def redact_payload(payload: dict[str, Any], *, depth: int = 0) -> dict[str, Any]
         elif isinstance(value, dict):
             result[key] = redact_payload(value, depth=depth + 1)
         elif isinstance(value, list):
-            result[key] = [
-                _redact_string(item) if isinstance(item, str) else item
-                for item in value
-            ]
+            result[key] = [_redact_nested(item, depth=depth + 1) for item in value]
         else:
             result[key] = value
     return result
+
+
+def _redact_nested(value: Any, *, depth: int) -> Any:
+    """Redact arbitrary list nesting, including dictionaries inside arrays."""
+    if depth > 5:
+        return value
+    if isinstance(value, str):
+        return _redact_string(value)
+    if isinstance(value, dict):
+        return redact_payload(value, depth=depth)
+    if isinstance(value, list):
+        return [_redact_nested(item, depth=depth + 1) for item in value]
+    return value

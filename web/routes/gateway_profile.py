@@ -133,9 +133,14 @@ async def patch_profile(request: Request, *, deps: GatewayProfileDependencies) -
         value = body.get("avatar_url")
         patch["avatar_url"] = (str(value).strip()[:2000] or None) if value else None
     if "newsletter_opt_in" in body:
-        patch["newsletter_opt_in"] = bool(body.get("newsletter_opt_in"))
+        if not isinstance(body.get("newsletter_opt_in"), bool):
+            raise HTTPException(status_code=422, detail="newsletter_opt_in_must_be_boolean")
+        patch["newsletter_opt_in"] = body["newsletter_opt_in"]
     if "data_share_opt_in" in body:
-        patch["data_share_opt_in"] = bool(body.get("data_share_opt_in"))
+        raise HTTPException(
+            status_code=409,
+            detail="use_/api/account/privacy-preferences_for_improvement_submission",
+        )
 
     if not patch:
         raise HTTPException(status_code=400, detail="no_fields_to_update")

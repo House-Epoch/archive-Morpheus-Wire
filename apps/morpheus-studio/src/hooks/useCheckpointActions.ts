@@ -28,9 +28,11 @@ export function useCheckpointActions(
         ? 'entity_review'
         : currentProject?.status === 'reference_review'
           ? 'references'
-          : currentProject?.status === 'timeline_review'
-            ? 'timeline'
-            : null;
+          : currentProject?.status === 'script_review'
+            ? 'script'
+            : currentProject?.status === 'timeline_review'
+              ? 'timeline'
+              : null;
 
   const activeCheckpoint = useMemo(
     () =>

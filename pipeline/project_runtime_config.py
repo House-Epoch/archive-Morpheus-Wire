@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from core.morpheuswire_contracts import derive_output_size_from_frame_budget, normalize_frame_budget
+
+# Stage-1/stage-3 story authoring engines the ensemble runner can delegate to.
+STORY_ENGINE_ENSEMBLE = "ensemble"
+STORY_ENGINE_STORYATOM = "storyatom"
+STORY_ENGINES: tuple[str, ...] = (STORY_ENGINE_ENSEMBLE, STORY_ENGINE_STORYATOM)
 
 
 def read_onboarding_config(base: Path) -> dict[str, Any]:
@@ -18,6 +24,85 @@ def read_onboarding_config(base: Path) -> dict[str, Any]:
     except (json.JSONDecodeError, OSError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _scope_list(value: Any) -> list[str]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    scopes = [str(item or "").strip().lower() for item in value]
+    return list(dict.fromkeys(item for item in scopes if item))
+
+
+def project_scopes_from_config(config: dict[str, Any]) -> list[str]:
+    """Ordered active scope list; primary first.
+
+    Reads the multi-scope ``projectScopes`` list, falling back to the legacy
+    single ``projectScope`` string so pre-multi-scope configs keep working.
+    Membership validation stays with the callers — legal scope sets differ
+    per surface (the runner additionally accepts ``music_video``).
+    """
+    scopes = _scope_list(config.get("projectScopes"))
+    if scopes:
+        return scopes
+    primary = str(config.get("projectScope") or "film").strip().lower() or "film"
+    return [primary]
+
+
+def read_project_scopes(base: Path) -> list[str]:
+    return project_scopes_from_config(read_onboarding_config(base))
+
+
+def active_project_scopes(config: dict[str, Any], primary: str) -> tuple[str, ...]:
+    """Scope passes for execution, led by the graph's scalar primary scope.
+
+    The strict graph keeps a single ``ProjectNode.scope``; the full list lives
+    only in onboarding_config (adding a defaulted field to the content-hashed
+    model would break stored content hashes on restamp). Extra passes activate
+    only when an explicit ``projectScopes`` list exists — legacy configs stay
+    single-scope on the graph scalar even if their ``projectScope`` disagrees
+    with a graph edited after creation.
+    """
+    lead = str(primary or "film").strip().lower() or "film"
+    return tuple(dict.fromkeys([lead, *_scope_list(config.get("projectScopes"))]))
+
+
+def story_engine_from_config(config: dict[str, Any]) -> str:
+    """Selected stage-1/stage-3 story authoring engine for one project.
+
+    The ``MORPHEUSWIRE_STORY_ENGINE`` environment key overrides the
+    onboarding ``storyEngine`` value.  When neither is set, the default is
+    Story Atom (``storyatom``) — Morpheuswire.io stages 1 and 3 call the
+    vendor story-atom phases via subprocess, then translate into graph-v5.
+    Set ``storyEngine`` / the env key to ``ensemble`` only for the retained
+    in-process authoring lane (unit FakeClient tests and explicit opt-out).
+
+    This deliberately does NOT read ``pipelineEngine`` — the Studio read models
+    branch on that key (``pipeline.ensemble.spec.PIPELINE_ENGINE_ALIASES``)
+    and story-atom-translated graphs still stamp the ensemble engine id so
+    the workspace keeps working.  Unrecognized non-empty values raise instead
+    of silently running the wrong engine.
+    """
+    raw = str(os.getenv("MORPHEUSWIRE_STORY_ENGINE") or "").strip().lower()
+    source = "environment key MORPHEUSWIRE_STORY_ENGINE"
+    if not raw:
+        raw = (
+            str(config.get("storyEngine") or config.get("story_engine") or "")
+            .strip()
+            .lower()
+        )
+        source = "onboarding storyEngine"
+    if not raw:
+        return STORY_ENGINE_STORYATOM
+    if raw not in STORY_ENGINES:
+        raise ValueError(
+            f"unsupported story engine {raw!r} from {source}; "
+            f"expected one of: {', '.join(STORY_ENGINES)}"
+        )
+    return raw
+
+
+def read_story_engine(base: Path) -> str:
+    return story_engine_from_config(read_onboarding_config(base))
 
 
 def compact_identifier_token(value: str) -> str:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -163,6 +164,59 @@ def test_bridge_create_project_rejects_blank_name(tmp_path: Path) -> None:
         assert exc.detail == "Project name is required."
     else:
         raise AssertionError("blank project names should be rejected")
+
+
+def test_bridge_normalize_project_scopes_accepts_comic_and_coerces_unknowns() -> None:
+    normalize = gateway_bridge_projects.normalize_project_scopes
+
+    assert normalize([], "comic") == ["comic"]
+    assert normalize(["comic", "film"], "film") == ["comic", "film"]
+    assert normalize(["Film", "film", " TRAILER "], "film") == ["film", "trailer"]
+    assert normalize(["musical"], "unknown") == ["film"]
+    assert normalize([], "") == ["film"]
+
+
+def test_bridge_create_project_accepts_comic_and_forwards_scopes(tmp_path: Path) -> None:
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir(parents=True)
+    # Stand-in for the real create-project subprocess: records its argv.
+    script.write_text(
+        "import json, pathlib, sys\n"
+        "pathlib.Path(sys.argv[0]).with_name('argv.json').write_text(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    summary = {
+        "name": "Comic project",
+        "description": "",
+        "status": "created",
+        "progress": 0,
+        "coverSummary": None,
+        "coverImageUrl": None,
+        "currentGate": None,
+    }
+    deps = _deps(
+        tmp_path,
+        {},
+        build_project_summary_scoped=lambda *_args, **_kwargs: dict(summary),
+    )
+    payload = gateway_bridge_projects.BridgeCreateProjectRequest(
+        name="Comic project",
+        projectScopes=["comic", "film"],
+    )
+
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_create_project(
+            payload,
+            object(),
+            deps=deps,
+        )
+    )
+
+    assert result["name"] == "Comic project"
+    argv = json.loads(script.with_name("argv.json").read_text(encoding="utf-8"))
+    index = argv.index("--scopes")
+    assert argv[index + 1 : index + 3] == ["comic", "film"]
+    assert "--project-scope" not in argv
 
 
 def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
@@ -474,3 +528,41 @@ def test_cascade_delete_project_state_skips_user_row_delete_without_owner(tmp_pa
 
     assert result["user_projects_deleted"] is False
     assert "deleted_user_rows" not in calls
+
+
+def test_summary_checkpoint_patch_never_regresses_workflow_checkpoint() -> None:
+    """A cold-pod local derivation (multi-pod deploy: worker ran the phases,
+    this web pod only holds intake files) must not stomp the reconciled
+    checkpoint back to an earlier phase on list refresh."""
+    row = {
+        "status": "skeleton_review",
+        "progress": 20,
+        "current_gate": "outline",
+        "description": "Old description",
+        "manifest_summary": {"description": "Old description"},
+    }
+    cold_summary = {
+        "status": "onboarding",
+        "progress": 2,
+        "currentGate": None,
+        "description": "New description",
+    }
+
+    patch = gateway_bridge_projects._summary_checkpoint_patch(row, cold_summary)
+
+    assert "status" not in patch
+    assert "progress" not in patch
+    assert "current_gate" not in patch
+    # Non-checkpoint listing fields still refresh.
+    assert patch["description"] == "New description"
+
+
+def test_summary_checkpoint_patch_still_moves_checkpoint_forward() -> None:
+    row = {"status": "skeleton_review", "progress": 20, "current_gate": "outline"}
+    summary = {"status": "entity_review", "progress": 42, "currentGate": "entity"}
+
+    patch = gateway_bridge_projects._summary_checkpoint_patch(row, summary)
+
+    assert patch["status"] == "entity_review"
+    assert patch["progress"] == 42
+    assert patch["current_gate"] == "entity"

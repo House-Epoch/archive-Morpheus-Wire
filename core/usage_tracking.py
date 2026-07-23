@@ -66,8 +66,13 @@ _USAGE_COOLDOWN_SECONDS = 300
 
 # ---------------------------------------------------------------------------
 # Local fallback pricing — used when the DB rate card is unreachable and as
-# the per-call estimate for Replicate flat-rate models. Keep the numbers in
-# sync with the seed rows in 20260421220000_admin_console_usage.sql.
+# the per-call estimate for Replicate flat-rate models. Keep in sync with
+# supabase/migrations/*_model_pricing*.sql (latest effective_at wins in DB).
+#
+# Sources (verified 2026-07-11):
+#   - docs.x.ai/developers/pricing + model pages (Grok text / Imagine)
+#   - api-docs.deepseek.com/quick_start/pricing
+#   - Replicate model cards (flat per-image / per-second)
 # ---------------------------------------------------------------------------
 
 @dataclass(slots=True, frozen=True)
@@ -82,48 +87,106 @@ class PricingRow:
     unit: str = "token"
 
 
-# Authoritative as of 2026-05-23 from docs.x.ai and
-# docs/AGENT_READ_HERE_FIRST/replicate_*.md. `grok-latest` is the xAI alias
-# for `grok-4.3`; reasoning tokens on xAI models are billed at the output
-# rate. Nano Banana Pro's base rate is the
-# 1K/2K tier; 4K doubles — handlers/base.py passes a 2.0 multiplier
-# when the request shape says 4K. Grok Imagine Video bills per second,
-# so handlers pass `duration` as the multiplier.
+# Official aliases → rate-card keys (lookup only; stored model name is unchanged).
+_PRICING_MODEL_ALIASES: dict[str, str] = {
+    "grok-4.3-latest": "grok-4.3",
+    "grok-4.5-latest": "grok-4.5",
+    "grok-build-latest": "grok-4.5",
+    "grok-build-0.1": "grok-4.5",  # build surface billed at flagship card when aliased
+    "grok-4.20-multi-agent": "grok-4.20-multi-agent-0309",
+    "grok-4.20-reasoning": "grok-4.20-0309-reasoning",
+    # xAI docs: grok-imagine-image-pro is an alias of image-quality ($0.05).
+    "grok-imagine-image-pro": "grok-imagine-image-quality",
+    "grok-imagine-image-quality-latest": "grok-imagine-image-quality",
+    "grok-imagine-image-quality-20260403": "grok-imagine-image-quality",
+}
+
+
+def normalize_pricing_model(provider: str, model: str) -> str:
+    """Normalize a model id for rate-card lookup (not for storage).
+
+    - Strips Replicate version pins (``owner/name:hash`` → ``owner/name``).
+    - Maps known aliases to the canonical rate-card key.
+    """
+    raw = str(model or "").strip()
+    if not raw:
+        return raw
+    provider_key = str(provider or "").strip().lower()
+    # Replicate versioned refs: "google/nano-banana-pro:abc123..." → base slug.
+    if provider_key == "replicate" and ":" in raw:
+        raw = raw.split(":", 1)[0].strip()
+    lowered = raw.lower()
+    return _PRICING_MODEL_ALIASES.get(lowered, raw)
+
+
+def lookup_pricing_row(provider: str, model: str) -> PricingRow | None:
+    """Resolve FALLBACK_PRICING with alias / version normalization."""
+    provider_key = str(provider or "").strip().lower()
+    model_key = normalize_pricing_model(provider_key, model)
+    if not provider_key or not model_key:
+        return None
+    row = FALLBACK_PRICING.get((provider_key, model_key))
+    if row is not None:
+        return row
+    # Case-insensitive model match against the rate card.
+    model_lower = model_key.lower()
+    for (prov, name), candidate in FALLBACK_PRICING.items():
+        if prov == provider_key and name.lower() == model_lower:
+            return candidate
+    return None
+
+
+# Rate card. Token models: USD per 1M tokens. Image/video: per_call_usd base
+# unit (handlers apply duration / resolution multipliers via estimate_per_call_cost).
 FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
-    # xAI Grok text
-    ("xai", "grok-latest"):                    PricingRow("xai", "grok-latest",                    1.25, 2.50, 2.50, 0.20),
-    ("xai", "grok-4.3"):                       PricingRow("xai", "grok-4.3",                       1.25, 2.50, 2.50, 0.20),
-    # Legacy rows remain for historical persisted usage; runtime model names
-    # are normalized to grok-latest before new text calls are recorded.
-    ("xai", "grok-4.20-reasoning"):           PricingRow("xai", "grok-4.20-reasoning",           2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      2.0, 6.0, 6.0, 0.20),
-    ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  2.0, 6.0, 6.0, 0.20),
+    # ── xAI Grok text (docs.x.ai, 2026-07-11) ─────────────────────────────
+    # grok-latest → grok-4.3 alias. Reasoning billed at output rate.
+    ("xai", "grok-latest"):                   PricingRow("xai", "grok-latest",                   1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.3"):                      PricingRow("xai", "grok-4.3",                      1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.5"):                      PricingRow("xai", "grok-4.5",                      2.00, 6.00, 6.00, 0.50),
+    # Grok 4.20 family now lists at the same $1.25/$2.50 card as 4.3.
+    ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.20-multi-agent-0309"):    PricingRow("xai", "grok-4.20-multi-agent-0309",    1.25, 2.50, 2.50, 0.20),
+    ("xai", "grok-4.20-reasoning"):           PricingRow("xai", "grok-4.20-reasoning",           1.25, 2.50, 2.50, 0.20),
     ("xai", "grok-4-1-fast-reasoning"):       PricingRow("xai", "grok-4-1-fast-reasoning",       0.20, 0.50, 0.50, 0.05),
     ("xai", "grok-4-1-fast-non-reasoning"):   PricingRow("xai", "grok-4-1-fast-non-reasoning",   0.20, 0.50, 0.50, 0.05),
     ("xai", "grok-4-fast-reasoning"):         PricingRow("xai", "grok-4-fast-reasoning",         0.20, 0.50, 0.50, 0.05),
     ("xai", "grok-4"):                        PricingRow("xai", "grok-4",                        3.0, 15.0, 15.0, 0.75),
     ("xai", "grok-code-fast-1"):              PricingRow("xai", "grok-code-fast-1",              0.20, 1.50, 1.50, 0.05),
+    ("xai", "grok-build-0.1"):                PricingRow("xai", "grok-build-0.1",                1.00, 2.00, 2.00, 0.25),
 
-    # xAI native image / video (flat)
+    # ── DeepSeek official API (api-docs.deepseek.com, 2026-07-11) ──────────
+    # Cache-hit uses cached_input_per_1m; miss uses input_per_1m.
+    ("deepseek", "deepseek-v4-flash"):        PricingRow("deepseek", "deepseek-v4-flash",        0.14, 0.28, 0.28, 0.0028),
+    ("deepseek", "deepseek-v4-pro"):          PricingRow("deepseek", "deepseek-v4-pro",          0.435, 0.87, 0.87, 0.003625),
+    ("deepseek", "deepseek-chat"):            PricingRow("deepseek", "deepseek-chat",            0.14, 0.28, 0.28, 0.0028),
+    ("deepseek", "deepseek-reasoner"):        PricingRow("deepseek", "deepseek-reasoner",        0.14, 0.28, 0.28, 0.0028),
+
+    # ── xAI native image / video (docs.x.ai Imagine pricing) ───────────────
     ("xai", "grok-imagine-image"):            PricingRow("xai", "grok-imagine-image",            per_call_usd=0.02, unit="image"),
-    ("xai", "grok-imagine-image-pro"):        PricingRow("xai", "grok-imagine-image-pro",        per_call_usd=0.07, unit="image"),
-    ("xai", "grok-imagine-image-quality"):    PricingRow("xai", "grok-imagine-image-quality",    per_call_usd=0.04, unit="image"),
+    # Alias of quality — same $0.05 (see normalize_pricing_model).
+    ("xai", "grok-imagine-image-pro"):        PricingRow("xai", "grok-imagine-image-pro",        per_call_usd=0.05, unit="image"),
+    ("xai", "grok-imagine-image-quality"):    PricingRow("xai", "grok-imagine-image-quality",    per_call_usd=0.05, unit="image"),
+    # Native video SKUs (if called outside Replicate). 480p base; handlers
+    # scale 720p. Official: $0.05/s 480p, $0.07/s 720p (ratio 1.4).
+    ("xai", "grok-imagine-video"):            PricingRow("xai", "grok-imagine-video",            per_call_usd=0.05, unit="second"),
+    ("xai", "grok-imagine-video-1.5"):        PricingRow("xai", "grok-imagine-video-1.5",        per_call_usd=0.08, unit="second"),
 
-    # Replicate flat-rate generation
+    # ── Replicate flat-rate generation ─────────────────────────────────────
     ("replicate", "prunaai/p-image"):          PricingRow("replicate", "prunaai/p-image",          per_call_usd=0.005, unit="image"),
     ("replicate", "prunaai/p-image-upscale"):  PricingRow("replicate", "prunaai/p-image-upscale",  per_call_usd=0.005, unit="image"),
     ("replicate", "google/nano-banana-2"):     PricingRow("replicate", "google/nano-banana-2",     per_call_usd=0.039, unit="image"),
+    ("replicate", "google/nano-banana-2-lite"): PricingRow("replicate", "google/nano-banana-2-lite", per_call_usd=0.039, unit="image"),
+    # 1K/2K base; handlers double for 4K ($0.30).
     ("replicate", "google/nano-banana-pro"):   PricingRow("replicate", "google/nano-banana-pro",   per_call_usd=0.15,  unit="image"),
     ("replicate", "bytedance/seedream-4.5"):   PricingRow("replicate", "bytedance/seedream-4.5",   per_call_usd=0.04,  unit="image"),
     ("replicate", "xai/grok-imagine-video"):   PricingRow("replicate", "xai/grok-imagine-video",   per_call_usd=0.05,  unit="second"),
-    # Per-second models store the 480p base rate; handlers/base.py
-    # _replicate_cost_shape scales the multiplier by duration and 1.4x for
-    # 720p. Seed rows live in 20260609230000_media_model_pricing.sql.
+    # 480p base $0.05/s; handlers scale 1.4x for 720p ($0.07/s).
     ("replicate", "xai/grok-imagine-r2v"):     PricingRow("replicate", "xai/grok-imagine-r2v",     per_call_usd=0.05,  unit="second"),
     ("replicate", "xai/grok-imagine-video-extension"): PricingRow("replicate", "xai/grok-imagine-video-extension", per_call_usd=0.05, unit="second"),
     ("replicate", "bytedance/seedance-2.0-fast"): PricingRow("replicate", "bytedance/seedance-2.0-fast", per_call_usd=0.022, unit="second"),
-    # GPT Image 2 billed through Replicate (no OpenAI key injected):
-    # estimate for quality=high landscape grids from the location_grid handler.
+    # GPT Image 2 via Replicate — quality=high landscape grid estimate.
     ("replicate", "openai/gpt-image-2"):       PricingRow("replicate", "openai/gpt-image-2",       per_call_usd=0.25,  unit="image"),
 }
 
@@ -137,30 +200,111 @@ def estimate_token_cost(
     reasoning_tokens: int = 0,
     cached_input_tokens: int = 0,
 ) -> float:
-    """Cheap client-side cost estimate for a single LLM call.
+    """Client-side cost estimate for a single LLM call at published rates.
 
-    Uses the local FALLBACK_PRICING rate card. The server-side DB trigger
-    re-prices the row against the time-versioned pricing table on insert,
-    but callers that want to surface a cost before the write (UI previews,
-    tier guard pre-flight) can use this.
+    Billing rules (OpenAI-compatible / xAI / DeepSeek):
+    - ``cached_input_tokens`` is a *subset* of ``input_tokens`` when both are
+      set — only the uncached remainder is billed at the full input rate.
+    - ``reasoning_tokens`` is typically a *subset* of ``output_tokens``
+      (completion_tokens_details). When ``reasoning <= output``, we split so
+      tokens are not double-counted. When ``reasoning > output``, both are
+      billed (exclusive reporting).
+    - Reasoning rate equals output rate on current xAI/DeepSeek cards.
     """
-    row = FALLBACK_PRICING.get((provider.lower(), model))
+    row = lookup_pricing_row(provider, model)
     if row is None:
         return 0.0
-    input_cost     = (input_tokens        or 0) * row.input_per_1m_usd        / 1_000_000.0
-    output_cost    = (output_tokens       or 0) * row.output_per_1m_usd       / 1_000_000.0
-    reasoning_cost = (reasoning_tokens    or 0) * row.reasoning_per_1m_usd    / 1_000_000.0
-    cached_cost    = (cached_input_tokens or 0) * row.cached_input_per_1m_usd / 1_000_000.0
-    return round(input_cost + output_cost + reasoning_cost + cached_cost + row.per_call_usd, 6)
+
+    in_tok = max(0, int(input_tokens or 0))
+    out_tok = max(0, int(output_tokens or 0))
+    reason_tok = max(0, int(reasoning_tokens or 0))
+    cached_tok = max(0, int(cached_input_tokens or 0))
+
+    if in_tok > 0:
+        cached_billable = min(cached_tok, in_tok)
+        uncached = in_tok - cached_billable
+    else:
+        # Some providers report cache hits without a separate prompt total.
+        cached_billable = cached_tok
+        uncached = 0
+
+    input_cost = uncached * row.input_per_1m_usd / 1_000_000.0
+    cached_cost = cached_billable * row.cached_input_per_1m_usd / 1_000_000.0
+
+    if reason_tok > 0 and reason_tok <= out_tok:
+        non_reason = out_tok - reason_tok
+        output_cost = non_reason * row.output_per_1m_usd / 1_000_000.0
+        reasoning_cost = reason_tok * row.reasoning_per_1m_usd / 1_000_000.0
+    else:
+        output_cost = out_tok * row.output_per_1m_usd / 1_000_000.0
+        reasoning_cost = reason_tok * row.reasoning_per_1m_usd / 1_000_000.0
+
+    return round(
+        input_cost + output_cost + reasoning_cost + cached_cost + row.per_call_usd,
+        6,
+    )
 
 
 def estimate_per_call_cost(*, provider: str, model: str, multiplier: float = 1.0) -> float:
-    """Flat-rate cost for a Replicate model run. `multiplier` lets video
-    callers scale by duration seconds (xai/grok-imagine-video is per-second)."""
-    row = FALLBACK_PRICING.get((provider.lower(), model))
+    """Flat-rate cost for a Replicate/xAI image or video run.
+
+    ``multiplier`` scales the base unit (image count, video seconds ×
+    resolution factor from ``_replicate_cost_shape``).
+    """
+    row = lookup_pricing_row(provider, model)
     if row is None:
         return 0.0
     return round(row.per_call_usd * max(multiplier, 0.0), 6)
+
+
+def _token_component_costs(
+    *,
+    provider: str,
+    model: str,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    reasoning_tokens: int = 0,
+    cached_input_tokens: int = 0,
+) -> dict[str, float]:
+    """Per-bucket USD breakdown matching :func:`estimate_token_cost` math."""
+    row = lookup_pricing_row(provider, model)
+    zeros = {
+        "input_cost_usd": 0.0,
+        "output_cost_usd": 0.0,
+        "reasoning_cost_usd": 0.0,
+        "cached_input_cost_usd": 0.0,
+    }
+    if row is None:
+        return zeros
+
+    in_tok = max(0, int(input_tokens or 0))
+    out_tok = max(0, int(output_tokens or 0))
+    reason_tok = max(0, int(reasoning_tokens or 0))
+    cached_tok = max(0, int(cached_input_tokens or 0))
+
+    if in_tok > 0:
+        cached_billable = min(cached_tok, in_tok)
+        uncached = in_tok - cached_billable
+    else:
+        cached_billable = cached_tok
+        uncached = 0
+
+    if reason_tok > 0 and reason_tok <= out_tok:
+        non_reason = out_tok - reason_tok
+        output_cost = non_reason * row.output_per_1m_usd / 1_000_000.0
+        reasoning_cost = reason_tok * row.reasoning_per_1m_usd / 1_000_000.0
+    else:
+        output_cost = out_tok * row.output_per_1m_usd / 1_000_000.0
+        reasoning_cost = reason_tok * row.reasoning_per_1m_usd / 1_000_000.0
+
+    return {
+        "input_cost_usd": round(uncached * row.input_per_1m_usd / 1_000_000.0, 6),
+        "output_cost_usd": round(output_cost, 6),
+        "reasoning_cost_usd": round(reasoning_cost, 6),
+        "cached_input_cost_usd": round(
+            cached_billable * row.cached_input_per_1m_usd / 1_000_000.0, 6
+        ),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -200,11 +344,15 @@ def _current_usage_run_id(default: str | None = None) -> str | None:
 
 
 def _current_usage_phase(default: str | None = None) -> str | None:
+    # Prefer live telemetry / env (updated each phase by the orchestrator)
+    # over the sticky UsageContext value, which can remain "pipeline_boot"
+    # for the whole subprocess if callers forget to refresh the context.
     value = (
         str(default or "").strip()
-        or str(getattr(get_current_context(), "phase", "") or "").strip()
         or current_phase("")
         or os.getenv("MORPHEUSWIRE_CURRENT_PHASE")
+        or os.getenv("MORPHEUSWIRE_PHASE")
+        or str(getattr(get_current_context(), "phase", "") or "").strip()
     )
     return value or None
 
@@ -225,8 +373,36 @@ def usage_job_forward_headers() -> dict[str, str]:
     Resolves from the active UsageContext, then the worker-planted env var.
     Returns {} when no pipeline run is active (UI/agent traffic), so callers
     can pass the result unconditionally."""
+    headers: dict[str, str] = {}
     usage_job_id = _current_usage_job_id()
-    return {USAGE_JOB_ID_HEADER: usage_job_id} if usage_job_id else {}
+    if usage_job_id:
+        headers[USAGE_JOB_ID_HEADER] = usage_job_id
+
+    # Internal generation calls are authenticated independently of browser
+    # identity. The secret is never logged and is forwarded only by callers
+    # that explicitly use this internal-API helper.
+    internal_secret = str(os.getenv("MORPHEUSWIRE_INTERNAL_SHARED_SECRET") or "").strip()
+    if internal_secret:
+        headers["X-MorpheusWire-Internal-Secret"] = internal_secret
+
+    capture_enabled = str(os.getenv("MORPHEUSWIRE_IMPROVEMENT_CAPTURE") or "").strip() == "1"
+    capture_fields = {
+        "X-MorpheusWire-Improvement-Consent-Event": str(
+            os.getenv("MORPHEUSWIRE_IMPROVEMENT_CONSENT_EVENT_ID") or ""
+        ).strip(),
+        "X-MorpheusWire-Improvement-Policy": str(
+            os.getenv("MORPHEUSWIRE_IMPROVEMENT_POLICY_VERSION") or ""
+        ).strip(),
+        "X-MorpheusWire-User-Id": str(os.getenv("MORPHEUSWIRE_CURRENT_USER_ID") or "").strip(),
+        "X-MorpheusWire-Project-Id": str(
+            os.getenv("MORPHEUSWIRE_CURRENT_PROJECT_ID") or ""
+        ).strip(),
+        "X-MorpheusWire-Run-Id": str(os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID") or "").strip(),
+    }
+    if capture_enabled and all(capture_fields.values()) and internal_secret:
+        headers["X-MorpheusWire-Improvement-Capture"] = "1"
+        headers.update(capture_fields)
+    return headers
 
 
 def _trace_metadata(
@@ -494,10 +670,19 @@ class UsageTracker:
 
         The tracker uses PATCH on the id so the two rows (start + end) collapse
         into a single record with the completion timing filled in.
+
+        Stamps ``metadata.cost_class`` so admin accounting can separate
+        user-billable spend from platform-loss error-recovery redos without
+        re-deriving policy from status alone.
         """
+        from persistence.usage import usage_job_cost_class
+
         completed_at = _utc_now()
         duration_ms = max(0, int((completed_at - handle.started_at).total_seconds() * 1000))
         merged_metadata = {**handle.metadata, **(metadata or {})}
+        # Preserve an explicit cost_class from the caller; otherwise derive.
+        if "cost_class" not in merged_metadata:
+            merged_metadata["cost_class"] = usage_job_cost_class(status)
         patch: dict[str, Any] = {
             "status": status,
             "completed_at": _iso(completed_at),
@@ -544,15 +729,36 @@ class UsageTracker:
             project_team, project_owner = await self._attribution_for_project(resolved_project)
             resolved_team = resolved_team or project_team
             resolved_user = resolved_user or project_owner
+        in_tok = max(0, int(input_tokens or 0))
+        out_tok = max(0, int(output_tokens or 0))
+        reason_tok = max(0, int(reasoning_tokens or 0))
+        cached_tok = max(0, int(cached_input_tokens or 0))
         if estimated_cost_usd is None:
             estimated_cost_usd = estimate_token_cost(
                 provider=provider,
                 model=model,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                reasoning_tokens=reasoning_tokens,
-                cached_input_tokens=cached_input_tokens,
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                reasoning_tokens=reason_tok,
+                cached_input_tokens=cached_tok,
             )
+        if lookup_pricing_row(provider, model) is None and (
+            in_tok or out_tok or reason_tok or cached_tok
+        ):
+            logger.warning(
+                "usage_pricing_miss provider=%s model=%s — estimated_cost_usd=0; "
+                "add FALLBACK_PRICING + model_pricing row",
+                provider,
+                model,
+            )
+        component_costs = _token_component_costs(
+            provider=provider,
+            model=model,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            reasoning_tokens=reason_tok,
+            cached_input_tokens=cached_tok,
+        )
         tier_clean = str(tier or "").strip().lower() or None
         metadata_out = _trace_metadata(
             metadata,
@@ -560,6 +766,9 @@ class UsageTracker:
         )
         if tier_clean:
             metadata_out.setdefault("tier", tier_clean)
+        pricing_model = normalize_pricing_model(provider, model)
+        if pricing_model and pricing_model != model:
+            metadata_out.setdefault("pricing_model", pricing_model)
         payload: dict[str, Any] = {
             "usage_job_id": usage_job.id if usage_job else _current_usage_job_id(),
             "project_id": resolved_project,
@@ -569,10 +778,14 @@ class UsageTracker:
             "provider": provider,
             "model": model,
             "request_kind": request_kind,
-            "input_tokens": max(0, int(input_tokens or 0)),
-            "output_tokens": max(0, int(output_tokens or 0)),
-            "reasoning_tokens": max(0, int(reasoning_tokens or 0)),
-            "cached_input_tokens": max(0, int(cached_input_tokens or 0)),
+            "input_tokens": in_tok,
+            "output_tokens": out_tok,
+            "reasoning_tokens": reason_tok,
+            "cached_input_tokens": cached_tok,
+            "input_cost_usd": component_costs["input_cost_usd"],
+            "output_cost_usd": component_costs["output_cost_usd"],
+            "reasoning_cost_usd": component_costs["reasoning_cost_usd"],
+            "cached_input_cost_usd": component_costs["cached_input_cost_usd"],
             "estimated_cost_usd": round(float(estimated_cost_usd), 6),
             "request_id": request_id,
             "prompt_cache_key": prompt_cache_key,
@@ -596,6 +809,13 @@ class UsageTracker:
         """Record a per-call (non-token) generation charge. Returns the
         estimated cost so the caller can log it alongside the asset."""
         cost = estimate_per_call_cost(provider=provider, model=model, multiplier=per_call_multiplier)
+        if cost <= 0.0 and lookup_pricing_row(provider, model) is None:
+            logger.warning(
+                "usage_pricing_miss provider=%s model=%s flat_rate — estimated_cost_usd=0; "
+                "add FALLBACK_PRICING + model_pricing row",
+                provider,
+                model,
+            )
         resolved_project = project_id or (usage_job.project_id if usage_job else None)
         resolved_team = team_id or (usage_job.team_id if usage_job else None)
         resolved_user = user_id or (usage_job.user_id if usage_job else None)
@@ -605,6 +825,9 @@ class UsageTracker:
             resolved_user = resolved_user or project_owner
         metadata_out = _trace_metadata(metadata, usage_job=usage_job)
         metadata_out["per_call_multiplier"] = per_call_multiplier
+        pricing_model = normalize_pricing_model(provider, model)
+        if pricing_model and pricing_model != model:
+            metadata_out.setdefault("pricing_model", pricing_model)
         payload: dict[str, Any] = {
             "usage_job_id": usage_job.id if usage_job else _current_usage_job_id(),
             "project_id": resolved_project,

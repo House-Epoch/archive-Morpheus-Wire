@@ -1,4 +1,4 @@
-import type { Project, WorkerStatus } from '../types';
+import type { PipelineBlockedRecord, Project, WorkerStatus } from '../types';
 import { GENERATING_PROJECT_STATUSES, PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
 
 function clampProgress(value: number): number {
@@ -16,28 +16,35 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
       name: PIPELINE_WORKER_NAMES.creativeBuild,
       status: 'running',
       progress,
-      message: 'Writing scenes with REP coordination and preparing the timeline...',
+      message: 'Building the outline and spatial scene plan...',
     },
     generating_references: {
       id: 'phase-references',
       name: PIPELINE_WORKER_NAMES.referencePopulate,
       status: 'running',
       progress,
-      message: 'Populating cast, location, and prop reference images...',
+      message: 'Rendering cast, location, and prop references...',
+    },
+    generating_script: {
+      id: 'phase-script',
+      name: PIPELINE_WORKER_NAMES.scriptAuthoring,
+      status: 'running',
+      progress,
+      message: 'Writing beats and spatial action...',
     },
     generating_frames: {
       id: 'phase-frames',
-      name: 'Frame Generation',
+      name: PIPELINE_WORKER_NAMES.frameGeneration,
       status: 'running',
       progress,
-      message: 'Generating timeline frames...',
+      message: 'Rendering Story Atom images for each authored frame...',
     },
     generating_video: {
       id: 'phase-video',
-      name: 'Video Generation',
+      name: PIPELINE_WORKER_NAMES.videoGeneration,
       status: 'running',
       progress,
-      message: 'Rendering video outputs...',
+      message: 'Rendering film clips from approved timeline frames...',
     },
   };
 
@@ -65,10 +72,91 @@ export function workerStatusUnavailable(error: unknown): WorkerStatus[] {
   ];
 }
 
-export function getWorkerDisplayState(currentProject: Project | null, workers: WorkerStatus[]) {
-  const displayWorkers = workers.length
-    ? workers
-    : fallbackWorkers(currentProject?.status, currentProject?.progress ?? 0);
+function blockedWorker(
+  blocked: PipelineBlockedRecord,
+  progress: number,
+): WorkerStatus {
+  const phase = Math.max(1, Math.min(7, Number(blocked.phase) || 1));
+  const [id, targetPhase, name] =
+    phase <= 1
+      ? ['atom_outline', 1, PIPELINE_WORKER_NAMES.atomOutline]
+      : phase <= 3
+        ? ['preproduction_build', 3, PIPELINE_WORKER_NAMES.creativeBuild]
+        : phase === 4
+          ? ['reference_build', 4, PIPELINE_WORKER_NAMES.referencePopulate]
+          : phase === 5
+            ? ['frame_generation', 5, PIPELINE_WORKER_NAMES.frameGeneration]
+            : ['video_generation', 6, PIPELINE_WORKER_NAMES.videoGeneration];
+  const detailMessage =
+    blocked.details && typeof blocked.details.message === 'string'
+      ? blocked.details.message.trim()
+      : '';
+  const reason = blocked.reason.replace(/_/g, ' ').replace(/\b\w/g, (value) => value.toUpperCase());
+  const message = detailMessage || `${blocked.phaseLabel} blocked — ${reason}`;
+
+  return {
+    id,
+    name,
+    status: 'error',
+    progress: clampProgress(progress),
+    message,
+    targetPhase,
+    activePhase: phase,
+    cancellable: false,
+    subProgress: {
+      kind: 'failure',
+      retryable: true,
+      lastFailureMessage: message,
+    },
+    statusAsOf: blocked.blockedAt ?? null,
+  };
+}
+
+export function getWorkerDisplayState(
+  currentProject: Project | null,
+  workers: WorkerStatus[],
+  pipelineBlocked: PipelineBlockedRecord | null = null,
+) {
+  // Entity Approval is entered only after the preproduction transaction has
+  // committed. A durable queue row can still contain an earlier failed
+  // preproduction attempt (for example after deterministic recovery), but it
+  // must not keep the shell in a blocked state once the project has advanced
+  // past Phase 3. Keep that history in diagnostics; suppress it from the live
+  // operator strip so the active review gate remains actionable.
+  const preproductionRecovered = new Set([
+    'entity_review',
+    'generating_references',
+    'reference_review',
+    'generating_script',
+    'script_review',
+    'generating_frames',
+    'timeline_review',
+    'generating_video',
+    'complete',
+  ]).has(currentProject?.status ?? '');
+  // A timeline review is only reachable once the frame gate is satisfied.
+  // A cold replica can retain an older inferred Phase-5 block while its
+  // media is serving from Storage; do not let that stale diagnostic obscure
+  // the actionable timeline approval. Diagnostics retains the history.
+  const framesRecovered = new Set([
+    'timeline_review',
+    'generating_video',
+    'complete',
+  ]).has(currentProject?.status ?? '');
+  const liveWorkers = preproductionRecovered
+    ? workers.filter((worker) => !(worker.status === 'error' && (worker.targetPhase ?? 0) <= 3))
+    : workers;
+  const liveBlocked = (
+    (preproductionRecovered && (pipelineBlocked?.phase ?? 0) <= 3)
+    || (framesRecovered && (pipelineBlocked?.phase ?? 0) <= 5)
+  )
+    ? null
+    : pipelineBlocked;
+  const displayWorkers = liveWorkers.length
+    ? liveWorkers
+    : liveBlocked
+      ? [blockedWorker(liveBlocked, currentProject?.progress ?? 0)]
+      : fallbackWorkers(currentProject?.status, currentProject?.progress ?? 0);
   // activeWorkers surfaces anything ticking toward completion — including
   // queued rows, so the overlay keeps rendering while we wait for the
   // worker to claim the job. Queued jobs are visually distinct downstream
@@ -113,15 +201,31 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
     return clampProgress(primaryWorker.progress);
   })();
 
+  const hasOperatorWaitReason = Boolean(
+    primaryWorker?.waitReason ||
+      (primaryWorker?.message &&
+        /not a free-slot|build revision|sidecar preflight|preflight|requeued|waiting for/i.test(
+          primaryWorker.message,
+        )),
+  );
+
   const statusLabel =
     allComplete
       ? 'Complete'
       : primaryWorker?.status === 'running'
-        ? 'In progress'
+        ? hasOperatorWaitReason && /preflight/i.test(primaryWorker?.message || '')
+          ? 'Waiting (preflight)'
+          : 'In progress'
         : primaryWorker?.status === 'queued'
-          ? (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0
-            ? 'Starting shortly'
-            : 'Waiting in queue'
+          ? hasOperatorWaitReason
+            ? /revision/i.test(primaryWorker?.message || '')
+              ? 'Waiting (revision)'
+              : /preflight/i.test(primaryWorker?.message || '')
+                ? 'Waiting (preflight)'
+                : 'Waiting'
+            : (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0
+              ? 'Starting shortly'
+              : 'Waiting in queue'
           : primaryWorker?.status === 'idle'
             ? 'Queued'
             : primaryWorker?.status === 'paused'
@@ -135,22 +239,31 @@ export function getWorkerDisplayState(currentProject: Project | null, workers: W
       : primaryWorker?.name || 'Worker queue';
 
   // Queued jobs get a specific supporting message that includes the
-  // queue position when the backend supplied one. This is the primary
-  // "don't think work is happening yet" signal the user asked for.
+  // queue position when the backend supplied one. Prefer operator wait
+  // reasons (revision pin, sidecar preflight, backoff) over generic
+  // "slot available" copy — that string hid multi-minute thrash.
   let supportingMessage: string;
-  if (primaryWorker?.status === 'queued') {
-    const pos = primaryWorker.queuePosition ?? null;
-    if (pos !== null && pos <= 0) {
-      supportingMessage = 'Starting shortly — a worker slot is available.';
-    } else if (pos && pos > 1) {
-      const ahead = pos - 1;
-      // Copy is deliberately vague about *how many* workers run in
-      // parallel — the cap lives in MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS
-      // and can change per deploy. "Will start shortly" matches reality
-      // whether the backend has 1 or N slots.
-      supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead.`;
+  if (primaryWorker?.status === 'queued' || primaryWorker?.status === 'running') {
+    if (hasOperatorWaitReason && primaryWorker?.message) {
+      supportingMessage = primaryWorker.message;
+    } else if (primaryWorker?.status === 'queued') {
+      const pos = primaryWorker.queuePosition ?? null;
+      if (pos !== null && pos <= 0) {
+        supportingMessage = 'Starting shortly — a worker slot is available.';
+      } else if (pos && pos > 1) {
+        const ahead = pos - 1;
+        // Copy is deliberately vague about *how many* workers run in
+        // parallel — the cap lives in MORPHEUSWIRE_WORKER_MAX_CONCURRENT_JOBS
+        // and can change per deploy. "Will start shortly" matches reality
+        // whether the backend has 1 or N slots.
+        supportingMessage = `Waiting in queue — ${ahead} job${ahead === 1 ? '' : 's'} ahead.`;
+      } else {
+        supportingMessage = 'Next up — starting as soon as a slot frees up.';
+      }
     } else {
-      supportingMessage = 'Next up — starting as soon as a slot frees up.';
+      supportingMessage =
+        primaryWorker?.message ||
+        `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`;
     }
   } else {
     supportingMessage =

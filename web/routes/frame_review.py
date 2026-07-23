@@ -1,19 +1,25 @@
 from __future__ import annotations
 
-import json
-import re
 import tempfile
-import zipfile
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
+
+from pipeline.export_archives import (
+    IMAGE_EXTENSIONS,
+    VIDEO_EXTENSIONS,
+    ArchiveEntry,
+    assemble_export_archive,
+    read_project_export_asset,
+    zip_safe_name,
+)
+from web.workspace_graph_v5 import attach_direct_frame_image
 
 
 @dataclass(frozen=True)
@@ -33,57 +39,15 @@ class FrameReviewRouteDependencies:
     log_exception: Callable[..., None]
 
 
-def _zip_safe_name(value: Any, fallback: str) -> str:
-    text = re.sub(r"[^A-Za-z0-9._-]+", "_", str(value or "").strip()).strip("._-")
-    return (text or fallback)[:90]
+# Retained aliases: the zip assembly moved to pipeline/export_archives.py so
+# the terminal CLI shares it; existing imports of these names keep working.
+_zip_safe_name = zip_safe_name
+_read_project_export_asset = read_project_export_asset
 
 
 def _cleanup_temp_file(path: Path) -> None:
     with suppress(OSError):
         path.unlink(missing_ok=True)
-
-
-async def _read_project_export_asset(
-    project_dir: Path,
-    rel_path: str | None,
-    persistence: Any,
-    *,
-    should_persist_rel_path: Callable[[str], bool] | None = None,
-    log_exception: Callable[..., None] | None = None,
-) -> bytes | None:
-    if not rel_path:
-        return None
-    normalized = Path(str(rel_path).split("?", 1)[0]).as_posix().lstrip("./")
-    if not normalized or normalized.startswith(("http://", "https://", "data:", "blob:")):
-        return None
-    target = (project_dir / normalized).resolve()
-    if not str(target).startswith(str(project_dir.resolve())):
-        return None
-    if target.exists() and target.is_file():
-        return target.read_bytes()
-    if persistence is None:
-        return None
-    if should_persist_rel_path is not None and not should_persist_rel_path(normalized):
-        return None
-    try:
-        row = await persistence.get_asset_by_rel_path(project_dir.name, normalized)
-        if not row:
-            return None
-        bucket = str(row.get("storage_bucket") or "").strip()
-        object_path = str(row.get("storage_object_path") or "").strip()
-        if not bucket or not object_path:
-            return None
-        return await persistence.download_storage_object(bucket, object_path)
-    except Exception as exc:  # noqa: BLE001 - remote export fallback is advisory
-        if log_exception is not None:
-            log_exception(
-                "FrameExport",
-                "frame_export_asset_read_failed",
-                exc,
-                project_id=project_dir.name,
-                asset_path=normalized,
-            )
-        return None
 
 
 def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
@@ -94,6 +58,20 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
     timeline frames while preserving the existing /storyboard URL contract.
     """
     router = APIRouter()
+
+    def _snapshot_asset_reader(project_dir: Path):
+        persistence = deps.get_assets_persistence()
+
+        async def read_asset(rel_path: str | None) -> bytes | None:
+            return await read_project_export_asset(
+                project_dir,
+                rel_path,
+                persistence,
+                should_persist_rel_path=deps.should_persist_rel_path,
+                log_exception=deps.log_exception,
+            )
+
+        return read_asset
 
     @router.get("/api/projects/{project_id}/storyboard")
     async def get_project_storyboard(project_id: str) -> Any:
@@ -112,72 +90,55 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
             ],
             key=lambda item: int(item.get("sequence") or 0),
         )
-        persistence = deps.get_assets_persistence()
+        entries: list[ArchiveEntry] = []
+        for idx, frame in enumerate(frames, start=1):
+            frame_id = str(frame.get("id") or f"frame_{idx:03d}")
+            image_rel = deps.timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
+            ext = Path(image_rel or "").suffix.lower()
+            if ext not in IMAGE_EXTENSIONS:
+                ext = ".png"
+            entries.append(
+                ArchiveEntry(
+                    entry_name=f"frames/{idx:03d}_{zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}",
+                    source_rel=image_rel,
+                    row={
+                        "sequence": frame.get("sequence") or idx,
+                        "frameId": frame_id,
+                        "sceneId": frame.get("sceneId") or "",
+                        "shotType": frame.get("shotType") or "",
+                        "description": frame.get("description") or "",
+                        "imagePath": None,
+                        "sourceImageRel": image_rel,
+                    },
+                    path_key="imagePath",
+                )
+            )
         tmp = tempfile.NamedTemporaryFile(
-            prefix=f"{_zip_safe_name(project_id, 'project')}_frames_",
+            prefix=f"{zip_safe_name(project_id, 'project')}_frames_",
             suffix=".zip",
             delete=False,
         )
         tmp_path = Path(tmp.name)
         tmp.close()
 
-        index_rows: list[dict[str, Any]] = []
-        missing: list[dict[str, Any]] = []
-        image_count = 0
-        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for idx, frame in enumerate(frames, start=1):
-                frame_id = str(frame.get("id") or f"frame_{idx:03d}")
-                image_rel = deps.timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
-                data = await _read_project_export_asset(
-                    project_dir,
-                    image_rel,
-                    persistence,
-                    should_persist_rel_path=deps.should_persist_rel_path,
-                    log_exception=deps.log_exception,
-                )
-                ext = Path(image_rel or "").suffix.lower()
-                if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
-                    ext = ".png"
-                entry_name = f"frames/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
-                row = {
-                    "sequence": frame.get("sequence") or idx,
-                    "frameId": frame_id,
-                    "sceneId": frame.get("sceneId") or "",
-                    "shotType": frame.get("shotType") or "",
-                    "description": frame.get("description") or "",
-                    "imagePath": entry_name if data else None,
-                    "sourceImageRel": image_rel,
-                }
-                index_rows.append(row)
-                if not data:
-                    missing.append(row)
-                    continue
-                archive.writestr(entry_name, data)
-                image_count += 1
+        assembly = await assemble_export_archive(
+            tmp_path,
+            entries,
+            index_name="frame_index.json",
+            index_meta={
+                "projectId": project_id,
+                "projectName": (snapshot.get("project") or {}).get("name") or project_id,
+            },
+            count_key="imageCount",
+            rows_key="frames",
+            read_asset=_snapshot_asset_reader(project_dir),
+        )
 
-            archive.writestr(
-                "frame_index.json",
-                json.dumps(
-                    {
-                        "projectId": project_id,
-                        "projectName": (snapshot.get("project") or {}).get("name") or project_id,
-                        "generatedAt": datetime.now(timezone.utc).isoformat(),
-                        "imageCount": image_count,
-                        "missingCount": len(missing),
-                        "frames": index_rows,
-                        "missing": missing,
-                    },
-                    indent=2,
-                    ensure_ascii=False,
-                )
-                + "\n",
-            )
-
-        if image_count <= 0:
+        if assembly.written <= 0:
             _cleanup_temp_file(tmp_path)
             raise HTTPException(status_code=404, detail="No frame images are available to export yet.")
 
-        project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
         return FileResponse(
             tmp_path,
             media_type="application/zip",
@@ -199,74 +160,57 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
             ],
             key=lambda item: int(item.get("sequence") or 0),
         )
-        persistence = deps.get_assets_persistence()
+        seen_sources: set[str] = set()
+        entries: list[ArchiveEntry] = []
+        for idx, frame in enumerate(frames, start=1):
+            frame_id = str(frame.get("id") or f"frame_{idx:03d}")
+            video_rel = deps.timeline_image_rel_from_url(str(frame.get("videoUrl") or ""))
+            if not video_rel or video_rel in seen_sources:
+                continue
+            seen_sources.add(video_rel)
+            ext = Path(video_rel or "").suffix.lower()
+            if ext not in VIDEO_EXTENSIONS:
+                ext = ".mp4"
+            entries.append(
+                ArchiveEntry(
+                    entry_name=f"clips/{idx:03d}_{zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}",
+                    source_rel=video_rel,
+                    row={
+                        "sequence": frame.get("sequence") or idx,
+                        "frameId": frame_id,
+                        "videoPath": None,
+                        "sourceVideoRel": video_rel,
+                        "duration": frame.get("duration"),
+                    },
+                    path_key="videoPath",
+                )
+            )
         tmp = tempfile.NamedTemporaryFile(
-            prefix=f"{_zip_safe_name(project_id, 'project')}_clips_",
+            prefix=f"{zip_safe_name(project_id, 'project')}_clips_",
             suffix=".zip",
             delete=False,
         )
         tmp_path = Path(tmp.name)
         tmp.close()
 
-        seen_sources: set[str] = set()
-        index_rows: list[dict[str, Any]] = []
-        missing: list[dict[str, Any]] = []
-        clip_count = 0
-        with zipfile.ZipFile(tmp_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for idx, frame in enumerate(frames, start=1):
-                frame_id = str(frame.get("id") or f"frame_{idx:03d}")
-                video_rel = deps.timeline_image_rel_from_url(str(frame.get("videoUrl") or ""))
-                if not video_rel or video_rel in seen_sources:
-                    continue
-                seen_sources.add(video_rel)
-                data = await _read_project_export_asset(
-                    project_dir,
-                    video_rel,
-                    persistence,
-                    should_persist_rel_path=deps.should_persist_rel_path,
-                    log_exception=deps.log_exception,
-                )
-                ext = Path(video_rel or "").suffix.lower()
-                if ext not in {".mp4", ".mov", ".webm", ".m4v"}:
-                    ext = ".mp4"
-                entry_name = f"clips/{idx:03d}_{_zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
-                row = {
-                    "sequence": frame.get("sequence") or idx,
-                    "frameId": frame_id,
-                    "videoPath": entry_name if data else None,
-                    "sourceVideoRel": video_rel,
-                    "duration": frame.get("duration"),
-                }
-                index_rows.append(row)
-                if not data:
-                    missing.append(row)
-                    continue
-                archive.writestr(entry_name, data)
-                clip_count += 1
+        assembly = await assemble_export_archive(
+            tmp_path,
+            entries,
+            index_name="clip_index.json",
+            index_meta={
+                "projectId": project_id,
+                "projectName": (snapshot.get("project") or {}).get("name") or project_id,
+            },
+            count_key="clipCount",
+            rows_key="clips",
+            read_asset=_snapshot_asset_reader(project_dir),
+        )
 
-            archive.writestr(
-                "clip_index.json",
-                json.dumps(
-                    {
-                        "projectId": project_id,
-                        "projectName": (snapshot.get("project") or {}).get("name") or project_id,
-                        "generatedAt": datetime.now(timezone.utc).isoformat(),
-                        "clipCount": clip_count,
-                        "missingCount": len(missing),
-                        "clips": index_rows,
-                        "missing": missing,
-                    },
-                    indent=2,
-                    ensure_ascii=False,
-                )
-                + "\n",
-            )
-
-        if clip_count <= 0:
+        if assembly.written <= 0:
             _cleanup_temp_file(tmp_path)
             raise HTTPException(status_code=404, detail="No video clips are available to export yet.")
 
-        project_name = _zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
         return FileResponse(
             tmp_path,
             media_type="application/zip",
@@ -297,6 +241,12 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(await image.read())
         await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
+        attach_direct_frame_image(
+            project_dir,
+            frame_id,
+            target.relative_to(project_dir).as_posix(),
+            reason="frame_reference_uploaded",
+        )
         await deps.mark_frame_regeneration_dirty(
             "frame_reference_uploaded",
             source="ui_frame_upload",

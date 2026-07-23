@@ -117,24 +117,13 @@ def _utc_now() -> str:
 
 
 def prefer_remote_graph_source() -> bool:
-    mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SOURCE") or "auto").strip().lower()
-    if mode in {"local", "filesystem"}:
-        return False
-    if mode in {"remote", "supabase", "sql"}:
-        return True
-    if SupabaseSettings.from_env() is None:
-        return False
-    if not str(os.getenv("PROJECT_DIR") or "").strip():
-        return True
-    # Hosted per-user sidecar mode: PROJECT_DIR is set (per-project
-    # sidecar) AND the gateway stamped MORPHEUSWIRE_OWNER_USER_ID on
-    # spawn. The worker writes the authoritative graph to its own
-    # flat layout + pushes to Supabase Storage; the sidecar lives at
-    # a per-user path and would otherwise serve a frozen local graph
-    # that never reflects worker Phase N output (the UI symptom:
-    # frames compose successfully in Supabase but stay "Click to
-    # upload" on the timeline).
-    return bool(str(os.getenv("MORPHEUSWIRE_OWNER_USER_ID") or "").strip())
+    """Prefer Supabase graph snapshots over local disk for web/cloud hosts.
+
+    Web service role always prefers remote. See ``core.storage_policy``.
+    """
+    from core.storage_policy import prefer_remote_graph_source as _policy
+
+    return _policy()
 
 
 class SupabasePersistence(Alpha):

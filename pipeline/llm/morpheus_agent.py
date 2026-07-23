@@ -16,6 +16,9 @@ from .xai_client import SyncXAIClient
 
 LOGGER = logging.getLogger("pipeline.llm.morpheus_agent")
 DEFAULT_MORPHEUS_AGENT_MODEL = "grok-latest"
+MORPHEUS_CORE_PROMPT_PATH = (
+    Path(__file__).resolve().parents[2] / "agent_prompts" / "morpheus" / "m_core.md"
+)
 
 VISUAL_REF_RE = re.compile(r"\{\{(?P<type>frame|cast|location|prop|scene|storyboard|lighting|blocking):(?P<id>[A-Za-z0-9_.:-]+)\}\}")
 
@@ -567,6 +570,7 @@ OPERATIONAL:
                 system_prompt=full_system_prompt,
                 model=self.CONVERSATE_MODEL,
                 task_hint="morpheus-response-stitch",
+                schema_name="morpheus_response_text",
                 cache_key=f"{cache_key}:stitch" if cache_key else "",
             )
         LOGGER.info(
@@ -725,7 +729,16 @@ OPERATIONAL:
         )
 
     def _compose_system_prompt(self, system_prompt: str) -> str:
-        return "\n\n".join(part for part in (self.PERSONALITY_PROMPT, system_prompt.strip()) if part)
+        try:
+            core = MORPHEUS_CORE_PROMPT_PATH.read_text(encoding="utf-8").strip()
+        except OSError:
+            LOGGER.exception("Morpheus v3.1 core prompt could not be loaded")
+            core = ""
+        # The v3.1 contract is deliberately last so it wins over compatibility
+        # guidance retained in the older personality/tooling prompt.
+        return "\n\n".join(
+            part for part in (self.PERSONALITY_PROMPT, system_prompt.strip(), core) if part
+        )
 
     # Imperative action verbs that unambiguously mean "do something to the
     # project graph or media", in any chat mode. The LLM-based intent

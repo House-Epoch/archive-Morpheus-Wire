@@ -1,6 +1,6 @@
 """Featured-demo business-logic service (non-route).
 
-Phase B.4 of docs/CLEANUP_PLAN.md.
+The service-boundary cleanup is documented in docs/Architecture/README.md.
 
 Owns the entrypoint for the admin Admin-Console "Walkthrough Media" tab's
 unfiltered demo-pool query. Previously this function lived in

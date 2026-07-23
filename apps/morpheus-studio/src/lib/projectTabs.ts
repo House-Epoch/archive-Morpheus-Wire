@@ -1,6 +1,6 @@
 // Shared project-tab definitions and population predicate. Both
-// LeftPanel and DetailPanel render the same Idea / Script / Cast /
-// Locations / Props / Frames / Video tab strip; centralizing the
+// Desktop and mobile render the same Outline / Script / Cast /
+// Locations / Props / Frames / Video / Output tab strip; centralizing the
 // list + the "is this tab populated yet" logic keeps the two surfaces
 // in lockstep so a tab that's clickable in one is clickable in the
 // other.
@@ -25,6 +25,7 @@ import {
   Package,
   LayoutGrid,
   Play,
+  Download,
 } from 'lucide-react';
 import type { ProjectStatus, TabType } from '../types';
 
@@ -35,13 +36,14 @@ export interface ProjectTabDef {
 }
 
 export const PROJECT_TABS: ProjectTabDef[] = [
-  { id: 'outline', label: 'Idea', icon: FileText },
-  { id: 'script', label: 'Script', icon: Scroll },
+  { id: 'outline', label: 'Outline', icon: FileText },
   { id: 'cast', label: 'Cast', icon: Users },
-  { id: 'locations', label: 'Locations', icon: MapPin },
   { id: 'props', label: 'Props', icon: Package },
+  { id: 'locations', label: 'Locations', icon: MapPin },
+  { id: 'script', label: 'Script', icon: Scroll },
   { id: 'storyboard', label: 'Frames', icon: LayoutGrid },
   { id: 'video', label: 'Video', icon: Play },
+  { id: 'output', label: 'Output', icon: Download },
 ];
 
 export interface TabPopulationContext {
@@ -64,18 +66,83 @@ const REFERENCE_UPLOAD_READY_STATUSES = new Set<ProjectStatus>([
   'entity_review',
   'generating_references',
   'reference_review',
+  'generating_script',
+  'script_review',
   'generating_frames',
   'timeline_review',
   'generating_video',
   'complete',
 ]);
 
+const OUTLINE_APPROVED_STATUSES = new Set<ProjectStatus>([
+  'generating_assets',
+  'entity_review',
+  'generating_references',
+  'reference_review',
+  'generating_script',
+  'script_review',
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+const SCRIPT_UNLOCKED_STATUSES = new Set<ProjectStatus>([
+  'generating_script',
+  'script_review',
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+const STORYBOARD_UNLOCKED_STATUSES = new Set<ProjectStatus>([
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+const VIDEO_UNLOCKED_STATUSES = new Set<ProjectStatus>([
+  'generating_video',
+  'complete',
+]);
+
+const REFERENCE_GENERATION_COMPLETE_STATUSES = new Set<ProjectStatus>([
+  'reference_review',
+  'generating_script',
+  'script_review',
+  'generating_frames',
+  'timeline_review',
+  'generating_video',
+  'complete',
+]);
+
+export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): boolean {
+  if (tabId === 'outline') return true;
+  if (!status) return false;
+  if (tabId === 'cast' || tabId === 'props' || tabId === 'locations') {
+    return OUTLINE_APPROVED_STATUSES.has(status);
+  }
+  if (tabId === 'script') return SCRIPT_UNLOCKED_STATUSES.has(status);
+  if (tabId === 'storyboard') return STORYBOARD_UNLOCKED_STATUSES.has(status);
+  // Output shares the video unlock window: Stage 6 deliverables (final
+  // video, zips, comic pages/PDF) only start existing once media
+  // generation runs, for every scope mix.
+  if (tabId === 'video' || tabId === 'output') return VIDEO_UNLOCKED_STATUSES.has(status);
+  return false;
+}
+
+export function isReferenceGenerationComplete(status?: ProjectStatus | null): boolean {
+  return Boolean(status && REFERENCE_GENERATION_COMPLETE_STATUSES.has(status));
+}
+
 export function isReferenceUploadReady(status?: ProjectStatus | null): boolean {
   return Boolean(status && REFERENCE_UPLOAD_READY_STATUSES.has(status));
 }
 
 // The single phase where uploading your own references is the *active,
-// optional* thing to do: the script/entity-review checkpoint, before the
+// optional* thing to do: the entity-review checkpoint, before the
 // pipeline generates the missing cast / location / prop images. This is
 // narrower than `isReferenceUploadReady` (which stays true through later
 // phases so references can still be *referenced*). The workspace uses this
@@ -98,10 +165,7 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
       return true;
     }
     case 'script':
-      return Boolean((ctx.scriptText ?? '').trim()) ||
-        Boolean(ctx.skeletonPlan?.outlineSections?.some((section) =>
-          section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
-        ));
+      return Boolean((ctx.scriptText ?? '').trim());
     case 'cast':
       return ctx.cast.length > 0;
     case 'locations':
@@ -109,9 +173,22 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
     case 'props':
       return ctx.props.length > 0;
     case 'storyboard':
-      return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
+      // Story Atom emits the frame records and image prompts before the
+      // renderer finishes the image artifact. Keep Frames available during
+      // that approval window so the UI can show pending prompt cards instead
+      // of treating a graph-backed frame pass as empty.
+      return ctx.storyboardFrames.length > 0;
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    case 'output':
+      // Any downloadable deliverable: the final video, at least one clip
+      // (clips zip), or at least one frame image (images zip — also the
+      // floor for comic-scope projects, whose pages compose frame renders).
+      return (
+        Boolean(ctx.finalExport) ||
+        ctx.timelineFrames.some((f) => f.videoUrl) ||
+        ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl)
+      );
     default:
       return true;
   }
@@ -120,19 +197,21 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
 export function tabUnlockHint(tabId: TabType): string {
   switch (tabId) {
     case 'outline':
-      return 'Idea is available as soon as the project opens.';
+      return 'Outline is available as soon as the project opens.';
     case 'script':
-      return 'Script unlocks once Phase 1 writes frame beats.';
+      return 'Script unlocks after entity approval and reference generation.';
     case 'cast':
-      return 'Cast unlocks after the script setup, before reference assets are generated.';
+      return 'Cast unlocks after Outline approval. Optional reference upload is available during Entity Review.';
     case 'locations':
-      return 'Locations unlocks after the script setup, before reference assets are generated.';
+      return 'Locations unlocks after Outline approval. Optional reference upload is available during Entity Review.';
     case 'props':
-      return 'Props unlocks after the script setup, before reference assets are generated.';
+      return 'Props unlocks after Outline approval. Optional reference upload is available during Entity Review.';
     case 'storyboard':
       return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':
-      return 'Video unlocks once Phase 6 generates the first clip.';
+      return 'Video unlocks once media generation produces the first clip.';
+    case 'output':
+      return 'Output unlocks once media generation produces downloadable deliverables.';
     default:
       return 'Not available yet.';
   }

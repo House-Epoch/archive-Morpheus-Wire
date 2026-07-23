@@ -92,6 +92,9 @@ MEDIA_STYLE_PREFIX = {
     "black_ink_anime":    "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
     "live_soft_light":    "live action, 35mm cinematic film aesthetic with shallow depth of field, gentle film grain, and a vintage studio grade. ",
     "live_clear":         "live action, modern digital photography aesthetic captured with ultra-sharp clinical resolution and pristine clarity. ",
+    "claymation":         "claymation, handcrafted stop-motion clay animation aesthetic with sculpted plasticine surfaces, subtle thumbprint texture, and miniature practical-set depth. ",
+    "2d_animation":       "2D animation, clean flat-color cel animation aesthetic with confident uniform linework, simple graphic shapes, and smooth painted backgrounds. ",
+    "western_comic":      "western comic, inked comic-book illustration aesthetic with bold variable-weight outlines, expressive hatching, and flat halftone-accented color fills. ",
 }
 
 # Media style → kinetic motion physics hint for video lead lines.
@@ -112,6 +115,10 @@ KINETIC_STYLE_HINT: dict[str, str] = {
     # 3D render variants
     "3d_render":          "Motion physics: 3d-render",
     "chiaroscuro_3d":     "Motion physics: 3d-render",
+    # Stop-motion and drawn 2D variants
+    "claymation":         "Motion physics: stop-motion",
+    "2d_animation":       "Motion physics: 2d-cel",
+    "western_comic":      "Motion physics: 2d-cel",
 }
 
 # Native runtime floor/ceiling for grok-video clips.
@@ -350,12 +357,48 @@ def _world_grounding_prompt(graph: NarrativeGraph) -> str:
 
 _REFERENCE_WORLD_KEYS: dict[str, tuple[str, ...]] = {
     "cast": ("era",),
+    # Location identity is authored on the graph/prompt node. Never infer it
+    # from story-specific keywords in an id or name.
     "location": ("era", "technology_level", "architecture_style"),
     "prop": ("era", "technology_level"),
-    # Frame renders receive only aesthetic world context. These fields
-    # tone palette/material/era plausibility and must not add subjects.
+    # Frame renders receive only visual/technology/set context. These fields
+    # constrain palette and material plausibility without adding subjects.
+    # architecture_style stays location-scoped so it cannot overwrite a
+    # frame's explicitly selected set.
     "frame": ("visuals", "technology_level", "architecture_style"),
 }
+
+
+def _location_world_grounding(
+    graph: NarrativeGraph,
+    location_id: str,
+    loc: object | None = None,
+    prompt_node: object | None = None,
+) -> str:
+    """Build a project-agnostic world lock from authored location fields."""
+
+    del location_id  # identity is carried by the authored node, never keyword rules
+    world = getattr(graph, "world", None)
+    node_fields = getattr(prompt_node, "world_fields", {}) if prompt_node else {}
+    if not isinstance(node_fields, dict):
+        node_fields = {}
+    parts: list[str] = []
+    for key in (
+        "era",
+        "culture",
+        "technology_level",
+        "architecture_style",
+        "world_description",
+    ):
+        value = str(
+            (getattr(loc, key, "") if loc is not None else "")
+            or node_fields.get(key)
+            or (getattr(world, key, "") if world is not None else "")
+            or ""
+        ).strip()
+        if value:
+            parts.append(f"{key.replace('_', ' ')}: {value}")
+    return "; ".join(parts)
 
 
 def _reference_world_fields(
@@ -365,11 +408,8 @@ def _reference_world_fields(
 ) -> dict[str, str]:
     """Category-specific prompt context for reference assets.
 
-    Cast references get only the era from WorldContext. Location
-    references may use era, technology level, and architecture style.
-    Prop references may use era and technology level. Media style and
-    the resolved style prefix travel with all PromptNodes, but they are
-    not treated as visible world props.
+    Cast references get only the era from WorldContext. Location fields are
+    authored data; no project-specific keyword classifier rewrites them.
     """
 
     keys = _REFERENCE_WORLD_KEYS.get(category, ())
@@ -2270,19 +2310,73 @@ def _frame_visible_cast_ids(
     ]
 
 
+def _prop_item_is_on_screen(item: Any) -> bool:
+    """True when a prop_visible entry should consume a Phase-5 image-ref slot.
+
+    Stage-1 sometimes stamps every project prop onto every frame as
+    ``screen_position=off_screen`` / ``not visible in frame`` while still
+    listing them in ``prop_ids``. Those off-screen props must not steal ref
+    slots from cast identity + location (they cause cross-scene bleed —
+    sewing props on hangar frames, oscilloscopes on market frames, etc.).
+    """
+    if item is None:
+        return True
+    screen = str(getattr(item, "screen_position", "") or "").strip().lower()
+    if screen in {"off_screen", "off-screen", "offscreen", "not_visible", "hidden"}:
+        return False
+    visibility = str(getattr(item, "visibility", "") or "").strip().lower()
+    if visibility in {"hidden", "off_screen", "off-screen", "not_visible", "none"}:
+        return False
+    spatial = " ".join(
+        str(getattr(item, k, "") or "")
+        for k in (
+            "spatial_position",
+            "condition_or_action",
+            "condition",
+            "condition_detail",
+        )
+    ).lower()
+    off_tokens = (
+        "off screen",
+        "off-screen",
+        "offscreen",
+        "not visible",
+        "not in frame",
+        "not in shot",
+        "not in the shot",
+        "unseen",
+        "off camera",
+        "off-camera",
+    )
+    if any(t in spatial for t in off_tokens):
+        return False
+    return True
+
+
 def _frame_visible_prop_ids(
     graph: NarrativeGraph,
     frame: FrameNode,
     prompt_node: FramePromptNode | None = None,
 ) -> list[str]:
+    """Prop ids that are actually on-screen for image-ref packing.
+
+    Prefer ``prop_visible`` entries that pass the on-screen gate. Only fall
+    back to bare ``prop_ids`` / prompt ``visible_prop_ids`` when no
+    ``prop_visible`` list exists (legacy graphs).
+    """
+    visible_items = list(getattr(frame, "prop_visible", []) or [])
+    if visible_items:
+        ids = [
+            str(getattr(item, "prop_id", "") or "")
+            for item in visible_items
+            if _prop_item_is_on_screen(item)
+        ]
+        return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props]
+
     ids: list[str] = []
     if prompt_node is not None:
         ids.extend(prompt_node.visible_prop_ids or [])
     ids.extend(getattr(frame, "prop_ids", []) or [])
-    ids.extend(
-        str(getattr(item, "prop_id", "") or "")
-        for item in getattr(frame, "prop_visible", []) or []
-    )
     return [prop_id for prop_id in _dedupe_prompt_paths(ids) if prop_id in graph.props]
 
 
@@ -2543,6 +2637,20 @@ def _frame_blocking_reference_enabled() -> bool:
     ).strip().lower() not in {"0", "false", "no", "off"}
 
 
+def _frame_spatial_reference_enabled() -> bool:
+    """Whether the packaged Media3D/act-frame camera plate is attached.
+
+    This is intentionally separate from the legacy directional-engine flag:
+    ``MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE`` controls the current solid-lit
+    grounding contract (default ON), while ``FRAME_BLOCKING_REFERENCE`` only
+    controls the retired blocking-render fallback.
+    """
+
+    return os.getenv(
+        "MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", "1"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+
+
 def _frame_reference_images(
     graph: NarrativeGraph,
     frame: FrameNode,
@@ -2556,25 +2664,120 @@ def _frame_reference_images(
     pov_refs: list[str] = []
     seen: set[str] = set()
 
-    # FIRST image input: the directional engine's camera-POV previs render
-    # (frames/blocking/{id}_cam.png). It is the storyboard for this exact shot —
-    # the strongest reference slot belongs to it so the model binds composition
-    # (camera position/angle + subject placement and scale) before identity and
-    # set dressing. Only a TRUE 3D capture is attached (the SVG fallback is
-    # filtered in resolve_frame_pov_reference).
+    # FIRST image input: clean native3d camera-POV previs. Strongest ref slot so the model binds
+    # composition (camera angle + subject placement) before identity + set.
     frame_id = str(getattr(frame, "frame_id", "") or "")
-    if frame_id and project_dir and _frame_blocking_reference_enabled():
+    legacy_blocking_enabled = _frame_blocking_reference_enabled()
+    spatial_reference_enabled = (
+        _frame_spatial_reference_enabled() and not legacy_blocking_enabled
+    )
+    if frame_id and project_dir and (
+        spatial_reference_enabled or legacy_blocking_enabled
+    ):
         try:
-            from pipeline.graph.directional_bridge import resolve_frame_pov_reference
+            from pathlib import Path as _Path
 
-            pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
-        except Exception:  # noqa: BLE001 - blocking render must never break assembly
-            pov_ref = None
-        if pov_ref:
-            before = len(reference_images)
-            _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
-            if len(reference_images) > before:
-                pov_refs.append(reference_images[-1])
+            _pd = _Path(project_dir)
+            _safe = "".join(
+                ch if ch.isalnum() or ch in "._-" else "_" for ch in frame_id
+            )
+
+            def _try_attach_cam_candidates() -> bool:
+                """Attach first existing cam previs; returns True if attached."""
+                nonlocal reference_images, seen, pov_refs
+                for _cand in (
+                    # Native clean conditioning plate only. Review/label plates
+                    # are deliberately never sent to the image model.
+                    _pd / "frames" / "grounding" / f"{_safe}_cam.png",
+                    _pd / "frames" / "grounding" / f"{frame_id}_cam.png",
+                ):
+                    if _cand.is_file() and _cand.stat().st_size > 2048:
+                        before = len(reference_images)
+                        _direct_prompt_add_ref(
+                            reference_images, seen, project_dir, str(_cand)
+                        )
+                        if len(reference_images) > before:
+                            pov_refs.append(reference_images[-1])
+                            return True
+                return False
+
+            # The typed act-frame pointer is the authority. Do not adopt a
+            # possibly stale on-disk PNG before its intent/solve lineage.
+            if spatial_reference_enabled:
+                try:
+                    from pipeline.spatial.act_frame import (
+                        load_act_frame,
+                        validate_act_frame_lineage,
+                    )
+
+                    _af = load_act_frame(
+                        project_dir,
+                        scene_id=str(getattr(frame, "scene_id", "") or ""),
+                        beat_id=str(
+                            getattr(frame, "parent_beat_id", None)
+                            or getattr(frame, "beat_id", None)
+                            or ""
+                        ),
+                        frame_id=frame_id,
+                        ref=getattr(frame, "act_frame", None),
+                    )
+                    _clean = (
+                        getattr(_af, "clean_pov_path", None)
+                        or getattr(_af, "pov_path", None)
+                        if _af is not None
+                        else None
+                    )
+                    if _af is not None and validate_act_frame_lineage(
+                        project_dir,
+                        _af,
+                        ref=getattr(frame, "act_frame", None),
+                    ):
+                        _clean = None
+                    if _clean:
+                        before = len(reference_images)
+                        _direct_prompt_add_ref(
+                            reference_images, seen, project_dir, _clean
+                        )
+                        if len(reference_images) > before:
+                            pov_refs.append(reference_images[-1])
+                except Exception:  # noqa: BLE001
+                    pass
+
+            # ON-DEMAND solid-lit previs: many runs never wrote frames/grounding
+            # (or only wrote location rough grids). Without a cam plate the model
+            # never sees placement/camera — regenerate one frame of native
+            # grounding then re-attach. Phase 5's native gate determines whether
+            # a failure is blocking; assembly itself remains side-effect safe.
+            if not pov_refs and spatial_reference_enabled:
+                try:
+                    from pipeline.spatial.grounding_pipeline import run_native_grounding
+
+                    run_native_grounding(
+                        project_dir,
+                        graph=graph,
+                        frame_ids=[frame_id],
+                        save_graph=False,
+                        max_frames=0,
+                    )
+                    _try_attach_cam_candidates()
+                except Exception:  # noqa: BLE001
+                    pass
+        except Exception:  # noqa: BLE001 - grounding ref must never break assembly
+            pass
+
+        # Optional: live directional blocking render when explicitly enabled.
+        if not pov_refs and legacy_blocking_enabled:
+            try:
+                from pipeline.graph.directional_bridge import resolve_frame_pov_reference
+
+                pov_ref = resolve_frame_pov_reference(graph, frame_id, Path(project_dir))
+            except Exception:  # noqa: BLE001 - blocking render must never break assembly
+                pov_ref = None
+            if pov_ref:
+                before = len(reference_images)
+                _direct_prompt_add_ref(reference_images, seen, project_dir, pov_ref)
+                if len(reference_images) > before:
+                    pov_refs.append(reference_images[-1])
 
     for cast_id in _frame_visible_cast_ids(graph, frame, prompt_node):
         visible_item = next(
@@ -2683,14 +2886,19 @@ def _frame_reference_images(
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
 
-    # IMAGE-INPUT ORDER: LOCATION first (image #1) so the room is the DOMINANT
-    # conditioning signal and the background reflects the canonical location;
-    # then any previs, then cast, then props. With MORPHEUSWIRE_FRAME_BLOCKING_
-    # REFERENCE=0 the previs is absent and LOCATION is literally image #1. The
-    # per-ref text legend still names each role, so binding stays reliable.
+    # IMAGE-INPUT ORDER (northstar Stage-4 contract, mirrored by the send
+    # layer in pipeline/handlers/reference_pack.py so the legend numbering
+    # below matches what actually ships):
+    #   1) camera POV previs (angle + layout lock)
+    #   2) location cardinal stills (set identity/materials — never override
+    #      a present cam previs' solved camera)
+    #   3) cast identity refs
+    #   4) prop identity refs
+    # When no previs exists, location/cast/prop still attach; location is never
+    # promoted ahead of a present cam previs. Legend names each role.
     _ordered: list[str] = []
     _oseen: set[str] = set()
-    for _group in (location_refs, pov_refs, cast_refs, prop_refs):
+    for _group in (pov_refs, location_refs, cast_refs, prop_refs):
         for _r in _group:
             if _r not in _oseen:
                 _oseen.add(_r)
@@ -2725,15 +2933,11 @@ def _frame_reference_legend_lines(
     for i, ref in enumerate(reference_images, start=1):
         if ref in pov:
             lines.append(
-                f"image {i} — CAMERA BLOCKING SCHEMATIC of THIS exact shot: a low-"
-                "fidelity 3D previs of the same location from this frame's camera. "
-                "It is the storyboard: match its camera position, camera angle, and "
-                "each subject's position and size in frame EXACTLY. The COLOR KEY "
-                "table in its top-right corner identifies each figure's body color "
-                "and the universal limb tints (cyan = the figure's LEFT side, orange "
-                "= RIGHT side) — use it to read poses, then ignore it. Geometry "
-                "guidance ONLY — take no colors, materials, lighting, or style from "
-                "it, and never depict the key or any schematic colors."
+                f"image {i} — CLEAN NATIVE 3D PREVIS of THIS exact shot: match its "
+                "camera position, lens angle, architecture, figure silhouettes, "
+                "subject scale, and prop placement EXACTLY. It is text-free neutral "
+                "massing and supplies geometry only; take final identity, materials, "
+                "wardrobe, lighting, and style from the following references/prompt."
             )
         elif ref in cast:
             name = ""
@@ -3076,26 +3280,12 @@ def _frame_color_key_lines(
     the attached calculator/blocking renders to its named subject
     (``Mei = blue; Lin = crimson; Go Board = sage``).
 
-    Additive + fail-safe: returns ``[]`` (so the section is dropped and the legacy
-    prompt is unchanged) when the frame has no ``scene_intent``, no registry is on
-    disk, or nothing visible is registered. Never raises.
+    The color-key legend was sourced from the legacy ``scene_identity.json``
+    registry, which was written only by the retired manifest phases. With that
+    lineage removed there is no registry on disk, so this section is always
+    dropped and the prompt is unchanged. Never raises.
     """
-    if getattr(frame, "scene_intent", None) is None or not project_dir:
-        return []
-    try:
-        from pipeline.graph.color_index import color_key_line
-        from pipeline.manifest_language import load_scene_identity_sidecar
-
-        registry = load_scene_identity_sidecar(Path(project_dir))
-        if not registry:
-            return []
-        # Cast first, then props/set objects — same family ordering the registry
-        # assigns colors in, so the legend reads consistently.
-        visible_ids = list(visible_cast_ids or []) + list(visible_prop_ids or [])
-        line = color_key_line(registry, visible_ids)
-    except Exception:  # noqa: BLE001 - color key never breaks prompt assembly
-        return []
-    return [line] if line else []
+    return []
 
 
 def _assemble_image_prompt_from_frame_prompt_node(
@@ -3104,8 +3294,12 @@ def _assemble_image_prompt_from_frame_prompt_node(
     project_dir: str | Path | None,
 ) -> dict | None:
     prompt_node = _prompt_node_for_frame(graph, frame_id)
-    frame = getattr(prompt_node, "frame", None) if prompt_node is not None else None
-    frame = frame or graph.frames.get(frame_id)
+    # Prefer graph.frames as authoritative. Nested prompt_node.frame is often a
+    # Stage-1 snapshot that still lists every project prop as off_screen/on-body;
+    # using it for ref packing reintroduces cross-scene prop flood after repairs.
+    frame = graph.frames.get(frame_id)
+    if frame is None and prompt_node is not None:
+        frame = getattr(prompt_node, "frame", None)
     if frame is None:
         return None
 
@@ -3158,77 +3352,12 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
-    # FRAME EDIT MODE (env-gated MORPHEUSWIRE_FRAME_EDIT_MODE): collapse the full
-    # instruction preset to a single img2img edit directive — edit the grounding /
-    # previs image in place, keep its pose + camera, make it cinematic, no labels.
-    # The WORLD-LOCKED clause is retained (it is the only thing binding the output
-    # to the LOCATION reference — without it the model reinvents the room per frame).
-    hidden_instruction = (
-        "[edit image, maintain original pose and camera angle, render only the "
-        "figures shown (do not add, remove, or duplicate people; treat tall "
-        "screens or props as set dressing, not people). The attached LOCATION "
-        "reference image IS the canonical background: preserve its architecture, "
-        "walls, windows, doors, furniture, materials, colour palette, and lighting "
-        "EXACTLY — do not invent, add, remove, move, or redesign any part of the "
-        "environment, and never substitute a different room; the camera only views "
-        "that same established space from its stated angle. Transform into a "
-        "cinematic shot from the demonstrated composition, no labelling]"
-    ) if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes") else (
-        "{All text inside this bracket is hidden instructional context. Obey these "
-        "numbered rules:\n"
-        + (
-            # A contract-declared match cut suspends mandatory variation: the
-            # vocabulary always had prior_frame_relation=match_cut, but this
-            # rule never honored it — deliberate locked-off/match-cut
-            # sequences were impossible.
-            "1. CAMERA — DELIBERATE MATCH CUT: this frame intentionally holds "
-            "the previous frame's camera setup. Reproduce the prior camera "
-            "position, angle, and shot size as closely as the new action "
-            "allows; change ONLY the subject action, expression, and stated "
-            "frame changes. Do not introduce a new angle or shot size.\n"
-            if str(getattr(frame, "prior_frame_relation", "") or "").strip().lower() == "match_cut"
-            else
-            "1. CAMERA — MANDATORY VARIATION: this frame MUST be shot from a clearly "
-            "different camera setup than the previous frame (the last image input, when "
-            "present): change BOTH the angle (e.g., low angle, high angle, over-the-"
-            "shoulder, profile, three-quarter, reverse) AND the shot size or focal plane "
-            "(e.g., wide establishing, medium, close-up, shallow depth of field). Never "
-            "reproduce the previous frame's composition, framing, or camera position; "
-            "when no previous frame is provided, choose the most cinematic setup for "
-            "this frame's action. "
-            "Choose the coverage that best serves this frame's action, with cinematic "
-            "depth and foreground/background layering.\n"
-        )
-        + "2. WORLD — LOCKED: the provided LOCATION reference image IS the canonical "
-        "background for this frame: it is authoritative, not a suggestion. Reproduce "
-        "that same place faithfully — preserve its room geometry, walls, windows, "
-        "doors, built structures, furniture, materials, surfaces, color palette, and "
-        "lighting. Do NOT invent, swap, or redesign the environment, and do NOT "
-        "substitute a different room. The new camera views that same established "
-        "space from its new angle.\n"
-        "3. CAST — LOCKED: Entity Context is provided with cast images textually "
-        "tagged to identify cast visually by name. Preserve each cast member's "
-        "likeness, wardrobe, and identity exactly; you may re-pose, re-angle, "
-        "translate, or omit cast members (any angle view or lack of view) to serve "
-        "the new camera, but keep them inside and consistent with the authoritative "
-        "background.\n"
-        "4. PREVIS — THE STORYBOARD: when the FIRST image input is a low-fidelity "
-        "3D blocking schematic (colored blocks, labeled walls, capsule figures), it "
-        "previsualizes THIS exact shot. Construct the image on its skeleton: same "
-        "camera position, same camera angle, and each labeled subject at the same "
-        "position and scale in frame. It is geometry-only guidance — take no "
-        "colors, materials, lighting, or rendering style from it, and never depict "
-        "the schematic itself.\n"
-        "5. The stated cast/item positions are positional/spatial guidance in world "
-        "space, not screen space: with a new camera they may land differently in "
-        "frame; adjust placement for natural, physically plausible composition "
-        "WITHOUT altering the surrounding environment.\n"
-        "6. New image output must never feature reference-image name tags, "
-        "subtitles, captions, watermarks, broken physics, unsupported weight, or "
-        "inconsistent depth. For any television, document, phone, tablet, or visual "
-        "display, ensure it faces a plausible direction; its face need not directly "
-        "face the camera and its content may be skewed or obstructed by the framing}"
-    )
+    # Product frame_handler (spatial-off default): single hidden-instruction
+    # lead from Morpheuswire.io.md / R_templates/frame_no_spatial.md. Optional
+    # MORPHEUSWIRE_FRAME_EDIT_MODE collapses to an img2img pose-lock edit.
+    from pipeline.frame_prompt_preset import frame_still_hidden_instruction
+
+    hidden_instruction = frame_still_hidden_instruction()
     # frame.shot_description is emitted exactly ONCE, under the "DRIVING SHOT
     # DESCRIPTION" frame_field below. It used to ALSO be appended here as a bare
     # lead line, duplicating the entire shot directive in every frame prompt.
@@ -4266,7 +4395,11 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             ]
             if _clean(part)
         )
-    world_grounding = _reference_world_prompt(graph, "location", prompt_node)
+    # Project-agnostic world lock. Authored location fields take precedence over
+    # global context so one location cannot overwrite another location's set.
+    world_grounding = _location_world_grounding(
+        graph, location_id, loc=loc, prompt_node=prompt_node
+    )
 
     parts = [
         style_prefix + "Cinematic wide establishing shot.",
@@ -4279,10 +4412,18 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             "render the sublocation itself as the active reference, not a broad root-location overview."
         )
     if world_grounding:
-        parts.append("World and period lock: " + world_grounding + ". Use only these world fields as environmental production-design constraints.")
+        parts.append(
+            "World and period lock (domain-isolated for THIS location only): "
+            + world_grounding
+            + ". Prefer location structures/appearance over global world hybrid styles."
+        )
+    # Note: location grids are generated as a multi-cell directional composite by
+    # LocationGridHandler + build_grid_prompt — do NOT ban split panels here
+    # (that used to strip multi-view detail). Still no cast presence.
     parts.append(
-        "Single coherent reference image only. No split panels, no labels, no collage, "
-        "no character presence. Environmental focus with production-design clarity."
+        "Environmental location reference only — no characters, no cast, no dialogue "
+        "bubbles. Rich architectural and set-dressing detail; production-design clarity. "
+        "Do not invent a different planet, ship class, or era than this location's lock."
     )
 
     # Direction descriptions remain textual spatial anchors for downstream frame prompts.
@@ -4366,6 +4507,37 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
             cardinal_views[attr] = value
     if cardinal_views:
         payload["cardinal_views"] = cardinal_views
+    spatial_construct = getattr(loc, "spatial_construct", None)
+    if spatial_construct is not None:
+        try:
+            payload["spatial_construct"] = (
+                spatial_construct.model_dump(mode="json")
+                if hasattr(spatial_construct, "model_dump")
+                else dict(spatial_construct)
+            )
+        except Exception:  # noqa: BLE001
+            pass
+    # Seed for packaged Media3D when no authored Floorplan is available. Use
+    # only graph/prompt-node fields; project-specific keyword rewrites are not
+    # portable across arbitrary input stories.
+    location_world_fields = _reference_world_fields(graph, "location", prompt_node)
+    seed_arch = _clean(
+        getattr(loc, "architecture_style", None)
+        or location_world_fields.get("architecture_style")
+        or ""
+    )
+    payload["location_seed"] = {
+        "location_id": location_id,
+        "name": _clean(loc.name) or location_id,
+        "description": _clean(loc.description),
+        "structures": _clean(loc.structures),
+        "architecture_style": seed_arch,
+        "appearance": _clean(loc.appearance),
+        "northfacing": _clean(loc.northfacing),
+        "southfacing": _clean(loc.southfacing),
+        "eastfacing": _clean(loc.eastfacing),
+        "westfacing": _clean(loc.westfacing),
+    }
 
     from pipeline.graph.directional import scene_construction_bypassed
 

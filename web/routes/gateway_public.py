@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 
 # Manifest builders + asset URL resolvers moved to web.demo_manifest_service
-# per the B.4 follow-up of docs/CLEANUP_PLAN.md. This module retains the
+# per the current service-boundary contract. This module retains the
 # four route handlers + registration. Re-export everything gateway_app.py
 # and tests pull off the gateway_public namespace.
 from web.demo_manifest_service import (

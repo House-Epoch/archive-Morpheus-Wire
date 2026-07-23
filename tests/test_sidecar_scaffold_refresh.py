@@ -43,6 +43,8 @@ class FakeLogger:
 
 @pytest.mark.asyncio
 async def test_refresh_project_scaffold_skips_local_single_project_without_owner(tmp_path: Path) -> None:
+    """Flat layout (project dir directly under projects_root) + no owner id
+    is a local run with nothing to refresh from — keep the historical skip."""
     persistence = FakeAssetsPersistence()
     overlays: list[tuple[str, Any, Path]] = []
 
@@ -59,6 +61,44 @@ async def test_refresh_project_scaffold_skips_local_single_project_without_owner
 
     assert persistence.hydrates == []
     assert overlays == []
+
+
+@pytest.mark.asyncio
+async def test_refresh_project_scaffold_proceeds_for_per_user_layout_without_owner_env(tmp_path: Path) -> None:
+    """Hosted spawn whose MORPHEUSWIRE_OWNER_USER_ID env went missing: the
+    per-user layout (parent dir is the owner) identifies the hosted case, and
+    hydration only needs the parent root — silently skipping left workspace
+    reads permanently stale on multi-pod deploys."""
+    persistence = FakeAssetsPersistence()
+    logger = FakeLogger()
+    overlays: list[tuple[str, Any, Path]] = []
+    project_dir = tmp_path / "user_1" / "project_1"
+
+    async def overlay(*args: Any) -> None:
+        overlays.append(args)
+
+    await refresh_project_scaffold(
+        "project_1",
+        state=ScaffoldRefreshState(),
+        single_project_dir=project_dir,
+        spawn_owner_user_id="",
+        projects_root=tmp_path,
+        get_assets_persistence=lambda _client: persistence,
+        http_client=object(),
+        overlay_asset_index_onto_local_graph=overlay,
+        logger=logger,
+    )
+
+    assert persistence.hydrates == [
+        {
+            "project_id": "project_1",
+            "projects_root": project_dir.parent,
+            "scaffold_only": True,
+            "force_refresh": True,
+        }
+    ]
+    assert overlays == [("project_1", persistence, project_dir.parent)]
+    assert logger.warnings[0]["kwargs"]["extra"]["event"] == "scaffold_refresh_missing_owner"
 
 
 @pytest.mark.asyncio

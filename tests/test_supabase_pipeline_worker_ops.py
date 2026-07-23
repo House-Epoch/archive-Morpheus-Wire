@@ -1,10 +1,85 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
 from workers import supabase_pipeline_worker as worker
+
+
+def test_utc_file_stamp_is_safe_for_windows_filenames() -> None:
+    stamp = worker._utc_file_stamp()
+
+    assert not set('<>:"/\\|?*').intersection(stamp)
+    datetime.strptime(stamp, "%Y%m%dT%H%M%S%fZ")
+
+
+@pytest.mark.asyncio
+async def test_completed_project_listing_sync_uses_canonical_workspace_status(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / "project_manifest.json").write_text(
+        '{"phases": {}}',
+        encoding="utf-8",
+    )
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict]] = []
+
+        async def update_user_project_listing_fields(self, project_id: str, fields: dict) -> None:
+            self.calls.append((project_id, fields))
+
+    monkeypatch.setattr(
+        worker,
+        "_status_from_phase_files",
+        lambda _project_dir, _manifest: ("entity_review", 42),
+    )
+    persistence = FakePersistence()
+
+    fields = await worker._sync_completed_project_listing(
+        persistence,
+        "project-a",
+        tmp_path,
+    )
+
+    assert fields == {"status": "entity_review", "progress": 42}
+    assert persistence.calls == [("project-a", fields)]
+
+
+def test_stderr_signature_normalizes_model_values_but_preserves_error_shape() -> None:
+    first_attempt = [
+        "phase2_frame_contract response violates JSON Schema at "
+        "$.composition.blocking: 'Courier braces against the door while Mara "
+        "crosses behind him into the deep plane' is too long",
+        "phase2_scene_construct response violates JSON Schema at "
+        "$.levels[0].topology.barriers[0].x1: -1.273 is less than the minimum "
+        "of -1.0",
+    ]
+    second_attempt = [
+        "phase2_frame_contract response violates JSON Schema at "
+        "$.composition.blocking: 'Mara reaches the console while the courier "
+        "turns toward a warning light in the foreground' is too long",
+        "phase2_scene_construct response violates JSON Schema at "
+        "$.levels[0].topology.barriers[0].x1: -1.846 is less than the minimum "
+        "of -1.0",
+    ]
+
+    signature = worker._compute_stderr_signature(first_attempt)
+
+    assert signature
+    assert signature == worker._compute_stderr_signature(second_attempt)
+    assert signature != worker._compute_stderr_signature(
+        [
+            first_attempt[0].replace("$.composition.blocking", "$.composition.grouping"),
+            first_attempt[1],
+        ]
+    )
+    assert signature != worker._compute_stderr_signature(
+        [first_attempt[0].replace("is too long", "is too short"), first_attempt[1]]
+    )
 
 
 def test_queue_heartbeat_stats_counts_slots_backoff_and_wait() -> None:
@@ -144,3 +219,51 @@ async def test_worker_lifecycle_event_persists_success_milestone() -> None:
             "owner_email": "owner@example.test",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_hosted_stage2_begin_uses_atomic_rpc_and_content_input_hash(
+    tmp_path: Path,
+) -> None:
+    creative = tmp_path / "creative_output"
+    creative.mkdir()
+    (creative / "outline_skeleton.md").write_text("outline\n", encoding="utf-8")
+    (creative / "manifest.md").write_text("manifest\n", encoding="utf-8")
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict]] = []
+
+        async def rpc(self, name: str, payload: dict):
+            self.calls.append((name, payload))
+            return {
+                "run_id": payload["p_run_id"],
+                "lease_token": "00000000-0000-0000-0000-000000000099",
+                "fence_version": 1,
+                "contract_hash": payload["p_contract_hash"],
+            }
+
+    persistence = FakePersistence()
+    job_id = "00000000-0000-0000-0000-000000000012"
+    first = await worker._begin_hosted_stage2_transaction(
+        persistence,
+        job={"id": job_id},
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="stage-2",
+    )
+    first_hash = persistence.calls[-1][1]["p_input_hash"]
+
+    (creative / "manifest.md").write_text("manifest changed\n", encoding="utf-8")
+    await worker._begin_hosted_stage2_transaction(
+        persistence,
+        job={"id": job_id},
+        project_dir=tmp_path,
+        project_id="project-a",
+        job_key="stage-2",
+    )
+    second_hash = persistence.calls[-1][1]["p_input_hash"]
+
+    assert first["run_id"] == job_id
+    assert all(name == "morpheuswire_begin_stage" for name, _ in persistence.calls)
+    assert first_hash != second_hash

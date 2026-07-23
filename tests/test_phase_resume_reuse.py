@@ -148,8 +148,43 @@ def _write_phase2_node_rep_outputs(base: Path) -> None:
                         "shot_type_sensitivities": [],
                         "cast_bundles": [],
                         "prop_bundles": [],
+                        "camera_intent": {
+                            "mode": "global",
+                            "x": 0.5,
+                            "z": -0.5,
+                            "facing": "north",
+                        },
                     }
                 ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    (creative / "room_intent.json").write_text(
+        json.dumps(
+            {
+                "loc_test": {
+                    "grid_width": 8.0,
+                    "grid_depth": 8.0,
+                    "walls": [],
+                    "objects": [],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (creative / "frame_intent.json").write_text(
+        json.dumps(
+            {
+                "frame_001": {
+                    "placements": [],
+                    "camera": {
+                        "mode": "global",
+                        "x": 0.5,
+                        "z": -0.5,
+                        "facing": "north",
+                    },
+                }
             }
         ),
         encoding="utf-8",
