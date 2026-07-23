@@ -1,8 +1,8 @@
 {
   "schema_version": 5,
   "revision": 1,
-  "content_hash": "a1f4f1a27b485ea442cad4d1df666363e989a877285d209a8b84e92a3f6f08d7",
-  "authoring_hash": "7b4403a3bc3fc0feee11d23dc792bddd55ae4020964aeb4567272b9e4f7c6fcd",
+  "content_hash": "4ec51565d7e7d084677d54bbd1de1f9f25e6622f55e3f91db37427996f45d581",
+  "authoring_hash": "d2ba6ad44a6d7c9d2ba8e546043f3b63d20f1da92db8e76d1cc2b4d1f61467c8",
   "project": {
     "project_id": "testbed_hash-stability-fixture",
     "title": "Pipeline Testbed Smoke",
@@ -201,6 +201,7 @@
       "cast_id": "cast_mara",
       "name": "Mara",
       "tier": "key",
+      "species": "",
       "age": "adult",
       "genotype": {
         "gender": "woman",
@@ -216,6 +217,7 @@
       "states": [
         {
           "state_id": "base",
+          "age_id": "",
           "label": "base",
           "description": "Mara's base appearance.",
           "trigger": "scene start",
@@ -231,6 +233,7 @@
           "reference_artifact_ids": []
         }
       ],
+      "age_ids": [],
       "source_spans": [
         {
           "document_id": "source_2ea3ecb43ef7686b",
@@ -250,6 +253,7 @@
       ]
     }
   ],
+  "ages": [],
   "locations": [
     {
       "location_id": "loc_observatory",
@@ -606,6 +610,7 @@
       "states": [
         {
           "state_id": "base",
+          "age_id": "",
           "label": "base",
           "description": "",
           "trigger": "scene start",
@@ -688,6 +693,7 @@
         {
           "entity_id": "cast_mara",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         }
       ],
@@ -695,6 +701,7 @@
         {
           "entity_id": "prop_lantern",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         }
       ],
@@ -774,7 +781,12 @@
         ],
         "framing_notes": "mechanical 2x4 cell 0,0"
       },
+      "source_frame_id": "",
+      "source_event_id": "",
+      "source_ordinal": null,
+      "previous_frame_id": "",
       "location_id": "loc_observatory",
+      "sublocation_id": "",
       "visible_entity_ids": [
         "cast_mara",
         "prop_lantern"
@@ -783,14 +795,24 @@
         {
           "entity_id": "cast_mara",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         },
         {
           "entity_id": "prop_lantern",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         }
       ],
+      "authored_camera": {
+        "angle": "",
+        "focus": "",
+        "focal_length": ""
+      },
+      "cast_blocking": [],
+      "prop_blocking": [],
+      "time_of_day_note": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -887,7 +909,12 @@
         ],
         "framing_notes": "mechanical 2x4 cell 0,1"
       },
+      "source_frame_id": "",
+      "source_event_id": "",
+      "source_ordinal": null,
+      "previous_frame_id": "",
       "location_id": "loc_observatory",
+      "sublocation_id": "",
       "visible_entity_ids": [
         "cast_mara",
         "prop_lantern"
@@ -896,14 +923,24 @@
         {
           "entity_id": "cast_mara",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         },
         {
           "entity_id": "prop_lantern",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         }
       ],
+      "authored_camera": {
+        "angle": "",
+        "focus": "",
+        "focal_length": ""
+      },
+      "cast_blocking": [],
+      "prop_blocking": [],
+      "time_of_day_note": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1000,7 +1037,12 @@
         ],
         "framing_notes": "mechanical 2x4 cell 0,2"
       },
+      "source_frame_id": "",
+      "source_event_id": "",
+      "source_ordinal": null,
+      "previous_frame_id": "",
       "location_id": "loc_observatory",
+      "sublocation_id": "",
       "visible_entity_ids": [
         "cast_mara",
         "prop_lantern"
@@ -1009,14 +1051,24 @@
         {
           "entity_id": "cast_mara",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         },
         {
           "entity_id": "prop_lantern",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         }
       ],
+      "authored_camera": {
+        "angle": "",
+        "focus": "",
+        "focal_length": ""
+      },
+      "cast_blocking": [],
+      "prop_blocking": [],
+      "time_of_day_note": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1113,7 +1165,12 @@
         ],
         "framing_notes": "mechanical 2x4 cell 0,3"
       },
+      "source_frame_id": "",
+      "source_event_id": "",
+      "source_ordinal": null,
+      "previous_frame_id": "",
       "location_id": "loc_observatory",
+      "sublocation_id": "",
       "visible_entity_ids": [
         "cast_mara",
         "prop_lantern"
@@ -1122,14 +1179,24 @@
         {
           "entity_id": "cast_mara",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         },
         {
           "entity_id": "prop_lantern",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         }
       ],
+      "authored_camera": {
+        "angle": "",
+        "focus": "",
+        "focal_length": ""
+      },
+      "cast_blocking": [],
+      "prop_blocking": [],
+      "time_of_day_note": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1226,7 +1293,12 @@
         ],
         "framing_notes": "mechanical 2x4 cell 1,0"
       },
+      "source_frame_id": "",
+      "source_event_id": "",
+      "source_ordinal": null,
+      "previous_frame_id": "",
       "location_id": "loc_observatory",
+      "sublocation_id": "",
       "visible_entity_ids": [
         "cast_mara",
         "prop_lantern"
@@ -1235,14 +1307,24 @@
         {
           "entity_id": "cast_mara",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         },
         {
           "entity_id": "prop_lantern",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         }
       ],
+      "authored_camera": {
+        "angle": "",
+        "focus": "",
+        "focal_length": ""
+      },
+      "cast_blocking": [],
+      "prop_blocking": [],
+      "time_of_day_note": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1338,7 +1420,12 @@
         ],
         "framing_notes": "mechanical 2x4 cell 1,1"
       },
+      "source_frame_id": "",
+      "source_event_id": "",
+      "source_ordinal": null,
+      "previous_frame_id": "",
       "location_id": "loc_observatory",
+      "sublocation_id": "",
       "visible_entity_ids": [
         "cast_mara",
         "prop_lantern"
@@ -1347,14 +1434,24 @@
         {
           "entity_id": "cast_mara",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         },
         {
           "entity_id": "prop_lantern",
           "state_id": "base",
+          "age_id": "",
           "base_reset": false
         }
       ],
+      "authored_camera": {
+        "angle": "",
+        "focus": "",
+        "focal_length": ""
+      },
+      "cast_blocking": [],
+      "prop_blocking": [],
+      "time_of_day_note": "",
       "annotations": [
         {
           "entity_id": "cast_mara",

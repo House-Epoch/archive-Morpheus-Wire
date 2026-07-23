@@ -78,11 +78,19 @@ def test_stage1_translates_fixture_counts_exactly() -> None:
 
     lila = next(item for item in graph.cast if item.cast_id == "cast_1")
     assert lila.name == "Lila Chen"
-    assert lila.age  # world ages[].label / years surface on CastNode.age
+    assert lila.age  # display summary of primary age
+    # Identity on cast; ages are first-class nodes edged via cast_id.
+    assert lila.age_ids
+    assert graph.ages
+    lila_ages = [age for age in graph.ages if age.cast_id == "cast_1"]
+    assert lila_ages
+    assert lila_ages[0].source_age_id == "age_1"
+    assert lila_ages[0].states and lila_ages[0].states[0].state_id == "state_1"
+    assert lila_ages[0].states[0].label == "everyday cartographer"
+    assert lila_ages[0].states[0].wardrobe["top"].startswith("olive green")
+    # Compatibility mirror still flattens states onto cast for older render paths.
     assert lila.states and lila.states[0].state_id == "state_1"
     assert lila.states[0].age_id == "age_1"
-    assert lila.states[0].label == "everyday cartographer"
-    assert lila.states[0].wardrobe["top"].startswith("olive green")
 
     compass = graph.props[0]
     assert compass.prop_id == "prop_1"
@@ -234,9 +242,17 @@ def test_translated_graph_passes_evidence_phase_checks(tmp_path: Path) -> None:
 
     stage4 = translate_stage4(FIXTURE_SANDBOX, stage3)
     assert len(stage4.frames) == 3
+    # Single SA event frames — never synthesize six-camera mechanical slots.
     assert all(frame.camera is None for frame in stage4.frames)
     assert all(frame.camera_ordinal is None for frame in stage4.frames)
     assert all(frame.image_prompt for frame in stage4.frames)
+    assert any(frame.authored_camera.angle for frame in stage4.frames)
+    assert any(frame.cast_blocking for frame in stage4.frames)
+    first = stage4.frames[0]
+    assert first.cast_blocking
+    assert first.cast_blocking[0].cast_id.startswith("cast_")
+    assert first.cast_blocking[0].ground_depth or first.cast_blocking[0].action
+    assert first.time_of_day_note
     write_graph(project_dir, stage4)
     checks = validate_phase(project_dir, 4)
     failed = [item for item in checks if item["status"] != "passed"]

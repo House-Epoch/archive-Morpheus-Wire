@@ -1782,6 +1782,12 @@ class EnsemblePipeline:
         self._ensure_project_cover_at_frame_generation_start()
         graph = self._graph()
         degraded_spatial = graph.spatial_world.status == "failed"
+        # Six-camera ensemble is a Spatial previz feature only. On spatial
+        # bypass / failed spatial, author one editorial frame per beat from
+        # prose (never invent six mechanical cameras).
+        use_six_camera = (
+            not degraded_spatial and graph.spatial_world.status == "built"
+        )
         locations = {item.location_id: item for item in graph.locations}
         frames: list[FrameNode] = []
         updated_beats: list[BeatNode] = []
@@ -1795,12 +1801,67 @@ class EnsemblePipeline:
                     ]
                 )
             )
-            candidates = solve_six_camera_ensemble(beat.beat_id, entity_ids=entity_ids)
+            if use_six_camera:
+                candidates = solve_six_camera_ensemble(beat.beat_id, entity_ids=entity_ids)
+            else:
+                candidates = ()
             beat_frames: list[FrameNode] = []
-            location = locations[beat.location_id]
+            location = locations.get(beat.location_id) or (
+                graph.locations[0] if graph.locations else None
+            )
             performance_detail = "; ".join(
                 f"{item.cast_id}: {item.note}" for item in beat.performance
             )
+            if not use_six_camera:
+                # Single-frame bypass path (product frame_handler cardinality).
+                frame_id = f"frame_{beat.beat_id}_01"
+                location_name = location.name if location else ""
+                location_desc = location.description if location else ""
+                frame = FrameNode(
+                    frame_id=frame_id,
+                    beat_id=beat.beat_id,
+                    scene_id=beat.scene_id,
+                    camera_ordinal=None,
+                    camera=None,
+                    source_ordinal=1,
+                    location_id=beat.location_id,
+                    sublocation_id=beat.sublocation_id,
+                    visible_entity_ids=entity_ids,
+                    bound_states=[*beat.cast_states, *beat.prop_states],
+                    image_prompt=(
+                        f"{graph.project.media_style_prefix} {beat.initial_action} "
+                        f"Then: {beat.resolving_action}. "
+                        f"{location_name}: {location_desc}. "
+                        f"Performance: {performance_detail or 'follow the beat action'}."
+                    ).strip(),
+                )
+                beat_frames.append(frame)
+                frames.append(frame)
+                selections = (
+                    [
+                        TimelineFrameSelection(
+                            frame_id=frame.frame_id,
+                            duration_seconds=min(15.0, max(1.0, beat.duration_target / 2)),
+                        )
+                    ]
+                    if auto_curate_timeline
+                    else []
+                )
+                updated_beats.append(
+                    beat.model_copy(
+                        update={
+                            "timeline_slot": TimelineSlot(
+                                frames=selections,
+                                frame_ids=[frame.frame_id],
+                            )
+                        }
+                    )
+                )
+                continue
+            if location is None:
+                raise SpatialContractError(
+                    f"Phase 4 requires a location for beat {beat.beat_id}"
+                )
             for candidate in candidates:
                 selected = select_location_views(
                     candidate.role,

@@ -907,6 +907,59 @@ def _build_entities(project_dir: Path, manifest: dict[str, Any]) -> list[dict[st
         )
         seen_ids.add(("cast", cast_id))
 
+    # First-class cast ages (edged from cast; states hang on age).
+    graph_ages = _graph_registry(graph, "ages")
+    for age_id, age_item in graph_ages.items():
+        if ("cast_age", age_id) in seen_ids:
+            continue
+        parent_cast = str(age_item.get("cast_id") or age_item.get("parent_cast_id") or "")
+        parent_name = (
+            age_item.get("parent_name")
+            or (graph_cast.get(parent_cast) or {}).get("display_name")
+            or (graph_cast.get(parent_cast) or {}).get("name")
+            or parent_cast
+        )
+        label = str(age_item.get("label") or age_item.get("source_age_id") or age_id)
+        years = str(age_item.get("years") or "").strip()
+        display = str(age_item.get("display_name") or age_item.get("name") or "")
+        if not display:
+            display = f"{parent_name} · {label}" + (f" ({years})" if years else "")
+        media = str(
+            age_item.get("media_path")
+            or age_item.get("image_path")
+            or age_item.get("storage_object_path")
+            or ""
+        ).strip()
+        entities.append(
+            {
+                "id": age_id,
+                "type": "cast_age",
+                "parentId": parent_cast,
+                "name": display,
+                "description": age_item.get("description") or "",
+                "storySummary": f"Age of {parent_name}: {label}"
+                + (f", {years}" if years else ""),
+                "imageUrl": _project_file_url(project_dir, media) if media else None,
+                "status": "complete" if media and _asset_available(project_dir, media, media) else "pending",
+                "stateVariants": _build_cast_state_variants(
+                    project_dir,
+                    parent_cast or age_id,
+                    {
+                        "state_variants": age_item.get("state_variants") or {},
+                        "composite_path": media,
+                        "storage_object_path": media,
+                    },
+                ),
+                "metadata": {
+                    **age_item,
+                    "parent_cast_id": parent_cast,
+                    "source_age_id": age_item.get("source_age_id") or "",
+                    "species": (graph_cast.get(parent_cast) or {}).get("species") or "",
+                },
+            }
+        )
+        seen_ids.add(("cast_age", age_id))
+
     graph_locations = _graph_registry(graph, "locations")
     for item in manifest.get("locations") or []:
         location_id = item.get("locationId")

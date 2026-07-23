@@ -6,9 +6,16 @@ import json
 from pathlib import Path
 
 from media.paths import cast_state_variant_rel, cast_variant_path
-from pipeline.graph.v5.models import CastNode, EntityState, EntityStateBinding, NarrativeGraphV5, ProjectNode
+from pipeline.graph.v5.models import (
+    CastAgeNode,
+    CastNode,
+    EntityState,
+    EntityStateBinding,
+    NarrativeGraphV5,
+    ProjectNode,
+)
 from pipeline.storyatom.translate import (
-    _cast_nodes,
+    _cast_and_age_nodes,
     _merge_cast_age_states,
     _state_display_name,
     _world_age_display,
@@ -91,12 +98,18 @@ def test_cast_nodes_from_sa_example_shape_name_only_states() -> None:
         ]
     }
     entities = {"cast": {"cast_1": example}}
-    nodes = _cast_nodes(world, entities)
+    nodes, ages = _cast_and_age_nodes(world, entities)
     assert len(nodes) == 1
     cast = nodes[0]
     assert cast.age == "32"
+    assert cast.age_ids
+    assert len(ages) == 1
+    assert ages[0].cast_id == "cast_1"
+    assert ages[0].source_age_id == "age_1"
+    assert [state.state_id for state in ages[0].states] == ["state_on_duty", "state_home"]
+    assert all(state.age_id == "age_1" for state in ages[0].states)
+    # Compatibility flat mirror on cast
     assert [state.state_id for state in cast.states] == ["state_on_duty", "state_home"]
-    assert all(state.age_id == "age_1" for state in cast.states)
     assert cast.states[0].label == "on duty"
     assert cast.states[1].label == "at home"
     assert "charcoal sweater" in cast.states[0].wardrobe.get("top", "")
@@ -114,41 +127,57 @@ def test_cast_state_variant_rel_splits_age_and_state() -> None:
 
 
 def test_workspace_projects_age_variants_and_human_labels() -> None:
+    on_duty = EntityState(
+        state_id="state_on_duty",
+        age_id="age_1",
+        label="on duty",
+        description="uniform",
+        reference_artifact_ids=["cast/variants/cast_1_age_1_state_on_duty.png"],
+    )
+    home = EntityState(
+        state_id="state_home",
+        age_id="age_1",
+        label="at home",
+        description="hoodie",
+    )
     graph = NarrativeGraphV5(
         project=ProjectNode(project_id="cast-contract"),
         cast=[
             CastNode(
                 cast_id="cast_1",
                 name="Lila",
+                species="human",
                 age="adult (32)",
-                states=[
-                    EntityState(
-                        state_id="state_on_duty",
-                        age_id="age_1",
-                        label="on duty",
-                        description="uniform",
-                        reference_artifact_ids=["cast/variants/cast_1_age_1_state_on_duty.png"],
-                    ),
-                    EntityState(
-                        state_id="state_home",
-                        age_id="age_1",
-                        label="at home",
-                        description="hoodie",
-                    ),
-                ],
+                genotype={"gender": "female"},
+                age_ids=["age_1_1"],
+                states=[on_duty, home],
+            )
+        ],
+        ages=[
+            CastAgeNode(
+                age_id="age_1_1",
+                cast_id="cast_1",
+                source_age_id="age_1",
+                label="adult",
+                years="32",
+                states=[on_duty, home],
             )
         ],
     )
     projected = project_graph_v5_for_workspace(graph.model_dump(mode="json"))
     cast_row = projected["cast"]["cast_1"]
+    assert cast_row["species"] == "human"
     assert cast_row["age_variants"]["age_1"]["states"]["state_on_duty"]["label"] == "on duty"
     assert cast_row["age_variants"]["age_1"]["states"]["state_on_duty"]["media_path"] == (
         "cast/variants/cast_1_age_1_state_on_duty.png"
     )
     assert cast_row["age_variants"]["age_1"]["states"]["state_home"]["label"] == "at home"
-    # Age-grouped states should not double-list under flat state_variants.
     assert "state_on_duty" not in cast_row["state_variants"]
     assert "age_1:state_on_duty" not in cast_row["state_variants"]
+    # First-class age registry
+    assert "age_1_1" in projected["ages"]
+    assert projected["ages"]["age_1_1"]["parent_cast_id"] == "cast_1"
+    assert projected["ages"]["age_1_1"]["type"] == "cast_age"
 
 
 def test_fixture_sandbox_bindings_carry_age_id() -> None:

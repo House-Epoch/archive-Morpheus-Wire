@@ -4,8 +4,8 @@ The collection layer (``media_runtime._frame_reference_images``) gathers refs
 as previs -> location view -> cast state -> prop and the continuity ladder
 appends prior frames; the send layer (``build_reference_pack``) is the single
 ordering authority (REBUILD_PLAN Decision 5) and must ship
-previs -> location(s) -> cast_state -> prop -> prompt_sheet(s) -> prior
-frames regardless of the order refs arrive in. These tests assert the shipped
+previs -> location(s) -> cast_state -> prop -> prior frames -> prompt_sheet(s)
+regardless of the order refs arrive in. These tests assert the shipped
 order through the provenance manifest — the same record the admin Debug View
 replays — instead of guessing from filenames.
 """
@@ -73,6 +73,7 @@ def test_send_order_matches_northstar_from_synthetic_frame_plan(tmp_path: Path) 
         prompt_sheet_nodes_text="FRAME PACKET\npositions and camera",
     )
 
+    # Product (Morpheuswire.io.md): previs → location → cast → prop → prior → prompt_sheet.
     assert [path.name for path in packed.reference_images] == [
         "directional.jpg",
         "location_01.jpg",
@@ -81,9 +82,9 @@ def test_send_order_matches_northstar_from_synthetic_frame_plan(tmp_path: Path) 
         "cast_02.jpg",
         "prop.jpg",
         "misc_1.jpg",
-        "prompt_sheet_nodes.png",
         "previous_1.jpg",
         "previous_2.jpg",
+        "prompt_sheet_nodes.png",
     ]
     shipped = [entry for entry in packed.provenance if entry.get("packed")]
     assert [entry["bucket"] for entry in shipped] == [
@@ -94,9 +95,9 @@ def test_send_order_matches_northstar_from_synthetic_frame_plan(tmp_path: Path) 
         "cast",
         "prop",
         "misc",
+        "previous",
+        "previous",
         "prompt_sheet_nodes",
-        "previous",
-        "previous",
     ]
     # Within a bucket, slots keep arrival order (location_01 is the first
     # location encountered, previous_1 the first prior supplied).
@@ -133,15 +134,15 @@ def test_protocol_preamble_names_slots_in_send_order(tmp_path: Path) -> None:
         "cast state reference 2",
         "prop reference",
         "additional context reference 1",
-        "frame packet sheet",
         "previous-frame continuity guide (most recent",
         "previous-frame continuity guide (2 back",
+        "frame packet sheet",
     ]
     indexes = [protocol.find(marker) for marker in markers]
     assert all(index >= 0 for index in indexes), list(zip(markers, indexes))
     assert indexes == sorted(indexes)
-    # The numbered slot lines agree with the packed count.
-    assert f"  {len(markers)}. previous-frame continuity guide" in protocol
+    # Last numbered slot is the frame packet prompt sheet.
+    assert f"  {len(markers)}. frame packet sheet" in protocol
 
 
 def test_location_slots_capped_and_recorded_never_silent(tmp_path: Path) -> None:

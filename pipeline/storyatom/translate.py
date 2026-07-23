@@ -41,12 +41,16 @@ from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_SPEC_VERSION
 from pipeline.graph.v5.models import (
     ActRef,
     BeatNode,
+    CastAgeNode,
     CastNode,
     DialogueLine,
     EntityState,
     EntityStateBinding,
     EventNode,
+    FrameAuthoredCamera,
+    FrameCastBlocking,
     FrameNode,
+    FramePropBlocking,
     LocationNode,
     LocationSpatialSpec,
     NarrativeGraphV5,
@@ -422,9 +426,24 @@ def _merge_cast_age_states(
     return ages_out
 
 
-def _cast_nodes(world: dict[str, Any], entities: dict[str, Any]) -> list[CastNode]:
+def _graph_age_id(cast_id: str, source_age_id: str) -> str:
+    """Globally unique age node id (SA age ids repeat across cast)."""
+    raw = str(source_age_id or "").strip()
+    if not raw:
+        raw = "1"
+    # Prefer age_<cast>_<source> without double-prefix noise.
+    cast_tail = cast_id[5:] if cast_id.startswith("cast_") else cast_id
+    age_tail = raw[4:] if raw.startswith("age_") else raw
+    return _safe_id(f"age_{cast_tail}_{age_tail}", "age_")
+
+
+def _cast_and_age_nodes(
+    world: dict[str, Any], entities: dict[str, Any]
+) -> tuple[list[CastNode], list[CastAgeNode]]:
+    """Build cast identity nodes + first-class age nodes (states hang on ages)."""
     enrichment = entities.get("cast") or {}
-    nodes: list[CastNode] = []
+    cast_nodes: list[CastNode] = []
+    age_nodes: list[CastAgeNode] = []
     for item in world.get("cast") or []:
         if not isinstance(item, dict):
             continue
@@ -432,22 +451,31 @@ def _cast_nodes(world: dict[str, Any], entities: dict[str, Any]) -> list[CastNod
         cast_id = _safe_id(raw_id, "cast_")
         enr = enrichment.get(raw_id) if isinstance(enrichment, dict) else None
         if not isinstance(enr, dict) and isinstance(enrichment, dict):
-            # Some sandboxes key enrich by cast_id after normalization.
             enr = enrichment.get(cast_id)
         merged_ages = _merge_cast_age_states(item, enr if isinstance(enr, dict) else None)
         age_label = _world_age_display(merged_ages or list(item.get("ages") or []))
-        states: list[EntityState] = []
+        flat_states: list[EntityState] = []
+        age_ids: list[str] = []
         phenotype: dict[str, str] = {}
+        species = str(
+            item.get("species")
+            or item.get("species_id")
+            or (item.get("genotype") or {}).get("species")
+            or ""
+        ).strip()
         seen_keys: set[tuple[str, str]] = set()
         for age_entry in merged_ages:
-            age_id = _age_node_id(age_entry)
-            if not age_id:
+            source_age_id = _age_node_id(age_entry)
+            if not source_age_id:
                 continue
+            graph_age_id = _graph_age_id(cast_id, source_age_id)
+            age_states: list[EntityState] = []
+            age_phys: dict[str, str] = {}
             for index, state in enumerate(age_entry.get("states") or []):
                 if not isinstance(state, dict):
                     continue
                 state_id = _state_machine_id(state, index=index)
-                key = (age_id, state_id)
+                key = (source_age_id, state_id)
                 if key in seen_keys:
                     continue
                 seen_keys.add(key)
@@ -458,33 +486,63 @@ def _cast_nodes(world: dict[str, Any], entities: dict[str, Any]) -> list[CastNod
                     if _join_traits(value)
                 )
                 wardrobe = _str_map((state.get("wardrobe") or {}).get("custom"))
-                states.append(
-                    EntityState(
-                        state_id=state_id,
-                        age_id=age_id,
-                        label=_state_display_name(state) or state_id,
-                        description=description,
-                        wardrobe=wardrobe,
-                    )
+                phys_map = {
+                    str(pkey): _join_traits(value)
+                    for pkey, value in physiological.items()
+                    if _join_traits(value)
+                }
+                if phys_map and not age_phys:
+                    age_phys = phys_map
+                if phys_map and not phenotype:
+                    phenotype = dict(phys_map)
+                entity_state = EntityState(
+                    state_id=state_id,
+                    age_id=source_age_id,
+                    label=_state_display_name(state) or state_id,
+                    description=description,
+                    wardrobe=wardrobe,
                 )
-                if not phenotype:
-                    phenotype = {
-                        str(pkey): _join_traits(value)
-                        for pkey, value in physiological.items()
-                        if _join_traits(value)
-                    }
-        nodes.append(
+                age_states.append(entity_state)
+                flat_states.append(entity_state)
+            years_raw = age_entry.get("years")
+            years_text = (
+                str(years_raw).strip()
+                if years_raw not in (None, "")
+                else str(age_entry.get("approx") or "").strip()
+            )
+            label = str(
+                age_entry.get("label")
+                or age_entry.get("name")
+                or years_text
+                or source_age_id
+            ).strip()
+            age_nodes.append(
+                CastAgeNode(
+                    age_id=graph_age_id,
+                    cast_id=cast_id,
+                    source_age_id=source_age_id,
+                    label=label,
+                    years=years_text,
+                    physiological=age_phys,
+                    states=age_states,
+                )
+            )
+            age_ids.append(graph_age_id)
+        cast_nodes.append(
             CastNode(
                 cast_id=cast_id,
                 name=str(item.get("name") or ""),
                 tier="key",
+                species=species,
                 age=age_label,
                 genotype=_str_map(item.get("genotype")),
                 phenotype=phenotype,
-                states=states,
+                # Compatibility mirror for render/UI that still walk cast.states.
+                states=flat_states,
+                age_ids=age_ids,
             )
         )
-    return nodes
+    return cast_nodes, age_nodes
 
 
 def _format_zone_blob(zone: Any, *, label: str) -> str:
@@ -922,7 +980,7 @@ def translate_stage1(
     events = _event_nodes(story)
     world_node = _world_node(world)
     story_node = _story_node(story, events)
-    cast_nodes = _cast_nodes(world, entities)
+    cast_nodes, age_nodes = _cast_and_age_nodes(world, entities)
     location_nodes, sublocation_nodes = _location_nodes(world, entities)
     prop_nodes = _prop_nodes(world, entities)
     cast_ids = {item.cast_id for item in cast_nodes}
@@ -964,6 +1022,7 @@ def translate_stage1(
         events=events,
         world=world_node,
         cast=cast_nodes,
+        ages=age_nodes,
         locations=location_nodes,
         sublocations=sublocation_nodes,
         props=prop_nodes,
@@ -1012,6 +1071,100 @@ def _degraded_locations(
             )
         )
     return locations, refs
+
+
+def _frame_visibility(
+    shot: dict[str, Any],
+    *,
+    cast_ids: set[str],
+    prop_ids: set[str],
+) -> tuple[list[FrameCastBlocking], list[FramePropBlocking], list[EntityStateBinding]]:
+    """Parse Story Atom visible / entities_visible / props_visible into graph fields."""
+    cast_blocking: list[FrameCastBlocking] = []
+    prop_blocking: list[FramePropBlocking] = []
+    bindings: list[EntityStateBinding] = []
+    seen_cast: set[str] = set()
+    seen_prop: set[str] = set()
+
+    def _add_cast(entry: dict[str, Any]) -> None:
+        raw_id = str(entry.get("cast_id") or entry.get("prop_id") or "").strip()
+        as_cast = _safe_id(raw_id, "cast_") if raw_id else ""
+        as_prop = _safe_id(raw_id, "prop_") if raw_id else ""
+        # Mis-tagged props sometimes appear under entities_visible with cast_id=prop_*.
+        if as_prop in prop_ids and as_cast not in cast_ids:
+            _add_prop(
+                {
+                    "prop_id": as_prop,
+                    "state_id": entry.get("state_id") or "",
+                    "note": entry.get("appearance_note") or entry.get("action") or "",
+                }
+            )
+            return
+        if as_cast not in cast_ids or as_cast in seen_cast:
+            return
+        seen_cast.add(as_cast)
+        position = entry.get("position") if isinstance(entry.get("position"), dict) else {}
+        interaction = (
+            entry.get("interaction_with")
+            if isinstance(entry.get("interaction_with"), dict)
+            else {}
+        )
+        age_id = str(entry.get("age_id") or "").strip()
+        state_id = str(entry.get("state_id") or "state").strip() or "state"
+        cast_blocking.append(
+            FrameCastBlocking(
+                cast_id=as_cast,
+                age_id=age_id,
+                state_id=state_id,
+                action=str(entry.get("action") or "").strip(),
+                ground_depth=str(position.get("ground_depth") or "").strip(),
+                facing=str(position.get("facing") or "").strip(),
+                pose=str(position.get("pose") or "").strip(),
+                appearance_note=str(entry.get("appearance_note") or "").strip(),
+                interaction_with={
+                    str(key): value for key, value in interaction.items() if value not in (None, "")
+                },
+            )
+        )
+        bindings.append(
+            EntityStateBinding(entity_id=as_cast, state_id=state_id, age_id=age_id)
+        )
+
+    def _add_prop(entry: dict[str, Any]) -> None:
+        raw_id = str(entry.get("prop_id") or entry.get("id") or "").strip()
+        as_prop = _safe_id(raw_id, "prop_") if raw_id else ""
+        if as_prop not in prop_ids or as_prop in seen_prop:
+            return
+        seen_prop.add(as_prop)
+        state_id = str(entry.get("state_id") or "state").strip() or "state"
+        prop_blocking.append(
+            FramePropBlocking(
+                prop_id=as_prop,
+                state_id=state_id,
+                note=str(entry.get("note") or "").strip(),
+            )
+        )
+        bindings.append(EntityStateBinding(entity_id=as_prop, state_id=state_id))
+
+    raw_visible = shot.get("visible") if isinstance(shot.get("visible"), dict) else {}
+    for entry in raw_visible.get("cast_age_state") or []:
+        if isinstance(entry, dict):
+            _add_cast(entry)
+    for entry in raw_visible.get("prop_state") or []:
+        if isinstance(entry, dict):
+            _add_prop(entry)
+    for entry in shot.get("entities_visible") or []:
+        if isinstance(entry, dict):
+            _add_cast(entry)
+        elif isinstance(entry, str) and entry.strip():
+            _add_cast({"cast_id": entry})
+    for entry in shot.get("props_visible") or []:
+        if isinstance(entry, dict):
+            _add_prop(entry)
+        elif isinstance(entry, str) and entry.strip():
+            _add_prop({"prop_id": entry})
+
+    return cast_blocking, prop_blocking, bindings
 
 
 def translate_stage3(
@@ -1200,34 +1353,24 @@ def translate_stage3(
                     raw_event_id = str(shot.get("event_id") or "")
                     frame_id = _safe_id(f"frame_{beat_id}_{raw_frame_id}", "frame_")
 
-                    visible_ids = list(entity_ids)
-                    raw_visible = shot.get("visible") or {}
-                    raw_entities = shot.get("entities_visible") or []
-                    visible_entries: list[Any] = []
-                    if isinstance(raw_visible, dict):
-                        visible_entries.extend(raw_visible.get("cast_age_state") or [])
-                        visible_entries.extend(raw_visible.get("prop_state") or [])
-                    if isinstance(raw_entities, list):
-                        visible_entries.extend(raw_entities)
-                    raw_props = shot.get("props_visible") or []
-                    if isinstance(raw_props, list):
-                        visible_entries.extend(raw_props)
-                    raw_visible_ids: list[str] = []
-                    for entry in visible_entries:
-                        if not isinstance(entry, dict):
-                            continue
-                        candidate_id = str(
-                            entry.get("cast_id") or entry.get("prop_id") or ""
-                        )
-                        if candidate_id in cast_ids or candidate_id in prop_ids:
-                            raw_visible_ids.append(candidate_id)
-                    if raw_visible_ids:
-                        visible_ids = list(dict.fromkeys(raw_visible_ids))
-
-                    bound_states = [
-                        binding
+                    cast_blocking, prop_blocking, bound_from_shot = _frame_visibility(
+                        shot, cast_ids=cast_ids, prop_ids=prop_ids
+                    )
+                    visible_ids = [item.cast_id for item in cast_blocking] + [
+                        item.prop_id for item in prop_blocking
+                    ]
+                    if not visible_ids:
+                        visible_ids = list(entity_ids)
+                    bound_by_entity = {
+                        binding.entity_id: binding
                         for binding in [*cast_states.values(), *prop_states.values()]
-                        if binding.entity_id in visible_ids
+                    }
+                    for binding in bound_from_shot:
+                        bound_by_entity[binding.entity_id] = binding
+                    bound_states = [
+                        bound_by_entity[entity_id]
+                        for entity_id in visible_ids
+                        if entity_id in bound_by_entity
                     ]
                     assigned = shot.get("assigned_by_beat")
                     shot_location = (
@@ -1237,6 +1380,29 @@ def translate_stage3(
                     )
                     frame_location_id = (
                         shot_location if shot_location in location_ids else location_id
+                    )
+                    frame_sublocation_id = sublocation_id
+                    if isinstance(assigned, dict):
+                        for zone in ("interior", "exterior"):
+                            zone_payload = assigned.get(zone)
+                            if not isinstance(zone_payload, dict):
+                                continue
+                            sub = zone_payload.get("sub_location") or zone_payload.get(
+                                "sub_locations"
+                            )
+                            if isinstance(sub, list) and sub:
+                                sub = sub[0]
+                            if isinstance(sub, dict) and sub.get("id"):
+                                frame_sublocation_id = _safe_id(sub.get("id"), "subloc_")
+                                break
+                            if isinstance(sub, str) and sub.strip():
+                                frame_sublocation_id = _safe_id(sub, "subloc_")
+                                break
+                    cam_raw = shot.get("camera") if isinstance(shot.get("camera"), dict) else {}
+                    authored_camera = FrameAuthoredCamera(
+                        angle=str(cam_raw.get("angle") or "").strip(),
+                        focus=str(cam_raw.get("focus") or "").strip(),
+                        focal_length=str(cam_raw.get("focal_length") or "").strip(),
                     )
                     beat_frames.append(
                         FrameNode(
@@ -1249,9 +1415,15 @@ def translate_stage3(
                             source_event_id=raw_event_id,
                             source_ordinal=frame_index,
                             location_id=frame_location_id,
-                            sublocation_id=sublocation_id,
-                            visible_entity_ids=visible_ids,
+                            sublocation_id=frame_sublocation_id,
+                            visible_entity_ids=list(dict.fromkeys(visible_ids)),
                             bound_states=bound_states,
+                            authored_camera=authored_camera,
+                            cast_blocking=cast_blocking,
+                            prop_blocking=prop_blocking,
+                            time_of_day_note=str(
+                                shot.get("time_of_day") or item.get("time_of_day") or ""
+                            ).strip(),
                             image_prompt=str(shot.get("shot_description") or "").strip(),
                         )
                     )

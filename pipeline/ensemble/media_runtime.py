@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from media.paths import cast_state_variant_rel
+from media.paths import cast_age_identity_path, cast_composite_path, cast_state_variant_rel
 from pipeline.ensemble.media_plan import (
     Phase5Plan,
     comic_page_render_set,
@@ -396,11 +396,22 @@ class EnsembleMediaRuntime:
         # full re-render (version superseded artifacts aside) so consuming
         # the row is legitimate — never a free clear.
         force = only is not None or degrade
-        total = sum(
-            max(1, len(cast.states))
-            for cast in graph.cast
-            if only is None or cast.cast_id in only
-        )
+        # Progress budget: cast base + age plate + each state under each age.
+        total = 0
+        for cast in graph.cast:
+            if only is not None and cast.cast_id not in only:
+                continue
+            ages = [
+                age
+                for age in list(getattr(graph, "ages", None) or [])
+                if str(getattr(age, "cast_id", "") or "") == cast.cast_id
+            ]
+            total += 1
+            if ages:
+                for age in ages:
+                    total += 1 + max(0, len(list(getattr(age, "states", None) or [])))
+            else:
+                total += max(1, len(list(getattr(cast, "states", None) or [])))
         total += sum(
             max(1, len(prop.states))
             for prop in graph.props
@@ -571,22 +582,25 @@ class EnsembleMediaRuntime:
     def _cast_prompt(
         self,
         cast: Any,
-        state: Any,
+        state: Any = None,
         *,
         kind: str = "base",
+        age: Any = None,
     ) -> str:
-        """Assemble cast reference prompts per image_handlers.cast_reference_handler.
+        """Assemble cast reference prompts for the identity cascade.
 
-        * ``kind="base"`` — identity-only fullbody undergarments on a white/gray
-          gradient (zimage / p-image chain). Wardrobe is intentionally omitted.
-        * ``kind="state"`` — wardrobe + physiological deltas for one age state,
-          intended for img2img against the approved base composite.
+        * ``base`` — cast identity only (undergarments, no wardrobe).
+        * ``age`` — life-period plate img2img from cast base (physiology for that age).
+        * ``state`` — wardrobe/look variant img2img from the age plate.
         """
         _, style = self._style()
         world = self._graph().world
         identity = _fields_line(dict(cast.genotype or {}))
         phenotype = _fields_line(dict(cast.phenotype or {}))
-        subject = f"{cast.name or cast.cast_id} — {identity}; {cast.age}; {phenotype}".strip(" —;")
+        species = str(getattr(cast, "species", "") or "").strip()
+        subject = f"{cast.name or cast.cast_id} — {identity}; {phenotype}".strip(" —;")
+        if species:
+            subject = f"{subject}; species={species}".strip(" ;")
         species_line = self._species_anatomy_line(cast)
 
         if kind == "base":
@@ -610,14 +624,51 @@ class EnsembleMediaRuntime:
             )
             return "\n".join(lines)
 
-        # State / age-state build — wardrobe + physiological deltas.
+        if kind == "age":
+            age_label = ""
+            years = ""
+            phys = ""
+            source_age = ""
+            if age is not None:
+                age_label = str(getattr(age, "label", "") or "").strip()
+                years = str(getattr(age, "years", "") or "").strip()
+                source_age = str(
+                    getattr(age, "source_age_id", "") or getattr(age, "age_id", "") or ""
+                ).strip()
+                phys = _fields_line(dict(getattr(age, "physiological", None) or {}))
+            lines = [
+                f"Character age-period identity plate conditioned on the cast base. Style: {style}.",
+                f"Subject: {subject}. Preserve facial identity and body type from the base reference.",
+            ]
+            if species_line:
+                lines.append(species_line)
+            if age_label or years or source_age:
+                lines.append(
+                    f"Age period: {age_label or source_age}"
+                    + (f" ({years})" if years else "")
+                    + "."
+                )
+            if phys:
+                lines.append(f"Physiological traits for this age: {phys}.")
+            lines.append(
+                "No costume wardrobe beyond safe neutral undergarments. "
+                "Show age-appropriate stature, face, and hair for this period only. "
+                "Neutral pose, full body, front three-quarter view, plain background."
+            )
+            return "\n".join(lines)
+
+        # State build — wardrobe/look, conditioned on the age plate.
         wardrobe = _fields_line(dict(state.wardrobe)) if state is not None else ""
         lines = [
-            f"Character state reference conditioned on the base identity composite. Style: {style}.",
-            f"Subject: {subject}. Preserve identity from the provided base reference image.",
+            f"Character state reference conditioned on the age identity plate. Style: {style}.",
+            f"Subject: {subject}. Preserve identity and age from the provided age reference image.",
         ]
         if species_line:
             lines.append(species_line)
+        if age is not None:
+            age_label = str(getattr(age, "label", "") or getattr(age, "source_age_id", "") or "").strip()
+            if age_label:
+                lines.append(f"Age period: {age_label}.")
         if state is not None:
             label = str(getattr(state, "label", "") or state.state_id).strip()
             age_id = str(getattr(state, "age_id", "") or "").strip()
@@ -640,6 +691,40 @@ class EnsembleMediaRuntime:
         )
         return "\n".join(lines)
 
+    def _ages_for_cast(self, graph: NarrativeGraphV5, cast: Any) -> list[Any]:
+        """First-class age nodes for a cast; fall back to grouping flat states."""
+        ages = [
+            age
+            for age in list(getattr(graph, "ages", None) or [])
+            if str(getattr(age, "cast_id", "") or "") == cast.cast_id
+        ]
+        if ages:
+            return ages
+        # Legacy graphs: synthesize age shells from flat cast.states age_id.
+        by_age: dict[str, list[Any]] = {}
+        for state in list(getattr(cast, "states", None) or []):
+            aid = str(getattr(state, "age_id", "") or "").strip() or "default"
+            by_age.setdefault(aid, []).append(state)
+        shells: list[Any] = []
+        for source_age_id, states in by_age.items():
+            shells.append(
+                type(
+                    "AgeShell",
+                    (),
+                    {
+                        "age_id": source_age_id,
+                        "cast_id": cast.cast_id,
+                        "source_age_id": source_age_id,
+                        "label": source_age_id,
+                        "years": "",
+                        "physiological": {},
+                        "states": states,
+                        "reference_artifact_ids": [],
+                    },
+                )()
+            )
+        return shells
+
     async def _render_cast_references(
         self,
         report: MediaRenderReport,
@@ -648,42 +733,32 @@ class EnsembleMediaRuntime:
         only: set[str] | None = None,
         force: bool = False,
     ) -> None:
+        """Cast base → age plates (from base) → state variants (from ages)."""
         graph = self._graph()
         media_style, _ = self._style()
         for cast in graph.cast:
             if only is not None and cast.cast_id not in only:
                 continue
-            # Northstar base_cast_build: identity base uses the most-used age
-            # state for physiology context, then wardrobe states render after.
-            base_state = self._most_used_cast_state(cast)
-            variant_states = [
-                state
-                for state in cast.states
-                if base_state is None or state.state_id != base_state.state_id
-            ]
+            ages = self._ages_for_cast(graph, cast)
             if progress:
                 progress.start(kind="cast", item_id=cast.cast_id, action="reference")
-            composite_rel = f"cast/composites/{cast.cast_id}_ref.png"
+            composite_rel = cast_composite_path(cast.cast_id)
             composite = self.project_dir / composite_rel
             if force:
-                # Dirty re-render: version the superseded base aside, then
-                # rebuild base first so states re-derive img2img from it
-                # (northstar base -> states trickle).
                 self._version_aside(composite)
-            # The graph record is the idempotency authority: the worker's
-            # unlink-after-sync removes local media once published, so a
-            # missing file with a recorded artifact id means "done".
-            already_recorded = not force and bool(
-                base_state is not None
-                and composite_rel in base_state.reference_artifact_ids
+            # Graph record is idempotency authority after unlink-after-sync.
+            base_recorded = not force and any(
+                composite_rel in list(getattr(state, "reference_artifact_ids", None) or [])
+                for state in list(getattr(cast, "states", None) or [])
             )
-            if not composite.exists() and not already_recorded:
+            # 1) Cast identity base (no wardrobe).
+            if force or (not composite.exists() and not base_recorded):
                 handler = self._handler("cast_image")
                 async with handler:
                     output = await handler.generate(
                         CastImageInput(
                             cast_id=cast.cast_id,
-                            prompt=self._cast_prompt(cast, base_state, kind="base"),
+                            prompt=self._cast_prompt(cast, kind="base"),
                             media_style=media_style,
                             output_dir=self.project_dir,
                         )
@@ -691,13 +766,21 @@ class EnsembleMediaRuntime:
                 if not output.image_path:
                     report.failures.append(f"cast:{cast.cast_id}")
                     if progress:
-                        progress.finish(kind="cast", item_id=cast.cast_id, status="failed", error_type="empty_output")
+                        progress.finish(
+                            kind="cast",
+                            item_id=cast.cast_id,
+                            status="failed",
+                            error_type="empty_output",
+                        )
                     continue
+                if Path(output.image_path) != composite:
+                    self._relocate(Path(output.image_path), composite)
                 report.rendered.append(composite_rel)
             else:
                 report.skipped.append(composite_rel)
-            if base_state is not None and composite_rel not in base_state.reference_artifact_ids:
-                base_state.reference_artifact_ids.append(composite_rel)
+            # Stamp base onto cast.states[0] mirror when present (compat).
+            if cast.states and composite_rel not in cast.states[0].reference_artifact_ids:
+                cast.states[0].reference_artifact_ids.append(composite_rel)
             if progress:
                 progress.finish(
                     kind="cast",
@@ -705,63 +788,165 @@ class EnsembleMediaRuntime:
                     status="succeeded",
                     path=composite_rel,
                 )
-            # Per-state wardrobe variants after the approved base (img2img).
-            for state in variant_states:
-                variant_rel = cast_state_variant_rel(cast.cast_id, state)
-                variant = self.project_dir / variant_rel
-                item_id = (
-                    f"{cast.cast_id}:{state.age_id}:{state.state_id}"
-                    if str(getattr(state, "age_id", "") or "").strip()
-                    else f"{cast.cast_id}:{state.state_id}"
-                )
+
+            # 2) Age plates img2img from cast base, then 3) states from age.
+            for age in ages:
+                source_age = str(
+                    getattr(age, "source_age_id", "") or getattr(age, "age_id", "") or ""
+                ).strip() or "default"
+                age_item_id = f"{cast.cast_id}:{source_age}"
+                age_rel = cast_age_identity_path(cast.cast_id, source_age)
+                # Default/legacy ages share the cast base path — do not re-render.
+                age_is_base = age_rel == composite_rel
+                age_path = composite if age_is_base else (self.project_dir / age_rel)
                 if progress:
-                    progress.start(kind="cast_state", item_id=item_id, action="reference")
-                if force:
-                    self._version_aside(variant)
-                if force or (
-                    not variant.exists() and variant_rel not in state.reference_artifact_ids
-                ):
-                    handler = self._handler("cast_image")
-                    async with handler:
-                        output = await handler.generate(
-                            CastImageInput(
-                                cast_id=cast.cast_id,
-                                prompt=self._cast_prompt(cast, state, kind="state"),
-                                media_style=media_style,
-                                output_dir=self.project_dir,
-                                # Northstar Stage 2: states render img2img from
-                                # the approved base composite. A published/
-                                # unlinked base falls back to text-to-image
-                                # inside the handler. output_path keeps the
-                                # variant from clobbering the base it is
-                                # conditioned on.
-                                base_image=composite if composite.exists() else None,
-                                output_path=variant,
-                            )
+                    progress.start(kind="cast_age", item_id=age_item_id, action="reference")
+                if age_is_base:
+                    report.skipped.append(f"{age_rel}#age=base")
+                    refs = list(getattr(age, "reference_artifact_ids", None) or [])
+                    if composite_rel not in refs:
+                        refs.append(composite_rel)
+                        try:
+                            age.reference_artifact_ids = refs
+                        except Exception:  # noqa: BLE001
+                            pass
+                    if progress:
+                        progress.finish(
+                            kind="cast_age",
+                            item_id=age_item_id,
+                            status="succeeded",
+                            path=composite_rel,
                         )
-                    if not output.image_path:
-                        report.failures.append(f"cast:{item_id}")
-                        if progress:
-                            progress.finish(
-                                kind="cast_state",
-                                item_id=item_id,
-                                status="failed",
-                                error_type="empty_output",
-                            )
-                        continue
-                    self._relocate(Path(output.image_path), variant)
-                    report.rendered.append(variant_rel)
                 else:
-                    report.skipped.append(variant_rel)
-                if variant_rel not in state.reference_artifact_ids:
-                    state.reference_artifact_ids.append(variant_rel)
-                if progress:
-                    progress.finish(
-                        kind="cast_state",
-                        item_id=item_id,
-                        status="succeeded",
-                        path=variant_rel,
+                    if force:
+                        self._version_aside(age_path)
+                    age_recorded = age_rel in list(
+                        getattr(age, "reference_artifact_ids", None) or []
                     )
+                    if force or (not age_path.exists() and not age_recorded):
+                        handler = self._handler("cast_image")
+                        async with handler:
+                            output = await handler.generate(
+                                CastImageInput(
+                                    cast_id=cast.cast_id,
+                                    prompt=self._cast_prompt(cast, kind="age", age=age),
+                                    media_style=media_style,
+                                    output_dir=self.project_dir,
+                                    base_image=composite if composite.exists() else None,
+                                    output_path=age_path,
+                                )
+                            )
+                        if not output.image_path:
+                            report.failures.append(f"cast_age:{age_item_id}")
+                            if progress:
+                                progress.finish(
+                                    kind="cast_age",
+                                    item_id=age_item_id,
+                                    status="failed",
+                                    error_type="empty_output",
+                                )
+                            continue
+                        if Path(output.image_path) != age_path:
+                            self._relocate(Path(output.image_path), age_path)
+                        report.rendered.append(age_rel)
+                    else:
+                        report.skipped.append(age_rel)
+                    refs = list(getattr(age, "reference_artifact_ids", None) or [])
+                    if age_rel not in refs:
+                        refs.append(age_rel)
+                        try:
+                            age.reference_artifact_ids = refs
+                        except Exception:  # noqa: BLE001
+                            pass
+                    if progress:
+                        progress.finish(
+                            kind="cast_age",
+                            item_id=age_item_id,
+                            status="succeeded",
+                            path=age_rel,
+                        )
+
+                # 3) State variants img2img from the age plate (not cast base).
+                age_states = list(getattr(age, "states", None) or [])
+                for state in age_states:
+                    state_id = str(getattr(state, "state_id", "") or "")
+                    wardrobe = dict(getattr(state, "wardrobe", None) or {})
+                    sid_norm = state_id.lower().removeprefix("state_").strip("_") or state_id.lower()
+                    # Sole identity placeholder under default age: no separate
+                    # wardrobe plate — the cast base already is the identity ref.
+                    if (
+                        age_is_base
+                        and len(age_states) == 1
+                        and sid_norm in {"base", "default", "state", ""}
+                        and not any(str(v).strip() for v in wardrobe.values())
+                    ):
+                        if composite_rel not in state.reference_artifact_ids:
+                            state.reference_artifact_ids.append(composite_rel)
+                        continue
+                    variant_rel = cast_state_variant_rel(
+                        cast.cast_id,
+                        state,
+                        age_id=source_age if source_age != "default" else "",
+                    )
+                    variant = self.project_dir / variant_rel
+                    item_id = f"{cast.cast_id}:{source_age}:{state_id}"
+                    if progress:
+                        progress.start(
+                            kind="cast_state", item_id=item_id, action="reference"
+                        )
+                    if force:
+                        self._version_aside(variant)
+                    if force or (
+                        not variant.exists()
+                        and variant_rel not in state.reference_artifact_ids
+                    ):
+                        age_base = age_path if age_path.exists() else composite
+                        handler = self._handler("cast_image")
+                        async with handler:
+                            output = await handler.generate(
+                                CastImageInput(
+                                    cast_id=cast.cast_id,
+                                    prompt=self._cast_prompt(
+                                        cast, state, kind="state", age=age
+                                    ),
+                                    media_style=media_style,
+                                    output_dir=self.project_dir,
+                                    base_image=age_base if age_base.exists() else None,
+                                    output_path=variant,
+                                )
+                            )
+                        if not output.image_path:
+                            report.failures.append(f"cast:{item_id}")
+                            if progress:
+                                progress.finish(
+                                    kind="cast_state",
+                                    item_id=item_id,
+                                    status="failed",
+                                    error_type="empty_output",
+                                )
+                            continue
+                        if Path(output.image_path) != variant:
+                            self._relocate(Path(output.image_path), variant)
+                        report.rendered.append(variant_rel)
+                    else:
+                        report.skipped.append(variant_rel)
+                    if variant_rel not in state.reference_artifact_ids:
+                        state.reference_artifact_ids.append(variant_rel)
+                    for mirror in cast.states:
+                        if (
+                            str(getattr(mirror, "state_id", "") or "") == state_id
+                            and str(getattr(mirror, "age_id", "") or "").strip()
+                            in {source_age, "", "default"}
+                            and variant_rel not in mirror.reference_artifact_ids
+                        ):
+                            mirror.reference_artifact_ids.append(variant_rel)
+                    if progress:
+                        progress.finish(
+                            kind="cast_state",
+                            item_id=item_id,
+                            status="succeeded",
+                            path=variant_rel,
+                        )
 
     async def _render_prop_references(
         self,
@@ -1198,11 +1383,27 @@ class EnsembleMediaRuntime:
     # ── frames (mechanical 2x4 solve -> timeline-selected renders) ──────
 
     def _frame_reference_images(self, graph: NarrativeGraphV5, frame: Any) -> list[Path]:
+        """Collect refs for one SA frame; pack layer owns final send order.
+
+        Product order (Morpheuswire.io.md): optional spatial previs → location
+        grid → cast_state refs → prop refs → prior frame. Prompt sheet is
+        attached by the handler pack, not here.
+        """
         refs: list[Path] = []
+        # 1. Optional Spatial act previs only when an artifact exists (spatial
+        # on). Spatial bypass leaves this empty by design.
         if frame.previs_artifact_id:
             previs = self.project_dir / frame.previs_artifact_id
             if previs.exists():
                 refs.append(previs)
+        clean_pov = str(
+            getattr(getattr(frame, "act_frame", None), "clean_pov_artifact_id", "") or ""
+        ).strip()
+        if clean_pov:
+            clean_path = self.project_dir / clean_pov
+            if clean_path.exists():
+                refs.append(clean_path)
+
         locations = [*graph.sublocations, *graph.locations]
         beat = next(
             (item for item in graph.beats if item.beat_id == frame.beat_id),
@@ -1227,9 +1428,7 @@ class EnsembleMediaRuntime:
             None,
         )
         if location is not None:
-            # Northstar Stage 4 uses the location reference grid as the
-            # location identity input. Older graphs can fall back to selected
-            # view cells when no grid artifact was recorded.
+            # 2. Location reference grid (identity plate), then view cells.
             spatial = getattr(location, "spatial", None)
             grid_ids = list(getattr(spatial, "grid_artifact_ids", []) or [])
             for artifact_id in grid_ids:
@@ -1244,8 +1443,16 @@ class EnsembleMediaRuntime:
                         path = self.project_dir / view.asset_path
                         if path.exists():
                             refs.append(path)
+                # Prefer any rendered camera_view assets when selection empty.
+                if not frame.selected_location_view_ids:
+                    for view in location.camera_views:
+                        if view.asset_path:
+                            path = self.project_dir / view.asset_path
+                            if path.exists():
+                                refs.append(path)
+                                break
             if not grid_ids and not any(
-                path.parent.name in {"locations", "primary"} for path in refs
+                "locations" in path.as_posix().replace("\\", "/") for path in refs
             ):
                 identity = str(
                     getattr(location, "uploaded_base_identity", "") or ""
@@ -1266,28 +1473,87 @@ class EnsembleMediaRuntime:
                     identity_path = self.project_dir / identity
                     if identity_path.exists():
                         refs.append(identity_path)
+                primary = self.project_dir / "locations" / "primary" / f"{location.location_id}.png"
+                if primary.exists():
+                    refs.append(primary)
+                grid_fallback = self.project_dir / "locations" / f"{location.location_id}_grid.png"
+                if grid_fallback.exists():
+                    refs.append(grid_fallback)
+
         cast_ids = {item.cast_id for item in graph.cast}
         prop_ids = {item.prop_id for item in graph.props}
         binding_by_entity: dict[str, Any] = {
             binding.entity_id: binding for binding in frame.bound_states
         }
-        for entity_id in frame.visible_entity_ids:
+        # Prefer structured SA cast_blocking / prop_blocking for state pins.
+        for item in list(getattr(frame, "cast_blocking", None) or []):
+            cast_id = str(getattr(item, "cast_id", "") or "")
+            if cast_id and cast_id not in binding_by_entity:
+                binding_by_entity[cast_id] = type(
+                    "B",
+                    (),
+                    {
+                        "entity_id": cast_id,
+                        "state_id": str(getattr(item, "state_id", "") or ""),
+                        "age_id": str(getattr(item, "age_id", "") or ""),
+                    },
+                )()
+        for item in list(getattr(frame, "prop_blocking", None) or []):
+            prop_id = str(getattr(item, "prop_id", "") or "")
+            if prop_id and prop_id not in binding_by_entity:
+                binding_by_entity[prop_id] = type(
+                    "B",
+                    (),
+                    {
+                        "entity_id": prop_id,
+                        "state_id": str(getattr(item, "state_id", "") or ""),
+                        "age_id": "",
+                    },
+                )()
+
+        visible = list(frame.visible_entity_ids)
+        if not visible:
+            visible = list(binding_by_entity)
+
+        # 3–4. Cast cascade: state plate (from age) → age plate → cast base.
+        for entity_id in visible:
             if entity_id in cast_ids:
                 binding = binding_by_entity.get(entity_id)
                 cast = next(item for item in graph.cast if item.cast_id == entity_id)
-                base = cast.states[0] if cast.states else None
+                age_id = (
+                    str(getattr(binding, "age_id", "") or "").strip()
+                    if binding is not None
+                    else ""
+                )
+                state_id = (
+                    str(getattr(binding, "state_id", "") or "").strip()
+                    if binding is not None
+                    else ""
+                )
                 matched = None
                 if binding is not None:
                     matched = self._match_cast_state(
-                        cast,
-                        state_id=str(getattr(binding, "state_id", "") or ""),
-                        age_id=str(getattr(binding, "age_id", "") or ""),
+                        cast, state_id=state_id, age_id=age_id
                     )
-                if matched is None or matched is base:
-                    rel = f"cast/composites/{entity_id}_ref.png"
-                else:
-                    rel = cast_state_variant_rel(entity_id, matched)
-                refs.append(self.project_dir / rel)
+                candidates: list[str] = []
+                if matched is not None and state_id:
+                    candidates.append(
+                        cast_state_variant_rel(
+                            entity_id, matched, age_id=age_id or getattr(matched, "age_id", "")
+                        )
+                    )
+                if age_id:
+                    candidates.append(cast_age_identity_path(entity_id, age_id))
+                candidates.append(cast_composite_path(entity_id))
+                chosen = next(
+                    (
+                        rel
+                        for rel in candidates
+                        if (self.project_dir / rel).exists()
+                    ),
+                    candidates[-1],
+                )
+                refs.append(self.project_dir / chosen)
             elif entity_id in prop_ids:
                 binding = binding_by_entity.get(entity_id)
                 state_id = str(getattr(binding, "state_id", "") or "") if binding is not None else ""
@@ -1300,23 +1566,89 @@ class EnsembleMediaRuntime:
                 )
                 refs.append(self.project_dir / rel)
 
-        previous_id = str(getattr(frame, "previous_frame_id", "") or "")
-        previous = next(
-            (item for item in graph.frames if item.frame_id == previous_id),
-            None,
-        ) if previous_id else None
-        if previous is None:
-            try:
-                index = next(index for index, item in enumerate(graph.frames) if item.frame_id == frame.frame_id)
-            except StopIteration:
-                index = -1
-            previous = graph.frames[index - 1] if index > 0 else None
-        if previous is not None:
-            previous_rel = previous.image_artifact_id or f"frames/composed/{previous.frame_id}_gen.png"
-            previous_path = self.project_dir / previous_rel
-            if previous_path.exists():
-                refs.append(previous_path)
+        # 5. Prior rendered frame (continuity). Disabled only when PRIOR_FRAME_REF=0.
+        prior_enabled = os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1").strip().lower() not in {
+            "0",
+            "false",
+            "no",
+            "off",
+        }
+        if prior_enabled:
+            previous_id = str(getattr(frame, "previous_frame_id", "") or "")
+            previous = next(
+                (item for item in graph.frames if item.frame_id == previous_id),
+                None,
+            ) if previous_id else None
+            if previous is None:
+                try:
+                    index = next(
+                        index
+                        for index, item in enumerate(graph.frames)
+                        if item.frame_id == frame.frame_id
+                    )
+                except StopIteration:
+                    index = -1
+                previous = graph.frames[index - 1] if index > 0 else None
+            if previous is not None:
+                previous_rel = previous.image_artifact_id or f"frames/composed/{previous.frame_id}_gen.png"
+                previous_path = self.project_dir / previous_rel
+                if previous_path.exists():
+                    refs.append(previous_path)
         return [item for item in dict.fromkeys(refs) if item.exists()]
+
+    def _storyatom_frame_prompt_bundle(
+        self, graph: NarrativeGraphV5, frame: Any
+    ) -> tuple[str, str]:
+        """Build full still prompt + packet sheet for one SA frame (single image)."""
+        from pipeline.storyatom.frame_prompt import (
+            assemble_frame_packet_sheet,
+            assemble_storyatom_shot_prompt,
+        )
+
+        cast_names = {
+            item.cast_id: str(item.name or item.cast_id) for item in graph.cast
+        }
+        prop_names = {
+            item.prop_id: str(item.name or item.prop_id) for item in graph.props
+        }
+        locations = [*graph.sublocations, *graph.locations]
+        location = next(
+            (
+                item
+                for item in locations
+                if frame.sublocation_id and item.location_id == frame.sublocation_id
+            ),
+            None,
+        ) or next(
+            (item for item in locations if item.location_id == frame.location_id),
+            None,
+        )
+        _, style_prefix = self._style()
+        style = str(getattr(graph.project, "media_style_prefix", "") or style_prefix or "")
+        prompt = assemble_storyatom_shot_prompt(
+            frame,
+            media_style_prefix=style,
+            location_name=str(getattr(location, "name", "") or "") if location else "",
+            location_description=(
+                str(getattr(location, "description", "") or "") if location else ""
+            ),
+            cast_names=cast_names,
+            prop_names=prop_names,
+        )
+        packet = assemble_frame_packet_sheet(
+            frame, cast_names=cast_names, prop_names=prop_names
+        )
+        return prompt, packet
+
+    def _prefer_tagged_reference(self, path: Path) -> Path:
+        """Prefer id-tagged reference plates when image_tagger has written them."""
+        if not path.exists():
+            return path
+        tagged = path.with_name(f"{path.stem}_tagged{path.suffix}")
+        if tagged.exists():
+            return tagged
+        # Some tagger outputs keep the same path after in-place stamp.
+        return path
 
     async def _render_storyatom_frames_direct(
         self,
@@ -1326,10 +1658,16 @@ class EnsembleMediaRuntime:
         degrade: bool,
         dirty_only: bool,
     ) -> MediaRenderReport:
-        """Render one provider image for each authored Story Atom frame."""
+        """Render one provider image per Story Atom event frame (never six-camera).
+
+        Spatial act previs is optional (only when present). Reference order is
+        owned by ``build_reference_pack``: previs → location → cast state →
+        prop → prior → prompt_sheet packet.
+        """
         scoped = bool(dirty_frames) and not degrade
         if dirty_only and not degrade and not dirty_frames:
             return report
+        # One still per authored SA frame record — no beat-level camera expansion.
         frames = [
             frame
             for beat in narrative_beat_order(graph)
@@ -1359,17 +1697,25 @@ class EnsembleMediaRuntime:
                     else:
                         if output_path.exists():
                             self._version_aside(output_path)
-                        prompt = str(frame.image_prompt or "").strip()
-                        if not prompt:
+                        prompt, packet = self._storyatom_frame_prompt_bundle(graph, frame)
+                        if not str(frame.image_prompt or "").strip() and not prompt:
                             raise MediaRuntimeError(
                                 f"frame {frame.frame_id} has no Story Atom shot description"
                             )
+                        ref_paths = [
+                            self._prefer_tagged_reference(path)
+                            for path in self._frame_reference_images(graph, frame)
+                        ]
+                        # Always attach structured frame packet as prompt_sheet nodes
+                        # so overflow / blocking / camera survive nano-banana packing.
                         output = await handler.generate(
                             FrameInput(
                                 frame_id=frame.frame_id,
                                 prompt=prompt,
-                                reference_images=self._frame_reference_images(graph, frame),
+                                prompt_sheet_nodes_text=packet,
+                                reference_images=ref_paths,
                                 output_dir=self.project_dir,
+                                reference_mode="frame",
                             )
                         )
                         if not output.image_path:
@@ -1379,6 +1725,12 @@ class EnsembleMediaRuntime:
                         if Path(output.image_path) != output_path:
                             self._relocate(Path(output.image_path), output_path)
                         frame.image_artifact_id = self._rel(output_path)
+                        # Persist assembled prompt for Studio timeline/detail.
+                        frame.image_prompt = str(frame.image_prompt or "").strip() or prompt
+                        if output.refs_used:
+                            frame.reference_artifact_ids = [
+                                str(item) for item in output.refs_used if item
+                            ][:24]
                         report.rendered.append(frame.image_artifact_id)
                     report.completed.append(f"frame:{frame.frame_id}")
                     if scoped:
@@ -1399,6 +1751,7 @@ class EnsembleMediaRuntime:
                         error_type="frame_contract",
                     )
         self._finalize_dirty_ledger(report, graph, resolved)
+        # Single-frame SA path never authors 2x4 contact grids.
         graph.frame_grids = []
         self.pipeline._save_graph()
         if degrade and report.complete:

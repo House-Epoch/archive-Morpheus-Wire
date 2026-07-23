@@ -34,6 +34,16 @@ if ([string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_PREFERRED_SPATIAL)) { $env:MO
 if ([string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_NATIVE3D_REQUIRED)) { $env:MORPHEUSWIRE_NATIVE3D_REQUIRED = '0' }
 if ([string]::IsNullOrWhiteSpace($env:MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE)) { $env:MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE = '0' }
 
+# Story Atom submodule powers the default story engine (subprocess, not import).
+$storyAtomInit = Join-Path $repo 'vendors\story_atom\storyatom\__init__.py'
+if (-not (Test-Path -LiteralPath $storyAtomInit)) {
+    Write-Host 'vendors/story_atom not initialized; running git submodule update --init vendors/story_atom ...'
+    git -C $repo submodule update --init vendors/story_atom
+    if (-not (Test-Path -LiteralPath $storyAtomInit)) {
+        throw 'vendors/story_atom is still empty after submodule init. See docs/VENDORS.md (private repo access required).'
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($env:SUPABASE_URL) -or [string]::IsNullOrWhiteSpace($env:SUPABASE_SERVICE_ROLE_KEY)) {
     throw 'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured in .env or .env.local.'
 }

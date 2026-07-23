@@ -19,6 +19,19 @@ from pipeline.spatial.spatiallang.compiler import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _enable_spatial_for_ensemble_contract_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ensemble FakeClient lane still exercises SpatialLang six-camera previz.
+
+    Product default is spatial off (single SA frames). These retained ensemble
+    tests intentionally enable preferred spatial so BUILD/ACTS + six cameras
+    remain covered.
+    """
+    monkeypatch.setenv("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_NATIVE3D_REQUIRED", "0")
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "0")
+
+
 SOURCE = (
     "Mara enters the observatory carrying a lantern. "
     "She lights it beside the brass telescope."
@@ -699,7 +712,9 @@ def test_cli_can_approve_an_existing_gate(tmp_path: Path, capsys):
         (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
     )
     assert response["approvedGate"] == "outline"
-    assert graph.project.current_gate == "entity"
+    # Northstar ladder: outline continues into Stage 2 references (entity is
+    # no longer a blocking human park).
+    assert graph.project.current_gate == "references"
 
 
 def test_ui_approval_ladder_is_mirrored_before_resume(tmp_path: Path) -> None:

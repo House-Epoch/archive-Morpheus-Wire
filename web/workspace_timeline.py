@@ -281,7 +281,20 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "imagePath": image_display_rel,
             "videoPath": video_rel,
             "mediaShape": "image_frame",
-            "prompt": image_prompt.get("prompt") or frame.get("shotDescription") or frame.get("narrativeBeat") or frame.get("sourceText") or "",
+            "prompt": (
+                image_prompt.get("prompt")
+                or frame.get("shotDescription")
+                or frame.get("shot_description")
+                or frame.get("image_prompt")
+                or frame.get("narrativeBeat")
+                or frame.get("sourceText")
+                or ""
+            ),
+            "cameraAngle": frame.get("cameraAngle") or frame.get("camera_angle") or frame.get("cameraRole") or "",
+            "cameraFocus": frame.get("cameraFocus") or frame.get("camera_focus") or "",
+            "castBlocking": frame.get("castBlocking") or frame.get("cast_blocking") or frame.get("cast_visible") or [],
+            "propBlocking": frame.get("propBlocking") or frame.get("prop_blocking") or frame.get("prop_visible") or [],
+            "timeOfDay": frame.get("timeOfDay") or frame.get("time_of_day") or frame.get("time_of_day_note") or "",
             "status": "complete" if image_ready_rel else "pending",
             "duration": max(2, min(10, base_duration)),
             "dialogueId": dialogue_id,

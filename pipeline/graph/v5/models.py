@@ -146,8 +146,8 @@ class WorldNode(_Strict):
 
 class EntityState(_Strict):
     state_id: str = Field(min_length=1)
-    # Story Atom cast DAG: cast owns ages; each age owns states. age_id is the
-    # FK to world cast.ages[].id (empty for props / legacy flat states).
+    # When nested under CastAgeNode, age_id is the parent age's source_age_id
+    # (Story Atom ages[].id). Empty for props / legacy flat states.
     age_id: str = ""
     label: str = ""
     description: str = ""
@@ -157,14 +157,43 @@ class EntityState(_Strict):
     reference_artifact_ids: list[str] = Field(default_factory=list)
 
 
+class CastAgeNode(_Strict):
+    """First-class cast age: edged from cast, owns wardrobe/physiology states.
+
+    Graph identity: ``age_id`` is globally unique (``age_<cast>_<source>``).
+    Story Atom / frame bindings use ``source_age_id`` (e.g. ``age_1``).
+    """
+
+    age_id: str = Field(min_length=1)
+    cast_id: str = Field(min_length=1)
+    source_age_id: str = ""
+    label: str = ""
+    years: str = ""
+    physiological: dict[str, str] = Field(default_factory=dict)
+    states: list[EntityState] = Field(default_factory=list)
+    reference_artifact_ids: list[str] = Field(default_factory=list)
+    source_spans: list[SourceSpan] = Field(default_factory=list)
+
+
 class CastNode(_Strict):
+    """Cast identity only: name, species, genotype/phenotype.
+
+    Ages are first-class ``CastAgeNode`` rows edged via ``cast_id``. For
+    compatibility, ``states`` may still mirror a flat denormalized list
+    (age_id + state_id) so older render/UI paths keep working.
+    """
+
     cast_id: str = Field(min_length=1)
     name: str = ""
     tier: Literal["key", "extra"] = "key"
+    species: str = ""
+    # Human summary of primary age (display only); not a node id.
     age: str = ""
     genotype: dict[str, str] = Field(default_factory=dict)
     phenotype: dict[str, str] = Field(default_factory=dict)
+    # Denormalized mirror of ages[].states (optional). Prefer graph.ages.
     states: list[EntityState] = Field(default_factory=list)
+    age_ids: list[str] = Field(default_factory=list)
     source_spans: list[SourceSpan] = Field(default_factory=list)
 
 
@@ -425,6 +454,36 @@ class FrameAnnotation(_Strict):
     leader_line: bool = False
 
 
+class FrameAuthoredCamera(_Strict):
+    """Story Atom free-text camera (not the six-role mechanical ensemble)."""
+
+    angle: str = ""
+    focus: str = ""
+    focal_length: str = ""
+
+
+class FrameCastBlocking(_Strict):
+    """Per-cast blocking from Story Atom visible.cast_age_state / entities_visible."""
+
+    cast_id: str = Field(min_length=1)
+    age_id: str = ""
+    state_id: str = ""
+    action: str = ""
+    ground_depth: str = ""
+    facing: str = ""
+    pose: str = ""
+    appearance_note: str = ""
+    interaction_with: dict[str, Any] = Field(default_factory=dict)
+
+
+class FramePropBlocking(_Strict):
+    """Per-prop visibility from Story Atom visible.prop_state / props_visible."""
+
+    prop_id: str = Field(min_length=1)
+    state_id: str = ""
+    note: str = ""
+
+
 class MediaRevision(_Strict):
     revision: int = Field(ge=1)
     asset_path: str = Field(min_length=1)
@@ -437,7 +496,8 @@ class FrameNode(_Strict):
     scene_id: str = Field(min_length=1)
     # Story Atom owns frame cardinality and authored order. These fields remain
     # optional compatibility metadata for older native graphs; the creation
-    # pipeline must not synthesize camera slots from them.
+    # pipeline must not synthesize camera slots from them when Story Atom
+    # authored the frame (use authored_camera + one image per SA event).
     camera_ordinal: Annotated[int | None, Field(default=None, ge=1)] = None
     camera: CameraIntent | None = None
     source_frame_id: str = ""
@@ -448,6 +508,11 @@ class FrameNode(_Strict):
     sublocation_id: str = ""
     visible_entity_ids: list[str] = Field(default_factory=list)
     bound_states: list[EntityStateBinding] = Field(default_factory=list)
+    # Story Atom phase-6 structured shot detail (single frame per event).
+    authored_camera: FrameAuthoredCamera = Field(default_factory=FrameAuthoredCamera)
+    cast_blocking: list[FrameCastBlocking] = Field(default_factory=list)
+    prop_blocking: list[FramePropBlocking] = Field(default_factory=list)
+    time_of_day_note: str = ""
     annotations: list[FrameAnnotation] = Field(default_factory=list)
     selected_location_view_ids: list[str] = Field(default_factory=list, max_length=4)
     act_frame: ActFrameRef = Field(default_factory=ActFrameRef)
@@ -546,6 +611,8 @@ class NarrativeGraphV5(_Strict):
     world: WorldNode = Field(default_factory=WorldNode)
     spatial_world: SpatialWorldNode = Field(default_factory=SpatialWorldNode)
     cast: list[CastNode] = Field(default_factory=list)
+    # First-class ages edged from cast (cast_id → age_id); each age owns states.
+    ages: list[CastAgeNode] = Field(default_factory=list)
     locations: list[LocationNode] = Field(default_factory=list)
     sublocations: list[SubLocationNode] = Field(default_factory=list)
     props: list[PropNode] = Field(default_factory=list)
@@ -565,6 +632,7 @@ class NarrativeGraphV5(_Strict):
             "source": [item.document_id for item in self.sources],
             "event": [item.event_id for item in self.events],
             "cast": [item.cast_id for item in self.cast],
+            "age": [item.age_id for item in self.ages],
             "location": [item.location_id for item in self.locations],
             "sublocation": [item.location_id for item in self.sublocations],
             "prop": [item.prop_id for item in self.props],
@@ -581,6 +649,7 @@ class NarrativeGraphV5(_Strict):
                 raise ValueError(f"duplicate {label} id")
 
         cast_ids = set(groups["cast"])
+        age_ids = set(groups["age"])
         location_ids = set(groups["location"])
         sublocation_ids = set(groups["sublocation"])
         prop_ids = set(groups["prop"])
@@ -590,6 +659,13 @@ class NarrativeGraphV5(_Strict):
         beat_ids = set(groups["beat"])
         frame_ids = set(groups["frame"])
         entity_ids = cast_ids | prop_ids | location_ids | sublocation_ids
+        for age in self.ages:
+            if age.cast_id not in cast_ids:
+                raise ValueError(
+                    f"age {age.age_id} references unknown cast {age.cast_id}"
+                )
+        for cast in self.cast:
+            _require_subset(cast.age_ids, age_ids, f"cast {cast.cast_id} ages")
         gate_names = [gate.name for gate in self.project.gates]
         if len(gate_names) != len(set(gate_names)):
             raise ValueError("project approval gates must be unique")

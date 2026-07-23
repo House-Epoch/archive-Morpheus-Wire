@@ -13,8 +13,8 @@ repo consumes.
 
 ## Runtime contract
 
-**No runtime code imports from `vendors/`.** Fresh clones without submodules
-run identically:
+**No runtime code imports from `vendors/`** (no `from vendors...` / no
+`sys.path` hacks). Behavior differs per vendor:
 
 - **SpatialLang** executes through the in-process Python boundary at
   `pipeline/spatial/spatiallang/` feeding the packaged `native3d` engine. The
@@ -22,11 +22,13 @@ run identically:
   generated BUILD/ACTS prompts — is recorded in
   `pipeline/spatial/spatiallang/VENDOR.md` and must match the submodule.
   Hashes use LF-normalized content (git blob equivalent), so `core.autocrlf`
-  checkouts compare correctly.
-- **story-atom** supplies the Story-Atom-shaped authoring graph that
-  `pipeline/ensemble/spec.py` encodes as Morpheus-native dataclasses. The
-  submodule is the reference implementation and a standalone local pipeline;
-  Morpheus does not execute it in-process.
+  checkouts compare correctly. Fresh clones without the spatial submodule
+  still run when spatial is off (default).
+- **story-atom** is required for the default story engine (`storyatom`).
+  Morpheus spawns it as a **subprocess** (`python -m storyatom`,
+  `cwd=vendors/story_atom`, sandbox under each project dir). Without an
+  initialized submodule, atom outline / script / frame authoring raises
+  `StoryAtomUnavailableError`. Opt-in `storyEngine=ensemble` does not need it.
 
 Verification lives in `core/vendor_pins.py` and is filesystem-only (no git
 subprocess, no network), so it stays valid for offline unit tests'
@@ -49,9 +51,14 @@ git submodule update --init
 ```
 
 All three repositories are private: CI and deploy targets (Railway, GitHub
-Actions) need explicit access to the vendor repos to clone submodules. Nothing
-at runtime requires them, so deploys without submodule access remain healthy —
-the doctor checks report `warning`, not `failed`, for uninitialized vendors.
+Actions) need explicit access to the vendor repos to clone submodules.
+
+- **story-atom must be present in worker/web images** for the default story
+  engine. Enable submodule checkout on Railway (or bake `vendors/story_atom`
+  into the Docker context). The Dockerfile fails the build if
+  `vendors/story_atom/storyatom/__init__.py` is missing.
+- **spatial_lang** may stay uninitialized when preferred spatial is off;
+  doctor checks report `warning`, not `failed`, for an empty spatial submodule.
 
 ## Updating a vendor (pin bump)
 
@@ -100,9 +107,15 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `61cd20cf9b2ee498f269d94d9ea61e0389e26984`
-  (*Align story graph with main_locations and beat event space pointers.*).
-  Bump only via deliberate submodule update + MW translate tests.
+- Branch pin: **`morpheus`** @ `a1c87243f55e96d563491205503203150a5f117b`
+  (*Merge pull request #6 from houseepoch/main* — northstar id/state contract +
+  invoice-style usage). Bump only via deliberate submodule update + MW
+  translate tests.
+- **Runtime dependency for the default story engine:** the ensemble runner
+  spawns ``python -m storyatom`` with ``cwd=vendors/story_atom`` (subprocess;
+  no Python import of the package). Deploy images and local checkouts must
+  include an initialized submodule or atom outline / script / frame authoring
+  fails with ``StoryAtomUnavailableError``.
 - Script-driven, not pip-installable: run `python -m storyatom ...` with
   `cwd=vendors/story_atom` (or put the submodule root on `PYTHONPATH`).
 - Phases: `world story enrich scenes beats frames package` — full runs,

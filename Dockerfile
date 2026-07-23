@@ -27,13 +27,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000
 
 ENV MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full
-ENV MORPHEUSWIRE_PREFERRED_SPATIAL=1
+# Spatial is opt-in (product default off). Enable with PREFERRED_SPATIAL=1 in
+# the deploy env when SpatialLang previz is intentionally active.
+ENV MORPHEUSWIRE_PREFERRED_SPATIAL=0
 ENV MORPHEUSWIRE_SPATIAL_BACKEND=native3d
-ENV MORPHEUSWIRE_NATIVE3D_REQUIRED=1
-ENV MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE=1
-ENV MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE=1
+ENV MORPHEUSWIRE_NATIVE3D_REQUIRED=0
+ENV MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE=0
+ENV MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE=0
 ENV MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=0
-ENV MORPHEUSWIRE_PRIOR_FRAME_REF=0
+ENV MORPHEUSWIRE_PRIOR_FRAME_REF=1
 ENV MORPHEUSWIRE_WORKFLOW_LEDGER=shadow
 ENV MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED=1
 ENV MORPHEUSWIRE_GRAPH_SCHEMA=5
@@ -58,6 +60,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
+
+# Story Atom is a git submodule (vendors/story_atom, branch morpheus). Railway
+# and other hosts must clone with submodules (or bake them into the build
+# context). Fail the image build early if the package is missing so atom
+# outline / script / frames cannot ship a broken worker.
+RUN test -f /app/vendors/story_atom/storyatom/__init__.py \
+    || (echo "FATAL: vendors/story_atom is empty — enable git submodules in the deploy clone (see docs/VENDORS.md)" >&2; exit 1)
 
 RUN chmod +x /app/bin/start-service.sh \
     && useradd --create-home --shell /bin/bash morpheuswire \

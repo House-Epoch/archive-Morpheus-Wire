@@ -193,33 +193,107 @@ def project_graph_v5_for_workspace(
 
     def cast_item(item: dict[str, Any]) -> dict[str, Any]:
         phenotype = item.get("phenotype") if isinstance(item.get("phenotype"), dict) else {}
+        genotype = item.get("genotype") if isinstance(item.get("genotype"), dict) else {}
         description = ", ".join(str(value) for value in phenotype.values() if str(value).strip())
         reference = _first_reference(item)
         states = item.get("states")
-        age_variants = _age_variants_from_states(states)
-        # When age_variants fully covers the states, leave state_variants empty
-        # so Studio cards use the age-grouped path (ageTag/stateTag). Otherwise
-        # keep a flat map for legacy/no-age graphs.
+        # Prefer first-class graph.ages when present; fall back to flat states.
+        age_variants: dict[str, dict[str, Any]] = {}
+        for age in graph.get("ages") or []:
+            if not isinstance(age, dict):
+                continue
+            if str(age.get("cast_id") or "") != str(item.get("cast_id") or ""):
+                continue
+            source_age = str(age.get("source_age_id") or age.get("age_id") or "").strip()
+            if not source_age:
+                continue
+            states_map: dict[str, dict[str, Any]] = {}
+            for state in age.get("states") or []:
+                if isinstance(state, dict) and state.get("state_id"):
+                    states_map[str(state["state_id"])] = _project_state_row(state)
+            media = ""
+            for artifact in age.get("reference_artifact_ids") or []:
+                if str(artifact).strip():
+                    media = str(artifact)
+                    break
+            if not media:
+                for state_row in states_map.values():
+                    media = str(
+                        state_row.get("media_path")
+                        or state_row.get("image_path")
+                        or ""
+                    ).strip()
+                    if media:
+                        break
+            age_variants[source_age] = {
+                "tag": source_age,
+                "age_id": age.get("age_id") or source_age,
+                "source_age_id": source_age,
+                "label": age.get("label") or source_age.replace("_", " "),
+                "years": age.get("years") or "",
+                "physiological": age.get("physiological") or {},
+                "media_path": media,
+                "image_path": media,
+                "states": states_map,
+            }
+        if not age_variants:
+            age_variants = _age_variants_from_states(states)
         flat_states = _states_by_id(states)
         if age_variants:
-            # Drop age-keyed rows from the flat map to avoid double cards.
             for age_id, age_raw in age_variants.items():
                 for state_id in (age_raw.get("states") or {}):
                     flat_states.pop(f"{age_id}:{state_id}", None)
                     flat_states.pop(state_id, None)
+        species = str(item.get("species") or genotype.get("species") or "").strip()
         return {
             **item,
             "display_name": item.get("name") or item.get("cast_id"),
             "description": description,
+            "species": species,
+            "genotype": genotype,
             "state_variants": flat_states,
             "age_variants": age_variants,
+            "age_ids": list(item.get("age_ids") or []),
             "composite_path": reference,
             "composite_status": "complete" if reference else "",
-            # v5 artifact paths are backfilled only after the native render is
-            # synced (the local copy may then be unlinked), so a non-empty
-            # reference doubles as the storage-reached signal the legacy read
-            # model expects via storage_object_path.
             "storage_object_path": reference,
+        }
+
+    def age_item(item: dict[str, Any]) -> dict[str, Any]:
+        cast_id = str(item.get("cast_id") or "")
+        parent_name = cast_names.get(cast_id, cast_id)
+        label = str(item.get("label") or item.get("source_age_id") or item.get("age_id") or "")
+        years = str(item.get("years") or "").strip()
+        display = f"{parent_name} · {label}" + (f" ({years})" if years else "")
+        states_map = _states_by_id(item.get("states"))
+        media = ""
+        for artifact in item.get("reference_artifact_ids") or []:
+            if str(artifact).strip():
+                media = str(artifact)
+                break
+        if not media:
+            for state_row in states_map.values():
+                media = str(
+                    state_row.get("media_path") or state_row.get("image_path") or ""
+                ).strip()
+                if media:
+                    break
+        return {
+            **item,
+            "type": "cast_age",
+            "parent_cast_id": cast_id,
+            "parent_name": parent_name,
+            "display_name": display,
+            "name": display,
+            "description": ", ".join(
+                f"{k}: {v}"
+                for k, v in (item.get("physiological") or {}).items()
+                if v
+            ),
+            "state_variants": states_map,
+            "media_path": media,
+            "image_path": media,
+            "storage_object_path": media,
         }
 
     def location_item(item: dict[str, Any]) -> dict[str, Any]:
@@ -299,8 +373,82 @@ def project_graph_v5_for_workspace(
         beat = beats.get(beat_id, {})
         scene = scenes.get(str(item.get("scene_id") or beat.get("scene_id") or ""), {})
         camera = item.get("camera") if isinstance(item.get("camera"), dict) else {}
+        authored = (
+            item.get("authored_camera")
+            if isinstance(item.get("authored_camera"), dict)
+            else {}
+        )
         source_ordinal = int(item.get("source_ordinal") or 0)
         visible = list(item.get("visible_entity_ids") or [])
+        cast_blocking = [
+            entry
+            for entry in (item.get("cast_blocking") or [])
+            if isinstance(entry, dict) and entry.get("cast_id")
+        ]
+        prop_blocking = [
+            entry
+            for entry in (item.get("prop_blocking") or [])
+            if isinstance(entry, dict) and entry.get("prop_id")
+        ]
+        bound = {
+            str(entry.get("entity_id")): entry
+            for entry in (item.get("bound_states") or [])
+            if isinstance(entry, dict) and entry.get("entity_id")
+        }
+        if cast_blocking:
+            cast_visible = [
+                {
+                    "cast_id": str(entry.get("cast_id")),
+                    "age_id": str(entry.get("age_id") or ""),
+                    "state_id": str(entry.get("state_id") or ""),
+                    "action": str(entry.get("action") or ""),
+                    "ground_depth": str(entry.get("ground_depth") or ""),
+                    "facing": str(entry.get("facing") or ""),
+                    "pose": str(entry.get("pose") or ""),
+                    "appearance_note": str(entry.get("appearance_note") or ""),
+                    "interaction_with": entry.get("interaction_with") or {},
+                    "frame_role": "visible",
+                    "name": cast_names.get(str(entry.get("cast_id")), str(entry.get("cast_id"))),
+                }
+                for entry in cast_blocking
+                if str(entry.get("cast_id")) in cast_names
+            ]
+        else:
+            cast_visible = [
+                {
+                    "cast_id": entity_id,
+                    "age_id": str((bound.get(entity_id) or {}).get("age_id") or ""),
+                    "state_id": str((bound.get(entity_id) or {}).get("state_id") or ""),
+                    "frame_role": "visible",
+                    "name": cast_names.get(entity_id, entity_id),
+                }
+                for entity_id in visible
+                if entity_id in cast_names
+            ]
+        if prop_blocking:
+            prop_visible = [
+                {
+                    "prop_id": str(entry.get("prop_id")),
+                    "state_id": str(entry.get("state_id") or ""),
+                    "note": str(entry.get("note") or ""),
+                }
+                for entry in prop_blocking
+            ]
+        else:
+            prop_visible = [
+                {
+                    "prop_id": entity_id,
+                    "state_id": str((bound.get(entity_id) or {}).get("state_id") or ""),
+                }
+                for entity_id in visible
+                if entity_id not in cast_names
+            ]
+        camera_angle = (
+            authored.get("angle")
+            or camera.get("framing_notes")
+            or camera.get("role")
+            or ""
+        )
         return {
             **item,
             "parent_beat_id": beat_id,
@@ -312,27 +460,29 @@ def project_graph_v5_for_workspace(
             "scene_ordinal": int(scene.get("ordinal") or 0),
             "beat_ordinal": int(beat.get("ordinal") or 0),
             "camera_role": camera.get("role") or "",
+            "camera_angle": camera_angle,
+            "camera_focus": authored.get("focus") or "",
+            "camera_focal_length": authored.get("focal_length") or "",
             "camera_ordinal": int(item.get("camera_ordinal") or 0),
             "source_ordinal": source_ordinal,
-            "cast_visible": [
-                {"cast_id": entity_id, "frame_role": "visible"}
-                for entity_id in visible
-                if entity_id in cast_names
-            ],
-            "prop_visible": [
-                {"prop_id": entity_id}
-                for entity_id in visible
-                if entity_id not in cast_names
-            ],
+            "time_of_day": item.get("time_of_day_note") or beat.get("time_of_day") or "",
+            "cast_visible": cast_visible,
+            "prop_visible": prop_visible,
+            "cast_blocking": cast_blocking,
+            "prop_blocking": prop_blocking,
             "dialogue_ids": list(beat.get("dialogue_ids") or []),
             "narrative_beat": beat.get("resolving_action") or beat.get("initial_action") or "",
             "action_summary": beat.get("resolving_action") or "",
-            "shot_description": item.get("image_prompt") or camera.get("framing_notes", ""),
+            "shot_description": item.get("image_prompt")
+            or camera.get("framing_notes", "")
+            or camera_angle,
             "composed_image_path": item.get("image_artifact_id") or "",
         }
 
     projected = {
         "cast": _registry(graph.get("cast"), "cast_id", cast_item),
+        # First-class age nodes edged from cast (states hang on age).
+        "ages": _registry(graph.get("ages"), "age_id", age_item),
         "locations": _registry(graph.get("locations"), "location_id", location_item),
         "sublocations": _registry(graph.get("sublocations"), "location_id", location_item),
         "props": _registry(graph.get("props"), "prop_id", prop_item),

@@ -49,9 +49,16 @@ def test_v5_accepts_exact_six_frame_ensemble_and_stamps_hash() -> None:
     assert stamp_content_hash(graph).content_hash == graph.content_hash
 
 
-def test_v5_rejects_partial_frame_ensemble() -> None:
-    with pytest.raises(ValidationError, match="exactly six frames"):
-        _graph(frame_count=5)
+def test_v5_allows_partial_or_single_frame_cardinality() -> None:
+    """Story Atom owns frame count; six-camera ensembles are optional spatial.
+
+    A beat may carry one SA event frame or any partial set — never reject solely
+    for not being exactly six mechanical cameras.
+    """
+    graph = stamp_content_hash(_graph(frame_count=1))
+    assert len(graph.frames) == 1
+    graph5 = stamp_content_hash(_graph(frame_count=5))
+    assert len(graph5.frames) == 5
 
 
 def test_v5_rejects_unknown_entity_reference() -> None:
