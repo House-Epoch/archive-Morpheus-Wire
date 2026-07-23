@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,20 @@ from persistence.projects import Projects
 
 MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE = "morpheuswire_project_graph_snapshots"
 MORPHEUSWIRE_GRAPH_OPS_TABLE = "morpheuswire_project_graph_ops"
+
+LOGGER = logging.getLogger(__name__)
+
+# Reasons that often run on a cold/ephemeral local tree (web select, scaffold
+# hydrate). Never let those overwrite a richer remote snapshot with an empty
+# shell — live bug 2026-07-23: atom_outline completed then project_ensure
+# clobbered the snapshot with a zero-scene graph.
+_PROTECT_EMPTY_GRAPH_REASONS = frozenset(
+    {
+        "project_ensure",
+        "tree_sync",
+        "tree_sync_storage_pointers",
+    }
+)
 
 
 def _strip_null_bytes(obj: Any) -> Any:
@@ -49,6 +64,30 @@ def resolve_local_graph_path(project_dir: Path) -> Path | None:
         if candidate.is_file() and candidate.stat().st_size > 0:
             return candidate
     return None
+
+
+def graph_content_score(graph: Any) -> int:
+    """Count authored entities so empty shells can be refused as overwrites.
+
+    Higher means more authored content (scenes, cast, locations, props, beats,
+    frames). Scaffold graphs score 0.
+    """
+    if not isinstance(graph, dict):
+        return 0
+    score = 0
+    for key in ("scenes", "cast", "locations", "props", "beats", "frames"):
+        value = graph.get(key)
+        if isinstance(value, list):
+            score += len(value)
+        elif isinstance(value, dict):
+            score += len(value)
+    story = graph.get("story") if isinstance(graph.get("story"), dict) else {}
+    if str(story.get("synopsis") or "").strip():
+        score += 1
+    world = graph.get("world") if isinstance(graph.get("world"), dict) else {}
+    if str(world.get("description") or "").strip():
+        score += 1
+    return score
 
 
 def write_local_graph_files(project_dir: Path, graph_payload: dict[str, Any]) -> Path:
@@ -103,9 +142,13 @@ class GraphSnapshots(Projects):
         if graph_path.name.endswith(".v5.json") and isinstance(graph_payload, dict):
             try:
                 write_local_graph_files(project_dir, graph_payload)
+                # Prefer the dual-written canonical bytes for checksum so
+                # v5 and legacy stay aligned with the digest we store.
+                raw = (project_dir / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
             except OSError:
                 pass
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        local_score = graph_content_score(graph_payload)
         payload = {
             "project_id": project_dir.name,
             "snapshot_kind": "current",
@@ -117,6 +160,7 @@ class GraphSnapshots(Projects):
                 "schemaVersion": graph_payload.get("schema_version")
                 if isinstance(graph_payload, dict)
                 else None,
+                "contentScore": local_score,
             },
             "updated_at": _utc_now(),
         }
@@ -155,6 +199,45 @@ class GraphSnapshots(Projects):
             existing = []
         if existing and existing[0].get("graph_checksum") == digest:
             return payload
+
+        # Empty local shells must not clobber a richer remote snapshot when the
+        # call site is a cold pod ensure/sync (ephemeral /data, scaffold-only
+        # hydrate). Authoritative writers (worker_complete, pipeline saves)
+        # still last-writer-wins even when local is empty so intentional resets
+        # remain possible via explicit pipeline reasons.
+        if local_score == 0 and str(reason or "") in _PROTECT_EMPTY_GRAPH_REASONS:
+            try:
+                remote_rows = await self.select_rows(
+                    MORPHEUSWIRE_GRAPH_SNAPSHOTS_TABLE,
+                    filters={
+                        "project_id": f"eq.{payload['project_id']}",
+                        "snapshot_kind": f"eq.{payload['snapshot_kind']}",
+                        "limit": "1",
+                    },
+                    columns="graph,graph_checksum,metadata",
+                )
+            except Exception:  # noqa: bare-except-ok - fall through to write
+                remote_rows = []
+            if remote_rows:
+                remote_graph = remote_rows[0].get("graph")
+                if isinstance(remote_graph, str):
+                    try:
+                        remote_graph = json.loads(remote_graph)
+                    except Exception:  # noqa: bare-except-ok
+                        remote_graph = {}
+                remote_score = graph_content_score(remote_graph)
+                if remote_score > local_score:
+                    LOGGER.warning(
+                        "graph_snapshot_skip_empty_clobber project_id=%s reason=%s "
+                        "local_score=%s remote_score=%s remote_checksum=%s",
+                        payload["project_id"],
+                        reason,
+                        local_score,
+                        remote_score,
+                        str(remote_rows[0].get("graph_checksum") or "")[:16],
+                    )
+                    return None
+
         # Parent row is required: morpheuswire_project_graph_snapshots.project_id
         # FKs morpheuswire_projects(id). Studio-created projects historically
         # lived only in user_projects when the admin-mirror skip-for-solo path

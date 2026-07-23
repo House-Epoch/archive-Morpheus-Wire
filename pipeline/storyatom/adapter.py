@@ -239,12 +239,23 @@ class SubprocessStoryAtomEngine(StoryAtomEngine):
         self.timeout_seconds = float(timeout_seconds)
 
     def vendor_dir(self) -> Path:
-        """Resolve the checked-out submodule or raise a clear unavailability."""
+        """Resolve the Story Atom package tree or raise a clear unavailability.
+
+        Docker/Railway images clone the pin then strip nested ``.git`` to keep
+        the runtime image small. Availability is therefore package presence
+        (``storyatom/__init__.py``), not a git submodule pointer. Local
+        checkouts still work with either a real submodule or a vendored tree.
+        """
         vendor = vendors_root(self.app_dir) / STORY_SUBMODULE
-        if not submodule_initialized(vendor) or not (vendor / "storyatom" / "__init__.py").is_file():
-            raise StoryAtomUnavailableError(
-                f"vendors/{STORY_SUBMODULE} is not initialized at {vendor}; "
+        package_init = vendor / "storyatom" / "__init__.py"
+        if not package_init.is_file():
+            hint = (
                 "run `git submodule update --init` (see docs/VENDORS.md)"
+                if not submodule_initialized(vendor)
+                else "storyatom package directory is incomplete"
+            )
+            raise StoryAtomUnavailableError(
+                f"vendors/{STORY_SUBMODULE} is not initialized at {vendor}; {hint}"
             )
         return vendor
 

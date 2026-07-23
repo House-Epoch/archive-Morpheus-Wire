@@ -424,19 +424,31 @@ export function HomeScreen() {
         setActionError('Project creation returned no project. Restart Morpheus and try again.');
         return;
       }
-      const selected = await bridgeService.selectProject(created.id);
-      if (!selected) {
-        setActionError('Project runtime failed to start. Check the deployment logs and try again.');
-        return;
-      }
+      // Project row exists — surface it immediately and close the modal so a
+      // slow sidecar select cannot leave "Creating…" stuck while the card is
+      // already visible in the list (live 2026-07-23 Railway validation).
       rememberProject(created);
       setProjectListPage(0);
       setProjectListTotal((total) => total + 1);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-      selectProject(created);
-      setCurrentView('onboarding');
       setShowNewProjectModal(false);
       setNewProjectName('');
+      setIsCreatingProject(false);
+
+      setOpeningProjectId(created.id);
+      try {
+        const selected = await bridgeService.selectProject(created.id);
+        if (!selected) {
+          setActionError(
+            'Project was created but the runtime failed to start. Open it from the list to retry.',
+          );
+          return;
+        }
+        selectProject(created);
+        setCurrentView('onboarding');
+      } finally {
+        setOpeningProjectId(null);
+      }
     } catch (error) {
       console.error('Failed to create Morpheus project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');

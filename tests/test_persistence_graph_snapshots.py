@@ -64,6 +64,71 @@ def test_upsert_graph_snapshot_uses_graph_snapshots_domain(tmp_path):
     assert result["metadata"]["reason"] == "test"
 
 
+def test_graph_content_score_counts_entities():
+    from persistence.graph_snapshots import graph_content_score
+
+    assert graph_content_score({}) == 0
+    assert graph_content_score({"scenes": [], "cast": []}) == 0
+    assert (
+        graph_content_score(
+            {
+                "scenes": [{"scene_id": "s1"}],
+                "cast": [{"cast_id": "c1"}, {"cast_id": "c2"}],
+                "story": {"synopsis": "A short pitch."},
+            }
+        )
+        == 4
+    )
+
+
+def test_upsert_graph_snapshot_skips_empty_clobber_of_richer_remote(tmp_path):
+    """project_ensure must not overwrite a full snapshot with a scaffold shell."""
+    project_dir = tmp_path / "project_clobber"
+    graph_dir = project_dir / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps({"schema_version": 5, "scenes": [], "cast": [], "locations": []}),
+        encoding="utf-8",
+    )
+
+    client = _client()
+    writes: list[str] = []
+    remote_graph = {
+        "schema_version": 5,
+        "scenes": [{"scene_id": "scene_1"}],
+        "cast": [{"cast_id": "cast_1"}],
+        "locations": [{"location_id": "loc_1"}],
+    }
+
+    async def fake_select(table, *, filters, columns="*"):
+        if columns == "graph_checksum":
+            return [{"graph_checksum": "remote-rich-digest"}]
+        if "graph" in str(columns):
+            return [
+                {
+                    "graph": remote_graph,
+                    "graph_checksum": "remote-rich-digest",
+                    "metadata": {"reason": "worker_complete", "contentScore": 3},
+                }
+            ]
+        return []
+
+    async def fake_upsert(table, payload, *, on_conflict, return_representation=True):
+        writes.append(payload["graph_checksum"])
+        return []
+
+    async def fake_ensure_project(path, *, include_graph_snapshot=False):
+        return {"id": path.name}
+
+    client.select_rows = fake_select
+    client.upsert_rows = fake_upsert
+    client.ensure_project = fake_ensure_project
+
+    result = asyncio.run(client.upsert_graph_snapshot(project_dir, reason="project_ensure"))
+    assert result is None
+    assert writes == [], "empty local must not overwrite richer remote"
+
+
 def test_upsert_graph_snapshot_skips_only_when_db_already_has_checksum(tmp_path):
     project_dir = tmp_path / "project_dedup"
     graph_dir = project_dir / "graph"

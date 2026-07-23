@@ -273,19 +273,13 @@ WORKER_ORIGIN = str(
         else "deploy-hermetic-v2"
     )
 )
-WORKER_BUILD_REVISION = (
-    # Keep aligned with persistence.pipeline_jobs._current_service_build_revision:
-    # git SHAs only. RAILWAY_DEPLOYMENT_ID differs per service and caused
-    # claim→stale-release thrash on Railway (web pin vs worker pin mismatch).
-    str(
-        os.getenv("MORPHEUSWIRE_BUILD_REVISION")
-        or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-        or os.getenv("GIT_COMMIT_SHA")
-        or os.getenv("SOURCE_COMMIT")
-        or ""
-    ).strip()[:12]
-    or "dev"
+from persistence.pipeline_jobs import (  # noqa: E402
+    _current_service_build_revision as _resolve_service_build_revision,
 )
+
+# Git SHAs only — shared helper rejects Railway deployment IDs that would
+# pin queue jobs to a single service and block the peer from claiming.
+WORKER_BUILD_REVISION = _resolve_service_build_revision()
 LOGGER = configure_logging("morpheuswire-worker")
 _T = TypeVar("_T")
 _TRANSIENT_SUPABASE_STATUS_CODES = {500, 502, 503, 504, 520, 521, 522, 523, 524}

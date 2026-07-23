@@ -138,11 +138,30 @@ def _expected(
             ]
         )
     if stage == "frames":
-        return tuple(
+        # After stage-4 frame authoring, price by frame ids. At the script
+        # approval gate frames do not exist yet (stage 4 runs inside
+        # frame_generation after approval) — fall back to one provisional
+        # payable slot per beat so the gate can authorize the upcoming
+        # author+render job. Live bug 2026-07-23: empty frames blocked
+        # script approve with "frames plan has no payable items".
+        frame_items = tuple(
             f"frame:{frame.frame_id}"
             for frame in graph.frames
             if _in_scope(frame.frame_id)
         )
+        if frame_items:
+            return frame_items
+        # Provisional: one slot per beat, plus a small buffer so stage-4
+        # multi-frame authoring cannot exceed the gate-time ceiling
+        # (live 2026-07-23: 50 beats → 52 frames failed at $39 > $37.50).
+        beat_items = [
+            f"beat_frame:{beat.beat_id}"
+            for beat in graph.beats
+            if _in_scope(beat.beat_id)
+        ]
+        buffer_n = max(2, (len(beat_items) + 9) // 10)  # ~10% floor 2
+        extras = [f"beat_frame_buffer:{i}" for i in range(buffer_n)]
+        return tuple(beat_items + extras)
     if stage == "pages":
         # Pages are priced from the same render set media_runtime consumes;
         # empty when comic is not an active scope.

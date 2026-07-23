@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
@@ -641,8 +642,22 @@ class Assets(Economy):
             )
             data = response.json()
             metadata = data.get("metadata") or {}
-            actual = metadata.get("cacheControl") or metadata.get("cache_control") or ""
-            if actual != expected:
+            # Info payload shape varies by Supabase edge version — check both
+            # nested metadata and top-level keys before treating as mismatch.
+            actual = (
+                metadata.get("cacheControl")
+                or metadata.get("cache_control")
+                or data.get("cacheControl")
+                or data.get("cache_control")
+                or ""
+            )
+            actual_s = str(actual).strip()
+            expected_s = str(expected).strip()
+            # Empty actual usually means info endpoint lag / field not exposed —
+            # not a confirmed CDN misconfig. Only warn on a positive mismatch.
+            if not actual_s:
+                return
+            if actual_s != expected_s and expected_s not in actual_s:
                 LOGGER.warning(
                     "cdn_cache_control_mismatch bucket=%s path=%s expected=%r actual=%r",
                     bucket,
@@ -1459,9 +1474,10 @@ class Assets(Economy):
 
         # Upsert the narrative graph snapshot first — the hydrate path on
         # the web pod reads it eagerly, and we don't want the heavy file
-        # uploads to delay it by the life of the fan-out.
+        # uploads to delay it by the life of the fan-out. Prefer v5 when
+        # present (ensemble / Story Atom); fall back to legacy path.
         for _path, rel in paths_to_sync:
-            if rel == "graph/narrative_graph.json":
+            if rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
                 await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
                 break
 
@@ -1627,25 +1643,22 @@ class Assets(Economy):
             reason="tree_sync_storage_pointers",
         )
 
-        # Re-upload `graph/narrative_graph.json` as a storage object so the
-        # raw file in `morpheuswire_project_assets` matches the snapshot table
-        # we just pushed. The fan-out above uploaded the file alongside other
-        # assets — but with `concurrency=16` ordering is non-deterministic,
-        # so the storage-object copy may have been uploaded BEFORE the
-        # per-entity patches landed in memory. The next worker (e.g. Phase
-        # 4 frame_generation) hydrates from the storage object, not from
-        # the snapshot table, so it would otherwise start with a graph that
-        # is missing every entity / frame storage_object_path. When that
-        # worker finishes (success or failure) it calls
-        # `ensure_project(include_graph_snapshot=True)`, which clobbers the
-        # snapshot table back to the pre-patch state. Re-uploading the
-        # storage object here closes that race.
-        graph_path = project_dir / "graph" / "narrative_graph.json"
-        if graph_path.exists() and graph_path.is_file():
+        # Re-upload graph storage objects so morpheuswire_project_assets matches
+        # the snapshot table we just pushed. Fan-out upload order is
+        # non-deterministic under concurrency, so the storage copy may have
+        # been uploaded before in-memory storage_object_path patches landed.
+        # Prefer dual-write of v5 + legacy so hydrate on either path stays
+        # consistent (atom_outline writes v5 first).
+        from persistence.graph_snapshots import resolve_local_graph_path
+
+        for rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
+            graph_path = project_dir / rel
+            if not (graph_path.exists() and graph_path.is_file()):
+                continue
             try:
                 await self.ensure_asset_synced(
                     project_dir,
-                    "graph/narrative_graph.json",
+                    rel,
                     local_path=graph_path,
                 )
             except Exception as exc:
@@ -1654,9 +1667,24 @@ class Assets(Economy):
                     logging.WARNING,
                     "tree_sync_graph_object_resync_failed",
                     project_id=project_dir.name,
+                    rel=rel,
                     error_type=type(exc).__name__,
                     error=str(exc)[:200],
                 )
+        # Ensure dual-write when only one side exists on disk after sync.
+        resolved = resolve_local_graph_path(project_dir)
+        if resolved is not None and resolved.name.endswith(".v5.json"):
+            legacy = project_dir / "graph" / "narrative_graph.json"
+            if not legacy.is_file():
+                try:
+                    from persistence.graph_snapshots import write_local_graph_files
+
+                    write_local_graph_files(
+                        project_dir,
+                        json.loads(resolved.read_text(encoding="utf-8")),
+                    )
+                except Exception:
+                    pass
 
         return dict(stats)
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -11,22 +12,50 @@ from persistence.projects import USER_PROJECTS_TABLE
 MORPHEUSWIRE_PIPELINE_JOBS_TABLE = "morpheuswire_pipeline_jobs"
 MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_morpheuswire_pipeline_job"
 
+# Git SHAs only. Railway deployment UUIDs contain hyphens (e.g. "43cbe151-cec")
+# and differ per service — stamping those as dispatch_revision makes jobs
+# unclaimable by the peer service (live incident 2026-07-11 / 2026-07-23).
+_GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+
+
+def normalize_service_build_revision(raw: str | None) -> str:
+    """Return a claim-safe revision: git SHA prefix or ``dev``.
+
+    Rejects Railway deployment IDs and other non-SHA tokens that would pin
+    queue jobs to a single service replica identity.
+    """
+    value = str(raw or "").strip()
+    if not value:
+        return "dev"
+    # Allow an explicit open pin.
+    if value.lower() == "dev":
+        return "dev"
+    # Take leading 12 chars for comparison with claim RPC left(..., 12).
+    candidate = value[:12]
+    if _GIT_SHA_RE.fullmatch(candidate) or _GIT_SHA_RE.fullmatch(value):
+        return (value if _GIT_SHA_RE.fullmatch(value) else candidate)[:12].lower()
+    return "dev"
+
 
 def _current_service_build_revision() -> str:
     # Prefer git SHAs shared by web + worker. Never stamp RAILWAY_DEPLOYMENT_ID
-    # here: that id differs per Railway service redeploy, so web-enqueued jobs
-    # with deployment-id pins are claimed then immediately released by workers
-    # on a different revision string (live incident 2026-07-11).
-    return (
-        str(
-            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
-            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-            or os.getenv("GIT_COMMIT_SHA")
-            or os.getenv("SOURCE_COMMIT")
-            or ""
-        ).strip()[:12]
-        or "dev"
-    )
+    # (even if something exported it into MORPHEUSWIRE_BUILD_REVISION).
+    for key in (
+        "MORPHEUSWIRE_BUILD_REVISION",
+        "RAILWAY_GIT_COMMIT_SHA",
+        "GIT_COMMIT_SHA",
+        "SOURCE_COMMIT",
+    ):
+        raw = str(os.getenv(key) or "").strip()
+        if not raw:
+            continue
+        normalized = normalize_service_build_revision(raw)
+        if normalized != "dev":
+            return normalized
+        if raw.lower() == "dev":
+            return "dev"
+        # Non-empty but rejected (e.g. deployment UUID) — try next candidate.
+    return "dev"
 
 
 def _pipeline_payload_revision(payload: dict[str, Any]) -> str:

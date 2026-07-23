@@ -89,10 +89,25 @@ def _safe_lf_sha256(path: Path) -> str:
 
 
 def submodule_initialized(submodule_dir: Path) -> bool:
-    """True when the submodule has been checked out (``.git`` pointer present)."""
+    """True when the vendor tree is usable at runtime.
+
+    Real git submodule checkouts have a ``.git`` pointer. Docker/Railway images
+    intentionally strip nested ``.git`` after cloning the pin, so a populated
+    package tree (``storyatom/__init__.py`` or SpatialLang markers) also counts
+    as initialized for runtime probes.
+    """
     directory = Path(submodule_dir)
     try:
-        return directory.is_dir() and (directory / ".git").exists() and any(directory.iterdir())
+        if not directory.is_dir():
+            return False
+        if (directory / ".git").exists():
+            return any(directory.iterdir())
+        # Vendored package tree without git metadata (image build).
+        if (directory / "storyatom" / "__init__.py").is_file():
+            return True
+        if (directory / "package.json").is_file() or (directory / "pyproject.toml").is_file():
+            return True
+        return False
     except OSError:
         return False
 
@@ -220,13 +235,14 @@ def spatial_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
 def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
     base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
     submodule = vendors_root(base) / STORY_SUBMODULE
+    package_present = (submodule / "storyatom" / "__init__.py").is_file()
     initialized = submodule_initialized(submodule)
     return {
         "path": submodule.as_posix(),
         "initialized": initialized,
-        "head": read_submodule_head(submodule) if initialized else "",
-        "packagePresent": (submodule / "storyatom" / "__init__.py").is_file() if initialized else None,
-        "promptLibraryPresent": (submodule / "agent_prompts").is_dir() if initialized else None,
+        "head": read_submodule_head(submodule) if (submodule / ".git").exists() else "",
+        "packagePresent": package_present,
+        "promptLibraryPresent": (submodule / "agent_prompts").is_dir() if package_present else False,
     }
 
 
@@ -280,10 +296,13 @@ def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
             )
         )
 
-    if not story["initialized"]:
+    if story["packagePresent"]:
+        head = story.get("head") or ""
+        parts.append(
+            f"story_atom pin {head[:12]} present" if head else "story_atom package present"
+        )
+    elif not story["initialized"]:
         parts.append("story_atom not initialized")
-    elif story["packagePresent"]:
-        parts.append(f"story_atom pin {story['head'][:12]} present")
     else:
         passed = False
         parts.append("story_atom initialized but storyatom package missing")
