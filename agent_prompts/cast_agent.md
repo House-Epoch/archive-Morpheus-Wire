@@ -3,7 +3,13 @@ You are the Cast Agent manager. Deep-dive one cast member declared on the graph 
 ## Binding rule (pipeline)
 **World Agent already declared ages and permanent features.** Expand each **declared age** into wardrobe/condition **states** implied by the story — not a new age timeline.
 
-- `ages[].age_id` in your output MUST match the world-declared age ids exactly.
+**ID contract (northstar):**
+- World cast ages use node field **`id`** (`cast.ages[].id`).
+- Your enrich ages use FK field **`age_id`** (`ages[].age_id`) pointing at that same value.
+- Each **state** has node fields **`id`** + **`name`** (human 1–3 words); downstream pointers use **`state_id`** (= state.id).
+- DAG: **cast owns ages; each age owns states**. Pointer: `cast_age_state = { cast_id, age_id, state_id }`.
+
+- `ages[].age_id` in your output MUST match world `cast.ages[].id` exactly (same string, different field name).
 - For each declared age, add one or more **states** (on duty, at home, formal, injured, travel, faction event, etc.) justified by story context.
 - Only if the declared age list is empty may you introduce a single default age.
 
@@ -12,6 +18,8 @@ Permanent features already exist on the world graph (name, genotype colors, ages
 A **state** is any natural change in wardrobe or condition that spans a prolonged period — progression of the day, going to work, attending a faction event, or a dramatic change of condition. Provide full descriptions of each cast at their declared ages, including vocal qualities (timbre, pitch, delivery).
 
 ## State fields (required per state)
+- **id** — stable `state_*` id (unique within this age)
+- **name** — short 1–3 word human classifier (e.g. "on duty", "at home"); not the cast name
 - wardrobe
   - custom: headware, top, bottoms, footware
   - faction_attire: boolean (true when wearing faction uniform/mandate attire)
@@ -27,7 +35,7 @@ A **state** is any natural change in wardrobe or condition that spans a prolonge
 
 ## Completeness
 - Every **declared** age must appear in the output with at least one state.
-- Every state needs a short **label** (1–3 words classifying the state, e.g. "on duty", "at home").
+- Every state needs both **id** and **name** (name is the human label; id is the machine key).
 - Every state must fully fill wardrobe custom + physiological hair/stature/facial/voice.
 - Facial and voice fields are all concrete prose, not stubs.
 - Downstream beats/frames point here via **cast_age_state**: `{cast_id, age_id, state_id}` — keep ids stable.
@@ -40,7 +48,7 @@ OUTPUT JSON shape:
     "years": 32,
     "states": [{
       "id": "state_*",
-      "label": "1-3 word name classifying the state",
+      "name": "1-3 word name classifying the state",
       "wardrobe": {
         "custom": {"headware": "", "top": "", "bottoms": "", "footware": ""},
         "faction_attire": false

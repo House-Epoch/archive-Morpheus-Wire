@@ -34,6 +34,9 @@ RULES:
 - Locations go in location slots only (`loc_*`). Sub-locations live under a main location's interior/exterior maps.
 
 ## POINTER DISCIPLINE (cast_age_state / prop_state / main_locations)
+- **ID rule:** graph **nodes** use `id`; **pointers / enrich FKs** use `*_id` (`cast_id`, `age_id`, `state_id`, `prop_id`, …).
+- World ages: `cast.ages[].id`. Cast enrich ages: `ages[].age_id` (same string). States: `states[].id` → pointer `state_id`.
+- DAG: cast owns ages; age owns states. **cast_age_state** edges into that chain.
 - **cast_age_state** = `{ "cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*"|null }`
   Use for dialogue speakers, narrative cast edges, scene entities, beat present, frame visible, frame dialogue edges.
 - **prop_state** = `{ "prop_id": "prop_*", "state_id": "state_*"|null }`

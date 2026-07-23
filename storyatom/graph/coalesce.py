@@ -7,9 +7,11 @@ import json
 from typing import Any
 
 from storyatom.graph.normalize import (
+    apply_cast_enrichment,
     apply_location_geography,
     normalize_beats_for_scene,
     normalize_location_enrichment,
+    normalize_world_doc,
     remap_frame_parents,
     remark_location_optionals,
     scan_placeholder_strings,
@@ -91,19 +93,37 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
             }
         )
 
+    # Safety net: models sometimes nest cast/locations/props/factions under world.world
+    world = normalize_world_doc(world if isinstance(world, dict) else {})
+
     cast = [dict(c) for c in (world.get("cast") or [])]
     locations = [dict(loc) for loc in (world.get("locations") or [])]
     props = [dict(p) for p in (world.get("props") or [])]
-    factions = list((world.get("factions") or []))
+    factions = [dict(f) if isinstance(f, dict) else f for f in (world.get("factions") or [])]
+    if not cast and not locations and not props:
+        remarks.append(
+            {
+                "code": "world_entities_empty",
+                "path": "world",
+                "message": (
+                    "No cast/locations/props after hoist from world graph — "
+                    "wiki dashboard will show zeros. Check Phase 1 world.json shape."
+                ),
+                "severity": "warning",
+            }
+        )
 
     enrich_cast = (entities.get("cast") or {}) if isinstance(entities, dict) else {}
     enrich_loc = (entities.get("locations") or {}) if isinstance(entities, dict) else {}
     enrich_prop = (entities.get("props") or {}) if isinstance(entities, dict) else {}
 
-    for c in cast:
+    for i, c in enumerate(cast):
         cid = c.get("id")
         if cid and cid in enrich_cast:
-            c["enrichment"] = enrich_cast[cid]
+            # Merge enrich states onto world ages (match ages[].id ↔ ages[].age_id)
+            cast[i] = apply_cast_enrichment(c, enrich_cast[cid], remarks=remarks)
+        else:
+            cast[i] = apply_cast_enrichment(c, c.get("enrichment"), remarks=remarks)
 
     for i, loc in enumerate(locations):
         lid = loc.get("id")

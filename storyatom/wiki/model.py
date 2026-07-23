@@ -336,7 +336,25 @@ def _cast_blurb(c: dict[str, Any]) -> str:
     ]
     ages = c.get("ages") or []
     if ages:
-        parts.append("ages=" + ", ".join(a.get("label") or a.get("id") or "" for a in ages))
+        age_bits = []
+        for a in ages:
+            if not isinstance(a, dict):
+                continue
+            label = a.get("label") or a.get("id") or a.get("age_id") or ""
+            states = a.get("states") or []
+            if isinstance(states, list) and states:
+                st_labels = [
+                    str(s.get("name") or s.get("label") or s.get("id") or "")
+                    for s in states
+                    if isinstance(s, dict)
+                ]
+                st_labels = [x for x in st_labels if x]
+                if st_labels:
+                    label = f"{label}[{', '.join(st_labels)}]"
+            if label:
+                age_bits.append(str(label))
+        if age_bits:
+            parts.append("ages=" + ", ".join(age_bits))
     return "; ".join(str(p) for p in parts if p)
 
 

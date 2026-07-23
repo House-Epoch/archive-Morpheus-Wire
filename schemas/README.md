@@ -19,6 +19,19 @@ JSON Schema validators (`*.schema.json`) document machine-checkable shapes for t
 
 ## Pointer types (graph edges)
 
+### ID contract (nodes vs pointers)
+
+| Kind | On the **node** | On **pointers / enrich FK** |
+|------|-----------------|-----------------------------|
+| Cast, loc, prop, scene, beat, event, state | `id` | `cast_id`, `location_id`, `prop_id`, `state_id`, … |
+| **Age (cast_age)** | World: `cast.ages[].**id**` | Enrich + edges: **`age_id`** (same value) |
+
+DAG: **cast owns ages; each age owns states**.  
+`cast_age_state` is the edge into that chain, not a free-floating type.
+
+**State nodes** (under an age): both **`id`** (machine, `state_*`) and **`name`** (human classifier, e.g. `"on duty"`).  
+Legacy field `label` is accepted and normalized to `name`. Pointers use `state_id` (= state.id), not the name.
+
 ### `cast_age_state`
 Resolves a cast member **at a specific age and wardrobe/condition state**.
 
@@ -30,6 +43,8 @@ Resolves a cast member **at a specific age and wardrobe/condition state**.
 }
 ```
 
+- `age_id` must match World `cast.ages[].id` (Phase 3 enrich echoes it as `ages[].age_id`).
+- `state_id` must match enrich `ages[].states[].id` once states exist.
 - Required wherever appearance or speaker identity must be stage-accurate (beats present, frames visible, dialogue speakers when known).
 - At story phase (before enrich states exist), `state_id` may be `null`; fill once enrich is available.
 - Never put a `prop_*` id in `cast_id`.

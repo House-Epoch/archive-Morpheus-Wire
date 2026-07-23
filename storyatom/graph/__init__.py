@@ -1,21 +1,27 @@
 from storyatom.graph.coalesce import coalesce
 from storyatom.graph.normalize import (
+    age_node_id,
+    apply_cast_enrichment,
     apply_location_geography,
     extract_cast_ids,
     extract_prop_ids,
     format_dialogue_block_text,
     normalize_beats_for_scene,
     normalize_cast_age_state,
+    normalize_cast_enrichment,
     normalize_dialogue_block,
     normalize_location_enrichment,
     normalize_prop_state,
     normalize_scene_entities,
     normalize_scene_ids,
     normalize_story_doc,
+    normalize_world_age,
     normalize_world_doc,
 )
 
 __all__ = [
+    "age_node_id",
+    "apply_cast_enrichment",
     "apply_location_geography",
     "coalesce",
     "extract_cast_ids",
@@ -23,11 +29,13 @@ __all__ = [
     "format_dialogue_block_text",
     "normalize_beats_for_scene",
     "normalize_cast_age_state",
+    "normalize_cast_enrichment",
     "normalize_dialogue_block",
     "normalize_location_enrichment",
     "normalize_prop_state",
     "normalize_scene_entities",
     "normalize_scene_ids",
     "normalize_story_doc",
+    "normalize_world_age",
     "normalize_world_doc",
 ]

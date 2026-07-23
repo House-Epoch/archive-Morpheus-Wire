@@ -27,10 +27,17 @@
                 "minItems": 1,
                 "items": {
                   "type": "object",
-                  "required": ["id", "wardrobe", "physiological"],
+                  "required": ["id", "name", "wardrobe", "physiological"],
                   "properties": {
-                    "id": { "type": "string" },
-                    "label": { "type": "string" },
+                    "id": { "type": "string", "description": "Stable state_* id (node)" },
+                    "name": {
+                      "type": "string",
+                      "description": "Human 1-3 word classifier (e.g. on duty)"
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "Legacy alias for name; normalized to name"
+                    },
                     "wardrobe": {
                       "type": "object",
                       "properties": {
