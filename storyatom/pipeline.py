@@ -322,8 +322,9 @@ class PipelineOrchestrator:
                 "Interior/exterior boolean: yes → sub_locations with **name and id only** "
                 "(listing only a name and id); no → null. "
                 "Decompose each main location into story-contacted/common sub_locations. "
-                "FORBIDDEN in Phase 1: north_view/west_view/east_view/south_view "
-                "(Phase 3 Location Agent fills views **per sub_location**). "
+                "FORBIDDEN in Phase 1: northwest_view/north_view/northeast_view/"
+                "southeast_view/south_view/southwest_view (and legacy west_view/east_view) "
+                "(Phase 3 Location Agent fills six directional views **per sub_location**). "
                 "Genotype uses color.eyes/hair/skin. "
                 "CAST AGES: declare every age (id, label, years/approx) — permanent only; "
                 "Phase 3 expands ages → states. "
@@ -462,15 +463,22 @@ class PipelineOrchestrator:
                         "name": sub.get("name"),
                     },
                     "scale": loc.get("scale"),
-                    "required_views": ["north_view", "south_view", "west_view", "east_view"],
+                    "required_views": [
+                        "northwest_view",
+                        "north_view",
+                        "northeast_view",
+                        "southeast_view",
+                        "south_view",
+                        "southwest_view",
+                    ],
                 }
                 ctx = (
                     f"## DIRECT TARGET (Phase 3 — single sub_location)\n{json.dumps(target, ensure_ascii=False)}\n\n"
                     f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}, 'main_location': {'id': lid, 'name': loc.get('name'), 'description': loc.get('description'), 'scale': loc.get('scale')}}, ensure_ascii=False)}\n\n"
                     "## PARTICIPATING ENTITIES\nNone — pure set dressing.\n\n"
                     "## ADJACENT CONTINUITY\nWorld scaffolded this sub_location name/id. "
-                    "Zone is applicable (boolean yes). Fill four visual objective views. "
-                    "Neutral base state only — no cast, temporary props, or story events."
+                    "Zone is applicable (boolean yes). Fill six directional visual objective views "
+                    "(NW/N/NE/SE/S/SW). Neutral base state only — no cast, temporary props, or story events."
                 )
                 data = await self.agents.run_json(
                     role=f"LOC_SUBLOC:{lid}:{zone}:{sid}",
@@ -489,7 +497,8 @@ class PipelineOrchestrator:
                         "Zone boolean is YES for this zone. Return JSON:\n"
                         "{\"location_id\",\"zone\",\"sub_location\":{"
                         "\"id\",\"name\","
-                        "\"north_view\",\"south_view\",\"west_view\",\"east_view\"}}\n"
+                        "\"northwest_view\",\"north_view\",\"northeast_view\","
+                        "\"southeast_view\",\"south_view\",\"southwest_view\"}}\n"
                         "Each view = multi-sentence visual objective description. "
                         "Preserve World id/name. Neutral base state. No cast/temporary props/story events."
                     ),
@@ -508,17 +517,38 @@ class PipelineOrchestrator:
                 if not isinstance(sub_out, dict):
                     sub_out = dict(sub)
                 merged = dict(sub)
-                for k in ("id", "name", "north_view", "south_view", "west_view", "east_view"):
+                view_keys = (
+                    "id",
+                    "name",
+                    "northwest_view",
+                    "north_view",
+                    "northeast_view",
+                    "southeast_view",
+                    "south_view",
+                    "southwest_view",
+                    # legacy accepted; normalize later
+                    "west_view",
+                    "east_view",
+                )
+                for k in view_keys:
                     if sub_out.get(k):
                         merged[k] = sub_out.get(k)
                 # Alias order variants some models emit
                 aliases = {
+                    "northwest": "northwest_view",
                     "north": "north_view",
+                    "northeast": "northeast_view",
+                    "southeast": "southeast_view",
                     "south": "south_view",
+                    "southwest": "southwest_view",
+                    "nw": "northwest_view",
+                    "n": "north_view",
+                    "ne": "northeast_view",
+                    "se": "southeast_view",
+                    "s": "south_view",
+                    "sw": "southwest_view",
                     "west": "west_view",
                     "east": "east_view",
-                    "n": "north_view",
-                    "s": "south_view",
                     "w": "west_view",
                     "e": "east_view",
                 }
@@ -593,8 +623,8 @@ class PipelineOrchestrator:
                         f"{json.dumps(loc, ensure_ascii=False)}\n\n"
                         f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}}, ensure_ascii=False)}\n\n"
                         "## PARTICIPATING ENTITIES\nNo entity edges on this location node.\n\n"
-                        "## ADJACENT CONTINUITY\nInvent rational sub_locations; complete N/S/W/E "
-                        "visual objective views. Zone boolean no → null."
+                        "## ADJACENT CONTINUITY\nInvent rational sub_locations; complete six "
+                        "directional visual objective views (NW/N/NE/SE/S/SW). Zone boolean no → null."
                     )
                     data = await self.agents.run_json(
                         role=f"LOC_ENRICH:{lid}",
@@ -611,8 +641,10 @@ class PipelineOrchestrator:
                         extra_role_prompt=(
                             "FALLBACK full main_location. Return hierarchical geography:\n"
                             "scale + interior/exterior null OR "
-                            "{description?, sub_locations:[{id,name,north_view,south_view,west_view,east_view}]}.\n"
-                            "Every sub_location needs all four visual objective views. "
+                            "{description?, sub_locations:[{id,name,"
+                            "northwest_view,north_view,northeast_view,"
+                            "southeast_view,south_view,southwest_view}]}.\n"
+                            "Every sub_location needs all six directional visual objective views. "
                             "Outdoor: interior=null. Indoor-only: exterior=null. "
                             "When scale.enum is set, scale.custom=null. Neutral base state only."
                         ),
@@ -1001,6 +1033,29 @@ class PipelineOrchestrator:
                         or []
                     )
                 )
+                loc_id = next((x for x in location_ids if x), None)
+                loc_enrich = None
+                if loc_id and isinstance(enrichments, dict):
+                    loc_map = enrichments.get("locations") or {}
+                    if isinstance(loc_map, dict):
+                        loc_enrich = loc_map.get(loc_id)
+                # Staging context: event-assigned sub_location + its six directional views
+                from storyatom.graph.normalize import normalize_event_space
+
+                spaced = normalize_event_space(ev)
+                stage_space = {
+                    "main_location_id": loc_id,
+                    "interior": spaced.get("interior"),
+                    "exterior": spaced.get("exterior"),
+                    "directional_views": [
+                        "northwest_view",
+                        "north_view",
+                        "northeast_view",
+                        "southeast_view",
+                        "south_view",
+                        "southwest_view",
+                    ],
+                }
                 narrative_ids = set(((ev.get("edges") or {}).get("narratives") or scene.get("narrative_edges") or []))
                 narratives = [n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids]
                 beat_parent = {key: value for key, value in beat.items() if key != "events"}
@@ -1009,6 +1064,7 @@ class PipelineOrchestrator:
                     f"## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n\n"
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
                     f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
+                    f"## ASSIGNED SUBLOCATION / STAGE SPACE\n{json.dumps(stage_space, ensure_ascii=False)}\n\n"
                     f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
                 )
                 source_excerpt = self._source_excerpt_grid(ev)
@@ -1031,8 +1087,13 @@ class PipelineOrchestrator:
                             f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
                             "visible uses cast_age_state + prop_state pointers "
                             "(entities_visible cast-only; props_visible as prop_state). "
-                            "Write a full multi-sentence previz shot_description — not a stub. "
-                            "Do not invent dialogue; the pipeline maps dialogue/time_of_day from the parent event."
+                            "position.depth (ground depth), position.facing one of "
+                            "northwest|north|northeast|southeast|south|southwest, position.pose. "
+                            "camera.facing_direction MUST be one of those six — it edges to "
+                            "the assigned sub_location's matching *_view field. "
+                            "shot_description is DeepSeek plain-text previz prose (full multi-sentence). "
+                            "Do not invent dialogue; the pipeline maps dialogue/time_of_day/"
+                            "assigned_by_beat and resolves camera.sublocation_view from location enrich."
                         ),
                     )
                 except Exception as e:
@@ -1044,7 +1105,11 @@ class PipelineOrchestrator:
                         "shot_description": ev.get("description") or f"Shot for {eid}",
                         "entities_visible": [],
                         "props_visible": [],
-                        "camera": {"angle": "eye level", "focus": "primary action"},
+                        "camera": {
+                            "angle": "eye level",
+                            "focus": "primary action",
+                            "facing_direction": "north",
+                        },
                         "time_of_day": beat.get("time_of_day") or "day",
                         "dialogue_edges": list((ev.get("edges") or {}).get("dialogue") or []),
                         "description_edges": (
@@ -1065,7 +1130,7 @@ class PipelineOrchestrator:
                     event_id_str=eid,
                     remarks=remarks,
                 )
-                # Hybrid: LLM visual fields + deterministic parent dialogue / tod / edges
+                # Hybrid: DeepSeek visual fields + deterministic parent dialogue / tod / space / camera edge
                 data = map_frame_from_parents(
                     data,
                     event=ev,
@@ -1073,6 +1138,7 @@ class PipelineOrchestrator:
                     parent_scene_id=sid,
                     parent_beat_id=bid,
                     event_id=eid,
+                    location_enrichment=loc_enrich if isinstance(loc_enrich, dict) else None,
                 )
                 if remarks:
                     data["normalize_remarks"] = remarks

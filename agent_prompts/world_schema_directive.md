@@ -97,7 +97,7 @@ Wrong (entities will be lost):
 - Interior/exterior are **boolean-applicable**:
   - yes → `{ "sub_locations": [ { "id", "name" }, ... ] }` only
   - no → JSON `null`
-- **Forbidden in Phase 1:** `north_view`, `west_view`, `east_view`, `south_view` on sub_locations (Phase 3 Location Agent fills these **per sub_location**).
+- **Forbidden in Phase 1:** six directional views on sub_locations — `northwest_view`, `north_view`, `northeast_view`, `southeast_view`, `south_view`, `southwest_view` (and legacy `west_view`/`east_view`). Phase 3 Location Agent fills these **per sub_location**.
 - Decompose main locations into story-contacted or common sub_locations with stable ids.
 - Outdoor-only: `"interior": null`. Indoor-only: `"exterior": null`. Mixed: both with at least one sub_location each.
 - When `scale.enum` is set and sufficient, `"custom": null`.

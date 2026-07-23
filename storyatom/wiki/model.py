@@ -382,10 +382,15 @@ def _format_zone(zone: Any, label: str) -> str:
         name = sub.get("name") or sub.get("id") or "space"
         views = []
         for key, short in (
+            ("northwest_view", "NW"),
             ("north_view", "N"),
+            ("northeast_view", "NE"),
+            ("southeast_view", "SE"),
+            ("south_view", "S"),
+            ("southwest_view", "SW"),
+            # legacy cardinals if only those exist
             ("west_view", "W"),
             ("east_view", "E"),
-            ("south_view", "S"),
         ):
             val = sub.get(key)
             if isinstance(val, str) and val.strip():
