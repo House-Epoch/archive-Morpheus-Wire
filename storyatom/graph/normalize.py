@@ -1162,7 +1162,8 @@ def normalize_frame(
     f["entities_visible"] = cleaned_cast
     f["props_visible"] = props_visible
 
-    # Camera: angle, focus, focal_length + facing_direction edged to sublocation.*_view
+    # Camera shot tech (angle/focus/focal) + optional facing enum on camera for wire compat.
+    # Independent graph edge for camera → sublocation direction view is camera_facing_direction.
     cam = f.get("camera") if isinstance(f.get("camera"), dict) else {}
     if not isinstance(cam, dict):
         cam = {}
@@ -1170,25 +1171,67 @@ def normalize_frame(
     cam.setdefault("focus", cam.get("focus") or "primary action")
     if cam.get("focal_length") is None and f.get("focal_length") is not None:
         cam["focal_length"] = f.get("focal_length")
-    # facing_direction aliases: camera_facing, facing, direction, view
+
+    # Harvest independent camera_facing_direction edge if agent already emitted it
+    cfd_raw = f.get("camera_facing_direction")
+    if cfd_raw is None and isinstance(f.get("edges"), dict):
+        cfd_raw = f["edges"].get("camera_facing_direction")
+    if not isinstance(cfd_raw, dict):
+        cfd_raw = {}
     facing_raw = (
-        cam.get("facing_direction")
+        cfd_raw.get("direction")
+        or cfd_raw.get("facing_direction")
+        or cfd_raw.get("facing")
+        or cam.get("facing_direction")
         or cam.get("camera_facing_direction")
         or cam.get("facing")
         or cam.get("direction")
-        or f.get("camera_facing_direction")
         or f.get("facing_direction")
+        or cfd_raw.get("view")  # allow bare north_view selection
     )
     facing_canon = normalize_facing_direction(facing_raw)
+    view_field = None
+    if isinstance(cfd_raw.get("view"), str) and cfd_raw.get("view").strip().endswith("_view"):
+        view_field = cfd_raw.get("view").strip()
+        if not facing_canon:
+            facing_canon = normalize_facing_direction(view_field)
     if facing_canon:
         cam["facing_direction"] = facing_canon
-        view_field = direction_to_view_field(facing_canon)
-        if view_field:
-            edge = cam.get("sublocation_view") if isinstance(cam.get("sublocation_view"), dict) else {}
-            if not isinstance(edge, dict):
-                edge = {}
-            edge.setdefault("field", view_field)
-            cam["sublocation_view"] = edge
+        view_field = view_field or direction_to_view_field(facing_canon)
+    if view_field:
+        # Skeleton edge — resolve_frame_camera_sublocation_view fills description + space
+        edge: dict[str, Any] = {
+            "direction": facing_canon or normalize_facing_direction(view_field) or "north",
+            "view": view_field,
+        }
+        # Preserve agent-supplied independent space pointer if present
+        if isinstance(cfd_raw.get("sub_location"), dict):
+            edge["sub_location"] = {
+                k: cfd_raw["sub_location"].get(k)
+                for k in ("id", "name")
+                if cfd_raw["sub_location"].get(k)
+            }
+        elif cfd_raw.get("sub_location_id") or cfd_raw.get("sub_location_name"):
+            edge["sub_location"] = {}
+            if cfd_raw.get("sub_location_id"):
+                edge["sub_location"]["id"] = cfd_raw.get("sub_location_id")
+            if cfd_raw.get("sub_location_name"):
+                edge["sub_location"]["name"] = cfd_raw.get("sub_location_name")
+        if cfd_raw.get("zone") in ("interior", "exterior"):
+            edge["zone"] = cfd_raw.get("zone")
+        if cfd_raw.get("main_location_id"):
+            edge["main_location_id"] = cfd_raw.get("main_location_id")
+        if isinstance(cfd_raw.get("description"), str) and cfd_raw.get("description").strip():
+            edge["description"] = cfd_raw.get("description").strip()
+        f["camera_facing_direction"] = edge
+        # Compatibility mirror under camera
+        cam["sublocation_view"] = {
+            "field": view_field,
+            "sub_location_id": (edge.get("sub_location") or {}).get("id"),
+            "sub_location_name": (edge.get("sub_location") or {}).get("name"),
+            "zone": edge.get("zone"),
+            "description": edge.get("description") or "",
+        }
     f["camera"] = cam
 
     # Space assignment may be present (from beat event or model)
@@ -2041,94 +2084,195 @@ def remark_location_optionals(locations: list[dict[str, Any]]) -> list[dict[str,
     return remarks
 
 
+def _match_enriched_sub_location(
+    enr: dict[str, Any],
+    *,
+    zone: str | None,
+    sub_id: str | None,
+    sub_name: str | None,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Find sub_location in location enrich; try preferred zone then the other; id then name."""
+    if not isinstance(enr, dict):
+        return zone, None
+    zones = []
+    if zone in ("interior", "exterior"):
+        zones.append(zone)
+    for z in ("interior", "exterior"):
+        if z not in zones:
+            zones.append(z)
+
+    def _subs(zname: str) -> list[dict[str, Any]]:
+        zb = enr.get(zname)
+        if not isinstance(zb, dict):
+            return []
+        raw = zb.get("sub_locations") or []
+        if isinstance(raw, dict):
+            raw = [raw]
+        if not isinstance(raw, list):
+            return []
+        return [s for s in raw if isinstance(s, dict)]
+
+    # Pass 1: exact id in preferred zones
+    if sub_id:
+        for zname in zones:
+            for s in _subs(zname):
+                if s.get("id") == sub_id:
+                    return zname, s
+        # loose id containment
+        sid = str(sub_id).lower()
+        for zname in zones:
+            for s in _subs(zname):
+                other = str(s.get("id") or "").lower()
+                if other and (sid in other or other in sid):
+                    return zname, s
+    # Pass 2: name match
+    if sub_name:
+        want = str(sub_name).strip().lower()
+        for zname in zones:
+            for s in _subs(zname):
+                if str(s.get("name") or "").strip().lower() == want:
+                    return zname, s
+        for zname in zones:
+            for s in _subs(zname):
+                nm = str(s.get("name") or "").strip().lower()
+                if nm and (want in nm or nm in want):
+                    return zname, s
+    # Pass 3: single sub_location in preferred zone
+    if zone:
+        only = _subs(zone)
+        if len(only) == 1:
+            return zone, only[0]
+    return zone, None
+
+
 def resolve_frame_camera_sublocation_view(
     frame: dict[str, Any],
     *,
     location_enrichment: dict[str, Any] | None = None,
     default_facing: str = "north",
 ) -> dict[str, Any]:
-    """Edge frame.camera.facing_direction → assigned sub_location's matching *_view text.
+    """First-class edge: frame.camera_facing_direction → sub_location.*_view.
 
-    Hybrid graph step: DeepSeek (or model) chooses facing_direction; pipeline fills
-    camera.sublocation_view.{field,description,sub_location_id,zone} from location enrich.
+    Plan: camera facing direction is independent of cast facing and of shot angle/focus.
+    It points at interior|exterior → sub_location → one of six direction views, with
+    description resolved from location enrich (edge to sublocation view description).
+
+    Also mirrors under camera.sublocation_view and edges.camera_facing_direction.
     """
     f = dict(frame or {})
     cam = dict(f.get("camera") or {}) if isinstance(f.get("camera"), dict) else {}
+    cfd = f.get("camera_facing_direction") if isinstance(f.get("camera_facing_direction"), dict) else {}
+    if not cfd and isinstance(f.get("edges"), dict):
+        maybe = f["edges"].get("camera_facing_direction")
+        if isinstance(maybe, dict):
+            cfd = dict(maybe)
+
     facing = normalize_facing_direction(
-        cam.get("facing_direction")
+        cfd.get("direction")
+        or cfd.get("facing_direction")
+        or cfd.get("view")
+        or cam.get("facing_direction")
         or cam.get("facing")
         or cam.get("direction")
         or default_facing
     ) or default_facing
-    view_field = direction_to_view_field(facing) or "north_view"
+    view_field = None
+    if isinstance(cfd.get("view"), str) and str(cfd.get("view")).endswith("_view"):
+        view_field = str(cfd.get("view")).strip()
+    view_field = view_field or direction_to_view_field(facing) or "north_view"
+    facing = normalize_facing_direction(view_field) or facing
     cam["facing_direction"] = facing
 
-    assigned = f.get("assigned_by_beat") if isinstance(f.get("assigned_by_beat"), dict) else {}
-    zone = None
+    # Space for the edge: prefer explicit camera_facing_direction pointer (independent),
+    # else fall back to assigned_by_beat / frame interior|exterior.
+    zone = cfd.get("zone") if cfd.get("zone") in ("interior", "exterior") else None
     sub_meta: dict[str, Any] | None = None
-    for zname in ("interior", "exterior"):
-        z = assigned.get(zname)
-        if isinstance(z, dict):
-            sl = z.get("sub_location") if isinstance(z.get("sub_location"), dict) else z
-            if isinstance(sl, dict) and (sl.get("id") or sl.get("name")):
-                zone = zname
-                sub_meta = sl
-                break
-    # Fall back to root interior/exterior on the frame
+    if isinstance(cfd.get("sub_location"), dict) and (
+        cfd["sub_location"].get("id") or cfd["sub_location"].get("name")
+    ):
+        sub_meta = dict(cfd["sub_location"])
+    elif cfd.get("sub_location_id") or cfd.get("sub_location_name"):
+        sub_meta = {}
+        if cfd.get("sub_location_id"):
+            sub_meta["id"] = cfd.get("sub_location_id")
+        if cfd.get("sub_location_name"):
+            sub_meta["name"] = cfd.get("sub_location_name")
+
+    assigned = f.get("assigned_by_beat") if isinstance(f.get("assigned_by_beat"), dict) else {}
+    if sub_meta is None:
+        for zname in ("interior", "exterior"):
+            z = assigned.get(zname)
+            if isinstance(z, dict):
+                sl = z.get("sub_location") if isinstance(z.get("sub_location"), dict) else z
+                if isinstance(sl, dict) and (sl.get("id") or sl.get("name")):
+                    zone = zone or zname
+                    sub_meta = sl
+                    break
     if sub_meta is None:
         for zname in ("interior", "exterior"):
             z = f.get(zname)
             if isinstance(z, dict):
                 sl = z.get("sub_location") if isinstance(z.get("sub_location"), dict) else z
                 if isinstance(sl, dict) and (sl.get("id") or sl.get("name")):
-                    zone = zname
+                    zone = zone or zname
                     sub_meta = sl
                     break
 
-    description = ""
     sub_id = (sub_meta or {}).get("id")
     sub_name = (sub_meta or {}).get("name")
-    enr = location_enrichment or {}
-    # Prefer views already on assigned sub_location meta
-    if isinstance(sub_meta, dict) and isinstance(sub_meta.get(view_field), str):
-        description = sub_meta.get(view_field) or ""
-    if not description and isinstance(enr, dict) and zone:
-        zone_blob = enr.get(zone)
-        if isinstance(zone_blob, dict):
-            subs = zone_blob.get("sub_locations") or []
-            if not isinstance(subs, list):
-                subs = [subs] if isinstance(subs, dict) else []
-            match = None
-            for s in subs:
-                if not isinstance(s, dict):
-                    continue
-                if sub_id and s.get("id") == sub_id:
-                    match = s
-                    break
-                if sub_name and str(s.get("name") or "").lower() == str(sub_name).lower():
-                    match = s
-                    break
-            if match is None and len(subs) == 1 and isinstance(subs[0], dict):
-                match = subs[0]
-            if isinstance(match, dict):
-                description = match.get(view_field) or ""
-                sub_id = sub_id or match.get("id")
-                sub_name = sub_name or match.get("name")
+    main_loc = (
+        cfd.get("main_location_id")
+        or assigned.get("main_location_id")
+        or f.get("main_location_id")
+    )
 
-    edge = cam.get("sublocation_view") if isinstance(cam.get("sublocation_view"), dict) else {}
-    if not isinstance(edge, dict):
-        edge = {}
-    edge["field"] = view_field
-    if description:
-        edge["description"] = description
-    elif edge.get("description") is None:
-        edge["description"] = ""
-    if sub_id:
-        edge["sub_location_id"] = sub_id
-    if sub_name:
-        edge["sub_location_name"] = sub_name
+    description = ""
+    if isinstance(cfd.get("description"), str) and cfd.get("description").strip():
+        description = cfd.get("description").strip()
+    if isinstance(sub_meta, dict) and isinstance(sub_meta.get(view_field), str) and sub_meta.get(view_field).strip():
+        description = description or str(sub_meta.get(view_field)).strip()
+
+    enr = location_enrichment if isinstance(location_enrichment, dict) else {}
+    if enr:
+        matched_zone, match = _match_enriched_sub_location(
+            enr, zone=zone, sub_id=str(sub_id) if sub_id else None, sub_name=str(sub_name) if sub_name else None
+        )
+        if match:
+            zone = matched_zone or zone
+            description = description or (match.get(view_field) or "")
+            sub_id = sub_id or match.get("id")
+            sub_name = sub_name or match.get("name")
+            # If preferred view empty on match, leave description empty (do not invent)
+
+    edge: dict[str, Any] = {
+        "direction": facing,
+        "view": view_field,
+        "description": description or "",
+    }
     if zone:
         edge["zone"] = zone
-    cam["sublocation_view"] = edge
+    if main_loc:
+        edge["main_location_id"] = main_loc
+    if sub_id or sub_name:
+        edge["sub_location"] = {}
+        if sub_id:
+            edge["sub_location"]["id"] = sub_id
+        if sub_name:
+            edge["sub_location"]["name"] = sub_name
+
+    f["camera_facing_direction"] = edge
+    # Graph edges mirror (plan: edge sublocation.direction view)
+    edges = dict(f.get("edges") or {}) if isinstance(f.get("edges"), dict) else {}
+    edges["camera_facing_direction"] = edge
+    f["edges"] = edges
+
+    # Compatibility mirror under camera (older consumers)
+    cam["sublocation_view"] = {
+        "field": view_field,
+        "description": edge.get("description") or "",
+        "sub_location_id": sub_id,
+        "sub_location_name": sub_name,
+        "zone": zone,
+    }
     f["camera"] = cam
     return f
