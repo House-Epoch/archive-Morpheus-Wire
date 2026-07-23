@@ -501,6 +501,15 @@ async def bridge_list_projects(
                 summary = summary_from_row(row, deps=deps)
         else:
             summary = summary_from_row(row, deps=deps)
+        # Cloud-first cold pods often have a scaffold dir without
+        # reports/project_cover.png, so disk summary returns null cover even
+        # when user_projects.cover_image_url is durable. Prefer the row URL
+        # (and never the legacy v=remote placeholder) so the dashboard keeps
+        # showing covers while media hydrates.
+        if not summary.get("coverImageUrl"):
+            row_cover = row.get("cover_image_url")
+            if isinstance(row_cover, str) and row_cover.strip() and "v=remote" not in row_cover:
+                summary["coverImageUrl"] = row_cover.strip()
         summaries.append(summary)
         if project_dir.exists() and project_dir.is_dir():
             checkpoint_patch = _summary_checkpoint_patch(row, summary)

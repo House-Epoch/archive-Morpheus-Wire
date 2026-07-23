@@ -994,14 +994,19 @@ def generate_project_cover_art(
         media_prefix = payload.get("mediaStylePrefix", "")
         project_name = payload.get("projectName", project_dir.name)
 
+        # Northstar (Morpheuswire.io.mmap stage 2 cover): movie-poster composition
+        # from thematic peak / most flavorful characters; title visible; optional
+        # reference images for identity confidence.
         hidden_instructions = (
-            "Determine the emotional tone and central focus from the story summary. "
-            "Choose freely across poster styles: action hero composition, romantic two-shot, "
-            "atmospheric stylized landscape, intimate character close-up, abstract symbolic motif, "
-            "or literal communicative scene. Stylize the title typography appropriately — could be "
-            "embossed serifs, hand-lettered, modernist sans, distressed type, masked-by-imagery. "
-            "Do NOT default to a repeatable cover; lean into either abstract symbolism or literal narrative. "
-            "Pick whichever serves THIS story."
+            "get image of a movie poster like composition inspired by the events or "
+            "thematic peak or most flavorable expanding characters, to construct a "
+            "emotionally directed composition for the film cover. You are to show the "
+            "name and use the reference images optionally to make a high confident "
+            "cover image that showcase the theme, name, and aesthetic of the story. "
+            "Choose freely across poster styles: action hero composition, romantic "
+            "two-shot, atmospheric stylized landscape, intimate character close-up, "
+            "abstract symbolic motif, or literal communicative scene. Stylize the "
+            "title typography appropriately. Do NOT default to a repeatable cover."
         )
         prompt_parts = [
             media_prefix.strip(),
@@ -1011,12 +1016,13 @@ def generate_project_cover_art(
             f"Featured cast / locations / props from the story (use as reference cues, not literal cast list): {focus_names}.",
             (
                 "Use the provided reference images as the visual source of truth for cast state wardrobe/condition, "
-                "locations, props, era, and palette. Cast references are story-state images, not identity-only portraits. "
+                "locations, props, era, and palette. Prefer most-frame-appearing cast states, main location base "
+                "stills, and most-visible props. Cast references are story-state images, not identity-only portraits. "
                 "Build the poster from those references instead of inventing a new look."
                 if ref_images
                 else ""
             ),
-            f"DIRECTORIAL INSTRUCTIONS (apply silently — do not render as text): {hidden_instructions}",
+            f"[{hidden_instructions}]",
             "Emotionally charged cinematic key art, polished poster finish, dramatic lighting.",
             "Avoid garbled, unreadable, or misspelled text on garments, signage, or props. The ONLY text in the image should be the title — no tagline, no credits, no logos, no watermarks, no studio block, no split panels, no collage grid.",
         ]

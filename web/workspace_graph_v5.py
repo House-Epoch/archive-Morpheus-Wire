@@ -243,6 +243,11 @@ def project_graph_v5_for_workspace(
             "action_summary": beat.get("resolving_action") or "",
             "shot_description": camera.get("framing_notes", ""),
             "composed_image_path": item.get("image_artifact_id") or "",
+            # Mirror cast/location: a non-empty artifact id is the cloud-first
+            # readiness signal when the web pod has not hydrated the PNG yet.
+            "storage_object_path": item.get("image_artifact_id")
+            or item.get("storage_object_path")
+            or "",
         }
 
     projected = {

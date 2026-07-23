@@ -237,18 +237,36 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
         image_prompt = load_json(_prompt_path(project_dir, frame_id, "image"), {})
         video_prompt = load_json(_prompt_path(project_dir, frame_id, "video"), {})
 
+        # Prefer graph-stamped composed path. When the stamp has not synced
+        # yet but media already landed (common mid frame_generation), still
+        # expose the canonical frames/composed/{id}_gen.png display URL so the
+        # file route can Storage-sign it; keep readiness strict so unrendered
+        # frames stay "pending".
+        from media.paths import frame_image_path as _canonical_frame_image_path
+
+        declared_from_graph = str(frame.get("generatedImagePath") or "").strip() or None
+        canonical_image = _canonical_frame_image_path(frame_id)
+        storage_hint = frame.get("storage_object_path") or declared_from_graph
         image_ready_rel = _resolve_frame_image_rel(
             project_dir,
             frame_id,
-            frame.get("generatedImagePath"),
-            storage_object_path=frame.get("storage_object_path"),
+            declared_from_graph,
+            storage_object_path=storage_hint,
         )
         image_display_rel = _resolve_frame_image_display_rel(
             project_dir,
             frame_id,
-            frame.get("generatedImagePath"),
-            storage_object_path=frame.get("storage_object_path"),
+            declared_from_graph or canonical_image,
+            storage_object_path=storage_hint or declared_from_graph or canonical_image,
         )
+        # Local worker cache or freshly hydrated PNG: treat as ready even when
+        # the graph stamp has not yet been re-hydrated onto this web pod.
+        if not image_ready_rel and image_display_rel:
+            try:
+                if (project_dir / image_display_rel).is_file():
+                    image_ready_rel = image_display_rel
+            except OSError:
+                pass
         video_rel = _resolve_frame_video_rel(
             project_dir,
             frame_id,

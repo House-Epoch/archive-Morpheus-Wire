@@ -252,8 +252,21 @@ def workspace_state_with_user_project_row(
 
 
 def project_cover_url(project_id: str, cover_path: Path) -> str | None:
+    """Return the Studio cover route when a cover is known locally.
+
+    When the PNG is present, version the URL for cache busting. When only the
+    meta sidecar exists (or Storage holds the object but the web pod has not
+    hydrated the file), still return the durable bridge cover route so the UI
+    does not blank out a project that already generated a cover.
+    """
     if cover_path.exists():
-        return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+        try:
+            return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+        except OSError:
+            return f"/bridge/projects/{project_id}/cover"
+    meta_path = cover_path.parent / "project_cover_meta.json"
+    if meta_path.exists():
+        return f"/bridge/projects/{project_id}/cover"
     return None
 
 

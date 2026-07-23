@@ -229,6 +229,40 @@ class EnsembleMediaRuntime:
     def _rel(self, path: Path) -> str:
         return path.relative_to(self.project_dir).as_posix()
 
+    def _publish_graph_checkpoint(self) -> None:
+        """Save graph-v5 and best-effort push it to Storage for live Studio UI.
+
+        Frame stills are uploaded continuously; the graph stamps that tell the
+        UI which stills exist used to flush only at job end, so the web pod
+        showed blank timeline cards during long frame_generation runs.
+        """
+        self.pipeline._save_graph()
+        try:
+            from persistence import get_assets_persistence
+        except Exception:
+            return
+        persistence = get_assets_persistence(None)
+        if persistence is None:
+            return
+
+        async def _sync() -> None:
+            for rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
+                path = self.project_dir / rel
+                if not path.is_file():
+                    continue
+                await persistence.ensure_asset_synced(
+                    self.project_dir,
+                    rel,
+                    local_path=path,
+                    metadata={"source": "ensemble_media_runtime", "status": "checkpoint"},
+                )
+
+        try:
+            asyncio.run(_sync())
+        except Exception:
+            # Checkpoint publish must never fail the render itself.
+            return
+
     @staticmethod
     def _relocate(source: Path, target: Path) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -647,28 +681,54 @@ class EnsembleMediaRuntime:
                 for item in graph.props
                 if item.prop_id in prop_ids
             )
+            # Northstar location_reference_handler prompts (Morpheuswire.io.mmap):
+            # coherent multi-view tour grid in media_style with cell angle mandates.
+            is_interior = any(
+                str(getattr(v, "view_class", "") or "") == "interior"
+                for v in location.camera_views
+            )
+            space_label = "interior" if is_interior else "exterior"
+            location_graph_slice = (
+                f"{location.name or location_id} — {location.description} — "
+                f"era {graph.world.era}, {graph.world.advancements}. "
+                f"Story use: {scene_detail or 'approved location node only'}. "
+                f"Required physical details: {prop_detail or 'none declared'}."
+            )
+            northstar_grid_prompt = (
+                f"get a image grid showing a tour of the {space_label} of this location, "
+                f"the image style is to be in {media_style or 'the approved project style'}. "
+                "grid cells should be "
+                "[top left image cell:get northwest angle wide shot]: "
+                "[top middle cell: get northern angle wide shot]:"
+                "[get north eastern angle wide shot] ::: "
+                "[top right: get southwest angle wide shot], "
+                "[bottom left cell: get southern angle wide shot], "
+                "[bottom center cell: get south view: close angle], "
+                "[bottom right: get southeast view, wide angle], "
+                f"The location is {location_graph_slice} "
+                "[Mandates: never label cells, never change grid guidelines or move them, "
+                "only generate inside the grid cells, the environment must share lighting "
+                "sources and shadows consistently through the environment, the purpose of "
+                "this image is to craft a topology guide for all areas of this environment "
+                "for study and reference. This is a single image in a single state of time "
+                "at the same location.]"
+            )
+            if graph.spatial_world.status == "failed":
+                northstar_grid_prompt += (
+                    " Spatial3D unavailable: derive coherent views from approved location-node "
+                    "details; preserve layout identity across the grid."
+                )
+            else:
+                northstar_grid_prompt += (
+                    " Preserve the supplied Spatial3D construct across all views."
+                )
             handler = self._handler("location_grid")
             async with handler:
                 output = await handler.generate(
                     LocationGridInput(
                         location_id=location_id,
-                        prompt=(
-                            f"{location.name or location_id} — {location.description} — "
-                            f"era {graph.world.era}, {graph.world.advancements}. "
-                            f"Story use: {scene_detail or 'approved location node only'} "
-                            f"Required physical details: {prop_detail or 'none declared'}. "
-                            + (
-                                "Spatial3D unavailable: derive all nine coherent views from these approved "
-                                "location-node details; preserve layout identity across the grid."
-                                if graph.spatial_world.status == "failed"
-                                else "Preserve the supplied Spatial3D construct across all nine views."
-                            )
-                        ),
-                        template_type=(
-                            "interior"
-                            if any(v.view_class == "interior" for v in location.camera_views)
-                            else "exterior"
-                        ),
+                        prompt=northstar_grid_prompt,
+                        template_type="interior" if is_interior else "exterior",
                         media_style=media_style,
                         output_dir=self.project_dir,
                         construct_env=env,
@@ -879,6 +939,11 @@ class EnsembleMediaRuntime:
                         status="succeeded",
                         path=frame.image_artifact_id,
                     )
+                # Persist stamps after every beat so Studio timeline/cast cards
+                # can show composed stills while the job is still running.
+                # Without this, assets land in Storage but image_artifact_id
+                # stays empty until the whole job finishes → blank UI.
+                self._publish_graph_checkpoint()
             except (MediaRuntimeError, FrameGridError, OSError, ValueError) as exc:
                 for frame in beat_frames:
                     item_id = f"frame:{frame.frame_id}"
