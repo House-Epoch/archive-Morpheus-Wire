@@ -34,7 +34,11 @@ DirtyKind = Literal[
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Live Story Atom graphs evolve with fields the worker may not know yet
+    # (age_ids, space_kind, authored_camera extras, transient storage pointers).
+    # Forbid-mode aborted video_generation after frames completed; ignore keeps
+    # pipeline resume tolerant while known fields stay validated.
+    model_config = ConfigDict(extra="ignore")
 
 
 class SourcePoint(_Strict):
