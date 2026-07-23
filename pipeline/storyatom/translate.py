@@ -655,32 +655,28 @@ def _location_nodes(
         if not isinstance(detail, dict):
             detail = {}
         parent_id = _safe_id(raw_id, "loc_")
-        parts = [str(item.get("description") or "")]
-        # Prefer enrichment hierarchical zones; fall back to world-level blobs.
+        # Main location description only. Interior/exterior sublocation tour
+        # text lives on SubLocationNode rows (and grids), never folded into
+        # the location card description pane.
+        main_description = str(
+            detail.get("description") or item.get("description") or ""
+        ).strip()
+        notes = str(detail.get("notes") or "").strip()
+        if notes and notes not in main_description:
+            main_description = "\n".join(
+                part for part in (main_description, notes) if part
+            ).strip()
         exterior = detail.get("exterior")
         if exterior is None:
             exterior = item.get("exterior")
         interior = detail.get("interior")
         if interior is None:
             interior = item.get("interior")
-        notes = str(detail.get("notes") or "").strip()
-        exterior_text = _format_zone_blob(exterior, label="Exterior")
-        interior_text = _format_zone_blob(interior, label="Interior")
-        if exterior_text:
-            parts.append(exterior_text)
-        if interior_text:
-            parts.append(interior_text)
-        if notes:
-            parts.append(notes)
-        # space_kind for dual-grid selection (northstar).
-        space_kind = str(detail.get("space_kind") or item.get("space_kind") or "").strip()
-        if space_kind:
-            parts.append(f"space_kind: {space_kind}")
         nodes.append(
             LocationNode(
                 location_id=parent_id,
                 name=str(item.get("name") or ""),
-                description="\n".join(part for part in parts if part),
+                description=main_description,
                 classification="named",
                 spatial=_scale_to_spatial(detail, item),
             )
