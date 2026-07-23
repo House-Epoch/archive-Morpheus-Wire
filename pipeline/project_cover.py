@@ -501,12 +501,18 @@ def build_project_cover_summary(
 
     outline_excerpt = skeleton_md[:5000].strip()
     creative_excerpt = creative_md.strip()
-    if len(creative_excerpt) > 4200:
-        creative_excerpt = creative_excerpt[:2600].strip() + "\n...\n" + creative_excerpt[-1400:].strip()
+    # Cap hard: cover meta has historically ballooned when the full creative
+    # manuscript was inlined, which also poisons the poster LLM prompt.
+    if len(creative_excerpt) > 1800:
+        creative_excerpt = creative_excerpt[:1100].strip() + "\n...\n" + creative_excerpt[-500:].strip()
 
     top_entity_lines = []
     for index, item in enumerate(top_entities, start=1):
-        desc = f" — {item['description']}" if item.get("description") else ""
+        raw_desc = str(item.get("description") or "").strip()
+        # Entity descriptions from graph-v5 can be multi-page location prose.
+        if len(raw_desc) > 280:
+            raw_desc = raw_desc[:277].rstrip() + "..."
+        desc = f" — {raw_desc}" if raw_desc else ""
         top_entity_lines.append(
             f"{index}. {item['name']} ({item['entityType']}, {item['frameCount']} frame(s)){desc}"
         )

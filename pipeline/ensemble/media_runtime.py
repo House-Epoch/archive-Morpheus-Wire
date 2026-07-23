@@ -238,17 +238,188 @@ class EnsembleMediaRuntime:
 
     # ── references (R-REF-CAST / R-REF-PROP / R-REF-LOC) ────────────────
 
+    def _location_render_targets(self) -> list[Any]:
+        """Root locations and first-class sublocations both own camera views."""
+        graph = self._graph()
+        return [*list(graph.locations), *list(graph.sublocations)]
+
+    def _existing_location_asset_paths(self, location_id: str) -> tuple[list[str], str]:
+        """Discover already-rendered location cells / primary for graph stamping.
+
+        The worker unlinks media after cloud sync, so existence is only useful
+        while files are still local. Callers also pass freshly rendered paths.
+        """
+        primary_rel = f"locations/primary/{location_id}.png"
+        primary = self.project_dir / primary_rel
+        variants_dir = self.project_dir / "locations" / "variants"
+        cells: list[str] = []
+        if variants_dir.is_dir():
+            prefix = f"{location_id}_"
+            for path in sorted(variants_dir.glob(f"{location_id}_*.png")):
+                if path.name.startswith(prefix) and path.is_file() and path.stat().st_size > 0:
+                    cells.append(self._rel(path))
+        if cells:
+            return cells, primary_rel if primary.is_file() else cells[0]
+        if primary.is_file() and primary.stat().st_size > 0:
+            return [primary_rel], primary_rel
+        return [], ""
+
+    @staticmethod
+    def _location_views_fully_stamped(location: Any) -> bool:
+        views = list(getattr(location, "camera_views", None) or [])
+        return bool(views) and all(str(getattr(view, "asset_path", "") or "").strip() for view in views)
+
+    def _stamp_location_camera_views(
+        self,
+        location: Any,
+        asset_paths: list[str],
+        *,
+        rough_rel: str = "",
+        grid_artifact: str = "",
+    ) -> bool:
+        """Persist rendered cells onto every camera view (model_copy, not in-place).
+
+        In-place mutation of nested pydantic view models has lost stamps on
+        degraded spatial graphs in production; reassigning the list is durable.
+        """
+        paths = [str(path).strip().replace("\\", "/") for path in asset_paths if str(path).strip()]
+        if not paths:
+            return False
+        views = list(getattr(location, "camera_views", None) or [])
+        if not views:
+            return False
+        stamped = []
+        for index, view in enumerate(views):
+            asset = paths[index % len(paths)]
+            stamped.append(
+                view.model_copy(
+                    update={
+                        "asset_path": asset,
+                        "untagged_asset_path": rough_rel or asset or str(
+                            getattr(view, "untagged_asset_path", "") or ""
+                        ),
+                    }
+                )
+            )
+        location.camera_views = stamped
+        spatial = getattr(location, "spatial", None)
+        if spatial is not None and grid_artifact:
+            grid_ids = list(getattr(spatial, "grid_artifact_ids", None) or [])
+            if grid_artifact not in grid_ids:
+                grid_ids.append(grid_artifact)
+                location.spatial = spatial.model_copy(update={"grid_artifact_ids": grid_ids})
+        return True
+
+    def _heal_location_reference_stamps(self) -> int:
+        """Back-fill empty camera_view.asset_path from local rendered media."""
+        healed = 0
+        for location in self._location_render_targets():
+            if self._location_views_fully_stamped(location):
+                continue
+            location_id = str(getattr(location, "location_id", "") or "")
+            if not location_id:
+                continue
+            cells, grid_artifact = self._existing_location_asset_paths(location_id)
+            if not cells:
+                continue
+            if self._stamp_location_camera_views(
+                location,
+                cells,
+                rough_rel=grid_artifact,
+                grid_artifact=grid_artifact,
+            ):
+                healed += 1
+        return healed
+
+    def _ensure_project_cover_after_references(self) -> None:
+        """Generate the project poster once entity reference media exists.
+
+        Stage-2 / reference_build is the first point with cast/location/prop
+        images suitable for poster composition. Frame generation keeps a
+        secondary ensure as a safety net for older projects.
+        """
+        try:
+            from pipeline.project_cover import (
+                build_project_cover_context,
+                ensure_project_cover_art,
+                generate_project_cover_art,
+                project_cover_generation_status,
+                project_cover_is_valid,
+                run_project_cover_subprocess,
+                PROJECT_COVER_REFRESHABLE_STATUSES,
+            )
+        except Exception:
+            return
+
+        skills_dir = Path(__file__).resolve().parents[1] / "agent" / "skills"
+        config = getattr(self.pipeline, "config", None)
+        run_id = config.get("runId") if isinstance(config, dict) else None
+        pipeline_run_id = str(
+            run_id
+            or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")
+            or f"ensemble-cover-{self.project_dir.name}"
+        )
+
+        def stream_subprocess(*args: Any, **kwargs: Any):
+            client = getattr(self.pipeline, "client", None)
+            if client is not None:
+                command = args[0] if args else kwargs.get("cmd", [])
+                import subprocess
+
+                return subprocess.CompletedProcess(command, 1, "", "injected client")
+            return run_project_cover_subprocess(*args, **kwargs)
+
+        context = build_project_cover_context(
+            skills_dir=skills_dir,
+            pipeline_run_id=pipeline_run_id,
+            phase="phase_2_references",
+            stream_subprocess=stream_subprocess,
+            log=lambda message, *_args: None,
+            log_ok=lambda message: None,
+            log_warn=lambda message: None,
+        )
+        existing = project_cover_generation_status(self.project_dir)
+        force_refresh = existing in PROJECT_COVER_REFRESHABLE_STATUSES
+        if project_cover_is_valid(self.project_dir) and not force_refresh:
+            ensure_project_cover_art(
+                self.project_dir,
+                dry_run=False,
+                reason="reference_build_complete",
+                context=context,
+            )
+            return
+        try:
+            generate_project_cover_art(
+                self.project_dir,
+                dry_run=False,
+                context=context,
+                force_reference_refresh=force_refresh,
+                force_regenerate=force_refresh,
+            )
+        except Exception:
+            ensure_project_cover_art(
+                self.project_dir,
+                dry_run=False,
+                reason="reference_build_complete",
+                context=context,
+            )
+
     async def render_references(self) -> MediaRenderReport:
         self._check_spend("references")
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
         total = sum(max(1, len(cast.states)) for cast in graph.cast)
-        total += len(graph.props) + len(graph.locations)
+        total += len(graph.props) + len(self._location_render_targets())
         progress = _RenderProgress(4, "references", "Rendering entity references", total)
         await self._render_cast_references(report, progress)
         await self._render_prop_references(report, progress)
         await self._render_location_references(report, progress)
+        # Always heal stamps after the render loop so a successful media write
+        # that failed to attach paths (or a prior partial job) still opens the
+        # references gate.
+        self._heal_location_reference_stamps()
         self.pipeline._save_graph()
+        self._ensure_project_cover_after_references()
         return report
 
     def _cast_prompt(self, cast: Any, state: Any) -> str:
@@ -424,24 +595,46 @@ class EnsembleMediaRuntime:
     ) -> None:
         graph = self._graph()
         media_style, _ = self._style()
-        for location in graph.locations:
+        for location in self._location_render_targets():
+            location_id = str(location.location_id)
             if progress:
-                progress.start(kind="location", item_id=location.location_id, action="reference")
-            if location.camera_views and all(
-                view.asset_path for view in location.camera_views
-            ):
-                report.skipped.append(f"location:{location.location_id}")
+                progress.start(kind="location", item_id=location_id, action="reference")
+            # Prefer graph stamps; if media is local but stamps were lost (the
+            # live "stuck on casting" failure mode), heal before re-spending.
+            if self._location_views_fully_stamped(location):
+                report.skipped.append(f"location:{location_id}")
                 if progress:
                     progress.finish(
                         kind="location",
-                        item_id=location.location_id,
+                        item_id=location_id,
                         status="succeeded",
-                        path=f"locations/primary/{location.location_id}.png",
+                        path=f"locations/primary/{location_id}.png",
+                    )
+                continue
+            existing_cells, existing_grid = self._existing_location_asset_paths(location_id)
+            if existing_cells and self._stamp_location_camera_views(
+                location,
+                existing_cells,
+                rough_rel=existing_grid,
+                grid_artifact=existing_grid,
+            ):
+                report.skipped.append(f"location:{location_id}")
+                if progress:
+                    progress.finish(
+                        kind="location",
+                        item_id=location_id,
+                        status="succeeded",
+                        path=existing_grid or existing_cells[0],
                     )
                 continue
             env, construct_hash = self._construct_env(location)
+            parent_location_id = str(getattr(location, "parent_location_id", "") or "")
             location_scenes = [
-                scene for scene in graph.scenes if location.location_id in scene.location_ids
+                scene
+                for scene in graph.scenes
+                if location_id in scene.location_ids
+                or (parent_location_id and parent_location_id in scene.location_ids)
+                or location_id in (getattr(scene, "sublocation_ids", None) or [])
             ]
             scene_detail = " ".join(
                 f"Scene {scene.ordinal} {scene.title}: {scene.summary or scene.start} "
@@ -458,9 +651,9 @@ class EnsembleMediaRuntime:
             async with handler:
                 output = await handler.generate(
                     LocationGridInput(
-                        location_id=location.location_id,
+                        location_id=location_id,
                         prompt=(
-                            f"{location.name or location.location_id} — {location.description} — "
+                            f"{location.name or location_id} — {location.description} — "
                             f"era {graph.world.era}, {graph.world.advancements}. "
                             f"Story use: {scene_detail or 'approved location node only'} "
                             f"Required physical details: {prop_detail or 'none declared'}. "
@@ -483,38 +676,47 @@ class EnsembleMediaRuntime:
                     )
                 )
             if not output.image_path:
-                report.failures.append(f"location:{location.location_id}")
+                report.failures.append(f"location:{location_id}")
                 if progress:
                     progress.finish(
                         kind="location",
-                        item_id=location.location_id,
+                        item_id=location_id,
                         status="failed",
                         error_type="empty_output",
                     )
                 continue
             report.rendered.append(self._rel(Path(output.image_path)))
             grid_artifact = self._rel(Path(output.image_path))
-            if grid_artifact not in location.spatial.grid_artifact_ids:
-                location.spatial.grid_artifact_ids.append(grid_artifact)
             # Deterministic cell -> camera-view attachment: sorted variant cells
-            # cycle across the nine walkthrough views so every view carries a
-            # rendered reference and media_plan._refs stops seeing blanks.
+            # cycle across the walkthrough views so every view carries a
+            # rendered reference and the references gate can open.
             variants = [
-                self._rel(Path(path)) for _, path in sorted(output.variant_paths.items())
+                self._rel(Path(path)) for _, path in sorted((output.variant_paths or {}).items())
             ]
             rough_rel = (
                 self._rel(Path(output.rough_grid_path)) if output.rough_grid_path else ""
             )
-            for index, view in enumerate(location.camera_views):
-                if variants:
-                    view.asset_path = variants[index % len(variants)]
-                else:
-                    view.asset_path = grid_artifact
-                view.untagged_asset_path = rough_rel or view.asset_path
+            stamped_paths = variants or [grid_artifact]
+            if not self._stamp_location_camera_views(
+                location,
+                stamped_paths,
+                rough_rel=rough_rel or grid_artifact,
+                grid_artifact=grid_artifact,
+            ):
+                report.failures.append(f"location:{location_id}:stamp_failed")
+                if progress:
+                    progress.finish(
+                        kind="location",
+                        item_id=location_id,
+                        status="failed",
+                        error_type="stamp_failed",
+                        path=grid_artifact,
+                    )
+                continue
             if progress:
                 progress.finish(
                     kind="location",
-                    item_id=location.location_id,
+                    item_id=location_id,
                     status="succeeded",
                     path=grid_artifact,
                 )

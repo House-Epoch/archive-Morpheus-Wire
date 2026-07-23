@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.ensemble.runner import EnsemblePipeline
+from pipeline.ensemble.runner import EnsemblePipeline, allocate_scene_beat_counts
 from pipeline.ensemble.contracts import validate_contract
 from pipeline.ensemble.cli import main as ensemble_cli_main
 from pipeline.graph.v5.models import NarrativeGraphV5
@@ -248,6 +248,12 @@ def test_targeted_repair_changes_only_allowlisted_field() -> None:
         )
 
 
+def test_finite_beat_budget_expands_to_cover_every_scene() -> None:
+    assert allocate_scene_beat_counts(2, 4) == [1, 1, 1, 1]
+    assert allocate_scene_beat_counts(4, 2) == [2, 2]
+    assert allocate_scene_beat_counts(None, 4) == []
+
+
 class FakeClient:
     def __init__(self, document_id: str):
         self.document_id = document_id
@@ -298,6 +304,33 @@ class EvidenceRepairClient(FakeClient):
             repair = _context_json(kwargs["prompt"])
             assert repair["rejected_output"]["key_events"][0]["evidence"][0]["excerpt"] == "a paraphrase"
         return payload
+
+
+class InvalidCollectionRepairClient:
+    """Provider accepts repair schema but proposes an invalid null collection."""
+
+    def __init__(self, document_id: str):
+        self.document_id = document_id
+        self.calls: list[str] = []
+
+    def generate_json(self, **kwargs):
+        schema_name = kwargs["schema_name"]
+        self.calls.append(schema_name)
+        if schema_name == "targeted_repair_schema":
+            return {
+                "patches": [
+                    {"path": "/beats", "operation": "replace", "value": None}
+                ],
+                "coverage": ["attempted requested beat collection repair"],
+                "logic_checks": ["limited the patch to the requested path"],
+                "assumptions": [],
+                "missing_dependencies": [],
+            }
+        assert schema_name == "beat_schema"
+        context = _context_json(kwargs["prompt"])
+        assert context["contract_repair"]["failed_paths"] == ["/beats"]
+        payload = copy.deepcopy(RESPONSES["beat_schema"])
+        return json.loads(json.dumps(payload).replace("DOC", self.document_id))
 
 
 class BeatBindingRepairClient(FakeClient):
@@ -377,6 +410,45 @@ def _project(tmp_path: Path) -> tuple[Path, str]:
         b"source_files/pitch.md"
     ).hexdigest()[:16]
     return project, document_id
+
+
+def test_invalid_targeted_collection_patch_falls_back_to_full_contract(
+    tmp_path: Path,
+) -> None:
+    project, document_id = _project(tmp_path)
+    client = InvalidCollectionRepairClient(document_id)
+    pipeline = EnsemblePipeline(project, client=client, model="grok-4.3")
+    pipeline.phase0_freeze_sources()
+    original = validate_contract(
+        "beat_schema",
+        json.loads(
+            json.dumps(RESPONSES["beat_schema"]).replace("DOC", document_id)
+        ),
+    )
+
+    repaired = pipeline._call_targeted_repair(
+        "beat",
+        {"scene": {"scene_id": "scene_observatory_arrival"}},
+        original,
+        [
+            {
+                "path": "/beats",
+                "problem": "beat count does not match the finite budget",
+                "expected": "A list containing the allocated number of beats.",
+            }
+        ],
+        attempt=1,
+        directive_path="shared/G_directives/beat_repair.md",
+    )
+
+    assert repaired.beats[0].id == "beat_light_lantern"
+    assert client.calls == ["targeted_repair_schema", "beat_schema"]
+    targeted_call, full_call = pipeline.agent_calls
+    assert targeted_call.schema == "targeted_repair_schema"
+    assert targeted_call.contract_accepted is False
+    assert targeted_call.downstream_validation == "failed"
+    assert full_call.schema == "beat_schema"
+    assert full_call.contract_accepted is True
 
 
 def test_phase0_freezes_pdf_sources_via_document_extraction(tmp_path: Path) -> None:

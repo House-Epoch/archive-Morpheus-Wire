@@ -128,6 +128,33 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert all(view.untagged_asset_path for view in location.camera_views)
 
 
+def test_reference_render_heals_lost_location_view_stamps(tmp_path: Path) -> None:
+    """If media exists but camera_view.asset_path was cleared, re-open the gate."""
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    asyncio.run(_runtime(pipeline).render_references())
+    graph = pipeline._graph()
+    location = graph.locations[0]
+    primary = pipeline.project_dir / "locations" / "primary" / f"{location.location_id}.png"
+    assert primary.exists()
+    # Simulate the production failure: media retained, stamps wiped.
+    cleared = [
+        view.model_copy(update={"asset_path": "", "untagged_asset_path": ""})
+        for view in location.camera_views
+    ]
+    location.camera_views = cleared
+    if location.spatial.grid_artifact_ids:
+        location.spatial = location.spatial.model_copy(update={"grid_artifact_ids": []})
+    pipeline._save_graph()
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+    assert not report.failures
+    healed = pipeline._graph().locations[0]
+    assert all(view.asset_path for view in healed.camera_views)
+    assert healed.spatial.grid_artifact_ids
+
+
 def test_frame_render_writes_all_six_composed_frames_per_beat(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     import asyncio

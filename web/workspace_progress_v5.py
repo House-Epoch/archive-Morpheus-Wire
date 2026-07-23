@@ -108,10 +108,28 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         (item.get("states") or [{}])[0].get("reference_artifact_ids")
         for item in cast
     )
-    location_refs = bool(locations) and all(
-        item.get("camera_views")
-        and all(str(view.get("asset_path") or "").strip() for view in item["camera_views"])
-        for item in locations
+
+    def _location_reference_ready(item: dict[str, Any]) -> bool:
+        """A location is ready when every camera view is stamped, or the
+        primary grid artifact was recorded (covers healed / degraded spatial
+        graphs where cell paths were lost after a successful render)."""
+        if not isinstance(item, dict):
+            return False
+        views = item.get("camera_views") or []
+        if views and all(str(view.get("asset_path") or "").strip() for view in views if isinstance(view, dict)):
+            return True
+        spatial = item.get("spatial") if isinstance(item.get("spatial"), dict) else {}
+        grid_ids = spatial.get("grid_artifact_ids") or []
+        if any(str(value or "").strip() for value in grid_ids):
+            return True
+        return False
+
+    location_refs = bool(locations) and all(_location_reference_ready(item) for item in locations)
+    # First-class sublocations also receive reference grids. When present they
+    # must be stamped too; empty sublocation lists pass vacuously.
+    sublocations = graph.get("sublocations") or []
+    sublocation_refs = all(
+        _location_reference_ready(item) for item in sublocations if isinstance(item, dict)
     )
     # MediaRuntime.render_references() renders prop references too and
     # back-fills states[0].reference_artifact_ids (media_runtime.py), so the
@@ -124,7 +142,7 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         for item in props
         if item.get("states")
     )
-    references_rendered = cast_refs and location_refs and prop_refs
+    references_rendered = cast_refs and location_refs and sublocation_refs and prop_refs
 
     selections = [
         selection

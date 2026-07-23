@@ -3,12 +3,17 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pypdf import PdfReader
 
 from pipeline.testbed.cli import parse_args, run_testbed
-from pipeline.testbed.evidence import flatten_json, flatten_json_delta
+from pipeline.testbed.evidence import (
+    _cast_reference_inventory,
+    flatten_json,
+    flatten_json_delta,
+)
 from pipeline.testbed.envelope import EnvelopeBusyError, LocalEnvelope, local_only_environment
 
 
@@ -52,6 +57,21 @@ def test_json_delta_lists_changed_new_and_deleted_fields() -> None:
     assert by_path["$/changed"]["value"] == "new"
     assert by_path["$/gone"]["type"] == "deleted"
     assert by_path["$/added/0"]["value"] == "2"
+
+
+def test_castless_graph_passes_reference_inventory_when_nothing_references_cast() -> None:
+    graph = SimpleNamespace(
+        cast=[],
+        scenes=[SimpleNamespace(cast_ids=[])],
+        dialogue=[],
+        beats=[SimpleNamespace(performance=[])],
+    )
+
+    declared, referenced, unresolved = _cast_reference_inventory(graph)
+
+    assert declared == set()
+    assert referenced == set()
+    assert unresolved == []
 
 
 def test_local_environment_strips_remote_stores_but_keeps_provider_keys(monkeypatch) -> None:
