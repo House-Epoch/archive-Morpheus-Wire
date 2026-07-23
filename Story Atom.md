@@ -496,13 +496,16 @@ creative freedom
       - focal length
       - camera facing direction
         - northwest | north | northeast | southeast | south | southwest
-        - edge sublocation.direction view
+        - first-class edge: camera_facing_direction
+          - selects one sublocation directional view field
           - northwest_view
           - north_view
           - northeast_view
           - southeast_view
           - south_view
           - southwest_view
+          - description edged from location enrich (pipeline)
+
     - visible cast_age_state
       - depth
       - facing (six directions)

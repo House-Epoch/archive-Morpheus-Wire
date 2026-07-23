@@ -304,6 +304,9 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertEqual(frame["camera"]["focal_length"], "35mm")
         self.assertEqual(frame["camera"]["facing_direction"], "northeast")
         self.assertEqual(frame["camera"]["sublocation_view"]["field"], "northeast_view")
+        cfd = frame["camera_facing_direction"]
+        self.assertEqual(cfd["direction"], "northeast")
+        self.assertEqual(cfd["view"], "northeast_view")
         cast = frame["visible"]["cast_age_state"][0]
         self.assertEqual(cast["position"]["ground_depth"], "foreground")
         self.assertEqual(cast["position"]["depth"], "foreground")
@@ -371,11 +374,85 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertEqual(edge["description"], "Door to hall with scuffed paint")
         self.assertEqual(edge["sub_location_id"], "subloc_kitchen")
         self.assertEqual(edge["zone"], "interior")
+        # First-class graph edge
+        cfd = mapped["camera_facing_direction"]
+        self.assertEqual(cfd["direction"], "north")
+        self.assertEqual(cfd["view"], "north_view")
+        self.assertEqual(cfd["description"], "Door to hall with scuffed paint")
+        self.assertEqual(cfd["sub_location"]["id"], "subloc_kitchen")
+        self.assertEqual(cfd["zone"], "interior")
+        self.assertEqual(cfd["main_location_id"], "loc_1")
+        self.assertEqual(mapped["edges"]["camera_facing_direction"]["view"], "north_view")
         self.assertEqual(mapped["time_of_day"], "night")
         self.assertEqual(
             mapped["assigned_by_beat"]["interior"]["sub_location"]["id"],
             "subloc_kitchen",
         )
+
+    def test_frame_camera_facing_direction_accepts_view_selection(self) -> None:
+        """Agent may emit camera_facing_direction.view as a sublocation view selection."""
+        from storyatom.graph.slice import map_frame_from_parents
+
+        visual = {
+            "shot_description": "Rack toward the alley window.",
+            "camera": {"angle": "eye level", "focus": "window", "focal_length": "50mm"},
+            "camera_facing_direction": {
+                "view": "southwest_view",
+                "direction": "southwest",
+            },
+            "visible": {"cast_age_state": [], "prop_state": []},
+        }
+        event = {
+            "id": "evt_beat_scene_001_001_002",
+            "description": "Lila looks to the window.",
+            "interior": {"sub_location": {"id": "subloc_kitchen", "name": "kitchen"}},
+            "exterior": None,
+            "edges": {},
+        }
+        beat = {
+            "id": "beat_scene_001_001",
+            "main_location_id": "loc_1",
+            "time_of_day": "dawn",
+        }
+        loc_enr = {
+            "location_id": "loc_1",
+            "interior": {
+                "sub_locations": [
+                    {
+                        "id": "subloc_kitchen",
+                        "name": "kitchen",
+                        "northwest_view": "coat rail",
+                        "north_view": "door",
+                        "northeast_view": "cabinets",
+                        "southeast_view": "sink",
+                        "south_view": "table",
+                        "southwest_view": "alley window glass and brick sill",
+                    }
+                ]
+            },
+            "exterior": None,
+        }
+        frame = normalize_frame(
+            visual,
+            parent_scene_id="scene_001",
+            parent_beat_id="beat_scene_001_001",
+            event_id_str="evt_beat_scene_001_001_002",
+        )
+        mapped = map_frame_from_parents(
+            frame,
+            event=event,
+            beat=beat,
+            parent_scene_id="scene_001",
+            parent_beat_id="beat_scene_001_001",
+            event_id="evt_beat_scene_001_001_002",
+            location_enrichment=loc_enr,
+        )
+        cfd = mapped["camera_facing_direction"]
+        self.assertEqual(cfd["direction"], "southwest")
+        self.assertEqual(cfd["view"], "southwest_view")
+        self.assertEqual(cfd["description"], "alley window glass and brick sill")
+        self.assertEqual(mapped["camera"]["facing_direction"], "southwest")
+        self.assertEqual(mapped["camera"]["sublocation_view"]["field"], "southwest_view")
 
     def test_location_legacy_west_east_fold_into_diagonals(self) -> None:
         enr = normalize_location_enrichment(

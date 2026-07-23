@@ -1089,11 +1089,12 @@ class PipelineOrchestrator:
                             "(entities_visible cast-only; props_visible as prop_state). "
                             "position.depth (ground depth), position.facing one of "
                             "northwest|north|northeast|southeast|south|southwest, position.pose. "
-                            "camera.facing_direction MUST be one of those six — it edges to "
-                            "the assigned sub_location's matching *_view field. "
+                            "camera.facing_direction MUST be one of those six — the pipeline edges it "
+                            "to camera_facing_direction selecting the assigned sub_location's matching "
+                            "*_view field (description from location enrich). "
                             "shot_description is DeepSeek plain-text previz prose (full multi-sentence). "
                             "Do not invent dialogue; the pipeline maps dialogue/time_of_day/"
-                            "assigned_by_beat and resolves camera.sublocation_view from location enrich."
+                            "assigned_by_beat and resolves camera_facing_direction from location enrich."
                         ),
                     )
                 except Exception as e:
