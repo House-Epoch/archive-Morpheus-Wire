@@ -67,11 +67,13 @@ COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-stu
 # private houseepoch/story-atom clone succeeds at build time.
 #
 # Railway Metal builders do NOT support BuildKit secret mounts
-# (`--mount=type=secret` → "only type=cache is supported"). Also do NOT declare
-# ARG GITHUB_TOKEN: Docker substitutes ARG values into the RUN instruction text
-# and Railway logs that full instruction (token leak). Read the token from the
-# build environment only (Railway injects service vars as ENV during build).
+# (`--mount=type=secret` → "only type=cache is supported"). Service variables
+# are only visible to this RUN when declared as ARG (Railway maps matching
+# vars → build-args). Do not put the token in the git remote URL — use an
+# Authorization header so failed-command logs do not echo credentials.
 ARG STORY_ATOM_REF=bcb04577209847797adce516238108549ca68d1a
+ARG GITHUB_TOKEN
+ARG GH_TOKEN
 RUN set -eu; \
     if [ -f /app/vendors/story_atom/storyatom/__init__.py ]; then \
       echo "story_atom submodule already present"; \
@@ -84,7 +86,6 @@ RUN set -eu; \
         echo "Railway does not checkout git submodules; set GITHUB_TOKEN on web/worker." >&2; \
         exit 1; \
       fi; \
-      # Header auth keeps the token out of the remote URL string.
       git -c credential.helper= \
           -c "http.extraHeader=Authorization: Bearer ${TOKEN}" \
           clone --depth 1 -b morpheus \
