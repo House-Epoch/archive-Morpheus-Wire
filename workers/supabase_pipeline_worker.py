@@ -1176,8 +1176,12 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
                 for state in states[1:]:
                     if isinstance(state, dict):
                         state_id = str(state.get("state_id") or state.get("stateId") or "").strip()
+                        age_id = str(state.get("age_id") or state.get("ageId") or "").strip()
                         if state_id:
-                            expected_paths.append(f"cast/variants/{cast_id}_{state_id}.png")
+                            if age_id and age_id != "default":
+                                expected_paths.append(f"cast/variants/{cast_id}_{age_id}_{state_id}.png")
+                            else:
+                                expected_paths.append(f"cast/variants/{cast_id}_{state_id}.png")
                             recorded_paths.update(str(item) for item in state.get("reference_artifact_ids") or [])
         for prop in graph.get("props") or []:
             if isinstance(prop, dict):

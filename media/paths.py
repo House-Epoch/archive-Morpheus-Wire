@@ -9,6 +9,7 @@ from __future__ import annotations
 import mimetypes
 import re
 from pathlib import Path
+from typing import Any
 
 MIRRORABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
 MEDIA_CONTENT_TYPES_BY_SUFFIX = {
@@ -84,6 +85,30 @@ def cast_variant_path(cast_id: str, state_tag: str, suffix: str = ".png", *, age
         age = safe_state_tag(raw_age)
         return f"cast/variants/{cast_id}_{age}_{state}{suffix}"
     return f"cast/variants/{cast_id}_{state}{suffix}"
+
+
+def cast_state_variant_rel(
+    cast_id: str,
+    state: Any = None,
+    *,
+    state_id: str = "",
+    age_id: str = "",
+    suffix: str = ".png",
+) -> str:
+    """Project-relative cast wardrobe-variant path from graph state or binding fields.
+
+    Prefer explicit ``age_id`` + pure ``state_id`` (Story Atom northstar). When
+    only a legacy composite ``state_id`` is present (``age_1_state_on_duty``),
+    the path remains ``cast/variants/{cast}_{composite}.png``.
+    """
+    sid = str(state_id or "").strip()
+    aid = str(age_id or "").strip()
+    if state is not None:
+        if not sid:
+            sid = str(getattr(state, "state_id", None) or (state.get("state_id") if isinstance(state, dict) else "") or "").strip()
+        if not aid:
+            aid = str(getattr(state, "age_id", None) or (state.get("age_id") if isinstance(state, dict) else "") or "").strip()
+    return cast_variant_path(str(cast_id), sid or "state", age_tag=aid)
 
 
 def location_primary_path(location_id: str, suffix: str = ".png") -> str:

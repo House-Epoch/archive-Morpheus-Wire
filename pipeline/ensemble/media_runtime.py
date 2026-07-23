@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from media.paths import cast_state_variant_rel
 from pipeline.ensemble.media_plan import (
     Phase5Plan,
     comic_page_render_set,
@@ -493,6 +494,35 @@ class EnsembleMediaRuntime:
             return f"Species: {species} ({anatomy}). Honor this anatomy as the biological baseline."
         return f"Species: {species}. Treat this as the biological baseline."
 
+    @staticmethod
+    def _state_lookup_key(state_id: str, age_id: str = "") -> str:
+        sid = str(state_id or "").strip()
+        aid = str(age_id or "").strip()
+        return f"{aid}::{sid}" if aid else sid
+
+    @staticmethod
+    def _match_cast_state(cast: Any, *, state_id: str, age_id: str = "") -> Any | None:
+        """Resolve a cast EntityState by pure state_id + optional age_id.
+
+        Accepts legacy composite state_ids (``age_1_state_1``) when age_id is empty.
+        """
+        sid = str(state_id or "").strip()
+        aid = str(age_id or "").strip()
+        if not sid:
+            return None
+        states = list(getattr(cast, "states", None) or [])
+        for state in states:
+            state_sid = str(getattr(state, "state_id", "") or "").strip()
+            state_aid = str(getattr(state, "age_id", "") or "").strip()
+            if aid and state_sid == sid and state_aid == aid:
+                return state
+            if not aid and state_sid == sid:
+                return state
+            # Legacy composite binding: state_id was age_id_state_id
+            if not aid and state_aid and state_sid and sid == f"{state_aid}_{state_sid}":
+                return state
+        return None
+
     def _most_used_cast_state(self, cast: Any) -> Any | None:
         """Pick the age/wardrobe state most bound on frames (northstar base_cast_build).
 
@@ -502,19 +532,41 @@ class EnsembleMediaRuntime:
         states = list(getattr(cast, "states", None) or [])
         if not states:
             return None
-        by_id = {str(state.state_id): state for state in states if getattr(state, "state_id", None)}
         counts: dict[str, int] = {}
-        for frame in getattr(self._graph(), "frames", None) or []:
-            for binding in getattr(frame, "cast_states", None) or []:
-                if str(getattr(binding, "entity_id", "") or "") != str(cast.cast_id):
-                    continue
-                state_id = str(getattr(binding, "state_id", "") or "").strip()
-                if state_id in by_id:
-                    counts[state_id] = counts.get(state_id, 0) + 1
+        by_key: dict[str, Any] = {}
+        for state in states:
+            key = self._state_lookup_key(
+                str(getattr(state, "state_id", "") or ""),
+                str(getattr(state, "age_id", "") or ""),
+            )
+            if key:
+                by_key[key] = state
+        graph = self._graph()
+        bindings: list[Any] = []
+        for frame in getattr(graph, "frames", None) or []:
+            bindings.extend(getattr(frame, "bound_states", None) or [])
+            bindings.extend(getattr(frame, "cast_states", None) or [])
+        for beat in getattr(graph, "beats", None) or []:
+            bindings.extend(getattr(beat, "cast_states", None) or [])
+        for binding in bindings:
+            if str(getattr(binding, "entity_id", "") or "") != str(cast.cast_id):
+                continue
+            matched = self._match_cast_state(
+                cast,
+                state_id=str(getattr(binding, "state_id", "") or ""),
+                age_id=str(getattr(binding, "age_id", "") or ""),
+            )
+            if matched is None:
+                continue
+            key = self._state_lookup_key(
+                str(getattr(matched, "state_id", "") or ""),
+                str(getattr(matched, "age_id", "") or ""),
+            )
+            counts[key] = counts.get(key, 0) + 1
         if not counts:
             return states[0]
-        best_id = max(counts.items(), key=lambda item: (item[1], item[0]))[0]
-        return by_id.get(best_id, states[0])
+        best_key = max(counts.items(), key=lambda item: (item[1], item[0]))[0]
+        return by_key.get(best_key, states[0])
 
     def _cast_prompt(
         self,
@@ -568,6 +620,9 @@ class EnsembleMediaRuntime:
             lines.append(species_line)
         if state is not None:
             label = str(getattr(state, "label", "") or state.state_id).strip()
+            age_id = str(getattr(state, "age_id", "") or "").strip()
+            if age_id:
+                lines.append(f"Age pin: {age_id}.")
             if wardrobe:
                 lines.append(f'Wardrobe state "{label}": {wardrobe}.')
             appearance = str(getattr(state, "appearance_delta", "") or "").strip()
@@ -652,10 +707,15 @@ class EnsembleMediaRuntime:
                 )
             # Per-state wardrobe variants after the approved base (img2img).
             for state in variant_states:
-                variant_rel = f"cast/variants/{cast.cast_id}_{state.state_id}.png"
+                variant_rel = cast_state_variant_rel(cast.cast_id, state)
                 variant = self.project_dir / variant_rel
+                item_id = (
+                    f"{cast.cast_id}:{state.age_id}:{state.state_id}"
+                    if str(getattr(state, "age_id", "") or "").strip()
+                    else f"{cast.cast_id}:{state.state_id}"
+                )
                 if progress:
-                    progress.start(kind="cast_state", item_id=f"{cast.cast_id}:{state.state_id}", action="reference")
+                    progress.start(kind="cast_state", item_id=item_id, action="reference")
                 if force:
                     self._version_aside(variant)
                 if force or (
@@ -680,11 +740,11 @@ class EnsembleMediaRuntime:
                             )
                         )
                     if not output.image_path:
-                        report.failures.append(f"cast:{cast.cast_id}:{state.state_id}")
+                        report.failures.append(f"cast:{item_id}")
                         if progress:
                             progress.finish(
                                 kind="cast_state",
-                                item_id=f"{cast.cast_id}:{state.state_id}",
+                                item_id=item_id,
                                 status="failed",
                                 error_type="empty_output",
                             )
@@ -698,7 +758,7 @@ class EnsembleMediaRuntime:
                 if progress:
                     progress.finish(
                         kind="cast_state",
-                        item_id=f"{cast.cast_id}:{state.state_id}",
+                        item_id=item_id,
                         status="succeeded",
                         path=variant_rel,
                     )
@@ -1208,22 +1268,29 @@ class EnsembleMediaRuntime:
                         refs.append(identity_path)
         cast_ids = {item.cast_id for item in graph.cast}
         prop_ids = {item.prop_id for item in graph.props}
-        state_by_entity: dict[str, str] = {
-            binding.entity_id: binding.state_id for binding in frame.bound_states
+        binding_by_entity: dict[str, Any] = {
+            binding.entity_id: binding for binding in frame.bound_states
         }
         for entity_id in frame.visible_entity_ids:
             if entity_id in cast_ids:
-                state_id = state_by_entity.get(entity_id, "")
+                binding = binding_by_entity.get(entity_id)
                 cast = next(item for item in graph.cast if item.cast_id == entity_id)
-                base = cast.states[0].state_id if cast.states else ""
-                rel = (
-                    f"cast/composites/{entity_id}_ref.png"
-                    if not state_id or state_id == base
-                    else f"cast/variants/{entity_id}_{state_id}.png"
-                )
+                base = cast.states[0] if cast.states else None
+                matched = None
+                if binding is not None:
+                    matched = self._match_cast_state(
+                        cast,
+                        state_id=str(getattr(binding, "state_id", "") or ""),
+                        age_id=str(getattr(binding, "age_id", "") or ""),
+                    )
+                if matched is None or matched is base:
+                    rel = f"cast/composites/{entity_id}_ref.png"
+                else:
+                    rel = cast_state_variant_rel(entity_id, matched)
                 refs.append(self.project_dir / rel)
             elif entity_id in prop_ids:
-                state_id = state_by_entity.get(entity_id, "")
+                binding = binding_by_entity.get(entity_id)
+                state_id = str(getattr(binding, "state_id", "") or "") if binding is not None else ""
                 prop = next(item for item in graph.props if item.prop_id == entity_id)
                 base = prop.states[0].state_id if prop.states else ""
                 rel = (
@@ -1409,20 +1476,26 @@ class EnsembleMediaRuntime:
             frame = frames.get(frame_id)
             if frame is None:
                 continue
-            state_by_entity = {
-                binding.entity_id: binding.state_id for binding in frame.bound_states
+            binding_by_entity = {
+                binding.entity_id: binding for binding in frame.bound_states
             }
             for entity_id in frame.visible_entity_ids:
                 cast = cast_by_id.get(entity_id)
                 if cast is None:
                     continue
-                state_id = state_by_entity.get(entity_id, "")
-                base = cast.states[0].state_id if cast.states else ""
-                rel = (
-                    f"cast/composites/{entity_id}_ref.png"
-                    if not state_id or state_id == base
-                    else f"cast/variants/{entity_id}_{state_id}.png"
-                )
+                binding = binding_by_entity.get(entity_id)
+                base = cast.states[0] if cast.states else None
+                matched = None
+                if binding is not None:
+                    matched = self._match_cast_state(
+                        cast,
+                        state_id=str(getattr(binding, "state_id", "") or ""),
+                        age_id=str(getattr(binding, "age_id", "") or ""),
+                    )
+                if matched is None or matched is base:
+                    rel = f"cast/composites/{entity_id}_ref.png"
+                else:
+                    rel = cast_state_variant_rel(entity_id, matched)
                 path = self.project_dir / rel
                 if path.exists():
                     refs.append(path)

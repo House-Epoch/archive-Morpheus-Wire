@@ -78,12 +78,16 @@ def test_stage1_translates_fixture_counts_exactly() -> None:
 
     lila = next(item for item in graph.cast if item.cast_id == "cast_1")
     assert lila.name == "Lila Chen"
-    assert lila.states and lila.states[0].state_id == "age_1_state_1"
+    assert lila.age  # world ages[].label / years surface on CastNode.age
+    assert lila.states and lila.states[0].state_id == "state_1"
+    assert lila.states[0].age_id == "age_1"
+    assert lila.states[0].label == "everyday cartographer"
     assert lila.states[0].wardrobe["top"].startswith("olive green")
 
     compass = graph.props[0]
     assert compass.prop_id == "prop_1"
     assert [state.state_id for state in compass.states] == ["state_1", "state_2"]
+    assert [state.label for state in compass.states] == ["normal", "active"]
 
     assert graph.beats == [] and graph.frames == []
     assert graph.content_hash and graph.authoring_hash
@@ -144,7 +148,11 @@ def test_stage3_beats_take_the_degraded_spatial_path() -> None:
     assert beat_1.dialogue_ids == ["dlg_001"]
     assert beat_2.dialogue_ids == ["dlg_002", "dlg_003"]
     assert {binding.entity_id for binding in beat_1.cast_states} == {"cast_1", "cast_2"}
-    assert beat_1.cast_states[0].state_id == "age_1_state_1"
+    cast_bindings = {binding.entity_id: binding for binding in beat_1.cast_states}
+    assert cast_bindings["cast_1"].state_id == "state_1"
+    assert cast_bindings["cast_1"].age_id == "age_1"
+    assert cast_bindings["cast_2"].state_id == "state_1"
+    assert cast_bindings["cast_2"].age_id == "age_2"
     assert [binding.state_id for binding in beat_2.prop_states] == ["state_2"]
     assert all(not beat.timeline_slot.frame_ids for beat in graph.beats)
     assert beat_1.initial_action.startswith("Marco knocks")

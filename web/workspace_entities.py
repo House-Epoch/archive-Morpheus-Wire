@@ -188,9 +188,9 @@ def _build_cast_variant_entities(
             status = "pending"
         is_age_variant = age_tag not in {"", "default"}
         row_tag = f"{age_tag}:{tag_clean}" if is_age_variant else tag_clean
-        pretty_tag = tag_clean.replace("_", " ")
+        human_state = str(raw.get("label") or raw.get("name") or "").strip() or tag_clean.replace("_", " ")
         pretty_age = age_tag.replace("_", " ")
-        display_suffix = f"{pretty_age} / {pretty_tag}" if is_age_variant else pretty_tag
+        display_suffix = f"{pretty_age} / {human_state}" if is_age_variant else human_state
         display_name = f"{base_name} ({display_suffix})" if base_name else f"{cast_id} ({display_suffix})"
         image_url = (
             _project_file_url(project_dir, variant_image_path)
@@ -206,7 +206,7 @@ def _build_cast_variant_entities(
                 "name": display_name,
                 "description": str(raw.get("description") or "").strip()
                 or f"State variant of {base_name or cast_id}: {display_suffix}",
-                "storySummary": str(raw.get("summary") or raw.get("description") or "").strip(),
+                "storySummary": str(raw.get("summary") or raw.get("description") or human_state).strip(),
                 "imageUrl": image_url,
                 "status": status,
                 "triggerFrame": raw.get("trigger_frame") or None,
@@ -215,6 +215,7 @@ def _build_cast_variant_entities(
                     "parent_name": base_name,
                     "age_tag": age_tag,
                     "state_tag": tag_clean,
+                    "state_label": human_state,
                     "derived_from": raw.get("derived_from") or "base",
                     "media_path": variant_image_path,
                     "image_path": variant_image_path,
@@ -281,13 +282,22 @@ def _build_cast_state_variants(
             status = "pending"
         is_age_variant = age_tag not in {"", "default"}
         row_tag = f"{age_tag}:{tag_clean}" if is_age_variant else tag_clean
+        human_state = str(raw.get("label") or raw.get("name") or "").strip() or None
         variants.append(
             {
                 "tag": row_tag,
                 "ageTag": age_tag,
                 "stateTag": tag_clean,
-                "summary": (str(raw.get("summary") or "").strip() or None),
-                "description": (str(raw.get("description") or "").strip() or None),
+                "summary": (
+                    str(raw.get("summary") or "").strip()
+                    or human_state
+                    or None
+                ),
+                "description": (
+                    str(raw.get("description") or "").strip()
+                    or human_state
+                    or None
+                ),
                 "imageUrl": _project_file_url(project_dir, variant_image_path) if variant_image_path else None,
                 "mediaPath": variant_image_path,
                 "status": status,

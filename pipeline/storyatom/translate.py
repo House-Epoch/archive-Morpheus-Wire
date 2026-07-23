@@ -309,6 +309,119 @@ def _story_node(story: dict[str, Any], events: list[EventNode]) -> StoryNode:
     )
 
 
+def _age_node_id(age: Any) -> str:
+    """Resolve cast_age node id from world (``id``) or enrich (``age_id``) shapes."""
+    if not isinstance(age, dict):
+        return ""
+    raw = age.get("id") if age.get("id") not in (None, "") else age.get("age_id")
+    if raw in (None, ""):
+        raw = age.get("age_id") or age.get("id")
+    text = str(raw or "").strip()
+    return text
+
+
+def _state_display_name(state: Any) -> str:
+    """Story Atom canonical state label is ``name``; ``label`` is a legacy alias."""
+    if not isinstance(state, dict):
+        return ""
+    return str(state.get("name") or state.get("label") or "").strip()
+
+
+def _state_machine_id(state: Any, *, index: int = 0) -> str:
+    if not isinstance(state, dict):
+        return f"state_{index + 1}"
+    raw = state.get("id") or state.get("state_id")
+    if raw not in (None, ""):
+        return str(raw).strip()
+    hint = _state_display_name(state) or f"state_{index + 1}"
+    slug = re.sub(r"[^a-z0-9]+", "_", str(hint).lower()).strip("_") or f"state_{index + 1}"
+    return slug if str(slug).startswith("state_") else f"state_{slug}"
+
+
+def _world_age_display(ages: list[Any]) -> str:
+    """Human age summary from world ages (label/name + years/approx)."""
+    for age in ages:
+        if not isinstance(age, dict):
+            continue
+        label = str(age.get("label") or age.get("name") or "").strip()
+        years = age.get("years")
+        approx = str(age.get("approx") or "").strip()
+        years_text = ""
+        if years not in (None, ""):
+            years_text = str(years).strip()
+        elif approx:
+            years_text = approx
+        if label and years_text:
+            return f"{label} ({years_text})"
+        if label:
+            return label
+        if years_text:
+            return years_text
+        aid = _age_node_id(age)
+        if aid:
+            return aid
+    return ""
+
+
+def _merge_cast_age_states(
+    world_cast: dict[str, Any],
+    enrichment: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Merge Phase 3 enrich states onto world ages (id ↔ age_id).
+
+    Mirrors Story Atom ``apply_cast_enrichment``:
+    - Match enrich ages to world-declared ages by id.
+    - Drop unmatched enrich ages when world ages exist (typos stay non-canonical).
+    - Allow a single enrich-only default age when world ages are empty.
+    - Also accept states already nested on world ages (post-coalesce dumps).
+    """
+    enr = enrichment if isinstance(enrichment, dict) else {}
+    enr_by_age: dict[str, dict[str, Any]] = {}
+    for age in enr.get("ages") or []:
+        if not isinstance(age, dict):
+            continue
+        aid = _age_node_id(age)
+        if aid:
+            enr_by_age[aid] = age
+
+    ages_out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for age in world_cast.get("ages") or []:
+        if not isinstance(age, dict):
+            continue
+        aid = _age_node_id(age)
+        if not aid:
+            continue
+        seen.add(aid)
+        node = dict(age)
+        node["id"] = aid
+        match = enr_by_age.get(aid)
+        if match is not None:
+            node["states"] = list(match.get("states") or node.get("states") or [])
+            if match.get("years") is not None and node.get("years") is None:
+                node["years"] = match.get("years")
+            if (match.get("name") or match.get("label")) and not (
+                node.get("label") or node.get("name")
+            ):
+                node["label"] = match.get("name") or match.get("label")
+        else:
+            node["states"] = list(node.get("states") or [])
+        ages_out.append(node)
+
+    if not seen and enr_by_age:
+        # World declared no ages — keep a single enrich default.
+        aid, match = next(iter(enr_by_age.items()))
+        ages_out.append(
+            {
+                "id": aid,
+                "label": match.get("name") or match.get("label") or aid,
+                "years": match.get("years"),
+                "states": list(match.get("states") or []),
+            }
+        )
+    return ages_out
+
+
 def _cast_nodes(world: dict[str, Any], entities: dict[str, Any]) -> list[CastNode]:
     enrichment = entities.get("cast") or {}
     nodes: list[CastNode] = []
@@ -317,40 +430,47 @@ def _cast_nodes(world: dict[str, Any], entities: dict[str, Any]) -> list[CastNod
             continue
         raw_id = str(item.get("id") or "")
         cast_id = _safe_id(raw_id, "cast_")
-        ages = [age for age in item.get("ages") or [] if isinstance(age, dict)]
-        age_label = ""
-        if ages:
-            label = str(ages[0].get("label") or "")
-            approx = str(ages[0].get("approx") or "")
-            age_label = f"{label} ({approx})" if label and approx else label or approx
+        enr = enrichment.get(raw_id) if isinstance(enrichment, dict) else None
+        if not isinstance(enr, dict) and isinstance(enrichment, dict):
+            # Some sandboxes key enrich by cast_id after normalization.
+            enr = enrichment.get(cast_id)
+        merged_ages = _merge_cast_age_states(item, enr if isinstance(enr, dict) else None)
+        age_label = _world_age_display(merged_ages or list(item.get("ages") or []))
         states: list[EntityState] = []
         phenotype: dict[str, str] = {}
-        for age_entry in (enrichment.get(raw_id) or {}).get("ages") or []:
-            if not isinstance(age_entry, dict):
+        seen_keys: set[tuple[str, str]] = set()
+        for age_entry in merged_ages:
+            age_id = _age_node_id(age_entry)
+            if not age_id:
                 continue
-            age_id = str(age_entry.get("age_id") or "age")
-            for state in age_entry.get("states") or []:
+            for index, state in enumerate(age_entry.get("states") or []):
                 if not isinstance(state, dict):
                     continue
+                state_id = _state_machine_id(state, index=index)
+                key = (age_id, state_id)
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
                 physiological = state.get("physiological") or {}
                 description = "; ".join(
-                    f"{key}: {_join_traits(value)}"
-                    for key, value in physiological.items()
+                    f"{pkey}: {_join_traits(value)}"
+                    for pkey, value in physiological.items()
                     if _join_traits(value)
                 )
                 wardrobe = _str_map((state.get("wardrobe") or {}).get("custom"))
                 states.append(
                     EntityState(
-                        state_id=f"{age_id}_{state.get('id') or 'state'}",
-                        label=str(state.get("label") or ""),
+                        state_id=state_id,
+                        age_id=age_id,
+                        label=_state_display_name(state) or state_id,
                         description=description,
                         wardrobe=wardrobe,
                     )
                 )
                 if not phenotype:
                     phenotype = {
-                        str(key): _join_traits(value)
-                        for key, value in physiological.items()
+                        str(pkey): _join_traits(value)
+                        for pkey, value in physiological.items()
                         if _join_traits(value)
                     }
         nodes.append(
@@ -608,8 +728,8 @@ def _prop_nodes(world: dict[str, Any], entities: dict[str, Any]) -> list[PropNod
         raw_states = detail.get("states") or (item.get("appearance") or {}).get("states") or []
         states = [
             EntityState(
-                state_id=str(state.get("id") or f"state_{index + 1}"),
-                label=str(state.get("label") or ""),
+                state_id=_state_machine_id(state, index=index),
+                label=_state_display_name(state) or _state_machine_id(state, index=index),
                 description=str(state.get("appearance") or ""),
                 trigger=str(state.get("operation") or ""),
             )
@@ -963,22 +1083,26 @@ def translate_stage3(
                     or (present.get("prop_state") or {}).get("prop_id")
                     or ""
                 )
+                cas = present.get("cast_age_state") if isinstance(present.get("cast_age_state"), dict) else {}
+                prop_state = present.get("prop_state") if isinstance(present.get("prop_state"), dict) else {}
                 state_id = str(
                     present.get("state_id")
-                    or (present.get("cast_age_state") or {}).get("state_id")
-                    or (present.get("prop_state") or {}).get("state_id")
+                    or cas.get("state_id")
+                    or prop_state.get("state_id")
                     or "state"
-                )
+                ).strip() or "state"
                 as_cast = _safe_id(raw_entity, "cast_")
                 as_prop = _safe_id(raw_entity, "prop_")
                 if as_cast in cast_ids and as_cast not in cast_states:
                     age_id = str(
                         present.get("age_id")
-                        or (present.get("cast_age_state") or {}).get("age_id")
-                        or "age"
-                    )
+                        or cas.get("age_id")
+                        or ""
+                    ).strip()
                     cast_states[as_cast] = EntityStateBinding(
-                        entity_id=as_cast, state_id=f"{age_id}_{state_id}"
+                        entity_id=as_cast,
+                        state_id=state_id,
+                        age_id=age_id,
                     )
                 elif as_prop in prop_ids and as_prop not in prop_states:
                     prop_states[as_prop] = EntityStateBinding(

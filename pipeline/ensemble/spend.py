@@ -120,7 +120,11 @@ def _expected(
         return tuple(
             [
                 *(
-                    f"cast:{cast.cast_id}:{state.state_id}"
+                    (
+                        f"cast:{cast.cast_id}:{state.age_id}:{state.state_id}"
+                        if str(getattr(state, "age_id", "") or "").strip()
+                        else f"cast:{cast.cast_id}:{state.state_id}"
+                    )
                     for cast in graph.cast
                     if _in_scope(cast.cast_id)
                     for state in cast.states

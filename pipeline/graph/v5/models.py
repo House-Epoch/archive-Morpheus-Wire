@@ -146,6 +146,9 @@ class WorldNode(_Strict):
 
 class EntityState(_Strict):
     state_id: str = Field(min_length=1)
+    # Story Atom cast DAG: cast owns ages; each age owns states. age_id is the
+    # FK to world cast.ages[].id (empty for props / legacy flat states).
+    age_id: str = ""
     label: str = ""
     description: str = ""
     trigger: str = ""
@@ -307,6 +310,8 @@ class PerformanceNote(_Strict):
 class EntityStateBinding(_Strict):
     entity_id: str = Field(min_length=1)
     state_id: str = Field(min_length=1)
+    # Optional age pin for cast_age_state pointers (Story Atom northstar).
+    age_id: str = ""
     base_reset: bool = False
 
 

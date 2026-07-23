@@ -77,31 +77,72 @@ def is_direct_graph(graph: dict[str, Any]) -> bool:
     return str(project.get("pipeline_engine") or "").strip() in PIPELINE_ENGINE_ALIASES
 
 
+def _project_state_row(item: dict[str, Any]) -> dict[str, Any]:
+    """Project one EntityState onto the legacy Studio state-variant card shape."""
+    row = dict(item)
+    media = str(row.get("media_path") or row.get("image_path") or "").strip()
+    if not media:
+        for artifact in row.get("reference_artifact_ids") or []:
+            candidate = str(artifact or "").strip()
+            if candidate:
+                media = candidate
+                break
+    if media:
+        row.setdefault("media_path", media)
+        row.setdefault("image_path", media)
+        row.setdefault("storage_object_path", media)
+    # Prefer human name/label for UI cards; keep machine state_id as tag.
+    label = str(row.get("label") or row.get("name") or row.get("state_id") or "").strip()
+    if label:
+        row["label"] = label
+        row["name"] = label
+        row["summary"] = str(row.get("summary") or row.get("description") or label).strip()
+    return row
+
+
 def _states_by_id(value: Any) -> dict[str, dict[str, Any]]:
     """Index entity states by id for the legacy Studio read model.
 
     Graph-v5 stores rendered media on ``reference_artifact_ids``. Studio state
     cards read ``media_path`` / ``image_path``. Project the first artifact onto
     those keys so cast/prop state variants show as ready after cloud unlink.
+
+    When states carry ``age_id``, keys are ``{age_id}:{state_id}`` so ages do
+    not collide on pure state ids. Flat (no age) states keep the pure id key.
     """
     out: dict[str, dict[str, Any]] = {}
     for item in value or []:
         if not isinstance(item, dict) or not item.get("state_id"):
             continue
-        row = dict(item)
-        media = str(row.get("media_path") or row.get("image_path") or "").strip()
-        if not media:
-            for artifact in row.get("reference_artifact_ids") or []:
-                candidate = str(artifact or "").strip()
-                if candidate:
-                    media = candidate
-                    break
-        if media:
-            row.setdefault("media_path", media)
-            row.setdefault("image_path", media)
-            row.setdefault("storage_object_path", media)
-        out[str(item.get("state_id"))] = row
+        row = _project_state_row(item)
+        state_id = str(item.get("state_id")).strip()
+        age_id = str(item.get("age_id") or "").strip()
+        key = f"{age_id}:{state_id}" if age_id and age_id != "default" else state_id
+        out[key] = row
     return out
+
+
+def _age_variants_from_states(value: Any) -> dict[str, dict[str, Any]]:
+    """Group cast EntityState rows into Studio ``age_variants[age].states[state]``."""
+    ages: dict[str, dict[str, Any]] = {}
+    for item in value or []:
+        if not isinstance(item, dict) or not item.get("state_id"):
+            continue
+        age_id = str(item.get("age_id") or "").strip()
+        if not age_id or age_id == "default":
+            continue
+        state_id = str(item.get("state_id")).strip()
+        row = _project_state_row(item)
+        bucket = ages.setdefault(
+            age_id,
+            {
+                "tag": age_id,
+                "label": age_id.replace("_", " "),
+                "states": {},
+            },
+        )
+        bucket["states"][state_id] = row
+    return ages
 
 
 def _registry(items: Any, id_key: str, convert: Any) -> dict[str, dict[str, Any]]:
@@ -154,11 +195,24 @@ def project_graph_v5_for_workspace(
         phenotype = item.get("phenotype") if isinstance(item.get("phenotype"), dict) else {}
         description = ", ".join(str(value) for value in phenotype.values() if str(value).strip())
         reference = _first_reference(item)
+        states = item.get("states")
+        age_variants = _age_variants_from_states(states)
+        # When age_variants fully covers the states, leave state_variants empty
+        # so Studio cards use the age-grouped path (ageTag/stateTag). Otherwise
+        # keep a flat map for legacy/no-age graphs.
+        flat_states = _states_by_id(states)
+        if age_variants:
+            # Drop age-keyed rows from the flat map to avoid double cards.
+            for age_id, age_raw in age_variants.items():
+                for state_id in (age_raw.get("states") or {}):
+                    flat_states.pop(f"{age_id}:{state_id}", None)
+                    flat_states.pop(state_id, None)
         return {
             **item,
             "display_name": item.get("name") or item.get("cast_id"),
             "description": description,
-            "state_variants": _states_by_id(item.get("states")),
+            "state_variants": flat_states,
+            "age_variants": age_variants,
             "composite_path": reference,
             "composite_status": "complete" if reference else "",
             # v5 artifact paths are backfilled only after the native render is
@@ -704,19 +758,30 @@ def _normalize_v5_updates(node_type: str, updates: dict[str, Any]) -> dict[str, 
         }
     output = {aliases.get(key, key): value for key, value in updates.items()}
     if isinstance(output.get("states"), dict):
-        output["states"] = [
-            {
-                "state_id": str(value.get("state_id") or value.get("state_tag") or key),
-                "label": str(value.get("label") or value.get("name") or key),
-                "description": str(value.get("description") or value.get("summary") or ""),
-                "trigger": str(value.get("trigger") or value.get("trigger_frame") or ""),
-                "wardrobe": dict(value.get("wardrobe") or {}),
-                "appearance_delta": str(value.get("appearance_delta") or ""),
-                "reference_artifact_ids": list(value.get("reference_artifact_ids") or []),
-            }
-            for key, value in output["states"].items()
-            if isinstance(value, dict)
-        ]
+        projected_states: list[dict[str, Any]] = []
+        for key, value in output["states"].items():
+            if not isinstance(value, dict):
+                continue
+            key_text = str(key or "")
+            age_from_key = ""
+            state_from_key = key_text
+            if ":" in key_text:
+                age_from_key, state_from_key = key_text.split(":", 1)
+            projected_states.append(
+                {
+                    "state_id": str(
+                        value.get("state_id") or value.get("state_tag") or state_from_key or key
+                    ),
+                    "age_id": str(value.get("age_id") or age_from_key or ""),
+                    "label": str(value.get("label") or value.get("name") or state_from_key or key),
+                    "description": str(value.get("description") or value.get("summary") or ""),
+                    "trigger": str(value.get("trigger") or value.get("trigger_frame") or ""),
+                    "wardrobe": dict(value.get("wardrobe") or {}),
+                    "appearance_delta": str(value.get("appearance_delta") or ""),
+                    "reference_artifact_ids": list(value.get("reference_artifact_ids") or []),
+                }
+            )
+        output["states"] = projected_states
     return output
 
 

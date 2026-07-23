@@ -1,0 +1,174 @@
+"""Story Atom cast age/state ID contract ↔ wire translate / UI / media paths."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from media.paths import cast_state_variant_rel, cast_variant_path
+from pipeline.graph.v5.models import CastNode, EntityState, EntityStateBinding, NarrativeGraphV5, ProjectNode
+from pipeline.storyatom.translate import (
+    _cast_nodes,
+    _merge_cast_age_states,
+    _state_display_name,
+    _world_age_display,
+    translate_stage1,
+)
+from web.workspace_graph_v5 import project_graph_v5_for_workspace
+
+
+FIXTURE_SANDBOX = (
+    Path(__file__).resolve().parent / "fixtures" / "storyatom_sandbox" / "blue-door-fixture"
+)
+CAST_GRAPH_EXAMPLE = (
+    Path(__file__).resolve().parents[1]
+    / "vendors"
+    / "story_atom"
+    / "schemas"
+    / "cast_graph_example.json"
+)
+
+
+def test_state_display_name_prefers_name_over_label() -> None:
+    assert _state_display_name({"name": "on duty", "label": "legacy"}) == "on duty"
+    assert _state_display_name({"label": "only label"}) == "only label"
+    assert _state_display_name({"id": "state_1"}) == ""
+
+
+def test_world_age_display_uses_years_and_label() -> None:
+    assert _world_age_display([{"id": "age_1", "label": "adult", "years": 32}]) == "adult (32)"
+    assert _world_age_display([{"id": "age_1", "years": 28}]) == "28"
+    assert _world_age_display([{"id": "age_1", "approx": "30s"}]) == "30s"
+    assert _world_age_display([{"id": "age_mid"}]) == "age_mid"
+
+
+def test_merge_drops_unmatched_enrich_ages_when_world_ages_exist() -> None:
+    world_cast = {
+        "id": "cast_1",
+        "ages": [{"id": "age_1", "label": "adult", "years": 32}],
+    }
+    enrich = {
+        "cast_id": "cast_1",
+        "ages": [
+            {
+                "age_id": "age_1",
+                "states": [{"id": "state_on_duty", "name": "on duty"}],
+            },
+            {
+                "age_id": "age_typo",
+                "states": [{"id": "state_ghost", "name": "ghost"}],
+            },
+        ],
+    }
+    merged = _merge_cast_age_states(world_cast, enrich)
+    assert [age["id"] for age in merged] == ["age_1"]
+    assert [st["id"] for st in merged[0]["states"]] == ["state_on_duty"]
+
+
+def test_merge_keeps_single_default_when_world_ages_empty() -> None:
+    world_cast = {"id": "cast_1", "ages": []}
+    enrich = {
+        "ages": [
+            {"age_id": "age_default", "states": [{"id": "state_1", "name": "base"}]},
+            {"age_id": "age_extra", "states": [{"id": "state_2", "name": "extra"}]},
+        ]
+    }
+    merged = _merge_cast_age_states(world_cast, enrich)
+    assert len(merged) == 1
+    assert merged[0]["id"] == "age_default"
+
+
+def test_cast_nodes_from_sa_example_shape_name_only_states() -> None:
+    example = json.loads(CAST_GRAPH_EXAMPLE.read_text(encoding="utf-8"))
+    world = {
+        "cast": [
+            {
+                "id": "cast_1",
+                "name": "Lila",
+                "genotype": {},
+                "ages": [{"id": "age_1", "years": 32}],
+            }
+        ]
+    }
+    entities = {"cast": {"cast_1": example}}
+    nodes = _cast_nodes(world, entities)
+    assert len(nodes) == 1
+    cast = nodes[0]
+    assert cast.age == "32"
+    assert [state.state_id for state in cast.states] == ["state_on_duty", "state_home"]
+    assert all(state.age_id == "age_1" for state in cast.states)
+    assert cast.states[0].label == "on duty"
+    assert cast.states[1].label == "at home"
+    assert "charcoal sweater" in cast.states[0].wardrobe.get("top", "")
+
+
+def test_cast_state_variant_rel_splits_age_and_state() -> None:
+    state = EntityState(state_id="state_on_duty", age_id="age_1", label="on duty")
+    assert cast_state_variant_rel("cast_1", state) == "cast/variants/cast_1_age_1_state_on_duty.png"
+    assert cast_variant_path("cast_1", "state_on_duty", age_tag="age_1") == (
+        "cast/variants/cast_1_age_1_state_on_duty.png"
+    )
+    # Legacy composite without age_id keeps the flat suffix path.
+    legacy = EntityState(state_id="age_1_state_1", label="legacy")
+    assert cast_state_variant_rel("cast_1", legacy) == "cast/variants/cast_1_age_1_state_1.png"
+
+
+def test_workspace_projects_age_variants_and_human_labels() -> None:
+    graph = NarrativeGraphV5(
+        project=ProjectNode(project_id="cast-contract"),
+        cast=[
+            CastNode(
+                cast_id="cast_1",
+                name="Lila",
+                age="adult (32)",
+                states=[
+                    EntityState(
+                        state_id="state_on_duty",
+                        age_id="age_1",
+                        label="on duty",
+                        description="uniform",
+                        reference_artifact_ids=["cast/variants/cast_1_age_1_state_on_duty.png"],
+                    ),
+                    EntityState(
+                        state_id="state_home",
+                        age_id="age_1",
+                        label="at home",
+                        description="hoodie",
+                    ),
+                ],
+            )
+        ],
+    )
+    projected = project_graph_v5_for_workspace(graph.model_dump(mode="json"))
+    cast_row = projected["cast"]["cast_1"]
+    assert cast_row["age_variants"]["age_1"]["states"]["state_on_duty"]["label"] == "on duty"
+    assert cast_row["age_variants"]["age_1"]["states"]["state_on_duty"]["media_path"] == (
+        "cast/variants/cast_1_age_1_state_on_duty.png"
+    )
+    assert cast_row["age_variants"]["age_1"]["states"]["state_home"]["label"] == "at home"
+    # Age-grouped states should not double-list under flat state_variants.
+    assert "state_on_duty" not in cast_row["state_variants"]
+    assert "age_1:state_on_duty" not in cast_row["state_variants"]
+
+
+def test_fixture_sandbox_bindings_carry_age_id() -> None:
+    graph = translate_stage1(
+        FIXTURE_SANDBOX,
+        project_name="Blue Door Fixture",
+        project_id="blue_door_fixture",
+        scope="film",
+        creative_freedom="balanced",
+    )
+    lila = next(item for item in graph.cast if item.cast_id == "cast_1")
+    assert lila.states[0].age_id == "age_1"
+    assert lila.states[0].state_id == "state_1"
+    # Binding shape used by spend / media matching
+    binding = EntityStateBinding(
+        entity_id="cast_1",
+        state_id=lila.states[0].state_id,
+        age_id=lila.states[0].age_id,
+    )
+    assert binding.age_id == "age_1"
+    assert cast_state_variant_rel("cast_1", lila.states[0]).endswith(
+        "cast_1_age_1_state_1.png"
+    )
