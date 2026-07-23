@@ -180,10 +180,13 @@ def export_ordered_clips(
         normalized.append(target)
 
     concat_path = work_dir / "concat.txt"
-    concat_path.write_text(
-        "".join(f"file '{str(path.resolve()).replace(chr(39), chr(39) + '\\\\' + chr(39))}'\n" for path in normalized),
-        encoding="utf-8",
-    )
+    # Escape single quotes for the ffmpeg concat demuxer (file 'path' lines).
+    # Build lines outside f-string expressions so backslashes stay valid Python.
+    concat_lines: list[str] = []
+    for path in normalized:
+        escaped = str(path.resolve()).replace("'", r"'\''")
+        concat_lines.append(f"file '{escaped}'\n")
+    concat_path.write_text("".join(concat_lines), encoding="utf-8")
     draft = work_dir / "draft.mp4"
     _run(
         [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path), "-c", "copy", str(draft)],
