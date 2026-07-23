@@ -459,10 +459,10 @@ class FrameNode(_Strict):
             data["camera_ordinal"] = 1
         if data.get("camera") is None:
             authored = data.get("authored_camera") if isinstance(data.get("authored_camera"), dict) else {}
-            role = str(authored.get("role") or authored.get("angle") or "coverage").strip() or "coverage"
-            # CameraRole is a constrained literal; fall back to a safe default.
+            # CameraRole is a closed literal; always use a valid default and
+            # preserve prose framing in framing_notes.
             data["camera"] = {
-                "role": "coverage",
+                "role": "medium_primary",
                 "shot_scale": str(authored.get("shot_scale") or authored.get("scale") or ""),
                 "elevation": str(authored.get("elevation") or "eye"),
                 "framing_notes": str(
