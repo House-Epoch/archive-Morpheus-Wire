@@ -103,17 +103,46 @@ def main() -> int:
         path = by_id.get(frame_id)
         if not path:
             continue
-        if str(frame.get("image_artifact_id") or "").strip() == path:
+        current = str(frame.get("image_artifact_id") or "").strip()
+        storage = str(frame.get("storage_object_path") or "").strip()
+        if current == path and storage == path:
             continue
+        # image_artifact_id drives composed_image_path; storage_object_path is
+        # the cloud-first readiness signal used by the live workspace so cards
+        # flip to status=complete without a local PNG hydrate.
         frame["image_artifact_id"] = path
+        frame["storage_object_path"] = path
         stamped += 1
     print(f"newly_stamped={stamped}")
     with_img = sum(1 for f in frames if isinstance(f, dict) and str(f.get("image_artifact_id") or "").strip())
-    print(f"frames_with_image={with_img}/{len(frames)}")
+    with_storage = sum(
+        1 for f in frames if isinstance(f, dict) and str(f.get("storage_object_path") or "").strip()
+    )
+    print(f"frames_with_image={with_img}/{len(frames)} frames_with_storage={with_storage}")
+
+    if stamped == 0 and with_img == 0:
+        print("nothing to stamp")
+        return 1
+    # Sanity: ensure in-memory mutation stuck before upload.
+    probe = next(
+        (
+            str(f.get("image_artifact_id") or "")
+            for f in frames
+            if isinstance(f, dict) and str(f.get("image_artifact_id") or "").strip()
+        ),
+        "",
+    )
+    print(f"in_memory_probe={probe[:120]}")
+    print(f"payload_bytes_before_dump={len(json.dumps(graph))}")
 
     out = json.dumps(graph, indent=2, ensure_ascii=False) + "\n"
     raw = out.encode("utf-8")
     sha = hashlib.sha256(raw).hexdigest()
+    print(f"payload_bytes={len(raw)} sha={sha[:16]}")
+    if probe and probe.encode("utf-8") not in raw:
+        print("ERROR: stamped path missing from serialized payload")
+        return 2
+
     for logical in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
         row = rest(
             "GET",
@@ -140,6 +169,18 @@ def main() -> int:
             {"Prefer": "return=minimal"},
         )
         print(f"uploaded {logical}")
+
+    # Immediate re-download verification (new signed URL, no cache reliance).
+    verified = json.loads(download("graph/narrative_graph.v5.json").decode("utf-8"))
+    verified_n = sum(
+        1
+        for f in (verified.get("frames") or [])
+        if isinstance(f, dict) and str(f.get("image_artifact_id") or "").strip()
+    )
+    print(f"verify_download_frames_with_image={verified_n}")
+    if verified_n == 0:
+        print("ERROR: upload did not persist stamps")
+        return 3
     return 0
 
 
