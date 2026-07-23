@@ -1,14 +1,18 @@
 """Assemble single-frame generation prompts from Story Atom frame detail.
 
-Product contract (Morpheuswire.io.md stage 4 / frame_handler): one cinematic
-still per SA event frame — never the spatial six-camera ensemble. Structured
-blocking and camera fields are folded into the text prompt and an optional
-prompt-sheet payload for overflow / packet references.
+Product contract (Morpheuswire.io.md stage 4 / frame_handler, spatial-off):
+one cinematic still per SA event frame — never a multi-panel location grid
+and never the spatial six-camera ensemble.
+
+Lead shape:
+  [hidden instruction] {media_style prefix} {frame slice}
 """
 
 from __future__ import annotations
 
 from typing import Any
+
+from pipeline.frame_prompt_preset import frame_still_hidden_instruction
 
 
 def _interaction_text(value: Any) -> str:
@@ -27,36 +31,19 @@ def _interaction_text(value: Any) -> str:
     return "; ".join(parts)
 
 
-def assemble_storyatom_shot_prompt(
+def assemble_storyatom_frame_slice(
     frame: Any,
     *,
-    media_style_prefix: str = "",
     location_name: str = "",
     location_description: str = "",
     cast_names: dict[str, str] | None = None,
     prop_names: dict[str, str] | None = None,
 ) -> str:
-    """Full text prompt for one SA-authored frame image."""
+    """Authored frame-slice body (shot + camera + blocking) without the lead."""
     cast_names = cast_names or {}
     prop_names = prop_names or {}
     shot = str(getattr(frame, "image_prompt", "") or "").strip()
     lines: list[str] = []
-
-    style = str(media_style_prefix or "").strip()
-    if style:
-        lines.append(
-            f"Generate a cinematic still of a {style}, utilize contextual cues from "
-            "prompt, text embedding, and image inputs to make a rational storytelling "
-            "snapshot moment within this world. Keep the location identity structurally "
-            "sound while blending location image topology with the suggested camera view. "
-            "Place cast based on the textual blocking and prior-frame continuity; avoid "
-            "nonsense motion or flipping positions unless the text requires it."
-        )
-    else:
-        lines.append(
-            "Generate a cinematic still: one rational storytelling snapshot. "
-            "Preserve location identity and cast continuity from the reference images."
-        )
 
     if shot:
         lines.append(f"Shot: {shot}")
@@ -119,6 +106,35 @@ def assemble_storyatom_shot_prompt(
     return "\n".join(lines).strip()
 
 
+def assemble_storyatom_shot_prompt(
+    frame: Any,
+    *,
+    media_style_prefix: str = "",
+    location_name: str = "",
+    location_description: str = "",
+    cast_names: dict[str, str] | None = None,
+    prop_names: dict[str, str] | None = None,
+) -> str:
+    """Full text prompt for one SA-authored frame image.
+
+    Product shape: ``[hidden instruction]{media_style} {frame slice}``.
+    """
+    lines: list[str] = [frame_still_hidden_instruction()]
+    style = str(media_style_prefix or "").strip()
+    if style:
+        lines.append(style)
+    frame_slice = assemble_storyatom_frame_slice(
+        frame,
+        location_name=location_name,
+        location_description=location_description,
+        cast_names=cast_names,
+        prop_names=prop_names,
+    )
+    if frame_slice:
+        lines.append(frame_slice)
+    return "\n".join(lines).strip()
+
+
 def assemble_frame_packet_sheet(
     frame: Any,
     *,
@@ -174,5 +190,6 @@ def assemble_frame_packet_sheet(
 
 __all__ = [
     "assemble_frame_packet_sheet",
+    "assemble_storyatom_frame_slice",
     "assemble_storyatom_shot_prompt",
 ]

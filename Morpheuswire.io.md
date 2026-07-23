@@ -1214,45 +1214,57 @@ The location is {input location node graph}
 
   - split grids into celled images  and label and send to graph locations
 
-#### frame_hander
+#### frame_handler (same send order as stage 4)
 
 
-##### image iputs
+##### model
 
 
-###### 1.
+###### google/nano-banana-2-lite (fallback pro) @1K
 
 
-- spatial lang act previs image
-
-###### 2.
+##### 3d spatial enabled
 
 
-- location image edged
-
-###### 3.
+###### yes
 
 
-- edged reference images by state
-
-###### 4.
+###### no
 
 
-- prompt_sheet.png
+- image inputs
 
-###### 5.
+  - 1.
 
+    - 1. directional / act previs if present
 
-- coming soon (style reference)
+  - 2.
 
-##### prompt
+    - 2. location grid(s) or primary still
 
+  - 3.
 
-###### Subtopic
+    - 3. cast_state | 4. prop | 5. prior composed frames
 
+  - 4.
 
-##### nanobanana 2
+    - 6. prompt_sheet.png (overflow text)
 
+  - 5.
+
+    - style reference (not shipped - do not send)
+
+- prompt
+
+  - [hidden instruction inside brackets][get a new image existing in the world defined and showcased in the images provided, image1 is the location this story takes place and grounding for camera angles, never generate a gridded image only single still image snapshot of the events described in textual embedded prompt guidance, prompt. (NEVER reproduce multi-panel grid layout from location refs); preserve location identity + cast_state continuity from image_input order; respect media_style; place cast from text + use prior frame as low confidence guidance always get a new angle according to the instruction]{media_style=prompt prefix} {frame slice}.
+
+- model
+
+  - google/nano-banana-2-lite (fallback pro)
+
+  - 16:9 aspect @1K
+
+  - 1K resolution (default for R2V conditioning payload)
 
 #### clip_handler
 

@@ -3352,77 +3352,12 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
-    # FRAME EDIT MODE (env-gated MORPHEUSWIRE_FRAME_EDIT_MODE): collapse the full
-    # instruction preset to a single img2img edit directive — edit the grounding /
-    # previs image in place, keep its pose + camera, make it cinematic, no labels.
-    # The WORLD-LOCKED clause is retained (it is the only thing binding the output
-    # to the LOCATION reference — without it the model reinvents the room per frame).
-    hidden_instruction = (
-        "[edit image, maintain original pose and camera angle, render only the "
-        "figures shown (do not add, remove, or duplicate people; treat tall "
-        "screens or props as set dressing, not people). The attached LOCATION "
-        "reference image IS the canonical background: preserve its architecture, "
-        "walls, windows, doors, furniture, materials, colour palette, and lighting "
-        "EXACTLY — do not invent, add, remove, move, or redesign any part of the "
-        "environment, and never substitute a different room; the camera only views "
-        "that same established space from its stated angle. Transform into a "
-        "cinematic shot from the demonstrated composition, no labelling]"
-    ) if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes") else (
-        "{All text inside this bracket is hidden instructional context. Obey these "
-        "numbered rules:\n"
-        + (
-            # A contract-declared match cut suspends mandatory variation: the
-            # vocabulary always had prior_frame_relation=match_cut, but this
-            # rule never honored it — deliberate locked-off/match-cut
-            # sequences were impossible.
-            "1. CAMERA — DELIBERATE MATCH CUT: this frame intentionally holds "
-            "the previous frame's camera setup. Reproduce the prior camera "
-            "position, angle, and shot size as closely as the new action "
-            "allows; change ONLY the subject action, expression, and stated "
-            "frame changes. Do not introduce a new angle or shot size.\n"
-            if str(getattr(frame, "prior_frame_relation", "") or "").strip().lower() == "match_cut"
-            else
-            "1. CAMERA — MANDATORY VARIATION: this frame MUST be shot from a clearly "
-            "different camera setup than the previous frame (the last image input, when "
-            "present): change BOTH the angle (e.g., low angle, high angle, over-the-"
-            "shoulder, profile, three-quarter, reverse) AND the shot size or focal plane "
-            "(e.g., wide establishing, medium, close-up, shallow depth of field). Never "
-            "reproduce the previous frame's composition, framing, or camera position; "
-            "when no previous frame is provided, choose the most cinematic setup for "
-            "this frame's action. "
-            "Choose the coverage that best serves this frame's action, with cinematic "
-            "depth and foreground/background layering.\n"
-        )
-        + "2. WORLD — LOCKED: the provided LOCATION reference image IS the canonical "
-        "background for this frame: it is authoritative, not a suggestion. Reproduce "
-        "that same place faithfully — preserve its room geometry, walls, windows, "
-        "doors, built structures, furniture, materials, surfaces, color palette, and "
-        "lighting. Do NOT invent, swap, or redesign the environment, and do NOT "
-        "substitute a different room. The new camera views that same established "
-        "space from its new angle.\n"
-        "3. CAST — LOCKED: Entity Context is provided with cast images textually "
-        "tagged to identify cast visually by name. Preserve each cast member's "
-        "likeness, wardrobe, and identity exactly; you may re-pose, re-angle, "
-        "translate, or omit cast members (any angle view or lack of view) to serve "
-        "the new camera, but keep them inside and consistent with the authoritative "
-        "background.\n"
-        "4. PREVIS — THE STORYBOARD: when the FIRST image input is a low-fidelity "
-        "3D blocking schematic (colored blocks, labeled walls, capsule figures), it "
-        "previsualizes THIS exact shot. Construct the image on its skeleton: same "
-        "camera position, same camera angle, and each labeled subject at the same "
-        "position and scale in frame. It is geometry-only guidance — take no "
-        "colors, materials, lighting, or rendering style from it, and never depict "
-        "the schematic itself.\n"
-        "5. The stated cast/item positions are positional/spatial guidance in world "
-        "space, not screen space: with a new camera they may land differently in "
-        "frame; adjust placement for natural, physically plausible composition "
-        "WITHOUT altering the surrounding environment.\n"
-        "6. New image output must never feature reference-image name tags, "
-        "subtitles, captions, watermarks, broken physics, unsupported weight, or "
-        "inconsistent depth. For any television, document, phone, tablet, or visual "
-        "display, ensure it faces a plausible direction; its face need not directly "
-        "face the camera and its content may be skewed or obstructed by the framing}"
-    )
+    # Product frame_handler (spatial-off default): single hidden-instruction
+    # lead from Morpheuswire.io.md / R_templates/frame_no_spatial.md. Optional
+    # MORPHEUSWIRE_FRAME_EDIT_MODE collapses to an img2img pose-lock edit.
+    from pipeline.frame_prompt_preset import frame_still_hidden_instruction
+
+    hidden_instruction = frame_still_hidden_instruction()
     # frame.shot_description is emitted exactly ONCE, under the "DRIVING SHOT
     # DESCRIPTION" frame_field below. It used to ALSO be appended here as a bare
     # lead line, duplicating the entire shot directive in every frame prompt.

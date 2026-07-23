@@ -256,34 +256,34 @@ def test_frame_prompt_direct_path_accepts_frame_node_without_prompt_node(tmp_pat
     assert "SHOT DESCRIPTION:" in prompt_data["prompt"]
 
 
-def test_frame_prompt_uses_n1f_hidden_generation_template(tmp_path: Path) -> None:
+def test_frame_prompt_uses_no_spatial_hidden_generation_template(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
 
     prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
 
     prompt = prompt_data["prompt"]
-    # Contract (intent, not a brittle full-string pin): the frame prompt opens with the
-    # hidden-instruction bracket and treats the attached LOCATION reference as the
-    # AUTHORITATIVE background — the dissected directional cell must be reproduced
-    # faithfully, NOT overridden/redesigned. This is the anti-drift contract.
-    assert prompt.startswith("{All text inside this bracket is hidden instructional context.")
-    assert "IS the canonical background" in prompt
-    assert "it is authoritative, not a suggestion" in prompt
-    # Anti-stuck contract: camera variation is a MANDATE, not permission — every
-    # frame must change both angle and shot size vs the prior frame, and must
-    # never clone the prior frame's composition.
-    assert "CAMERA — MANDATORY VARIATION" in prompt
-    assert "Never reproduce the previous frame's composition" in prompt
-    # The old drift-licensing language must NOT come back (it caused background drift).
+    # Product contract (Morpheuswire.io.md frame_handler / spatial-off):
+    # hidden instruction + media_style + frame slice. Anti-grid + single still.
+    assert prompt.startswith(
+        "[get a new image existing in the world defined and showcased in the images provided"
+    )
+    assert "image1 is the location this story takes place" in prompt
+    assert "NEVER reproduce multi-panel grid layout from location refs" in prompt
+    assert "never generate a gridded image only single still image snapshot" in prompt
+    assert "prior frame as low confidence guidance" in prompt
+    assert "always get a new angle according to the instruction" in prompt
+    # Retired N1F numbered rules must not reappear.
     for banned in (
+        "CAMERA — MANDATORY VARIATION",
+        "WORLD — LOCKED",
+        "All text inside this bracket is hidden instructional context",
         "can be altered for positional",
         "full right to manipulate",
         "override all context",
         "fully manipulateable",
         "all context is guidance for last known truths",
     ):
-        assert banned not in prompt, f"drift-license phrase leaked back: {banned!r}"
-    # Typos that used to ship to the image model must stay fixed.
+        assert banned not in prompt, f"retired/banned phrase leaked back: {banned!r}"
     for typo in ("detials", "anlge", "tranlsate", "spacial context"):
         assert typo not in prompt, f"typo leaked back: {typo!r}"
     assert "text from prompt_sheet.png" not in prompt
