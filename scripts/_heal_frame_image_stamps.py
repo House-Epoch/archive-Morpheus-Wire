@@ -104,21 +104,19 @@ def main() -> int:
         if not path:
             continue
         current = str(frame.get("image_artifact_id") or "").strip()
-        storage = str(frame.get("storage_object_path") or "").strip()
-        if current == path and storage == path:
+        # FrameNode forbids unknown fields (extra=forbid). Never write
+        # storage_object_path onto graph frames — that breaks gate approvals
+        # (NarrativeGraphV5 validation). Projection derives cloud readiness
+        # from image_artifact_id alone.
+        if "storage_object_path" in frame:
+            frame.pop("storage_object_path", None)
+        if current == path:
             continue
-        # image_artifact_id drives composed_image_path; storage_object_path is
-        # the cloud-first readiness signal used by the live workspace so cards
-        # flip to status=complete without a local PNG hydrate.
         frame["image_artifact_id"] = path
-        frame["storage_object_path"] = path
         stamped += 1
     print(f"newly_stamped={stamped}")
     with_img = sum(1 for f in frames if isinstance(f, dict) and str(f.get("image_artifact_id") or "").strip())
-    with_storage = sum(
-        1 for f in frames if isinstance(f, dict) and str(f.get("storage_object_path") or "").strip()
-    )
-    print(f"frames_with_image={with_img}/{len(frames)} frames_with_storage={with_storage}")
+    print(f"frames_with_image={with_img}/{len(frames)}")
 
     if stamped == 0 and with_img == 0:
         print("nothing to stamp")

@@ -2145,11 +2145,21 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return
+        import json as _json
+
         from pipeline.ensemble.spend import build_spend_plan, require_spend_authorization
         from pipeline.graph.v5.models import NarrativeGraphV5
 
         try:
-            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+            # Tolerate transient cloud-first pointer fields that are not part of
+            # the FrameNode contract (e.g. storage_object_path stamped for UI
+            # readiness). Gate spend checks must not hard-fail the ladder.
+            payload = _json.loads(graph_path.read_text(encoding="utf-8"))
+            for frame in payload.get("frames") or []:
+                if isinstance(frame, dict):
+                    frame.pop("storage_object_path", None)
+                    frame.pop("storage_bucket", None)
+            graph = NarrativeGraphV5.model_validate(payload)
             plan = build_spend_plan(graph, stage)
             require_spend_authorization(project_dir, plan)
         except (OSError, ValueError, RuntimeError) as exc:
