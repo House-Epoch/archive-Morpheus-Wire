@@ -39,8 +39,9 @@ Any grouping of members — job, team, government, or label — that appears and
 ## Cast
 **Never omit a character** presented by the story or reasonably implied by source details. Name them, or assign stable names when unnamed. Infer permanent appearance from contextual cues:
 - stature / build, hair color, skin color, eye color, gender, species (`genotype.color` + species)
-- At least **one declared age** per cast; a separate age for every appearance across extensive time gaps if implied or shown (`id`, `label`, optional `years`/`approx`)
-- All cast details here are **permanent** features only — maximum coverage of permanent templates. Wardrobe/condition **states** are Phase 3.
+- At least **one declared age** per cast; a separate age for every appearance across extensive time gaps if implied or shown (`ages[].id`, `label`, optional `years`/`approx`)
+- Age field is **`id`** on the world node (not `age_id` — that name is for Phase 3 enrich FK + `cast_age_state` pointers, same string value)
+- All cast details here are **permanent** features only — maximum coverage of permanent templates. Wardrobe/condition **states** are Phase 3 (hang under each age).
 - Relations: edge each cast to other cast / props / locations / factions with a relationship description
 
 ## Props
@@ -48,3 +49,7 @@ Define every prop a cast interacts with (items, vehicles, furniture, named objec
 
 ## Fullness
 Disclose every implied or surfaced location from source — complete lists with grounding descriptions. Exhaust entities. Use excerpt coordinate objects or short tokens (`ds:L4`) for source pointers. The WORLD SCHEMA DIRECTIVE is the binding Phase 1 output contract.
+
+## Output placement (binding)
+Return top-level keys: `world`, `cast`, `locations`, `props`, `factions` (and optional `assumptions`).  
+`cast` / `locations` / `props` / `factions` are **siblings of `world`**, never nested inside `world`. Nesting them inside `world` causes the wiki dashboard to drop every entity.

@@ -417,13 +417,19 @@ class PipelineOrchestrator:
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/cast",
                     schema_example="cast_graph_example.json",
                     extra_role_prompt=(
-                        "BINDING: output ages[].age_id MUST match world-declared age ids exactly. "
+                        "BINDING: output ages[].age_id is a FK to world cast.ages[].id — "
+                        "values MUST match world-declared age ids exactly (world uses field id; "
+                        "you use field age_id). "
                         "For each declared age, add one or more states implied by the story "
                         "(on duty, at home, injured, formal, etc.). "
                         "Do not invent new ages unless a declared age list was empty. "
-                        "Fully fill facial/voice/wardrobe prose for every state."
+                        "Fully fill facial/voice/wardrobe prose for every state. "
+                        "Each state uses id (state node); pointers use state_id."
                     ),
                 )
+                from storyatom.graph.normalize import normalize_cast_enrichment
+
+                data = normalize_cast_enrichment(data)
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/cast/{cid}.json", data)
                 entities["cast"][cid] = data
 

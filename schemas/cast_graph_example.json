@@ -7,7 +7,7 @@
       "states": [
         {
           "id": "state_on_duty",
-          "label": "on duty",
+          "name": "on duty",
           "wardrobe": {
             "custom": {
               "headware": "bare head",
@@ -36,7 +36,7 @@
         },
         {
           "id": "state_home",
-          "label": "at home",
+          "name": "at home",
           "wardrobe": {
             "custom": {
               "headware": "bare head",

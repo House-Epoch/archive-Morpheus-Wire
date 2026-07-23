@@ -103,10 +103,13 @@ def normalize_cast_age_state(raw: Any, remarks: list[dict[str, Any]] | None = No
             }
         )
         return None
+    # age_id / state_id are pointer FKs (never use bare "id" for age — that is cast_id on some models)
+    age_id = _pointer_id_value(raw.get("age_id") if "age_id" in raw else raw.get("age"))
+    state_id = _pointer_id_value(raw.get("state_id") if "state_id" in raw else raw.get("state"))
     out: dict[str, Any] = {
         "cast_id": str(cid),
-        "age_id": raw.get("age_id") or raw.get("age") or None,
-        "state_id": raw.get("state_id") or raw.get("state") or None,
+        "age_id": age_id,
+        "state_id": state_id,
     }
     # Preserve optional staging fields if present (frames)
     for k in (
@@ -1429,8 +1432,22 @@ def normalize_story_narrative_edges(edges: Any) -> dict[str, Any]:
 
 
 def normalize_story_doc(story: dict[str, Any]) -> dict[str, Any]:
-    """Normalize story phase output for northstar field names."""
+    """Normalize story phase output for northstar field names.
+
+    Wire format is a **flat** root (logline, time_span, dialogue, narratives, …).
+    If the model wraps under ``{ "story": { … } }``, hoist inner fields when top-level
+    is empty so Phase 2 drift does not drop the logline/narratives.
+    """
     s = dict(story or {})
+    inner = s.get("story")
+    if isinstance(inner, dict):
+        for key, value in inner.items():
+            top = s.get(key)
+            if top is None or top == "" or top == [] or top == {}:
+                s[key] = value
+        # Drop wrapper so downstream always reads flat keys
+        s.pop("story", None)
+
     narratives = []
     for nar in s.get("narratives") or []:
         if not isinstance(nar, dict):
@@ -1440,6 +1457,200 @@ def normalize_story_doc(story: dict[str, Any]) -> dict[str, Any]:
         narratives.append(n)
     s["narratives"] = narratives
     return s
+
+
+def _pointer_id_value(raw: Any) -> str | None:
+    """Coerce a pointer/node id field to a clean string; extract dict.id if model drifted."""
+    if raw is None or raw == "":
+        return None
+    if isinstance(raw, dict):
+        inner = raw.get("id") or raw.get("age_id") or raw.get("state_id")
+        if inner is None or inner == "":
+            return None
+        text = str(inner).strip()
+        return text or None
+    if isinstance(raw, (list, tuple)):
+        return None
+    text = str(raw).strip()
+    # Reject accidental str(dict) pollution
+    if text.startswith("{") and ":" in text:
+        return None
+    return text or None
+
+
+def age_node_id(age: Any) -> str | None:
+    """Resolve cast_age node id from world (id) or enrich (age_id) shapes."""
+    if not isinstance(age, dict):
+        return None
+    return _pointer_id_value(age.get("id") if age.get("id") not in (None, "") else age.get("age_id")) or _pointer_id_value(
+        age.get("age_id")
+    ) or _pointer_id_value(age.get("id"))
+
+
+def normalize_world_age(age: Any) -> dict[str, Any] | None:
+    """Phase 1 cast_age node: canonical field is ``id`` (not age_id). No states."""
+    if not isinstance(age, dict):
+        return None
+    a = dict(age)
+    aid = age_node_id(a)
+    if not aid:
+        return None
+    a["id"] = aid
+    # World node shape: id only (age_id is the enrich/pointer FK name)
+    a.pop("age_id", None)
+    # States belong under ages only after Phase 3
+    a.pop("states", None)
+    return a
+
+
+def normalize_state_node(state: Any, *, index: int = 0) -> dict[str, Any] | None:
+    """
+    State node (cast wardrobe/condition or prop mode).
+
+    Canonical: ``id`` (stable) + ``name`` (human 1–3 word classifier).
+    Accepts legacy ``label`` as alias for ``name``; mirrors both for back-compat.
+    """
+    if not isinstance(state, dict):
+        return None
+    s = dict(state)
+    sid = s.get("id") or s.get("state_id")
+    if sid in (None, ""):
+        # Derive a stable-ish id from name/label when model omitted id
+        hint = s.get("name") or s.get("label") or f"state_{index + 1}"
+        slug = re.sub(r"[^a-z0-9]+", "_", str(hint).lower()).strip("_") or f"state_{index + 1}"
+        sid = f"state_{slug}" if not str(slug).startswith("state_") else str(slug)
+    s["id"] = str(sid).strip()
+    name = s.get("name") or s.get("label")
+    if name in (None, ""):
+        name = s["id"]
+    name = str(name).strip()
+    s["name"] = name
+    s["label"] = name  # legacy alias used in older prompts/examples
+    return s
+
+
+def normalize_cast_enrichment(enr: dict[str, Any] | None) -> dict[str, Any]:
+    """
+    Phase 3 cast enrich unit.
+
+    Canonical:
+      { cast_id, ages: [ { age_id, states: [ { id, name, wardrobe, … } ] } ] }
+
+    ``age_id`` is a foreign key to world ``cast.ages[].id``.
+    Accepts world-style ``id`` on an age row and normalizes to ``age_id``.
+    Each state has node ``id`` + human ``name`` (``label`` accepted as alias).
+    """
+    raw = dict(enr or {}) if isinstance(enr, dict) else {}
+    out: dict[str, Any] = dict(raw)
+    cid = raw.get("cast_id") or raw.get("id")
+    if cid and is_cast_id(str(cid)):
+        out["cast_id"] = str(cid)
+
+    ages_out: list[dict[str, Any]] = []
+    for age in raw.get("ages") or []:
+        if not isinstance(age, dict):
+            continue
+        a = dict(age)
+        aid = age_node_id(a)
+        if not aid:
+            continue
+        a["age_id"] = aid
+        # Keep id as mirror for merge convenience (same value)
+        a["id"] = aid
+        states_out: list[dict[str, Any]] = []
+        for i, st in enumerate(a.get("states") or []):
+            node = normalize_state_node(st, index=i)
+            if node:
+                states_out.append(node)
+        a["states"] = states_out
+        ages_out.append(a)
+    out["ages"] = ages_out
+    return out
+
+
+def apply_cast_enrichment(
+    cast: dict[str, Any],
+    enrichment: dict[str, Any] | None = None,
+    remarks: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Merge Phase 3 states onto world cast ages matched by id / age_id.
+
+    Unmatched enrich ages are **not** promoted into the world graph when Phase 1
+    already declared ages (typos must not become canonical timeline anchors).
+    At most one enrich-only default age is kept when the world age list is empty.
+    """
+    person = dict(cast or {})
+    enr = normalize_cast_enrichment(
+        enrichment if enrichment is not None else person.get("enrichment")
+    )
+    person["enrichment"] = enr
+    remarks = remarks if remarks is not None else []
+    cid = str(person.get("id") or enr.get("cast_id") or "cast_unknown")
+
+    enr_by_age: dict[str, dict[str, Any]] = {}
+    for a in enr.get("ages") or []:
+        aid = age_node_id(a)
+        if aid:
+            enr_by_age[aid] = a
+
+    ages_out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for age in person.get("ages") or []:
+        node = normalize_world_age(age)
+        if not node:
+            continue
+        aid = node["id"]
+        seen.add(aid)
+        match = enr_by_age.get(aid)
+        if match:
+            node["states"] = list(match.get("states") or [])
+            if match.get("years") is not None and node.get("years") is None:
+                node["years"] = match.get("years")
+            if (match.get("name") or match.get("label")) and not node.get("label"):
+                node["label"] = match.get("name") or match.get("label")
+        ages_out.append(node)
+
+    unmatched = [(aid, m) for aid, m in enr_by_age.items() if aid not in seen]
+    if unmatched:
+        if not seen:
+            # World declared no ages — allow a single default from enrich
+            aid, match = unmatched[0]
+            ages_out.append(
+                {
+                    "id": aid,
+                    "label": match.get("name") or match.get("label") or aid,
+                    "years": match.get("years"),
+                    "states": list(match.get("states") or []),
+                }
+            )
+            if len(unmatched) > 1:
+                remarks.append(
+                    {
+                        "code": "cast_enrich_extra_ages_dropped",
+                        "path": f"cast.{cid}.ages",
+                        "message": (
+                            f"{cid}: world had no ages; kept one enrich default age {aid!r}, "
+                            f"dropped {len(unmatched) - 1} extra enrich age(s)"
+                        ),
+                        "severity": "warning",
+                        "value": [a for a, _ in unmatched[1:]],
+                    }
+                )
+        else:
+            remarks.append(
+                {
+                    "code": "cast_enrich_unmatched_ages_dropped",
+                    "path": f"cast.{cid}.ages",
+                    "message": (
+                        f"{cid}: dropped {len(unmatched)} enrich age(s) not in world-declared ages "
+                        f"(typos must not become canonical cast_age nodes)"
+                    ),
+                    "severity": "warning",
+                    "value": [a for a, _ in unmatched],
+                }
+            )
+    person["ages"] = ages_out
+    return person
 
 
 def normalize_genotype(genotype: Any) -> dict[str, Any]:
@@ -1498,15 +1709,83 @@ def _scaffold_sub_locations_phase1(zone_raw: Any) -> dict[str, Any] | None:
     return {"sub_locations": subs} if subs else None
 
 
+def _as_entity_list(value: Any) -> list[dict[str, Any]]:
+    """Accept list of entity objects, or a dict map id→entity (LLM drift)."""
+    if isinstance(value, list):
+        return [dict(x) for x in value if isinstance(x, dict)]
+    if isinstance(value, dict):
+        out: list[dict[str, Any]] = []
+        for key, item in value.items():
+            if not isinstance(item, dict):
+                continue
+            node = dict(item)
+            if not node.get("id") and isinstance(key, str) and key:
+                node["id"] = key
+            out.append(node)
+        return out
+    return []
+
+
+def _hoist_world_entity_lists(doc: dict[str, Any]) -> dict[str, Any]:
+    """
+    Binding shape:
+
+      {
+        "world": { era, advancements, principles, species },
+        "cast": [...],
+        "locations": [...],
+        "props": [...],
+        "factions": [...]
+      }
+
+    Models often nest cast/locations/props/factions *inside* ``world``. If top-level
+    lists are empty/missing, hoist nested lists so enrich + coalesce + wiki do not
+    drop every entity (dashboard Cast/Props/Locations → 0).
+    """
+    out = dict(doc)
+    inner = out.get("world")
+    if not isinstance(inner, dict):
+        inner = {}
+        out["world"] = inner
+    else:
+        inner = dict(inner)
+        out["world"] = inner
+
+    for key in ("cast", "locations", "props", "factions"):
+        top = _as_entity_list(out.get(key))
+        nested = _as_entity_list(inner.get(key))
+        if top:
+            chosen = top
+        elif nested:
+            chosen = nested
+        else:
+            chosen = []
+        out[key] = chosen
+        # Keep bible fields only on the outer lists (canonical for phase 3+)
+        if key in inner:
+            inner.pop(key, None)
+
+    out["world"] = inner
+    return out
+
+
 def normalize_world_doc(world_doc: dict[str, Any]) -> dict[str, Any]:
-    """Normalize world phase: genotype colors + location scaffolds (name/id only)."""
-    doc = dict(world_doc or {})
+    """Normalize world phase: hoist entities, genotype colors, location scaffolds."""
+    doc = _hoist_world_entity_lists(dict(world_doc or {}))
+
     cast_out = []
     for c in doc.get("cast") or []:
         if not isinstance(c, dict):
             continue
         person = dict(c)
         person["genotype"] = normalize_genotype(person.get("genotype"))
+        # cast owns ages; each age node uses canonical ``id`` (age_id accepted as alias)
+        ages_norm: list[dict[str, Any]] = []
+        for age in person.get("ages") or []:
+            node = normalize_world_age(age)
+            if node:
+                ages_norm.append(node)
+        person["ages"] = ages_norm
         cast_out.append(person)
     doc["cast"] = cast_out
 
@@ -1539,6 +1818,10 @@ def normalize_world_doc(world_doc: dict[str, Any]) -> dict[str, Any]:
                 node["scale"] = scale
         loc_out.append(node)
     doc["locations"] = loc_out
+
+    # Ensure props/factions are always lists of objects (already hoisted)
+    doc["props"] = _as_entity_list(doc.get("props"))
+    doc["factions"] = _as_entity_list(doc.get("factions"))
     return doc
 
 
