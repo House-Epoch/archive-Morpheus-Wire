@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -487,6 +488,173 @@ def _location_grid_project_layout(grid_path: Path) -> tuple[Path, Path]:
     return variants_dir, contact_dir
 
 
+# Northstar (Story Atom / Morpheuswire): frame.camera_facing_direction selects
+# one of six sublocation view PNGs. Spectrum cells orbit those facings; we
+# also publish stable six-dir aliases for the frame pointer.
+SIX_DIR_KEYS: tuple[str, ...] = (
+    "northwest",
+    "north",
+    "northeast",
+    "southeast",
+    "south",
+    "southwest",
+)
+# Closest spectrum orbit cell → first-class six-dir frame pointer.
+SIX_DIR_FROM_SPECTRUM: dict[str, str] = {
+    "northwest": "wide_high",
+    "north": "mid_eye",
+    "northeast": "close_high",
+    "southeast": "close_low",
+    "south": "mid_low",
+    "southwest": "wide_low",
+}
+_FACING_LABELS: dict[str, str] = {
+    "northwest": "Northwest",
+    "north": "North",
+    "northeast": "Northeast",
+    "southeast": "Southeast",
+    "south": "South",
+    "southwest": "Southwest",
+    "west": "West",
+    "east": "East",
+    "nw": "Northwest",
+    "n": "North",
+    "ne": "Northeast",
+    "se": "Southeast",
+    "s": "South",
+    "sw": "Southwest",
+    "w": "West",
+    "e": "East",
+    "wide_high": "Northwest",
+    "mid_high": "North",
+    "close_high": "Northeast",
+    "wide_eye": "West",
+    "mid_eye": "North",
+    "close_eye": "East",
+    "wide_low": "Southwest",
+    "mid_low": "South",
+    "close_low": "Southeast",
+}
+
+
+def _location_display_name(grid_path: Path, location_id: str) -> str:
+    """Best-effort location/sublocation name from graph-v5 for glass tags."""
+    variants_dir, _ = _location_grid_project_layout(grid_path)
+    project_dir = variants_dir.parent.parent
+    for rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
+        path = project_dir / rel
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(data, dict):
+            continue
+        for coll_name in ("locations", "sublocations"):
+            collections = data.get(coll_name) or []
+            if isinstance(collections, dict):
+                node = collections.get(location_id)
+                if isinstance(node, dict):
+                    name = str(node.get("name") or location_id).strip()
+                    if name:
+                        return name
+                continue
+            for node in collections if isinstance(collections, list) else []:
+                if not isinstance(node, dict):
+                    continue
+                if str(node.get("location_id") or node.get("id") or "").strip() == location_id:
+                    name = str(node.get("name") or location_id).strip()
+                    if name:
+                        return name
+    return location_id
+
+
+def _facing_label_for_cell_key(cell_key: str) -> str:
+    raw = str(cell_key or "").strip().lower()
+    if raw.startswith("exterior_"):
+        raw = raw[len("exterior_") :]
+    if raw in _FACING_LABELS:
+        return _FACING_LABELS[raw]
+    # Humanize shot keys that are not compass facings.
+    return " ".join(part.capitalize() for part in re.sub(r"[_\-]+", " ", raw).split() if part)
+
+
+def _publish_six_dir_aliases(
+    location_id: str,
+    variants_dir: Path,
+    out: dict[str, dict[str, str]],
+) -> None:
+    """Copy spectrum cells onto six-dir paths for frame.camera_facing_direction."""
+    import shutil
+
+    for six_dir, spectrum_key in SIX_DIR_FROM_SPECTRUM.items():
+        if six_dir in out:
+            continue
+        source_info = out.get(spectrum_key) or out.get(f"exterior_{spectrum_key}")
+        if not isinstance(source_info, dict):
+            continue
+        source = Path(str(source_info.get("path") or ""))
+        if not source.is_file():
+            continue
+        dest = variants_dir / Path(location_variant_path(location_id, six_dir)).name
+        try:
+            if source.resolve() != dest.resolve():
+                shutil.copy2(source, dest)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "six-dir alias copy failed %s → %s", source.name, dest.name, exc_info=True
+            )
+            continue
+        out[six_dir] = {"path": str(dest), "tag": dest.name}
+
+
+def _tag_location_variant_pngs(
+    grid_path: Path,
+    location_id: str,
+    out: dict[str, dict[str, str]],
+) -> None:
+    """Burn ``{location.name} — {facing}`` onto dissected location view PNGs.
+
+    Soft-fails: tagging must never break grid extraction. Frames resolve these
+    tagged cells via camera_facing_direction (Story Atom northstar).
+    """
+    if not out:
+        return
+    name = _location_display_name(grid_path, location_id)
+    variants_dir, _ = _location_grid_project_layout(grid_path)
+    project_dir = variants_dir.parent.parent
+    try:
+        from media.image_tagger import tag_image
+    except Exception:  # noqa: BLE001
+        return
+    for cell_key, info in list(out.items()):
+        if not isinstance(info, dict):
+            continue
+        path = Path(str(info.get("path") or ""))
+        if not path.is_file():
+            continue
+        facing = _facing_label_for_cell_key(cell_key)
+        label = f"{name} — {facing}" if facing else name
+        try:
+            tag_image(path, label, project_dir, force=False)
+        except Exception:  # noqa: BLE001
+            logger.warning("location variant tag failed for %s", path.name, exc_info=True)
+
+
+def _finalize_location_variant_cuts(
+    grid_path: Path,
+    location_id: str,
+    out: dict[str, dict[str, str]],
+    *,
+    publish_six_dir: bool = True,
+) -> dict[str, dict[str, str]]:
+    """After cell crops: publish six-dir aliases (spectrum) and glass-tag PNGs."""
+    variants_dir, _ = _location_grid_project_layout(grid_path)
+    if publish_six_dir:
+        _publish_six_dir_aliases(location_id, variants_dir, out)
+    _tag_location_variant_pngs(grid_path, location_id, out)
+    return out
+
+
 def extract_location_variants(
     grid_path: Path, location_id: str, *, grid_mode: str | None = None
 ) -> dict[str, dict[str, str]]:
@@ -567,7 +735,7 @@ def extract_spectrum_location_variants(
         out=out,
         grid_mode="shot_spectrum_3x3",
     )
-    return out
+    return _finalize_location_variant_cuts(grid_path, location_id, out, publish_six_dir=True)
 
 
 def extract_spatial_tour_location_variants(
@@ -625,12 +793,8 @@ def extract_spatial_tour_location_variants(
         out=out,
         grid_mode=SPATIAL_TOUR_2X3,
     )
-    return out
-
-
-def extract_directional_location_variants(
-    grid_path: Path, location_id: str
-) -> dict[str, dict[str, str]]:
+    # Spatial tour already uses cardinal keys; still glass-tag each cell.
+    return _finalize_location_variant_cuts(grid_path, location_id, out, publish_six_dir=False)
     """TAGGER — split + label a generated 2x2 directional location grid.
 
     This is the deterministic tagger for the directional integration:
@@ -720,7 +884,8 @@ def extract_directional_location_variants(
         out=out,
         grid_mode="cardinal_2x2",
     )
-    return out
+    # Cardinal cells are not a full six-dir set; still glass-tag N/E/W/S PNGs.
+    return _finalize_location_variant_cuts(grid_path, location_id, out, publish_six_dir=False)
 
 
 # ── Panel Descriptor ──────────────────────────────────────────────
@@ -2093,7 +2258,10 @@ def extract_equal_3x3_location_variants(
         grid_mode="shot_spectrum_3x3",
         grid_role=role,
     )
-    return out
+    # Equal 3×3 is the spatial-off default; publish six-dir aliases for frames.
+    return _finalize_location_variant_cuts(
+        grid_path, location_id, out, publish_six_dir=(role != "exterior")
+    )
 
 
 def build_spatial_tour_grid_prompt(

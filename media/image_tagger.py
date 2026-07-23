@@ -62,6 +62,8 @@ TAGGED_DIRS = {
     cast_composites_dir(): "cast",
     cast_variants_dir(): "cast_variant",
     location_primary_dir(): "location",
+    # Dissected camera-facing cells (six-dir / spectrum) used by frame refs.
+    "locations/variants": "location_variant",
     prop_generated_dir(): "prop",
     prop_variants_dir(): "prop_variant",
     "assets/active/mood": "mood",

@@ -1521,14 +1521,67 @@ class EnsembleMediaRuntime:
             None,
         )
         if location is not None:
-            # 2. Location reference grid (identity plate), then view cells.
+            # 2. Location reference: prefer the frame's camera_facing_direction
+            # cell (six-dir tagged PNG), then grid plate, then camera_views.
+            authored = getattr(frame, "authored_camera", None)
+            facing = str(getattr(authored, "facing_direction", "") or "").strip().lower()
+            loc_id = str(getattr(location, "location_id", "") or "")
+            if facing and loc_id:
+                from media.paths import location_variant_path
+                from pipeline.handlers.location_grid import (
+                    SIX_DIR_FROM_SPECTRUM,
+                    SIX_DIR_KEYS,
+                )
+
+                facing_aliases = {
+                    "nw": "northwest",
+                    "n": "north",
+                    "ne": "northeast",
+                    "se": "southeast",
+                    "s": "south",
+                    "sw": "southwest",
+                    "w": "northwest",
+                    "west": "northwest",
+                    "e": "northeast",
+                    "east": "northeast",
+                }
+                facing_key = facing_aliases.get(facing, facing)
+                candidate_keys: list[str] = []
+                if facing_key in SIX_DIR_KEYS:
+                    candidate_keys.append(facing_key)
+                spectrum = SIX_DIR_FROM_SPECTRUM.get(facing_key)
+                if spectrum:
+                    candidate_keys.append(spectrum)
+                candidate_keys.extend(
+                    key for key in (facing, facing_key) if key and key not in candidate_keys
+                )
+                for key in candidate_keys:
+                    cell = self.project_dir / location_variant_path(loc_id, key)
+                    if cell.is_file():
+                        refs.append(cell)
+                        break
+                # Role-tagged camera_views (role == six-dir or spectrum key).
+                if not any(
+                    "locations/variants" in path.as_posix().replace("\\", "/")
+                    for path in refs
+                ):
+                    for view in location.camera_views:
+                        role = str(getattr(view, "role", "") or "").strip().lower()
+                        if role in candidate_keys and view.asset_path:
+                            path = self.project_dir / view.asset_path
+                            if path.exists():
+                                refs.append(path)
+                                break
             spatial = getattr(location, "spatial", None)
             grid_ids = list(getattr(spatial, "grid_artifact_ids", []) or [])
+            # Full grid plate after (or instead of) the facing cell.
             for artifact_id in grid_ids:
                 path = self.project_dir / str(artifact_id)
-                if path.exists():
+                if path.exists() and path not in refs:
                     refs.append(path)
-            if not grid_ids:
+            if not any(
+                "locations" in path.as_posix().replace("\\", "/") for path in refs
+            ):
                 views = {view.view_id: view for view in location.camera_views}
                 for view_id in frame.selected_location_view_ids:
                     view = views.get(view_id)
@@ -1544,7 +1597,7 @@ class EnsembleMediaRuntime:
                             if path.exists():
                                 refs.append(path)
                                 break
-            if not grid_ids and not any(
+            if not any(
                 "locations" in path.as_posix().replace("\\", "/") for path in refs
             ):
                 identity = str(

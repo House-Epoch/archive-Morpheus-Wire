@@ -464,6 +464,10 @@ class FrameAuthoredCamera(_Strict):
     angle: str = ""
     focus: str = ""
     focal_length: str = ""
+    # First-class SA edge: camera_facing_direction → one of six sublocation views.
+    facing_direction: str = ""  # northwest|north|northeast|southeast|south|southwest
+    facing_view: str = ""  # north_view | ...
+    facing_description: str = ""
 
 
 class FrameCastBlocking(_Strict):
