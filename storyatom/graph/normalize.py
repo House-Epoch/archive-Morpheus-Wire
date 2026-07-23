@@ -8,6 +8,88 @@ from typing import Any
 
 _PLACEHOLDERS = {"unknown", "n/a", "none", "tbd", "unspecified", "null", "?"}
 
+# Plan directional depth (Downloads northstar): six compass sectors around a sub_location.
+# Replaces pure west/east with diagonal quarters; north/south retained as relational anchors.
+DIRECTIONAL_VIEWS = (
+    "northwest_view",
+    "north_view",
+    "northeast_view",
+    "southeast_view",
+    "south_view",
+    "southwest_view",
+)
+# Legacy 4-cardinal set — accepted as aliases during normalize.
+_LEGACY_CARDINAL_VIEWS = ("north_view", "west_view", "east_view", "south_view")
+# Back-compat alias used by older call sites / remarks
+_CARDINAL_VIEWS = DIRECTIONAL_VIEWS
+
+DIRECTION_ENUM = (
+    "northwest",
+    "north",
+    "northeast",
+    "southeast",
+    "south",
+    "southwest",
+)
+
+_DIRECTION_ALIASES: dict[str, str] = {
+    "northwest": "northwest",
+    "nw": "northwest",
+    "north-west": "northwest",
+    "north_west": "northwest",
+    "north": "north",
+    "n": "north",
+    "northeast": "northeast",
+    "ne": "northeast",
+    "north-east": "northeast",
+    "north_east": "northeast",
+    "southeast": "southeast",
+    "se": "southeast",
+    "south-east": "southeast",
+    "south_east": "southeast",
+    "south": "south",
+    "s": "south",
+    "southwest": "southwest",
+    "sw": "southwest",
+    "south-west": "southwest",
+    "south_west": "southwest",
+    # Legacy pure east/west → nearest plan diagonals (right-of-north = NE in plan text)
+    "east": "northeast",
+    "e": "northeast",
+    "west": "northwest",
+    "w": "northwest",
+}
+
+_VIEW_FIELD_BY_DIRECTION = {d: f"{d}_view" for d in DIRECTION_ENUM}
+
+
+def normalize_facing_direction(raw: Any) -> str | None:
+    """Map free text / aliases to one of DIRECTION_ENUM, or None if unmapped."""
+    if raw is None:
+        return None
+    text = str(raw).strip().lower()
+    if not text:
+        return None
+    # Strip trailing _view
+    if text.endswith("_view"):
+        text = text[: -len("_view")]
+    if text in _DIRECTION_ALIASES:
+        return _DIRECTION_ALIASES[text]
+    # Tolerate "facing north" / "camera north" style phrases
+    for key, canon in _DIRECTION_ALIASES.items():
+        if len(key) > 1 and key in text:
+            return canon
+    return None
+
+
+def direction_to_view_field(direction: str | None) -> str | None:
+    if not direction:
+        return None
+    canon = normalize_facing_direction(direction)
+    if not canon:
+        return None
+    return _VIEW_FIELD_BY_DIRECTION.get(canon)
+
 
 def pad3(n: int) -> str:
     return f"{n:03d}"
@@ -128,9 +210,22 @@ def normalize_cast_age_state(raw: Any, remarks: list[dict[str, Any]] | None = No
     pos = out.get("position") if isinstance(out.get("position"), dict) else {}
     if not isinstance(pos, dict):
         pos = {}
-    for flat, canon in (("ground_depth", "ground_depth"), ("depth", "ground_depth"), ("facing", "facing"), ("pose", "pose")):
+    for flat, canon in (
+        ("ground_depth", "ground_depth"),
+        ("depth", "ground_depth"),
+        ("facing", "facing"),
+        ("pose", "pose"),
+    ):
         if raw.get(flat) is not None and not pos.get(canon):
             pos[canon] = raw.get(flat)
+    # Plan names depth alongside ground_depth; normalize facing to 6-direction enum when possible
+    if pos.get("ground_depth") and not pos.get("depth"):
+        pos["depth"] = pos["ground_depth"]
+    if pos.get("depth") and not pos.get("ground_depth"):
+        pos["ground_depth"] = pos["depth"]
+    facing_canon = normalize_facing_direction(pos.get("facing"))
+    if facing_canon:
+        pos["facing"] = facing_canon
     if pos:
         out["position"] = pos
     # Normalize interaction_with shape when present
@@ -1067,7 +1162,7 @@ def normalize_frame(
     f["entities_visible"] = cleaned_cast
     f["props_visible"] = props_visible
 
-    # Camera: angle, focus, focal_length (northstar)
+    # Camera: angle, focus, focal_length + facing_direction edged to sublocation.*_view
     cam = f.get("camera") if isinstance(f.get("camera"), dict) else {}
     if not isinstance(cam, dict):
         cam = {}
@@ -1075,6 +1170,25 @@ def normalize_frame(
     cam.setdefault("focus", cam.get("focus") or "primary action")
     if cam.get("focal_length") is None and f.get("focal_length") is not None:
         cam["focal_length"] = f.get("focal_length")
+    # facing_direction aliases: camera_facing, facing, direction, view
+    facing_raw = (
+        cam.get("facing_direction")
+        or cam.get("camera_facing_direction")
+        or cam.get("facing")
+        or cam.get("direction")
+        or f.get("camera_facing_direction")
+        or f.get("facing_direction")
+    )
+    facing_canon = normalize_facing_direction(facing_raw)
+    if facing_canon:
+        cam["facing_direction"] = facing_canon
+        view_field = direction_to_view_field(facing_canon)
+        if view_field:
+            edge = cam.get("sublocation_view") if isinstance(cam.get("sublocation_view"), dict) else {}
+            if not isinstance(edge, dict):
+                edge = {}
+            edge.setdefault("field", view_field)
+            cam["sublocation_view"] = edge
     f["camera"] = cam
 
     # Space assignment may be present (from beat event or model)
@@ -1121,26 +1235,20 @@ def normalize_frame(
     return f
 
 
-_CARDINAL_VIEWS = ("north_view", "west_view", "east_view", "south_view")
-
-
 def _slug_token(value: str, fallback: str = "space") -> str:
     raw = re.sub(r"[^a-z0-9]+", "_", (value or "").lower()).strip("_")
     return raw or fallback
 
 
 def _normalize_sub_location(raw: Any, index: int, zone: str) -> dict[str, Any] | None:
-    """Normalize one sub_location with N/W/E/S views."""
+    """Normalize one sub_location with six directional views (NW/N/NE/SE/S/SW)."""
     if not isinstance(raw, dict):
         if isinstance(raw, str) and raw.strip():
             text = raw.strip()
             return {
                 "id": f"subloc_{zone}_{index + 1:03d}",
                 "name": "main",
-                "north_view": text,
-                "west_view": text,
-                "east_view": text,
-                "south_view": text,
+                **{v: text for v in DIRECTIONAL_VIEWS},
             }
         return None
 
@@ -1150,12 +1258,14 @@ def _normalize_sub_location(raw: Any, index: int, zone: str) -> dict[str, Any] |
         sid = f"subloc_{zone}_{_slug_token(name)}_{index + 1:03d}"
 
     out: dict[str, Any] = {"id": sid, "name": name}
-    # Accept alternate keys (north / north_view / n)
+    # Canonical six-direction keys + short aliases
     key_aliases = {
+        "northwest_view": ("northwest_view", "northwest", "nw", "north_west", "north-west"),
         "north_view": ("north_view", "north", "n"),
-        "west_view": ("west_view", "west", "w"),
-        "east_view": ("east_view", "east", "e"),
+        "northeast_view": ("northeast_view", "northeast", "ne", "north_east", "north-east"),
+        "southeast_view": ("southeast_view", "southeast", "se", "south_east", "south-east"),
         "south_view": ("south_view", "south", "s"),
+        "southwest_view": ("southwest_view", "southwest", "sw", "south_west", "south-west"),
     }
     for canon, aliases in key_aliases.items():
         val = ""
@@ -1163,26 +1273,47 @@ def _normalize_sub_location(raw: Any, index: int, zone: str) -> dict[str, Any] |
             if isinstance(raw.get(a), str) and raw.get(a).strip():
                 val = raw.get(a).strip()
                 break
-        # Legacy single "description" / "view" fills all missing cardinals later
         out[canon] = val
+
+    # Legacy pure west/east → seed nearest diagonals when diagonals empty
+    west_text = ""
+    east_text = ""
+    for a in ("west_view", "west", "w"):
+        if isinstance(raw.get(a), str) and raw.get(a).strip():
+            west_text = raw.get(a).strip()
+            break
+    for a in ("east_view", "east", "e"):
+        if isinstance(raw.get(a), str) and raw.get(a).strip():
+            east_text = raw.get(a).strip()
+            break
+    if west_text:
+        if not out.get("northwest_view"):
+            out["northwest_view"] = west_text
+        if not out.get("southwest_view"):
+            out["southwest_view"] = west_text
+    if east_text:
+        if not out.get("northeast_view"):
+            out["northeast_view"] = east_text
+        if not out.get("southeast_view"):
+            out["southeast_view"] = east_text
 
     fallback = ""
     for k in ("description", "view", "text", "summary"):
         if isinstance(raw.get(k), str) and raw.get(k).strip():
             fallback = raw.get(k).strip()
             break
-    for canon in _CARDINAL_VIEWS:
+    for canon in DIRECTIONAL_VIEWS:
         if not out[canon] and fallback:
             out[canon] = fallback
 
-    # Drop empty shells with no views at all
-    if not any(out.get(v) for v in _CARDINAL_VIEWS):
+    # Drop empty shells with no views at all (six-dir + legacy cardinals)
+    has_any = any(out.get(v) for v in DIRECTIONAL_VIEWS) or bool(west_text or east_text)
+    if not has_any:
         return None
-    # Ensure all four keys exist as strings (empty only if truly missing after fallback)
-    for canon in _CARDINAL_VIEWS:
+    # Ensure all six keys exist as strings
+    for canon in DIRECTIONAL_VIEWS:
         if not out.get(canon):
-            # Prefer a sibling view rather than inventing prose here
-            sibling = next((out[v] for v in _CARDINAL_VIEWS if out.get(v)), "")
+            sibling = next((out[v] for v in DIRECTIONAL_VIEWS if out.get(v)), "")
             out[canon] = sibling or f"[{name} — {canon.replace('_view', '')} view not detailed]"
     return out
 
@@ -1215,8 +1346,9 @@ def _zone_absent(raw: Any) -> bool:
 def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
     """Normalize interior/exterior to {description?, sub_locations: [...]} or null.
 
-    Northstar Phase 3: boolean yes → sub_locations with N/S/W/E visual objective views;
-    optional zone-level visual overview in `description`; boolean no → null ("n/a").
+    Northstar Phase 3: boolean yes → sub_locations with six directional visual objective views
+    (northwest/north/northeast/southeast/south/southwest); optional zone-level visual overview
+    in `description`; boolean no → null ("n/a").
     """
     if _zone_absent(raw):
         return None
@@ -1249,7 +1381,8 @@ def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
     candidates = raw.get("sub_locations")
     if candidates is None:
         candidates = raw.get("sub_location")
-    if candidates is None and any(k in raw for k in _CARDINAL_VIEWS):
+    view_keys = DIRECTIONAL_VIEWS + _LEGACY_CARDINAL_VIEWS
+    if candidates is None and any(k in raw for k in view_keys):
         # Zone itself is a single sub_location-like dict
         candidates = [raw]
         zone_description = zone_description or ""
@@ -1901,8 +2034,101 @@ def remark_location_optionals(locations: list[dict[str, Any]]) -> list[dict[str,
                     {
                         "code": "location_views_mapped",
                         "path": f"world.locations[{i}].{zone_name}.sub_locations",
-                        "message": f"{lid}: {zone_name} has {len(subs)} sub_location(s), {views} cardinal views",
+                        "message": f"{lid}: {zone_name} has {len(subs)} sub_location(s), {views} directional views",
                         "severity": "info",
                     }
                 )
     return remarks
+
+
+def resolve_frame_camera_sublocation_view(
+    frame: dict[str, Any],
+    *,
+    location_enrichment: dict[str, Any] | None = None,
+    default_facing: str = "north",
+) -> dict[str, Any]:
+    """Edge frame.camera.facing_direction → assigned sub_location's matching *_view text.
+
+    Hybrid graph step: DeepSeek (or model) chooses facing_direction; pipeline fills
+    camera.sublocation_view.{field,description,sub_location_id,zone} from location enrich.
+    """
+    f = dict(frame or {})
+    cam = dict(f.get("camera") or {}) if isinstance(f.get("camera"), dict) else {}
+    facing = normalize_facing_direction(
+        cam.get("facing_direction")
+        or cam.get("facing")
+        or cam.get("direction")
+        or default_facing
+    ) or default_facing
+    view_field = direction_to_view_field(facing) or "north_view"
+    cam["facing_direction"] = facing
+
+    assigned = f.get("assigned_by_beat") if isinstance(f.get("assigned_by_beat"), dict) else {}
+    zone = None
+    sub_meta: dict[str, Any] | None = None
+    for zname in ("interior", "exterior"):
+        z = assigned.get(zname)
+        if isinstance(z, dict):
+            sl = z.get("sub_location") if isinstance(z.get("sub_location"), dict) else z
+            if isinstance(sl, dict) and (sl.get("id") or sl.get("name")):
+                zone = zname
+                sub_meta = sl
+                break
+    # Fall back to root interior/exterior on the frame
+    if sub_meta is None:
+        for zname in ("interior", "exterior"):
+            z = f.get(zname)
+            if isinstance(z, dict):
+                sl = z.get("sub_location") if isinstance(z.get("sub_location"), dict) else z
+                if isinstance(sl, dict) and (sl.get("id") or sl.get("name")):
+                    zone = zname
+                    sub_meta = sl
+                    break
+
+    description = ""
+    sub_id = (sub_meta or {}).get("id")
+    sub_name = (sub_meta or {}).get("name")
+    enr = location_enrichment or {}
+    # Prefer views already on assigned sub_location meta
+    if isinstance(sub_meta, dict) and isinstance(sub_meta.get(view_field), str):
+        description = sub_meta.get(view_field) or ""
+    if not description and isinstance(enr, dict) and zone:
+        zone_blob = enr.get(zone)
+        if isinstance(zone_blob, dict):
+            subs = zone_blob.get("sub_locations") or []
+            if not isinstance(subs, list):
+                subs = [subs] if isinstance(subs, dict) else []
+            match = None
+            for s in subs:
+                if not isinstance(s, dict):
+                    continue
+                if sub_id and s.get("id") == sub_id:
+                    match = s
+                    break
+                if sub_name and str(s.get("name") or "").lower() == str(sub_name).lower():
+                    match = s
+                    break
+            if match is None and len(subs) == 1 and isinstance(subs[0], dict):
+                match = subs[0]
+            if isinstance(match, dict):
+                description = match.get(view_field) or ""
+                sub_id = sub_id or match.get("id")
+                sub_name = sub_name or match.get("name")
+
+    edge = cam.get("sublocation_view") if isinstance(cam.get("sublocation_view"), dict) else {}
+    if not isinstance(edge, dict):
+        edge = {}
+    edge["field"] = view_field
+    if description:
+        edge["description"] = description
+    elif edge.get("description") is None:
+        edge["description"] = ""
+    if sub_id:
+        edge["sub_location_id"] = sub_id
+    if sub_name:
+        edge["sub_location_name"] = sub_name
+    if zone:
+        edge["zone"] = zone
+    cam["sublocation_view"] = edge
+    f["camera"] = cam
+    return f

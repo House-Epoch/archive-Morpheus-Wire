@@ -231,12 +231,18 @@ def map_frame_from_parents(
     parent_scene_id: str,
     parent_beat_id: str,
     event_id: str,
+    location_enrichment: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Hybrid frame: keep LLM visual fields; deterministically map dialogue/tod/edges/space."""
+    """Hybrid frame: keep LLM/DeepSeek visual fields; map dialogue/tod/space/camera view edge.
+
+    DeepSeek (or model) supplies shot_description + visible cast/props + camera facing;
+    this step deterministically inherits parent dialogue/time_of_day/assigned sub_location
+    and edges camera.facing_direction → sub_location.*_view description.
+    """
     from storyatom.graph.normalize import (
         normalize_dialogue_block,
         normalize_event_space,
-        normalize_space_zone,
+        resolve_frame_camera_sublocation_view,
     )
 
     out = dict(visual or {})
@@ -244,10 +250,16 @@ def map_frame_from_parents(
     out["parent_beat_id"] = parent_beat_id
     out["parent_scene_id"] = parent_scene_id
 
-    # Prefer LLM shot prose; fall back to event description
+    # Prefer LLM/DeepSeek shot prose; fall back to event description
     shot = (out.get("shot_description") or "").strip()
     if not shot:
-        out["shot_description"] = event.get("description") or f"Shot for {event_id}"
+        # Accept plain-text alternate keys some providers emit
+        for alt in ("shot", "prose", "frame_string", "text", "description"):
+            alt_v = out.get(alt)
+            if isinstance(alt_v, str) and alt_v.strip():
+                shot = alt_v.strip()
+                break
+        out["shot_description"] = shot or event.get("description") or f"Shot for {event_id}"
 
     edges = event.get("edges") or {}
     if not out.get("dialogue_block"):
@@ -286,4 +298,10 @@ def map_frame_from_parents(
     out["exterior"] = spaced.get("exterior")
     if out["assigned_by_beat"]["main_location_id"]:
         out["main_location_id"] = out["assigned_by_beat"]["main_location_id"]
+
+    # Camera facing direction → edge sublocation directional view (plan Phase 6)
+    out = resolve_frame_camera_sublocation_view(
+        out,
+        location_enrichment=location_enrichment,
+    )
     return out

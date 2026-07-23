@@ -104,7 +104,7 @@
       "properties": {
         "location_id": { "type": "string" },
         "interior": {
-          "description": "Phase 3: boolean no → null; yes → optional zone description + sub_locations each with N/S/W/E visual objective views",
+          "description": "Phase 3: boolean no → null; yes → optional zone description + sub_locations each with six directional visual objective views (NW/N/NE/SE/S/SW)",
           "oneOf": [
             { "type": "null" },
             { "type": "boolean", "const": false },
@@ -125,7 +125,7 @@
           ]
         },
         "exterior": {
-          "description": "Phase 3: boolean no → null; yes → optional zone description + sub_locations with N/S/W/E views",
+          "description": "Phase 3: boolean no → null; yes → optional zone description + sub_locations with six directional views",
           "oneOf": [
             { "type": "null" },
             { "type": "boolean", "const": false },
@@ -197,14 +197,32 @@
     },
     "sub_location_views": {
       "type": "object",
-      "required": ["name", "north_view", "south_view", "west_view", "east_view"],
+      "required": [
+        "name",
+        "northwest_view",
+        "north_view",
+        "northeast_view",
+        "southeast_view",
+        "south_view",
+        "southwest_view"
+      ],
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
+        "northwest_view": { "type": "string", "description": "Visual objective description" },
         "north_view": { "type": "string", "description": "Visual objective description" },
+        "northeast_view": { "type": "string", "description": "Visual objective description" },
+        "southeast_view": { "type": "string", "description": "Visual objective description" },
         "south_view": { "type": "string", "description": "Visual objective description" },
-        "west_view": { "type": "string", "description": "Visual objective description" },
-        "east_view": { "type": "string", "description": "Visual objective description" }
+        "southwest_view": { "type": "string", "description": "Visual objective description" },
+        "west_view": {
+          "type": "string",
+          "description": "Legacy cardinal; normalized into northwest_view/southwest_view"
+        },
+        "east_view": {
+          "type": "string",
+          "description": "Legacy cardinal; normalized into northeast_view/southeast_view"
+        }
       }
     }
   }

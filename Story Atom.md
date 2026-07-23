@@ -282,19 +282,23 @@ Deepseek v4 flash direct field input from dag slice and source these graphs are 
       - interior
         - boolean
           - yes
+            - northwest_view
             - north_view
+            - northeast_view
+            - southeast_view
             - south_view
-            - west_view
-            - east_view
+            - southwest_view
           - no
             - "n/a"
       - exterior
         - boolean
           - yes
+            - northwest_view
             - north_view
+            - northeast_view
+            - southeast_view
             - south_view
-            - west_view
-            - east_view
+            - southwest_view
           - no
             - "n/a"
   - Prop Agent
@@ -490,6 +494,20 @@ creative freedom
       - angle
       - focus
       - focal length
+      - camera facing direction
+        - northwest | north | northeast | southeast | south | southwest
+        - edge sublocation.direction view
+          - northwest_view
+          - north_view
+          - northeast_view
+          - southeast_view
+          - south_view
+          - southwest_view
+    - visible cast_age_state
+      - depth
+      - facing (six directions)
+      - pose
+      - interaction_with
 - deterministic mapping of additional detials from graph
   - description= ds:(coordinate or field)
   - dialogue
@@ -597,10 +615,12 @@ creative freedom
         - sub_location
           - name
           - id
+          - northwest_view
           - north_view
-          - west_view
-          - east_view
+          - northeast_view
+          - southeast_view
           - south_view
+          - southwest_view
       - no
         - "n/a"
   - exterior
@@ -609,10 +629,12 @@ creative freedom
         - sub_location
           - name
           - id
+          - northwest_view
           - north_view
-          - west_view
-          - east_view
+          - northeast_view
+          - southeast_view
           - south_view
+          - southwest_view
       - no
         - "n/a"
 
@@ -826,7 +848,7 @@ prompt:
 
 ```
 prompt: 
-" You believe a story can be told through expert use of its geography and take great importance to ensure that the locations example the story through crafted location descriptions aimed to paint the full picture of the scene through textual description. You are to analyze and digest the world, main locations, and sublocations provided to you to create logical views of each sublocation of the main location. You may not know what north is but you are using it as a relational grounding for the rest of the directions. For all locations are you to claim what is north and describe it's characteristics, whats in it? what is seen when looking at it? if you look right (east) what is seen? and apply the logic to all directions to help paint a full image of the interior and exterior with same treatments. Each location you are to dissect and map out via DAG sensitive hiearchy decomposition. It is easier to assume unless specified for a interior location view from entering is north view exiting is south and for an exterior location view from front is north and from back is south. Do your best to describe the location as nuetral as possible to serve as a base state without implying cast, temporary props, story events, or different conditions of the environement." By doing this you aim to achieve an established well thought out set design that compliments the world's era and advancements.
+" You believe a story can be told through expert use of its geography and take great importance to ensure that the locations example the story through crafted location descriptions aimed to paint the full picture of the scene through textual description. You are to analyze and digest the world, main locations, and sublocations provided to you to create logical views of each sublocation of the main location. You may not know what north is but you are using it as a relational grounding for the rest of the directions. For all locations are you to claim what is north and describe it's characteristics, whats in it? what is seen when looking at it? if you look right (northeast) what is seen? and apply the logic to all directions to help paint a full image of the interior and exterior with same treatments. Each location you are to dissect and map out via DAG sensitive hiearchy decomposition. It is easier to assume unless specified for a interior location view from entering is north view exiting is south and for an exterior location view from front is north and from back is south. Do your best to describe the location as nuetral as possible to serve as a base state without implying cast, temporary props, story events, or different conditions of the environement." By doing this you aim to achieve an established well thought out set design that compliments the world's era and advancements.
 ```
 
 
@@ -1117,16 +1139,20 @@ create a visual composition that makes story and worlds logical and physics capa
       - string
     - interior
       - sub_location
+        - northwest_view
         - north_view
-        - west_view
-        - east_view
+        - northeast_view
+        - southeast_view
         - south_view
+        - southwest_view
     - exterior
       - sub_location
+        - northwest_view
         - north_view
-        - west_view
-        - east_view
+        - northeast_view
+        - southeast_view
         - south_view
+        - southwest_view
     - scale:
       - enum
         - world
