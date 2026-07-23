@@ -666,10 +666,19 @@ class NarrativeGraphV5(_Strict):
                 raise ValueError(f"frame {frame.frame_id} references unknown scene {frame.scene_id}")
             frames_by_beat.setdefault(frame.beat_id, []).append(frame)
         for beat_id, frames in frames_by_beat.items():
+            # Ensemble native framing is always six camera slots. Story Atom /
+            # media-compat graphs may have 1-N stills per beat; once stills
+            # exist, allow variable counts so video resume can load the graph.
+            if all(str(frame.image_artifact_id or "").strip() for frame in frames):
+                continue
             if len(frames) != 6:
                 raise ValueError(f"beat {beat_id} must have exactly six frames once framed")
-            ordinals = {frame.camera_ordinal for frame in frames}
-            roles = {frame.camera.role for frame in frames}
+            ordinals = {frame.camera_ordinal for frame in frames if frame.camera_ordinal is not None}
+            roles = {
+                frame.camera.role
+                for frame in frames
+                if frame.camera is not None and getattr(frame.camera, "role", None)
+            }
             if ordinals != set(range(1, 7)) or len(roles) != 6:
                 raise ValueError(f"beat {beat_id} must use six unique ordinals and camera roles")
         for beat in self.beats:
