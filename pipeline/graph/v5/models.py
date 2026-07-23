@@ -34,7 +34,11 @@ DirtyKind = Literal[
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Live ensemble graphs evolve faster than the frozen field list (age_ids,
+    # space_kind, authored_camera, cast_blocking, etc.). Forbid-mode broke
+    # video_generation resume after frame completion. Ignore unknown keys on
+    # load so media phases can continue; writers still emit the known contract.
+    model_config = ConfigDict(extra="ignore")
 
 
 class SourcePoint(_Strict):
