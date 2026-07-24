@@ -133,14 +133,14 @@ export function ProgressButton({
   const rotateWaitLabel = rotateScriptWait || rotateOutlineWait;
   const [showWaitEstimate, setShowWaitEstimate] = useState(false);
   useEffect(() => {
-    if (!rotateWaitLabel) {
-      setShowWaitEstimate(false);
-      return;
-    }
+    if (!rotateWaitLabel) return undefined;
     const id = window.setInterval(() => {
       setShowWaitEstimate((prev) => !prev);
     }, WAIT_LABEL_ROTATE_MS);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      setShowWaitEstimate(false);
+    };
   }, [rotateWaitLabel, scriptWaitMinutes, rotateOutlineWait]);
 
   const fillPct = state.mode === 'progress' ? state.fillPercent : 100;
