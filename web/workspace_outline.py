@@ -13,6 +13,41 @@ from web.workspace_state import load_json, read_text
 from web.workspace_dialogue import _frame_dialogue_records_from_graph
 from web.workspace_utils import _graph_registry, _safe_int
 
+_NARRATIVE_ID_RE = re.compile(r"^nar_[a-z0-9_]+$", re.IGNORECASE)
+
+
+def _humanize_narrative_id(narrative_id: str) -> str:
+    """Turn nar_escape_route into 'Escape Route' — never show the raw id."""
+    text = str(narrative_id or "").strip()
+    if text.lower().startswith("nar_"):
+        text = text[4:]
+    text = text.replace("_", " ").strip()
+    return text.title() if text else "Narrative"
+
+
+def _narrative_title_and_description(item: dict[str, Any], narrative_id: str) -> tuple[str, str]:
+    """Resolve outline-card header + body for a story narrative.
+
+    Prefer explicit title/name. Older Story Atom translates joined
+    ``title: synopsis`` into description only — split that when needed.
+    Never fall back to the raw ``nar_*`` machine id as the card header.
+    """
+    title = str(item.get("title") or item.get("name") or "").strip()
+    description = str(
+        item.get("description") or item.get("summary") or item.get("synopsis") or ""
+    ).strip()
+
+    if (not title or _NARRATIVE_ID_RE.match(title)) and description and ": " in description:
+        head, tail = description.split(": ", 1)
+        head, tail = head.strip(), tail.strip()
+        if head and tail and not _NARRATIVE_ID_RE.match(head):
+            title, description = head, tail
+
+    if not title or _NARRATIVE_ID_RE.match(title):
+        title = _humanize_narrative_id(narrative_id)
+
+    return title, description
+
 
 def _parse_scene_drafts(project_dir: Path) -> list[dict[str, Any]]:
     """Fallback: parse ///BEAT/SCENE tags from creative_output/scenes/ when graph is empty."""
@@ -164,8 +199,8 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
     for item in story.get("narratives") or []:
         if not isinstance(item, dict):
             continue
-        narrative_id = str(item.get("narrative_id") or "").strip()
-        if not (narrative_id or item.get("title") or item.get("description")):
+        narrative_id = str(item.get("narrative_id") or item.get("id") or "").strip()
+        if not (narrative_id or item.get("title") or item.get("name") or item.get("description")):
             continue
         edge = narrative_edges.get(
             narrative_id,
@@ -174,11 +209,12 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
         cast_ids = unique([*(str(value) for value in item.get("cast_ids") or []), *edge["cast_ids"]])
         location_ids = unique([*(str(value) for value in item.get("location_ids") or []), *edge["location_ids"]])
         prop_ids = unique([*(str(value) for value in item.get("prop_ids") or []), *edge["prop_ids"]])
+        title, description = _narrative_title_and_description(item, narrative_id)
         narratives.append(
             {
                 "id": narrative_id,
-                "title": str(item.get("title") or item.get("name") or narrative_id).strip(),
-                "description": str(item.get("description") or item.get("summary") or "").strip(),
+                "title": title,
+                "description": description,
                 "eventIds": [str(event_id) for event_id in item.get("event_ids") or [] if str(event_id).strip()],
                 "sceneIds": unique([*(str(value) for value in item.get("scene_ids") or []), *edge["scene_ids"]]),
                 "castIds": cast_ids,

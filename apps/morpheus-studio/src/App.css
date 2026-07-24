@@ -21488,11 +21488,9 @@ button.outline-section-item {
 }
 
 .outline-narrative-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 142px;
-  gap: 18px;
-  min-height: 164px;
-  padding: 18px 18px 18px 20px;
+  display: block;
+  min-height: 0;
+  padding: 18px 20px;
   border-radius: 20px;
   background: rgba(18, 25, 36, 0.92);
   border: 1px solid rgba(178, 193, 214, 0.26);
@@ -21500,6 +21498,9 @@ button.outline-section-item {
 
 .outline-narrative-copy {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .outline-narrative-heading {
@@ -21510,18 +21511,20 @@ button.outline-section-item {
   font-size: 22px;
 }
 
-.outline-narrative-card h2 {
+.outline-narrative-card h2,
+.outline-narrative-title {
   min-width: 0;
   margin: 0;
-  color: rgba(238, 242, 249, 0.82);
+  color: rgba(238, 242, 249, 0.92);
   font-size: 22px;
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
-.outline-narrative-card p {
-  margin: 20px 0 0;
+.outline-narrative-card p,
+.outline-narrative-description {
+  margin: 0;
   color: rgba(238, 242, 249, 0.7);
   font-size: 14px;
   line-height: 1.45;
