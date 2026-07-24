@@ -3808,8 +3808,30 @@ class EnsemblePipeline:
     def _save_graph(self, *, phase: int | None = None) -> None:
         import tempfile
 
-        graph = NarrativeGraphV5.model_validate(self._graph().model_dump(mode="json"))
-        self.graph = stamp_content_hash(graph)
+        # NEVER rebind self.graph here.
+        #
+        # This used to be `self.graph = stamp_content_hash(model_validate(
+        # model_dump(...)))`, which deep-reconstructs every child node
+        # (CastNode/PropNode/LocationNode/FrameNode/...). Render loops hold
+        # direct references to those nodes and stamp artifact ids onto them as
+        # each item finishes; `_publish_live_media` calls this method per item.
+        # So the first item's stamp was serialized, the rebind detached every
+        # held reference, and items 2..N wrote into an orphaned tree that was
+        # never written again -- exactly one item survived.
+        #
+        # Observed live on railway-dev 2026-07-24: 1 of 2 props stamped, and
+        # 1 of 114 frames stamped while all 114 images sat in Storage. The gate
+        # facts in web/workspace_progress_v5.py are all-must-pass, so a single
+        # lost stamp wedges the project forever while the job reports complete.
+        #
+        # The file still gets the validated+stamped snapshot (identical bytes to
+        # before); only the live object's identity is preserved.
+        live = self._graph()
+        snapshot = stamp_content_hash(
+            NarrativeGraphV5.model_validate(live.model_dump(mode="json"))
+        )
+        live.authoring_hash = snapshot.authoring_hash
+        live.content_hash = snapshot.content_hash
         self.graph_path.parent.mkdir(parents=True, exist_ok=True)
         # Same atomic tempfile+os.replace discipline as the web-side
         # _write_graph_v5 so a render-side save can never tear the stamped
@@ -3821,7 +3843,7 @@ class EnsemblePipeline:
             with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
                 stream.write(
                     json.dumps(
-                        self.graph.model_dump(mode="json"), indent=2, ensure_ascii=False
+                        snapshot.model_dump(mode="json"), indent=2, ensure_ascii=False
                     )
                     + "\n"
                 )

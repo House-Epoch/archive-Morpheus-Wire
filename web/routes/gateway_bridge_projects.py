@@ -6,7 +6,7 @@ import os
 import shutil
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
@@ -91,6 +91,12 @@ class GatewayBridgeProjectDependencies:
     normalize_email: Callable[[str | None], str]
     super_admin_emails: set[str]
     gateway_log: Callable[..., None]
+    # Defaulted so existing constructions (and tests) keep working; False
+    # when the last asset hydrate for a project failed, meaning local
+    # derivations are known-stale and must not be written back to the row.
+    project_local_state_is_fresh: Callable[[str], bool] = field(
+        default=lambda _project_id: True
+    )
 
 
 def _storage_headers(deps: GatewayBridgeProjectDependencies) -> dict[str, str]:
@@ -525,6 +531,17 @@ async def bridge_list_projects(
                 summary["coverImageUrl"] = row_cover.strip()
         summaries.append(summary)
         if project_dir.exists() and project_dir.is_dir():
+            # Never persist a checkpoint derived from a tree we know is stale.
+            # A hydrate that timed out leaves the scaffold behind the worker's
+            # actual progress, and writing that back turns a transient read
+            # problem into a durable wrong status on the row.
+            if not deps.project_local_state_is_fresh(project_id):
+                deps.gateway_log(
+                    logging.INFO,
+                    "user_project_checkpoint_skipped_stale_local_state",
+                    project_id=project_id,
+                )
+                continue
             checkpoint_patch = _summary_checkpoint_patch(row, summary)
             if not checkpoint_patch:
                 continue

@@ -21,7 +21,7 @@ import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
 import { ProgressButton } from './ProgressButton';
-import { workerStatusUnavailable } from './workerActivityState';
+import { isStatusUnavailableWorker, workerStatusUnavailable } from './workerActivityState';
 import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
@@ -128,7 +128,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     const status = String(w?.status || '').toLowerCase();
     return status === 'running' || status === 'queued' || status === 'idle';
   });
-  const failedWorker = (workers || []).find((w) => String(w?.status || '').toLowerCase() === 'error') || null;
+  // A failed `/workers` poll is a connectivity blip, not a failed pipeline
+  // job: its synthetic id is not queueable, so RETRY could never succeed.
+  // Skip it here so a transient 503 cannot turn the button red.
+  const failedWorker =
+    (workers || []).find(
+      (w) => String(w?.status || '').toLowerCase() === 'error' && !isStatusUnavailableWorker(w),
+    ) || null;
   // Prefer recovery UI only when nothing is in flight (avoid flashing RETRY
   // during healthy auto-heal). Pipeline should rarely land here.
   const hasFailed =

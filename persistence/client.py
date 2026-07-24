@@ -255,6 +255,29 @@ class SupabaseClient:
                 )
             except httpx.HTTPError as exc:
                 last_transport_exc = exc
+                # Pool-acquire exhaustion is NOT retryable. A PoolTimeout means
+                # this request already waited the full pool timeout for a free
+                # connection; retrying re-enters the same queue behind the same
+                # saturated pool, so N retries turn one logical read into N
+                # sequential waiters and multiply the offered load by exactly
+                # the factor that caused the exhaustion. Observed live on
+                # railway-dev 2026-07-24: 5 attempts x 15s pool timeout is the
+                # "Workspace fetch timed out after 75s" the UI reported, while
+                # /healthz on the same pod also timed out. Fail fast instead so
+                # the caller degrades (cache/fallback) and the pool drains.
+                if isinstance(exc, httpx.PoolTimeout):
+                    log_exception(
+                        LOGGER,
+                        "supabase_request_pool_exhausted",
+                        exc,
+                        method=method,
+                        path=path,
+                        attempts=attempt,
+                        **debug_fields,
+                    )
+                    raise RuntimeError(
+                        f"Supabase connection pool exhausted: {method} {path}: {exc}"
+                    ) from exc
                 if attempt >= self._RETRY_MAX_ATTEMPTS:
                     log_exception(
                         LOGGER,

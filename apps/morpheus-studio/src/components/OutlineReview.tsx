@@ -37,7 +37,7 @@ function narrativeCardTitle(narrative: {
 }): string {
   const id = String(narrative.id || '').trim();
   let title = String(narrative.title || narrative.name || '').trim();
-  let description = String(narrative.description || '').trim();
+  const description = String(narrative.description || '').trim();
 
   if ((!title || isMachineNarrativeId(title)) && description.includes(': ')) {
     const splitAt = description.indexOf(': ');
@@ -62,7 +62,7 @@ function narrativeCardDescription(narrative: {
   description?: string;
 }): string {
   const title = String(narrative.title || narrative.name || '').trim();
-  let description = String(narrative.description || '').trim();
+  const description = String(narrative.description || '').trim();
   if (!description) return '';
 
   if ((!title || isMachineNarrativeId(title)) && description.includes(': ')) {

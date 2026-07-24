@@ -636,6 +636,242 @@ class EnsembleMediaRuntime:
                 context=context,
             )
 
+    def _media_file_ready(self, rel: str) -> bool:
+        path = self.project_dir / str(rel or "")
+        try:
+            return path.is_file() and path.stat().st_size > 0
+        except OSError:
+            return False
+
+    @staticmethod
+    def _append_reference_artifact(state: Any, rel: str) -> bool:
+        """Append a logical media path onto a cast/prop state stamp list."""
+        path = str(rel or "").strip().replace("\\", "/")
+        if not path or state is None:
+            return False
+        current = list(getattr(state, "reference_artifact_ids", None) or [])
+        if path in current:
+            return False
+        current.append(path)
+        try:
+            state.reference_artifact_ids = current
+        except Exception:
+            try:
+                getattr(state, "reference_artifact_ids").append(path)  # type: ignore[union-attr]
+            except Exception:
+                return False
+        return True
+
+    def _existing_location_media_for_heal(self, location_id: str) -> tuple[list[str], str]:
+        """Discover local tour grid + cut cells for stamp recovery."""
+        tour_candidates = [
+            f"locations/{location_id}_grid.png",
+            f"locations/{location_id}_grid.jpg",
+            f"locations/{location_id}_grid.jpeg",
+            f"locations/{location_id}_grid.webp",
+            f"locations/{location_id}_interior_grid.png",
+            f"locations/{location_id}_exterior_grid.png",
+            f"locations/primary/{location_id}.png",
+        ]
+        tour_rel = next((rel for rel in tour_candidates if self._media_file_ready(rel)), "")
+        cells: list[str] = []
+        variants_dir = self.project_dir / "locations" / "variants"
+        if variants_dir.is_dir() and location_id:
+            prefix = f"{location_id}_"
+            for path in sorted(variants_dir.glob(f"{location_id}_*.png")):
+                if not path.is_file() or path.stat().st_size <= 0:
+                    continue
+                stem_key = path.stem[len(prefix) :] if path.stem.startswith(prefix) else ""
+                if stem_key in {"grid", "primary", "ref"} or stem_key.endswith("_grid"):
+                    continue
+                cells.append(self._rel(path))
+        if cells:
+            return cells, tour_rel or cells[0]
+        if tour_rel:
+            return [tour_rel], tour_rel
+        return [], ""
+
+    def _heal_cast_reference_stamps(self) -> int:
+        """Back-fill cast base/age/state reference_artifact_ids from local media."""
+        healed = 0
+        graph = self._graph()
+        for cast in list(getattr(graph, "cast", None) or []):
+            cast_id = str(getattr(cast, "cast_id", "") or "")
+            if not cast_id:
+                continue
+            changed = False
+            base_rel = cast_composite_path(cast_id)
+            if self._media_file_ready(base_rel):
+                for state in list(getattr(cast, "states", None) or [])[:1]:
+                    if self._append_reference_artifact(state, base_rel):
+                        changed = True
+            ages = self._ages_for_cast(graph, cast) if hasattr(self, "_ages_for_cast") else []
+            for age in ages:
+                source_age = str(
+                    getattr(age, "source_age_id", "") or getattr(age, "age_id", "") or ""
+                ).strip() or "default"
+                age_rel = cast_age_identity_path(cast_id, source_age)
+                if self._media_file_ready(age_rel):
+                    refs = list(getattr(age, "reference_artifact_ids", None) or [])
+                    if age_rel not in refs:
+                        refs.append(age_rel)
+                        try:
+                            age.reference_artifact_ids = refs
+                            changed = True
+                        except Exception:
+                            pass
+                for state in list(getattr(age, "states", None) or []):
+                    state_id = str(getattr(state, "state_id", "") or "").strip()
+                    if not state_id:
+                        continue
+                    variant_rel = cast_state_variant_rel(
+                        cast_id,
+                        state,
+                        state_id=state_id,
+                        age_id=source_age,
+                    )
+                    candidates = [
+                        variant_rel,
+                        f"cast/variants/{cast_id}_{state_id}.png",
+                        f"cast/variants/{cast_id}_{source_age}_{state_id}.png",
+                    ]
+                    for rel in candidates:
+                        if self._media_file_ready(rel) and self._append_reference_artifact(state, rel):
+                            changed = True
+                            # Mirror onto cast.states when present.
+                            for mirror in list(getattr(cast, "states", None) or []):
+                                if str(getattr(mirror, "state_id", "") or "") == state_id:
+                                    self._append_reference_artifact(mirror, rel)
+                            break
+            # Flat cast.states without ages.
+            if not ages:
+                for state in list(getattr(cast, "states", None) or []):
+                    state_id = str(getattr(state, "state_id", "") or "").strip()
+                    if not state_id:
+                        continue
+                    for rel in (
+                        f"cast/variants/{cast_id}_{state_id}.png",
+                        cast_state_variant_rel(cast_id, state, state_id=state_id),
+                    ):
+                        if rel and self._media_file_ready(rel) and self._append_reference_artifact(state, rel):
+                            changed = True
+                            break
+            if changed:
+                healed += 1
+        return healed
+
+    def _heal_prop_reference_stamps(self) -> int:
+        """Back-fill prop base/state stamps from local media (harbor-radio stall)."""
+        healed = 0
+        graph = self._graph()
+        for prop in list(getattr(graph, "props", None) or []):
+            prop_id = str(getattr(prop, "prop_id", "") or "")
+            if not prop_id:
+                continue
+            states = list(getattr(prop, "states", None) or [])
+            if not states:
+                continue
+            changed = False
+            base_rel = f"props/generated/{prop_id}.png"
+            if self._media_file_ready(base_rel) and self._append_reference_artifact(states[0], base_rel):
+                changed = True
+            for state in states:
+                state_id = str(getattr(state, "state_id", "") or "").strip()
+                if not state_id:
+                    continue
+                for rel in (
+                    f"props/variants/{prop_id}_{state_id}.png",
+                    f"props/variants/{prop_id}_{state_id}.jpg",
+                ):
+                    if self._media_file_ready(rel) and self._append_reference_artifact(state, rel):
+                        changed = True
+                        break
+            if not list(getattr(states[0], "reference_artifact_ids", None) or []):
+                variants_dir = self.project_dir / "props" / "variants"
+                if variants_dir.is_dir():
+                    for path in sorted(variants_dir.glob(f"{prop_id}_*.png")):
+                        if path.is_file() and path.stat().st_size > 0:
+                            if self._append_reference_artifact(states[0], self._rel(path)):
+                                changed = True
+                            break
+            if changed:
+                healed += 1
+        return healed
+
+    def _heal_location_reference_stamps(self) -> int:
+        """Back-fill empty location camera_view / grid stamps from local media."""
+        healed = 0
+        graph = self._graph()
+        locations = [
+            *list(getattr(graph, "locations", None) or []),
+            *list(getattr(graph, "sublocations", None) or []),
+        ]
+        for location in locations:
+            location_id = str(getattr(location, "location_id", "") or "")
+            if not location_id:
+                continue
+            cells, grid_artifact = self._existing_location_media_for_heal(location_id)
+            views = list(getattr(location, "camera_views", None) or [])
+            fully = bool(views) and all(
+                str(getattr(view, "asset_path", "") or "").strip() for view in views
+            )
+            spatial = getattr(location, "spatial", None)
+            grid_ids = list(getattr(spatial, "grid_artifact_ids", None) or []) if spatial is not None else []
+            needs_grid = bool(grid_artifact) and grid_artifact not in {
+                str(item).strip().replace("\\", "/") for item in grid_ids
+            }
+            if fully and not needs_grid:
+                continue
+            if not cells and not grid_artifact:
+                continue
+            changed = False
+            if views and not fully and cells:
+                stamped = []
+                for index, view in enumerate(views):
+                    asset = cells[index % len(cells)]
+                    try:
+                        stamped.append(
+                            view.model_copy(
+                                update={
+                                    "asset_path": asset,
+                                    "untagged_asset_path": grid_artifact
+                                    or asset
+                                    or str(getattr(view, "untagged_asset_path", "") or ""),
+                                }
+                            )
+                        )
+                    except Exception:
+                        try:
+                            view.asset_path = asset
+                            stamped.append(view)
+                        except Exception:
+                            stamped.append(view)
+                location.camera_views = stamped
+                changed = True
+            if spatial is not None and needs_grid:
+                try:
+                    location.spatial = spatial.model_copy(
+                        update={"grid_artifact_ids": [*grid_ids, grid_artifact]}
+                    )
+                    changed = True
+                except Exception:
+                    try:
+                        spatial.grid_artifact_ids = [*grid_ids, grid_artifact]
+                        changed = True
+                    except Exception:
+                        pass
+            if changed:
+                healed += 1
+        return healed
+
+    def _heal_reference_stamps(self) -> dict[str, int]:
+        """Heal cast/prop/location graph stamps from on-disk media after render."""
+        return {
+            "cast": self._heal_cast_reference_stamps(),
+            "prop": self._heal_prop_reference_stamps(),
+            "location": self._heal_location_reference_stamps(),
+        }
+
     async def render_references(self, *, dirty_only: bool = False) -> MediaRenderReport:
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
@@ -685,6 +921,10 @@ class EnsembleMediaRuntime:
         await self._render_cast_references(report, progress, only=only, force=force)
         await self._render_prop_references(report, progress, only=only, force=force)
         await self._render_location_references(report, progress, only=only, force=force)
+        # Always heal stamps after the render loop so media that landed while
+        # graph stamps were lost (harbor-radio / mid-loop replace) still opens
+        # the references gate before the live flush publishes the graph.
+        self._heal_reference_stamps()
         resolved: list[tuple[str, str]] = []
         if only is not None:
             failed = {

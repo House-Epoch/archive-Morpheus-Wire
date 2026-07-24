@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 GRAPH_SCHEMA_VERSION_V5 = 5
@@ -270,6 +270,32 @@ class LocationNode(_Strict):
     source_spans: list[SourceSpan] = Field(default_factory=list)
 
 
+_SPACE_KIND_SYNONYMS: dict[str, str] = {
+    "interior": "interior",
+    "indoor": "interior",
+    "indoors": "interior",
+    "inside": "interior",
+    "exterior": "exterior",
+    "outdoor": "exterior",
+    "outdoors": "exterior",
+    "outside": "exterior",
+}
+
+
+def _normalize_space_kind(value: Any) -> str:
+    """Coerce an authored/legacy space_kind into the canonical tri-state.
+
+    Story Atom emits interior/exterior, but resume-loaded checkpoints and
+    agent-authored enrichment can carry casing, synonyms (indoor/outdoor), or a
+    kind the schema does not know. A single off sublocation must never hard-fail
+    the whole graph load; unknown kinds fall back to "" and frame mapping
+    (media_runtime) treats "" as interior.
+    """
+    if not isinstance(value, str):
+        return ""
+    return _SPACE_KIND_SYNONYMS.get(value.strip().lower(), "")
+
+
 class SubLocationNode(_Strict):
     location_id: str = Field(min_length=1)
     parent_location_id: str = Field(min_length=1)
@@ -285,6 +311,11 @@ class SubLocationNode(_Strict):
     landmarks: list[str] = Field(default_factory=list)
     camera_views: list[LocationCameraView] = Field(default_factory=list)
     source_spans: list[SourceSpan] = Field(default_factory=list)
+
+    @field_validator("space_kind", mode="before")
+    @classmethod
+    def _coerce_space_kind(cls, value: Any) -> str:
+        return _normalize_space_kind(value)
 
 
 class PropNode(_Strict):

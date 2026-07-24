@@ -10,11 +10,12 @@ import {
   isOutlineJobPending,
   outlineWaitLabel,
   progressButtonState,
+  progressDetailLabels,
   scriptWaitLabel,
   scriptWaitMinutesForProjectSize,
 } from '../lib/pipelineDisplay';
 
-/** How often wave labels swap with the wait estimate (outline / script). */
+/** How often wave labels swap with the detail / wait estimate. */
 const WAIT_LABEL_ROTATE_MS = 2800;
 
 export interface ProgressButtonProps {
@@ -97,6 +98,20 @@ export function ProgressButton({
   const isGenerating = GENERATING_PROJECT_STATUSES.includes(
     (status || 'draft') as ProjectStatus,
   );
+  // Real backend detail beats any client-side guess. Prefer the running row
+  // (queued rows have not started counting yet), then any other active row.
+  const detailWorker =
+    progressWorkers.find((w) => String(w.status || '').toLowerCase() === 'running') ??
+    progressWorkers[0] ??
+    null;
+  const detail = progressDetailLabels({
+    subProgress: detailWorker?.subProgress ?? null,
+    etaSeconds: detailWorker?.etaSeconds ?? null,
+  });
+  // "17/26 frames" reads better than an ETA on a narrow pill, so the counter
+  // wins the rotation slot; the title/aria copy carries both.
+  const detailLabel = detail.counter ?? detail.eta;
+  const detailSummary = [detail.counter, detail.eta].filter(Boolean).join(' · ');
 
   const state = progressButtonState({
     status,
@@ -117,8 +132,12 @@ export function ProgressButton({
     sceneCount,
     beatBudget,
   });
-  // While scripting generates, alternate wave word ↔ "~Nmin wait".
+  // Backend detail present: alternate wave word ↔ "17/26 frames" / "~4m left".
+  const rotateDetail = state.mode === 'progress' && !isBusy && Boolean(detailLabel);
+  // While scripting generates, alternate wave word ↔ "~Nmin wait". Only used
+  // as a fallback — a real counter/ETA always wins.
   const rotateScriptWait =
+    !rotateDetail &&
     state.mode === 'progress' &&
     state.wave === 'scripting' &&
     !isBusy &&
@@ -126,24 +145,28 @@ export function ProgressButton({
   // Outline pass: alternate "outlining" ↔ "~5min wait" from project startup
   // through generating_assets so cold open still communicates wall-clock.
   const rotateOutlineWait =
+    !rotateDetail &&
     state.mode === 'progress' &&
     state.wave === 'outlining' &&
     !isBusy &&
     (isOutlineJobPending(status) || hasActiveWorkers);
-  const rotateWaitLabel = rotateScriptWait || rotateOutlineWait;
+  const rotateWaitLabel = rotateDetail || rotateScriptWait || rotateOutlineWait;
   const [showWaitEstimate, setShowWaitEstimate] = useState(false);
   useEffect(() => {
-    if (!rotateWaitLabel) {
-      setShowWaitEstimate(false);
-      return;
-    }
+    if (!rotateWaitLabel) return undefined;
     const id = window.setInterval(() => {
       setShowWaitEstimate((prev) => !prev);
     }, WAIT_LABEL_ROTATE_MS);
-    return () => window.clearInterval(id);
-  }, [rotateWaitLabel, scriptWaitMinutes, rotateOutlineWait]);
+    return () => {
+      window.clearInterval(id);
+      setShowWaitEstimate(false);
+    };
+  }, [rotateWaitLabel, scriptWaitMinutes, rotateOutlineWait, detailLabel]);
 
   const fillPct = state.mode === 'progress' ? state.fillPercent : 100;
+  // A 1–2% fill would otherwise be a sub-pixel sliver. Widen the *rendering*
+  // only — fillPct (the number we report in copy/aria) stays untouched.
+  const fillWidth = fillPct > 0 ? `max(3px, ${fillPct}%)` : '0';
   const hasTransport = state.transport === 'playing' || state.transport === 'paused';
   const clickable =
     !disabled &&
@@ -154,9 +177,11 @@ export function ProgressButton({
       // Frame/video: click toggles pause (while playing) or resume (while paused).
       hasTransport);
 
-  const waitLabel = rotateOutlineWait
-    ? outlineWaitLabel(OUTLINE_WAIT_MINUTES)
-    : scriptWaitLabel(scriptWaitMinutes);
+  const waitLabel = detailLabel
+    ? detailLabel
+    : rotateOutlineWait
+      ? outlineWaitLabel(OUTLINE_WAIT_MINUTES)
+      : scriptWaitLabel(scriptWaitMinutes);
   // Sentence-case to match .nav-project-name-pill (no all-caps UI chrome).
   const baseLabel = isBusy
     ? state.mode === 'export'
@@ -190,11 +215,19 @@ export function ProgressButton({
       />
     ) : null;
 
+  // Progress copy: real backend detail when the worker supplies it, the
+  // honest percent otherwise. Never a fabricated number.
+  const progressStatusText = detailSummary
+    ? `${detailSummary} · ${fillPct}%`
+    : state.indeterminate
+      ? 'waiting to start'
+      : `${fillPct}%`;
+
   const transportTitle =
     state.transport === 'paused'
-      ? `Paused · ${state.wave} · ${fillPct}% — click play to resume`
+      ? `Paused · ${state.wave} · ${progressStatusText} — click play to resume`
       : state.transport === 'playing'
-        ? `${state.wave} · ${fillPct}% — click to pause`
+        ? `${state.wave} · ${progressStatusText} — click to pause`
         : null;
 
   return (
@@ -204,6 +237,7 @@ export function ProgressButton({
         'progress-button',
         `progress-button--${state.mode}`,
         `progress-button--wave-${state.wave}`,
+        state.indeterminate ? 'progress-button--indeterminate' : '',
         state.transport ? `progress-button--transport-${state.transport}` : '',
         clickable ? 'is-clickable' : 'is-idle',
         isBusy ? 'is-busy' : '',
@@ -215,6 +249,8 @@ export function ProgressButton({
       data-wave={state.wave}
       data-mode={state.mode}
       data-transport={state.transport || undefined}
+      data-indeterminate={state.indeterminate ? 'true' : undefined}
+      data-progress-detail={detailSummary || undefined}
       data-script-wait={rotateScriptWait ? scriptWaitMinutes : undefined}
       data-outline-wait={rotateOutlineWait ? OUTLINE_WAIT_MINUTES : undefined}
       data-script-wait-visible={rotateScriptWait && showWaitEstimate ? 'true' : undefined}
@@ -236,12 +272,16 @@ export function ProgressButton({
               : state.transport === 'paused'
                 ? `${state.wave} paused at ${fillPct} percent — resume`
                 : state.transport === 'playing'
-                  ? `${state.wave} in progress, ${fillPct}% — pause`
-                  : rotateOutlineWait
-                    ? `Outlining in progress, about ${OUTLINE_WAIT_MINUTES} minutes, ${fillPct}%`
-                    : rotateScriptWait
-                      ? `Scripting in progress, about ${scriptWaitMinutes} minutes, ${fillPct}%`
-                      : `${state.wave} in progress, ${fillPct}%`
+                  ? `${state.wave} in progress, ${progressStatusText} — pause`
+                  : detailSummary
+                    ? `${state.wave} in progress, ${detailSummary}, ${fillPct}%`
+                    : rotateOutlineWait
+                      ? `Outlining in progress, about ${OUTLINE_WAIT_MINUTES} minutes, ${fillPct}%`
+                      : rotateScriptWait
+                        ? `Scripting in progress, about ${scriptWaitMinutes} minutes, ${fillPct}%`
+                        : state.indeterminate
+                          ? `${state.wave} starting, waiting for the first progress update`
+                          : `${state.wave} in progress, ${fillPct}%`
       }
       title={
         title ||
@@ -251,11 +291,13 @@ export function ProgressButton({
             ? `Retry: ${failureMessage}`
             : 'Retry failed project'
           : state.mode === 'progress'
-            ? rotateOutlineWait
-              ? `Outlining · about ${OUTLINE_WAIT_MINUTES} minutes · ${fillPct}%`
-              : rotateScriptWait
-                ? `Scripting · about ${scriptWaitMinutes} minutes · ${fillPct}%`
-                : `${state.wave} · ${fillPct}%`
+            ? detailSummary
+              ? `${state.wave} · ${detailSummary} · ${fillPct}%`
+              : rotateOutlineWait
+                ? `Outlining · about ${OUTLINE_WAIT_MINUTES} minutes · ${fillPct}%`
+                : rotateScriptWait
+                  ? `Scripting · about ${scriptWaitMinutes} minutes · ${fillPct}%`
+                  : `${state.wave} · ${progressStatusText}`
             : state.mode === 'export'
               ? exportReady
                 ? 'Export the current film output'
@@ -289,7 +331,7 @@ export function ProgressButton({
               }`}
             >
               <span className="progress-button-fill-text-outline">{label}</span>
-              <span className="progress-button-fill-text-solid" style={{ width: `${fillPct}%` }}>
+              <span className="progress-button-fill-text-solid" style={{ width: fillWidth }}>
                 <span>{label}</span>
               </span>
             </span>

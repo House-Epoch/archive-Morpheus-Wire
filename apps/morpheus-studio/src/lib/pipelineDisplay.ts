@@ -1,4 +1,4 @@
-import type { ProjectStatus } from '../types';
+import type { ProjectStatus, WorkerSubProgress } from '../types';
 
 export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video';
 
@@ -121,6 +121,12 @@ export interface ProgressButtonViewState {
   mode: ProgressButtonMode;
   /** 0–100 fill for gradient text reveal only (never paints the chrome). */
   fillPercent: number;
+  /**
+   * True when work is in flight but the backend has not reported any
+   * progress yet. The fill stays at the measured 0 — callers render an
+   * indeterminate "waiting" treatment instead of inventing a percentage.
+   */
+  indeterminate: boolean;
   label: string;
   /**
    * Frame/video stages only. Null for outline/cast/script (no pause control).
@@ -282,12 +288,80 @@ export function measuredProgressPercent(input: {
 }
 
 /**
- * Soft floor so early queue / cold project-open still reads as "started"
- * rather than a solid unfilled white label.
+ * subProgress kinds that carry a terminal-state sentinel instead of an
+ * enumerable counter. They must never render as "17/26" — WorkerActivity
+ * gives them their own affordance and the ProgressButton simply ignores them.
  */
-export function softProgressFloor(measured: number, applyFloor: boolean): number {
-  if (!applyFloor) return clampProgressPercent(measured);
-  return clampProgressPercent(Math.max(measured, measured > 0 ? measured : 8));
+const SUB_PROGRESS_SENTINEL_KINDS: ReadonlySet<string> = new Set([
+  'failure',
+  'paused',
+  'stalled',
+  'status_unavailable',
+]);
+
+/** Human label for each known subProgress kind. */
+export function subProgressKindLabel(kind: string): string {
+  switch (kind) {
+    case 'scenes_written': return 'scenes';
+    case 'frame_contracts': return 'frame contracts';
+    case 'reference_entities': return 'references';
+    case 'frames_composed': return 'frames';
+    case 'clips_rendered': return 'clips';
+    default: return kind.replace(/_/g, ' ');
+  }
+}
+
+/**
+ * Compact "~4m left" ETA for the narrow nav pill. WorkerActivity keeps the
+ * longer "~4m remaining" phrasing because its strip has room for it.
+ */
+export function formatEtaCompact(seconds: number): string | null {
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  if (seconds < 45) return `~${Math.max(1, Math.round(seconds))}s left`;
+  if (seconds < 90) return '~1m left';
+  // Round the total once, then split. Rounding the minute and hour parts
+  // independently overflows on the boundary ("~60m left", "~1h 60m left").
+  const totalMinutes = Math.round(seconds / 60);
+  if (totalMinutes < 60) return `~${totalMinutes}m left`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes > 0 ? `~${hours}h ${minutes}m left` : `~${hours}h left`;
+}
+
+/**
+ * Real backend progress detail for the ProgressButton.
+ *
+ * `counter` mirrors the enumerable {kind, done, expected} sub-counter
+ * ("17/26 frames"); `eta` is the worker's linear projection. Either is null
+ * when the backend has not populated that signal (older queue rows,
+ * non-enumerable phases) — callers fall back to the client-side wait band
+ * only in that case.
+ */
+export interface ProgressDetailLabels {
+  counter: string | null;
+  eta: string | null;
+}
+
+export function progressDetailLabels(input: {
+  subProgress?: WorkerSubProgress | null;
+  etaSeconds?: number | null;
+}): ProgressDetailLabels {
+  const sub = input.subProgress ?? null;
+  const kind = String(sub?.kind ?? '').trim();
+  const done = Number(sub?.done);
+  const expected = Number(sub?.expected);
+  const counter =
+    kind &&
+    !SUB_PROGRESS_SENTINEL_KINDS.has(kind) &&
+    Number.isFinite(done) &&
+    Number.isFinite(expected) &&
+    expected > 0
+      ? `${Math.max(0, Math.round(done))}/${Math.round(expected)} ${subProgressKindLabel(kind)}`
+      : null;
+  const rawEta = input.etaSeconds;
+  const eta =
+    rawEta != null && Number.isFinite(Number(rawEta)) ? formatEtaCompact(Number(rawEta)) : null;
+  return { counter, eta };
 }
 
 /**
@@ -314,9 +388,10 @@ export function progressButtonState(input: {
    */
   isPaused?: boolean;
   /**
-   * True when any queue row is running/queued/idle/paused. Forces the soft
-   * fill floor even if project.status has not flipped to generating_* yet
-   * (common on cold project-open right after onboarding submit).
+   * True when any queue row is running/queued/idle/paused. Marks the button
+   * as indeterminate ("waiting") before the first progress report even if
+   * project.status has not flipped to generating_* yet (common on cold
+   * project-open right after onboarding submit).
    */
   hasActiveWorkers?: boolean;
 }): ProgressButtonViewState {
@@ -330,10 +405,14 @@ export function progressButtonState(input: {
   const outliningStartup =
     wave === 'outlining' &&
     (isOutlineJobPending(status) || Boolean(input.hasActiveWorkers));
-  const applySoftFloor =
-    GENERATING_PROJECT_STATUSES.includes(status as ProjectStatus) ||
-    outliningStartup ||
-    Boolean(input.hasActiveWorkers);
+  // Work is in flight but nothing has reported yet. The fill stays at the
+  // measured 0 — we never invent a percentage; the caller renders motion
+  // instead so the control still reads as "started".
+  const awaitingFirstReport =
+    measured <= 0 &&
+    (GENERATING_PROJECT_STATUSES.includes(status as ProjectStatus) ||
+      outliningStartup ||
+      Boolean(input.hasActiveWorkers));
 
   // Failure wins over approve/progress so the operator always has a recovery path.
   if (input.hasFailed) {
@@ -341,6 +420,7 @@ export function progressButtonState(input: {
       wave,
       mode: 'retry',
       fillPercent: 100,
+      indeterminate: false,
       label: 'retry',
       transport: null,
     };
@@ -351,6 +431,7 @@ export function progressButtonState(input: {
       wave: 'produce',
       mode: 'export',
       fillPercent: 100,
+      indeterminate: false,
       label: 'produce',
       transport: null,
     };
@@ -358,11 +439,13 @@ export function progressButtonState(input: {
 
   // Paused frame/video: stay on progress chrome (fill freezes) with pause icon.
   // Do not flip to approve while the stage is intentionally stopped mid-run.
+  // A paused stage is not "waiting on a first report", so never indeterminate.
   if (frameOrVideo && input.isPaused) {
     return {
       wave,
       mode: 'progress',
-      fillPercent: softProgressFloor(measured, true),
+      fillPercent: measured,
+      indeterminate: false,
       label: WAVE_LABEL[wave],
       transport: 'paused',
     };
@@ -373,17 +456,19 @@ export function progressButtonState(input: {
       wave,
       mode: 'approve',
       fillPercent: 100,
+      indeterminate: false,
       label: 'approve',
       transport: null,
     };
   }
 
   // Generating / transitional — solid white wave text fills with theme gradient L→R.
-  // Soft floor so early queue and outline startup still read as "started".
+  // The fill is exactly what the backend measured: 0 renders as 0.
   return {
     wave,
     mode: 'progress',
-    fillPercent: softProgressFloor(measured, applySoftFloor),
+    fillPercent: measured,
+    indeterminate: awaitingFirstReport,
     label: WAVE_LABEL[wave],
     // Frame/video: play head while actioning. Other stages: no transport control.
     transport: frameOrVideo ? 'playing' : null,
