@@ -1396,17 +1396,27 @@ export function DetailPanel() {
   void renderLocationGrid;
 
   const renderLocationMainCard = (entity: Location, index = 0) => {
-    // Prefer a real tour composite when available; fall back to the 16:9 base
-    // plate. Never treat a missing grid as the composite (that left empty 16:9
-    // voids with broken lightbox URLs).
+    // A main location card leads with its BASE image -- the single
+    // locations/primary/{id}.png plate that is also the input used to render
+    // this location's sublocation tour grids. The tour composite used to win
+    // here, so the main card rendered a 2x3 grid that looked exactly like the
+    // sublocation grids stacked beneath it: every card in the tab was a grid
+    // and the base plate never appeared. The tour stays as the fallback for
+    // locations that have no primary plate yet.
     const tour = locationTourComposite(entity);
+    const primaryUrl =
+      entity.locationGrid?.primary?.available && !isTourGridRel(entity.locationGrid.primary.relPath)
+        ? entity.locationGrid.primary.imageUrl
+        : null;
     const gridCompositeUrl = tour?.url || null;
     const baseUrl =
-      gridCompositeUrl ||
-      (entity.locationGrid?.primary?.available ? entity.locationGrid.primary.imageUrl : null) ||
+      primaryUrl ||
       entity.thumbnailUrl ||
       entity.imageUrl ||
+      gridCompositeUrl ||
       null;
+    const showingTourFallback = !primaryUrl && !entity.thumbnailUrl && !entity.imageUrl
+      && Boolean(gridCompositeUrl);
     const selected = isItemSelected(entity.id);
     const dragOver = dragState.isDragging && dragState.entityId === entity.id;
     const description = entityCardDescription(entity);
@@ -1414,7 +1424,7 @@ export function DetailPanel() {
       id: `${entity.id}:main`,
       name: entity.name,
       imageUrl: baseUrl,
-      subtitle: gridCompositeUrl ? 'Main location tour grid' : 'Main location reference',
+      subtitle: showingTourFallback ? 'Main location tour grid' : 'Main location reference',
     };
     return (
       <div
