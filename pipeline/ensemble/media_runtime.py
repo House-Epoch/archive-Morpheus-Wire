@@ -547,6 +547,95 @@ class EnsembleMediaRuntime:
 
     # ── references (R-REF-CAST / R-REF-PROP / R-REF-LOC) ────────────────
 
+    def _ensure_project_cover_after_references(self) -> None:
+        """Generate the project poster once entity reference media exists.
+
+        Stage-2 / reference_build is the first point with cast/location/prop
+        images suitable for poster composition. Frame generation keeps a
+        secondary ensure (``EnsemblePipeline._ensure_project_cover_at_frame_generation_start``)
+        as a safety net for older projects that never ran this path.
+
+        Restored from 549b7a19 after the dirty-scope media_runtime rewrite
+        dropped the post-references cover trigger.
+        """
+        try:
+            from pipeline.project_cover import (
+                PROJECT_COVER_REFRESHABLE_STATUSES,
+                build_project_cover_context,
+                ensure_project_cover_art,
+                generate_project_cover_art,
+                project_cover_generation_status,
+                project_cover_is_valid,
+                run_project_cover_subprocess,
+            )
+        except Exception:
+            return
+
+        skills_dir = Path(__file__).resolve().parents[1] / "agent" / "skills"
+        config = getattr(self.pipeline, "config", None)
+        run_id = config.get("runId") if isinstance(config, dict) else None
+        pipeline_run_id = str(
+            run_id
+            or os.getenv("MORPHEUSWIRE_CURRENT_RUN_ID")
+            or f"ensemble-cover-{self.project_dir.name}"
+        )
+
+        def stream_subprocess(*args: Any, **kwargs: Any):
+            # Injected/unit clients must stay deterministic and skip live image
+            # generation; the cover module then takes its local fallback path.
+            client = getattr(self.pipeline, "client", None)
+            if client is not None:
+                import subprocess
+
+                command = args[0] if args else kwargs.get("cmd", [])
+                return subprocess.CompletedProcess(command, 1, "", "injected client")
+            return run_project_cover_subprocess(*args, **kwargs)
+
+        def _log(message: str, *_args: Any) -> None:
+            try:
+                emit_activity(
+                    kind="cover",
+                    id="project_cover",
+                    action=str(message)[:120] or "cover",
+                )
+            except Exception:
+                pass
+
+        context = build_project_cover_context(
+            skills_dir=skills_dir,
+            pipeline_run_id=pipeline_run_id,
+            phase="phase_2_references",
+            stream_subprocess=stream_subprocess,
+            log=_log,
+            log_ok=_log,
+            log_warn=_log,
+        )
+        existing = project_cover_generation_status(self.project_dir)
+        force_refresh = existing in PROJECT_COVER_REFRESHABLE_STATUSES
+        if project_cover_is_valid(self.project_dir) and not force_refresh:
+            ensure_project_cover_art(
+                self.project_dir,
+                dry_run=False,
+                reason="reference_build_complete",
+                context=context,
+            )
+            return
+        try:
+            generate_project_cover_art(
+                self.project_dir,
+                dry_run=False,
+                context=context,
+                force_reference_refresh=force_refresh,
+                force_regenerate=force_refresh,
+            )
+        except Exception:
+            ensure_project_cover_art(
+                self.project_dir,
+                dry_run=False,
+                reason="reference_build_complete",
+                context=context,
+            )
+
     async def render_references(self, *, dirty_only: bool = False) -> MediaRenderReport:
         report = MediaRenderReport(operation="reference_build")
         graph = self._graph()
@@ -623,6 +712,20 @@ class EnsembleMediaRuntime:
         await self._flush_live_media()
         if degrade and report.complete:
             clear_legacy_rows(self.project_dir, "references")
+        # Project poster: first opportunity with cast/location/prop reference
+        # media. Cosmetic — must not fail the references operation.
+        try:
+            emit_substage(
+                phase=4,
+                stage="4c",
+                label="Preparing the project cover",
+            )
+        except Exception:
+            pass
+        try:
+            self._ensure_project_cover_after_references()
+        except Exception:
+            pass
         return report
 
     # Northstar cast_reference_handler base preset (Morpheuswire.io.md).
