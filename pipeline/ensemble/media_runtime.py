@@ -287,6 +287,21 @@ class EnsembleMediaRuntime:
     def _rel(self, path: Path) -> str:
         return path.relative_to(self.project_dir).as_posix()
 
+    def _collect_live_media_rels(self, *media_rels: str) -> list[str]:
+        """Dedupe graph + media paths that currently exist on disk."""
+        rels: list[str] = []
+        for rel in (
+            "graph/narrative_graph.v5.json",
+            "graph/narrative_graph.json",
+            *media_rels,
+        ):
+            cleaned = str(rel or "").replace("\\", "/").lstrip("/")
+            if not cleaned or cleaned in rels:
+                continue
+            if (self.project_dir / cleaned).is_file():
+                rels.append(cleaned)
+        return rels
+
     def _publish_live_media(self, *media_rels: str) -> None:
         """Save graph stamps + push graph/media so Studio tabs fill mid-job.
 
@@ -295,10 +310,9 @@ class EnsembleMediaRuntime:
         completion. A prior ``asyncio.run()`` checkpoint also no-op'd inside the
         media async loop (RuntimeError swallowed).
 
-        This path:
-        1. Writes graph-v5 to disk,
-        2. Fire-and-forgets graph snapshot + Storage upload (async-safe),
-        3. Fire-and-forgets each newly rendered media file to Storage.
+        Prefer :meth:`_flush_live_media` at stage boundaries — concurrent
+        fire-and-forget graph uploads can leave Studio on a mid-job snapshot
+        (observed: graph stuck after first location base while grids uploaded).
         """
         self.pipeline._save_graph()
         try:
@@ -315,17 +329,7 @@ class EnsembleMediaRuntime:
         persistence = get_persistence_client()
         if persistence is None:
             return
-        rels: list[str] = []
-        for rel in (
-            "graph/narrative_graph.v5.json",
-            "graph/narrative_graph.json",
-            *media_rels,
-        ):
-            cleaned = str(rel or "").replace("\\", "/").lstrip("/")
-            if not cleaned or cleaned in rels:
-                continue
-            if (self.project_dir / cleaned).is_file():
-                rels.append(cleaned)
+        rels = self._collect_live_media_rels(*media_rels)
         if not rels:
             return
 
@@ -351,6 +355,48 @@ class EnsembleMediaRuntime:
                 return
 
         _fire_and_forget(_runner)
+
+    async def _flush_live_media(self, *media_rels: str) -> None:
+        """Blocking graph+media push for stage boundaries (references end).
+
+        Awaits Storage sync so Studio cannot stay on a mid-job graph while
+        later media already exists in the bucket.
+        """
+        self.pipeline._save_graph()
+        try:
+            from persistence.runtime import get_persistence_client
+        except Exception:
+            return
+        persistence = get_persistence_client()
+        if persistence is None:
+            return
+        project_dir = self.project_dir
+        try:
+            await persistence.upsert_graph_snapshot(
+                project_dir, reason="live_media_flush"
+            )
+        except Exception:
+            pass
+        for rel in self._collect_live_media_rels(*media_rels):
+            path = project_dir / rel
+            if not path.is_file():
+                continue
+            try:
+                await persistence.ensure_asset_synced(
+                    project_dir,
+                    rel,
+                    local_path=path,
+                    metadata={
+                        "source": "ensemble_live_media_flush",
+                        "status": "live",
+                    },
+                )
+            except Exception:
+                continue
+
+    def _publish_graph_checkpoint(self) -> None:
+        """Backward-compatible alias for frame-generation live publish."""
+        self._publish_live_media()
 
     @staticmethod
     def _relocate(source: Path, target: Path) -> Path:
@@ -571,8 +617,10 @@ class EnsembleMediaRuntime:
         # reference still untagged. Inline tags run per-item above; this is
         # the Phase-4 parity safety net for race/skipped paths.
         self._tag_all_reference_images()
-        # Final live flush (tagged bytes + ledger stamps).
-        self._publish_live_media()
+        # Final blocking flush so Studio cannot keep a mid-job graph while
+        # cast/location/prop media already landed in Storage (see job
+        # location_test_grid: graph stuck at first location base timestamp).
+        await self._flush_live_media()
         if degrade and report.complete:
             clear_legacy_rows(self.project_dir, "references")
         return report
@@ -860,10 +908,16 @@ class EnsembleMediaRuntime:
         """Cast base → age plates (from base) → state variants (from ages)."""
         graph = self._graph()
         media_style, _ = self._style()
-        for cast in graph.cast:
-            if only is not None and cast.cast_id not in only:
-                continue
-            ages = self._ages_for_cast(graph, cast)
+        cast_ids = [
+            cast.cast_id
+            for cast in graph.cast
+            if only is None or cast.cast_id in only
+        ]
+        for cast_id in cast_ids:
+            # Re-resolve after prior cast publishes replaced pipeline.graph.
+            cast = next(c for c in self._graph().cast if c.cast_id == cast_id)
+            ages = self._ages_for_cast(self._graph(), cast)
+            live_paths: list[str] = []
             if progress:
                 progress.start(kind="cast", item_id=cast.cast_id, action="reference")
             composite_rel = cast_composite_path(cast.cast_id)
@@ -911,8 +965,7 @@ class EnsembleMediaRuntime:
                 self._cast_reference_label(cast, is_base=True),
                 force=force,
             )
-            # Live Studio: push stamp + PNG so CAST tab fills without refresh.
-            self._publish_live_media(composite_rel)
+            live_paths.append(composite_rel)
             if progress:
                 progress.finish(
                     kind="cast",
@@ -995,7 +1048,7 @@ class EnsembleMediaRuntime:
                         self._cast_reference_label(cast, age, is_base=False),
                         force=force,
                     )
-                    self._publish_live_media(age_rel)
+                    live_paths.append(age_rel)
                     if progress:
                         progress.finish(
                             kind="cast_age",
@@ -1084,7 +1137,7 @@ class EnsembleMediaRuntime:
                         self._cast_reference_label(cast, state, is_base=False),
                         force=force,
                     )
-                    self._publish_live_media(variant_rel)
+                    live_paths.append(variant_rel)
                     if progress:
                         progress.finish(
                             kind="cast_state",
@@ -1092,6 +1145,10 @@ class EnsembleMediaRuntime:
                             status="succeeded",
                             path=variant_rel,
                         )
+            # One graph+media push per cast after all stamps land on the
+            # current node (mid-cascade publish would detach further mutations).
+            if live_paths:
+                self._publish_live_media(*live_paths)
 
     async def _render_prop_references(
         self,
@@ -1239,6 +1296,33 @@ class EnsembleMediaRuntime:
         env = payload.get("engine_env")
         return (env if isinstance(env, dict) else None), ref.construct_hash
 
+    def _resolve_location_node(
+        self, location_id: str
+    ) -> tuple[Any, bool, Any | None]:
+        """Return (location, is_sublocation, parent) from the *current* graph.
+
+        ``_save_graph`` / ``_publish_live_media`` replace ``pipeline.graph`` via
+        model_dump + re-validate. Mutating a pre-save node after that writes
+        into a detached object and stamps never reach disk/Studio (observed on
+        location_test_grid: grids uploaded, graph.grid_artifact_ids stayed []).
+        """
+        graph = self._graph()
+        for sub in graph.sublocations:
+            if sub.location_id == location_id:
+                parent = next(
+                    (
+                        candidate
+                        for candidate in graph.locations
+                        if candidate.location_id == sub.parent_location_id
+                    ),
+                    None,
+                )
+                return sub, True, parent
+        for root in graph.locations:
+            if root.location_id == location_id:
+                return root, False, None
+        raise KeyError(f"location not found in graph: {location_id}")
+
     async def _render_location_references(
         self,
         report: MediaRenderReport,
@@ -1249,25 +1333,30 @@ class EnsembleMediaRuntime:
     ) -> None:
         graph = self._graph()
         media_style, _ = self._style()
+        # Snapshot ids only — re-resolve each body from the live graph so
+        # mid-loop graph replaces cannot detach our mutations.
+        target_ids: list[str] = []
         for location in [*graph.locations, *graph.sublocations]:
-            is_sublocation = location in graph.sublocations
-            parent_location = (
-                next(
-                    (
-                        candidate
-                        for candidate in graph.locations
-                        if candidate.location_id == location.parent_location_id
-                    ),
-                    None,
-                )
+            is_sublocation = any(
+                sub.location_id == location.location_id for sub in graph.sublocations
+            )
+            parent_id = (
+                str(getattr(location, "parent_location_id", "") or "")
                 if is_sublocation
-                else None
+                else ""
             )
             if only is not None and not (
                 location.location_id in only
-                or (is_sublocation and location.parent_location_id in only)
+                or (is_sublocation and parent_id in only)
             ):
                 continue
+            target_ids.append(location.location_id)
+
+        for location_id in target_ids:
+            location, is_sublocation, parent_location = self._resolve_location_node(
+                location_id
+            )
+            graph = self._graph()
             if progress:
                 progress.start(kind="location", item_id=location.location_id, action="reference")
             if not force and location.camera_views and all(
@@ -1333,6 +1422,9 @@ class EnsembleMediaRuntime:
                 base_path = alt_base
             if not is_sublocation and not base_path.is_file():
                 base_path.parent.mkdir(parents=True, exist_ok=True)
+                # Reuse the cast image lane for generation plumbing only —
+                # force 16:9 landscape so location heroes are not portrait
+                # (cast_image defaults to 9:16).
                 base_handler = self._handler("cast_image")
                 async with base_handler:
                     from pipeline.handlers.models import CastImageInput
@@ -1346,11 +1438,14 @@ class EnsembleMediaRuntime:
                                 f"{base_owner.description or ''} "
                                 f"Era {graph.world.era}. {graph.world.advancements}. "
                                 "No people, clear architecture and set dressing, "
-                                "single coherent view, photoreal production design."
+                                "single coherent wide establishing view, "
+                                "landscape 16:9 cinematic production design."
                             ),
                             media_style=media_style,
                             output_dir=self.project_dir,
                             output_path=base_path,
+                            aspect_ratio="16:9",
+                            resolution="1K",
                         )
                     )
                 if base_out.image_path and Path(base_out.image_path) != base_path:
@@ -1363,7 +1458,8 @@ class EnsembleMediaRuntime:
                     or location.location_id,
                     force=force,
                 )
-                self._publish_live_media(self._rel(base_path))
+                # Defer Storage push until after grid stamps — publishing here
+                # replaces pipeline.graph and would detach further mutations.
             if is_sublocation and parent_location is not None:
                 location_seed = {
                     **location_seed,
@@ -1400,20 +1496,17 @@ class EnsembleMediaRuntime:
                 "description": location.description or "",
             }
             # Northstar (Morpheuswire.io.md location_reference_handler):
-            # spatial-off → main location base still only; graph-owned
-            # sublocations get base-conditioned 21:9 / 2×3 photo-tour grids.
-            # spatial-on → root 21:9 / 2×3 previs-conditioned tour.
+            # Always launch the product 21:9 / 2×3 six-dir tour for roots and
+            # graph-owned sublocations so Studio NW–SE cells fill. Root still
+            # owns a separate 16:9 establishing base; grids condition on it
+            # when present. Spatial-on adds Media3D previs conditioning.
             space_kind = str(getattr(location, "space_kind", "") or "").strip().lower()
             if space_kind not in {"interior", "exterior"}:
                 space_kind = "interior"
             grid_jobs: list[tuple[str, str]] = (
                 [("", space_kind)]
                 if is_sublocation
-                else (
-                    [("", "spatial_tour_2x3")]
-                    if spatial_active
-                    else []
-                )
+                else [("", "spatial_tour_2x3")]
             )
             handler = self._handler("location_grid")
             outputs = []
@@ -1435,26 +1528,13 @@ class EnsembleMediaRuntime:
                     )
                     outputs.append(output)
             if not grid_jobs:
-                # The non-spatial root is represented by its approved/generated
-                # base image only. Do not expose stale dual-grid files from an
-                # older run as current graph artifacts.
-                if base_path.is_file():
-                    location.spatial.grid_artifact_ids = []
-                    if progress:
-                        progress.finish(
-                            kind="location",
-                            item_id=location.location_id,
-                            status="succeeded",
-                            path=self._rel(base_path),
-                        )
-                    continue
-                report.failures.append(f"location:{location.location_id}:base")
+                report.failures.append(f"location:{location.location_id}:no_grid_jobs")
                 if progress:
                     progress.finish(
                         kind="location",
                         item_id=location.location_id,
                         status="failed",
-                        error_type="missing_base_image",
+                        error_type="no_grid_jobs",
                     )
                 continue
             if not any(out.image_path for out in outputs):
@@ -1530,8 +1610,11 @@ class EnsembleMediaRuntime:
                 if primary_out.image_path
                 else f"locations/{location.location_id}_grid.png"
             )
-            # Publish grid + any dissected variant cells for live LOCATIONS tab.
+            # Publish base + grid + dissected cells once stamps are on the
+            # current graph node (single save avoids detached-mutation loss).
             live_paths = [grid_artifact]
+            if base_path.is_file() and not is_sublocation:
+                live_paths.append(self._rel(base_path))
             for path in (primary_out.variant_paths or {}).values():
                 try:
                     live_paths.append(self._rel(Path(path)))

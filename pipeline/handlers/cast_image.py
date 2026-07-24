@@ -93,11 +93,18 @@ class CastImageHandler(BaseHandler):
             rel_output = str(output_path)
 
         # ── Step 1: Generate (text-to-image, or img2img from the base) ──
-
+        # Default aspect is portrait for cast. Location establishing plates
+        # (and any other non-cast reuse) pass aspect_ratio/resolution so they
+        # are not forced into 9:16.
+        aspect_override = str(getattr(inp, "aspect_ratio", "") or "").strip()
+        resolution_override = str(getattr(inp, "resolution", "") or "").strip()
+        default_spec = RESOLUTION_SPECS[self.handler_name]
         pred_input: dict = {
             "prompt": inp.prompt,
-            "aspect_ratio": RESOLUTION_SPECS[self.handler_name].aspect_ratio,
+            "aspect_ratio": aspect_override or default_spec.aspect_ratio,
         }
+        if resolution_override or default_spec.resolution:
+            pred_input["resolution"] = resolution_override or default_spec.resolution
         if inp.seed is not None:
             pred_input["seed"] = inp.seed
 
@@ -119,8 +126,10 @@ class CastImageHandler(BaseHandler):
             else:
                 route_key = "cast_state_img2img"
                 img2img_spec = RESOLUTION_SPECS[route_key]
-                pred_input["aspect_ratio"] = img2img_spec.aspect_ratio
-                pred_input["resolution"] = img2img_spec.resolution
+                pred_input["aspect_ratio"] = aspect_override or img2img_spec.aspect_ratio
+                pred_input["resolution"] = (
+                    resolution_override or img2img_spec.resolution or "1K"
+                )
                 pred_input["output_format"] = inp.output_format
                 pred_input["image_input"] = [base_uri]
                 ledger_assets = [

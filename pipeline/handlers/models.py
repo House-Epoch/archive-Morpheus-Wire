@@ -182,7 +182,9 @@ class CastImageInput(HandlerInput):
     so state variants stay anchored to the approved base instead of drifting
     on text-only re-prompts.
     Post-process: live-action styles -> prunaai/p-image-upscale to 2 MP.
-    Aspect: 9:16.
+    Aspect: 9:16 by default (cast portraits). Callers may override
+    ``aspect_ratio`` / ``resolution`` for non-cast uses of this lane
+    (e.g. location establishing plates at 16:9).
     Content: one full-body cast member, head-to-toes, one pose.
     """
 
@@ -197,6 +199,10 @@ class CastImageInput(HandlerInput):
     # to their variant path so they never overwrite the base composite they
     # are conditioned on. Absent -> cast/composites/{cast_id}_ref.png.
     output_path: Optional[Path] = None
+    # Optional aspect / resolution overrides. Empty → RESOLUTION_SPECS for the
+    # active route (cast_image 9:16, cast_state_img2img 9:16 + 1K).
+    aspect_ratio: str = ""
+    resolution: str = ""
 
 
 class CastImageOutput(HandlerOutput):
