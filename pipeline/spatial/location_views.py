@@ -79,13 +79,27 @@ def build_descriptive_views(
     *,
     label: str,
     description: str,
+    space_kind: str = "interior",
 ) -> list[LocationCameraView]:
-    """Build nine semantic grid slots when no native construct is available.
+    """Build the six 2x3 photo-tour cells when no native construct is available.
+
+    This used to emit the nine WALKTHROUGH_ROLES slots (orbital_close, skyline,
+    ...), which is the SHOT_SPECTRUM_3X3 model that location_contract already
+    marks legacy. The delivered artifact is a 2x3 tour with six cells, so nine
+    slots could never be filled one-to-one: the caller assigned crops with
+    `index % len(variants)`, which duplicated three cells and left every view's
+    role unrelated to the crop behind it (an interior sublocation carried slots
+    tagged exterior/environment). Observed live on railway-dev 2026-07-24.
+
+    Views are now exactly SIX_DIR_VIEW_KEYS in row-major grid order, and `role`
+    IS the six-dir key so `frame.camera_facing_direction` resolves by shared
+    edge instead of by array position.
 
     The camera numbers are stable prompt metadata only; they are not presented
     as solved Spatial3D truth. Empty construct hashes make that distinction
     machine-readable while retaining the location-grid contract.
     """
+    from pipeline.spatial.location_contract import SIX_DIR_VIEW_KEYS
 
     digest = hashlib.sha256(f"{location_id}\0{description}".encode("utf-8")).hexdigest()
     seed = int(digest[:16], 16)
@@ -96,25 +110,25 @@ def build_descriptive_views(
             or [label or location_id]
         )
     ]
+    view_class = "exterior" if str(space_kind or "").strip().lower() == "exterior" else "interior"
+    radius = 12.0 if view_class == "exterior" else 4.0
     views: list[LocationCameraView] = []
-    for index, (view_class, role) in enumerate(WALKTHROUGH_ROLES):
-        angle = math.radians((seed % 360 + index * 40) % 360)
-        radius = 4.0 if view_class == "interior" else 12.0 if view_class == "exterior" else 30.0
-        height = 1.7 if role not in {"high", "skyline"} else radius * 0.65
+    for index, direction in enumerate(SIX_DIR_VIEW_KEYS):
+        angle = math.radians((seed % 360 + index * 60) % 360)
         views.append(
             LocationCameraView(
-                view_id=f"view_{location_id}_{index + 1:02d}",
+                view_id=f"view_{location_id}_{direction}",
                 location_id=location_id,
                 view_class=view_class,
-                role=role,
+                role=direction,
                 camera=CameraPose(
-                    eye=(round(math.cos(angle) * radius, 4), round(height, 4), round(math.sin(angle) * radius, 4)),
+                    eye=(round(math.cos(angle) * radius, 4), 1.7, round(math.sin(angle) * radius, 4)),
                     target=(0.0, 1.2, 0.0),
-                    fov_degrees=45.0 if role in {"orbital_close", "featured_area"} else 60.0,
+                    fov_degrees=60.0,
                 ),
                 visible_surface_ids=[detail_ids[index % len(detail_ids)]],
                 construct_hash="",
-                label=f"{label} — {role.replace('_', ' ')} — description fallback",
+                label=f"{label} — {direction} — description fallback",
             )
         )
     return views

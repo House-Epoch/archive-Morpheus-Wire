@@ -1980,15 +1980,46 @@ class EnsembleMediaRuntime:
                     label=location.name or location.location_id,
                     description=location.description,
                 )
+            # Map each crop to the view that shares its six-dir key. The old
+            # `variants[index % len(variants)]` assigned by array position, so
+            # nine seeded views over six crops silently duplicated three cells,
+            # and the alphabetical sort order (north, northeast, northwest,
+            # south, ...) never matched the row-major grid order the cells were
+            # actually cropped in. A view then pointed at a crop from a
+            # different cell, which is exactly what frame.camera_facing_direction
+            # resolves against.
+            from pipeline.spatial.location_contract import SIX_DIR_VIEW_KEYS
+
+            def _direction_of(rel_path: str) -> str:
+                stem = Path(rel_path).stem.lower()
+                for key in sorted(SIX_DIR_VIEW_KEYS, key=len, reverse=True):
+                    if stem.endswith(f"_{key}"):
+                        return key
+                return ""
+
+            interior_by_dir = {d: rel for rel in variants if (d := _direction_of(rel))}
+            exterior_by_dir: dict[str, str] = {}
+            if exterior_out:
+                exterior_by_dir = {
+                    d: rel
+                    for _, path in sorted(exterior_out.variant_paths.items())
+                    if (d := _direction_of(rel := self._rel(Path(path))))
+                }
             for index, view in enumerate(location.camera_views):
-                view_variants = variants
-                if exterior_out and getattr(view, "view_class", "") == "exterior":
-                    view_variants = [
-                        self._rel(Path(path))
-                        for _, path in sorted(exterior_out.variant_paths.items())
-                    ] or variants
-                if view_variants:
-                    view.asset_path = view_variants[index % len(view_variants)]
+                by_dir = interior_by_dir
+                if exterior_by_dir and getattr(view, "view_class", "") == "exterior":
+                    by_dir = exterior_by_dir
+                direction = str(getattr(view, "role", "") or "").strip().lower()
+                if direction not in SIX_DIR_VIEW_KEYS:
+                    direction = ""
+                resolved = by_dir.get(direction) if direction else None
+                if resolved is None:
+                    # Legacy graphs still carry 3x3 spectrum roles; fall back to
+                    # position so they keep rendering rather than blanking.
+                    view_variants = list(by_dir.values()) or variants
+                    resolved = view_variants[index % len(view_variants)] if view_variants else None
+                if resolved:
+                    view.asset_path = resolved
                 else:
                     view.asset_path = self._rel(Path(primary_out.image_path)) if primary_out.image_path else ""
                 view.untagged_asset_path = rough_rel or view.asset_path
