@@ -10,8 +10,43 @@ from typing import Any
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
 from web.workspace_graph_v5 import direct_outline_scenes
 from web.workspace_state import load_json, read_text
-from web.workspace_dialogue import _frame_dialogue_records_from_graph
+from web.workspace_dialogue import _frame_dialogue_records_from_graph, dedupe_dialogue_records
 from web.workspace_utils import _graph_registry, _safe_int
+
+_NARRATIVE_ID_RE = re.compile(r"^nar_[a-z0-9_]+$", re.IGNORECASE)
+
+
+def _humanize_narrative_id(narrative_id: str) -> str:
+    """Turn nar_escape_route into 'Escape Route' — never show the raw id."""
+    text = str(narrative_id or "").strip()
+    if text.lower().startswith("nar_"):
+        text = text[4:]
+    text = text.replace("_", " ").strip()
+    return text.title() if text else "Narrative"
+
+
+def _narrative_title_and_description(item: dict[str, Any], narrative_id: str) -> tuple[str, str]:
+    """Resolve outline-card header + body for a story narrative.
+
+    Prefer explicit title/name. Older Story Atom translates joined
+    ``title: synopsis`` into description only — split that when needed.
+    Never fall back to the raw ``nar_*`` machine id as the card header.
+    """
+    title = str(item.get("title") or item.get("name") or "").strip()
+    description = str(
+        item.get("description") or item.get("summary") or item.get("synopsis") or ""
+    ).strip()
+
+    if (not title or _NARRATIVE_ID_RE.match(title)) and description and ": " in description:
+        head, tail = description.split(": ", 1)
+        head, tail = head.strip(), tail.strip()
+        if head and tail and not _NARRATIVE_ID_RE.match(head):
+            title, description = head, tail
+
+    if not title or _NARRATIVE_ID_RE.match(title):
+        title = _humanize_narrative_id(narrative_id)
+
+    return title, description
 
 
 def _parse_scene_drafts(project_dir: Path) -> list[dict[str, Any]]:
@@ -164,8 +199,8 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
     for item in story.get("narratives") or []:
         if not isinstance(item, dict):
             continue
-        narrative_id = str(item.get("narrative_id") or "").strip()
-        if not (narrative_id or item.get("title") or item.get("description")):
+        narrative_id = str(item.get("narrative_id") or item.get("id") or "").strip()
+        if not (narrative_id or item.get("title") or item.get("name") or item.get("description")):
             continue
         edge = narrative_edges.get(
             narrative_id,
@@ -174,11 +209,12 @@ def _build_outline_bible(project_dir: Path) -> dict[str, Any]:
         cast_ids = unique([*(str(value) for value in item.get("cast_ids") or []), *edge["cast_ids"]])
         location_ids = unique([*(str(value) for value in item.get("location_ids") or []), *edge["location_ids"]])
         prop_ids = unique([*(str(value) for value in item.get("prop_ids") or []), *edge["prop_ids"]])
+        title, description = _narrative_title_and_description(item, narrative_id)
         narratives.append(
             {
                 "id": narrative_id,
-                "title": str(item.get("title") or item.get("name") or narrative_id).strip(),
-                "description": str(item.get("description") or item.get("summary") or "").strip(),
+                "title": title,
+                "description": description,
                 "eventIds": [str(event_id) for event_id in item.get("event_ids") or [] if str(event_id).strip()],
                 "sceneIds": unique([*(str(value) for value in item.get("scene_ids") or []), *edge["scene_ids"]]),
                 "castIds": cast_ids,
@@ -972,7 +1008,16 @@ def _build_outline_sections(
             cast_ids = frame.get("cast") if isinstance(frame.get("cast"), list) else []
             prop_ids = frame.get("props") if isinstance(frame.get("props"), list) else []
             dialogue = str(frame.get("dialogue") or "").strip()
-            dialogue_lines = frame.get("dialogueLines") if isinstance(frame.get("dialogueLines"), list) else []
+            dialogue_lines = dedupe_dialogue_records(
+                frame.get("dialogueLines") if isinstance(frame.get("dialogueLines"), list) else []
+            )
+            # Prefer structured lines for the collapsed dialogue field so Script
+            # cards do not re-parse a joined speaker string into extra turns.
+            if dialogue_lines:
+                first = dialogue_lines[0]
+                dialogue = str(
+                    first.get("line") or first.get("text") or first.get("dialogue") or dialogue
+                ).strip()
             beat_items.append({
                 "id": frame_id,
                 "sceneId": scene_id,
@@ -1007,7 +1052,7 @@ def _build_outline_sections(
                 "cast": cast_ids,
                 "castVariants": frame.get("castVariants") if isinstance(frame.get("castVariants"), dict) else {},
                 "props": prop_ids,
-                "hasDialogue": bool(frame.get("hasDialogue")),
+                "hasDialogue": bool(dialogue_lines) or bool(frame.get("hasDialogue")),
                 "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
                 "dialogueLines": dialogue_lines,
                 "blocking": frame.get("blocking") or "",

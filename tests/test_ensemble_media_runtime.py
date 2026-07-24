@@ -114,6 +114,51 @@ def test_reference_render_emits_item_progress_markers(tmp_path: Path, capsys) ->
     assert "done=3" in output
 
 
+def test_reference_render_triggers_project_cover_generation(tmp_path: Path, monkeypatch) -> None:
+    """End of reference_build must compose the project poster (549b7a19)."""
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    calls: list[dict] = []
+
+    def _fake_generate(project_dir, *, dry_run, context, force_reference_refresh=False, force_regenerate=False):
+        calls.append(
+            {
+                "project_dir": Path(project_dir),
+                "dry_run": dry_run,
+                "phase": getattr(context, "phase", None),
+                "force_reference_refresh": force_reference_refresh,
+                "force_regenerate": force_regenerate,
+            }
+        )
+        reports = Path(project_dir) / "reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        # Valid-size stub so project_cover_is_valid would pass on a second pass.
+        (reports / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 12000)
+        (reports / "project_cover_meta.json").write_text(
+            json.dumps({"generationStatus": "generated"}),
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(
+        "pipeline.project_cover.generate_project_cover_art",
+        _fake_generate,
+    )
+    monkeypatch.setattr(
+        "pipeline.project_cover.ensure_project_cover_art",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("ensure should not run when generate succeeds")),
+    )
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+
+    assert not report.failures
+    assert len(calls) == 1
+    assert calls[0]["project_dir"] == pipeline.project_dir
+    assert calls[0]["dry_run"] is False
+    assert calls[0]["phase"] == "phase_2_references"
+    assert (pipeline.project_dir / "reports" / "project_cover.png").exists()
+
+
 def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     import asyncio

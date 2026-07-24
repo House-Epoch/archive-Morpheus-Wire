@@ -1,6 +1,9 @@
-import { useMemo } from 'react';
 import { useMorpheusStore } from '../store';
-import type { Entity } from '../types';
+import {
+  OUTLINE_WAIT_MINUTES,
+  isOutlineJobPending,
+  outlineWaitLabel,
+} from '../lib/pipelineDisplay';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
 function sectionCount(
@@ -11,44 +14,107 @@ function sectionCount(
   return Array.isArray(section?.items) ? section.items.length : 0;
 }
 
-function entityName(id: string, names: Record<string, string>): string {
-  return names[id] || id
-    .replace(/^(cast|prop|loc)_/, '')
-    .split('_')
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
+function isMachineNarrativeId(value: string | null | undefined): boolean {
+  return /^nar_[a-z0-9_]+$/i.test(String(value || '').trim());
 }
 
-function entityType(id: string, entitiesById: Record<string, Entity>): string {
-  const type = entitiesById[id]?.type;
-  if (type) return type;
-  if (id.startsWith('prop_')) return 'prop';
-  if (id.startsWith('loc_')) return 'location';
-  return 'cast';
+function humanizeNarrativeId(narrativeId: string | null | undefined): string {
+  let text = String(narrativeId || '').trim();
+  if (text.toLowerCase().startsWith('nar_')) {
+    text = text.slice(4);
+  }
+  text = text.replace(/_/g, ' ').trim();
+  if (!text) return 'Narrative';
+  return text.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+/** Header title/name for a narrative card — never the raw nar_* id. */
+function narrativeCardTitle(narrative: {
+  id?: string;
+  title?: string;
+  name?: string;
+  description?: string;
+}): string {
+  const id = String(narrative.id || '').trim();
+  let title = String(narrative.title || narrative.name || '').trim();
+  let description = String(narrative.description || '').trim();
+
+  if ((!title || isMachineNarrativeId(title)) && description.includes(': ')) {
+    const splitAt = description.indexOf(': ');
+    const head = description.slice(0, splitAt).trim();
+    const tail = description.slice(splitAt + 2).trim();
+    if (head && tail && !isMachineNarrativeId(head)) {
+      title = head;
+    }
+  }
+
+  if (!title || isMachineNarrativeId(title)) {
+    return humanizeNarrativeId(id);
+  }
+  return title;
+}
+
+/** Body copy only — strip a leading "Title: " join left by older graphs. */
+function narrativeCardDescription(narrative: {
+  id?: string;
+  title?: string;
+  name?: string;
+  description?: string;
+}): string {
+  const title = String(narrative.title || narrative.name || '').trim();
+  let description = String(narrative.description || '').trim();
+  if (!description) return '';
+
+  if ((!title || isMachineNarrativeId(title)) && description.includes(': ')) {
+    const splitAt = description.indexOf(': ');
+    const head = description.slice(0, splitAt).trim();
+    const tail = description.slice(splitAt + 2).trim();
+    if (head && tail && !isMachineNarrativeId(head)) {
+      return tail;
+    }
+  }
+
+  // When title is known and description still starts with "Title: ", drop the prefix.
+  if (title && !isMachineNarrativeId(title) && description.startsWith(`${title}:`)) {
+    return description.slice(title.length + 1).trim();
+  }
+  return description;
 }
 
 /** Graph-backed Outline surface matching the Northstar review composition. */
 export function OutlineReview() {
-  const { skeletonPlan, entities } = useMorpheusStore();
-  const scenes = skeletonPlan?.scenes ?? [];
+  const { skeletonPlan, entities, currentProject } = useMorpheusStore();
+  const status = currentProject?.status;
+  // Keep the tab empty while atom outline is running (~5 min). Do not
+  // stream partial scenes mid-job — the committed pack lands at skeleton_review.
+  const outlinePending = isOutlineJobPending(status);
+  const scenes = outlinePending ? [] : (skeletonPlan?.scenes ?? []);
   const summary = skeletonPlan?.summary ?? skeletonPlan?.bible?.summary;
   const bible = skeletonPlan?.bible;
-  const names = useMemo(
-    () => Object.fromEntries(entities.map((entity) => [entity.id, entity.name || entity.id])),
-    [entities],
-  );
-  const entitiesById = useMemo(
-    () => Object.fromEntries(entities.map((entity) => [entity.id, entity])),
-    [entities],
-  );
 
-  if (scenes.length === 0) {
+  if (outlinePending || scenes.length === 0) {
+    const waitCopy = outlineWaitLabel(OUTLINE_WAIT_MINUTES);
     return (
-      <div className="outline-artifact-review" data-testid="outline-review">
-        <div className="outline-artifact-summary">
-          <span className="outline-summary-label">Story Synopsis:</span>
-          <span className="outline-summary-value">Preparing the committed graph outline.</span>
+      <div
+        className="outline-artifact-review outline-artifact-review--empty"
+        data-testid="outline-review"
+        data-outline-pending={outlinePending ? 'true' : 'false'}
+      >
+        <div className="outline-empty-wait" data-testid="outline-empty-wait">
+          <span className="outline-empty-wait-kicker">Outline</span>
+          <h3 className="outline-empty-wait-title">
+            {outlinePending ? 'Outline is generating' : 'Outline not ready yet'}
+          </h3>
+          <p className="outline-empty-wait-copy">
+            {outlinePending
+              ? `Scene cards stay empty until the atom outline job finishes. Typical wait is about ${OUTLINE_WAIT_MINUTES} minutes.`
+              : 'Scene cards appear here once the outline job commits the graph pack.'}
+          </p>
+          {outlinePending ? (
+            <span className="outline-empty-wait-badge" data-testid="outline-wait-badge">
+              {waitCopy}
+            </span>
+          ) : null}
         </div>
       </div>
     );
@@ -79,28 +145,20 @@ export function OutlineReview() {
       {narratives.length > 0 ? (
         <div className="outline-narrative-list" data-testid="outline-narratives">
           {narratives.map((narrative) => {
-            const edgeIds = narrative.entityIds?.length
-              ? narrative.entityIds
-              : [...(narrative.castIds ?? []), ...(narrative.locationIds ?? []), ...(narrative.propIds ?? [])];
+            const title = narrativeCardTitle(narrative);
+            const description = narrativeCardDescription(narrative);
             return (
-              <article key={narrative.id || narrative.title} className="outline-narrative-card">
+              <article
+                key={narrative.id || title}
+                className="outline-narrative-card"
+                data-testid="outline-narrative-card"
+              >
                 <div className="outline-narrative-copy">
-                  <div className="outline-narrative-heading">
-                    <span className="outline-summary-label">Narrative:</span>
-                    <h2>{narrative.title || entityName(narrative.id, names)}</h2>
-                  </div>
-                  <p>{narrative.description || 'Narrative synopsis pending from the Story Atom graph.'}</p>
+                  <h2 className="outline-narrative-title">{title}</h2>
+                  {description ? (
+                    <p className="outline-narrative-description">{description}</p>
+                  ) : null}
                 </div>
-                {edgeIds.length > 0 ? (
-                  <div className="outline-narrative-entity-rail" aria-label={`Entities in ${narrative.title || narrative.id}`}>
-                    {edgeIds.map((id) => (
-                      <span key={id} className="outline-entity-pill">
-                        <span>{entityName(id, names)}</span>
-                        <small>{entityType(id, entitiesById)}</small>
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
               </article>
             );
           })}

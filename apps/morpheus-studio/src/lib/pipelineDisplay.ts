@@ -183,6 +183,23 @@ export function scriptWaitLabel(minutes: ScriptWaitMinutes): string {
   return `~${minutes}min wait`;
 }
 
+/** Atom outline pass wall-clock band shown on ProgressButton + Outline tab. */
+export const OUTLINE_WAIT_MINUTES = 5 as const;
+
+export function outlineWaitLabel(minutes: number = OUTLINE_WAIT_MINUTES): string {
+  return `~${minutes}min wait`;
+}
+
+/**
+ * True while the atom-outline job is in flight (or about to start) and the
+ * Outline tab should stay empty. Skeleton review and later statuses own the
+ * committed scene cards.
+ */
+export function isOutlineJobPending(status?: string | null): boolean {
+  const s = String(status || '').trim().toLowerCase();
+  return s === 'generating_assets' || s === 'onboarding' || s === 'draft' || s === '';
+}
+
 /**
  * Map project status → creative wave for the ProgressButton.
  *
@@ -236,11 +253,48 @@ export function isReviewStatus(status?: string | null): boolean {
   );
 }
 
+function clampProgressPercent(value: number): number {
+  return Math.max(0, Math.min(100, value));
+}
+
+/**
+ * Prefer the higher of worker/project progress so a lagging project row
+ * cannot hide a live worker fill (and vice versa).
+ */
+export function measuredProgressPercent(input: {
+  projectProgress?: number | null;
+  workerProgress?: number | null;
+}): number {
+  const fromWorker =
+    input.workerProgress != null && Number.isFinite(input.workerProgress)
+      ? Number(input.workerProgress)
+      : null;
+  const fromProject =
+    input.projectProgress != null && Number.isFinite(input.projectProgress)
+      ? Number(input.projectProgress)
+      : null;
+  if (fromWorker != null && fromProject != null) {
+    return clampProgressPercent(Math.max(fromWorker, fromProject));
+  }
+  if (fromWorker != null) return clampProgressPercent(fromWorker);
+  if (fromProject != null) return clampProgressPercent(fromProject);
+  return 0;
+}
+
+/**
+ * Soft floor so early queue / cold project-open still reads as "started"
+ * rather than a solid unfilled white label.
+ */
+export function softProgressFloor(measured: number, applyFloor: boolean): number {
+  if (!applyFloor) return clampProgressPercent(measured);
+  return clampProgressPercent(Math.max(measured, measured > 0 ? measured : 8));
+}
+
 /**
  * Resolve ProgressButton presentation from project + worker progress.
  *
- * - During generating_* : wave label fills L→R with measured progress
- *   (animated theme-gradient text over white — chrome stays empty).
+ * - During generating_* / outlining startup: wave label fills L→R with
+ *   measured progress (animated theme-gradient over solid white text).
  * - At *_review : solid approve (caller enables click when gate is ready).
  * - On failure : solid retry in red (caller wires re-queue).
  * - complete : produce / export.
@@ -259,21 +313,27 @@ export function progressButtonState(input: {
    * generating_video so earlier waves stay non-interactive progress.
    */
   isPaused?: boolean;
+  /**
+   * True when any queue row is running/queued/idle/paused. Forces the soft
+   * fill floor even if project.status has not flipped to generating_* yet
+   * (common on cold project-open right after onboarding submit).
+   */
+  hasActiveWorkers?: boolean;
 }): ProgressButtonViewState {
   const status = String(input.status || '').trim().toLowerCase();
   const wave = progressWaveForStatus(status);
-  const measured = Math.max(
-    0,
-    Math.min(
-      100,
-      Number(
-        input.workerProgress != null && Number.isFinite(input.workerProgress)
-          ? input.workerProgress
-          : input.projectProgress ?? 0,
-      ) || 0,
-    ),
-  );
+  const measured = measuredProgressPercent({
+    projectProgress: input.projectProgress,
+    workerProgress: input.workerProgress,
+  });
   const frameOrVideo = isFrameOrVideoStage(status);
+  const outliningStartup =
+    wave === 'outlining' &&
+    (isOutlineJobPending(status) || Boolean(input.hasActiveWorkers));
+  const applySoftFloor =
+    GENERATING_PROJECT_STATUSES.includes(status as ProjectStatus) ||
+    outliningStartup ||
+    Boolean(input.hasActiveWorkers);
 
   // Failure wins over approve/progress so the operator always has a recovery path.
   if (input.hasFailed) {
@@ -299,12 +359,10 @@ export function progressButtonState(input: {
   // Paused frame/video: stay on progress chrome (fill freezes) with pause icon.
   // Do not flip to approve while the stage is intentionally stopped mid-run.
   if (frameOrVideo && input.isPaused) {
-    const fill =
-      measured > 0 ? measured : Math.max(measured, 8);
     return {
       wave,
       mode: 'progress',
-      fillPercent: fill,
+      fillPercent: softProgressFloor(measured, true),
       label: WAVE_LABEL[wave],
       transport: 'paused',
     };
@@ -320,17 +378,12 @@ export function progressButtonState(input: {
     };
   }
 
-  // Generating / transitional — white wave text fills with theme gradient L→R.
-  // Soft floor so early queue still reads as "started".
-  const fill =
-    GENERATING_PROJECT_STATUSES.includes(status as ProjectStatus)
-      ? Math.max(measured, measured > 0 ? measured : 8)
-      : measured;
-
+  // Generating / transitional — solid white wave text fills with theme gradient L→R.
+  // Soft floor so early queue and outline startup still read as "started".
   return {
     wave,
     mode: 'progress',
-    fillPercent: Math.max(0, Math.min(100, fill)),
+    fillPercent: softProgressFloor(measured, applySoftFloor),
     label: WAVE_LABEL[wave],
     // Frame/video: play head while actioning. Other stages: no transport control.
     transport: frameOrVideo ? 'playing' : null,

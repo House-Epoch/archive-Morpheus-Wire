@@ -299,9 +299,12 @@ def _story_node(story: dict[str, Any], events: list[EventNode]) -> StoryNode:
     narratives = [
         NarrativeNode(
             narrative_id=_safe_id(item.get("id") or f"nar_{index + 1}", "nar_"),
-            description=": ".join(
-                part for part in (str(item.get("title") or ""), str(item.get("synopsis") or "")) if part
-            ),
+            # Keep title and body separate so Outline cards can show name as
+            # header and description as body (never the nar_* machine id).
+            title=str(item.get("title") or item.get("name") or "").strip(),
+            description=str(
+                item.get("synopsis") or item.get("description") or ""
+            ).strip(),
         )
         for index, item in enumerate(story.get("narratives") or [])
         if isinstance(item, dict)

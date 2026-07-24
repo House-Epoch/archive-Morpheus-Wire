@@ -129,6 +129,10 @@ class EventNode(_Strict):
 
 class NarrativeNode(_Strict):
     narrative_id: str = Field(pattern=r"^nar_[a-z0-9_]+$")
+    # Human title/name for Studio outline cards. Older graphs may only have
+    # description (sometimes historically "Title: synopsis"); outline projection
+    # still recovers a header when title is empty.
+    title: str = ""
     description: str = ""
     event_ids: list[str] = Field(default_factory=list)
 

@@ -6287,14 +6287,16 @@ button.nav-project-spend:hover {
   letter-spacing: 0.01em;
 }
 
-/* White label; left→right reveal paints an animated site-theme gradient. */
+/* Solid white label; left→right reveal paints an animated site-theme gradient. */
 .progress-button-fill-text {
   position: relative;
   display: inline-block;
 }
 
 .progress-button-fill-text-outline {
+  /* Unfilled portion: regular solid white text (not hollow stroke). */
   color: var(--text-primary, #eff6ff);
+  -webkit-text-fill-color: var(--text-primary, #eff6ff);
   -webkit-text-stroke: 0;
   paint-order: normal;
 }
@@ -21354,6 +21356,64 @@ button.outline-section-item {
   margin-bottom: 22px;
 }
 
+/* Empty wait surface while atom outline runs (~5 min). */
+.outline-artifact-review--empty {
+  min-height: 220px;
+}
+
+.outline-empty-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 180px;
+  padding: 28px 26px;
+  border-radius: 20px;
+  background: rgba(13, 19, 29, 0.72);
+  border: 1px dashed rgba(178, 193, 214, 0.28);
+}
+
+.outline-empty-wait-kicker {
+  color: rgba(101, 211, 255, 0.85);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.outline-empty-wait-title {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.92);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.outline-empty-wait-copy {
+  margin: 0;
+  max-width: 42rem;
+  color: rgba(238, 242, 249, 0.62);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.outline-empty-wait-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(101, 211, 255, 0.32);
+  background: rgba(101, 211, 255, 0.08);
+  color: rgba(168, 238, 255, 0.95);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
 .outline-artifact-summary {
   position: relative;
   min-height: 148px;
@@ -21428,11 +21488,9 @@ button.outline-section-item {
 }
 
 .outline-narrative-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 142px;
-  gap: 18px;
-  min-height: 164px;
-  padding: 18px 18px 18px 20px;
+  display: block;
+  min-height: 0;
+  padding: 18px 20px;
   border-radius: 20px;
   background: rgba(18, 25, 36, 0.92);
   border: 1px solid rgba(178, 193, 214, 0.26);
@@ -21440,6 +21498,9 @@ button.outline-section-item {
 
 .outline-narrative-copy {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .outline-narrative-heading {
@@ -21450,18 +21511,20 @@ button.outline-section-item {
   font-size: 22px;
 }
 
-.outline-narrative-card h2 {
+.outline-narrative-card h2,
+.outline-narrative-title {
   min-width: 0;
   margin: 0;
-  color: rgba(238, 242, 249, 0.82);
+  color: rgba(238, 242, 249, 0.92);
   font-size: 22px;
-  font-weight: 400;
+  font-weight: 600;
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
 
-.outline-narrative-card p {
-  margin: 20px 0 0;
+.outline-narrative-card p,
+.outline-narrative-description {
+  margin: 0;
   color: rgba(238, 242, 249, 0.7);
   font-size: 14px;
   line-height: 1.45;

@@ -130,6 +130,8 @@ export interface CreativeOutlineBible {
   narratives?: Array<{
     id: string;
     title: string;
+    /** Optional alias some graph projections may still send. */
+    name?: string;
     description: string;
     eventIds?: string[];
     sceneIds?: string[];

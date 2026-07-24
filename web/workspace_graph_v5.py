@@ -23,6 +23,7 @@ from pipeline.graph.v5.models import (
     PropNode,
     stamp_content_hash,
 )
+from web.workspace_dialogue import dedupe_dialogue_records
 
 
 def load_graph_v5(project_dir: Path) -> dict[str, Any]:
@@ -617,16 +618,21 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 for dialogue_id in beat.get("dialogue_ids") or []
                 if str(dialogue_id) in dialogue
             ]
-            dialogue_lines = [
-                {
-                    "speaker": cast_names.get(
-                        str(line.get("speaker_id") or ""), line.get("speaker_id") or ""
-                    ),
-                    "line": str(line.get("text") or ""),
-                }
-                for line in beat_dialogue
-                if str(line.get("text") or "").strip()
-            ]
+            dialogue_lines = dedupe_dialogue_records(
+                [
+                    {
+                        "dialogueId": str(line.get("dialogue_id") or ""),
+                        "speaker": cast_names.get(
+                            str(line.get("speaker_id") or ""), line.get("speaker_id") or ""
+                        ),
+                        "line": str(line.get("text") or ""),
+                        "text": str(line.get("text") or ""),
+                        "performanceDirection": str(line.get("delivery") or "").strip(),
+                    }
+                    for line in beat_dialogue
+                    if str(line.get("text") or "").strip()
+                ]
+            )
             initial = str(beat.get("initial_action") or "").strip()
             resolving = str(beat.get("resolving_action") or "").strip()
             beat_frames.append(
@@ -709,21 +715,22 @@ def direct_outline_scenes(graph: dict[str, Any]) -> list[dict[str, Any]]:
                     seen_dialogue_ids.add(normalized_id)
                     scene_dialogue_ids.append(normalized_id)
 
-        scene_dialogue_lines = []
-        for dialogue_id in scene_dialogue_ids:
-            line = dialogue.get(str(dialogue_id))
-            if not line or not str(line.get("text") or "").strip():
-                continue
-            scene_dialogue_lines.append(
+        scene_dialogue_lines = dedupe_dialogue_records(
+            [
                 {
                     "dialogueId": str(dialogue_id),
                     "speaker": cast_names.get(
                         str(line.get("speaker_id") or ""), line.get("speaker_id") or "Dialogue"
                     ),
-                    "text": str(line.get("text")),
+                    "text": str(line.get("text") or ""),
+                    "line": str(line.get("text") or ""),
                     "performanceDirection": str(line.get("delivery") or "").strip(),
                 }
-            )
+                for dialogue_id in scene_dialogue_ids
+                for line in [dialogue.get(str(dialogue_id))]
+                if line and str(line.get("text") or "").strip()
+            ]
+        )
         excerpt = scene_dialogue_lines[0] if scene_dialogue_lines else None
         location_ids = [str(x) for x in scene.get("location_ids") or []]
         cast_ids = [str(x) for x in scene.get("cast_ids") or []]
@@ -804,6 +811,9 @@ def render_script_markdown(graph: dict[str, Any]) -> str:
     for scene in scenes:
         scene_id = str(scene.get("scene_id") or "")
         lines.extend([f"## Scene {scene.get('ordinal')}: {scene.get('title') or scene_id}", ""])
+        # One paint per dialogue line per scene — re-linked beat copies stay silent.
+        seen_scene_dialogue: set[str] = set()
+        seen_scene_bodies: set[str] = set()
         for beat in sorted(beats_by_scene.get(scene_id, []), key=lambda item: int(item.get("ordinal") or 0)):
             lines.extend(
                 [
@@ -815,10 +825,23 @@ def render_script_markdown(graph: dict[str, Any]) -> str:
                 ]
             )
             for dialogue_id in beat.get("dialogue_ids") or []:
-                item = dialogue.get(str(dialogue_id), {})
-                if item:
-                    speaker = cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or "")
-                    lines.append(f"**{speaker}:** {item.get('text') or ''}")
+                normalized_id = str(dialogue_id or "").strip()
+                item = dialogue.get(normalized_id, {})
+                if not item:
+                    continue
+                text = str(item.get("text") or "").strip()
+                if not text:
+                    continue
+                speaker = cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or "")
+                body_key = f"{str(speaker).casefold()}|{text.casefold()}"
+                if normalized_id and normalized_id in seen_scene_dialogue:
+                    continue
+                if body_key in seen_scene_bodies:
+                    continue
+                if normalized_id:
+                    seen_scene_dialogue.add(normalized_id)
+                seen_scene_bodies.add(body_key)
+                lines.append(f"**{speaker}:** {text}")
             act_lines = (beat.get("act") or {}).get("lines") or []
             if act_lines:
                 lines.extend(["", "```spatial", *[str(line) for line in act_lines], "```", ""])

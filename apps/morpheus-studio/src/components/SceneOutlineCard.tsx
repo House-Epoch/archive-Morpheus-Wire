@@ -13,36 +13,83 @@ function textValue(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function dialogueLines(scene: Scene): Array<{ speaker: string; text: string; performanceDirection?: string; dialogueId?: string }> {
+type OutlineDialogueLine = {
+  speaker: string;
+  text: string;
+  performanceDirection?: string;
+  dialogueId?: string;
+};
+
+function dedupeOutlineDialogue(lines: OutlineDialogueLine[]): OutlineDialogueLine[] {
+  const out: OutlineDialogueLine[] = [];
+  const seenIds = new Set<string>();
+  const seenBodies = new Set<string>();
+  for (const line of lines) {
+    const text = textValue(line.text);
+    if (!text) continue;
+    const dialogueId = textValue(line.dialogueId);
+    if (dialogueId) {
+      if (seenIds.has(dialogueId)) continue;
+      seenIds.add(dialogueId);
+    }
+    const speaker = textValue(line.speaker) || 'Dialogue';
+    const bodyKey = `${speaker.toLowerCase()}|${text.toLowerCase()}`;
+    if (seenBodies.has(bodyKey)) continue;
+    seenBodies.add(bodyKey);
+    out.push({
+      dialogueId: dialogueId || undefined,
+      speaker,
+      text,
+      performanceDirection: textValue(line.performanceDirection) || undefined,
+    });
+  }
+  return out;
+}
+
+function dialogueLines(scene: Scene): OutlineDialogueLine[] {
+  // Scene-level lines already roll up beat dialogue. Prefer them exclusively
+  // so we do not also paint the same lines from nested beat frames.
   const graphLines = (scene.dialogueLines ?? [])
     .map((line) => ({
-      dialogueId: textValue(line.dialogueId) || undefined,
-      speaker: textValue(line.speaker) || 'Dialogue',
-      text: textValue(line.text),
-      performanceDirection: textValue(line.performanceDirection) || undefined,
+      dialogueId: textValue(line.dialogueId) || textValue((line as { dialogue_id?: string }).dialogue_id) || undefined,
+      speaker: textValue(line.speaker) || textValue((line as { speaker_id?: string }).speaker_id) || 'Dialogue',
+      text:
+        textValue(line.text) ||
+        textValue((line as { line?: string }).line) ||
+        textValue((line as { dialogue?: string }).dialogue),
+      performanceDirection:
+        textValue(line.performanceDirection) ||
+        textValue((line as { performanceNote?: string }).performanceNote) ||
+        undefined,
     }))
     .filter((line) => line.text);
-  if (graphLines.length > 0) return graphLines;
+  if (graphLines.length > 0) return dedupeOutlineDialogue(graphLines);
 
   if (scene.dialogueExcerpt?.text?.trim()) {
-    return [{
+    return dedupeOutlineDialogue([{
       speaker: scene.dialogueExcerpt.speaker?.trim() || 'Dialogue',
       text: scene.dialogueExcerpt.text.trim(),
-    }];
+    }]);
   }
-  const fallback: Array<{ speaker: string; text: string }> = [];
+  const fallback: OutlineDialogueLine[] = [];
   for (const beat of scene.frames ?? []) {
     for (const line of beat.dialogueLines ?? []) {
       const text = textValue(line.text) || textValue(line.dialogue) || textValue(line.line);
       if (!text) continue;
       fallback.push({
+        dialogueId: textValue(line.dialogueId) || undefined,
         speaker: textValue(line.speaker) || textValue(line.speaker_id) || textValue(line.character) || 'Dialogue',
         text,
+        performanceDirection: textValue(line.performanceDirection) || undefined,
       });
     }
-    if (beat.dialogue?.trim()) fallback.push({ speaker: 'Dialogue', text: beat.dialogue.trim() });
+    // Skip free-text beat.dialogue when structured lines already contributed —
+    // it is often a collapsed copy of the first structured line.
+    if (!beat.dialogueLines?.length && beat.dialogue?.trim()) {
+      fallback.push({ speaker: 'Dialogue', text: beat.dialogue.trim() });
+    }
   }
-  return fallback;
+  return dedupeOutlineDialogue(fallback);
 }
 
 interface SceneOutlineCardProps {

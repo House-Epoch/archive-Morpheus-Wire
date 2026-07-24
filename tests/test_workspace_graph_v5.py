@@ -194,6 +194,30 @@ def test_outline_narratives_roll_up_story_atom_scene_edges(tmp_path: Path) -> No
     assert narrative["castIds"] == ["cast_nova"]
     assert narrative["locationIds"] == ["loc_atrium"]
     assert narrative["entityIds"] == ["cast_nova", "loc_atrium"]
+    # Header must be a human title/name, never the raw nar_* id.
+    assert narrative["title"] == "Signal"
+    assert narrative["description"] == "Nova follows the signal into the atrium."
+
+
+def test_outline_narrative_title_splits_legacy_joined_description(tmp_path: Path) -> None:
+    _write_direct_graph(tmp_path)
+    graph_path = tmp_path / "graph" / "narrative_graph.v5.json"
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    graph["story"] = {
+        "narratives": [
+            {
+                "narrative_id": "nar_main",
+                # Older Story Atom translate joined title + synopsis into description.
+                "description": "The Silent Signal: Nova follows the beacon into the atrium.",
+            }
+        ]
+    }
+    graph_path.write_text(json.dumps(graph), encoding="utf-8")
+
+    narrative = _build_outline_bible(tmp_path)["narratives"][0]
+
+    assert narrative["title"] == "The Silent Signal"
+    assert narrative["description"] == "Nova follows the beacon into the atrium."
 
 
 def test_direct_script_is_rendered_from_beat_owned_act_output(tmp_path: Path) -> None:

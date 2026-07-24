@@ -175,6 +175,7 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
     setCreativityLevel,
     setCreativeConcept,
     updateProjectStatus,
+    updateProjectProgress,
     setWorkers,
   } = useMorpheusStore();
 
@@ -426,7 +427,10 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
             message: job.message || 'Preparing the creative outline, Bible, and scene packs...',
           },
         ]);
+        // Seed status + progress before workspace hydrate so ProgressButton
+        // immediately shows "outlining" fill + ~5min wait rotation.
         updateProjectStatus(currentProject.id, 'generating_assets');
+        updateProjectProgress(currentProject.id, 5);
         setCurrentView('project');
       } catch (error) {
         console.error('Failed to submit onboarding:', error);

@@ -87,6 +87,24 @@ function dialogueTurnsFromText(value: string): ScriptDialogueTurn[] {
     .filter((turn): turn is ScriptDialogueTurn => Boolean(turn));
 }
 
+function dialogueTurnKey(turn: ScriptDialogueTurn): string {
+  return `${turn.speaker.toLowerCase()}|${turn.text.toLowerCase()}`;
+}
+
+function dedupeDialogueTurns(turns: ScriptDialogueTurn[]): ScriptDialogueTurn[] {
+  const out: ScriptDialogueTurn[] = [];
+  const seen = new Set<string>();
+  for (const turn of turns) {
+    const text = turn.text.trim();
+    if (!text) continue;
+    const key = dialogueTurnKey({ ...turn, text });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ ...turn, text });
+  }
+  return out;
+}
+
 function dialogueTurnsForItem(
   item: Record<string, unknown>,
   dialogueBlocks: DialogueBlock[],
@@ -103,17 +121,22 @@ function dialogueTurnsForItem(
     tone: '',
     text: entry.text,
   }));
-  if (fromDialogueBlocks.length > 0) return fromDialogueBlocks;
+  if (fromDialogueBlocks.length > 0) return dedupeDialogueTurns(fromDialogueBlocks);
   if (hasDialogueLinkForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames)) {
     return [];
   }
 
   const fromRecords = dialogueTurnsFromRecords(item.dialogueLines);
-  if (fromRecords.length > 0) return fromRecords;
+  if (fromRecords.length > 0) return dedupeDialogueTurns(fromRecords);
+  // Only fall back to free-text parsing when there are no structured lines —
+  // item.dialogue is often a collapsed first-line copy of dialogueLines.
+  if (Array.isArray(item.dialogueLines) && item.dialogueLines.length > 0) {
+    return [];
+  }
   const dialogue =
     fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
     textValue(item.dialogue);
-  return dialogueTurnsFromText(dialogue);
+  return dedupeDialogueTurns(dialogueTurnsFromText(dialogue));
 }
 
 function sceneKey(item: Record<string, unknown>): string {
@@ -223,7 +246,11 @@ export function ShotListView({
       <div className="shot-list-toolbar">
         <span>{beatItems.length} {beatItems.some((item) => Boolean(item.isBeat)) ? 'beat' : 'frame'}{beatItems.length === 1 ? '' : 's'}</span>
       </div>
-      {grouped.map((group) => (
+      {grouped.map((group) => {
+        // Within a scene, each speaker+line paints once. Later beats that
+        // re-link the same dialogue stay silent instead of repeating copy.
+        const seenSceneDialogue = new Set<string>();
+        return (
         <section key={group.key} className="shot-list-scene" aria-label={group.label}>
           <div className="shot-list-scene-title">{group.label}</div>
           <div className="shot-list-cards">
@@ -232,7 +259,13 @@ export function ShotListView({
               const location = textValue(item.locationId);
               const cast = listValue(item.cast);
               const props = listValue(item.props);
-              const dialogueTurns = dialogueTurnsForItem(item, dialogueBlocks, storyboardFrames, timelineFrames);
+              const dialogueTurns = dialogueTurnsForItem(item, dialogueBlocks, storyboardFrames, timelineFrames)
+                .filter((turn) => {
+                  const key = dialogueTurnKey(turn);
+                  if (seenSceneDialogue.has(key)) return false;
+                  seenSceneDialogue.add(key);
+                  return true;
+                });
               const { action, blocking } = shotCardText(item);
               const narratives = Array.isArray(item.narratives)
                 ? item.narratives.map((value) => textValue(value)).filter(Boolean)
@@ -285,7 +318,8 @@ export function ShotListView({
             })}
           </div>
         </section>
-      ))}
+        );
+      })}
     </div>
   );
 }
