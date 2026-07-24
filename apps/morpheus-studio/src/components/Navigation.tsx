@@ -191,7 +191,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const continueDisabled = showExportAction
     ? !exportUrl
     : !showProjectChrome || !currentProject || !continueGate || isContinuing || !finalFramesReady;
-  // ProgressButton always shows in project chrome: hollow wave text fills
+  // ProgressButton always shows in project chrome: solid white wave text fills
   // while generating, then flips to APPROVE at stage gates (and produce/export
   // at complete). No more hiding the primary control mid-run.
   const showProgressButton = showProjectChrome && Boolean(currentProject);

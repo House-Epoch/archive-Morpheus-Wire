@@ -32,7 +32,7 @@ describe('outline wait helpers', () => {
 });
 
 describe('progressButtonState', () => {
-  it('fills hollow outlining text while generating', () => {
+  it('fills solid outlining text while generating', () => {
     const state = progressButtonState({
       status: 'generating_assets',
       projectProgress: 20,

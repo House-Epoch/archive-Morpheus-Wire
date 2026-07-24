@@ -294,7 +294,7 @@ export function softProgressFloor(measured: number, applyFloor: boolean): number
  * Resolve ProgressButton presentation from project + worker progress.
  *
  * - During generating_* / outlining startup: wave label fills L→R with
- *   measured progress (animated theme-gradient over hollow outline text).
+ *   measured progress (animated theme-gradient over solid white text).
  * - At *_review : solid approve (caller enables click when gate is ready).
  * - On failure : solid retry in red (caller wires re-queue).
  * - complete : produce / export.
@@ -378,7 +378,7 @@ export function progressButtonState(input: {
     };
   }
 
-  // Generating / transitional — hollow wave text fills with theme gradient L→R.
+  // Generating / transitional — solid white wave text fills with theme gradient L→R.
   // Soft floor so early queue and outline startup still read as "started".
   return {
     wave,

@@ -6287,18 +6287,18 @@ button.nav-project-spend:hover {
   letter-spacing: 0.01em;
 }
 
-/* Hollow outline label; left→right reveal paints an animated site-theme gradient. */
+/* Solid white label; left→right reveal paints an animated site-theme gradient. */
 .progress-button-fill-text {
   position: relative;
   display: inline-block;
 }
 
 .progress-button-fill-text-outline {
-  /* Unfilled portion: stroke-only hollow type so fill progress is obvious. */
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  -webkit-text-stroke: 1.15px rgba(239, 246, 255, 0.72);
-  paint-order: stroke fill;
+  /* Unfilled portion: regular solid white text (not hollow stroke). */
+  color: var(--text-primary, #eff6ff);
+  -webkit-text-fill-color: var(--text-primary, #eff6ff);
+  -webkit-text-stroke: 0;
+  paint-order: normal;
 }
 
 .progress-button-fill-text-solid {
