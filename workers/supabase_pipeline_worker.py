@@ -2405,6 +2405,34 @@ _EXCEPTION_LINE_RE = re.compile(
 _STRUCTURAL_ONLY_RE = re.compile(r"^[\s)\]}\"',]*$")
 
 
+def _failed_items_summary(progress_state: Any) -> str:
+    """One-line, operator-readable summary of which items failed and why.
+
+    The run already tracks every failure as a structured record
+    ({id, kind, errorType}); nothing surfaced it, so a phase that lost a single
+    entity reported only the subprocess exit code. This is what replaces the
+    old always-None stderr/stdout tail summaries.
+    """
+    items = list(getattr(progress_state, "failed_items", None) or [])
+    if not items:
+        return ""
+    parts: list[str] = []
+    for item in items[:5]:
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("id") or "").strip() or "?"
+        kind = str(item.get("kind") or "").strip()
+        error_type = str(item.get("errorType") or item.get("error_type") or "").strip()
+        label = f"{item_id} ({kind})" if kind else item_id
+        parts.append(f"{label}: {error_type}" if error_type else label)
+    if not parts:
+        return ""
+    summary = "; ".join(parts)
+    if len(items) > 5:
+        summary = f"{summary}; +{len(items) - 5} more"
+    return summary[:240]
+
+
 def _last_stderr_line_summary(
     stderr_tail: list[str],
     stdout_tail: list[str] | None = None,
@@ -5590,8 +5618,18 @@ async def _run_claimed_job_body(
             stderr_summary = _last_stderr_line_summary(stderr_tail, stdout_tail)
             stderr_tail_snippet = "\n".join(stderr_tail[-5:]) if stderr_tail else ""
             stdout_tail_snippet = "\n".join(stdout_tail[-5:]) if stdout_tail else ""
-            failure_payload["stderr_tail_summary"] = None
-            failure_payload["stdout_tail_summary"] = None
+            # `stderr_tail_summary` / `stdout_tail_summary` were written as a
+            # literal None here, so the payload carried two keys that could
+            # never say anything while the fingerprints below kept only a
+            # sha256. Combined with _last_stderr_line_summary picking the last
+            # stdout line -- often a bare "}" from a JSON tail -- the operator
+            # got "Pipeline job failed (exit 1, unknown): }" and had to read
+            # the raw row to learn anything. Observed live on railway-dev
+            # 2026-07-24. Replaced with the per-item failure detail the run
+            # already knows.
+            failed_items_summary = _failed_items_summary(progress_state)
+            if failed_items_summary:
+                failure_payload["failed_items_summary"] = failed_items_summary
             failure_payload["output_fingerprints"] = {
                 "stderr_line_count": len(stderr_tail),
                 "stdout_line_count": len(stdout_tail),
@@ -5637,8 +5675,12 @@ async def _run_claimed_job_body(
                 failure_message = (
                     f"Pipeline job failed (exit {effective_returncode}, {failure_cause})"
                 )
-                if stderr_summary:
-                    failure_message = f"{failure_message}: {stderr_summary}"
+                # Prefer the structured per-item detail: it names the entity and
+                # the error class, where the tail heuristic can land on a bare
+                # "}" from a JSON tail and tell the operator nothing.
+                detail_summary = failed_items_summary or stderr_summary
+                if detail_summary and detail_summary.strip(" {}[]()"):
+                    failure_message = f"{failure_message}: {detail_summary}"
             repeated_failure_alert = _should_alert_repeated_failure(new_signature, same_count)
             if repeated_failure_alert:
                 failure_payload["repeated_failure_alert"] = {

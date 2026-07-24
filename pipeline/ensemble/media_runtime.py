@@ -66,6 +66,12 @@ class MediaRuntimeError(RuntimeError):
     """A media render failed in a way the operation cannot recover from."""
 
 
+# A cast age plate is the img2img source for every state that age owns, so a
+# single empty response used to drop the whole branch. Retry before falling
+# back to the cast base.
+_CAST_AGE_RENDER_ATTEMPTS = 2
+
+
 @dataclass
 class MediaRenderReport:
     operation: str
@@ -1352,28 +1358,66 @@ class EnsembleMediaRuntime:
                         getattr(age, "reference_artifact_ids", None) or []
                     )
                     if force or (not age_path.exists() and not age_recorded):
-                        handler = self._handler("cast_image")
-                        async with handler:
-                            output = await handler.generate(
-                                CastImageInput(
-                                    cast_id=cast.cast_id,
-                                    prompt=self._cast_prompt(cast, kind="age", age=age),
-                                    media_style=media_style,
-                                    output_dir=self.project_dir,
-                                    base_image=composite if composite.exists() else None,
-                                    output_path=age_path,
+                        output = None
+                        for attempt in range(1, _CAST_AGE_RENDER_ATTEMPTS + 1):
+                            handler = self._handler("cast_image")
+                            async with handler:
+                                output = await handler.generate(
+                                    CastImageInput(
+                                        cast_id=cast.cast_id,
+                                        prompt=self._cast_prompt(cast, kind="age", age=age),
+                                        media_style=media_style,
+                                        output_dir=self.project_dir,
+                                        base_image=composite if composite.exists() else None,
+                                        output_path=age_path,
+                                    )
                                 )
+                            if output.image_path:
+                                break
+                            self._log(
+                                f"cast age {age_item_id} returned no image "
+                                f"(attempt {attempt}/{_CAST_AGE_RENDER_ATTEMPTS})"
                             )
-                        if not output.image_path:
-                            report.failures.append(f"cast_age:{age_item_id}")
+                        if not output or not output.image_path:
+                            # An age OWNS its states, and each state renders
+                            # img2img FROM the age plate. `continue` here
+                            # silently dropped every state under this age AND
+                            # hard-failed the whole job -- observed live on
+                            # railway-dev 2026-07-24, where cast_003:age_003
+                            # came back empty_output and failed a
+                            # reference_build in which every other entity had
+                            # rendered and stamped.
+                            #
+                            # Degrade to the cast base instead of dropping the
+                            # branch: the handler contract already allows a
+                            # state to source from "(cast_id)_age.png OR
+                            # base_(cast_id).png". The states still render, the
+                            # references gate can still open, and the
+                            # degradation stays visible in notes/itemErrors
+                            # rather than failing an otherwise good build.
+                            report.item_errors[f"cast_age:{age_item_id}"] = (
+                                "empty_output; states degraded to cast base"
+                            )
+                            report.notes.append(
+                                f"cast_age:{age_item_id} empty after "
+                                f"{_CAST_AGE_RENDER_ATTEMPTS} attempts; "
+                                "states rendered from cast base"
+                            )
                             if progress:
                                 progress.finish(
                                     kind="cast_age",
                                     item_id=age_item_id,
                                     status="failed",
-                                    error_type="empty_output",
+                                    error_type="empty_output_degraded_to_base",
                                 )
-                            continue
+                            if not composite.exists():
+                                # No base either -- nothing to source states
+                                # from, so this branch really is unrenderable.
+                                report.failures.append(f"cast_age:{age_item_id}")
+                                continue
+                            age_path = composite
+                            age_rel = composite_rel
+                            age_is_base = True
                         if Path(output.image_path) != age_path:
                             self._relocate(Path(output.image_path), age_path)
                         report.rendered.append(age_rel)
