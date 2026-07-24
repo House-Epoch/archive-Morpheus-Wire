@@ -71,7 +71,9 @@ COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-stu
 # are only visible to this RUN when declared as ARG (Railway maps matching
 # vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
 # extraHeader fails on Metal with "could not read Username for https://github.com".
-ARG STORY_ATOM_REF=bcb04577209847797adce516238108549ca68d1a
+# Keep in lockstep with vendors/story_atom gitlink (six-dir + camera_facing_direction).
+# Pre-six-dir bcb0457 only emitted north/south/west/east and produced bad tour prompts.
+ARG STORY_ATOM_REF=dd783f915edefdd6a18079f3755e060ba40d4242
 ARG GITHUB_TOKEN
 ARG GH_TOKEN
 COPY scripts/restore_story_atom.sh /tmp/restore_story_atom.sh
