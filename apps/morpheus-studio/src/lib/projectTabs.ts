@@ -162,7 +162,18 @@ export const REFERENCE_UPLOAD_TAB_IDS: ReadonlySet<TabType> = new Set<TabType>([
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
-      return true;
+      // Empty while atom outline is running; populated only once committed
+      // scenes land (typically at skeleton_review).
+      const status = String(ctx.projectStatus || '').trim().toLowerCase();
+      if (
+        status === 'generating_assets' ||
+        status === 'onboarding' ||
+        status === 'draft' ||
+        status === ''
+      ) {
+        return false;
+      }
+      return Boolean(ctx.skeletonPlan?.scenes?.length);
     }
     case 'script':
       return Boolean((ctx.scriptText ?? '').trim());
@@ -197,7 +208,7 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
 export function tabUnlockHint(tabId: TabType): string {
   switch (tabId) {
     case 'outline':
-      return 'Outline is available as soon as the project opens.';
+      return 'Outline stays empty for about five minutes while the atom outline job runs, then scene cards appear.';
     case 'script':
       return 'Script unlocks after entity approval and reference generation.';
     case 'cast':

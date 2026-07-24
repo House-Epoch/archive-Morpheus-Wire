@@ -2307,6 +2307,7 @@ export function DetailPanel() {
           // navigated into stays bright even if its data momentarily
           // de-populates (e.g. mid-resync).
           const populated = isTabPopulated(tab.id, {
+            projectStatus: currentProject?.status,
             skeletonPlan,
             scriptText,
             cast: entities.filter(

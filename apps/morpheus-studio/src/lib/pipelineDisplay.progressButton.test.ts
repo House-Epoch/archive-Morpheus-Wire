@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isOutlineJobPending,
+  outlineWaitLabel,
   progressButtonState,
   progressWaveForStatus,
   scriptWaitLabel,
@@ -19,6 +21,16 @@ describe('progressWaveForStatus', () => {
   });
 });
 
+describe('outline wait helpers', () => {
+  it('treats draft/onboarding/generating_assets as outline-pending', () => {
+    expect(isOutlineJobPending('generating_assets')).toBe(true);
+    expect(isOutlineJobPending('onboarding')).toBe(true);
+    expect(isOutlineJobPending('draft')).toBe(true);
+    expect(isOutlineJobPending('skeleton_review')).toBe(false);
+    expect(outlineWaitLabel()).toBe('~5min wait');
+  });
+});
+
 describe('progressButtonState', () => {
   it('fills hollow outlining text while generating', () => {
     const state = progressButtonState({
@@ -31,6 +43,38 @@ describe('progressButtonState', () => {
     expect(state.label).toBe('outlining');
     expect(state.fillPercent).toBe(35);
     expect(state.transport).toBeNull();
+  });
+
+  it('soft-floors outline fill on cold project start with no measured progress', () => {
+    const state = progressButtonState({
+      status: 'generating_assets',
+      projectProgress: 0,
+      workerProgress: null,
+    });
+    expect(state.mode).toBe('progress');
+    expect(state.wave).toBe('outlining');
+    expect(state.fillPercent).toBe(8);
+  });
+
+  it('soft-floors outlining when workers are active before status flips', () => {
+    const state = progressButtonState({
+      status: 'onboarding',
+      projectProgress: 0,
+      workerProgress: 5,
+      hasActiveWorkers: true,
+    });
+    expect(state.mode).toBe('progress');
+    expect(state.wave).toBe('outlining');
+    expect(state.fillPercent).toBe(5);
+  });
+
+  it('uses the higher of worker and project progress', () => {
+    const state = progressButtonState({
+      status: 'generating_assets',
+      projectProgress: 40,
+      workerProgress: 12,
+    });
+    expect(state.fillPercent).toBe(40);
   });
 
   it('shows approve at review gates', () => {

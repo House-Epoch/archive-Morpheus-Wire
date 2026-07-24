@@ -3,16 +3,19 @@ import { Loader2, Pause, Play } from 'lucide-react';
 import type { ProjectStatus, WorkerStatus } from '../types';
 import {
   GENERATING_PROJECT_STATUSES,
+  OUTLINE_WAIT_MINUTES,
   type ProgressWave,
   type ScriptWaitMinutes,
   type WorkflowGate,
+  isOutlineJobPending,
+  outlineWaitLabel,
   progressButtonState,
   scriptWaitLabel,
   scriptWaitMinutesForProjectSize,
 } from '../lib/pipelineDisplay';
 
-/** How often the scripting wave label swaps with the wait estimate. */
-const SCRIPT_LABEL_ROTATE_MS = 2800;
+/** How often wave labels swap with the wait estimate (outline / script). */
+const WAIT_LABEL_ROTATE_MS = 2800;
 
 export interface ProgressButtonProps {
   status?: ProjectStatus | string | null;
@@ -87,7 +90,8 @@ export function ProgressButton({
     const st = String(w.status || '').toLowerCase();
     return st === 'running' || st === 'queued' || st === 'paused' || st === 'idle';
   });
-  const workerProgress = progressWorkers.length
+  const hasActiveWorkers = progressWorkers.length > 0;
+  const workerProgress = hasActiveWorkers
     ? Math.max(...progressWorkers.map((w) => Math.max(0, Math.min(100, Number(w.progress) || 0))))
     : null;
   const isGenerating = GENERATING_PROJECT_STATUSES.includes(
@@ -103,6 +107,7 @@ export function ProgressButton({
     exportReady,
     hasFailed: hasFailed && !running.length && !isPaused,
     isPaused,
+    hasActiveWorkers,
   });
 
   const scriptWaitMinutes: ScriptWaitMinutes = scriptWaitMinutesForProjectSize({
@@ -118,16 +123,25 @@ export function ProgressButton({
     state.wave === 'scripting' &&
     !isBusy &&
     String(status || '').toLowerCase() === 'generating_script';
-  const [showScriptWait, setShowScriptWait] = useState(false);
+  // Outline pass: alternate "outlining" ↔ "~5min wait" from project startup
+  // through generating_assets so cold open still communicates wall-clock.
+  const rotateOutlineWait =
+    state.mode === 'progress' &&
+    state.wave === 'outlining' &&
+    !isBusy &&
+    (isOutlineJobPending(status) || hasActiveWorkers);
+  const rotateWaitLabel = rotateScriptWait || rotateOutlineWait;
+  const [showWaitEstimate, setShowWaitEstimate] = useState(false);
   useEffect(() => {
-    if (!rotateScriptWait) {
+    if (!rotateWaitLabel) {
+      setShowWaitEstimate(false);
       return;
     }
     const id = window.setInterval(() => {
-      setShowScriptWait((prev) => !prev);
-    }, SCRIPT_LABEL_ROTATE_MS);
+      setShowWaitEstimate((prev) => !prev);
+    }, WAIT_LABEL_ROTATE_MS);
     return () => window.clearInterval(id);
-  }, [rotateScriptWait, scriptWaitMinutes]);
+  }, [rotateWaitLabel, scriptWaitMinutes, rotateOutlineWait]);
 
   const fillPct = state.mode === 'progress' ? state.fillPercent : 100;
   const hasTransport = state.transport === 'playing' || state.transport === 'paused';
@@ -140,7 +154,9 @@ export function ProgressButton({
       // Frame/video: click toggles pause (while playing) or resume (while paused).
       hasTransport);
 
-  const waitLabel = scriptWaitLabel(scriptWaitMinutes);
+  const waitLabel = rotateOutlineWait
+    ? outlineWaitLabel(OUTLINE_WAIT_MINUTES)
+    : scriptWaitLabel(scriptWaitMinutes);
   // Sentence-case to match .nav-project-name-pill (no all-caps UI chrome).
   const baseLabel = isBusy
     ? state.mode === 'export'
@@ -154,7 +170,7 @@ export function ProgressButton({
           : 'approving'
     : state.label;
   const label =
-    rotateScriptWait && showScriptWait ? waitLabel : baseLabel;
+    rotateWaitLabel && showWaitEstimate ? waitLabel : baseLabel;
   const isHollowProgress = state.mode === 'progress' && !isBusy;
 
   const transportIcon =
@@ -200,7 +216,9 @@ export function ProgressButton({
       data-mode={state.mode}
       data-transport={state.transport || undefined}
       data-script-wait={rotateScriptWait ? scriptWaitMinutes : undefined}
-      data-script-wait-visible={rotateScriptWait && showScriptWait ? 'true' : undefined}
+      data-outline-wait={rotateOutlineWait ? OUTLINE_WAIT_MINUTES : undefined}
+      data-script-wait-visible={rotateScriptWait && showWaitEstimate ? 'true' : undefined}
+      data-outline-wait-visible={rotateOutlineWait && showWaitEstimate ? 'true' : undefined}
       disabled={!clickable}
       aria-busy={isBusy || undefined}
       aria-pressed={
@@ -219,9 +237,11 @@ export function ProgressButton({
                 ? `${state.wave} paused at ${fillPct} percent — resume`
                 : state.transport === 'playing'
                   ? `${state.wave} in progress, ${fillPct}% — pause`
-                  : rotateScriptWait
-                    ? `Scripting in progress, about ${scriptWaitMinutes} minutes, ${fillPct}%`
-                    : `${state.wave} in progress, ${fillPct}%`
+                  : rotateOutlineWait
+                    ? `Outlining in progress, about ${OUTLINE_WAIT_MINUTES} minutes, ${fillPct}%`
+                    : rotateScriptWait
+                      ? `Scripting in progress, about ${scriptWaitMinutes} minutes, ${fillPct}%`
+                      : `${state.wave} in progress, ${fillPct}%`
       }
       title={
         title ||
@@ -231,9 +251,11 @@ export function ProgressButton({
             ? `Retry: ${failureMessage}`
             : 'Retry failed project'
           : state.mode === 'progress'
-            ? rotateScriptWait
-              ? `Scripting · about ${scriptWaitMinutes} minutes · ${fillPct}%`
-              : `${state.wave} · ${fillPct}%`
+            ? rotateOutlineWait
+              ? `Outlining · about ${OUTLINE_WAIT_MINUTES} minutes · ${fillPct}%`
+              : rotateScriptWait
+                ? `Scripting · about ${scriptWaitMinutes} minutes · ${fillPct}%`
+                : `${state.wave} · ${fillPct}%`
             : state.mode === 'export'
               ? exportReady
                 ? 'Export the current film output'
@@ -263,7 +285,7 @@ export function ProgressButton({
             {transportIcon}
             <span
               className={`progress-button-fill-text${
-                rotateScriptWait && showScriptWait ? ' is-wait-estimate' : ''
+                rotateWaitLabel && showWaitEstimate ? ' is-wait-estimate' : ''
               }`}
             >
               <span className="progress-button-fill-text-outline">{label}</span>

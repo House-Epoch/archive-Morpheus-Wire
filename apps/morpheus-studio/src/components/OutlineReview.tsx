@@ -1,6 +1,11 @@
 import { useMemo } from 'react';
 import { useMorpheusStore } from '../store';
 import type { Entity } from '../types';
+import {
+  OUTLINE_WAIT_MINUTES,
+  isOutlineJobPending,
+  outlineWaitLabel,
+} from '../lib/pipelineDisplay';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
 function sectionCount(
@@ -30,8 +35,12 @@ function entityType(id: string, entitiesById: Record<string, Entity>): string {
 
 /** Graph-backed Outline surface matching the Northstar review composition. */
 export function OutlineReview() {
-  const { skeletonPlan, entities } = useMorpheusStore();
-  const scenes = skeletonPlan?.scenes ?? [];
+  const { skeletonPlan, entities, currentProject } = useMorpheusStore();
+  const status = currentProject?.status;
+  // Keep the tab empty while atom outline is running (~5 min). Do not
+  // stream partial scenes mid-job — the committed pack lands at skeleton_review.
+  const outlinePending = isOutlineJobPending(status);
+  const scenes = outlinePending ? [] : (skeletonPlan?.scenes ?? []);
   const summary = skeletonPlan?.summary ?? skeletonPlan?.bible?.summary;
   const bible = skeletonPlan?.bible;
   const names = useMemo(
@@ -43,12 +52,29 @@ export function OutlineReview() {
     [entities],
   );
 
-  if (scenes.length === 0) {
+  if (outlinePending || scenes.length === 0) {
+    const waitCopy = outlineWaitLabel(OUTLINE_WAIT_MINUTES);
     return (
-      <div className="outline-artifact-review" data-testid="outline-review">
-        <div className="outline-artifact-summary">
-          <span className="outline-summary-label">Story Synopsis:</span>
-          <span className="outline-summary-value">Preparing the committed graph outline.</span>
+      <div
+        className="outline-artifact-review outline-artifact-review--empty"
+        data-testid="outline-review"
+        data-outline-pending={outlinePending ? 'true' : 'false'}
+      >
+        <div className="outline-empty-wait" data-testid="outline-empty-wait">
+          <span className="outline-empty-wait-kicker">Outline</span>
+          <h3 className="outline-empty-wait-title">
+            {outlinePending ? 'Outline is generating' : 'Outline not ready yet'}
+          </h3>
+          <p className="outline-empty-wait-copy">
+            {outlinePending
+              ? `Scene cards stay empty until the atom outline job finishes. Typical wait is about ${OUTLINE_WAIT_MINUTES} minutes.`
+              : 'Scene cards appear here once the outline job commits the graph pack.'}
+          </p>
+          {outlinePending ? (
+            <span className="outline-empty-wait-badge" data-testid="outline-wait-badge">
+              {waitCopy}
+            </span>
+          ) : null}
         </div>
       </div>
     );

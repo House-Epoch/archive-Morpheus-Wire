@@ -6287,16 +6287,18 @@ button.nav-project-spend:hover {
   letter-spacing: 0.01em;
 }
 
-/* White label; left→right reveal paints an animated site-theme gradient. */
+/* Hollow outline label; left→right reveal paints an animated site-theme gradient. */
 .progress-button-fill-text {
   position: relative;
   display: inline-block;
 }
 
 .progress-button-fill-text-outline {
-  color: var(--text-primary, #eff6ff);
-  -webkit-text-stroke: 0;
-  paint-order: normal;
+  /* Unfilled portion: stroke-only hollow type so fill progress is obvious. */
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 1.15px rgba(239, 246, 255, 0.72);
+  paint-order: stroke fill;
 }
 
 .progress-button-fill-text-solid {
@@ -21352,6 +21354,64 @@ button.outline-section-item {
 .outline-artifact-review {
   gap: 14px;
   margin-bottom: 22px;
+}
+
+/* Empty wait surface while atom outline runs (~5 min). */
+.outline-artifact-review--empty {
+  min-height: 220px;
+}
+
+.outline-empty-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 180px;
+  padding: 28px 26px;
+  border-radius: 20px;
+  background: rgba(13, 19, 29, 0.72);
+  border: 1px dashed rgba(178, 193, 214, 0.28);
+}
+
+.outline-empty-wait-kicker {
+  color: rgba(101, 211, 255, 0.85);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.outline-empty-wait-title {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.92);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.outline-empty-wait-copy {
+  margin: 0;
+  max-width: 42rem;
+  color: rgba(238, 242, 249, 0.62);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.outline-empty-wait-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(101, 211, 255, 0.32);
+  background: rgba(101, 211, 255, 0.08);
+  color: rgba(168, 238, 255, 0.95);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 .outline-artifact-summary {
