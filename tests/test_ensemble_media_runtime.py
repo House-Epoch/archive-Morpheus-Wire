@@ -188,6 +188,59 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert (pipeline.project_dir / location.spatial.grid_artifact_ids[0]).exists()
 
 
+def test_reference_render_heals_lost_prop_cast_and_location_stamps(tmp_path: Path) -> None:
+    """Media retained but stamps wiped (harbor-radio / mid-loop replace) reopens the gate."""
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    asyncio.run(_runtime(pipeline).render_references())
+    graph = pipeline._graph()
+    cast = graph.cast[0]
+    prop = graph.props[0]
+    location = graph.locations[0]
+    assert (pipeline.project_dir / "cast/composites" / f"{cast.cast_id}_ref.png").exists()
+    assert (pipeline.project_dir / "props/generated" / f"{prop.prop_id}.png").exists()
+
+    for state in cast.states:
+        state.reference_artifact_ids = []
+    for state in prop.states:
+        state.reference_artifact_ids = []
+    # Extra radio-style variant present on disk only.
+    idle = pipeline.project_dir / "props" / "variants" / f"{prop.prop_id}_state_idle.png"
+    idle.parent.mkdir(parents=True, exist_ok=True)
+    idle.write_bytes(b"variant")
+    cleared = [
+        view.model_copy(update={"asset_path": "", "untagged_asset_path": ""})
+        for view in location.camera_views
+    ]
+    location.camera_views = cleared
+    if location.spatial.grid_artifact_ids:
+        location.spatial = location.spatial.model_copy(update={"grid_artifact_ids": []})
+    pipeline._save_graph()
+
+    runtime = _runtime(pipeline)
+    counts = runtime._heal_reference_stamps()
+    assert counts["cast"] >= 1
+    assert counts["prop"] >= 1
+    assert counts["location"] >= 1
+    healed = pipeline._graph()
+    assert healed.cast[0].states[0].reference_artifact_ids
+    assert healed.props[0].states[0].reference_artifact_ids
+    assert any(
+        "props/generated/" in path or f"{prop.prop_id}_" in path
+        for path in healed.props[0].states[0].reference_artifact_ids
+    )
+    assert all(view.asset_path for view in healed.locations[0].camera_views) or (
+        healed.locations[0].spatial.grid_artifact_ids
+    )
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+    assert not report.failures
+    final = pipeline._graph()
+    assert final.props[0].states[0].reference_artifact_ids
+    assert final.cast[0].states[0].reference_artifact_ids
+
+
 def test_cast_prompt_uses_story_atom_custom_species_anatomy(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     graph = NarrativeGraphV5.model_validate_json(
