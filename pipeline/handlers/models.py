@@ -101,12 +101,9 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # State variants keep the cast portrait aspect; "1K" is nano-banana's
     # literal resolution knob (see the 1K note above).
     "cast_state_img2img": ResolutionSpec(aspect_ratio="9:16", resolution="1K", target_megapixels=1.0),
-    # location_grid runs on the nano-banana chain: 16:9 matches the stitched
-    # previs-skeleton canvas geometry (the _GRID_*/_SS_* constants in
-    # location_grid.py target ~16:9 exactly so cells survive the model's
-    # aspect), and "1K" is the literal resolution knob shared with the frame
-    # chain.
-    "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
+    # location_grid (Morpheuswire.io.md): product tour is 21:9 / 2×3 even cells.
+    # Call site may still override for legacy spectrum/cardinal modes.
+    "location_grid": ResolutionSpec(aspect_ratio="21:9", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),

@@ -1386,39 +1386,31 @@ class EnsembleMediaRuntime:
                 f"Story use: {scene_detail or 'approved location node only'} "
                 f"Required physical details: {prop_detail or 'none declared'}. "
                 + (
-                    "Derive all nine coherent views from these approved location-node "
-                    "details; preserve layout identity across the grid."
+                    "Derive six coherent directional views (northwest, north, "
+                    "northeast, southwest, south, southeast) from these approved "
+                    "location-node details; preserve layout identity across the "
+                    "21:9 2x3 tour grid."
                     if not spatial_active or graph.spatial_world.status == "failed"
-                    else "Preserve the supplied Spatial3D construct across all nine views."
+                    else "Preserve the supplied Spatial3D construct across all six "
+                    "21:9 2x3 tour cells."
                 )
             )
             location_seed = {
                 **location_seed,
                 "description": location.description or "",
             }
-            # Northstar spatial-off: only graph-owned sub-locations receive
-            # base-conditioned 3x3 photo-tour grids. Spatial-on receives one
-            # root 21:9 / 2x3 previs-conditioned tour.
+            # Northstar (Morpheuswire.io.md location_reference_handler):
+            # spatial-off → main location base still only; graph-owned
+            # sublocations get base-conditioned 21:9 / 2×3 photo-tour grids.
+            # spatial-on → root 21:9 / 2×3 previs-conditioned tour.
+            space_kind = str(getattr(location, "space_kind", "") or "").strip().lower()
+            if space_kind not in {"interior", "exterior"}:
+                space_kind = "interior"
             grid_jobs: list[tuple[str, str]] = (
-                [
-                    (
-                        "",
-                        str(getattr(location, "space_kind", "") or "").strip().lower()
-                        if str(getattr(location, "space_kind", "") or "").strip().lower()
-                        in {"interior", "exterior"}
-                        else "interior",
-                    )
-                ]
+                [("", space_kind)]
                 if is_sublocation
                 else (
-                    [
-                        (
-                            "",
-                            (
-                            "spatial_tour_2x3"
-                            ),
-                        )
-                    ]
+                    [("", "spatial_tour_2x3")]
                     if spatial_active
                     else []
                 )
