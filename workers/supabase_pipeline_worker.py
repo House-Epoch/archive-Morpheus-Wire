@@ -2121,6 +2121,18 @@ _PHASE_6_VIDEO_BLOCKED_EXIT_CODE = 43
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _LOG_PREFIX_RE = re.compile(r"^\s*\[\d{2}:\d{2}:\d{2}\]\s*")
+# A Python traceback's final exception line, e.g. ``ValueError: bad``,
+# ``RuntimeError: ...`` or a fully-qualified
+# ``pipeline.ensemble.spend.SpendAuthorizationError: ...``. Anchored at
+# column 0 (traceback frames are indented; the exception line is not) so it
+# survives even when the exception message is a multi-line dict/JSON whose
+# last physical line is a bare ``}``.
+_EXCEPTION_LINE_RE = re.compile(
+    r"^(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception)(?::|\b)"
+)
+# Lines carrying no diagnostic text — only closing brackets/quotes/commas
+# (the tail of a pretty-printed dict/JSON). Never a useful one-line summary.
+_STRUCTURAL_ONLY_RE = re.compile(r"^[\s)\]}\"',]*$")
 
 
 def _last_stderr_line_summary(
@@ -2170,11 +2182,24 @@ def _last_stderr_line_summary(
             if any(line.startswith(p) for p in diagnostic_prefixes):
                 return line[:240]
 
+    # Pass 1b: the traceback's final exception line (`RuntimeError: ...`,
+    # `pipeline.ensemble.spend.SpendAuthorizationError: ...`). Scanned before
+    # the generic last-line passes so a multi-line exception message (a
+    # pretty-printed dict/JSON ending in a bare `}`) surfaces the exception
+    # sentence instead of the structural `}` tail.
+    for stream in streams:
+        for raw in reversed(stream):
+            line = _clean(raw)
+            if _EXCEPTION_LINE_RE.match(line):
+                return line[:240]
+
     # Pass 2: last non-noise line from stderr.
     if stderr_tail:
         for raw in reversed(stderr_tail[-40:]):
             line = _clean(raw)
             if not line.strip():
+                continue
+            if _STRUCTURAL_ONLY_RE.match(line):
                 continue
             if any(line.startswith(p) for p in skip_prefixes):
                 continue
@@ -2187,6 +2212,8 @@ def _last_stderr_line_summary(
         for raw in reversed(stdout_tail[-40:]):
             line = _clean(raw)
             if not line.strip():
+                continue
+            if _STRUCTURAL_ONLY_RE.match(line):
                 continue
             if any(line.startswith(p) for p in skip_prefixes):
                 continue

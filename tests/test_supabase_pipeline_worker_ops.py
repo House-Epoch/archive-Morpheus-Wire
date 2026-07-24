@@ -267,3 +267,46 @@ async def test_hosted_stage2_begin_uses_atomic_rpc_and_content_input_hash(
     assert first["run_id"] == job_id
     assert all(name == "morpheuswire_begin_stage" for name, _ in persistence.calls)
     assert first_hash != second_hash
+
+
+def test_last_stderr_line_summary_surfaces_exception_over_structural_tail() -> None:
+    """A multi-line exception message (a pretty-printed dict) must not degrade
+    the failure summary to the traceback's bare closing `}`.
+
+    Reproduces the live phase-5/6 jobs whose stored message was just `}`.
+    """
+    stderr = [
+        "Traceback (most recent call last):",
+        '  File "run_pipeline.py", line 812, in main',
+        "    raise RuntimeError(...)",
+        "RuntimeError: Frame cam previs incomplete: {'ok': False,",
+        "  'missing_before': 53,",
+        "  'width': 1920}",
+        "}",
+    ]
+
+    summary = worker._last_stderr_line_summary(stderr, [])
+
+    assert summary.startswith("RuntimeError: Frame cam previs incomplete")
+    assert summary != "}"
+
+
+def test_last_stderr_line_summary_matches_fully_qualified_exception() -> None:
+    stderr = [
+        "  File \"spend.py\", line 610, in bind",
+        "pipeline.ensemble.spend.SpendAuthorizationError: frames media plan $85.50 exceeds the ceiling",
+        "}",
+    ]
+
+    summary = worker._last_stderr_line_summary(stderr, [])
+
+    assert summary.startswith("pipeline.ensemble.spend.SpendAuthorizationError:")
+
+
+def test_last_stderr_line_summary_prefers_fail_prefix_from_stdout() -> None:
+    summary = worker._last_stderr_line_summary(
+        ["  some noisy stderr frame"],
+        ["FAIL: Hermetic Manifest output failed the manifest syntax gate"],
+    )
+
+    assert summary == "FAIL: Hermetic Manifest output failed the manifest syntax gate"
