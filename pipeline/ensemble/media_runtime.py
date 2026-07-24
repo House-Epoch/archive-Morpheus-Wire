@@ -1847,6 +1847,42 @@ class EnsembleMediaRuntime:
                 )
                 # Defer Storage push until after grid stamps — publishing here
                 # replaces pipeline.graph and would detach further mutations.
+
+            if not is_sublocation:
+                # Northstar location_reference_handler, non-spatial branch:
+                #   1. main-location primary still -> locations/primary/{id}.png
+                #   2. graph-owned SUB-location 2x3 tour grids, conditioned on
+                #      that base plate.
+                # A main location's deliverable is the single base plate; the
+                # tour belongs to its sublocations, and per the Story Atom graph
+                # a main location always has at least one. Rendering a root grid
+                # too (justified in-code as "so Studio NW-SE cells fill") cost a
+                # grid plus six crops per root -- 21 extra renders on a 3-root
+                # project measured on railway-dev 2026-07-24 -- and put a 2x3
+                # grid on the main card that looked identical to the sublocation
+                # grids stacked beneath it.
+                if not base_path.is_file():
+                    report.failures.append(f"location:{location.location_id}")
+                    if progress:
+                        progress.finish(
+                            kind="location",
+                            item_id=location.location_id,
+                            status="failed",
+                            error_type="empty_output",
+                        )
+                    continue
+                base_rel = self._rel(base_path)
+                report.rendered.append(base_rel)
+                self._publish_live_media(base_rel)
+                if progress:
+                    progress.finish(
+                        kind="location",
+                        item_id=location.location_id,
+                        status="succeeded",
+                        path=base_rel,
+                    )
+                continue
+
             if is_sublocation and parent_location is not None:
                 location_seed = {
                     **location_seed,

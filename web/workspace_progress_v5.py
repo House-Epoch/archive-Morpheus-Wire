@@ -114,11 +114,18 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
     def _location_has_reference(item: dict[str, Any]) -> bool:
         """True when location identity media is present for gate readiness.
 
-        Prefer camera_views.asset_path (walkthrough cells). Fall back to
-        spatial.grid_artifact_ids — MediaRuntime stamps the grid there even
-        when camera_views was empty (common after spatial degrade without
-        descriptive views surviving hydrate).
+        A MAIN location's deliverable is its single base plate
+        (locations/primary/{id}.png, stamped as uploaded_base_identity) -- per
+        the northstar location_reference_handler, the 2x3 tour grids belong to
+        its sublocations. Checking only camera_views / grid_artifact_ids would
+        pin every project at generating_references once roots stopped rendering
+        a redundant grid of their own.
+
+        The camera_views and grid_artifact_ids paths remain for sublocations
+        and for legacy graphs whose roots still carry a grid.
         """
+        if str(item.get("uploaded_base_identity") or "").strip():
+            return True
         views = item.get("camera_views") or []
         if views and all(str(view.get("asset_path") or "").strip() for view in views):
             return True
@@ -128,6 +135,14 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
 
     location_refs = bool(locations) and all(
         _location_has_reference(item) for item in locations if isinstance(item, dict)
+    )
+    # Sublocations carry the 2x3 tour grids, which are the actual location
+    # reference imagery. Roots now satisfy the check with their base plate
+    # alone, so without this the references gate would open on establishing
+    # stills while every tour was still missing.
+    sublocations = [item for item in (graph.get("sublocations") or []) if isinstance(item, dict)]
+    location_refs = location_refs and all(
+        _location_has_reference(item) for item in sublocations
     )
     # MediaRuntime.render_references() renders prop references too and
     # back-fills states[0].reference_artifact_ids (media_runtime.py), so the
@@ -207,22 +222,31 @@ def _lane_counts(graph: dict[str, Any], status: str) -> tuple[str, int, int] | N
     if status == "generating_references":
         cast = graph.get("cast") or []
         locations = [item for item in (graph.get("locations") or []) if isinstance(item, dict)]
+        sublocations = [
+            item for item in (graph.get("sublocations") or []) if isinstance(item, dict)
+        ]
         props = [item for item in (graph.get("props") or []) if item.get("states")]
-        expected = len(cast) + len(locations) + len(props)
+        expected = len(cast) + len(locations) + len(sublocations) + len(props)
         if not expected:
             return None
+
+        def _location_done(item: dict[str, Any]) -> bool:
+            # Mirrors _location_has_reference: a root is done on its base plate,
+            # a sublocation on its tour grid / stamped cells.
+            if str(item.get("uploaded_base_identity") or "").strip():
+                return True
+            views = item.get("camera_views") or []
+            if views and all(str(view.get("asset_path") or "").strip() for view in views):
+                return True
+            spatial = item.get("spatial") if isinstance(item.get("spatial"), dict) else {}
+            return any(str(path or "").strip() for path in (spatial.get("grid_artifact_ids") or []))
+
         done = 0
         for item in cast:
             if (item.get("states") or [{}])[0].get("reference_artifact_ids"):
                 done += 1
-        for item in locations:
-            views = item.get("camera_views") or []
-            if views and all(str(view.get("asset_path") or "").strip() for view in views):
-                done += 1
-                continue
-            spatial = item.get("spatial") if isinstance(item.get("spatial"), dict) else {}
-            if any(str(path or "").strip() for path in (spatial.get("grid_artifact_ids") or [])):
-                done += 1
+        done += sum(1 for item in locations if _location_done(item))
+        done += sum(1 for item in sublocations if _location_done(item))
         for item in props:
             if (item.get("states") or [{}])[0].get("reference_artifact_ids"):
                 done += 1
