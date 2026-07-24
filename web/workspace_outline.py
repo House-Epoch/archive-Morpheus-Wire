@@ -10,7 +10,7 @@ from typing import Any
 from web.workspace_graph_data import load_workspace_graph_data as _graph_data
 from web.workspace_graph_v5 import direct_outline_scenes
 from web.workspace_state import load_json, read_text
-from web.workspace_dialogue import _frame_dialogue_records_from_graph
+from web.workspace_dialogue import _frame_dialogue_records_from_graph, dedupe_dialogue_records
 from web.workspace_utils import _graph_registry, _safe_int
 
 _NARRATIVE_ID_RE = re.compile(r"^nar_[a-z0-9_]+$", re.IGNORECASE)
@@ -1008,7 +1008,16 @@ def _build_outline_sections(
             cast_ids = frame.get("cast") if isinstance(frame.get("cast"), list) else []
             prop_ids = frame.get("props") if isinstance(frame.get("props"), list) else []
             dialogue = str(frame.get("dialogue") or "").strip()
-            dialogue_lines = frame.get("dialogueLines") if isinstance(frame.get("dialogueLines"), list) else []
+            dialogue_lines = dedupe_dialogue_records(
+                frame.get("dialogueLines") if isinstance(frame.get("dialogueLines"), list) else []
+            )
+            # Prefer structured lines for the collapsed dialogue field so Script
+            # cards do not re-parse a joined speaker string into extra turns.
+            if dialogue_lines:
+                first = dialogue_lines[0]
+                dialogue = str(
+                    first.get("line") or first.get("text") or first.get("dialogue") or dialogue
+                ).strip()
             beat_items.append({
                 "id": frame_id,
                 "sceneId": scene_id,
@@ -1043,7 +1052,7 @@ def _build_outline_sections(
                 "cast": cast_ids,
                 "castVariants": frame.get("castVariants") if isinstance(frame.get("castVariants"), dict) else {},
                 "props": prop_ids,
-                "hasDialogue": bool(frame.get("hasDialogue")),
+                "hasDialogue": bool(dialogue_lines) or bool(frame.get("hasDialogue")),
                 "dialogue": dialogue if dialogue.lower() not in {"none", "false", "0", "no"} else "",
                 "dialogueLines": dialogue_lines,
                 "blocking": frame.get("blocking") or "",

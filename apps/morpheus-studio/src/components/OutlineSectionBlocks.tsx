@@ -128,9 +128,28 @@ function renderItem(
   const beatDescription =
     beatShotDescription ||
     textValue(item.description);
+  // Prefer structured dialogueLines; free-text item.dialogue is often a
+  // collapsed copy of the first structured line and would double-paint.
+  const structuredDialogue = Array.isArray(item.dialogueLines)
+    ? (item.dialogueLines as Array<Record<string, unknown>>)
+        .map((line) => {
+          const speaker = textValue(line.speaker) || textValue(line.character);
+          const text =
+            textValue(line.line) || textValue(line.text) || textValue(line.dialogue);
+          if (!text) return '';
+          return [speaker, text].filter(Boolean).join(': ');
+        })
+        .filter(Boolean)
+        // de-dupe speaker:text within the beat card
+        .filter((value, index, all) => all.findIndex((other) => other.toLowerCase() === value.toLowerCase()) === index)
+        .join(' ')
+    : '';
   const beatDialogue =
+    structuredDialogue ||
     fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
-    textValue(item.dialogue);
+    (Array.isArray(item.dialogueLines) && item.dialogueLines.length > 0
+      ? ''
+      : textValue(item.dialogue));
   const beatShotTypeTag = textValue(item.shotTypeTag);
   const beatShot = beatShotTypeTag && beatShotTypeTag !== beatShotDescription
     ? beatShotTypeTag
