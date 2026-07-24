@@ -1344,7 +1344,15 @@ export function DetailPanel() {
   void renderLocationGrid;
 
   const renderLocationMainCard = (entity: Location, index = 0) => {
-    const baseUrl = entity.thumbnailUrl || entity.imageUrl || entity.locationGrid?.primary?.imageUrl || null;
+    // Prefer the photographic tour grid composite over a plain base plate so
+    // the Locations tab shows the single generated grid sheet when present.
+    const grid = entity.locationGrid;
+    const gridCompositeUrl =
+      (grid?.grids?.interior?.available && grid.grids.interior.imageUrl) ||
+      (grid?.grids?.exterior?.available && grid.grids.exterior.imageUrl) ||
+      (grid?.primary?.available && grid.primary.imageUrl) ||
+      null;
+    const baseUrl = gridCompositeUrl || entity.thumbnailUrl || entity.imageUrl || null;
     const selected = isItemSelected(entity.id);
     const dragOver = dragState.isDragging && dragState.entityId === entity.id;
     const description = entityCardDescription(entity);
@@ -1352,7 +1360,7 @@ export function DetailPanel() {
       id: `${entity.id}:main`,
       name: entity.name,
       imageUrl: baseUrl,
-      subtitle: 'Main location reference',
+      subtitle: gridCompositeUrl ? 'Main location tour grid' : 'Main location reference',
     };
     return (
       <div
@@ -1414,47 +1422,110 @@ export function DetailPanel() {
   const renderSublocationGrid = (entity: Location, index = 0) => {
     const artifact = entity.locationGrid;
     const cells = artifact?.cells || [];
-    const fallbackImages = [
-      artifact?.grids?.interior?.imageUrl,
-      artifact?.grids?.exterior?.imageUrl,
-      artifact?.primary?.imageUrl,
-    ].filter(Boolean) as string[];
-    const slots = cells.length > 0
-      ? cells
-      : Array.from({ length: 6 }, (_, slot) => ({
-          key: `view-${slot + 1}`,
-          label: `View ${slot + 1}`,
-          imageUrl: fallbackImages[slot] || null,
-          available: Boolean(fallbackImages[slot]),
-        }));
-    const lightboxItems = slots
-      .filter((cell) => Boolean(cell.available && cell.imageUrl))
-      .map((cell) => ({
+    // Northstar: one generative tour grid is the identity plate for the
+    // sublocation; cells are mechanical crops for frame.camera_facing_direction.
+    // Prefer the full composite sheet as the hero — never invent empty cell
+    // placeholders when no grid has been rendered yet.
+    const gridCompositeUrl =
+      (artifact?.grids?.interior?.available && artifact.grids.interior.imageUrl) ||
+      (artifact?.grids?.exterior?.available && artifact.grids.exterior.imageUrl) ||
+      (artifact?.primary?.available && artifact.primary.imageUrl) ||
+      entity.thumbnailUrl ||
+      entity.imageUrl ||
+      null;
+    const availableCells = cells.filter((cell) => Boolean(cell.available && cell.imageUrl));
+    const lightboxItems: LightboxItem[] = [
+      ...(gridCompositeUrl
+        ? [{
+            id: `${entity.id}:grid-composite`,
+            name: `${entity.name} — location grid`,
+            imageUrl: gridCompositeUrl,
+            subtitle: 'Sublocation tour grid (source plate)',
+          }]
+        : []),
+      ...availableCells.map((cell) => ({
         id: `${entity.id}:${cell.key}`,
         name: `${entity.name} · ${cell.label}`,
         imageUrl: cell.imageUrl,
-        subtitle: 'Sublocation reference',
-      }));
+        subtitle: `View cell · ${cell.label}`,
+      })),
+    ];
+    const openComposite = () => {
+      if (!gridCompositeUrl) return;
+      openLightbox(lightboxItems, 0);
+    };
     return (
       <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
-        <h3>{entity.name}</h3>
-        <div className="location-sublocation-grid">
-          {slots.slice(0, 6).map((cell, cellIndex) => {
-            const available = Boolean(cell.available && cell.imageUrl);
-            const lightboxIndex = lightboxItems.findIndex((item) => item.id === `${entity.id}:${cell.key}`);
-            return (
-              <button
-                type="button"
-                key={cell.key}
-                className={`location-sublocation-cell ${available ? 'is-available' : 'is-pending'}`.trim()}
-                disabled={!available}
-                onClick={() => (lightboxIndex >= 0 ? openLightbox(lightboxItems, lightboxIndex) : undefined)}
-              >
-                {available ? <OverflowMediaImage src={cell.imageUrl} alt={`${entity.name} · ${cell.label}`} eager={index * 6 + cellIndex < CARD_PRELOAD_LIMIT} /> : <MapPin size={18} />}
-              </button>
-            );
-          })}
+        <div className="location-sublocation-header">
+          <h3>{entity.name}</h3>
+          {artifact?.status ? (
+            <span className={`location-grid-status is-${artifact.status}`}>{artifact.status}</span>
+          ) : null}
+          {artifact?.mode ? (
+            <span className="location-sublocation-tag">{String(artifact.mode).replace(/_/g, ' ')}</span>
+          ) : (
+            <span className="location-sublocation-tag">Sub-location</span>
+          )}
         </div>
+
+        {/* Hero: original single grid image for this sublocation */}
+        <button
+          type="button"
+          className={`location-sublocation-composite ${gridCompositeUrl ? 'is-available' : 'is-pending'}`.trim()}
+          data-testid={`location-sublocation-grid-${entity.id}`}
+          disabled={!gridCompositeUrl}
+          onClick={gridCompositeUrl ? openComposite : undefined}
+          aria-label={gridCompositeUrl ? `Preview ${entity.name} location grid` : `${entity.name} grid pending`}
+        >
+          <span className="location-grid-stage-label">Location grid</span>
+          {gridCompositeUrl ? (
+            <OverflowMediaImage
+              src={gridCompositeUrl}
+              alt={`${entity.name} — location grid`}
+              eager={index < CARD_PRELOAD_LIMIT}
+            />
+          ) : (
+            <div className="location-cardinal-cell-pending">
+              <MapPin size={18} />
+              <span>Grid pending</span>
+            </div>
+          )}
+        </button>
+
+        {/* Dissected / labeled cells for camera_facing_direction selection */}
+        {cells.length > 0 ? (
+          <div
+            className={`location-sublocation-grid location-view-grid ${artifact?.mode === 'cardinal_2x2' ? 'is-cardinal' : ''}`.trim()}
+            data-testid={`location-sublocation-cells-${entity.id}`}
+          >
+            {cells.map((cell, cellIndex) => {
+              const available = Boolean(cell.available && cell.imageUrl);
+              const lightboxIndex = lightboxItems.findIndex((item) => item.id === `${entity.id}:${cell.key}`);
+              return (
+                <button
+                  type="button"
+                  key={cell.key}
+                  className={`location-sublocation-cell ${available ? 'is-available' : 'is-pending'}`.trim()}
+                  data-testid={`location-sublocation-cell-${entity.id}-${cell.key}`}
+                  disabled={!available}
+                  onClick={() => (lightboxIndex >= 0 ? openLightbox(lightboxItems, lightboxIndex) : undefined)}
+                  aria-label={available ? `${entity.name} · ${cell.label}` : `${cell.label} pending`}
+                >
+                  <span className="location-cardinal-cell-label">{cell.label}</span>
+                  {available ? (
+                    <OverflowMediaImage
+                      src={cell.imageUrl}
+                      alt={`${entity.name} · ${cell.label}`}
+                      eager={index * 9 + cellIndex < CARD_PRELOAD_LIMIT}
+                    />
+                  ) : (
+                    <MapPin size={18} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
       </section>
     );
   };
