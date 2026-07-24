@@ -11,11 +11,16 @@ from web.routes.workers import WorkerRouteDependencies, create_worker_router
 
 
 class FakeEventsPersistence:
-    def __init__(self, row: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        row: dict[str, Any] | None = None,
+        job_row: dict[str, Any] | None = None,
+    ) -> None:
         self.row = row or {
             "id": "evt-1",
             "details": {"correlation_id": "corr-1", "trace_id": "trace-1"},
         }
+        self.job_row = job_row
         self.updated_payload: dict[str, Any] | None = None
         self.appended_events: list[dict[str, Any]] = []
 
@@ -26,6 +31,8 @@ class FakeEventsPersistence:
         return [self.row | {"filters": filters}]
 
     async def get_pipeline_job(self, _project_id: str, _worker_id: str) -> dict[str, Any]:
+        if self.job_row is not None:
+            return self.job_row
         return {
             "status": "error",
             "payload": {"dead_lettered": True, "failure_cause": "timeout", "attempt_count": 3},
@@ -220,6 +227,38 @@ def test_heal_clear_failure_and_retry_queue_routes(tmp_path: Path) -> None:
     assert retry_response.status_code == 200
     assert retry_response.json() == {"id": "worker-a", "targetPhase": 3, "status": "queued"}
     assert ("spawn", ("worker-a", 3, {"display_name": "worker-a:3"})) in calls
+
+
+def test_clear_failure_unwedges_a_stuck_cancel_requested_row(tmp_path: Path) -> None:
+    # A row cancelled before any worker claimed it used to 409 here (only
+    # dead-lettered / error rows were accepted), leaving the job key unusable.
+    events = FakeEventsPersistence(
+        job_row={
+            "status": "cancel_requested",
+            "payload": {
+                "cancelRequested": True,
+                "cancel_finalized_reason": "unclaimed_queued_cancel",
+                "worker_origin": "deploy",
+            },
+            "progress": 0,
+            "active_phase": 6,
+            "target_phase": 6,
+            "result": {},
+            "worker_name": "",
+        }
+    )
+    client = _client_for(tmp_path / "project-a", events_persistence=events)
+
+    response = client.post("/api/projects/project-a/workers/video_generation/clear-failure")
+
+    assert response.status_code == 200
+    assert response.json()["priorStatus"] == "cancel_requested"
+    assert events.updated_payload is not None
+    assert events.updated_payload["status"] == "error"
+    assert events.updated_payload["cancel_requested"] is False
+    assert "cancelRequested" not in events.updated_payload["payload"]
+    assert "cancel_finalized_reason" not in events.updated_payload["payload"]
+    assert events.updated_payload["payload"]["worker_origin"] == "deploy"
 
 
 def test_phase6_retry_forces_clip_regeneration(tmp_path: Path) -> None:

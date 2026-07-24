@@ -256,8 +256,31 @@ def workspace_state_with_user_project_row(
 
 
 def project_cover_url(project_id: str, cover_path: Path) -> str | None:
+    """Bridge cover URL, without requiring the PNG on THIS pod's disk.
+
+    The worker renders the cover on its own pod and syncs it to Supabase
+    Storage; the web pod normally only hydrates the scaffold, so the local
+    reports/project_cover.png usually does not exist here. Gating the URL on
+    that local file meant a cover that existed in Storage never reached the
+    dashboard -- observed live on railway-dev 2026-07-24, where
+    reports/project_cover.png was present in the asset index (80KB) while
+    user_projects.cover_image_url stayed NULL and the card rendered the
+    "Cover art / Coming soon" placeholder.
+
+    GET /bridge/projects/{id}/cover already resolves Storage first and returns
+    204 when there is genuinely no cover, so emitting the URL on the strength
+    of the cover sidecar is safe and self-healing. We still require SOME local
+    evidence of a cover (the PNG or its meta sidecar) so projects that have
+    never produced one do not trigger a pointless request per dashboard card.
+    """
     if cover_path.exists():
         return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
+    # Cover sidecars are small and hydrate with the scaffold even when the PNG
+    # itself stays remote; use one as the cache-busting version token.
+    for sidecar_name in ("project_cover_meta.json", "project_cover_summary.md"):
+        sidecar = cover_path.parent / sidecar_name
+        if sidecar.exists():
+            return f"/bridge/projects/{project_id}/cover?v={sidecar.stat().st_mtime_ns}"
     return None
 
 

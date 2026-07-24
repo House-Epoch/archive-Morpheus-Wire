@@ -23,12 +23,19 @@ async def bridge_cancel_project_jobs(
     owner_user_id = str(user.get("id") or "")
     await deps.resolve_authorized_project_dir(owner_user_id, project_id)
 
-    rows = await deps.supabase_rest_write(
+    # Split the PATCH by claim state. A `running` row must go through the
+    # `cancel_requested` request status so its owning worker observes the flag
+    # and stops the subprocess it spawned. A `queued` row has no owner, and
+    # nothing would ever transition it out of `cancel_requested` (the claim RPC
+    # filters `cancel_requested = false`), so park it in the terminal cancelled
+    # shape — status='error' + cancel_requested=True — which /retry and
+    # /clear-failure accept.
+    running_rows = await deps.supabase_rest_write(
         "PATCH",
         "morpheuswire_pipeline_jobs",
         params={
             "project_id": f"eq.{project_id}",
-            "status": "in.(queued,running)",
+            "status": "eq.running",
         },
         body={
             "status": "cancel_requested",
@@ -36,7 +43,23 @@ async def bridge_cancel_project_jobs(
             "message": "Cancellation requested from bridge fallback",
         },
     )
-    cancelled_ids = [str(row.get("job_key") or row.get("id") or "") for row in rows]
+    queued_rows = await deps.supabase_rest_write(
+        "PATCH",
+        "morpheuswire_pipeline_jobs",
+        params={
+            "project_id": f"eq.{project_id}",
+            "status": "eq.queued",
+        },
+        body={
+            "status": "error",
+            "cancel_requested": True,
+            "message": "Cancelled from bridge fallback before a worker claimed the job",
+        },
+    )
+    cancelled_ids = [
+        str(row.get("job_key") or row.get("id") or "")
+        for row in [*running_rows, *queued_rows]
+    ]
     return {"cancelled": cancelled_ids, "count": len(cancelled_ids)}
 
 

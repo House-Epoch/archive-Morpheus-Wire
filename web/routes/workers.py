@@ -249,8 +249,15 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         status = str(row.get("status") or "").strip().lower()
         is_dead_lettered = bool(payload.get("dead_lettered"))
         is_error = status == "error"
+        # Operator escape hatch for a wedged cancel. `cancel_requested` is a
+        # request addressed to a worker; if the row was cancelled before any
+        # claim (or its worker died mid-cancel) nothing transitions it out and
+        # the job key stays unusable for the project. The worker-side sweeper
+        # (repair_wedged_cancel_requested_jobs) finalizes these on its own
+        # cadence, but an operator should not have to wait for it.
+        is_wedged_cancel = status == "cancel_requested"
 
-        if not is_dead_lettered and not is_error:
+        if not is_dead_lettered and not is_error and not is_wedged_cancel:
             raise HTTPException(
                 status_code=409,
                 detail={
@@ -259,7 +266,8 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     "status": status,
                     "message": (
                         f"Worker '{worker_id}' has status '{status}' - "
-                        "clear-failure only applies to failed / dead-lettered rows."
+                        "clear-failure only applies to failed / dead-lettered / "
+                        "stuck-cancel rows."
                     ),
                 },
             )
@@ -286,6 +294,18 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 "required_worker_revision",
                 "stale_worker_revision",
                 "stale_revision_released_at",
+                # Cancel bookkeeping. Left in place, a cleared row keeps
+                # rendering as "Paused by user" and the next run inherits a
+                # cancel marker it never asked for.
+                "cancelRequested",
+                "cancelled_at",
+                "cancelled_by",
+                "cancel_finalized_at",
+                "cancel_finalized_by",
+                "cancel_finalized_reason",
+                "cancel_prior_worker_name",
+                "cancel_prior_updated_at",
+                "cancel_wedged_age_seconds",
             }
         }
         if prior_failure_cause:
@@ -352,6 +372,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             "jobKey": worker_id,
             "projectId": project_id,
             "status": str(updated.get("status") or "error"),
+            "priorStatus": status,
             "priorAttemptCount": prior_attempt_count,
             "priorFailureCause": prior_failure_cause,
             "deadLetteredCleared": is_dead_lettered,

@@ -73,9 +73,68 @@ def test_project_websocket_sends_initial_workspace_snapshot(tmp_path: Path) -> N
                 "data": {"id": "project-a", "title": "Project A"},
             }
 
-    assert calls[:3] == [
+    # The connection establishes context, then the shared per-project feed
+    # establishes its own (it runs in its own task and does not inherit the
+    # connection's ContextVar), and the snapshot is read by the feed.
+    assert calls[:2] == [
         ("ensure", "project-a"),
         ("set_context", "project-a"),
-        ("workspace_snapshot", "project-a"),
     ]
+    assert ("workspace_snapshot", "project-a") in calls
     assert ("reset_context", True) in calls
+
+
+def test_concurrent_clients_share_one_project_feed(tmp_path: Path) -> None:
+    """Two sockets on the same project must not double the Supabase polling.
+
+    Each client used to run its own 1s worker poll and 5s snapshot poll, so
+    N clients meant N times the queue queries -- the pool exhaustion that took
+    the web pod down on railway-dev 2026-07-24.
+    """
+    poll_counts = {"snapshot": 0, "workers": 0}
+
+    async def ensure_project_dir(project_id: str) -> Path:
+        return tmp_path / project_id
+
+    async def workspace_snapshot(project_id: str) -> dict[str, Any]:
+        poll_counts["snapshot"] += 1
+        return {
+            "project": {"id": project_id, "title": "Project A"},
+            "workers": [{"id": "worker-1", "status": "running"}],
+            "frames": [],
+        }
+
+    async def project_workers_payload(project_id: str) -> list[dict[str, Any]]:
+        poll_counts["workers"] += 1
+        return [{"id": "worker-1", "status": "running"}]
+
+    app = FastAPI()
+    app.include_router(
+        create_project_ws_router(
+            ProjectWebSocketDependencies(
+                ensure_project_dir=ensure_project_dir,
+                set_project_context=lambda _dir: object(),
+                reset_project_context=lambda _token: None,
+                log=lambda *_args, **_kwargs: None,
+                workspace_snapshot=workspace_snapshot,
+                project_workers_payload=project_workers_payload,
+                get_project_asset_revision=lambda: 1,
+                get_project_asset_event=lambda: None,
+            )
+        )
+    )
+
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws/projects/project-a") as first:
+            assert first.receive_json()["type"] == "connected"
+            for _ in range(3):
+                first.receive_json()
+            after_first = poll_counts["snapshot"]
+
+            with client.websocket_connect("/ws/projects/project-a") as second:
+                assert second.receive_json()["type"] == "connected"
+                for _ in range(3):
+                    second.receive_json()
+                # The second client is served entirely from the shared feed's
+                # cached snapshot -- attaching it must not trigger a new poll.
+                assert poll_counts["snapshot"] == after_first

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatEtaCompact,
   isOutlineJobPending,
   outlineWaitLabel,
   progressButtonState,
+  progressDetailLabels,
   progressWaveForStatus,
   scriptWaitLabel,
   scriptWaitMinutesForProjectSize,
@@ -42,10 +44,11 @@ describe('progressButtonState', () => {
     expect(state.wave).toBe('outlining');
     expect(state.label).toBe('outlining');
     expect(state.fillPercent).toBe(35);
+    expect(state.indeterminate).toBe(false);
     expect(state.transport).toBeNull();
   });
 
-  it('soft-floors outline fill on cold project start with no measured progress', () => {
+  it('reports a true zero (never a fabricated floor) on cold project start', () => {
     const state = progressButtonState({
       status: 'generating_assets',
       projectProgress: 0,
@@ -53,10 +56,25 @@ describe('progressButtonState', () => {
     });
     expect(state.mode).toBe('progress');
     expect(state.wave).toBe('outlining');
-    expect(state.fillPercent).toBe(8);
+    expect(state.fillPercent).toBe(0);
+    // The button still reads as "started" — via motion, not a fake number.
+    expect(state.indeterminate).toBe(true);
   });
 
-  it('soft-floors outlining when workers are active before status flips', () => {
+  it('marks queued work with no measured progress as indeterminate', () => {
+    const state = progressButtonState({
+      status: 'onboarding',
+      projectProgress: 0,
+      workerProgress: 0,
+      hasActiveWorkers: true,
+    });
+    expect(state.mode).toBe('progress');
+    expect(state.wave).toBe('outlining');
+    expect(state.fillPercent).toBe(0);
+    expect(state.indeterminate).toBe(true);
+  });
+
+  it('drops the indeterminate treatment as soon as real progress arrives', () => {
     const state = progressButtonState({
       status: 'onboarding',
       projectProgress: 0,
@@ -66,6 +84,15 @@ describe('progressButtonState', () => {
     expect(state.mode).toBe('progress');
     expect(state.wave).toBe('outlining');
     expect(state.fillPercent).toBe(5);
+    expect(state.indeterminate).toBe(false);
+  });
+
+  it('never marks review / export states as indeterminate', () => {
+    expect(progressButtonState({ status: 'video_review' }).indeterminate).toBe(false);
+    expect(progressButtonState({ status: 'complete' }).indeterminate).toBe(false);
+    expect(
+      progressButtonState({ status: 'generating_frames', hasFailed: true }).indeterminate,
+    ).toBe(false);
   });
 
   it('uses the higher of worker and project progress', () => {
@@ -149,6 +176,20 @@ describe('progressButtonState', () => {
     expect(state.transport).toBe('paused');
     expect(state.fillPercent).toBe(62);
     expect(state.label).toBe('framing');
+    expect(state.indeterminate).toBe(false);
+  });
+
+  it('keeps a paused stage at its real fill, even at zero', () => {
+    const state = progressButtonState({
+      status: 'generating_video',
+      projectProgress: 0,
+      workerProgress: 0,
+      isPaused: true,
+    });
+    expect(state.fillPercent).toBe(0);
+    expect(state.transport).toBe('paused');
+    // Paused is not "waiting for a first report" — no motion treatment.
+    expect(state.indeterminate).toBe(false);
   });
 
   it('does not offer transport on scripting generation', () => {
@@ -159,6 +200,66 @@ describe('progressButtonState', () => {
     expect(state.mode).toBe('progress');
     expect(state.wave).toBe('scripting');
     expect(state.transport).toBeNull();
+  });
+});
+
+describe('progressDetailLabels', () => {
+  it('renders the backend sub-counter as "17/26 frames"', () => {
+    expect(
+      progressDetailLabels({
+        subProgress: { kind: 'frames_composed', done: 17, expected: 26 },
+        etaSeconds: null,
+      }),
+    ).toEqual({ counter: '17/26 frames', eta: null });
+  });
+
+  it('maps every known enumerable kind onto operator vocabulary', () => {
+    const kinds = [
+      ['scenes_written', 'scenes'],
+      ['frame_contracts', 'frame contracts'],
+      ['reference_entities', 'references'],
+      ['frames_composed', 'frames'],
+      ['clips_rendered', 'clips'],
+      ['future_kind', 'future kind'],
+    ] as const;
+    for (const [kind, label] of kinds) {
+      expect(
+        progressDetailLabels({ subProgress: { kind, done: 1, expected: 2 } }).counter,
+      ).toBe(`1/2 ${label}`);
+    }
+  });
+
+  it('renders the backend ETA compactly', () => {
+    expect(progressDetailLabels({ etaSeconds: 240 }).eta).toBe('~4m left');
+    expect(progressDetailLabels({ subProgress: null, etaSeconds: 20 }).eta).toBe('~20s left');
+    expect(formatEtaCompact(75)).toBe('~1m left');
+    expect(formatEtaCompact(3900)).toBe('~1h 5m left');
+    expect(formatEtaCompact(0)).toBeNull();
+    expect(formatEtaCompact(Number.NaN)).toBeNull();
+  });
+
+  it('returns nulls when the backend has not populated either signal', () => {
+    expect(progressDetailLabels({})).toEqual({ counter: null, eta: null });
+    expect(progressDetailLabels({ subProgress: null, etaSeconds: null })).toEqual({
+      counter: null,
+      eta: null,
+    });
+  });
+
+  it('ignores sentinel kinds and zero-expected counters', () => {
+    expect(
+      progressDetailLabels({ subProgress: { kind: 'failure', lastFailureMessage: 'boom' } })
+        .counter,
+    ).toBeNull();
+    expect(progressDetailLabels({ subProgress: { kind: 'paused' } }).counter).toBeNull();
+    expect(progressDetailLabels({ subProgress: { kind: 'stalled' } }).counter).toBeNull();
+    expect(
+      progressDetailLabels({ subProgress: { kind: 'status_unavailable' } }).counter,
+    ).toBeNull();
+    expect(
+      progressDetailLabels({ subProgress: { kind: 'frames_composed', done: 0, expected: 0 } })
+        .counter,
+    ).toBeNull();
   });
 });
 

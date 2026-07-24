@@ -702,6 +702,10 @@ export interface WorkerSubProgress {
     | 'failure'
     | 'paused'
     | 'stalled'
+    // Frontend-only sentinel: the `/workers` poll itself failed, so we have
+    // no queue state to report. NOT a failed pipeline job — see
+    // `isStatusUnavailableWorker` in components/workerActivityState.ts.
+    | 'status_unavailable'
     | string; // future-proof — allow unknown kinds to forward-compat
   done?: number;
   expected?: number;

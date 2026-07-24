@@ -175,7 +175,6 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
     setCreativityLevel,
     setCreativeConcept,
     updateProjectStatus,
-    updateProjectProgress,
     setWorkers,
   } = useMorpheusStore();
 
@@ -418,19 +417,21 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
         setCreativeConcept(savedConcept);
 
         const job = await API.skeleton.generate(currentProject.id);
+        // Seed the row the backend just created — queued at 0 until the worker
+        // claims it and reports real progress. Never invent a running % here:
+        // the first /workers poll owns status and progress from now on.
         setWorkers([
           {
             id: job.jobId,
             name: PIPELINE_WORKER_NAMES.creativeOutline,
-            status: 'running',
-            progress: 5,
+            status: 'queued',
+            progress: 0,
             message: job.message || 'Preparing the creative outline, Bible, and scene packs...',
           },
         ]);
-        // Seed status + progress before workspace hydrate so ProgressButton
-        // immediately shows "outlining" fill + ~5min wait rotation.
+        // Status only — the ProgressButton renders its "waiting" treatment for
+        // a queued job with no measured progress.
         updateProjectStatus(currentProject.id, 'generating_assets');
-        updateProjectProgress(currentProject.id, 5);
         setCurrentView('project');
       } catch (error) {
         console.error('Failed to submit onboarding:', error);

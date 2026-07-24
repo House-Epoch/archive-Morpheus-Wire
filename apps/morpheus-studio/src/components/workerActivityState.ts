@@ -51,25 +51,54 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
   return workerMap[status] ? [workerMap[status]] : [];
 }
 
+/**
+ * Synthetic id for the "we could not read the queue" placeholder row. It is
+ * not a `morpheuswire_pipeline_jobs` id, so it must never be handed to
+ * `API.workers.retry` — callers use `isStatusUnavailableWorker` to keep it
+ * out of failure/retry paths.
+ */
+export const STATUS_UNAVAILABLE_WORKER_ID = 'pipeline-queue-status';
+
+/**
+ * A `/workers` poll that failed (the sidecar answers 503 when the queue
+ * lookup errors) is a connectivity problem, not a failed pipeline job. The
+ * row below reports that distinctly so the shell can say "reconnecting"
+ * instead of flipping the ProgressButton to a red RETRY for a job id that
+ * does not exist.
+ */
 export function workerStatusUnavailable(error: unknown): WorkerStatus[] {
   const detail = error instanceof Error && error.message.trim()
     ? error.message.trim()
     : 'Pipeline queue status is unavailable.';
   return [
     {
-      id: 'pipeline-queue-status',
+      id: STATUS_UNAVAILABLE_WORKER_ID,
       name: 'Pipeline Queue',
       status: 'error',
       progress: 0,
       message: 'Pipeline queue status unavailable',
       subProgress: {
-        kind: 'failure',
+        kind: 'status_unavailable',
         retryable: false,
         lastFailureMessage: detail,
       },
       statusAsOf: new Date().toISOString(),
     },
   ];
+}
+
+/**
+ * True for the placeholder above. Genuine pipeline failures (worker rows and
+ * blocked-ledger rows) never match, so failure reporting is unaffected.
+ */
+export function isStatusUnavailableWorker(
+  worker: Pick<WorkerStatus, 'id' | 'subProgress'> | null | undefined,
+): boolean {
+  if (!worker) return false;
+  return (
+    worker.subProgress?.kind === 'status_unavailable' ||
+    worker.id === STATUS_UNAVAILABLE_WORKER_ID
+  );
 }
 
 function blockedWorker(
@@ -165,7 +194,13 @@ export function getWorkerDisplayState(
     (worker) => worker.status === 'running' || worker.status === 'idle' || worker.status === 'queued',
   );
   const completedWorkers = displayWorkers.filter((worker) => worker.status === 'complete');
-  const errorWorkers = displayWorkers.filter((worker) => worker.status === 'error');
+  // The status-poll placeholder keeps its own bucket: it is a connectivity
+  // notice, so it must not join the error headline (red "Failed" + Retry for
+  // an id the backend has never seen).
+  const statusUnavailable = displayWorkers.some((worker) => isStatusUnavailableWorker(worker));
+  const errorWorkers = displayWorkers.filter(
+    (worker) => worker.status === 'error' && !isStatusUnavailableWorker(worker),
+  );
   // Paused workers keep the strip rendered (so the user sees "Paused" +
   // Resume) but are not "active" forward-progress workers.
   const pausedWorkers = displayWorkers.filter((worker) => worker.status === 'paused');
@@ -212,27 +247,29 @@ export function getWorkerDisplayState(
   const statusLabel =
     allComplete
       ? 'Complete'
-      : primaryWorker?.status === 'running'
-        ? hasOperatorWaitReason && /preflight/i.test(primaryWorker?.message || '')
-          ? 'Waiting (preflight)'
-          : 'In progress'
-        : primaryWorker?.status === 'queued'
-          ? hasOperatorWaitReason
-            ? /revision/i.test(primaryWorker?.message || '')
-              ? 'Waiting (revision)'
-              : /preflight/i.test(primaryWorker?.message || '')
-                ? 'Waiting (preflight)'
-                : 'Waiting'
-            : (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0
-              ? 'Starting shortly'
-              : 'Waiting in queue'
-          : primaryWorker?.status === 'idle'
-            ? 'Queued'
-            : primaryWorker?.status === 'paused'
-              ? 'Paused'
-              : primaryWorker?.status === 'error'
-                ? 'Issue'
-                : 'Standby';
+      : isStatusUnavailableWorker(primaryWorker)
+        ? 'Reconnecting'
+          : primaryWorker?.status === 'running'
+            ? hasOperatorWaitReason && /preflight/i.test(primaryWorker?.message || '')
+              ? 'Waiting (preflight)'
+              : 'In progress'
+            : primaryWorker?.status === 'queued'
+              ? hasOperatorWaitReason
+                ? /revision/i.test(primaryWorker?.message || '')
+                  ? 'Waiting (revision)'
+                  : /preflight/i.test(primaryWorker?.message || '')
+                    ? 'Waiting (preflight)'
+                    : 'Waiting'
+                : (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0
+                  ? 'Starting shortly'
+                  : 'Waiting in queue'
+              : primaryWorker?.status === 'idle'
+                ? 'Queued'
+                : primaryWorker?.status === 'paused'
+                  ? 'Paused'
+                  : primaryWorker?.status === 'error'
+                    ? 'Issue'
+                    : 'Standby';
   const headline =
     allComplete
       ? 'All workers complete'
@@ -290,6 +327,9 @@ export function getWorkerDisplayState(
     headline,
     supportingMessage,
     showAsActive,
+    // True while the `/workers` poll is failing. Consumers render a
+    // connectivity notice — never a failed-job affordance.
+    statusUnavailable,
     // Flag for the overlay so it can switch to a "queue placeholder"
     // visual (no filled progress bar, pulsing copy) instead of rendering
     // a green/amber 0%→100% bar.

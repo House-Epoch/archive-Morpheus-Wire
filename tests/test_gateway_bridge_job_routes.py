@@ -23,7 +23,9 @@ def test_cancel_project_jobs_verifies_owner_and_patches_cancellable_rows() -> No
 
     async def supabase_rest_write(method: str, table: str, **kwargs: Any) -> list[dict[str, Any]]:
         calls["writes"].append((method, table, kwargs))
-        return [{"job_key": "job-a"}, {"id": "job-b"}]
+        if kwargs["params"]["status"] == "eq.running":
+            return [{"job_key": "job-a"}]
+        return [{"id": "job-b"}]
 
     deps = GatewayBridgeJobDependencies(
         require_authenticated_user=require_authenticated_user,
@@ -37,6 +39,9 @@ def test_cancel_project_jobs_verifies_owner_and_patches_cancellable_rows() -> No
     assert response.status_code == 200
     assert response.json() == {"cancelled": ["job-a", "job-b"], "count": 2}
     assert calls["resolved"] == [("user-a", "project-a")]
+    # Running rows go to the request-to-worker status so the owning worker
+    # stops its subprocess; queued rows have no owner and are finalized
+    # straight into the terminal cancelled shape instead of wedging.
     assert calls["writes"] == [
         (
             "PATCH",
@@ -44,7 +49,7 @@ def test_cancel_project_jobs_verifies_owner_and_patches_cancellable_rows() -> No
             {
                 "params": {
                     "project_id": "eq.project-a",
-                    "status": "in.(queued,running)",
+                    "status": "eq.running",
                 },
                 "body": {
                     "status": "cancel_requested",
@@ -52,5 +57,20 @@ def test_cancel_project_jobs_verifies_owner_and_patches_cancellable_rows() -> No
                     "message": "Cancellation requested from bridge fallback",
                 },
             },
-        )
+        ),
+        (
+            "PATCH",
+            "morpheuswire_pipeline_jobs",
+            {
+                "params": {
+                    "project_id": "eq.project-a",
+                    "status": "eq.queued",
+                },
+                "body": {
+                    "status": "error",
+                    "cancel_requested": True,
+                    "message": "Cancelled from bridge fallback before a worker claimed the job",
+                },
+            },
+        ),
     ]

@@ -39,6 +39,26 @@ if not _ALLOW_NETWORK:
 
 
 @pytest.fixture(autouse=True)
+def _reset_global_queue_snapshot_cache():
+    """Drop the process-wide queue snapshot between tests.
+
+    web.sidecar_worker_payloads caches the unscoped running/queued reads and
+    worker capacity for a few seconds so N websocket clients cannot multiply
+    identical global queries. That cache is deliberately process-wide, so each
+    test must start from a cold one or it inherits the previous test's fake
+    persistence rows.
+    """
+    from web import sidecar_worker_payloads
+    from web.routes import project_ws
+
+    sidecar_worker_payloads.reset_queue_snapshot_cache()
+    project_ws.reset_project_feeds()
+    yield
+    sidecar_worker_payloads.reset_queue_snapshot_cache()
+    project_ws.reset_project_feeds()
+
+
+@pytest.fixture(autouse=True)
 def _deny_network_by_default(request, monkeypatch):
     """Block outbound sockets for unit tests unless live-test flag is set."""
     if _ALLOW_NETWORK:

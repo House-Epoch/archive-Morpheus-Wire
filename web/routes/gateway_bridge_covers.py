@@ -509,6 +509,34 @@ def bridge_project_cover_response(
     }
 
 
+async def _remember_project_cover_url(
+    project_id: str,
+    owner_user_id: str,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> None:
+    """Best-effort: persist that this project has a cover.
+
+    No mtime is available for a Storage-resolved cover, so the token is the
+    patch time -- it only needs to change when the cover does, and the heal /
+    upload paths stamp a real mtime when they run locally.
+    """
+    try:
+        version = int(deps.now_utc().timestamp())
+        await deps.touch_user_project_row(
+            owner_user_id,
+            project_id,
+            cover_image_url=f"/bridge/projects/{project_id}/cover?v={version}",
+        )
+    except Exception as exc:  # noqa: BLE001
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_cover_project_row_patch_failed",
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+
+
 async def bridge_project_cover(
     project_id: str,
     request: Request,
@@ -526,6 +554,12 @@ async def bridge_project_cover(
                 project_dir,
                 "reports/project_cover.png",
             )
+            # The cover exists in Storage. Record that on the row so row-only
+            # summaries (cold pod, project dir absent) and the dashboard's
+            # listing fallback stop reporting "no cover" for a project that
+            # demonstrably has one. Best-effort: serving the image must never
+            # fail because the bookkeeping write did.
+            await _remember_project_cover_url(project_id, owner_user_id, deps=deps)
             return RedirectResponse(
                 signed_url,
                 status_code=307,

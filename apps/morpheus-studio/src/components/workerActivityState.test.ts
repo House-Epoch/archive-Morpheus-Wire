@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import type { PipelineBlockedRecord, Project, WorkerStatus } from '../types';
+import {
+  STATUS_UNAVAILABLE_WORKER_ID,
+  getWorkerDisplayState,
+  isStatusUnavailableWorker,
+  workerStatusUnavailable,
+} from './workerActivityState';
+
+function project(status: string, progress = 0): Project {
+  return { id: 'p1', name: 'Test', status, progress } as Project;
+}
+
+describe('workerStatusUnavailable', () => {
+  it('marks the placeholder row as a status-poll failure, not a failed job', () => {
+    const [row] = workerStatusUnavailable(new Error('503 queue lookup failed'));
+    expect(row.id).toBe(STATUS_UNAVAILABLE_WORKER_ID);
+    expect(row.subProgress?.kind).toBe('status_unavailable');
+    expect(row.subProgress?.retryable).toBe(false);
+    expect(row.subProgress?.lastFailureMessage).toBe('503 queue lookup failed');
+    expect(isStatusUnavailableWorker(row)).toBe(true);
+  });
+
+  it('does not match genuine pipeline failures', () => {
+    const failed: WorkerStatus = {
+      id: 'job-42',
+      name: 'Story Atom Frame Images',
+      status: 'error',
+      progress: 40,
+      message: 'Replicate rejected every frame',
+      subProgress: { kind: 'failure', retryable: true, lastFailureMessage: 'boom' },
+    };
+    expect(isStatusUnavailableWorker(failed)).toBe(false);
+    expect(isStatusUnavailableWorker(null)).toBe(false);
+  });
+});
+
+describe('getWorkerDisplayState with an unavailable status poll', () => {
+  it('keeps the placeholder out of errorWorkers and flags the connectivity state', () => {
+    const state = getWorkerDisplayState(
+      project('generating_assets', 0),
+      workerStatusUnavailable(new Error('Failed to fetch')),
+    );
+    expect(state.statusUnavailable).toBe(true);
+    expect(state.errorWorkers).toHaveLength(0);
+    expect(state.statusLabel).toBe('Reconnecting');
+    // The placeholder id must never reach API.workers.retry.
+    expect(state.primaryWorker?.id).toBe(STATUS_UNAVAILABLE_WORKER_ID);
+  });
+
+  it('still reports genuine worker failures', () => {
+    const failed: WorkerStatus = {
+      id: 'job-42',
+      name: 'Film Render',
+      status: 'error',
+      progress: 62,
+      message: 'Clip render failed',
+      // targetPhase keeps the row out of the "preproduction recovered" filter.
+      targetPhase: 6,
+      subProgress: { kind: 'failure', retryable: true, lastFailureMessage: 'Clip render failed' },
+    };
+    const state = getWorkerDisplayState(project('generating_video', 62), [failed]);
+    expect(state.statusUnavailable).toBe(false);
+    expect(state.errorWorkers).toHaveLength(1);
+    expect(state.statusLabel).toBe('Issue');
+    expect(state.primaryWorker?.id).toBe('job-42');
+  });
+
+  it('still reports a blocked pipeline ledger as a failure', () => {
+    const blocked: PipelineBlockedRecord = {
+      phase: 5,
+      phaseLabel: 'Phase 5',
+      reason: 'composed_frames_incomplete',
+      blockedAt: '2026-07-24T00:00:00Z',
+    } as PipelineBlockedRecord;
+    const state = getWorkerDisplayState(project('generating_frames', 30), [], blocked);
+    expect(state.statusUnavailable).toBe(false);
+    expect(state.errorWorkers).toHaveLength(1);
+    expect(state.statusLabel).toBe('Issue');
+  });
+});

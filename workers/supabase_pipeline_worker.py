@@ -191,6 +191,23 @@ STALE_RUNNING_REPAIR_LIMIT = max(
     1,
     int(os.getenv("MORPHEUSWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
 )
+# Finalize `cancel_requested` rows that no live worker is draining.
+# `cancel_requested` is a request addressed to a worker, not a terminal
+# status: the owning worker polls the flag, stops its subprocess and writes
+# status='error' + cancel_requested=True. If the row was never claimed (or its
+# worker died mid-cancel) nothing performs that transition — the claim RPC
+# filters `cancel_requested = false`, `repair_stale_running_jobs` skips the
+# flag, and the (project_id, job_key) primary key then blocks that job key
+# from being re-enqueued for the project. Kept well above the mid-run cancel
+# poll cadence so a genuinely in-flight cancel is never stolen.
+CANCEL_REQUESTED_FINALIZE_SECONDS = max(
+    0.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_CANCEL_REQUESTED_FINALIZE_SECONDS") or "300"),
+)
+CANCEL_REQUESTED_REPAIR_LIMIT = max(
+    1,
+    int(os.getenv("MORPHEUSWIRE_WORKER_CANCEL_REQUESTED_REPAIR_LIMIT") or "5"),
+)
 # Default 10 min for most phases. Phase 5 (script / scene-beat authoring) is a
 # long single LLM stretch — UI advertises ~10–30 min — so its default is 35 min
 # unless MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS overrides everything.
@@ -679,6 +696,191 @@ async def repair_stale_running_jobs(persistence) -> int:
             log_exception(
                 LOGGER,
                 "stale_running_requeue_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+                worker_name=WORKER_NAME,
+            )
+    return repaired
+
+
+async def repair_wedged_cancel_requested_jobs(persistence) -> int:
+    """Finalize `cancel_requested` rows that no live worker is draining.
+
+    A cancel lands on the row as `status='cancel_requested'` +
+    `cancel_requested=true`, and the owning worker is expected to observe the
+    flag, stop its subprocess and write the terminal shape
+    (`status='error'` + `cancel_requested=true`). When nobody owns the row —
+    it was cancelled before any claim, or the claiming worker died mid-cancel
+    — that transition never happens and the row is unrecoverable: the claim
+    RPC filters `cancel_requested = false`, `repair_stale_running_jobs` skips
+    the flag, `/retry` and `/cancel` both 409, and the (project_id, job_key)
+    primary key blocks re-enqueue of that job key for the project.
+
+    This sweeper reuses the `worker_health_signals` freshness check from
+    :func:`repair_stale_running_jobs` so a cancel that a healthy worker is
+    still draining is left alone, and re-reads each row before writing so a
+    worker that finalized between the listing and the write is not stomped.
+    """
+    if CANCEL_REQUESTED_FINALIZE_SECONDS <= 0:
+        return 0
+    now = datetime.now(timezone.utc)
+    cutoff = datetime.fromtimestamp(
+        now.timestamp() - CANCEL_REQUESTED_FINALIZE_SECONDS,
+        timezone.utc,
+    ).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            columns=(
+                "project_id,job_key,status,progress,message,active_phase,target_phase,"
+                "payload,updated_at,attempt_count,worker_name,claimed_by,cancel_requested,"
+                "owner_user_id,owner_email"
+            ),
+            filters={
+                "status": "eq.cancel_requested",
+                "updated_at": f"lt.{cutoff}",
+                "order": "updated_at.asc",
+                "limit": str(max(CANCEL_REQUESTED_REPAIR_LIMIT * 3, CANCEL_REQUESTED_REPAIR_LIMIT)),
+            },
+        )
+    except Exception as exc:  # pragma: no cover - best-effort queue hygiene
+        log_exception(
+            LOGGER,
+            "wedged_cancel_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return 0
+
+    rows = [row for row in rows if _job_matches_worker_origin(row)]
+    if not rows:
+        return 0
+    fresh_names = await _fresh_worker_names(
+        persistence,
+        stale_seconds=max(90.0, CANCEL_REQUESTED_FINALIZE_SECONDS / 2),
+    )
+    repaired = 0
+    now_iso = now.isoformat()
+    for row in rows:
+        if repaired >= CANCEL_REQUESTED_REPAIR_LIMIT:
+            break
+        project_id = str(row.get("project_id") or "").strip()
+        job_key = str(row.get("job_key") or "").strip()
+        if not project_id or not job_key:
+            continue
+        payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+        prior_worker = (
+            str(row.get("worker_name") or "").strip()
+            or str(row.get("claimed_by") or "").strip()
+            or str(payload.get("last_worker_host") or "").strip()
+            or str(payload.get("workerName") or "").strip()
+        )
+        if prior_worker and prior_worker in fresh_names:
+            continue
+        updated_at = _parse_utc_datetime(row.get("updated_at"))
+        wedged_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
+        # Same fail-closed re-read as the stale-running repair: a worker may
+        # have finalized (or re-claimed) the row between the listing and now,
+        # and a verification read that errors is treated as "leave it alone"
+        # rather than as permission to overwrite.
+        try:
+            fresh_rows = await persistence.select_rows(
+                MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+                columns="status,updated_at,worker_name,claimed_by",
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "job_key": f"eq.{job_key}",
+                    "limit": "1",
+                },
+            )
+        except Exception as verify_exc:
+            log_exception(
+                LOGGER,
+                "wedged_cancel_lookup_failed",
+                verify_exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+                stage="verify_reread",
+                worker_name=WORKER_NAME,
+            )
+            continue  # fail-closed: skip this job this cycle
+        if not fresh_rows:
+            # Row vanished between the listing and the re-read (project
+            # deleted/purged). Finalizing would upsert it back into existence.
+            continue
+        fresh = fresh_rows[0]
+        if str(fresh.get("status") or "").strip().lower() != "cancel_requested":
+            continue
+        fresh_updated = _parse_utc_datetime(fresh.get("updated_at"))
+        if fresh_updated and (now - fresh_updated).total_seconds() < CANCEL_REQUESTED_FINALIZE_SECONDS:
+            continue
+        fresh_worker = str(fresh.get("worker_name") or fresh.get("claimed_by") or "").strip()
+        if fresh_worker and fresh_worker in fresh_names:
+            continue
+        # Drop the build pin so the operator's follow-up /retry (or a fresh
+        # catch-up enqueue) is claimable by whatever worker revision is live.
+        finalize_payload = _clear_dispatch_revision_metadata(dict(payload))
+        finalize_payload.update(
+            {
+                "cancelRequested": True,
+                "cancel_finalized_at": now_iso,
+                "cancel_finalized_by": WORKER_NAME,
+                "cancel_finalized_reason": "cancel_requested_without_worker_heartbeat",
+                "cancel_prior_worker_name": prior_worker or None,
+                "cancel_prior_updated_at": row.get("updated_at"),
+                "cancel_wedged_age_seconds": wedged_age_seconds,
+            }
+        )
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=int(row.get("progress") or 0),
+                message=str(row.get("message") or "").strip() or "Stopped by user",
+                active_phase=int(row.get("active_phase") or row.get("target_phase") or 0) or None,
+                target_phase=int(row.get("target_phase") or 0) or None,
+                cancel_requested=True,
+                payload=finalize_payload,
+                worker_name=None,
+                owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
+                owner_email=str(row.get("owner_email") or "").strip() or None,
+            )
+            with suppress(Exception):
+                await persistence.append_pipeline_event(
+                    project_id=project_id,
+                    event="worker_job_cancel_finalized",
+                    level="warning",
+                    job_key=job_key,
+                    message="Finalized a cancel_requested queue row that no live worker was draining.",
+                    details={
+                        "prior_worker_name": prior_worker or None,
+                        "prior_updated_at": row.get("updated_at"),
+                        "wedged_age_seconds": wedged_age_seconds,
+                        "worker_origin": finalize_payload.get("worker_origin")
+                        or finalize_payload.get("workerOrigin")
+                        or WORKER_ORIGIN,
+                    },
+                )
+            repaired += 1
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "worker_job_cancel_finalized",
+                project_id=project_id,
+                job_key=job_key,
+                prior_worker_name=prior_worker or None,
+                wedged_age_seconds=wedged_age_seconds,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:  # pragma: no cover - best-effort repair
+            log_exception(
+                LOGGER,
+                "wedged_cancel_finalize_failed",
                 exc,
                 level=logging.WARNING,
                 project_id=project_id,
@@ -1285,6 +1487,70 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
         return ["atom_outline missing cast after Story Atom enrich"]
     if not locations:
         return ["atom_outline missing locations after Story Atom world/enrich"]
+    return []
+
+
+def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> list[str]:
+    """Assert the gate fact this phase exists to satisfy is actually true.
+
+    A media phase used to be declared complete purely because the subprocess
+    exited 0 -- nothing re-read the graph it had just written. When a stamp was
+    lost (see the _save_graph detach fixed in pipeline/ensemble/runner.py), the
+    render succeeded, the images landed in Storage, the job went `complete` with
+    failedCount=0, and the project silently wedged forever behind a gate that
+    could never open. Observed live on railway-dev 2026-07-24.
+
+    The criterion here is deliberately the SAME function the Studio gates on
+    (web.workspace_progress_v5._graph_facts), so "job complete" and "gate open"
+    can no longer disagree.
+    """
+    try:
+        from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
+        from web.workspace_progress_v5 import _graph_facts
+    except Exception as exc:  # noqa: BLE001 - contract must never crash the job
+        log_exception(
+            LOGGER,
+            "worker_gate_contract_import_failed",
+            exc,
+            level=logging.WARNING,
+            target_phase=target_phase,
+        )
+        return []
+
+    graph = load_graph_v5(project_dir)
+    if not is_direct_graph(graph):
+        # Legacy (non graph-v5) projects keep the previous exit-code contract.
+        return []
+
+    try:
+        facts = _graph_facts(graph)
+    except Exception as exc:  # noqa: BLE001
+        log_exception(
+            LOGGER,
+            "worker_gate_contract_eval_failed",
+            exc,
+            level=logging.WARNING,
+            target_phase=target_phase,
+        )
+        return []
+
+    if target_phase == 4 and not facts.get("references_rendered"):
+        return [
+            "references_rendered is still false after reference_build -- rendered "
+            "media did not reach the graph (cast/prop/location reference stamps "
+            "missing), so the references gate can never open"
+        ]
+    if target_phase == 5 and not facts.get("frames_rendered"):
+        return [
+            "frames_rendered is still false after frame_generation -- one or more "
+            "authored frames carry no image_artifact_id, so the timeline gate can "
+            "never open"
+        ]
+    if target_phase == 6 and not (facts.get("clips_done") or facts.get("pages_done")):
+        return [
+            "neither clips_done nor pages_done is true after video_generation -- "
+            "the deliverable lane never closed"
+        ]
     return []
 
 
@@ -4607,6 +4873,28 @@ async def _run_claimed_job_body(
                     issues=contract_issues,
                 )
 
+        # Media-phase gate contracts. This MUST run before the
+        # sync_project_tree(unlink_uploaded=True) below, so a failed contract
+        # does not first delete the local media the heal path would need.
+        if effective_returncode == 0 and target_phase in {4, 5, 6}:
+            gate_issues = _gate_fact_success_contract_issues(project_dir, target_phase)
+            if gate_issues:
+                effective_returncode = 1
+                gate_summary = (
+                    f"FAIL: Phase {target_phase} gate contract failed after subprocess "
+                    "success: " + "; ".join(gate_issues[:8])
+                )
+                stdout_tail.append(gate_summary)
+                log_event(
+                    LOGGER,
+                    logging.ERROR,
+                    "worker_gate_contract_failed",
+                    project_id=project_id,
+                    job_key=job_key,
+                    target_phase=target_phase,
+                    issues=gate_issues,
+                )
+
         if effective_returncode == 0:
             _clear_successful_job_invalidations(project_dir, target_phase, job_started_at)
             # unlink_uploaded=True keeps the worker's ephemeral disk bounded
@@ -5973,6 +6261,7 @@ async def main() -> None:
             if now - last_stale_running_repair >= STALE_RUNNING_REPAIR_INTERVAL_SECONDS:
                 last_stale_running_repair = now
                 await repair_stale_running_jobs(persistence)
+                await repair_wedged_cancel_requested_jobs(persistence)
             await slot_sem.acquire()
             if shutdown_event.is_set():
                 # A shutdown signal landed while we were parked waiting for a

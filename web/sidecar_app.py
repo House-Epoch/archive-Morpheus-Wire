@@ -416,7 +416,7 @@ async def _ensure_project_dir_async(project_id: str) -> Path:
     if project_dir.exists():
         return project_dir
 
-    persistence = get_persistence_bundle(http_client)
+    persistence = get_persistence_bundle(supabase_http_client)
     if persistence is not None:
         row = await persistence.projects.fetch_project(normalized)
         if row is not None:
@@ -471,7 +471,7 @@ def _extract_project_id_from_path(path: str) -> str | None:
 def _queue_execution_enabled() -> bool:
     if LOCAL_PIPELINE_EXECUTION:
         return False
-    return get_pipeline_jobs_persistence(http_client) is not None
+    return get_pipeline_jobs_persistence(supabase_http_client) is not None
 
 
 def _service_build_revision() -> str:
@@ -561,11 +561,42 @@ sentinel = (
 )
 agent_mgr = AgentProcessManager(app_dir=APP_DIR, default_model=DEFAULT_REASONING_MODEL, log=log)
 http_client: httpx.AsyncClient | None = None  # initialized in lifespan
+
+
+def _sb_pool_int(name: str, default: int) -> int:
+    try:
+        value = int(str(os.getenv(name) or "").strip() or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _sb_pool_float(name: str, default: float) -> float:
+    try:
+        value = float(str(os.getenv(name) or "").strip() or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# Same env knobs as persistence/client.py so ops tunes one set of names.
+_SUPABASE_MAX_CONNECTIONS = _sb_pool_int("SUPABASE_HTTP_MAX_CONNECTIONS", 100)
+_SUPABASE_MAX_KEEPALIVE = _sb_pool_int("SUPABASE_HTTP_MAX_KEEPALIVE", 20)
+_SUPABASE_POOL_ACQUIRE_TIMEOUT = _sb_pool_float("SUPABASE_HTTP_POOL_TIMEOUT", 15.0)
+
+# Supabase persistence gets its OWN client, never the handler client above.
+# Sharing one pool between 300s Replicate/xAI media transfers and short DB
+# reads lets a media storm starve every queue/status read queued behind it.
+# That starvation surfaced live on railway-dev 2026-07-24 as httpcore
+# PoolTimeout -> "Workspace fetch timed out after 75s" and 500s across
+# /bridge/*, with /healthz on the same pod timing out too.
+supabase_http_client: httpx.AsyncClient | None = None  # initialized in lifespan
 ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
 _scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()
 _video_preflight_repair_tasks: set[asyncio.Task[Any]] = set()
 _queue_prelaunch_tasks: set[asyncio.Task[Any]] = set()
 _catchup_last_run: dict[str, tuple[float, str]] = {}
+_CATCHUP_DEBOUNCE_SECONDS = _sb_pool_float("MORPHEUSWIRE_CATCHUP_DEBOUNCE_SECONDS", 5.0)
 _video_preflight_repair_cooldown: dict[str, float] = {}
 server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
@@ -592,7 +623,7 @@ _replicate_runtime_deps = _sidecar_replicate_runtime.SidecarReplicateRuntimeDepe
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global http_client, server_loop
+    global http_client, supabase_http_client, server_loop
     # Never timeout=None: a black-holed connection must fail the coroutine, not
     # hang it forever. connect is bounded tight (10s is ample for a TLS
     # handshake to Replicate / xAI / Supabase); read/write/pool keep the 300s
@@ -602,8 +633,20 @@ async def lifespan(app: FastAPI):
     # Replicate create/poll/download apply tighter per-request overrides in
     # web.sidecar_replicate.
     http_client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0))
+    # Dedicated Supabase pool. The 300s budget above is for media transfers and
+    # must never govern the pool-acquire wait on DB reads: injecting the handler
+    # client into persistence made SupabaseClient treat it as caller-managed
+    # (persistence/client.py `_owns_client`), which silently bypassed the
+    # deliberate 15s pool timeout there and let a starved read queue for 300s.
+    supabase_http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(60.0, connect=10.0, pool=_SUPABASE_POOL_ACQUIRE_TIMEOUT),
+        limits=httpx.Limits(
+            max_connections=_SUPABASE_MAX_CONNECTIONS,
+            max_keepalive_connections=_SUPABASE_MAX_KEEPALIVE,
+        ),
+    )
     server_loop = asyncio.get_running_loop()
-    persistence = get_projects_persistence(http_client)
+    persistence = get_projects_persistence(supabase_http_client)
     # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
     # server.py, and the pipeline into morpheuswire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
@@ -691,6 +734,8 @@ async def lifespan(app: FastAPI):
     if persistence is not None:
         await persistence.aclose()
     await http_client.aclose()
+    if supabase_http_client is not None:
+        await supabase_http_client.aclose()
     server_loop = None
     log("Engine", "Engine shut down cleanly")
 
@@ -1538,7 +1583,7 @@ def _running_cancellable_jobs() -> list[dict[str, Any]]:
 async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
     return await _sidecar_queue_jobs.active_queue_jobs(
         project_id,
-        persistence=get_pipeline_jobs_persistence(http_client),
+        persistence=get_pipeline_jobs_persistence(supabase_http_client),
         queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
         log_exception=log_exception_with_context,
     )
@@ -1548,7 +1593,7 @@ async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | N
     return await _sidecar_queue_jobs.failed_queue_job(
         project_id,
         job_key,
-        persistence=get_pipeline_jobs_persistence(http_client),
+        persistence=get_pipeline_jobs_persistence(supabase_http_client),
         log_exception=log_exception_with_context,
     )
 
@@ -1587,7 +1632,7 @@ async def _completed_queue_job_covers_dirty_state(
         job_key,
         target_phase=target_phase,
         invalidations=invalidations,
-        persistence=get_pipeline_jobs_persistence(http_client),
+        persistence=get_pipeline_jobs_persistence(supabase_http_client),
         log_exception=log_exception_with_context,
     )
 
@@ -1603,7 +1648,7 @@ async def _clear_queue_invalidations_covered_by_completion(
         row,
         target_phase=target_phase,
         project_dir=PROJECT_DIR,
-        assets_persistence=get_assets_persistence(http_client),
+        assets_persistence=get_assets_persistence(supabase_http_client),
         clear_pipeline_invalidations=clear_pipeline_invalidations,
         log_exception=log_exception_with_context,
     )
@@ -1620,7 +1665,7 @@ async def _cancel_queue_job(
     request: Request | WebSocket | None = None,
     invalidate: bool = True,
 ) -> None:
-    persistence = get_pipeline_jobs_persistence(http_client)
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
     project_id = str(job.get("project_id") or job.get("projectId") or _current_project_id())
     project_dir = _assert_project(project_id)
     requester = current_request_user(request) if request is not None else {"id": "", "email": ""}
@@ -1695,8 +1740,48 @@ async def _overlay_asset_index_onto_local_graph(
     )
 
 
+def _catchup_signature_from_disk() -> str:
+    """Debounce key for catch-up, from LOCAL state only (no network).
+
+    Both inputs are local file reads, which is what lets the debounce gate sit
+    ahead of every Supabase call in `_ensure_pipeline_catchup`.
+    """
+    return json.dumps(
+        {
+            "approvals": dict(load_workspace_state(PROJECT_DIR).get("approvals") or {}),
+            "invalidations": load_pipeline_invalidations(PROJECT_DIR),
+        },
+        sort_keys=True,
+        default=str,
+    )
+
+
 async def _ensure_pipeline_catchup(project_id: str) -> None:
     _assert_project(project_id)
+    # Debounce FIRST. This gate used to sit ~100 lines lower, after
+    # fetch_user_project_approvals and the REP-converge heal had already made
+    # their Supabase round-trips, so a debounced call still cost network on
+    # every request -- and catch-up runs on every /workspace and /workers poll.
+    # A project parked in a generating_* status with no active queue row hits
+    # the full body, so this was a per-request multiplier on the load that
+    # exhausted the connection pool live on railway-dev 2026-07-24.
+    _catchup_entry_signature = _catchup_signature_from_disk()
+    _catchup_now = time.monotonic()
+    _catchup_last = _catchup_last_run.get(project_id)
+    if _catchup_last is not None:
+        _last_at, _last_signature = _catchup_last
+        if (
+            _catchup_now - _last_at < _CATCHUP_DEBOUNCE_SECONDS
+            and _last_signature == _catchup_entry_signature
+        ):
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.INFO,
+                "catchup_debounced",
+                project_id=project_id,
+                seconds_since_last=round(_catchup_now - _last_at, 2),
+            )
+            return
     # Hydrate gate approvals from the durable user_projects DB row before
     # any local-file derivation runs. The local ui_workspace_state.json
     # can lag the DB after a fresh hydrate-from-Storage (scaffold-only A4)
@@ -1712,7 +1797,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # whose downstream phases are already marked dirty (the local state
     # intentionally cleared them, likely via mark_pipeline_invalidation).
     invalidations = load_pipeline_invalidations(PROJECT_DIR)
-    persistence_bundle = get_persistence_bundle(http_client)
+    persistence_bundle = get_persistence_bundle(supabase_http_client)
     if persistence_bundle is not None:
         try:
             db_approvals = await persistence_bundle.projects.fetch_user_project_approvals(project_id)
@@ -1793,30 +1878,12 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 
     workspace_state = _workspace_state()
     approvals = dict((workspace_state.get("approvals") or {}))
-    # `invalidations` was loaded before DB hydration so the hydration
-    # logic could gate zombie-restoration. Re-use it here.
-    catchup_signature = json.dumps(
-        {
-            "approvals": approvals,
-            "invalidations": invalidations,
-        },
-        sort_keys=True,
-        default=str,
-    )
-    now = time.monotonic()
-    last_catchup = _catchup_last_run.get(project_id)
-    if last_catchup is not None:
-        last_at, last_signature = last_catchup
-        if now - last_at < 5.0 and last_signature == catchup_signature:
-            log_event(
-                logging.getLogger("PipelineCatchup"),
-                logging.INFO,
-                "catchup_debounced",
-                project_id=project_id,
-                seconds_since_last=round(now - last_at, 2),
-            )
-            return
-    _catchup_last_run[project_id] = (now, catchup_signature)
+    # The debounce gate itself now runs at the top of this function, before any
+    # Supabase call. Stamp it here using the SAME disk-derived basis the entry
+    # check reads, so the next call compares like with like -- the previous
+    # implementation stamped a post-hydration in-memory signature that the
+    # entry read could never reproduce, so the debounce rarely matched.
+    _catchup_last_run[project_id] = (time.monotonic(), _catchup_signature_from_disk())
     log_event(
         logging.getLogger("PipelineCatchup"),
         logging.INFO,
@@ -1934,7 +2001,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         completion_state_phase_4=bool(completion_state.get(4, False)),
     )
     if desynced_phases:
-        persistence = get_assets_persistence(http_client)
+        persistence = get_assets_persistence(supabase_http_client)
         if persistence is None:
             log_event(
                 logging.getLogger("PipelineCatchup"),
@@ -2587,7 +2654,7 @@ async def _spawn_pipeline_phase_job(
         log("EconomyGate", f"preflight_check_failed: {_econ_exc}", project_id=project_id)
 
     if _queue_execution_enabled():
-        persistence = get_pipeline_jobs_persistence(http_client)
+        persistence = get_pipeline_jobs_persistence(supabase_http_client)
         if persistence is None:
             raise RuntimeError("Supabase persistence is required for queue execution mode.")
 
@@ -2958,7 +3025,7 @@ async def _spawn_pipeline_phase_job(
     # Persistence is still used opportunistically so manual local runs can sync
     # artifacts, but production/parity runs should use queue mode instead.
     persistence = (
-        get_assets_persistence(http_client)
+        get_assets_persistence(supabase_http_client)
         if not LOCAL_PIPELINE_EXECUTION or LOCAL_PIPELINE_SYNC_TO_SUPABASE
         else None
     )
@@ -3382,7 +3449,7 @@ app.include_router(
             assert_project=_assert_project,
             refresh_project_scaffold=_refresh_project_scaffold,
             workspace_snapshot=_workspace_snapshot,
-            get_assets_persistence=lambda: get_assets_persistence(http_client),
+            get_assets_persistence=lambda: get_assets_persistence(supabase_http_client),
             should_persist_rel_path=should_persist_rel_path,
             timeline_image_rel_from_url=_timeline_image_rel_from_url,
             continue_workflow_gate=_continue_workflow_gate,
@@ -3449,8 +3516,8 @@ app.include_router(
             assert_project=_assert_project,
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             project_workers_payload=_project_workers_payload_async,
-            get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(http_client),
-            get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(http_client),
+            get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(supabase_http_client),
+            get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(supabase_http_client),
             pipeline_events_table=MORPHEUSWIRE_PIPELINE_EVENTS_TABLE,
             log_exception=log_exception_with_context,
             queue_execution_enabled=_queue_execution_enabled,

@@ -96,3 +96,96 @@ def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> N
 
     assert repaired == 0
     assert persistence.updates == []
+
+
+def _wedged_cancel_row(updated_at: str, *, worker_name: str) -> dict:
+    return {
+        "project_id": "project_1",
+        "job_key": "video_generation",
+        "status": "cancel_requested",
+        "progress": 12,
+        "message": "Stopped by user",
+        "active_phase": 6,
+        "target_phase": 6,
+        "payload": {"worker_origin": "deploy-hermetic-v2", "dispatch_revision": "abc123def456"},
+        "updated_at": updated_at,
+        "worker_name": worker_name,
+        "claimed_by": worker_name,
+        "cancel_requested": True,
+        "owner_user_id": "user_1",
+        "owner_email": "tester@example.com",
+    }
+
+
+def test_repair_wedged_cancel_requested_jobs_finalizes_row_without_live_worker(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "CANCEL_REQUESTED_FINALIZE_SECONDS", 300.0)
+    monkeypatch.setattr(worker, "CANCEL_REQUESTED_REPAIR_LIMIT", 5)
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
+    wedged_updated = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.updates = []
+            self.events = []
+
+        async def select_rows(self, table, *, filters, columns="*"):
+            if table == worker.WORKER_HEALTH_TABLE:
+                return []
+            assert table == worker.MORPHEUSWIRE_PIPELINE_JOBS_TABLE
+            return [_wedged_cancel_row(wedged_updated, worker_name="dead-worker:1")]
+
+        async def update_pipeline_job(self, **kwargs):
+            self.updates.append(kwargs)
+            return kwargs
+
+        async def append_pipeline_event(self, **kwargs):
+            self.events.append(kwargs)
+
+    persistence = FakePersistence()
+
+    repaired = asyncio.run(worker.repair_wedged_cancel_requested_jobs(persistence))
+
+    assert repaired == 1
+    update = persistence.updates[0]
+    # Terminal shape the workspace renders as "Paused by user" with a retry
+    # CTA, and the only status /retry and /clear-failure accept.
+    assert update["status"] == "error"
+    assert update["cancel_requested"] is True
+    assert update["message"] == "Stopped by user"
+    assert update["worker_name"] is None
+    assert update["payload"]["cancel_finalized_reason"] == "cancel_requested_without_worker_heartbeat"
+    assert update["payload"]["cancel_prior_worker_name"] == "dead-worker:1"
+    assert "dispatch_revision" not in update["payload"]
+    assert persistence.events[0]["event"] == "worker_job_cancel_finalized"
+
+
+def test_repair_wedged_cancel_requested_jobs_skips_heartbeating_worker(monkeypatch) -> None:
+    monkeypatch.setattr(worker, "CANCEL_REQUESTED_FINALIZE_SECONDS", 300.0)
+    monkeypatch.setattr(worker, "CANCEL_REQUESTED_REPAIR_LIMIT", 5)
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
+    wedged_updated = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.updates = []
+
+        async def select_rows(self, table, *, filters, columns="*"):
+            if table == worker.WORKER_HEALTH_TABLE:
+                return [
+                    {
+                        "worker_name": "active-worker:1",
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                ]
+            return [_wedged_cancel_row(wedged_updated, worker_name="active-worker:1")]
+
+        async def update_pipeline_job(self, **kwargs):
+            self.updates.append(kwargs)
+            return kwargs
+
+    persistence = FakePersistence()
+
+    repaired = asyncio.run(worker.repair_wedged_cancel_requested_jobs(persistence))
+
+    assert repaired == 0
+    assert persistence.updates == []
