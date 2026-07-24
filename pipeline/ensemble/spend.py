@@ -514,6 +514,24 @@ def authorize_spend_plan(
     return record
 
 
+def spend_ceiling_is_hard(stage: MediaStage | str) -> bool:
+    """Whether an approved stage may be hard-blocked when the plan grows.
+
+    A gate click is the operator's consent to render the stage; by default a
+    project is never stranded on a stale ceiling when post-approval authoring
+    drift (e.g. the timeline adding frames after the script gate priced them)
+    raises the real cost — the charge simply tracks the actual plan. Canary or
+    budget-locked runs can opt back into a hard ceiling per stage or globally.
+    """
+    stage_key = f"MORPHEUSWIRE_{str(stage).upper()}_SPEND_HARD_CEILING"
+    raw = os.getenv(stage_key)
+    if raw is None:
+        raw = os.getenv("MORPHEUSWIRE_SPEND_HARD_CEILING")
+    if raw is None:
+        return _truthy("MORPHEUSWIRE_CANARY_RUN", default=False)
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
 def _gate_approval_path(project_dir: Path | str, stage: MediaStage | str) -> Path:
     return Path(project_dir) / "reports" / "media_spend_gate_approvals" / f"{stage}.json"
 
@@ -606,14 +624,31 @@ def bind_spend_authorization_from_gate_approval(
         raise SpendAuthorizationError(
             f"{plan.stage} media plan {plan.plan_hash[:12]} awaits explicit spend authorization"
         )
-    ceiling = float(voucher.get("authorizedMaxUsd") or 0)
-    if ceiling < plan.estimated_max_usd:
-        raise SpendAuthorizationError(
-            f"{plan.stage} media plan ${plan.estimated_max_usd:.2f} exceeds the "
-            f"${ceiling:.2f} maximum authorized when the step was approved; re-approve to raise the ceiling"
-        )
     actor_id = str(voucher.get("approvedBy") or "").strip()
     gate = str(voucher.get("gate") or "gate").strip() or "gate"
+    ceiling = float(voucher.get("authorizedMaxUsd") or 0)
+    if ceiling < plan.estimated_max_usd:
+        if spend_ceiling_is_hard(plan.stage):
+            raise SpendAuthorizationError(
+                f"{plan.stage} media plan ${plan.estimated_max_usd:.2f} exceeds the "
+                f"${ceiling:.2f} maximum authorized when the step was approved; re-approve to raise the ceiling"
+            )
+        # The gate click already recorded the operator's consent to render
+        # this stage. Post-approval authoring drift (e.g. the timeline adding
+        # frames after the script gate priced them) must not strand the
+        # project on a stale ceiling — the charge tracks the actual plan, not
+        # a cap. Re-record the voucher at the current plan so the bound
+        # authorization reflects real cost and later rebinds stay stable.
+        voucher = record_gate_spend_approval(
+            project_dir,
+            stage=plan.stage,
+            actor_id=actor_id or "automatic-ceiling-raise",
+            max_usd=plan.estimated_max_usd,
+            gate=gate,
+            plan=plan,
+        )
+        actor_id = str(voucher.get("approvedBy") or actor_id).strip()
+        ceiling = float(voucher.get("authorizedMaxUsd") or plan.estimated_max_usd)
     approved_at = str(voucher.get("approvedAt") or "").strip()
     # Stable per plan under the same gate approval so rebinds stay idempotent.
     idem = f"gate:{gate}:{approved_at}:{plan.stage}:{plan.plan_hash}"

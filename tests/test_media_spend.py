@@ -116,6 +116,61 @@ def test_gate_step_approval_is_spend_approval_and_rebinds_within_ceiling(
     assert float(rebound["authorizedMaxUsd"]) >= grown_plan.estimated_max_usd
 
 
+def test_gate_approval_auto_raises_ceiling_when_plan_grows_past_it(
+    built_pipeline, tmp_path: Path
+) -> None:
+    """Post-approval authoring drift beyond the priced ceiling must not strand
+    the project: consent was given at the gate, so the bound authorization
+    re-records at the real (higher) plan cost instead of hard-failing.
+
+    Reproduces the live 2026-07-24 failure: ``frames media plan $85.50 exceeds
+    the $84.00 maximum authorized`` — the frames plan grew after the script
+    gate priced provisional beat slots.
+    """
+    from pipeline.ensemble.spend import (
+        bind_spend_authorization_from_gate_approval,
+        record_gate_spend_approval,
+    )
+
+    plan = build_spend_plan(built_pipeline._graph(), "frames")
+    # Simulate the script-gate voucher priced below the eventual plan (frames
+    # buffer is 1.0, so real multi-frame authoring easily overruns it).
+    low_ceiling = round(plan.estimated_max_usd / 2, 6)
+    record_gate_spend_approval(
+        tmp_path,
+        stage="frames",
+        actor_id="00000000-0000-0000-0000-000000000001",
+        max_usd=low_ceiling,
+        gate="script",
+    )
+
+    rebound = bind_spend_authorization_from_gate_approval(tmp_path, plan)
+    assert rebound["planHash"] == plan.plan_hash
+    assert float(rebound["authorizedMaxUsd"]) >= plan.estimated_max_usd
+
+
+def test_gate_approval_hard_ceiling_still_blocks_when_opted_in(
+    built_pipeline, tmp_path: Path, monkeypatch
+) -> None:
+    """A budget-locked run can opt back into the hard ceiling per stage."""
+    from pipeline.ensemble.spend import (
+        bind_spend_authorization_from_gate_approval,
+        record_gate_spend_approval,
+    )
+
+    monkeypatch.setenv("MORPHEUSWIRE_FRAMES_SPEND_HARD_CEILING", "1")
+    plan = build_spend_plan(built_pipeline._graph(), "frames")
+    record_gate_spend_approval(
+        tmp_path,
+        stage="frames",
+        actor_id="00000000-0000-0000-0000-000000000001",
+        max_usd=round(plan.estimated_max_usd / 2, 6),
+        gate="script",
+    )
+    with pytest.raises(SpendAuthorizationError, match="maximum authorized"):
+        bind_spend_authorization_from_gate_approval(tmp_path, plan)
+
+
 def test_canary_aggregate_has_hard_ceiling(built_pipeline, tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_CANARY_RUN", "1")
     references = build_spend_plan(built_pipeline._graph(), "references")
