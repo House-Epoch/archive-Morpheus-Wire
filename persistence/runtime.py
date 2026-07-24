@@ -539,11 +539,18 @@ def schedule_graph_snapshot_sync(
     async def _runner() -> None:
         try:
             await persistence.upsert_graph_snapshot(project_dir, reason=reason)
-            target = project_dir / "graph" / "narrative_graph.json"
-            if target.exists() and target.is_file():
-                await persistence.ensure_asset_synced(
-                    project_dir, "graph/narrative_graph.json", local_path=target
-                )
+            # Dual-path: v5 is canonical for ensemble/Story Atom; legacy json is
+            # still read by older hydrate paths. Mid-job Studio refreshes need
+            # both so CAST/LOCATIONS/PROPS stamps appear without a hard reload.
+            for rel in (
+                "graph/narrative_graph.v5.json",
+                "graph/narrative_graph.json",
+            ):
+                target = project_dir / rel
+                if target.exists() and target.is_file():
+                    await persistence.ensure_asset_synced(
+                        project_dir, rel, local_path=target
+                    )
         except Exception:
             logging.getLogger("SupabasePersistence").exception(
                 "graph_snapshot_sync_failed",

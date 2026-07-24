@@ -287,6 +287,71 @@ class EnsembleMediaRuntime:
     def _rel(self, path: Path) -> str:
         return path.relative_to(self.project_dir).as_posix()
 
+    def _publish_live_media(self, *media_rels: str) -> None:
+        """Save graph stamps + push graph/media so Studio tabs fill mid-job.
+
+        Historical bug: stamps stayed local until job-end ``sync_project_tree``,
+        so CAST/LOCATIONS/PROPS/timeline only painted after refresh or full job
+        completion. A prior ``asyncio.run()`` checkpoint also no-op'd inside the
+        media async loop (RuntimeError swallowed).
+
+        This path:
+        1. Writes graph-v5 to disk,
+        2. Fire-and-forgets graph snapshot + Storage upload (async-safe),
+        3. Fire-and-forgets each newly rendered media file to Storage.
+        """
+        self.pipeline._save_graph()
+        try:
+            from persistence.runtime import (
+                _fire_and_forget,
+                get_persistence_client,
+                schedule_graph_snapshot_sync,
+            )
+        except Exception:
+            return
+        schedule_graph_snapshot_sync(
+            self.project_dir, reason="live_media_checkpoint"
+        )
+        persistence = get_persistence_client()
+        if persistence is None:
+            return
+        rels: list[str] = []
+        for rel in (
+            "graph/narrative_graph.v5.json",
+            "graph/narrative_graph.json",
+            *media_rels,
+        ):
+            cleaned = str(rel or "").replace("\\", "/").lstrip("/")
+            if not cleaned or cleaned in rels:
+                continue
+            if (self.project_dir / cleaned).is_file():
+                rels.append(cleaned)
+        if not rels:
+            return
+
+        project_dir = self.project_dir
+
+        async def _runner() -> None:
+            try:
+                for rel in rels:
+                    path = project_dir / rel
+                    if not path.is_file():
+                        continue
+                    await persistence.ensure_asset_synced(
+                        project_dir,
+                        rel,
+                        local_path=path,
+                        metadata={
+                            "source": "ensemble_live_media",
+                            "status": "live",
+                        },
+                    )
+            except Exception:
+                # Live publish is advisory — never fail the render.
+                return
+
+        _fire_and_forget(_runner)
+
     @staticmethod
     def _relocate(source: Path, target: Path) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -506,7 +571,8 @@ class EnsembleMediaRuntime:
         # reference still untagged. Inline tags run per-item above; this is
         # the Phase-4 parity safety net for race/skipped paths.
         self._tag_all_reference_images()
-        self.pipeline._save_graph()
+        # Final live flush (tagged bytes + ledger stamps).
+        self._publish_live_media()
         if degrade and report.complete:
             clear_legacy_rows(self.project_dir, "references")
         return report
@@ -845,6 +911,8 @@ class EnsembleMediaRuntime:
                 self._cast_reference_label(cast, is_base=True),
                 force=force,
             )
+            # Live Studio: push stamp + PNG so CAST tab fills without refresh.
+            self._publish_live_media(composite_rel)
             if progress:
                 progress.finish(
                     kind="cast",
@@ -927,6 +995,7 @@ class EnsembleMediaRuntime:
                         self._cast_reference_label(cast, age, is_base=False),
                         force=force,
                     )
+                    self._publish_live_media(age_rel)
                     if progress:
                         progress.finish(
                             kind="cast_age",
@@ -1015,6 +1084,7 @@ class EnsembleMediaRuntime:
                         self._cast_reference_label(cast, state, is_base=False),
                         force=force,
                     )
+                    self._publish_live_media(variant_rel)
                     if progress:
                         progress.finish(
                             kind="cast_state",
@@ -1082,6 +1152,7 @@ class EnsembleMediaRuntime:
                 str(getattr(prop, "name", "") or prop.prop_id).strip() or prop.prop_id,
                 force=force,
             )
+            self._publish_live_media(target_rel)
             if progress:
                 progress.finish(kind="prop", item_id=prop.prop_id, status="succeeded", path=target_rel)
             # Per-state appearance variants beyond the base prop state — same
@@ -1147,6 +1218,7 @@ class EnsembleMediaRuntime:
                     f"{prop_name} — {state_name}" if state_name else prop_name,
                     force=force,
                 )
+                self._publish_live_media(variant_rel)
                 if progress:
                     progress.finish(
                         kind="prop_state",
@@ -1291,6 +1363,7 @@ class EnsembleMediaRuntime:
                     or location.location_id,
                     force=force,
                 )
+                self._publish_live_media(self._rel(base_path))
             if is_sublocation and parent_location is not None:
                 location_seed = {
                     **location_seed,
@@ -1465,6 +1538,14 @@ class EnsembleMediaRuntime:
                 if primary_out.image_path
                 else f"locations/{location.location_id}_grid.png"
             )
+            # Publish grid + any dissected variant cells for live LOCATIONS tab.
+            live_paths = [grid_artifact]
+            for path in (primary_out.variant_paths or {}).values():
+                try:
+                    live_paths.append(self._rel(Path(path)))
+                except Exception:  # noqa: BLE001
+                    continue
+            self._publish_live_media(*live_paths)
             if progress:
                 progress.finish(
                     kind="location",
@@ -1881,6 +1962,8 @@ class EnsembleMediaRuntime:
                     report.completed.append(f"frame:{frame.frame_id}")
                     if scoped:
                         resolved.append(("frame", frame.frame_id))
+                    # Live Studio: each still appears on timeline as it finishes.
+                    self._publish_live_media(frame.image_artifact_id)
                     progress.finish(
                         kind="frame",
                         item_id=frame.frame_id,
@@ -1899,7 +1982,7 @@ class EnsembleMediaRuntime:
         self._finalize_dirty_ledger(report, graph, resolved)
         # Single-frame SA path never authors 2x4 contact grids.
         graph.frame_grids = []
-        self.pipeline._save_graph()
+        self._publish_live_media()
         if degrade and report.complete:
             clear_legacy_rows(self.project_dir, "frames")
         return report
