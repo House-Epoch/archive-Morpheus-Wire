@@ -185,6 +185,120 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
     }
 
 
+# Where each in-flight lane finishes. Progress inside a lane interpolates from
+# the lane's own band up to (but never reaching) the review band it completes
+# into, so the bar moves continuously while a stage renders instead of jumping
+# once per gate.
+_LANE_CEILING = {
+    "generating_references": STATUS_PROGRESS["reference_review"],
+    "generating_script": STATUS_PROGRESS["script_review"],
+    "generating_frames": STATUS_PROGRESS["timeline_review"],
+    "generating_video": STATUS_PROGRESS["complete"],
+}
+
+
+def _lane_counts(graph: dict[str, Any], status: str) -> tuple[str, int, int] | None:
+    """(kind, done, expected) of real work for the lane `status` is in.
+
+    Counts come from the same graph fields the gate facts read, so the bar and
+    the gate can never tell different stories. Returns None for lanes with no
+    countable unit (spatial build), which keeps the flat band for those.
+    """
+    if status == "generating_references":
+        cast = graph.get("cast") or []
+        locations = [item for item in (graph.get("locations") or []) if isinstance(item, dict)]
+        props = [item for item in (graph.get("props") or []) if item.get("states")]
+        expected = len(cast) + len(locations) + len(props)
+        if not expected:
+            return None
+        done = 0
+        for item in cast:
+            if (item.get("states") or [{}])[0].get("reference_artifact_ids"):
+                done += 1
+        for item in locations:
+            views = item.get("camera_views") or []
+            if views and all(str(view.get("asset_path") or "").strip() for view in views):
+                done += 1
+                continue
+            spatial = item.get("spatial") if isinstance(item.get("spatial"), dict) else {}
+            if any(str(path or "").strip() for path in (spatial.get("grid_artifact_ids") or [])):
+                done += 1
+        for item in props:
+            if (item.get("states") or [{}])[0].get("reference_artifact_ids"):
+                done += 1
+        return "references", done, expected
+
+    if status == "generating_script":
+        beats = graph.get("beats") or []
+        if not beats:
+            return None
+        done = sum(
+            1
+            for item in beats
+            if str((item.get("act") or {}).get("status") or "") in {"compiled", "failed"}
+        )
+        return "beats", done, len(beats)
+
+    if status == "generating_frames":
+        frames = [item for item in (graph.get("frames") or []) if isinstance(item, dict)]
+        if not frames:
+            return None
+        done = sum(1 for item in frames if str(item.get("image_artifact_id") or "").strip())
+        return "frames", done, len(frames)
+
+    if status == "generating_video":
+        beats = graph.get("beats") or []
+        if beats:
+            done = sum(
+                1
+                for beat in beats
+                if str((beat.get("clip") or {}).get("status") or "") == "complete"
+            )
+            return "clips", done, len(beats)
+        pages = [
+            item
+            for item in (graph.get("pages") or [])
+            if item.get("beat_ids") or item.get("frame_ids")
+        ]
+        if not pages:
+            return None
+        done = sum(
+            1
+            for item in pages
+            if str(item.get("render_status") or "") == "complete"
+            and str(item.get("media_artifact_id") or "").strip()
+        )
+        return "pages", done, len(pages)
+
+    return None
+
+
+def ensemble_stage_progress(
+    graph: dict[str, Any], status: str
+) -> tuple[int, dict[str, Any] | None]:
+    """(progress, subProgress) for `status`, interpolated by real work done.
+
+    STATUS_PROGRESS alone is a 12-step staircase that never moves inside a
+    phase -- a legacy of the REP retirement, which removed the checkpoint feed
+    the old percent engine read without replacing it. The counts here come
+    straight off graph-v5, so no new instrumentation is needed.
+    """
+    base = STATUS_PROGRESS[status]
+    detail = _lane_counts(graph, status)
+    if detail is None:
+        return base, None
+    kind, done, expected = detail
+    sub = {"kind": kind, "done": done, "expected": expected}
+    ceiling = _LANE_CEILING.get(status)
+    if not ceiling or expected <= 0:
+        return base, sub
+    span = ceiling - base
+    progress = base + int(round(span * (min(done, expected) / expected)))
+    # Never let a rendering lane read as its own review band: the gate has not
+    # opened yet, and hitting the ceiling early is what made "70%" look stuck.
+    return max(base, min(progress, ceiling - 1)), sub
+
+
 def ensemble_references_rendered(graph: dict[str, Any]) -> bool:
     """Readiness signal for the references gate on direct projects: every
     cast base state carries a reference artifact and every location camera
@@ -252,7 +366,7 @@ def ensemble_phase_status(
         status = "generating_video"
     else:
         status = "complete"
-    return status, STATUS_PROGRESS[status]
+    return status, ensemble_stage_progress(graph, status)[0]
 
 
 def ensemble_runtime_progress(
@@ -271,12 +385,13 @@ def ensemble_runtime_progress(
     if resolved is None:
         return None
     status, progress = resolved
+    _, sub_progress = ensemble_stage_progress(graph, status)
     spatial_degraded = str((graph.get("spatial_world") or {}).get("status") or "") == "failed"
     return {
         "activePhase": STATUS_ACTIVE_PHASE[status],
         "progress": progress,
         "message": STATUS_MESSAGES[status],
-        "subProgress": None,
+        "subProgress": sub_progress,
         "status": status,
         "spatialDegraded": spatial_degraded,
         "continueContract": continue_contract_for_status(status),

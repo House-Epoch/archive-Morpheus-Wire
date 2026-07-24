@@ -265,6 +265,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "ui_route_audit_failed",
     "usage_tracker_install_failed",
     "usage_tracker_start_failed",
+    "user_project_checkpoint_skipped_stale_local_state",
     "user_project_checkpoint_summary_patch_failed",
     "video_extended",
     "video_generated",
