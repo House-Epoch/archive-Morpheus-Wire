@@ -172,8 +172,16 @@ export function getWorkerDisplayState(
     'generating_video',
     'complete',
   ]).has(currentProject?.status ?? '');
+  // The status-unavailable placeholder carries status 'error' and no
+  // targetPhase, so it would otherwise be dropped as a stale Phase-<=3
+  // failure. It is a connectivity notice about the current poll, never
+  // pipeline history — keep it.
   const liveWorkers = preproductionRecovered
-    ? workers.filter((worker) => !(worker.status === 'error' && (worker.targetPhase ?? 0) <= 3))
+    ? workers.filter(
+        (worker) =>
+          isStatusUnavailableWorker(worker) ||
+          !(worker.status === 'error' && (worker.targetPhase ?? 0) <= 3),
+      )
     : workers;
   const liveBlocked = (
     (preproductionRecovered && (pipelineBlocked?.phase ?? 0) <= 3)
@@ -310,10 +318,15 @@ export function getWorkerDisplayState(
         : `${activeWorkers.length} worker${activeWorkers.length === 1 ? '' : 's'} active`);
   }
 
+  // `statusUnavailable` is deliberately excluded from every bucket above, so
+  // without it here the strip would unmount exactly when the poll fails at a
+  // *_review / draft / onboarding / complete status — hiding the
+  // "Reconnecting" notice the placeholder exists to render.
   const showAsActive =
     activeWorkers.length > 0 ||
     errorWorkers.length > 0 ||
     pausedWorkers.length > 0 ||
+    statusUnavailable ||
     GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft');
 
   return {

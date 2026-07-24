@@ -21,14 +21,14 @@ def queue_job_is_unclaimed(job: dict[str, Any]) -> bool:
     """Return whether a row is still parked in the queue with no owning worker.
 
     The claim RPC flips `status` to `running` and stamps `claimed_by` /
-    `worker_name` in the same statement, so a row that is still `queued`
-    without a claimant has no subprocess and no worker that will ever look at
-    it again.
+    `worker_name` in the same statement, so `status='queued'` alone is proof
+    that no subprocess is live for the row. `worker_name` / `claimed_by` are
+    NOT cleared on every path back to `queued` (a requeue can leave the prior
+    claimant stamped), so gating on them would send those rows down the
+    `cancel_requested` path with no worker to drain them — the exact wedge
+    this helper exists to avoid.
     """
-    if str(job.get("status") or "").strip().lower() != "queued":
-        return False
-    claimant = str(job.get("worker_name") or job.get("claimed_by") or "").strip()
-    return not claimant
+    return str(job.get("status") or "").strip().lower() == "queued"
 
 
 async def active_queue_jobs(

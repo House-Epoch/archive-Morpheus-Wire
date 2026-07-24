@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -509,32 +510,61 @@ def bridge_project_cover_response(
     }
 
 
-async def _remember_project_cover_url(
+# Projects whose row has already been told a cover exists, so a hot dashboard
+# cannot re-patch on every cover GET.
+_cover_row_stamped: set[str] = set()
+_COVER_ROW_STAMPED_MAX = 500
+
+
+def reset_cover_row_stamp_memo() -> None:
+    """Drop the per-process stamp memo (tests)."""
+    _cover_row_stamped.clear()
+
+
+def _remember_project_cover_url(
     project_id: str,
     owner_user_id: str,
     *,
     deps: GatewayBridgeCoverDependencies,
 ) -> None:
-    """Best-effort: persist that this project has a cover.
+    """Record that this project has a cover, at most once per pod.
 
-    No mtime is available for a Storage-resolved cover, so the token is the
-    patch time -- it only needs to change when the cover does, and the heal /
-    upload paths stamp a real mtime when they run locally.
+    Deliberately NOT awaited by the request: serving the image must not block
+    on a database write. Deliberately versionless too -- a request-time token
+    would differ on every GET, so each fetch would patch the row again AND
+    hand the browser a new cache key for an image that never changed. The heal
+    and upload paths stamp a real mtime when they run locally; this write only
+    needs to answer "does a cover exist at all?" for row-only summaries.
     """
-    try:
-        version = int(deps.now_utc().timestamp())
-        await deps.touch_user_project_row(
-            owner_user_id,
-            project_id,
-            cover_image_url=f"/bridge/projects/{project_id}/cover?v={version}",
-        )
-    except Exception as exc:  # noqa: BLE001
-        deps.gateway_log(
-            logging.WARNING,
-            "bridge_cover_project_row_patch_failed",
-            project_id=project_id,
-            error=str(exc)[:300],
-        )
+    if project_id in _cover_row_stamped:
+        return
+    _cover_row_stamped.add(project_id)
+    if len(_cover_row_stamped) > _COVER_ROW_STAMPED_MAX:
+        _cover_row_stamped.clear()
+        _cover_row_stamped.add(project_id)
+
+    async def _patch() -> None:
+        try:
+            await deps.touch_user_project_row(
+                owner_user_id,
+                project_id,
+                cover_image_url=f"/bridge/projects/{project_id}/cover",
+            )
+        except Exception as exc:  # noqa: BLE001
+            _cover_row_stamped.discard(project_id)
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_project_row_patch_failed",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+
+    task = asyncio.create_task(_patch())
+    _cover_row_patch_tasks.add(task)
+    task.add_done_callback(_cover_row_patch_tasks.discard)
+
+
+_cover_row_patch_tasks: set[asyncio.Task[None]] = set()
 
 
 async def bridge_project_cover(
@@ -559,7 +589,7 @@ async def bridge_project_cover(
             # listing fallback stop reporting "no cover" for a project that
             # demonstrably has one. Best-effort: serving the image must never
             # fail because the bookkeeping write did.
-            await _remember_project_cover_url(project_id, owner_user_id, deps=deps)
+            _remember_project_cover_url(project_id, owner_user_id, deps=deps)
             return RedirectResponse(
                 signed_url,
                 status_code=307,

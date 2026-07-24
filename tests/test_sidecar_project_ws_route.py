@@ -3,9 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from web.routes import project_ws
 from web.routes.project_ws import ProjectWebSocketDependencies, create_project_ws_router
 
 
@@ -84,13 +86,21 @@ def test_project_websocket_sends_initial_workspace_snapshot(tmp_path: Path) -> N
     assert ("reset_context", True) in calls
 
 
-def test_concurrent_clients_share_one_project_feed(tmp_path: Path) -> None:
+def test_concurrent_clients_share_one_project_feed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Two sockets on the same project must not double the Supabase polling.
 
     Each client used to run its own 1s worker poll and 5s snapshot poll, so
     N clients meant N times the queue queries -- the pool exhaustion that took
     the web pod down on railway-dev 2026-07-24.
     """
+    # Push both cadences past any plausible test duration. Otherwise a slow
+    # run lets the feed's own timer fire and the counters move for reasons
+    # that have nothing to do with the second client attaching.
+    monkeypatch.setattr(project_ws, "_SNAPSHOT_POLL_INTERVAL", 3600.0)
+    monkeypatch.setattr(project_ws, "_WORKER_POLL_INTERVAL", 3600.0)
     poll_counts = {"snapshot": 0, "workers": 0}
 
     async def ensure_project_dir(project_id: str) -> Path:
@@ -129,12 +139,13 @@ def test_concurrent_clients_share_one_project_feed(tmp_path: Path) -> None:
             assert first.receive_json()["type"] == "connected"
             for _ in range(3):
                 first.receive_json()
-            after_first = poll_counts["snapshot"]
+            after_first = dict(poll_counts)
 
             with client.websocket_connect("/ws/projects/project-a") as second:
                 assert second.receive_json()["type"] == "connected"
                 for _ in range(3):
                     second.receive_json()
                 # The second client is served entirely from the shared feed's
-                # cached snapshot -- attaching it must not trigger a new poll.
-                assert poll_counts["snapshot"] == after_first
+                # cached snapshot -- attaching it must not trigger a new poll
+                # of either kind.
+                assert poll_counts == after_first

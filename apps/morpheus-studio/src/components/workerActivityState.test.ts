@@ -48,6 +48,19 @@ describe('getWorkerDisplayState with an unavailable status poll', () => {
     expect(state.primaryWorker?.id).toBe(STATUS_UNAVAILABLE_WORKER_ID);
   });
 
+  it('keeps the strip mounted at a review status so "Reconnecting" is reachable', () => {
+    const state = getWorkerDisplayState(
+      project('script_review', 60),
+      workerStatusUnavailable(new Error('Failed to fetch')),
+    );
+    // No active/error/paused rows and a non-generating status: without the
+    // placeholder as an activation condition the strip returns null.
+    expect(state.activeWorkers).toHaveLength(0);
+    expect(state.errorWorkers).toHaveLength(0);
+    expect(state.showAsActive).toBe(true);
+    expect(state.statusLabel).toBe('Reconnecting');
+  });
+
   it('still reports genuine worker failures', () => {
     const failed: WorkerStatus = {
       id: 'job-42',

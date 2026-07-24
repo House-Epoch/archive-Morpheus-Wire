@@ -49,13 +49,17 @@ def _reset_global_queue_snapshot_cache():
     persistence rows.
     """
     from web import sidecar_worker_payloads
-    from web.routes import project_ws
+    from web.routes import gateway_bridge_covers, gateway_bridge_media, project_ws
 
-    sidecar_worker_payloads.reset_queue_snapshot_cache()
-    project_ws.reset_project_feeds()
+    def _reset() -> None:
+        sidecar_worker_payloads.reset_queue_snapshot_cache()
+        project_ws.reset_project_feeds()
+        gateway_bridge_media.reset_asset_index_cache()
+        gateway_bridge_covers.reset_cover_row_stamp_memo()
+
+    _reset()
     yield
-    sidecar_worker_payloads.reset_queue_snapshot_cache()
-    project_ws.reset_project_feeds()
+    _reset()
 
 
 @pytest.fixture(autouse=True)

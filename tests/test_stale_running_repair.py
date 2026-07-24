@@ -98,7 +98,7 @@ def test_repair_stale_running_jobs_skips_fresh_claiming_worker(monkeypatch) -> N
     assert persistence.updates == []
 
 
-def _wedged_cancel_row(updated_at: str, *, worker_name: str) -> dict:
+def _wedged_cancel_row(updated_at: str, *, worker_name: str, result: dict | None = None) -> dict:
     return {
         "project_id": "project_1",
         "job_key": "video_generation",
@@ -108,6 +108,7 @@ def _wedged_cancel_row(updated_at: str, *, worker_name: str) -> dict:
         "active_phase": 6,
         "target_phase": 6,
         "payload": {"worker_origin": "deploy-hermetic-v2", "dispatch_revision": "abc123def456"},
+        "result": {} if result is None else result,
         "updated_at": updated_at,
         "worker_name": worker_name,
         "claimed_by": worker_name,
@@ -157,6 +158,42 @@ def test_repair_wedged_cancel_requested_jobs_finalizes_row_without_live_worker(m
     assert update["payload"]["cancel_prior_worker_name"] == "dead-worker:1"
     assert "dispatch_revision" not in update["payload"]
     assert persistence.events[0]["event"] == "worker_job_cancel_finalized"
+
+
+def test_repair_wedged_cancel_requested_jobs_preserves_the_existing_result(monkeypatch) -> None:
+    # `update_pipeline_job` always writes `result`, so a finalize that does not
+    # forward it wipes whatever partial output the cancelled run recorded.
+    monkeypatch.setattr(worker, "CANCEL_REQUESTED_FINALIZE_SECONDS", 300.0)
+    monkeypatch.setattr(worker, "CANCEL_REQUESTED_REPAIR_LIMIT", 5)
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "deploy-hermetic-v2")
+    wedged_updated = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.updates = []
+
+        async def select_rows(self, table, *, filters, columns="*"):
+            if table == worker.WORKER_HEALTH_TABLE:
+                return []
+            return [
+                _wedged_cancel_row(
+                    wedged_updated,
+                    worker_name="dead-worker:1",
+                    result={"clip_count": 2, "last_clip": "clip_002.mp4"},
+                )
+            ]
+
+        async def update_pipeline_job(self, **kwargs):
+            self.updates.append(kwargs)
+            return kwargs
+
+        async def append_pipeline_event(self, **kwargs):
+            return None
+
+    persistence = FakePersistence()
+
+    assert asyncio.run(worker.repair_wedged_cancel_requested_jobs(persistence)) == 1
+    assert persistence.updates[0]["result"] == {"clip_count": 2, "last_clip": "clip_002.mp4"}
 
 
 def test_repair_wedged_cancel_requested_jobs_skips_heartbeating_worker(monkeypatch) -> None:

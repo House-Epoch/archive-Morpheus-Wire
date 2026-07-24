@@ -238,6 +238,12 @@ describe('progressDetailLabels', () => {
     expect(formatEtaCompact(Number.NaN)).toBeNull();
   });
 
+  it('rolls hour boundaries up instead of emitting 60 minutes', () => {
+    expect(formatEtaCompact(3599)).toBe('~1h left');
+    expect(formatEtaCompact(7199)).toBe('~2h left');
+    expect(formatEtaCompact(3540)).toBe('~59m left');
+  });
+
   it('returns nulls when the backend has not populated either signal', () => {
     expect(progressDetailLabels({})).toEqual({ counter: null, eta: null });
     expect(progressDetailLabels({ subProgress: null, etaSeconds: null })).toEqual({

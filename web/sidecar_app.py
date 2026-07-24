@@ -1782,6 +1782,13 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
                 seconds_since_last=round(_catchup_now - _last_at, 2),
             )
             return
+    # Claim the window NOW, before the first await. Stamping only at the end of
+    # the body left every concurrent poll that arrived while the first one was
+    # in flight passing the gate together -- exactly the stampede the debounce
+    # exists to stop, and this coroutine is re-entered from several routes at
+    # once. The end-of-body stamp below refreshes the signature after the body's
+    # own mutations; this one bounds concurrency.
+    _catchup_last_run[project_id] = (_catchup_now, _catchup_entry_signature)
     # Hydrate gate approvals from the durable user_projects DB row before
     # any local-file derivation runs. The local ui_workspace_state.json
     # can lag the DB after a fresh hydrate-from-Storage (scaffold-only A4)

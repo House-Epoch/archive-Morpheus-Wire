@@ -273,14 +273,22 @@ def project_cover_url(project_id: str, cover_path: Path) -> str | None:
     evidence of a cover (the PNG or its meta sidecar) so projects that have
     never produced one do not trigger a pointless request per dashboard card.
     """
-    if cover_path.exists():
-        return f"/bridge/projects/{project_id}/cover?v={cover_path.stat().st_mtime_ns}"
-    # Cover sidecars are small and hydrate with the scaffold even when the PNG
-    # itself stays remote; use one as the cache-busting version token.
-    for sidecar_name in ("project_cover_meta.json", "project_cover_summary.md"):
-        sidecar = cover_path.parent / sidecar_name
-        if sidecar.exists():
-            return f"/bridge/projects/{project_id}/cover?v={sidecar.stat().st_mtime_ns}"
+    # One stat() per candidate rather than exists()-then-stat(): a worker can
+    # replace or remove the file between the two calls, and the second call
+    # would then raise FileNotFoundError out of the summary build.
+    candidates = (
+        cover_path,
+        # Cover sidecars are small and hydrate with the scaffold even when the
+        # PNG itself stays remote; use one as the cache-busting version token.
+        cover_path.parent / "project_cover_meta.json",
+        cover_path.parent / "project_cover_summary.md",
+    )
+    for candidate in candidates:
+        try:
+            mtime_ns = candidate.stat().st_mtime_ns
+        except OSError:
+            continue
+        return f"/bridge/projects/{project_id}/cover?v={mtime_ns}"
     return None
 
 

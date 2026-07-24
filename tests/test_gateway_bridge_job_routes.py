@@ -37,27 +37,15 @@ def test_cancel_project_jobs_verifies_owner_and_patches_cancellable_rows() -> No
     response = TestClient(app).post("/bridge/projects/project-a/cancel-jobs")
 
     assert response.status_code == 200
-    assert response.json() == {"cancelled": ["job-a", "job-b"], "count": 2}
+    assert response.json() == {"cancelled": ["job-b", "job-a"], "count": 2}
     assert calls["resolved"] == [("user-a", "project-a")]
     # Running rows go to the request-to-worker status so the owning worker
     # stops its subprocess; queued rows have no owner and are finalized
     # straight into the terminal cancelled shape instead of wedging.
+    #
+    # Queued must be patched FIRST: a row claimed between the two statements
+    # lands in `running` and is still caught by the second PATCH.
     assert calls["writes"] == [
-        (
-            "PATCH",
-            "morpheuswire_pipeline_jobs",
-            {
-                "params": {
-                    "project_id": "eq.project-a",
-                    "status": "eq.running",
-                },
-                "body": {
-                    "status": "cancel_requested",
-                    "cancel_requested": True,
-                    "message": "Cancellation requested from bridge fallback",
-                },
-            },
-        ),
         (
             "PATCH",
             "morpheuswire_pipeline_jobs",
@@ -70,6 +58,21 @@ def test_cancel_project_jobs_verifies_owner_and_patches_cancellable_rows() -> No
                     "status": "error",
                     "cancel_requested": True,
                     "message": "Cancelled from bridge fallback before a worker claimed the job",
+                },
+            },
+        ),
+        (
+            "PATCH",
+            "morpheuswire_pipeline_jobs",
+            {
+                "params": {
+                    "project_id": "eq.project-a",
+                    "status": "eq.running",
+                },
+                "body": {
+                    "status": "cancel_requested",
+                    "cancel_requested": True,
+                    "message": "Cancellation requested from bridge fallback",
                 },
             },
         ),

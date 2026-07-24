@@ -735,8 +735,8 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
             MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
             columns=(
                 "project_id,job_key,status,progress,message,active_phase,target_phase,"
-                "payload,updated_at,attempt_count,worker_name,claimed_by,cancel_requested,"
-                "owner_user_id,owner_email"
+                "payload,result,updated_at,attempt_count,worker_name,claimed_by,"
+                "cancel_requested,owner_user_id,owner_email"
             ),
             filters={
                 "status": "eq.cancel_requested",
@@ -846,6 +846,10 @@ async def repair_wedged_cancel_requested_jobs(persistence) -> int:
                 target_phase=int(row.get("target_phase") or 0) or None,
                 cancel_requested=True,
                 payload=finalize_payload,
+                # `update_pipeline_job` always writes `result`, so omitting it
+                # would null out whatever partial output the cancelled run had
+                # already recorded. Forward the existing value.
+                result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
                 worker_name=None,
                 owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
                 owner_email=str(row.get("owner_email") or "").strip() or None,

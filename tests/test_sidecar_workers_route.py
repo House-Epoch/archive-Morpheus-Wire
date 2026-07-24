@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from web.routes.workers import WorkerRouteDependencies, create_worker_router
+from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE
 
 
 class FakeEventsPersistence:
@@ -15,19 +17,31 @@ class FakeEventsPersistence:
         self,
         row: dict[str, Any] | None = None,
         job_row: dict[str, Any] | None = None,
+        health_rows: list[dict[str, Any]] | None = None,
     ) -> None:
         self.row = row or {
             "id": "evt-1",
             "details": {"correlation_id": "corr-1", "trace_id": "trace-1"},
         }
         self.job_row = job_row
+        self.health_rows = health_rows or []
+        self.health_filters: dict[str, str] | None = None
         self.updated_payload: dict[str, Any] | None = None
         self.appended_events: list[dict[str, Any]] = []
 
     async def list_pipeline_events(self, project_id: str, **kwargs: Any) -> list[dict[str, Any]]:
         return [self.row | {"project_id": project_id, "query": kwargs}]
 
-    async def select_rows(self, _table: str, *, filters: dict[str, str]) -> list[dict[str, Any]]:
+    async def select_rows(
+        self,
+        table: str,
+        *,
+        filters: dict[str, str],
+        columns: str = "*",
+    ) -> list[dict[str, Any]]:
+        if table == WORKER_HEALTH_TABLE:
+            self.health_filters = filters
+            return list(self.health_rows)
         return [self.row | {"filters": filters}]
 
     async def get_pipeline_job(self, _project_id: str, _worker_id: str) -> dict[str, Any]:
@@ -259,6 +273,37 @@ def test_clear_failure_unwedges_a_stuck_cancel_requested_row(tmp_path: Path) -> 
     assert "cancelRequested" not in events.updated_payload["payload"]
     assert "cancel_finalized_reason" not in events.updated_payload["payload"]
     assert events.updated_payload["payload"]["worker_origin"] == "deploy"
+
+
+def test_clear_failure_refuses_while_the_owning_worker_is_heartbeating(tmp_path: Path) -> None:
+    # The escape hatch is for cancels nobody is draining. A worker that is
+    # still publishing heartbeats will write the terminal shape itself, so
+    # clearing here would race it.
+    events = FakeEventsPersistence(
+        job_row={
+            "status": "cancel_requested",
+            "payload": {"cancelRequested": True, "worker_origin": "deploy"},
+            "progress": 40,
+            "active_phase": 6,
+            "target_phase": 6,
+            "result": {},
+            "worker_name": "worker-live:1",
+        },
+        health_rows=[
+            {"worker_name": "worker-live:1", "updated_at": datetime.now(timezone.utc).isoformat()}
+        ],
+    )
+    client = _client_for(tmp_path / "project-a", events_persistence=events)
+
+    response = client.post("/api/projects/project-a/workers/video_generation/clear-failure")
+
+    assert response.status_code == 409
+    detail = response.json()["detail"]
+    assert detail["error"] == "cancel_in_progress"
+    assert detail["worker_name"] == "worker-live:1"
+    assert events.health_filters is not None
+    assert events.health_filters["worker_name"] == "eq.worker-live:1"
+    assert events.updated_payload is None
 
 
 def test_phase6_retry_forces_clip_regeneration(tmp_path: Path) -> None:

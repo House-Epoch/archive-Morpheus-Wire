@@ -30,19 +30,10 @@ async def bridge_cancel_project_jobs(
     # filters `cancel_requested = false`), so park it in the terminal cancelled
     # shape — status='error' + cancel_requested=True — which /retry and
     # /clear-failure accept.
-    running_rows = await deps.supabase_rest_write(
-        "PATCH",
-        "morpheuswire_pipeline_jobs",
-        params={
-            "project_id": f"eq.{project_id}",
-            "status": "eq.running",
-        },
-        body={
-            "status": "cancel_requested",
-            "cancel_requested": True,
-            "message": "Cancellation requested from bridge fallback",
-        },
-    )
+    #
+    # `queued` goes first: a row claimed between the two PATCHes moves
+    # queued -> running, so cancelling `running` last still catches it. The
+    # reverse order leaves that window uncancelled by either statement.
     queued_rows = await deps.supabase_rest_write(
         "PATCH",
         "morpheuswire_pipeline_jobs",
@@ -56,9 +47,22 @@ async def bridge_cancel_project_jobs(
             "message": "Cancelled from bridge fallback before a worker claimed the job",
         },
     )
+    running_rows = await deps.supabase_rest_write(
+        "PATCH",
+        "morpheuswire_pipeline_jobs",
+        params={
+            "project_id": f"eq.{project_id}",
+            "status": "eq.running",
+        },
+        body={
+            "status": "cancel_requested",
+            "cancel_requested": True,
+            "message": "Cancellation requested from bridge fallback",
+        },
+    )
     cancelled_ids = [
         str(row.get("job_key") or row.get("id") or "")
-        for row in [*running_rows, *queued_rows]
+        for row in [*queued_rows, *running_rows]
     ]
     return {"cancelled": cancelled_ids, "count": len(cancelled_ids)}
 

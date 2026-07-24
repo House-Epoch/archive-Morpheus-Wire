@@ -319,9 +319,12 @@ export function formatEtaCompact(seconds: number): string | null {
   if (!Number.isFinite(seconds) || seconds <= 0) return null;
   if (seconds < 45) return `~${Math.max(1, Math.round(seconds))}s left`;
   if (seconds < 90) return '~1m left';
-  if (seconds < 60 * 60) return `~${Math.round(seconds / 60)}m left`;
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.round((seconds - hours * 3600) / 60);
+  // Round the total once, then split. Rounding the minute and hour parts
+  // independently overflows on the boundary ("~60m left", "~1h 60m left").
+  const totalMinutes = Math.round(seconds / 60);
+  if (totalMinutes < 60) return `~${totalMinutes}m left`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
   return minutes > 0 ? `~${hours}h ${minutes}m left` : `~${hours}h left`;
 }
 

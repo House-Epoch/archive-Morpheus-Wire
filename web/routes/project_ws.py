@@ -179,7 +179,17 @@ async def _release_feed(project_id: str) -> None:
 
 
 def reset_project_feeds() -> None:
-    """Drop all feed state (tests)."""
+    """Cancel and drop all feed state (tests).
+
+    Clearing the registry alone orphaned any running poll task: it kept polling
+    against the previous test's fakes and could outlive the process fixture.
+    """
+    for feed in list(_feeds.values()):
+        task = feed._task
+        feed._task = None
+        feed._refcount = 0
+        if task is not None and not task.done():
+            task.cancel()
     _feeds.clear()
 
 
