@@ -56,15 +56,10 @@ Actions) need explicit access to the vendor repos to clone submodules.
 - **story-atom must be present in worker/web images** for the default story
   engine. Railway GitHub clones do **not** populate submodule trees; the
   Dockerfile restores `vendors/story_atom` at build time by cloning the
-  pinned `morpheus` commit (`ARG STORY_ATOM_REF` / `scripts/restore_story_atom.sh`,
-  default must match the `vendors/story_atom` gitlink — currently six-dir
-  `northwest|north|northeast|southeast|south|southwest` views, not legacy N/S/W/E).
-  Set a service variable **`GITHUB_TOKEN`** (classic PAT or `gh` token with
-  **`repo`** scope on `houseepoch/story-atom`) on **web** and **worker** so that
-  private clone succeeds. Without the token the image build fails early with a
-  clear message. When bumping the submodule, update **both** the gitlink and
-  `STORY_ATOM_REF` in the Dockerfile / restore script (or set `STORY_ATOM_REF`
-  on the Railway service).
+  pinned `morpheus` commit. Set a service variable **`GITHUB_TOKEN`** (classic
+  PAT or `gh` token with **`repo`** scope on `houseepoch/story-atom`) on **web**
+  and **worker** so that private clone succeeds. Without the token the image
+  build fails early with a clear message.
 - **spatial_lang** may stay uninitialized when preferred spatial is off;
   doctor checks report `warning`, not `failed`, for an empty spatial submodule.
 
