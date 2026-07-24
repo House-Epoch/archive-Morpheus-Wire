@@ -729,6 +729,9 @@ export function DetailPanel() {
    * Main-location card copy only. Older graphs folded Interior/Exterior /
    * sublocation tour text into description — strip those blocks for display
    * so the card never lists sublocation details.
+   *
+   * Also strip Story Atom / pipeline meta lines that sometimes land in the
+   * free-text description (phase labels, northstar banners).
    */
   const mainLocationCardDescription = (entity: Entity) => {
     const raw = (
@@ -739,9 +742,58 @@ export function DetailPanel() {
     if (!raw) {
       return 'Location description will land here once the entity pack is enriched.';
     }
-    const cut = raw.search(/\n(?:Exterior:|Interior:|space_kind:)/i);
-    const mainOnly = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
+    const cut = raw.search(/\n(?:Exterior:|Interior:|space_kind:|\[exterior\]|\[interior\])/i);
+    let mainOnly = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
+    mainOnly = mainOnly
+      .split('\n')
+      .filter((line) => {
+        const t = line.trim();
+        if (!t) return false;
+        if (/^phase\s*\d+/i.test(t)) return false;
+        if (/per[-_ ]?sub[_ ]?location/i.test(t)) return false;
+        if (/northstar/i.test(t) && t.length < 80) return false;
+        if (/^main\s+location$/i.test(t)) return false;
+        return true;
+      })
+      .join('\n')
+      .trim();
     return mainOnly || raw.split('\n')[0]?.trim() || raw;
+  };
+
+  /** True only for real tour composites — never the base plate. */
+  const isTourGridRel = (rel?: string | null) => {
+    const path = String(rel || '').replace(/\\/g, '/').toLowerCase();
+    const name = path.split('/').pop() || '';
+    if (!name || name.includes('rough_location_')) return false;
+    if (path.includes('/primary/')) return false;
+    return /_grid\.(png|jpe?g|webp)$/i.test(name);
+  };
+
+  const locationTourComposite = (entity: Location) => {
+    const grid = entity.locationGrid;
+    const slots = [
+      grid?.grids?.interior,
+      grid?.grids?.exterior,
+      grid?.primary,
+    ];
+    for (const slot of slots) {
+      if (!slot?.available || !slot.imageUrl) continue;
+      // Prefer slots that look like tour grids; skip bare base plates.
+      if (slot.relPath && !isTourGridRel(slot.relPath) && slot === grid?.primary) {
+        continue;
+      }
+      if (slot.relPath && isTourGridRel(slot.relPath)) {
+        return { url: slot.imageUrl as string, relPath: String(slot.relPath) };
+      }
+      if (slot !== grid?.primary && slot.imageUrl) {
+        return { url: slot.imageUrl as string, relPath: String(slot.relPath || '') };
+      }
+    }
+    // Last resort: primary only when it is itself a grid path.
+    if (grid?.primary?.available && grid.primary.imageUrl && isTourGridRel(grid.primary.relPath)) {
+      return { url: grid.primary.imageUrl as string, relPath: String(grid.primary.relPath || '') };
+    }
+    return null;
   };
 
   const entityCardDescription = (entity: Entity) => {
@@ -1344,15 +1396,17 @@ export function DetailPanel() {
   void renderLocationGrid;
 
   const renderLocationMainCard = (entity: Location, index = 0) => {
-    // Prefer the photographic tour grid composite over a plain base plate so
-    // the Locations tab shows the single generated grid sheet when present.
-    const grid = entity.locationGrid;
-    const gridCompositeUrl =
-      (grid?.grids?.interior?.available && grid.grids.interior.imageUrl) ||
-      (grid?.grids?.exterior?.available && grid.grids.exterior.imageUrl) ||
-      (grid?.primary?.available && grid.primary.imageUrl) ||
+    // Prefer a real tour composite when available; fall back to the 16:9 base
+    // plate. Never treat a missing grid as the composite (that left empty 16:9
+    // voids with broken lightbox URLs).
+    const tour = locationTourComposite(entity);
+    const gridCompositeUrl = tour?.url || null;
+    const baseUrl =
+      gridCompositeUrl ||
+      (entity.locationGrid?.primary?.available ? entity.locationGrid.primary.imageUrl : null) ||
+      entity.thumbnailUrl ||
+      entity.imageUrl ||
       null;
-    const baseUrl = gridCompositeUrl || entity.thumbnailUrl || entity.imageUrl || null;
     const selected = isItemSelected(entity.id);
     const dragOver = dragState.isDragging && dragState.entityId === entity.id;
     const description = entityCardDescription(entity);
@@ -1424,16 +1478,12 @@ export function DetailPanel() {
     const cells = artifact?.cells || [];
     // Northstar: one generative tour grid is the identity plate for the
     // sublocation; cells are mechanical crops for frame.camera_facing_direction.
-    // Prefer the full composite sheet as the hero — never invent empty cell
-    // placeholders when no grid has been rendered yet.
-    const gridCompositeUrl =
-      (artifact?.grids?.interior?.available && artifact.grids.interior.imageUrl) ||
-      (artifact?.grids?.exterior?.available && artifact.grids.exterior.imageUrl) ||
-      (artifact?.primary?.available && artifact.primary.imageUrl) ||
-      entity.thumbnailUrl ||
-      entity.imageUrl ||
-      null;
+    // Only use real tour composites — never fall back to base plate / broken
+    // thumbnail URLs (that produced huge empty 16:9 voids + broken lightbox).
+    const tour = locationTourComposite(entity);
+    const gridCompositeUrl = tour?.url || null;
     const availableCells = cells.filter((cell) => Boolean(cell.available && cell.imageUrl));
+    const showCellStrip = availableCells.length > 0 || (cells.length > 0 && gridCompositeUrl);
     const lightboxItems: LightboxItem[] = [
       ...(gridCompositeUrl
         ? [{
@@ -1454,6 +1504,9 @@ export function DetailPanel() {
       if (!gridCompositeUrl) return;
       openLightbox(lightboxItems, 0);
     };
+    const modeLabel = artifact?.mode
+      ? String(artifact.mode).replace(/_/g, ' ')
+      : 'Sub-location';
     return (
       <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
         <div className="location-sublocation-header">
@@ -1461,14 +1514,10 @@ export function DetailPanel() {
           {artifact?.status ? (
             <span className={`location-grid-status is-${artifact.status}`}>{artifact.status}</span>
           ) : null}
-          {artifact?.mode ? (
-            <span className="location-sublocation-tag">{String(artifact.mode).replace(/_/g, ' ')}</span>
-          ) : (
-            <span className="location-sublocation-tag">Sub-location</span>
-          )}
+          <span className="location-sublocation-tag">{modeLabel}</span>
         </div>
 
-        {/* Hero: original single grid image for this sublocation */}
+        {/* Hero: tour grid when ready; compact pending when not */}
         <button
           type="button"
           className={`location-sublocation-composite ${gridCompositeUrl ? 'is-available' : 'is-pending'}`.trim()}
@@ -1492,10 +1541,16 @@ export function DetailPanel() {
           )}
         </button>
 
-        {/* Dissected / labeled cells for camera_facing_direction selection */}
-        {cells.length > 0 ? (
+        {/* Six-dir cells only when we have something to show or a live composite */}
+        {showCellStrip ? (
           <div
-            className={`location-sublocation-grid location-view-grid ${artifact?.mode === 'cardinal_2x2' ? 'is-cardinal' : ''}`.trim()}
+            className={`location-sublocation-grid location-view-grid ${
+              artifact?.mode === 'cardinal_2x2'
+                ? 'is-cardinal'
+                : artifact?.mode === 'spatial_tour_2x3' || !artifact?.mode
+                  ? 'is-tour-2x3'
+                  : ''
+            }`.trim()}
             data-testid={`location-sublocation-cells-${entity.id}`}
           >
             {cells.map((cell, cellIndex) => {
