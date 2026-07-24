@@ -30,6 +30,7 @@ describe('progressButtonState', () => {
     expect(state.wave).toBe('outlining');
     expect(state.label).toBe('outlining');
     expect(state.fillPercent).toBe(35);
+    expect(state.transport).toBeNull();
   });
 
   it('shows approve at review gates', () => {
@@ -41,6 +42,7 @@ describe('progressButtonState', () => {
     expect(state.mode).toBe('approve');
     expect(state.label).toBe('approve');
     expect(state.fillPercent).toBe(100);
+    expect(state.transport).toBeNull();
   });
 
   it('shows produce for complete/export', () => {
@@ -52,6 +54,7 @@ describe('progressButtonState', () => {
     expect(state.mode).toBe('export');
     expect(state.wave).toBe('produce');
     expect(state.label).toBe('produce');
+    expect(state.transport).toBeNull();
   });
 
   it('shows red retry when failed', () => {
@@ -63,6 +66,55 @@ describe('progressButtonState', () => {
     expect(state.mode).toBe('retry');
     expect(state.label).toBe('retry');
     expect(state.wave).toBe('casting');
+    expect(state.transport).toBeNull();
+  });
+
+  it('exposes play transport while frame stills are generating', () => {
+    const state = progressButtonState({
+      status: 'generating_frames',
+      projectProgress: 40,
+      workerProgress: 55,
+    });
+    expect(state.mode).toBe('progress');
+    expect(state.wave).toBe('framing');
+    expect(state.label).toBe('framing');
+    expect(state.transport).toBe('playing');
+    expect(state.fillPercent).toBe(55);
+  });
+
+  it('exposes play transport while film clips are generating', () => {
+    const state = progressButtonState({
+      status: 'generating_video',
+      projectProgress: 80,
+      workerProgress: 12,
+    });
+    expect(state.mode).toBe('progress');
+    expect(state.wave).toBe('produce');
+    expect(state.transport).toBe('playing');
+  });
+
+  it('freezes paused frame/video stage with pause transport', () => {
+    const state = progressButtonState({
+      status: 'generating_frames',
+      projectProgress: 62,
+      workerProgress: 62,
+      isPaused: true,
+    });
+    expect(state.mode).toBe('progress');
+    expect(state.wave).toBe('framing');
+    expect(state.transport).toBe('paused');
+    expect(state.fillPercent).toBe(62);
+    expect(state.label).toBe('framing');
+  });
+
+  it('does not offer transport on scripting generation', () => {
+    const state = progressButtonState({
+      status: 'generating_script',
+      projectProgress: 30,
+    });
+    expect(state.mode).toBe('progress');
+    expect(state.wave).toBe('scripting');
+    expect(state.transport).toBeNull();
   });
 });
 

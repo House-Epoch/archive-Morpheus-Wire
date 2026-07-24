@@ -6228,6 +6228,7 @@ button.nav-project-spend:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 7px;
   min-height: 1.1em;
   /* Match .nav-runtime-pill / .nav-project-name-pill text. */
   font-family: 'Geist', 'Manrope', 'Space Grotesk', system-ui, sans-serif;
@@ -6239,6 +6240,45 @@ button.nav-project-spend:hover {
   white-space: nowrap;
   user-select: none;
   color: var(--text-primary, #f4f6fa);
+}
+
+/* Frame/video transport: state icon next to progress wave text. */
+.progress-button-transport-icon {
+  flex-shrink: 0;
+  color: var(--text-primary, #eff6ff);
+  opacity: 0.92;
+}
+
+.progress-button-transport-icon.is-play {
+  /* Optical center for filled play triangle in a pill. */
+  margin-left: 1px;
+}
+
+.progress-button--transport-playing.is-clickable {
+  cursor: pointer;
+}
+
+.progress-button--transport-playing.is-clickable:hover:not(:disabled) {
+  border-color: rgba(101, 211, 255, 0.45);
+  box-shadow: 0 0 0 1px rgba(101, 211, 255, 0.12);
+}
+
+.progress-button--transport-paused {
+  border-color: rgba(250, 204, 21, 0.42);
+  background: rgba(64, 48, 8, 0.28);
+}
+
+.progress-button--transport-paused .progress-button-transport-icon {
+  color: #facc15;
+}
+
+.progress-button--transport-paused.is-clickable {
+  cursor: pointer;
+}
+
+.progress-button--transport-paused.is-clickable:hover:not(:disabled) {
+  border-color: rgba(250, 204, 21, 0.65);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.16);
 }
 
 /* Wait estimate keeps tabular numbers for stable width while rotating. */
@@ -9365,6 +9405,57 @@ button.nav-project-spend:hover {
 .location-sublocation-card h3 {
   text-align: center;
   font-size: 18px;
+  margin: 0;
+}
+
+.location-sublocation-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Hero: generative tour grid (product 21:9 / 2×3). */
+.location-sublocation-composite {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 21 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.location-sublocation-composite.is-pending {
+  /* Collapse empty grid voids — do not reserve a full 21:9 hole. */
+  aspect-ratio: auto;
+  min-height: 56px;
+  max-height: 72px;
+  cursor: default;
+  opacity: 0.85;
+}
+
+.location-sublocation-composite img,
+.location-sublocation-composite .overflow-media-slot,
+.location-sublocation-composite .media-image-wrapper {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.location-sublocation-composite .location-grid-stage-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
 }
 
 .location-sublocation-grid {
@@ -9375,6 +9466,16 @@ button.nav-project-spend:hover {
   border: 1px solid var(--border-subtle);
   border-radius: 14px;
   background: var(--border-subtle);
+}
+
+/* Six-dir tour: 3 columns × 2 rows, cells near 21:9 / (3×2) ≈ 7:4.5 */
+.location-sublocation-grid.is-tour-2x3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, auto));
+}
+
+.location-sublocation-grid.is-cardinal {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .location-sublocation-cell {
@@ -9390,6 +9491,11 @@ button.nav-project-spend:hover {
   cursor: pointer;
 }
 
+.location-sublocation-grid.is-tour-2x3 .location-sublocation-cell {
+  /* Match even cells cut from a 21:9 2×3 sheet */
+  aspect-ratio: 7 / 4.5;
+}
+
 .location-sublocation-cell img,
 .location-sublocation-cell .overflow-media-slot,
 .location-sublocation-cell .media-image-wrapper {
@@ -9400,6 +9506,8 @@ button.nav-project-spend:hover {
 }
 
 .location-sublocation-cell.is-pending {
+  aspect-ratio: 16 / 9;
+  min-height: 48px;
   cursor: default;
   opacity: 0.5;
 }

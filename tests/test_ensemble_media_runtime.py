@@ -34,6 +34,10 @@ class _FakeHandler:
             else:
                 path = output_dir / "cast" / "composites" / f"{inp.cast_id}_ref.png"
             path.parent.mkdir(parents=True, exist_ok=True)
+            # Location establishing plates must request landscape 16:9; cast
+            # portraits keep the default empty override (handler → 9:16).
+            if "locations" in path.as_posix() and "primary" in path.as_posix():
+                assert str(getattr(inp, "aspect_ratio", "") or "") == "16:9"
             path.write_bytes(b"png:" + inp.cast_id.encode() + b":" + path.name.encode())
             return SimpleNamespace(image_path=path)
         if self.name == "location_grid":
@@ -129,9 +133,14 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert prop.states[0].reference_artifact_ids == ["props/generated/prop_lantern.png"]
     assert (pipeline.project_dir / "props/generated/prop_lantern.png").exists()
     location = graph.locations[0]
-    assert location.spatial.grid_artifact_ids == []
+    # Root locations always get a 16:9 establishing base plus the product
+    # 21:9 / 2×3 tour grid (Studio NW–SE cells).
     assert location.uploaded_base_identity == "locations/primary/loc_observatory.png"
     assert (pipeline.project_dir / location.uploaded_base_identity).exists()
+    assert location.spatial.grid_artifact_ids == [
+        f"locations/{location.location_id}_grid.png"
+    ]
+    assert (pipeline.project_dir / location.spatial.grid_artifact_ids[0]).exists()
 
 
 def test_cast_prompt_uses_story_atom_custom_species_anatomy(tmp_path: Path) -> None:
@@ -200,7 +209,9 @@ def test_reference_render_generates_graph_owned_sublocation_grid_and_frame_uses_
     )
     saved_parent = saved.locations[0]
     saved_sub = saved.sublocations[0]
-    assert saved_parent.spatial.grid_artifact_ids == []
+    assert saved_parent.spatial.grid_artifact_ids == [
+        f"locations/{saved_parent.location_id}_grid.png"
+    ]
     assert saved_sub.spatial.grid_artifact_ids == [
         "locations/subloc_observatory_dome_grid.png"
     ]

@@ -365,8 +365,20 @@ def _discover_location_cell_variants(
         declared_grid_paths
         and any(_is_photo_grid_rel(value) for value in declared_grid_paths)
     )
+    # Empty grid_artifact_ids means "no dual exterior/interior authoring" for
+    # roots — not "ignore every on-disk tour". Recover cells when a single
+    # tour composite or provenance sidecar is present (stamp-loss / mid-job).
     if declared_grid_paths is not None and not declared_has_grid:
-        return merged
+        tour_evidence = (
+            (project_dir / f"locations/{location_id}_grid.png").is_file()
+            or (project_dir / f"locations/{location_id}_grid.jpg").is_file()
+            or (project_dir / f"locations/{location_id}_grid.jpeg").is_file()
+            or (project_dir / f"locations/{location_id}_grid.webp").is_file()
+            or (project_dir / location_grid_provenance_path(location_id)).is_file()
+            or (project_dir / "locations" / "variants" / f"{location_id}.grid.json").is_file()
+        )
+        if not tour_evidence:
+            return merged
 
     # Canonical: locations/variants/. Legacy bug path: project/variants/ when
     # the ensemble grid lived at locations/{id}_grid.png and the tagger walked
@@ -494,9 +506,17 @@ def _resolve_location_photo_grids(
         for value in (declared_grid_artifacts or [])
         if str(value or "").strip()
     ] if declared_grid_artifacts is not None else None
+    # Empty declared list: do not invent dual exterior/interior availability
+    # from leftover dual-role PNGs (see test_graph_empty_location_grid_*), but
+    # still recover the single tour composite ``locations/{id}_grid.*``.
+    empty_declared = declared_grid_paths is not None and len(declared_grid_paths) == 0
     if declared_grid_paths is None:
         exterior_candidates = [exterior_rel]
         interior_candidates = [interior_rel]
+        legacy_candidates = [legacy_rel, f"locations/{location_id}_grid.jpg"]
+    elif empty_declared:
+        exterior_candidates = []
+        interior_candidates = [legacy_rel, f"locations/{location_id}_grid.jpg"]
         legacy_candidates = [legacy_rel, f"locations/{location_id}_grid.jpg"]
     else:
         exterior_candidates = [
@@ -527,12 +547,18 @@ def _resolve_location_photo_grids(
         Canonical empty slots (e.g. exterior when only a legacy single grid
         exists) must stay pending — never treat a default relative path as a
         storage object just because the string is non-empty.
+
+        When the graph declares an empty grid list, local dual-role files are
+        ignored unless they appear in the candidate list (legacy single tour).
         """
         for rel in candidates:
             if not rel:
                 continue
-            if (project_dir / rel).is_file() and (
-                declared_grid_paths is None or rel in declared_set
+            local = (project_dir / rel).is_file()
+            if local and (
+                declared_grid_paths is None
+                or empty_declared
+                or rel in declared_set
             ):
                 return rel, True
             if rel in declared_set:

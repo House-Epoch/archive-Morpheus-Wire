@@ -564,7 +564,17 @@ def _format_zone_blob(zone: Any, *, label: str) -> str:
             continue
         name = str(sub.get("name") or sub.get("id") or "sub").strip()
         lines.append(f"  - {name}")
-        for view_key in ("north_view", "west_view", "east_view", "south_view"):
+        for view_key in (
+            "northwest_view",
+            "north_view",
+            "northeast_view",
+            "southeast_view",
+            "south_view",
+            "southwest_view",
+            # Legacy cardinals (normalized upstream into six-dir when present).
+            "west_view",
+            "east_view",
+        ):
             text = str(sub.get(view_key) or "").strip()
             if text:
                 lines.append(f"    {view_key}: {text}")
@@ -619,9 +629,19 @@ def _sublocations_from_zone(
             sub_id = f"{base}_{serial}"
             serial += 1
         seen.add(sub_id)
+        view_keys = (
+            "northwest_view",
+            "north_view",
+            "northeast_view",
+            "southeast_view",
+            "south_view",
+            "southwest_view",
+            "west_view",
+            "east_view",
+        )
         view_bits = [
             f"{key}={str(sub.get(key) or '').strip()}"
-            for key in ("north_view", "west_view", "east_view", "south_view")
+            for key in view_keys
             if str(sub.get(key) or "").strip()
         ]
         desc = "; ".join(view_bits)
@@ -1395,11 +1415,68 @@ def translate_stage3(
                                 frame_sublocation_id = _safe_id(sub, "subloc_")
                                 break
                     cam_raw = shot.get("camera") if isinstance(shot.get("camera"), dict) else {}
+                    # Story Atom first-class edge: camera_facing_direction selects
+                    # one of six sublocation directional view PNGs for the frame.
+                    cfd = (
+                        shot.get("camera_facing_direction")
+                        if isinstance(shot.get("camera_facing_direction"), dict)
+                        else {}
+                    )
+                    if not cfd and isinstance(shot.get("edges"), dict):
+                        maybe = shot["edges"].get("camera_facing_direction")
+                        if isinstance(maybe, dict):
+                            cfd = maybe
+                    if not cfd and isinstance(cam_raw.get("sublocation_view"), dict):
+                        sub_view = cam_raw["sublocation_view"]
+                        cfd = {
+                            "direction": cam_raw.get("facing_direction")
+                            or str(sub_view.get("field") or "")
+                            .removesuffix("_view")
+                            .replace("_", ""),
+                            "view": sub_view.get("field") or "",
+                            "description": sub_view.get("description") or "",
+                        }
+                    facing_direction = str(
+                        cfd.get("direction") or cam_raw.get("facing_direction") or ""
+                    ).strip().lower()
+                    facing_view = str(cfd.get("view") or "").strip().lower()
+                    if not facing_view and facing_direction:
+                        facing_view = f"{facing_direction}_view"
+                    if facing_view.endswith("_view") and not facing_direction:
+                        facing_direction = facing_view[: -len("_view")]
+                    # Normalize short compass tokens to six-dir names.
+                    _facing_aliases = {
+                        "nw": "northwest",
+                        "n": "north",
+                        "ne": "northeast",
+                        "se": "southeast",
+                        "s": "south",
+                        "sw": "southwest",
+                        "w": "northwest",
+                        "west": "northwest",
+                        "e": "northeast",
+                        "east": "northeast",
+                    }
+                    facing_direction = _facing_aliases.get(
+                        facing_direction, facing_direction
+                    )
+                    if facing_view in {"west_view", "east_view"}:
+                        facing_direction = (
+                            "northwest" if facing_view == "west_view" else "northeast"
+                        )
+                        facing_view = f"{facing_direction}_view"
                     authored_camera = FrameAuthoredCamera(
                         angle=str(cam_raw.get("angle") or "").strip(),
                         focus=str(cam_raw.get("focus") or "").strip(),
                         focal_length=str(cam_raw.get("focal_length") or "").strip(),
+                        facing_direction=facing_direction,
+                        facing_view=facing_view,
+                        facing_description=str(cfd.get("description") or "").strip(),
                     )
+                    # Prefer SA edge sub_location id when present on the facing edge.
+                    cfd_sub = cfd.get("sub_location") if isinstance(cfd.get("sub_location"), dict) else {}
+                    if cfd_sub.get("id"):
+                        frame_sublocation_id = _safe_id(cfd_sub.get("id"), "subloc_")
                     beat_frames.append(
                         FrameNode(
                             frame_id=frame_id,

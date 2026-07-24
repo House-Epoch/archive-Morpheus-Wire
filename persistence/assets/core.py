@@ -1792,27 +1792,28 @@ class Assets(Economy):
                         pending.append((target, bucket, object_path, ""))
                     continue
                 target = project_dir / rel
-                # DB-updated_at vs. local-mtime freshness check:
-                # force_refresh is on so the `target.exists()` shortcut
-                # cannot be used alone, but the asset row carries the
-                # server-side updated_at. If the local file is at least as
-                # fresh as the DB row (mtime >= updated_at) we already have
-                # the current bytes and can skip the GET. This turns the
-                # per-tick cost from O(scaffold_files) HTTP GETs into
-                # O(changed_files). Fall through to unconditional download
-                # when we cannot parse updated_at.
+                # DB-updated_at vs. local-mtime freshness for mutable
+                # coordination files (graph, workspace state, manifests).
+                # Previously `not force_refresh and exists` skipped forever, so
+                # mid-job graph stamps (reference_artifact_ids / image_artifact_id)
+                # never reached the web pod after the first hydrate — Studio
+                # tabs stayed blank until full refresh or job completion while
+                # Storage already held the images. Always honor remote
+                # updated_at when present; only use the blind exists-skip when
+                # the asset row has no timestamp.
                 updated_at_raw = str(asset.get("updated_at") or "").strip()
-                if force_refresh and _path_exists(target) and _path_is_file(target) and updated_at_raw:
-                    local_mtime = _path_stat_mtime(target)
-                    remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
-                    if (
-                        local_mtime is not None
-                        and remote_ts is not None
-                        and local_mtime >= remote_ts
-                    ):
+                if _path_exists(target) and _path_is_file(target):
+                    if updated_at_raw:
+                        local_mtime = _path_stat_mtime(target)
+                        remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
+                        if (
+                            local_mtime is not None
+                            and remote_ts is not None
+                            and local_mtime >= remote_ts
+                        ):
+                            continue
+                    elif not force_refresh:
                         continue
-                elif not force_refresh and _path_exists(target) and _path_is_file(target):
-                    continue
                 # Windows MAX_PATH (~260) breaks deep story_atom/* trees under
                 # owner-scoped project ids. Skip mkdir failures per-asset so one
                 # long path cannot fail the entire Supabase hydrate pass.

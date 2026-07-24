@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Pause, Play } from 'lucide-react';
 import type { ProjectStatus, WorkerStatus } from '../types';
 import {
   GENERATING_PROJECT_STATUSES,
@@ -30,6 +30,11 @@ export interface ProgressButtonProps {
   /** Final complete export action. */
   isExport?: boolean;
   exportReady?: boolean;
+  /**
+   * Frame/video stages only: user paused the job. Shows pause icon next to
+   * progress text; click resumes (play).
+   */
+  isPaused?: boolean;
   /** Optional size signals for scripting wait copy (~10min vs ~30min). */
   castCount?: number | null;
   locationCount?: number | null;
@@ -49,6 +54,10 @@ export interface ProgressButtonProps {
  * white text fills left→right with an animated site-theme gradient (chrome
  * never paints a progress bar). At stage completion: approve. On failure:
  * retry in red. Export uses produce when the film is ready.
+ *
+ * Frame stills + film render stages also expose a play/pause transport:
+ * play head while actioning, pause icon while paused — both next to the
+ * progress wave label.
  */
 export function ProgressButton({
   status,
@@ -62,6 +71,7 @@ export function ProgressButton({
   disabled = false,
   isExport = false,
   exportReady = false,
+  isPaused = false,
   castCount = null,
   locationCount = null,
   propCount = null,
@@ -73,8 +83,12 @@ export function ProgressButton({
   'data-testid': testId = 'workflow-progress-button',
 }: ProgressButtonProps) {
   const running = workers.filter((w) => w.status === 'running' || w.status === 'queued');
-  const workerProgress = running.length
-    ? Math.max(...running.map((w) => Math.max(0, Math.min(100, Number(w.progress) || 0))))
+  const progressWorkers = workers.filter((w) => {
+    const st = String(w.status || '').toLowerCase();
+    return st === 'running' || st === 'queued' || st === 'paused' || st === 'idle';
+  });
+  const workerProgress = progressWorkers.length
+    ? Math.max(...progressWorkers.map((w) => Math.max(0, Math.min(100, Number(w.progress) || 0))))
     : null;
   const isGenerating = GENERATING_PROJECT_STATUSES.includes(
     (status || 'draft') as ProjectStatus,
@@ -84,10 +98,11 @@ export function ProgressButton({
     status,
     projectProgress: projectProgress ?? 0,
     workerProgress,
-    canApprove: canApprove && !isGenerating,
+    canApprove: canApprove && !isGenerating && !isPaused,
     isExport,
     exportReady,
-    hasFailed: hasFailed && !running.length,
+    hasFailed: hasFailed && !running.length && !isPaused,
+    isPaused,
   });
 
   const scriptWaitMinutes: ScriptWaitMinutes = scriptWaitMinutesForProjectSize({
@@ -115,12 +130,15 @@ export function ProgressButton({
   }, [rotateScriptWait, scriptWaitMinutes]);
 
   const fillPct = state.mode === 'progress' ? state.fillPercent : 100;
+  const hasTransport = state.transport === 'playing' || state.transport === 'paused';
   const clickable =
     !disabled &&
     !isBusy &&
     ((state.mode === 'approve' && canApprove) ||
       (state.mode === 'export' && exportReady) ||
-      state.mode === 'retry');
+      state.mode === 'retry' ||
+      // Frame/video: click toggles pause (while playing) or resume (while paused).
+      hasTransport);
 
   const waitLabel = scriptWaitLabel(scriptWaitMinutes);
   // Sentence-case to match .nav-project-name-pill (no all-caps UI chrome).
@@ -129,11 +147,39 @@ export function ProgressButton({
       ? 'exporting'
       : state.mode === 'retry'
         ? 'retrying'
-        : 'approving'
+        : hasTransport
+          ? state.transport === 'paused'
+            ? 'resuming'
+            : 'pausing'
+          : 'approving'
     : state.label;
   const label =
     rotateScriptWait && showScriptWait ? waitLabel : baseLabel;
   const isHollowProgress = state.mode === 'progress' && !isBusy;
+
+  const transportIcon =
+    state.transport === 'paused' ? (
+      <Pause
+        size={14}
+        className="progress-button-transport-icon"
+        aria-hidden="true"
+        strokeWidth={2.4}
+      />
+    ) : state.transport === 'playing' ? (
+      <Play
+        size={14}
+        className="progress-button-transport-icon is-play"
+        aria-hidden="true"
+        strokeWidth={2.4}
+      />
+    ) : null;
+
+  const transportTitle =
+    state.transport === 'paused'
+      ? `Paused · ${state.wave} · ${fillPct}% — click play to resume`
+      : state.transport === 'playing'
+        ? `${state.wave} · ${fillPct}% — click to pause`
+        : null;
 
   return (
     <button
@@ -142,6 +188,7 @@ export function ProgressButton({
         'progress-button',
         `progress-button--${state.mode}`,
         `progress-button--wave-${state.wave}`,
+        state.transport ? `progress-button--transport-${state.transport}` : '',
         clickable ? 'is-clickable' : 'is-idle',
         isBusy ? 'is-busy' : '',
         className,
@@ -151,10 +198,14 @@ export function ProgressButton({
       data-testid={testId}
       data-wave={state.wave}
       data-mode={state.mode}
+      data-transport={state.transport || undefined}
       data-script-wait={rotateScriptWait ? scriptWaitMinutes : undefined}
       data-script-wait-visible={rotateScriptWait && showScriptWait ? 'true' : undefined}
       disabled={!clickable}
       aria-busy={isBusy || undefined}
+      aria-pressed={
+        state.transport === 'playing' ? true : state.transport === 'paused' ? false : undefined
+      }
       aria-label={
         state.mode === 'export'
           ? 'Export film'
@@ -164,12 +215,17 @@ export function ProgressButton({
               : 'Retry failed project'
             : state.mode === 'approve'
               ? `Approve ${state.wave} and continue`
-              : rotateScriptWait
-                ? `Scripting in progress, about ${scriptWaitMinutes} minutes, ${fillPct}%`
-                : `${state.wave} in progress, ${fillPct}%`
+              : state.transport === 'paused'
+                ? `${state.wave} paused at ${fillPct} percent — resume`
+                : state.transport === 'playing'
+                  ? `${state.wave} in progress, ${fillPct}% — pause`
+                  : rotateScriptWait
+                    ? `Scripting in progress, about ${scriptWaitMinutes} minutes, ${fillPct}%`
+                    : `${state.wave} in progress, ${fillPct}%`
       }
       title={
         title ||
+        transportTitle ||
         (state.mode === 'retry'
           ? failureMessage
             ? `Retry: ${failureMessage}`
@@ -199,19 +255,23 @@ export function ProgressButton({
         {isBusy ? (
           <span className="progress-button-busy">
             <Loader2 size={14} className="btn-spinner" />
+            {transportIcon}
             <span>{label}</span>
           </span>
         ) : isHollowProgress ? (
-          <span
-            className={`progress-button-fill-text${
-              rotateScriptWait && showScriptWait ? ' is-wait-estimate' : ''
-            }`}
-          >
-            <span className="progress-button-fill-text-outline">{label}</span>
-            <span className="progress-button-fill-text-solid" style={{ width: `${fillPct}%` }}>
-              <span>{label}</span>
+          <>
+            {transportIcon}
+            <span
+              className={`progress-button-fill-text${
+                rotateScriptWait && showScriptWait ? ' is-wait-estimate' : ''
+              }`}
+            >
+              <span className="progress-button-fill-text-outline">{label}</span>
+              <span className="progress-button-fill-text-solid" style={{ width: `${fillPct}%` }}>
+                <span>{label}</span>
+              </span>
             </span>
-          </span>
+          </>
         ) : (
           <span className="progress-button-solid-text">{label}</span>
         )}

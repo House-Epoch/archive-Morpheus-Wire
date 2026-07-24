@@ -101,12 +101,9 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # State variants keep the cast portrait aspect; "1K" is nano-banana's
     # literal resolution knob (see the 1K note above).
     "cast_state_img2img": ResolutionSpec(aspect_ratio="9:16", resolution="1K", target_megapixels=1.0),
-    # location_grid runs on the nano-banana chain: 16:9 matches the stitched
-    # previs-skeleton canvas geometry (the _GRID_*/_SS_* constants in
-    # location_grid.py target ~16:9 exactly so cells survive the model's
-    # aspect), and "1K" is the literal resolution knob shared with the frame
-    # chain.
-    "location_grid": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
+    # location_grid (Morpheuswire.io.md): product tour is 21:9 / 2×3 even cells.
+    # Call site may still override for legacy spectrum/cardinal modes.
+    "location_grid": ResolutionSpec(aspect_ratio="21:9", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
@@ -185,7 +182,9 @@ class CastImageInput(HandlerInput):
     so state variants stay anchored to the approved base instead of drifting
     on text-only re-prompts.
     Post-process: live-action styles -> prunaai/p-image-upscale to 2 MP.
-    Aspect: 9:16.
+    Aspect: 9:16 by default (cast portraits). Callers may override
+    ``aspect_ratio`` / ``resolution`` for non-cast uses of this lane
+    (e.g. location establishing plates at 16:9).
     Content: one full-body cast member, head-to-toes, one pose.
     """
 
@@ -200,6 +199,10 @@ class CastImageInput(HandlerInput):
     # to their variant path so they never overwrite the base composite they
     # are conditioned on. Absent -> cast/composites/{cast_id}_ref.png.
     output_path: Optional[Path] = None
+    # Optional aspect / resolution overrides. Empty → RESOLUTION_SPECS for the
+    # active route (cast_image 9:16, cast_state_img2img 9:16 + 1K).
+    aspect_ratio: str = ""
+    resolution: str = ""
 
 
 class CastImageOutput(HandlerOutput):

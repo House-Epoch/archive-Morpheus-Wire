@@ -34,7 +34,11 @@ DirtyKind = Literal[
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Live Story Atom graphs evolve with fields the worker may not know yet
+    # (age_ids, space_kind, authored_camera extras, transient storage pointers).
+    # Forbid-mode aborted video_generation after frames completed; ignore keeps
+    # pipeline resume tolerant while known fields stay validated.
+    model_config = ConfigDict(extra="ignore")
 
 
 class SourcePoint(_Strict):
@@ -460,6 +464,10 @@ class FrameAuthoredCamera(_Strict):
     angle: str = ""
     focus: str = ""
     focal_length: str = ""
+    # First-class SA edge: camera_facing_direction → one of six sublocation views.
+    facing_direction: str = ""  # northwest|north|northeast|southeast|south|southwest
+    facing_view: str = ""  # north_view | ...
+    facing_description: str = ""
 
 
 class FrameCastBlocking(_Strict):

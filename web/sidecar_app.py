@@ -2168,7 +2168,19 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # conflict (no curated timeline frames / no pageable content), never
         # the inactive-scope skip — build_spend_plan raises and we 409.
         try:
-            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+            # Tolerate transient cloud-first pointer fields stamped for UI
+            # readiness (storage_object_path, etc.) so gate spend checks do not
+            # hard-fail the approval ladder.
+            import json as _json
+
+            payload = _json.loads(graph_path.read_text(encoding="utf-8"))
+            for frame in payload.get("frames") or []:
+                if isinstance(frame, dict):
+                    frame.pop("storage_object_path", None)
+                    frame.pop("storage_bucket", None)
+                    frame.pop("video_storage_object_path", None)
+                    frame.pop("video_storage_bucket", None)
+            graph = NarrativeGraphV5.model_validate(payload)
             scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
             plan = build_spend_plan(graph, stage, **scoped)
             actor_id = str(current_request_user_ctx().get("id") or "").strip()

@@ -289,7 +289,7 @@ def test_location_entity_surfaces_versioned_spectrum_bundle(tmp_path):
     location = next(item for item in entities if item["id"] == location_id)
     artifact = location["locationGrid"]
 
-    assert artifact["contractVersion"] == "1.0"
+    assert artifact["contractVersion"] == "1.1"
     assert artifact["mode"] == "shot_spectrum_3x3"
     assert artifact["status"] == "ready"
     assert (artifact["columns"], artifact["rows"]) == (3, 3)
@@ -421,3 +421,49 @@ def test_graph_empty_location_grid_hides_stale_root_grid_files(tmp_path):
     assert artifact["grids"]["interior"]["available"] is False
     assert artifact["grids"]["exterior"]["available"] is False
     assert not any(cell["available"] for cell in artifact["cells"])
+
+
+def test_empty_grid_artifact_ids_still_recover_single_tour_and_cells(tmp_path):
+    """Stamp-loss leaves grid_artifact_ids=[] while tour PNGs exist on disk."""
+    location_id = "subloc_dome_control"
+    tour_rel = f"locations/{location_id}_grid.png"
+    cell_rel = f"locations/variants/{location_id}_northwest.png"
+    _touch(tmp_path / tour_rel)
+    _touch(tmp_path / cell_rel)
+    (tmp_path / "locations" / "variants").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "locations" / "variants" / f"{location_id}.grid.json").write_text(
+        json.dumps(
+            {
+                "location_id": location_id,
+                "grid_primary": f"{location_id}_grid.png",
+                "grid_mode": "spatial_tour_2x3",
+                "cells": [f"{location_id}_northwest.png"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                "loc_parent": {"name": "Parent", "spatial": {"grid_artifact_ids": []}},
+            },
+            "sublocations": {
+                location_id: {
+                    "name": "Dome Control",
+                    "parent_location_id": "loc_parent",
+                    "spatial": {"grid_artifact_ids": []},
+                }
+            },
+        },
+    )
+
+    entities = workspace_entities._build_entities(tmp_path, {"locations": []})
+    artifact = next(item for item in entities if item["id"] == location_id)["locationGrid"]
+
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == tour_rel
+    assert artifact["grids"]["exterior"]["available"] is False
+    nw = next(cell for cell in artifact["cells"] if cell["key"] == "northwest")
+    assert nw["available"] is True
+    assert cell_rel in nw["relPath"] or nw["relPath"].endswith("northwest.png")

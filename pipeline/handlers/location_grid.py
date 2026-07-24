@@ -7,12 +7,11 @@ the frame chain).
 Aspect: 16:9 | Resolution: 1K.
 
 Grid modes (control variable 1 — ``MORPHEUSWIRE_LOCATION_GRID_MODE``):
-  * ``shot_spectrum_3x3`` (default) — interior shot spectrum
-    wide/mid/close × high/eye/low (9 cells) with **orbiting camera facings**
-    (NW/N/NE · W/N/E · SW/S/SE) so plates rotate around the location instead
-    of sharing one static look. Previs stitches ~2K with a location text strip;
-    photo grid targets ~4K-class structure so frames can pull granular view
-    cells (``mid_eye``, ``close_low``, …) instead of only N/E/W/S cardinals.
+  * ``spatial_tour_2x3`` / ``21:9`` (default, Morpheuswire.io.md) — six-dir
+    photo tour on a **21:9 even 2×3** canvas. Cell keys match Story Atom
+    ``northwest|north|northeast|southwest|south|southeast`` for
+    ``frame.camera_facing_direction``.
+  * ``shot_spectrum_3x3`` — legacy 9-cell orbiting shot spectrum.
   * ``cardinal_2x2`` — legacy NORTH/EAST/WEST/SOUTH directional grid.
 
 Previs (control variable 2 — ``MORPHEUSWIRE_LOCATION_PREVIS``):
@@ -30,6 +29,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -48,6 +48,7 @@ from pipeline.spatial.location_contract import (
     CARDINAL_SPECS,
     SHOT_SPECTRUM_3X3,
     SHOT_SPECTRUM_SPECS,
+    SIX_DIR_VIEW_KEYS,
     SPATIAL_TOUR_2X3,
     SPATIAL_TOUR_SPECS,
     normalize_location_grid_mode,
@@ -105,18 +106,33 @@ from pipeline.spatial.spectrum_grid import (  # noqa: E402
 
 
 def location_grid_mode(template_type: str = "") -> str:
-    """Active location-grid mode: shot_spectrum_3x3 | cardinal_2x2.
+    """Active location-grid mode (Morpheuswire.io.md location_reference_handler).
 
     Control variable 1 — ``MORPHEUSWIRE_LOCATION_GRID_MODE``:
-      * ``shot_spectrum_3x3`` (default) — 9 interior shot variants
+      * ``spatial_tour_2x3`` / ``21:9`` / ``2x3`` (default) — six-dir photo tour
+      * ``shot_spectrum_3x3`` — legacy 9-cell shot spectrum
       * ``cardinal_2x2`` — legacy N/E/W/S only
-    ``template_type=shot_spectrum`` forces spectrum; ``cardinal`` forces 2x2.
+
+    ``template_type`` of ``interior`` / ``exterior`` / ``spatial_tour`` forces
+    the product 2×3 tour so sublocation grids always match Story Atom view slices.
     """
     import os
 
-    raw = (os.getenv("MORPHEUSWIRE_LOCATION_GRID_MODE") or "shot_spectrum_3x3").strip().lower()
+    raw = (
+        os.getenv("MORPHEUSWIRE_LOCATION_GRID_MODE") or SPATIAL_TOUR_2X3
+    ).strip().lower()
     tt = (template_type or "").strip().lower()
-    if tt in {"spatial_tour", "spatial_tour_2x3", "21:9", "2x3"}:
+    if tt in {
+        "spatial_tour",
+        "spatial_tour_2x3",
+        "21:9",
+        "2x3",
+        "photo_tour",
+        "interior",
+        "exterior",
+        "int",
+        "ext",
+    }:
         return SPATIAL_TOUR_2X3
     if tt in {"shot_spectrum", "spectrum", SHOT_SPECTRUM_3X3}:
         return SHOT_SPECTRUM_3X3
@@ -149,23 +165,23 @@ def location_previs_enabled() -> bool:
 def location_previs_layout() -> str:
     """Layout of the solid-lit build-up skeleton.
 
-    Northstar (Morpheuswire.io.md location_reference_handler): one 3×3 previs
-    grid conditions nano-banana, then the same grid is split/tagged. Build-up
-    cell keys/angles must match the photo grid — not a separate orbit product.
+    Northstar (Morpheuswire.io.md): previs grid is **21:9 / 2×3** matching the
+    photo tour (six even cells). Legacy spectrum/orbit remain opt-in only.
 
     ``MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT``:
-      * ``spectrum`` / ``match_photo`` (default) — same shot-spectrum cameras
-        as the final photo grid (wide/mid/close × high/eye/low)
-      * ``orbit`` — legacy direction-ring skeleton (nw_high…top…se_mid); only
-        for experiments; i2i cell semantics will not match photo tags
+      * ``tour`` / ``2x3`` / ``21:9`` / ``match_photo`` (default) — six-dir tour
+      * ``spectrum`` — legacy 3×3 shot spectrum
+      * ``orbit`` — legacy direction-ring skeleton
     """
     import os
 
-    raw = (os.getenv("MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT") or "spectrum").strip().lower()
+    raw = (os.getenv("MORPHEUSWIRE_LOCATION_PREVIS_LAYOUT") or "tour").strip().lower()
     if raw in {"orbit", "orbit_facing", "orbit_facing_3x3", "direction", "cardinal_ring"}:
         return "orbit"
-    # spectrum | match_photo | photo | default
-    return "spectrum"
+    if raw in {"spectrum", "shot_spectrum", "3x3"}:
+        return "spectrum"
+    # tour | 2x3 | 21:9 | match_photo | photo | default
+    return "tour"
 
 
 def location_prompt_density() -> str:
@@ -487,6 +503,169 @@ def _location_grid_project_layout(grid_path: Path) -> tuple[Path, Path]:
     return variants_dir, contact_dir
 
 
+# Northstar: frame.camera_facing_direction selects one of six sublocation view
+# PNGs. Product grid cells ARE those keys; spectrum aliases remain for legacy.
+SIX_DIR_KEYS = SIX_DIR_VIEW_KEYS
+
+# Legacy spectrum orbit cell → six-dir frame pointer (older artifacts only).
+SIX_DIR_FROM_SPECTRUM: dict[str, str] = {
+    "northwest": "wide_high",
+    "north": "mid_eye",
+    "northeast": "close_high",
+    "southeast": "close_low",
+    "south": "mid_low",
+    "southwest": "wide_low",
+}
+_FACING_LABELS: dict[str, str] = {
+    "northwest": "Northwest",
+    "north": "North",
+    "northeast": "Northeast",
+    "southeast": "Southeast",
+    "south": "South",
+    "southwest": "Southwest",
+    "west": "West",
+    "east": "East",
+    "nw": "Northwest",
+    "n": "North",
+    "ne": "Northeast",
+    "se": "Southeast",
+    "s": "South",
+    "sw": "Southwest",
+    "w": "West",
+    "e": "East",
+    "wide_high": "Northwest",
+    "mid_high": "North",
+    "close_high": "Northeast",
+    "wide_eye": "West",
+    "mid_eye": "North",
+    "close_eye": "East",
+    "wide_low": "Southwest",
+    "mid_low": "South",
+    "close_low": "Southeast",
+    "birds_eye": "Birds-eye",
+    "establishing_wide": "Establishing Wide",
+    "north_wide": "North Wide",
+}
+
+
+def _location_display_name(grid_path: Path, location_id: str) -> str:
+    """Best-effort location/sublocation name from graph-v5 for glass tags."""
+    variants_dir, _ = _location_grid_project_layout(grid_path)
+    project_dir = variants_dir.parent.parent
+    for rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
+        path = project_dir / rel
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(data, dict):
+            continue
+        for coll_name in ("locations", "sublocations"):
+            collections = data.get(coll_name) or []
+            if isinstance(collections, dict):
+                node = collections.get(location_id)
+                if isinstance(node, dict):
+                    name = str(node.get("name") or location_id).strip()
+                    if name:
+                        return name
+                continue
+            for node in collections if isinstance(collections, list) else []:
+                if not isinstance(node, dict):
+                    continue
+                if str(node.get("location_id") or node.get("id") or "").strip() == location_id:
+                    name = str(node.get("name") or location_id).strip()
+                    if name:
+                        return name
+    return location_id
+
+
+def _facing_label_for_cell_key(cell_key: str) -> str:
+    raw = str(cell_key or "").strip().lower()
+    if raw.startswith("exterior_"):
+        raw = raw[len("exterior_") :]
+    if raw in _FACING_LABELS:
+        return _FACING_LABELS[raw]
+    # Humanize shot keys that are not compass facings.
+    return " ".join(part.capitalize() for part in re.sub(r"[_\-]+", " ", raw).split() if part)
+
+
+def _publish_six_dir_aliases(
+    location_id: str,
+    variants_dir: Path,
+    out: dict[str, dict[str, str]],
+) -> None:
+    """Copy spectrum cells onto six-dir paths for frame.camera_facing_direction."""
+    import shutil
+
+    for six_dir, spectrum_key in SIX_DIR_FROM_SPECTRUM.items():
+        if six_dir in out:
+            continue
+        source_info = out.get(spectrum_key) or out.get(f"exterior_{spectrum_key}")
+        if not isinstance(source_info, dict):
+            continue
+        source = Path(str(source_info.get("path") or ""))
+        if not source.is_file():
+            continue
+        dest = variants_dir / Path(location_variant_path(location_id, six_dir)).name
+        try:
+            if source.resolve() != dest.resolve():
+                shutil.copy2(source, dest)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "six-dir alias copy failed %s → %s", source.name, dest.name, exc_info=True
+            )
+            continue
+        out[six_dir] = {"path": str(dest), "tag": dest.name}
+
+
+def _tag_location_variant_pngs(
+    grid_path: Path,
+    location_id: str,
+    out: dict[str, dict[str, str]],
+) -> None:
+    """Burn ``{location.name} — {facing}`` onto dissected location view PNGs.
+
+    Soft-fails: tagging must never break grid extraction. Frames resolve these
+    tagged cells via camera_facing_direction (Story Atom northstar).
+    """
+    if not out:
+        return
+    name = _location_display_name(grid_path, location_id)
+    variants_dir, _ = _location_grid_project_layout(grid_path)
+    project_dir = variants_dir.parent.parent
+    try:
+        from media.image_tagger import tag_image
+    except Exception:  # noqa: BLE001
+        return
+    for cell_key, info in list(out.items()):
+        if not isinstance(info, dict):
+            continue
+        path = Path(str(info.get("path") or ""))
+        if not path.is_file():
+            continue
+        facing = _facing_label_for_cell_key(cell_key)
+        label = f"{name} — {facing}" if facing else name
+        try:
+            tag_image(path, label, project_dir, force=False)
+        except Exception:  # noqa: BLE001
+            logger.warning("location variant tag failed for %s", path.name, exc_info=True)
+
+
+def _finalize_location_variant_cuts(
+    grid_path: Path,
+    location_id: str,
+    out: dict[str, dict[str, str]],
+    *,
+    publish_six_dir: bool = True,
+) -> dict[str, dict[str, str]]:
+    """After cell crops: publish six-dir aliases (spectrum) and glass-tag PNGs."""
+    variants_dir, _ = _location_grid_project_layout(grid_path)
+    if publish_six_dir:
+        _publish_six_dir_aliases(location_id, variants_dir, out)
+    _tag_location_variant_pngs(grid_path, location_id, out)
+    return out
+
+
 def extract_location_variants(
     grid_path: Path, location_id: str, *, grid_mode: str | None = None
 ) -> dict[str, dict[str, str]]:
@@ -567,7 +746,7 @@ def extract_spectrum_location_variants(
         out=out,
         grid_mode="shot_spectrum_3x3",
     )
-    return out
+    return _finalize_location_variant_cuts(grid_path, location_id, out, publish_six_dir=True)
 
 
 def extract_spatial_tour_location_variants(
@@ -625,12 +804,8 @@ def extract_spatial_tour_location_variants(
         out=out,
         grid_mode=SPATIAL_TOUR_2X3,
     )
-    return out
-
-
-def extract_directional_location_variants(
-    grid_path: Path, location_id: str
-) -> dict[str, dict[str, str]]:
+    # Spatial tour already uses cardinal keys; still glass-tag each cell.
+    return _finalize_location_variant_cuts(grid_path, location_id, out, publish_six_dir=False)
     """TAGGER — split + label a generated 2x2 directional location grid.
 
     This is the deterministic tagger for the directional integration:
@@ -720,7 +895,8 @@ def extract_directional_location_variants(
         out=out,
         grid_mode="cardinal_2x2",
     )
-    return out
+    # Cardinal cells are not a full six-dir set; still glass-tag N/E/W/S PNGs.
+    return _finalize_location_variant_cuts(grid_path, location_id, out, publish_six_dir=False)
 
 
 # ── Panel Descriptor ──────────────────────────────────────────────
@@ -1926,10 +2102,11 @@ _SPATIAL_BYPASS_CELL_PROMPTS: tuple[str, ...] = (
 )
 
 # 4K UHD 16:9 guide sheet (white field + 2px equal dividers).
-_GRID_GUIDE_W = 3840
-_GRID_GUIDE_H = 2160
+# Northstar grid_guide.png: 21:9 canvas, 2×3 even cells (3 cols × 2 rows).
+_GRID_GUIDE_W = 2520
+_GRID_GUIDE_H = 1080
 _GRID_GUIDE_COLS = 3
-_GRID_GUIDE_ROWS = 3
+_GRID_GUIDE_ROWS = 2
 _GRID_GUIDE_LINE_PX = 2
 _GRID_GUIDE_BG = (255, 255, 255)
 _GRID_GUIDE_LINE = (0, 0, 0)
@@ -2013,13 +2190,332 @@ def ensure_location_grid_guide(
         y += line_px
     img.save(out, format="PNG", optimize=True)
     logger.info(
-        "location grid guide written %s (%sx%s line=%spx 3x3)",
+        "location grid guide written %s (%sx%s line=%spx 2x3 21:9)",
         out,
         width,
         height,
         line_px,
     )
     return out
+
+
+def extract_directional_location_variants(
+    grid_path: Path, location_id: str
+) -> dict[str, dict[str, str]]:
+    """TAGGER — split + label a generated 2x2 directional location grid.
+
+    This is the deterministic tagger for the directional integration:
+
+    (a) split the generated 2x2 grid PNG into the four cardinal panels per
+        :data:`_DIRECTION_PANEL_ORDER` (north=TL, east=TR, west=BL, south=BR),
+        cropping inward to drop the title banner and the small directional labels;
+    (b) save each crop as the canonical tagged artifact
+        ``locations/variants/{location_id}_{north|east|west|south}.png``;
+    (c) TAG each split with one deterministic mechanical record via
+        :func:`observability.continuity_report.record_contact`
+        (``CP_LOCATION_GRID_CUT`` / ``SRC_MECHANICAL``, carrying
+        ``location_id``/``direction``/``variant``);
+    (d) return a mapping ``{direction: {"path": <abs path str>, "tag": <variant filename>}}``
+        so a downstream pass can resolve a split by ``(location_id, direction)``;
+    (e) write the ``locations/variants/{location_id}.grid.json`` provenance
+        sidecar recording the sha256 of the grid primary the cells were cut
+        from (content-addressed freshness for the per-frame reader).
+
+    The location grid includes labels and a title banner near the panel edges.
+    We crop inward on all sides so the downstream frame pipeline gets clean
+    direction-specific environmental refs instead of the full labeled grid.
+
+    Fail-safe: the observability tag never raises into the run, but a record is
+    still surfaced in the returned ``tag`` regardless of whether the report dir
+    is configured (the tag is the canonical variant filename).
+    """
+    variants_dir = grid_path.parent.parent / "variants"
+    variants_dir.mkdir(parents=True, exist_ok=True)
+    # Project logs dir for default-on contact logging: the grid lives at
+    # <project>/locations/primary/<id>.png, so logs is two levels up + /logs.
+    contact_dir = grid_path.parent.parent.parent / "logs"
+
+    out: dict[str, dict[str, str]] = {}
+    with Image.open(grid_path) as grid:
+        width, height = grid.size
+        # DETERMINISTIC cut on the canonical stitched geometry. We control the
+        # input skeleton's layout (bold separators + canonical cell positions) and
+        # instruct nano-banana to PRESERVE it, so each cell box is computed from
+        # _cell_box() and then RATIO-SCALED by the returned image's actual size
+        # (nano-banana may return a different absolute resolution but the same
+        # proportional 2x2). A small inner inset drops the baked cardinal label
+        # chip + tolerates minor model drift at the separator seams.
+        sx = width / _GRID_CANVAS_W
+        sy = height / _GRID_CANVAS_H
+        inset_x = round(_GRID_LABEL_BAND_PX * sx)
+        inset_y = round(_GRID_LABEL_BAND_PX * sy)
+
+        for direction, (col, row) in _DIRECTION_PANEL_ORDER.items():
+            l, t, r, b = _cell_box(col, row)
+            left = round(l * sx) + inset_x
+            top = round(t * sy) + inset_y
+            right = round(r * sx) - inset_x
+            bottom = round(b * sy) - inset_y
+            # Guard against a degenerate inset on a tiny image.
+            if right <= left or bottom <= top:
+                left, top, right, bottom = round(l * sx), round(t * sy), round(r * sx), round(b * sy)
+
+            crop = grid.crop((left, top, right, bottom))
+            # Canonical cardinal-variant filename (shared writer/reader contract).
+            out_path = variants_dir / Path(location_variant_path(location_id, direction)).name
+            crop.save(out_path)
+
+            tag = out_path.name
+            try:
+                from observability.continuity_report import (
+                    CP_LOCATION_GRID_CUT,
+                    SRC_MECHANICAL,
+                    record_contact,
+                )
+
+                record_contact(
+                    CP_LOCATION_GRID_CUT,
+                    source=SRC_MECHANICAL,
+                    report_dir=contact_dir,
+                    location_id=str(location_id),
+                    direction=direction,
+                    variant=tag,
+                )
+            except Exception:  # noqa: BLE001 - observability never breaks the run
+                pass
+
+            out[direction] = {"path": str(out_path), "tag": tag}
+
+    # PROVENANCE sidecar — content-address the cut (shared helper).
+    _write_grid_provenance(
+        grid_path=grid_path,
+        location_id=location_id,
+        variants_dir=variants_dir,
+        out=out,
+        grid_mode="cardinal_2x2",
+    )
+    return _finalize_location_variant_cuts(grid_path, location_id, out, publish_six_dir=False)
+
+
+# ── Panel Descriptor ──────────────────────────────────────────────
+
+
+@dataclass(frozen=True, slots=True)
+class PanelDesc:
+    """One panel in the 2x2 directional grid."""
+
+    direction: str       # e.g. "NORTH"
+    position: str        # e.g. "Top-left"
+    view_desc: str       # e.g. "front-facing wide establishing shot"
+    label_corner: str    # e.g. "bottom-right inner corner"
+
+
+# ── Preset Templates ─────────────────────────────────────────────
+
+PRESET_TEMPLATES: dict[str, list[PanelDesc]] = {
+    "exterior": [
+        PanelDesc(
+            direction="NORTH",
+            position="Top-left",
+            view_desc="front-facing wide establishing shot",
+            label_corner="bottom-right inner corner",
+        ),
+        PanelDesc(
+            direction="EAST",
+            position="Top-right",
+            view_desc="right-side wide shot",
+            label_corner="bottom-left inner corner",
+        ),
+        PanelDesc(
+            direction="WEST",
+            position="Bottom-left",
+            view_desc="left-side wide shot",
+            label_corner="top-right inner corner",
+        ),
+        PanelDesc(
+            direction="SOUTH",
+            position="Bottom-right",
+            view_desc="rear/back wide shot",
+            label_corner="top-left inner corner",
+        ),
+    ],
+    "interior": [
+        PanelDesc(
+            direction="NORTH",
+            position="Top-left",
+            view_desc="interior view looking toward the north wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
+            label_corner="bottom-right inner corner",
+        ),
+        PanelDesc(
+            direction="EAST",
+            position="Top-right",
+            view_desc="interior view looking toward the east wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
+            label_corner="bottom-left inner corner",
+        ),
+        PanelDesc(
+            direction="WEST",
+            position="Bottom-left",
+            view_desc="interior view looking toward the west wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
+            label_corner="top-right inner corner",
+        ),
+        PanelDesc(
+            direction="SOUTH",
+            position="Bottom-right",
+            view_desc="interior view looking toward the south wall — full room visible, showing furnishings, architectural details, and ambient lighting from this vantage point",
+            label_corner="top-left inner corner",
+        ),
+    ],
+}
+
+_DIRECTIONAL_CONTINUITY_RULE = (
+    "Generate each direction as a continuous view of the same location. "
+    "Apply spatial logic and consistency from the neighboring directions: "
+    "left and right relationships must line up across NORTH, EAST, WEST, and SOUTH, "
+    "so each panel reads as the same place from a different camera-facing angle. "
+    "Keep environment, structure, materials, scale, lighting, and major landmarks consistent."
+)
+
+# Fixed panel layout shared by the preset templates and the floorplan-derived
+# panels: which cardinal sits where in the 2x2 grid and where its label goes.
+_PANEL_LAYOUT: dict[str, tuple[str, str]] = {
+    # direction -> (position, label_corner)
+    "NORTH": ("Top-left", "bottom-right inner corner"),
+    "EAST": ("Top-right", "bottom-left inner corner"),
+    "WEST": ("Bottom-left", "top-right inner corner"),
+    "SOUTH": ("Bottom-right", "top-left inner corner"),
+}
+
+
+# ── Floorplan → per-cardinal panels ───────────────────────────────
+
+
+_CARDINAL_VIEW_KEYS: dict[str, str] = {
+    "NORTH": "northfacing",
+    "EAST": "eastfacing",
+    "WEST": "westfacing",
+    "SOUTH": "southfacing",
+}
+
+
+def panels_from_cardinal_views(cardinal_views: dict | None) -> list[PanelDesc] | None:
+    """Per-cardinal panels from the location's SEMANTIC view text.
+
+    ``cardinal_views`` carries the LLM-authored ``northfacing`` /
+    ``southfacing`` / ``eastfacing`` / ``westfacing`` descriptions from the
+    location record — the prompt-driven panel source ("what is visible when
+    the camera faces that way"). This is the ONLY panel source in
+    scene-construction bypass mode (no floorplan exists); in full mode it is
+    the fallback when floorplan-derived panels are unavailable.
+
+    Returns None when no cardinal carries usable text (caller falls back to
+    the generic preset). A cardinal missing its text gets a direction-generic
+    line so the 2x2 grid always renders all four views. Never raises.
+    """
+    if not isinstance(cardinal_views, dict):
+        return None
+    texts: dict[str, str] = {}
+    for direction, key in _CARDINAL_VIEW_KEYS.items():
+        value = str(cardinal_views.get(key) or "").strip()
+        if value:
+            texts[direction] = value
+    if not texts:
+        return None
+    panels: list[PanelDesc] = []
+    for direction, (position, label_corner) in _PANEL_LAYOUT.items():
+        view = texts.get(direction)
+        if view:
+            desc = (
+                f"view looking toward the {direction.lower()} — {view}. "
+                "Render exactly what this direction's description establishes"
+            )
+        else:
+            desc = (
+                f"view looking toward the {direction.lower()} — the same "
+                "location continued from the neighboring panels, consistent "
+                "in structure, materials, scale, and lighting"
+            )
+        panels.append(PanelDesc(
+            direction=direction,
+            position=position,
+            view_desc=desc,
+            label_corner=label_corner,
+        ))
+    return panels
+
+
+def extract_equal_2x3_location_variants(
+    grid_path: Path,
+    location_id: str,
+    *,
+    line_px: int = _GRID_GUIDE_LINE_PX,
+    grid_role: str = "",
+) -> dict[str, dict[str, str]]:
+    """Split a 21:9 / 2×3 even-celled tour grid (northstar product path).
+
+    Cell keys are Story Atom six-dir slices: NW/N/NE / SW/S/SE (row-major).
+    Geometry matches ``ensure_location_grid_guide`` (3 cols × 2 rows).
+    """
+    variants_dir, contact_dir = _location_grid_project_layout(grid_path)
+    variants_dir.mkdir(parents=True, exist_ok=True)
+    key_by_pos = {
+        (spec.column, spec.row): spec.key for spec in SPATIAL_TOUR_SPECS
+    }
+    role = str(grid_role or "").strip().lower()
+    key_prefix = "exterior_" if role == "exterior" else ""
+    out: dict[str, dict[str, str]] = {}
+    with Image.open(grid_path) as grid:
+        width, height = grid.size
+        scaled_line = max(1, round(line_px * (width / float(_GRID_GUIDE_W))))
+        boxes = equal_grid_cell_boxes(
+            width, height, cols=3, rows=2, line_px=scaled_line
+        )
+        for col, row, left, top, right, bottom in boxes:
+            base_key = key_by_pos.get((col, row))
+            if not base_key:
+                continue
+            shot_key = f"{key_prefix}{base_key}"
+            inset = max(0, min(2, (right - left) // 32, (bottom - top) // 32))
+            crop = grid.crop(
+                (left + inset, top + inset, right - inset, bottom - inset)
+            )
+            out_path = variants_dir / Path(location_variant_path(location_id, shot_key)).name
+            crop.save(out_path)
+            tag = out_path.name
+            try:
+                from observability.continuity_report import (
+                    CP_LOCATION_GRID_CUT,
+                    SRC_MECHANICAL,
+                    record_contact,
+                )
+
+                record_contact(
+                    CP_LOCATION_GRID_CUT,
+                    source=SRC_MECHANICAL,
+                    report_dir=contact_dir,
+                    location_id=str(location_id),
+                    direction=shot_key,
+                    shot_key=shot_key,
+                    grid_mode=SPATIAL_TOUR_2X3,
+                    cut_geometry="equal_2x3_guide_21x9",
+                    grid_role=role or None,
+                    variant=tag,
+                )
+            except Exception:  # noqa: BLE001
+                pass
+            out[shot_key] = {"path": str(out_path), "tag": tag}
+
+    _write_grid_provenance(
+        grid_path=grid_path,
+        location_id=location_id,
+        variants_dir=variants_dir,
+        out=out,
+        grid_mode=SPATIAL_TOUR_2X3,
+        grid_role=role,
+    )
+    # Cells are already six-dir keys; still glass-tag, no spectrum aliasing.
+    return _finalize_location_variant_cuts(
+        grid_path, location_id, out, publish_six_dir=False
+    )
 
 
 def extract_equal_3x3_location_variants(
@@ -2029,7 +2525,7 @@ def extract_equal_3x3_location_variants(
     line_px: int = _GRID_GUIDE_LINE_PX,
     grid_role: str = "",
 ) -> dict[str, dict[str, str]]:
-    """Split a 3×3 sheet with equal cells + thin gutters (matches grid_guide).
+    """Split a legacy 3×3 sheet with equal cells + thin gutters.
 
     Maps cells to spectrum keys by column/row so Studio/frame lookup stays stable.
     Exterior dual grids prefix keys (``exterior_wide_high``) so they do not
@@ -2045,7 +2541,9 @@ def extract_equal_3x3_location_variants(
     with Image.open(grid_path) as grid:
         width, height = grid.size
         # Scale line width with canvas vs 4K guide so gutters track the guide.
-        scaled_line = max(1, round(line_px * (width / float(_GRID_GUIDE_W))))
+        # Legacy 16:9 3×3 guide geometry (product path is 21:9 2×3).
+        spectrum_w, spectrum_h = 3840, 2160
+        scaled_line = max(1, round(line_px * (width / float(spectrum_w))))
         boxes = equal_grid_cell_boxes(
             width, height, cols=3, rows=3, line_px=scaled_line
         )
@@ -2093,7 +2591,10 @@ def extract_equal_3x3_location_variants(
         grid_mode="shot_spectrum_3x3",
         grid_role=role,
     )
-    return out
+    # Legacy spectrum path: publish six-dir aliases for frame.camera_facing_direction.
+    return _finalize_location_variant_cuts(
+        grid_path, location_id, out, publish_six_dir=(role != "exterior")
+    )
 
 
 def build_spatial_tour_grid_prompt(
@@ -2101,18 +2602,28 @@ def build_spatial_tour_grid_prompt(
     base_prompt: str,
     media_style: str = "",
 ) -> str:
-    """Northstar spatial-active prompt for the single 21:9 2×3 tour."""
+    """Northstar spatial-active prompt (Morpheuswire.io.md): 21:9 / 2×3 tour."""
     style = (media_style or "").strip() or "the approved project style"
+    # Verbatim structure from Morpheuswire.io.md location_reference_handler
+    # ``is spatial active? → yes`` preset prompt.
     return (
-        f"Generate a coherent 2x3 grid image touring a single location, in {style}. "
-        "The six cells must show the same location with consistent architecture, "
-        "materials, lighting, and landmark identity. Use this exact order: "
+        f"generate a grid image touring a single location, in {style}. "
+        "The grid cells must be coherent view of the same location, the cardinal "
+        "directions are to be inferred to create grounding, assume topleft cell is "
+        "north and then cycle getting different angles per cell of the same "
+        "environment. Grid is to generate the view by these following descriptions: "
         "[top left: north view: wide angle], [top center: south view], "
         "[top right: west view], [bottom left: east view], "
-        "[bottom center: bird's-eye view], [bottom right: establishing wide view]. "
-        f"The location is described by the approved graph node: {base_prompt.strip()}. "
-        "Never label cells, never move grid guidelines, and only generate photographic "
-        "content inside the six fixed cells. Empty of people."
+        "[bottom center: birds eye view], [bottom right: establishing wide view] "
+        f"The location is {base_prompt.strip()} "
+        "[Mandates: never label cells, never change grid guidelines or move them, "
+        "only generate inside the grid cells, northern views left should match what "
+        "is seen in west, west view left must match what is seen in south, northern "
+        "view right must match what is seen in east identity, southern view left "
+        "must also match eastern identity.] "
+        "If a white grid-guide or previs grid is attached, preserve its 21:9 2x3 "
+        "even cell layout exactly; only generate photographic content inside the "
+        "cells. Empty of people."
     )
 
 
@@ -2124,34 +2635,37 @@ def build_spatial_bypass_grid_prompt(
     location_id: str = "",
     location_seed: dict | None = None,
 ) -> str:
-    """Photo grid prompt when SpatialLang/Media3D is inactive (default product).
+    """Photo-tour prompt when SpatialLang/Media3D is inactive (product default).
 
     Morpheuswire.io.md location_reference_handler → ``is spatial active? no``:
-    tour prompt + continuity mandates; base still (+ grid_guide when present)
-    attached as image_input.
+    **21:9 / 2×3 even cells**, six Story Atom view slices (NW/N/NE/SW/S/SE),
+    base still + ``grid_guide.png`` as image_input.
     """
     style = (media_style or "").strip() or "the approved project style"
     seed = location_seed if isinstance(location_seed, dict) else {}
     name = str(seed.get("name") or location_id or "location").strip()
-    view_kind = "interior" if str(template_type or "").lower().startswith("int") else "exterior"
+    tt = str(template_type or "").strip().lower()
+    view_kind = "interior" if tt.startswith("int") else "exterior"
+    # Northstar six-dir cell order (row-major 2×3) — interior and exterior
+    # product prompts share the same topology-guide cell mandate; wording
+    # differs only in space_kind ("interior" / "exterior of this location").
     cells = (
-        "[top left: north view: wide angle], "
-        "[top center: north view: close angle], "
-        "[top right: west view: wide angle], "
-        "[middle left: south view: wide angle], "
-        "[middle center cell: south view: close angle], "
-        "[middle right: east view, wide angle], "
-        "[bottom left: east view, close angle], "
-        "[bottom center: west view, close angle], "
-        "[bottom right: top down view, wide]."
+        "[top left image cell:get northwest angle wide shot]: "
+        "[top middle cell: get northern angle wide shot]:"
+        "[get north eastern angle wide shot] ::: "
+        "[top right: get southwest angle wide shot], "
+        "[bottom left cell: get southern angle wide shot], "
+        "[bottom center cell: get south view: close angle], "
+        "[bottom right: get southeast view, wide angle]"
     )
-    # Verbatim continuity rules from Morpheuswire.io.md (spatial-off path).
+    # Verbatim continuity / topology mandates from Morpheuswire.io.md.
     mandates = (
         "[Mandates: never label cells, never change grid guidelines or move them, "
-        "only generate inside the grid cells, northern views left should match what "
-        "is seen in west, west view left must match what is seen in south, northern "
-        "view right must match what is seen in east identity, southern view left "
-        "must also match eastern identity.]"
+        "only generate inside the grid cells, the environment must share lighting "
+        "sources and shadows consistently through the environment, the purpose of "
+        "this image is to craft a topology guide for all areas of this environment "
+        "for study and reference. This is a single image in a single state of time "
+        "at the same location.]"
     )
     seed_view = str(
         seed.get(view_kind)
@@ -2159,20 +2673,23 @@ def build_spatial_bypass_grid_prompt(
         or seed.get("description")
         or ""
     ).strip()
-    view_detail = f" {view_kind} visual: {seed_view}." if seed_view else ""
+    # Prefer graph-slice prose from the caller (main_location + sub_location views).
+    graph_slice = base_prompt.strip() or name
+    if seed_view and seed_view not in graph_slice:
+        graph_slice = f"{graph_slice} {view_kind} visual: {seed_view}."
+    space_phrase = (
+        "a tour of the interior of this location"
+        if view_kind == "interior"
+        else "a tour of the exterior of this location"
+    )
     return (
-        f"generate a grid image touring a single location, in {style}. "
-        "The grid cells must be coherent view of the same location, the cardinal "
-        "directions are to be inferred to create grounding, assume topleft cell is "
-        "north and then cycle getting different angles per cell of the same "
-        f"environment. Grid is to generate the view by these following descriptions: "
-        f"{cells} "
-        f"The location is {name}. View class: {view_kind}.{view_detail} "
-        f"{base_prompt.strip()} "
+        f"get a image grid showing {space_phrase}, the image style is to be in {style}. "
+        f"grid cells should be {cells}, "
+        f"The location is {graph_slice} "
         f"{mandates} "
         "If a white grid-guide image is attached, it is the FIXED layout template: "
-        "preserve its 2px gutters and 3×3 cell positions exactly; only generate "
-        "photographic content inside the cells. Empty of people."
+        "preserve its 21:9 aspect and even 2x3 (3 columns × 2 rows) cell positions "
+        "exactly; only generate photographic content inside the cells. Empty of people."
     )
 
 
@@ -2431,13 +2948,11 @@ class LocationGridHandler(BaseHandler):
         # Same input shape as the frame chain: literal "1K" resolution +
         # 16:9 (matching the stitched skeleton canvas). Per-model parameter
         # adaptation happens inside _run_model_chain.
+        # Northstar: product + spatial tour grids are always 21:9 / 2×3.
+        use_tour_aspect = grid_mode == SPATIAL_TOUR_2X3
         pred_input: dict = {
             "prompt": grid_prompt,
-            "aspect_ratio": (
-                "21:9"
-                if spatial_previs and grid_mode == SPATIAL_TOUR_2X3
-                else spec.aspect_ratio
-            ),
+            "aspect_ratio": "21:9" if use_tour_aspect else (spec.aspect_ratio or "16:9"),
             "resolution": spec.resolution,           # "1K"
             "output_format": inp.output_format,
         }
@@ -2580,9 +3095,16 @@ class LocationGridHandler(BaseHandler):
 
             # ── Download result ───────────────────────────────────
             await self.download_output(output_url, output_path)
-        # Spatial-off path paints into the equal 3×3 guide gutters — cut with
-        # the same equal-cell geometry. Spatial-on keeps the spectrum cut math.
-        if not spatial_previs:
+        # Northstar: product grids are 21:9 / 2×3 even cells (grid_guide gutters).
+        # Spatial-on may use the same even 2×3 layout after the model returns.
+        if grid_mode == SPATIAL_TOUR_2X3:
+            variants = extract_equal_2x3_location_variants(
+                output_path,
+                inp.location_id,
+                grid_role=grid_role,
+            )
+        elif not spatial_previs:
+            # Legacy spectrum path only when env forces shot_spectrum_3x3.
             variants = extract_equal_3x3_location_variants(
                 output_path,
                 inp.location_id,
