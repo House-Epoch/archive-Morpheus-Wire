@@ -296,3 +296,45 @@ describe('scriptWaitMinutesForProjectSize', () => {
     expect(scriptWaitLabel(30)).toBe('~30min wait');
   });
 });
+
+describe('an open gate outranks a non-blocking failure', () => {
+  // Observed live on railway-dev 2026-07-24: reference_build stamped every
+  // cast/prop/location and the project advanced to reference_review, but one
+  // cast age variant returned empty_output so the job row went to error. The
+  // button offered only "Retry failed project", leaving the operator no way to
+  // move forward through a gate that had legitimately opened.
+  it('offers approve, not retry, when the review gate is open', () => {
+    const state = progressButtonState({
+      status: 'reference_review',
+      projectProgress: 58,
+      hasFailed: true,
+    });
+    expect(state.mode).toBe('approve');
+    expect(state.hadFailure).toBe(true);
+  });
+
+  it('offers approve when canApprove is set despite a failure', () => {
+    const state = progressButtonState({
+      status: 'generating_references',
+      canApprove: true,
+      hasFailed: true,
+    });
+    expect(state.mode).toBe('approve');
+    expect(state.hadFailure).toBe(true);
+  });
+
+  it('still retries when the gate is NOT open', () => {
+    const state = progressButtonState({
+      status: 'generating_frames',
+      projectProgress: 70,
+      hasFailed: true,
+    });
+    expect(state.mode).toBe('retry');
+  });
+
+  it('does not flag hadFailure on a clean gate', () => {
+    const state = progressButtonState({ status: 'script_review', projectProgress: 66 });
+    expect(state.mode).toBe('approve');
+    expect(state.hadFailure).toBe(false);
+  });
+});

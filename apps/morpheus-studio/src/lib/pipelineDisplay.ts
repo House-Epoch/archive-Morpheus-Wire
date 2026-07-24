@@ -134,6 +134,13 @@ export interface ProgressButtonViewState {
    * - paused: user stopped the stage (show pause icon; click resumes)
    */
   transport: ProgressTransport;
+  /**
+   * Approve mode only: the gate is open, but a non-blocking item failed on
+   * the way (e.g. one cast age variant returned empty output while every
+   * reference still stamped). Approving is still the right primary action;
+   * callers surface this in title/aria copy so the failure is not hidden.
+   */
+  hadFailure?: boolean;
 }
 
 /** Frame stills + film clip stages support pause/resume on ProgressButton. */
@@ -414,8 +421,18 @@ export function progressButtonState(input: {
       outliningStartup ||
       Boolean(input.hasActiveWorkers));
 
-  // Failure wins over approve/progress so the operator always has a recovery path.
-  if (input.hasFailed) {
+  // Failure wins over progress so the operator always has a recovery path --
+  // but NOT over an open gate. A phase can legitimately reach its review gate
+  // while a single non-blocking item failed: observed live on railway-dev
+  // 2026-07-24, where reference_build stamped every cast/prop/location and the
+  // project advanced to reference_review, yet one cast age variant came back
+  // empty_output. The button offered only "Retry failed project", so the sole
+  // action available was re-running a phase that had already satisfied its
+  // gate -- a dead end exactly where the user needs to move forward. When the
+  // gate is open, approve wins and the failure is surfaced in the label copy;
+  // per-job retry stays available in the worker strip.
+  const gateOpen = isReviewStatus(status) || Boolean(input.canApprove);
+  if (input.hasFailed && !gateOpen) {
     return {
       wave,
       mode: 'retry',
@@ -451,7 +468,7 @@ export function progressButtonState(input: {
     };
   }
 
-  if (isReviewStatus(status) || input.canApprove) {
+  if (gateOpen) {
     return {
       wave,
       mode: 'approve',
@@ -459,6 +476,10 @@ export function progressButtonState(input: {
       indeterminate: false,
       label: 'approve',
       transport: null,
+      // The gate is open, so approving is the right primary action -- but a
+      // non-blocking item did fail, and hiding that would be worse than the
+      // dead end we just removed. The caller surfaces it in title/aria copy.
+      hadFailure: Boolean(input.hasFailed),
     };
   }
 

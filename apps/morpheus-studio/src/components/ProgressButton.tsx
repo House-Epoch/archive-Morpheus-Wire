@@ -268,7 +268,7 @@ export function ProgressButton({
               ? `Retry failed project: ${failureMessage}`
               : 'Retry failed project'
             : state.mode === 'approve'
-              ? `Approve ${state.wave} and continue`
+              ? `Approve ${state.wave} and continue${state.hadFailure ? ' (one item failed — see the worker strip)' : ''}`
               : state.transport === 'paused'
                 ? `${state.wave} paused at ${fillPct} percent — resume`
                 : state.transport === 'playing'
@@ -303,7 +303,7 @@ export function ProgressButton({
                 ? 'Export the current film output'
                 : 'Export becomes available once the render is ready'
               : continueGate
-                ? `Approve ${state.wave} and continue`
+                ? `Approve ${state.wave} and continue${state.hadFailure ? ' (one item failed — see the worker strip)' : ''}`
                 : 'Approve becomes available when the stage is ready')
       }
       onClick={() => {
