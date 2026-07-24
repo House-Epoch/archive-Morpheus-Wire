@@ -293,7 +293,10 @@ export interface LocationDirectionalCell {
   available?: boolean;
 }
 
-export type LocationGridMode = 'shot_spectrum_3x3' | 'cardinal_2x2';
+export type LocationGridMode =
+  | 'spatial_tour_2x3'
+  | 'shot_spectrum_3x3'
+  | 'cardinal_2x2';
 
 export interface LocationGridMedia {
   relPath: string;
