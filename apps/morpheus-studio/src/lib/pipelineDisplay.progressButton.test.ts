@@ -338,3 +338,43 @@ describe('an open gate outranks a non-blocking failure', () => {
     expect(state.hadFailure).toBe(false);
   });
 });
+
+describe('generating_assets is emitted at two different ladder points', () => {
+  // ensemble_phase_status emits `generating_assets` once before any scene
+  // exists (atom_outline running) and again after the outline gate is approved
+  // while spatial builds (preproduction_build). Collapsing both to 'outlining'
+  // made approving the gate read as bouncing straight back into the stage the
+  // user had just signed off.
+  it('reads as outlining while atom_outline is still running', () => {
+    expect(progressWaveForStatus('generating_assets', 1)).toBe('outlining');
+  });
+
+  it('reads as casting once preproduction_build owns the phase', () => {
+    expect(progressWaveForStatus('generating_assets', 3)).toBe('casting');
+  });
+
+  it('defaults to outlining when no active phase is known', () => {
+    expect(progressWaveForStatus('generating_assets')).toBe('outlining');
+    expect(progressWaveForStatus('generating_assets', null)).toBe('outlining');
+  });
+
+  it('keeps the rest of stage 2 on the casting wave', () => {
+    expect(progressWaveForStatus('generating_references')).toBe('casting');
+    expect(progressWaveForStatus('reference_review')).toBe('casting');
+  });
+
+  it('leaves the outline gate itself on outlining', () => {
+    expect(progressWaveForStatus('skeleton_review')).toBe('outlining');
+    expect(progressWaveForStatus('onboarding')).toBe('outlining');
+  });
+
+  it('surfaces the post-approval stage as casting through the button state', () => {
+    const state = progressButtonState({
+      status: 'generating_assets',
+      projectProgress: 30,
+      hasActiveWorkers: true,
+      activeTargetPhase: 3,
+    });
+    expect(state.wave).toBe('casting');
+  });
+});

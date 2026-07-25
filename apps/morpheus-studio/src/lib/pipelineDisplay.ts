@@ -223,7 +223,10 @@ export function isOutlineJobPending(status?: string | null): boolean {
  * framing    → Story Atom frame images
  * produce    → film render / export
  */
-export function progressWaveForStatus(status?: string | null): ProgressWave {
+export function progressWaveForStatus(
+  status?: string | null,
+  activeTargetPhase?: number | null,
+): ProgressWave {
   const s = String(status || '').trim().toLowerCase();
   if (
     s === 'generating_script' ||
@@ -251,7 +254,28 @@ export function progressWaveForStatus(status?: string | null): ProgressWave {
   ) {
     return 'casting';
   }
-  // onboarding, draft, generating_assets, skeleton_review, default
+  // `generating_assets` is emitted at TWO different points of the gate ladder
+  // (web/workspace_progress_v5.ensemble_phase_status): once before any scene
+  // exists, while atom_outline runs, and again after the outline gate is
+  // approved while spatial is still building -- i.e. stage 2,
+  // preproduction_build. The status alone cannot tell them apart.
+  //
+  // Without the phase hint both collapse to 'outlining', so approving the
+  // outline gate flipped the button from "Approve outlining and continue"
+  // straight back to "Outlining in progress". Nothing was being redone -- the
+  // work had moved on to spatial + entity prep, and the ~1 minute wait is real
+  // preproduction_build time -- but it read as bouncing into a stage the user
+  // had just signed off, and because approve mode pins the fill to 100% the
+  // bar collapsed to the 30% band in the same instant.
+  //
+  // The active job's target phase is the discriminator: atom_outline runs at
+  // phase 1, preproduction_build at phase 3+. The northstar treats stage 2 as
+  // one unit (preproduction + refs, a single human wait at GATE references),
+  // so the post-approval span reads as 'casting' throughout.
+  if (s === 'generating_assets' && (activeTargetPhase ?? 0) >= 3) {
+    return 'casting';
+  }
+  // onboarding, draft, generating_assets (pre-outline), skeleton_review, default
   return 'outlining';
 }
 
@@ -402,9 +426,16 @@ export function progressButtonState(input: {
    * project-open right after onboarding submit).
    */
   hasActiveWorkers?: boolean;
+  /**
+   * target_phase of the job currently in flight. Disambiguates the two
+   * points at which the ladder emits `generating_assets`: atom_outline
+   * (phase 1) vs preproduction_build (phase 3+). Without it, approving
+   * the outline gate reads as bouncing back into outlining.
+   */
+  activeTargetPhase?: number | null;
 }): ProgressButtonViewState {
   const status = String(input.status || '').trim().toLowerCase();
-  const wave = progressWaveForStatus(status);
+  const wave = progressWaveForStatus(status, input.activeTargetPhase);
   const measured = measuredProgressPercent({
     projectProgress: input.projectProgress,
     workerProgress: input.workerProgress,
