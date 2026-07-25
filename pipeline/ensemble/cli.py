@@ -62,7 +62,35 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parse_args(argv)
+    """Run the requested pipeline work, then flush queued cost rows.
+
+    Every Grok text call in the pipeline happens inside THIS process. The
+    usage tracker queues cost rows onto an asyncio.Queue that only its drain
+    task consumes, and nothing installs that drain task here -- each phase runs
+    its own short-lived `asyncio.run`, so a drain started inside one dies with
+    that loop. The result was that enqueuing succeeded, no consumer existed,
+    and every xAI row was discarded at process exit: months of Replicate rows
+    (written by the long-lived sidecar) with zero xai rows beside them, and an
+    admin console reporting $0 while real credits were held.
+
+    The flush is in a `finally` so a failing phase still reports the tokens it
+    burned before it failed -- that spend is real whether or not the job
+    succeeded.
+    """
+    try:
+        return _run(parse_args(argv))
+    finally:
+        try:
+            from core.usage_tracking import flush_usage_tracker_sync
+
+            flushed = flush_usage_tracker_sync()
+            if flushed:
+                print(f"[usage] flushed {flushed} pending cost row(s)", flush=True)
+        except Exception:  # noqa: BLE001 - cost data must never fail the run
+            pass
+
+
+def _run(args: argparse.Namespace) -> int:
     # The existing client normally collapses per-call aliases.  This explicit
     # opt-in is required for a model-pinned validation run such as grok-4.3.
     os.environ["MORPHEUSWIRE_GROK_MODEL"] = str(args.model)

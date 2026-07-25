@@ -523,6 +523,35 @@ class UsageTracker:
                 except Exception as _exc:
                     logger.warning("Queue task_done failed: %s", _exc, exc_info=True)
 
+    async def drain_pending(self, *, max_rows: int = 10_000) -> int:
+        """Write every currently-queued row and return how many landed.
+
+        For processes that enqueue usage but never run :meth:`ensure_running`
+        -- notably the short-lived `pipeline.ensemble.cli` subprocess where all
+        the Grok text calls happen. There, `record_token_usage` queued happily
+        onto an asyncio.Queue that had no consumer, so every xAI cost row was
+        dropped when the process exited. Symptom: months of Replicate rows
+        (written by the long-lived sidecar) with zero xai rows beside them, and
+        an admin console reporting $0 spend against real credit holds.
+        """
+        written = 0
+        while written < max_rows:
+            try:
+                table, row = self._queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            try:
+                await self._write(table, row)
+                written += 1
+            except Exception as exc:  # pragma: no cover - best-effort
+                logger.warning("usage_tracker_drain_write_failed: %s", exc)
+            finally:
+                try:
+                    self._queue.task_done()
+                except Exception:  # noqa: BLE001 - queue bookkeeping only
+                    pass
+        return written
+
     async def _write(self, table: str, row: dict[str, Any]) -> None:
         global _USAGE_DISABLED_UNTIL
         if time.monotonic() < _USAGE_DISABLED_UNTIL:
@@ -914,6 +943,32 @@ def install_usage_tracker(loop: asyncio.AbstractEventLoop | None = None) -> None
     if tracker is None:
         return
     tracker.ensure_running(loop=loop)
+
+
+def flush_usage_tracker_sync() -> int:
+    """Drain queued usage rows before a short-lived process exits.
+
+    Sync-callable: the pipeline CLI's phases each run their own
+    ``asyncio.run``, so any drain task started inside one dies with that loop
+    and rows enqueued by the LAST phase would never be written. Call this once
+    at process exit. Returns rows written (0 when tracking is unconfigured).
+    """
+    tracker = get_usage_tracker()
+    if tracker is None:
+        return 0
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        loop = None
+    if loop is not None:
+        # Already inside a loop: caller should await drain_pending directly.
+        # Scheduling here would return before the write lands.
+        return 0
+    try:
+        return asyncio.run(tracker.drain_pending())
+    except Exception as exc:  # noqa: BLE001 - cost data is advisory
+        logger.warning("usage_tracker_flush_failed: %s", exc, exc_info=True)
+        return 0
 
 
 # ---------------------------------------------------------------------------
