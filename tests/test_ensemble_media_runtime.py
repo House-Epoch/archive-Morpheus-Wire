@@ -186,17 +186,25 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert location.uploaded_base_identity == "locations/primary/loc_observatory.png"
     assert (pipeline.project_dir / location.uploaded_base_identity).exists()
     # Assert the exact contents, not absence-of-one-name: `not in` would still
-    # pass if some OTHER grid artifact were stamped on the root.
+    # pass if some OTHER grid artifact were stamped on the root. A gridless root
+    # carries nothing here -- not even its base plate.
     #
-    # No tour grid of any flavour is produced for a root:
-    assert [a for a in location.spatial.grid_artifact_ids if "_grid." in a] == []
-    # ...and the single entry that IS here is the base plate, not a grid.
-    # _existing_location_media_for_heal() lists locations/primary/<id>.png last
-    # among its tour-grid candidates, so with no grid on disk the stamp healer
-    # falls back to the base plate. Benign for a root (that plate is its only
-    # image, and it is the right reference for a frame) but it does mean this
-    # field no longer means strictly "tour grids".
-    assert location.spatial.grid_artifact_ids == [location.uploaded_base_identity]
+    # The plate used to land here: _existing_location_media_for_heal() listed
+    # locations/primary/<id>.png last among its tour-grid candidates, so with no
+    # grid on disk the stamp healer fell back to it. Harmless for the root
+    # itself, but grid_artifact_ids means "tour grid" to its name and to its
+    # consumers -- _frame_reference_images() feeds every entry in as a full grid
+    # plate, and one that cropped six cells out of a "grid" would have been
+    # handed a 16:9 establishing still. The plate is reachable through
+    # uploaded_base_identity, asserted above.
+    assert location.spatial.grid_artifact_ids == []
+    # ...and dropping that fallback must not cost the root its view stamps: the
+    # plate still reaches camera_views (through the base-identity channel now),
+    # so the references gate closes and the root does not re-render forever.
+    assert location.camera_views
+    assert [view.asset_path for view in location.camera_views] == [
+        location.uploaded_base_identity for _ in location.camera_views
+    ]
 
 
 def test_reference_render_heals_lost_prop_cast_and_location_stamps(tmp_path: Path) -> None:

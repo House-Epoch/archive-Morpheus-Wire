@@ -839,7 +839,14 @@ def _classify_unclaimable_queued_row(row: dict[str, Any], *, now: datetime) -> s
         return "dead_lettered"
     if bool(row.get("cancel_requested")):
         return "cancel_requested"
-    if _read_attempt_count(payload, column_value=row.get("attempt_count")) >= WORKER_MAX_ATTEMPTS:
+    # Mirror the RPC exactly: its own cap, and the COLUMN it actually reads.
+    # Using WORKER_MAX_ATTEMPTS here meant an operator who raised
+    # MORPHEUSWIRE_WORKER_MAX_ATTEMPTS to 10 would see rows at 5..9 attempts
+    # classified as claimable while the database refused to hand them over --
+    # the diagnostic going quiet again precisely when it was needed.
+    # Empty payload on purpose: the RPC never consults the JSONB counter, so
+    # neither may this. _read_attempt_count still gives us the coercion.
+    if _read_attempt_count({}, column_value=row.get("attempt_count")) >= CLAIM_RPC_MAX_ATTEMPTS:
         return "attempt_cap_exhausted"
     next_eligible = _parse_utc_datetime(row.get("next_eligible_at"))
     if next_eligible is not None and next_eligible > now:
@@ -3085,6 +3092,15 @@ async def _wait_for_internal_sidecar(
 WORKER_MAX_ATTEMPTS = max(
     1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or "5")
 )
+# The cap the DATABASE enforces, which is a different number from the one above
+# whenever MORPHEUSWIRE_WORKER_MAX_ATTEMPTS is set. claim_morpheuswire_pipeline_job
+# hardcodes `job.attempt_count IS NULL OR job.attempt_count < 5` (see
+# supabase/migrations/20260725020000_claim_rpc_exempt_stale_running_from_attempt_cap.sql),
+# so 5 is what actually decides whether a row can be handed out. Anything asking
+# "could this worker ever be given this row?" must use THIS constant;
+# WORKER_MAX_ATTEMPTS governs only what this process does with a row it holds.
+# Raising the env override without changing the SQL silently widens that gap.
+CLAIM_RPC_MAX_ATTEMPTS = 5
 WORKER_RECLAIM_BASE_DELAY_SEC = max(
     0.0, float(os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC") or "30")
 )
