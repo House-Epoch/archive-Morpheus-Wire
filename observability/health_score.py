@@ -15,6 +15,13 @@ Scoring model (weights sum to 1.0):
 | Active alerts       | 0.10   | 100 if 0 critical, 80 if <=2, linear to 0     |
 | Circuit breakers    | 0.10   | 100 if all closed, 30 if half_open, 0 if open |
 +---------------------+--------+-----------------------------------------------+
+
+Worker health and circuit breakers are independent inputs: the worker
+signal counts service_name='worker' heartbeat rows (one per worker
+process), while breaker_states carries per-downstream breaker rows
+(replicate, xai, ...) plus the scoring process's own local breakers.
+Feeding both from the same rows double-counts one input as 30% of the
+composite — see web/admin_console_api.py::_apply_worker_health_rows.
 """
 
 from __future__ import annotations

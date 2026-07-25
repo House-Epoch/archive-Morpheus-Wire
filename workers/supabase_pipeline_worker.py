@@ -312,6 +312,87 @@ _REPLICATE_BREAKER = get_breaker(
     window_seconds=60.0,
     open_seconds=30.0,
 )
+# Same process-wide singleton the LLM client guards its chat calls with
+# (registry is keyed by name; tunables mirror pipeline/llm/xai_client.py
+# and only apply when this module happens to create it first). Held here
+# so the health publisher can surface LLM-provider degradation as a
+# service_name='xai' row in worker_health_signals.
+_XAI_BREAKER = get_breaker(
+    "xai.chat",
+    failure_threshold=10,
+    window_seconds=60.0,
+    open_seconds=30.0,
+)
+
+# Claim-loop liveness ledger behind the service_name='worker' heartbeat
+# row. The heartbeat used to publish _REPLICATE_BREAKER as a "worker-level
+# breaker proxy", so a worker wedged on Supabase (claims and queue-stat
+# selects failing) still reported breaker_state='closed' as long as
+# Replicate itself was healthy. Track the claim loop's own Supabase
+# outcomes and derive the published state from them instead.
+_WORKER_RUNTIME_STATUS: dict[str, float] = {
+    "last_loop_tick_monotonic": 0.0,
+    "consecutive_supabase_failures": 0.0,
+}
+_WORKER_RUNTIME_OPEN_AFTER_FAILURES = max(
+    1, int(os.getenv("MORPHEUSWIRE_WORKER_RUNTIME_OPEN_AFTER_FAILURES") or "3")
+)
+# A claim loop that hasn't ticked in this long is wedged even if nothing
+# raised (e.g. an await that never returns). Publishing usually stops too
+# when that happens — the stale-row threshold catches it — but any publish
+# driven from elsewhere must not report 'closed' for a stalled loop.
+_WORKER_RUNTIME_STALL_SECONDS = max(60.0, POLL_INTERVAL_SECONDS * 10)
+
+
+def _note_claim_loop_tick() -> None:
+    _WORKER_RUNTIME_STATUS["last_loop_tick_monotonic"] = time.monotonic()
+
+
+def _note_worker_supabase_ok() -> None:
+    _WORKER_RUNTIME_STATUS["consecutive_supabase_failures"] = 0.0
+
+
+def _note_worker_supabase_failure() -> None:
+    _WORKER_RUNTIME_STATUS["consecutive_supabase_failures"] += 1.0
+
+
+def _worker_runtime_breaker_state(now: float | None = None) -> str:
+    """Map claim-loop liveness onto breaker semantics for the heartbeat row.
+
+    closed    — loop ticking, last Supabase operation succeeded.
+    half_open — loop ticking but the most recent Supabase operation(s)
+                failed (below the open threshold): degraded, self-healing.
+    open      — consecutive Supabase failures reached the threshold, or
+                the loop itself stopped ticking.
+    """
+    now = time.monotonic() if now is None else now
+    last_tick = float(_WORKER_RUNTIME_STATUS["last_loop_tick_monotonic"])
+    if last_tick and (now - last_tick) > _WORKER_RUNTIME_STALL_SECONDS:
+        return "open"
+    failures = int(_WORKER_RUNTIME_STATUS["consecutive_supabase_failures"])
+    if failures >= _WORKER_RUNTIME_OPEN_AFTER_FAILURES:
+        return "open"
+    if failures > 0:
+        return "half_open"
+    return "closed"
+
+
+class _WorkerRuntimeBreakerProxy:
+    """Duck-typed stand-in for CircuitBreaker in publish_health_signal.
+
+    The coordinator only reads ``.state`` (rep_health_coordinator's
+    _breaker_state), so this proxy derives it from _WORKER_RUNTIME_STATUS
+    at publish time rather than from any downstream provider's breaker.
+    """
+
+    name = "worker.runtime"
+
+    @property
+    def state(self) -> str:
+        return _worker_runtime_breaker_state()
+
+
+_WORKER_RUNTIME_BREAKER = _WorkerRuntimeBreakerProxy()
 WORKER_ORIGIN = str(
     os.getenv("MORPHEUSWIRE_WORKER_ORIGIN")
     or (
@@ -6014,6 +6095,33 @@ async def _run_claimed_job_body(
         stderr_task.cancel()
 
 
+async def _publish_downstream_health_signals(persistence) -> None:
+    """Publish one worker_health_signals row per downstream provider.
+
+    Replicate keeps its REP coordination loop (aggregate collective health,
+    modulate the local breaker). The xAI row is publish-only: the
+    "xai.chat" breaker guards every chat call in-process, but until now it
+    was never surfaced, so LLM-provider degradation was invisible to
+    /system-health and the health score's circuit-breaker signal.
+    """
+    await publish_health_signal(
+        persistence,
+        WORKER_NAME,
+        "replicate",
+        _REPLICATE_BREAKER,
+        _REPLICATE_BREAKER.get_latency_stats(),
+    )
+    await publish_health_signal(
+        persistence,
+        WORKER_NAME,
+        "xai",
+        _XAI_BREAKER,
+        _XAI_BREAKER.get_latency_stats(),
+    )
+    health_score = await aggregate_health_signals(persistence, "replicate")
+    modulate_local_breaker(_REPLICATE_BREAKER, health_score)
+
+
 async def main() -> None:
     if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
         load_dotenv(APP_DIR / ".env")
@@ -6145,15 +6253,7 @@ async def main() -> None:
             return
         last_rep_health_publish = now
         try:
-            await publish_health_signal(
-                persistence,
-                WORKER_NAME,
-                "replicate",
-                _REPLICATE_BREAKER,
-                _REPLICATE_BREAKER.get_latency_stats(),
-            )
-            health_score = await aggregate_health_signals(persistence, "replicate")
-            modulate_local_breaker(_REPLICATE_BREAKER, health_score)
+            await _publish_downstream_health_signals(persistence)
         except Exception as exc:  # pragma: no cover - best-effort coordination
             log_exception(
                 LOGGER,
@@ -6199,7 +6299,9 @@ async def main() -> None:
                 now=datetime.now(timezone.utc),
                 slots_active=slots_active,
             )
+            _note_worker_supabase_ok()
         except Exception as exc:  # pragma: no cover - observability best-effort
+            _note_worker_supabase_failure()
             log_exception(
                 LOGGER,
                 "worker_heartbeat_queue_stats_failed",
@@ -6223,7 +6325,10 @@ async def main() -> None:
                 persistence,
                 WORKER_NAME,
                 "worker",
-                _REPLICATE_BREAKER,  # worker-level breaker proxy: open ⇒ workload distress
+                # Derived from the claim loop's own Supabase liveness — not
+                # _REPLICATE_BREAKER, which reported 'closed' while this
+                # worker was wedged on Supabase.
+                _WORKER_RUNTIME_BREAKER,
                 stats,
             )
         except Exception as exc:  # pragma: no cover - observability best-effort
@@ -6524,6 +6629,7 @@ async def main() -> None:
 
     try:
         while not shutdown_event.is_set():
+            _note_claim_loop_tick()
             await _publish_rep_health_if_due()
             await _publish_worker_heartbeat_if_due()
             await _purge_expired_privacy_data_if_due()
@@ -6565,8 +6671,10 @@ async def main() -> None:
                     ),
                     operation_name="claim_pipeline_job",
                 )
+                _note_worker_supabase_ok()
             except Exception as exc:
                 slot_sem.release()
+                _note_worker_supabase_failure()
                 if _is_transient_supabase_error(exc):
                     log_exception(
                         LOGGER,

@@ -260,3 +260,13 @@ def get_breaker(
     )
     _registry[name] = breaker
     return breaker
+
+
+def snapshot_breaker_states() -> dict[str, str]:
+    """Read-only {name: state} view of every breaker in this process.
+
+    Health/observability endpoints use this to report the calling
+    process's own breakers (e.g. the gateway's "xai.chat") without
+    reaching into the private registry.
+    """
+    return {name: breaker.state for name, breaker in _registry.items()}

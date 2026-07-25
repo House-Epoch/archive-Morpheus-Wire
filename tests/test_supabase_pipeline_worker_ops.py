@@ -310,3 +310,109 @@ def test_last_stderr_line_summary_prefers_fail_prefix_from_stdout() -> None:
     )
 
     assert summary == "FAIL: Hermetic Manifest output failed the manifest syntax gate"
+
+
+def test_worker_runtime_breaker_state_tracks_claim_loop_liveness(monkeypatch) -> None:
+    """The 'worker' heartbeat row must reflect the claim loop's own Supabase
+    liveness, not the Replicate breaker it used to proxy (a worker wedged on
+    Supabase reported breaker_state='closed' as long as Replicate was fine).
+    """
+    import time as time_module
+
+    now = time_module.monotonic()
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "last_loop_tick_monotonic", now)
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 0.0)
+
+    assert worker._worker_runtime_breaker_state(now=now) == "closed"
+    assert worker._WORKER_RUNTIME_BREAKER.state == "closed"
+
+    # A failed Supabase op degrades to half_open; the threshold opens it.
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 1.0)
+    assert worker._worker_runtime_breaker_state(now=now) == "half_open"
+
+    monkeypatch.setitem(
+        worker._WORKER_RUNTIME_STATUS,
+        "consecutive_supabase_failures",
+        float(worker._WORKER_RUNTIME_OPEN_AFTER_FAILURES),
+    )
+    assert worker._worker_runtime_breaker_state(now=now) == "open"
+
+    # A success resets the ladder.
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 5.0)
+    worker._note_worker_supabase_ok()
+    assert worker._worker_runtime_breaker_state(now=now) == "closed"
+
+    # A claim loop that stopped ticking is open regardless of failure count.
+    stalled_now = now + worker._WORKER_RUNTIME_STALL_SECONDS + 1.0
+    assert worker._worker_runtime_breaker_state(now=stalled_now) == "open"
+
+
+@pytest.mark.asyncio
+async def test_worker_heartbeat_publishes_runtime_breaker_state(monkeypatch) -> None:
+    from pipeline.rep_health_coordinator import publish_health_signal
+
+    class FakePersistence:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.upserts: list[dict] = []
+
+        async def upsert_rows(self, table, payload, on_conflict=None):
+            self.upserts.append({"table": table, "payload": payload, "on_conflict": on_conflict})
+
+    import time as time_module
+
+    monkeypatch.setitem(
+        worker._WORKER_RUNTIME_STATUS, "last_loop_tick_monotonic", time_module.monotonic()
+    )
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 99.0)
+
+    persistence = FakePersistence()
+    await publish_health_signal(
+        persistence,
+        "worker:test",
+        "worker",
+        worker._WORKER_RUNTIME_BREAKER,
+        {"error_rate_60s": 0.0},
+    )
+
+    assert len(persistence.upserts) == 1
+    row = persistence.upserts[0]["payload"]
+    assert row["service_name"] == "worker"
+    assert row["breaker_state"] == "open"
+
+
+@pytest.mark.asyncio
+async def test_downstream_health_publishes_replicate_and_xai_rows() -> None:
+    """LLM-provider degradation must be visible: the worker publishes the
+    process-wide 'xai.chat' breaker as a service_name='xai' row alongside
+    the Replicate row.
+    """
+
+    class FakePersistence:
+        enabled = True
+
+        def __init__(self) -> None:
+            self.upserts: list[dict] = []
+
+        async def upsert_rows(self, table, payload, on_conflict=None):
+            self.upserts.append({"table": table, "payload": payload, "on_conflict": on_conflict})
+
+        async def select_rows(self, table, columns=None, filters=None):
+            return []
+
+    persistence = FakePersistence()
+    await worker._publish_downstream_health_signals(persistence)
+
+    services = [entry["payload"]["service_name"] for entry in persistence.upserts]
+    assert services == ["replicate", "xai"]
+    assert all(entry["table"] == "worker_health_signals" for entry in persistence.upserts)
+    assert all(
+        entry["on_conflict"] == "worker_name,service_name" for entry in persistence.upserts
+    )
+
+
+def test_worker_xai_breaker_is_the_shared_chat_singleton() -> None:
+    from core.circuit_breaker import get_breaker
+
+    assert worker._XAI_BREAKER is get_breaker("xai.chat")
