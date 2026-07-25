@@ -9,15 +9,19 @@ I/O. Consumed by:
 Pricing model (confirmed with the Economy Install plan, PR #94):
 
   * A **credit** is the billing unit. PAYG users buy credits at
-    ``USD_PER_CREDIT_PAYG`` ($0.50). Credits embed the markup.
+    ``USD_PER_CREDIT_PAYG`` ($0.06). Credits embed the markup.
   * Every job consumes a **uniform** number of credits regardless of tier —
     the markup is baked into the credit COUNT via the PAYG basis:
         job_credits = raw_api_cost * (1 + BASE_MARKUP) / USD_PER_CREDIT_PAYG
     (1-credit floor — the cheapest action, a p-image generation, = 1 credit.)
   * The **subscription discount** lives in the $/credit, not the credit count:
-    higher tiers buy credits cheaper (Pro $0.36 vs PAYG $0.50), so the same
+    higher tiers buy credits cheaper (Pro ~$0.0457 vs PAYG $0.06), so the same
     job costs them fewer dollars. Realized gross margin per tier therefore
-    equals that tier's markup: PAYG 75% -> Starter 50% -> Creator 35% -> Pro 25%.
+    equals that tier's markup ladder: PAYG 75% -> Starter 50% -> Creator 29% ->
+    Pro 25% gross margin.
+  * The runtime engine (core/economy.py, core/economy_settlement.py) charges
+    wallets using THESE conversions — this module is the single source of
+    truth for the credit<->USD ratio.
   * Subscriptions also get a monthly **bundle** of included credits
     (= monthly price / tier credit price) and may buy more at the same reduced
     rate. Bundles are priced at the tier rate, so margin never inverts; unused
@@ -77,20 +81,23 @@ TIER_NAMES: dict[str, str] = {
 
 # ---------------------------------------------------------------------------
 # Model unit costs (USD) — what WE pay providers per generation.
-# nano-banana-2 corrected to $0.07/gen (confirmed). Others are researched
-# defaults (Replicate image/video + xAI tokens, 2026-05); all tunable.
+# Kept in sync with the billing rate card (core/usage_tracking.py
+# FALLBACK_PRICING + morpheuswire_model_pricing, 2026-07-24); all tunable.
 # ---------------------------------------------------------------------------
 
 MODEL_COSTS: dict[str, dict[str, Any]] = {
     "prunaai/p-image":            {"unit": "image",  "usd": 0.005,  "use": "Cast reference image (= 1 credit floor)"},
-    "prunaai/p-image-upscale":    {"unit": "image",  "usd": 0.0075, "use": "Live-action upscale (1-8MP)"},
-    "google/nano-banana-2":       {"unit": "image",  "usd": 0.07,   "use": "Frame composition (1K)"},
-    "google/nano-banana-2-lite":  {"unit": "image",  "usd": 0.07,   "use": "Northstar image generation (1K)"},
+    "prunaai/p-image-upscale":    {"unit": "image",  "usd": 0.005,  "use": "Live-action upscale (1-8MP)"},
+    "google/nano-banana-2":       {"unit": "image",  "usd": 0.039,  "use": "Frame composition (1K)"},
+    "google/nano-banana-2-lite":  {"unit": "image",  "usd": 0.039,  "use": "Primary image lane (cast/frame/grid, 1K)"},
     "google/nano-banana-pro":     {"unit": "image",  "usd": 0.15,   "use": "Location grid / frame (1K-2K)"},
-    "google/nano-banana-pro-4k":  {"unit": "image",  "usd": 0.30,   "use": "Frame fallback (4K)"},
-    "grok-imagine-image-pro":     {"unit": "image",  "usd": 0.07,   "use": "xAI image rescue"},
+    "google/nano-banana-pro-4k":  {"unit": "image",  "usd": 0.30,   "use": "Frame fallback (4K = pro x2 multiplier)"},
+    "grok-imagine-image-pro":     {"unit": "image",  "usd": 0.05,   "use": "xAI image rescue"},
     "bytedance/seedream-4.5":     {"unit": "image",  "usd": 0.04,   "use": "Image (alt SKU)"},
     "xai/grok-imagine-r2v":       {"unit": "second", "usd": 0.05,   "use": "Reference-to-video"},
+    "xai/grok-imagine-video-extension": {"unit": "second", "usd": 0.05, "use": "Dialogue extension loop"},
+    "bytedance/seedance-2.0-fast": {"unit": "second", "usd": 0.022, "use": "Transition clips"},
+    "vaibhavs10/incredibly-fast-whisper": {"unit": "call", "usd": 0.0062, "use": "Dialogue transcription"},
 }
 
 # grok-4.3 / grok-latest token pricing (USD per 1,000,000 tokens).

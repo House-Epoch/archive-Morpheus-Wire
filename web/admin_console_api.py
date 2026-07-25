@@ -1327,16 +1327,34 @@ async def team_system_health(team_id: str, request: Request) -> JSONResponse:
 
     # 2. Worker health signals from Supabase
     worker_signals: list[dict[str, Any]] = []
+    _base_signal_columns = (
+        "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,"
+        "p99_latency_ms,concurrency_level,sensitivity_text,updated_at"
+    )
+    _ops_signal_columns = (
+        ",slots_active,slots_free,slots_backoff,queue_depth,avg_wait_seconds,eta_seconds"
+    )
     try:
         worker_signals = await _pgrest_service_get(
             "worker_health_signals",
             params={
-                "select": "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,updated_at",
+                "select": _base_signal_columns + _ops_signal_columns,
                 "order": "updated_at.desc",
             },
         )
     except HTTPException:
-        pass
+        # Backends without the ops-fields migration reject the extended
+        # column list — retry with the base set rather than showing nothing.
+        try:
+            worker_signals = await _pgrest_service_get(
+                "worker_health_signals",
+                params={
+                    "select": _base_signal_columns,
+                    "order": "updated_at.desc",
+                },
+            )
+        except HTTPException:
+            pass
 
     # 3. Aggregate health score per service
     service_health: dict[str, dict[str, Any]] = {}
@@ -1392,6 +1410,14 @@ async def team_system_health(team_id: str, request: Request) -> JSONResponse:
             "sensitivity_text": sig.get("sensitivity_text"),
             "updated_at": sig.get("updated_at"),
             "is_stale": is_stale,
+            # Queue telemetry the worker heartbeat publishes (null on rows
+            # written before the ops-fields migration).
+            "slots_active": sig.get("slots_active"),
+            "slots_free": sig.get("slots_free"),
+            "slots_backoff": sig.get("slots_backoff"),
+            "queue_depth": sig.get("queue_depth"),
+            "avg_wait_seconds": sig.get("avg_wait_seconds"),
+            "eta_seconds": sig.get("eta_seconds"),
         })
 
     for entry in service_health.values():

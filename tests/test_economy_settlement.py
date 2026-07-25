@@ -190,29 +190,56 @@ def _run_settle(monkeypatch, persistence):
 
 
 def test_settle_refunds_excess_without_marker_debit(monkeypatch):
-    # Held 1.62 credits, actual cost $0.65 → 0.8775 credits at 35% markup.
-    persistence = FakeSettlementPersistence(hold_credits=1.62, actual_cost=0.65, loss_cost=1.65)
+    # Actual cost $0.65 → 19 credits billed at the financial-model ratio
+    # (ceil(0.65 * 1.75 / 0.06), core/financials.job_credits_billed). Credit
+    # count is uniform across tiers — the 35% markup on the hold row is ledger
+    # metadata only. Held 22.75 credits (exact estimate + 20% buffer).
+    billed = 19.0
+    persistence = FakeSettlementPersistence(hold_credits=22.75, actual_cost=0.65, loss_cost=1.65)
     result = _run_settle(monkeypatch, persistence)
 
-    assert result["refunded"] == pytest.approx(1.62 - 0.65 * 1.35)
+    assert result["refunded"] == pytest.approx(22.75 - billed)
     assert result["platform_loss_usd"] == pytest.approx(1.65)
-    assert persistence.credits == [(pytest.approx(1.62 - 0.65 * 1.35), "hold_release")]
+    assert persistence.credits == [(pytest.approx(22.75 - billed), "hold_release")]
     # The 0.01 "ledger marker" debit is gone — settlement must not charge
     # anything beyond the hold when actuals came in under it.
     assert persistence.debits == []
     # Settled figures are billable-only (loss is not charged).
     assert persistence.settled_with["actual_cost_usd"] == pytest.approx(0.65)
-    assert persistence.settled_with["settled_credits"] == pytest.approx(0.65 * 1.35)
+    assert persistence.settled_with["settled_credits"] == pytest.approx(billed)
 
 
 def test_settle_debits_overage(monkeypatch):
-    persistence = FakeSettlementPersistence(hold_credits=0.50, actual_cost=0.65)
+    # $0.65 billable → 19 credits; hold of 15 leaves a 4-credit overage debit.
+    persistence = FakeSettlementPersistence(hold_credits=15.0, actual_cost=0.65)
     result = _run_settle(monkeypatch, persistence)
 
-    overage = 0.65 * 1.35 - 0.50
+    overage = 19.0 - 15.0
     assert result["overage"] == pytest.approx(overage)
     assert persistence.debits == [(pytest.approx(overage), "job_settle")]
     assert persistence.credits == []
+
+
+def test_settle_zero_billable_charges_nothing(monkeypatch):
+    """No billable spend → 0 credits (the 1-credit floor must not fire)."""
+    persistence = FakeSettlementPersistence(hold_credits=5.0, actual_cost=0.0, loss_cost=0.30)
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result["refunded"] == pytest.approx(5.0)
+    assert persistence.settled_with["settled_credits"] == pytest.approx(0.0)
+    assert persistence.debits == []
+
+
+def test_settle_credit_count_matches_financial_model(monkeypatch):
+    """The runtime settle ratio must equal core/financials.job_credits_billed."""
+    from core.financials import job_credits_billed
+
+    persistence = FakeSettlementPersistence(hold_credits=500.0, actual_cost=5.328125)
+    result = _run_settle(monkeypatch, persistence)
+    assert persistence.settled_with["settled_credits"] == pytest.approx(
+        float(job_credits_billed(5.328125))
+    )
+    assert result["overage"] == pytest.approx(0.0)
 
 
 def test_release_hold_logs_platform_loss(monkeypatch):

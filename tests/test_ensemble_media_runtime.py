@@ -178,15 +178,39 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert prop.states[0].reference_artifact_ids == ["props/generated/prop_lantern.png"]
     assert (pipeline.project_dir / "props/generated/prop_lantern.png").exists()
     location = graph.locations[0]
-    # Root locations always get a 16:9 establishing base plus the product
-    # 21:9 / 2×3 tour grid (Studio NW–SE cells).
+    # Northstar location_reference_handler: a MAIN location's deliverable is
+    # exactly one 16:9 establishing base plate. The 21:9 / 2x3 tour grids belong
+    # to its sublocations, which the Story Atom graph always provides, so a root
+    # renders no grid of its own -- that cost a grid plus six crops per root and
+    # put a 2x3 on the main card identical to the ones stacked beneath it.
     assert location.uploaded_base_identity == "locations/primary/loc_observatory.png"
     assert (pipeline.project_dir / location.uploaded_base_identity).exists()
-    # Northstar location_reference_handler: a MAIN location's deliverable is its
-    # single base plate. The 2x3 tour grids belong to its sublocations, which the
-    # Story Atom graph always provides, so a root no longer renders a grid of its
-    # own (that cost a grid + six crops per root and put a 2x3 on the main card).
-    assert f"locations/{location.location_id}_grid.png" not in location.spatial.grid_artifact_ids
+    # Assert the exact contents, not absence-of-one-name: `not in` would still
+    # pass if some OTHER grid artifact were stamped on the root. A gridless root
+    # carries nothing here -- not even its base plate.
+    #
+    # The plate used to land here: _existing_location_media_for_heal() listed
+    # locations/primary/<id>.png last among its tour-grid candidates, so with no
+    # grid on disk the stamp healer fell back to it. Harmless for the root
+    # itself, but grid_artifact_ids means "tour grid" to its name and to its
+    # consumers -- _frame_reference_images() feeds every entry in as a full grid
+    # plate, and one that cropped six cells out of a "grid" would have been
+    # handed a 16:9 establishing still. The plate is reachable through
+    # uploaded_base_identity, asserted above.
+    assert location.spatial.grid_artifact_ids == []
+    # ...and dropping that fallback must not cost the root its view stamps: the
+    # plate still reaches camera_views (through the base-identity channel now),
+    # so the references gate closes and the root does not re-render forever.
+    assert location.camera_views
+    assert [view.asset_path for view in location.camera_views] == [
+        location.uploaded_base_identity for _ in location.camera_views
+    ]
+    # grid_artifact_ids was also how a root's plate reached frame reference
+    # resolution. It still gets there -- via the camera_view stamps above, and
+    # via uploaded_base_identity as the last resort -- so emptying the grid list
+    # costs a frame no location reference.
+    refs = _runtime(pipeline)._frame_reference_images(graph, graph.frames[0])
+    assert pipeline.project_dir / location.uploaded_base_identity in refs
 
 
 def test_reference_render_heals_lost_prop_cast_and_location_stamps(tmp_path: Path) -> None:

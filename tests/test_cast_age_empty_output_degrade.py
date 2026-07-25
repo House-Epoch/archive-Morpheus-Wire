@@ -23,9 +23,12 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from pipeline.ensemble import media_runtime as media_runtime_module
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
 
-_SOURCE = Path("pipeline/ensemble/media_runtime.py")
+# The module is already imported, so ask IT where it lives. A repo-relative
+# literal only resolves when pytest happens to be invoked from the repo root.
+_SOURCE = Path(media_runtime_module.__file__)
 
 
 def _runtime_self_attributes() -> set[str]:

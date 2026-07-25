@@ -196,10 +196,30 @@ def transcribe_audio_with_replicate(
                 f"({prediction.get('error') or prediction.get('status')})"
             )
             return None
+        _record_transcription_cost(resolved_model, frame_id, provider="replicate")
         return whisper_check.transcript_text_from_model_output(prediction.get("output"))
     except Exception as exc:
         context.log_warn(f"  {frame_id}: Replicate transcription failed ({type(exc).__name__})")
         return None
+
+
+def _record_transcription_cost(model: str, frame_id: str, *, provider: str) -> None:
+    """Best-effort per-call cost record for a successful transcription.
+
+    Attribution comes from the MORPHEUSWIRE_CURRENT_* env vars the worker
+    plants on the subprocess (core/cost_tracking.resolve_attribution).
+    """
+    try:
+        from core.cost_tracking import get_cost_tracker
+
+        get_cost_tracker().record_replicate(
+            model=model,
+            request_kind="transcription",
+            metadata={"frame_id": frame_id},
+            provider=provider,
+        )
+    except Exception:  # noqa: BLE001 - tracking must never break transcription
+        pass
 
 
 def transcribe_audio_with_openai(
@@ -224,6 +244,7 @@ def transcribe_audio_with_openai(
                 file=handle,
                 response_format="text",
             )
+        _record_transcription_cost(model or "whisper-1", frame_id, provider="openai")
         return str(response or "").strip()
     except Exception as exc:
         context.log_warn(f"  {frame_id}: OpenAI dialogue transcription failed ({type(exc).__name__})")

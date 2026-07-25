@@ -320,14 +320,14 @@ def test_worker_runtime_breaker_state_tracks_claim_loop_liveness(monkeypatch) ->
     import time as time_module
 
     now = time_module.monotonic()
-    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "last_loop_tick_monotonic", now)
-    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 0.0)
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "last_loop_tick", now)
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 0)
 
     assert worker._worker_runtime_breaker_state(now=now) == "closed"
     assert worker._WORKER_RUNTIME_BREAKER.state == "closed"
 
     # A failed Supabase op degrades to half_open; the threshold opens it.
-    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 1.0)
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 1)
     assert worker._worker_runtime_breaker_state(now=now) == "half_open"
 
     monkeypatch.setitem(
@@ -338,7 +338,7 @@ def test_worker_runtime_breaker_state_tracks_claim_loop_liveness(monkeypatch) ->
     assert worker._worker_runtime_breaker_state(now=now) == "open"
 
     # A success resets the ladder.
-    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 5.0)
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 5)
     worker._note_worker_supabase_ok()
     assert worker._worker_runtime_breaker_state(now=now) == "closed"
 
@@ -363,9 +363,9 @@ async def test_worker_heartbeat_publishes_runtime_breaker_state(monkeypatch) -> 
     import time as time_module
 
     monkeypatch.setitem(
-        worker._WORKER_RUNTIME_STATUS, "last_loop_tick_monotonic", time_module.monotonic()
+        worker._WORKER_RUNTIME_STATUS, "last_loop_tick", time_module.monotonic()
     )
-    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 99.0)
+    monkeypatch.setitem(worker._WORKER_RUNTIME_STATUS, "consecutive_supabase_failures", 99)
 
     persistence = FakePersistence()
     await publish_health_signal(

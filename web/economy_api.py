@@ -14,10 +14,17 @@ from fastapi.responses import JSONResponse
 from persistence import get_economy_persistence
 from core.economy import (
     economy_enabled,
+    estimate_base_cost_for_phases,
     estimate_job_cost,
+    project_open_fee_credits,
     resolve_user_tier,
     FALLBACK_MARKUP_RATES,
     PAYG_OPEN_FEES,
+)
+from core.financials import (
+    USD_PER_CREDIT_PAYG,
+    job_credits_exact,
+    tier_credit_price,
 )
 from core.economy_subscriptions import cancel
 from core import economy_orders
@@ -96,6 +103,9 @@ async def get_balance(request: Request) -> JSONResponse:
         "lifetime_granted": float(wallet.get("lifetime_granted") or 0) if wallet else 0,
         "tier_id": tier_id,
         "markup_rate": markup_rate,
+        # Credit<->USD translation at the viewer's tier (core/financials.py).
+        "usd_per_credit": round(tier_credit_price(tier_id), 6),
+        "usd_per_credit_payg": USD_PER_CREDIT_PAYG,
     })
 
 
@@ -222,7 +232,7 @@ async def usage_history(
             "output_tokens": int(agg.get("output_tokens") or 0),
             "total_tokens": int(agg.get("total_tokens") or 0),
             "cost_usd": round(cost_usd, 4),
-            "estimated_credits": round(cost_usd * (1.0 + (float(hold.get("api_markup_rate")) if hold and hold.get("api_markup_rate") is not None else markup_rate)), 4),
+            "estimated_credits": round(job_credits_exact(cost_usd), 4),
             "credits_charged": round(credits_charged, 4) if credits_charged is not None else None,
             "hold_status": hold_status,
         })
@@ -258,17 +268,33 @@ async def usage_history(
 async def cost_estimate(
     request: Request,
     profile: str = Query(default="standard"),
-    base_cost_usd: float = Query(default=0.50),
+    base_cost_usd: float | None = Query(default=None),
+    phases: str | None = Query(default=None, description="Comma-separated pipeline phase numbers"),
 ) -> JSONResponse:
-    """Pre-launch cost estimate at the viewer's tier."""
+    """Pre-launch cost estimate at the viewer's tier, in credits and USD.
+
+    Pass either an explicit ``base_cost_usd`` or a ``phases`` list (e.g.
+    ``phases=1,2,3``) to size the estimate from the per-phase cost table the
+    preflight gate itself uses.
+    """
     user_id = await _require_user(request)
     tier_id, markup_rate = await resolve_user_tier(user_id)
+    if base_cost_usd is None:
+        phase_list: list[int] = []
+        for part in (phases or "").split(","):
+            part = part.strip()
+            if part.isdigit():
+                phase_list.append(int(part))
+        base_cost_usd = estimate_base_cost_for_phases(phase_list)
     estimated = estimate_job_cost(base_cost_usd, markup_rate, tier_id=tier_id, project_profile=profile)
+    usd_per_credit = tier_credit_price(tier_id)
     return JSONResponse(content={
         "tier_id": tier_id,
         "markup_rate": markup_rate,
-        "base_cost_usd": base_cost_usd,
+        "base_cost_usd": round(base_cost_usd, 4),
         "estimated_credits": round(estimated, 4),
+        "estimated_usd": round(estimated * usd_per_credit, 4),
+        "usd_per_credit": round(usd_per_credit, 6),
         "open_fee": PAYG_OPEN_FEES.get(profile.lower(), 0) if tier_id == "payg" else 0,
         "profile": profile,
     })
@@ -276,11 +302,14 @@ async def cost_estimate(
 
 @router.get("/config")
 async def payment_config() -> JSONResponse:
-    """Public payment config for the browser checkout (publishable key only)."""
+    """Public payment + economy config for the browser (publishable key only)."""
     return JSONResponse(content={
         "enabled": payments_enabled(),
         "provider": "stripe",
         "publishable_key": stripe_publishable_key() if payments_enabled() else "",
+        "economy_enabled": economy_enabled(),
+        "project_open_fee_credits": project_open_fee_credits() if economy_enabled() else 0,
+        "usd_per_credit_payg": USD_PER_CREDIT_PAYG,
     })
 
 

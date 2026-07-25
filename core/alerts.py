@@ -116,6 +116,14 @@ def register_circuit_breaker_alerts(breaker: Any = None, *, service_origin: str 
     """
     if breaker is None or not _WEBHOOK_URL:
         return
+    # Idempotent per breaker: get_breaker() wires alerts at creation and the
+    # gateway startup sweep may call this again for the same instance.
+    if getattr(breaker, "_alerts_registered", False):
+        return
+    try:
+        breaker._alerts_registered = True
+    except Exception:  # pragma: no cover - exotic breaker doubles
+        pass
 
     import asyncio
 
@@ -147,10 +155,13 @@ def register_circuit_breaker_alerts(breaker: Any = None, *, service_origin: str 
             )
         )
 
-    if hasattr(breaker, "on_open"):
-        breaker.on_open = _on_open
-    if hasattr(breaker, "on_close"):
-        breaker.on_close = _on_close
+    # on_open/on_close are REGISTRATION methods (they append to the breaker's
+    # listener lists) — assigning to them replaced the method and left the
+    # listener lists empty, so no breaker alert ever fired.
+    if callable(getattr(breaker, "on_open", None)):
+        breaker.on_open(_on_open)
+    if callable(getattr(breaker, "on_close", None)):
+        breaker.on_close(_on_close)
 
 
 def _safe_str(value: Any, *, limit: int = 500) -> str:

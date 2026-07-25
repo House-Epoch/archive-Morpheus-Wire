@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import tempfile
+import os
 import json
 import logging
 from datetime import datetime, timezone
@@ -131,9 +133,18 @@ def write_legacy_graph_mirror(project_dir: Path, graph_payload: dict[str, Any]) 
     graph_dir.mkdir(parents=True, exist_ok=True)
     raw = json.dumps(graph_payload, indent=2, ensure_ascii=False) + "\n"
     legacy = graph_dir / "narrative_graph.json"
-    tmp_legacy = legacy.with_suffix(legacy.suffix + ".tmp")
-    tmp_legacy.write_text(raw, encoding="utf-8")
-    tmp_legacy.replace(legacy)
+    # Unique temp per writer. A shared "narrative_graph.json.tmp" is written by
+    # every thread AND the worker process, so concurrent callers overwrote each
+    # other's bytes, or one replace() removed the file another was about to
+    # replace -- and upsert_graph_snapshot swallows the resulting OSError.
+    descriptor, temporary = tempfile.mkstemp(dir=str(graph_dir), prefix="graph_legacy_", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(raw)
+        os.replace(temporary, legacy)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
     return legacy
 
 
@@ -172,11 +183,25 @@ class GraphSnapshots(Projects):
                 # Mirror to legacy only. Rewriting the v5 source we just read
                 # would roll back any concurrent render-side save.
                 write_legacy_graph_mirror(project_dir, graph_payload)
-                # Re-read the canonical bytes for the checksum: if a save DID
-                # land while we were working, the digest must describe the file
-                # as it now stands, not the payload we captured.
-                raw = (project_dir / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
-            except OSError:
+                # Re-read the canonical bytes: if a save DID land while we were
+                # working, the row must describe the file as it now stands.
+                #
+                # Reparse, do not just re-checksum. Updating `raw` alone left
+                # `graph` and `local_score` describing the EARLIER read, so the
+                # snapshot stored an old graph under a new checksum --
+                # sync_graph_snapshot_to_local trusts that checksum, so a later
+                # hydration would restore the stale graph and drop exactly the
+                # artifact stamps this function was changed to protect.
+                reread = (project_dir / "graph" / "narrative_graph.v5.json").read_text(
+                    encoding="utf-8"
+                )
+                reparsed = _strip_null_bytes(json.loads(reread))
+                if isinstance(reparsed, dict):
+                    raw = reread
+                    graph_payload = reparsed
+            except (OSError, ValueError):
+                # Unreadable or mid-write: keep the original payload/raw pair,
+                # which are at least consistent with each other.
                 pass
         digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         local_score = graph_content_score(graph_payload)

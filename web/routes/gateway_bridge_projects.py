@@ -13,6 +13,7 @@ from typing import Any, Awaitable, Callable
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
+from core.economy import charge_project_open_fee, refund_project_open_fee
 from core.ulid import new_ulid
 from pipeline.project_runtime_config import project_scopes_from_config
 
@@ -277,6 +278,21 @@ async def bridge_create_project(
 
     project_ulid = new_ulid()
     project_id = f"{deps.slugify_project_id(payload.name)}_{project_ulid.lower()}"
+
+    # Flat project-open fee (~$3 = 50 credits, every tier) debited up front.
+    # Insufficient balance blocks creation with the same 402 shape the
+    # pipeline preflight uses, so the studio opens the Billing modal.
+    open_fee = await charge_project_open_fee(owner_user_id, project_id)
+    if not open_fee.get("allowed"):
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "error": "insufficient_credits",
+                "reason": "project_open_fee",
+                "economy": open_fee,
+            },
+        )
+
     owner_root = (deps.projects_root / owner_user_id).resolve()
     owner_root.mkdir(parents=True, exist_ok=True)
 
@@ -316,6 +332,10 @@ async def bridge_create_project(
     )
     stdout, stderr = await process.communicate()
     if process.returncode != 0:
+        if open_fee.get("charged"):
+            await refund_project_open_fee(
+                owner_user_id, project_id, float(open_fee.get("credits") or 0)
+            )
         detail = stderr.decode("utf-8", errors="ignore").strip() or stdout.decode("utf-8", errors="ignore").strip()
         raise HTTPException(status_code=500, detail=detail or "Project creation failed.")
 

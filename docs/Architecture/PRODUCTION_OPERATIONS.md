@@ -244,16 +244,65 @@ value in the deployment secret store for web and worker services. The worker
 sets `MORPHEUSWIRE_IMPROVEMENT_CAPTURE=1` only inside a job subprocess after a
 database consent decision; operators must not use it as a global enable switch.
 
+## Alpha go-live checklist (env per service)
+
+Both services (identical values):
+
+```text
+SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / SUPABASE_ANON_KEY
+MORPHEUSWIRE_INTERNAL_SHARED_SECRET   # same value on web AND worker
+REPLICATE_API_TOKEN                   # image/video generation (both roles)
+XAI_API_KEY                           # Grok text/vision
+MORPHEUSWIRE_ECONOMY_ENABLED=true     # default true — charging is on unless
+MORPHEUSWIRE_ECONOMY_AUDIT_MODE=false # explicitly disabled; audit=true logs
+                                      # would-be blocks without enforcing
+                                      # (see docs/Architecture/CREDIT_ECONOMY.md)
+MORPHEUSWIRE_LOG_JSON=1
+MORPHEUSWIRE_LOG_LEVEL=INFO
+```
+
+Web service only:
+
+```text
+SUPER_ADMIN_EMAILS=<bootstrap admins>  # empty = nobody can grant first access
+MORPHEUSWIRE_ALLOWED_ORIGINS=<prod origins>   # RAILWAY_PUBLIC_DOMAIN is auto-appended
+MORPHEUSWIRE_ALERTS_WEBHOOK_URL=<slack/discord webhook>  # unset = no alerting
+```
+
+Worker service only:
+
+```text
+MORPHEUSWIRE_SERVICE_ROLE=worker
+PORT=8080          # REQUIRED — image default 8000 collides with the loopback
+                   # sidecar and the platform healthcheck probes the wrong
+                   # process (start-service.sh logs worker_health_port_collision)
+```
+
+Build-time (both): `GITHUB_TOKEN` (story_atom vendor restore fails the build
+without it). Stripe (`STRIPE_TEST_SANDBOX_SECRET` / `_PUBLISHABLE`) is
+deferred until after alpha — the Billing UI detects the absence via
+`GET /api/economy/config` and disables purchase buttons; credits are granted
+through the admin console allowances instead.
+
+The Railway healthcheck path is `/ready` (deep probe: Supabase reachable).
+Deploy web and worker from the same git SHA — `MORPHEUSWIRE_BUILD_REVISION`
+pinning strands queued jobs if the two services diverge.
+
 ## Migration and release sequence
 
 1. Back up and inspect migration state on the shared backend.
-2. Apply migrations in repository timestamp order, including:
+2. Apply migrations in repository timestamp order. The list below is not
+   exhaustive — always apply everything in `supabase/migrations/` newer than
+   the shared backend's last applied timestamp. Notable recent sets:
    `20260710090000_workflow_ledger_baseline.sql`,
    `20260710193000_workflow_observability_extensions.sql`,
-   `20260711120000_improvement_consent_and_capture.sql`, and
+   `20260711120000_improvement_consent_and_capture.sql`,
    `20260711130000_fenced_transactional_stage_commits.sql`,
-   `20260717120000_media_spend_authorizations.sql`, and
-   `20260717123000_staff_private_pipeline_broadcast.sql`.
+   `20260717120000_media_spend_authorizations.sql`,
+   `20260717123000_staff_private_pipeline_broadcast.sql`, and the economy
+   alignment set (`20260724090000_credit_ratio_alignment.sql`,
+   `20260724090500_media_spend_pages_stage.sql`,
+   `20260724091000_transcription_and_llm_pricing_gap_fill.sql`).
 3. Verify RLS and that consent, sample, stage-control, claim, and requeue RPCs
    are executable only by the service role where specified.
 4. Configure the internal shared secret on both service roles.

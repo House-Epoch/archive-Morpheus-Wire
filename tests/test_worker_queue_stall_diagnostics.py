@@ -37,6 +37,82 @@ def _now() -> datetime:
     return datetime(2026, 7, 24, 12, 0, 0, tzinfo=timezone.utc)
 
 
+def test_dev_worker_cannot_claim_a_pinned_row_and_the_classifier_says_so(
+    monkeypatch,
+) -> None:
+    """The classifier must mirror the CLAIM filter, not the EXECUTE filter.
+
+    It first reused _job_matches_worker_revision(), which returns True whenever
+    either side reads 'dev' -- correct for deciding whether to run a row you
+    already hold, wrong for deciding whether you could ever be handed one. The
+    RPC's strict_queued predicate is asymmetric: a pinned row is claimable only
+    by a worker with a concrete, equal revision.
+
+    So an unpinned worker staring at rows pinned to a dead deploy -- the exact
+    silent stall this diagnostic was written for -- was classified "claimable,
+    sibling must have won the race" and the warning never fired.
+    """
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "railway-dev")
+    monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "dev")
+    row = {
+        "payload": {"worker_origin": "railway-dev", "dispatch_revision": "fed654cba321"},
+    }
+    # Permissive execute-side predicate: yes, run it.
+    assert worker._job_matches_worker_revision(row) is True
+    # Claim-side reality: this worker will never be handed that row.
+    assert worker._queued_row_claimable_by_revision(row) is False
+    assert (
+        worker._classify_unclaimable_queued_row(row, now=_now())
+        == "worker_revision_mismatch"
+    )
+    # An unpinned row stays claimable by anyone -- no false alarm.
+    assert (
+        worker._classify_unclaimable_queued_row(
+            {"payload": {"worker_origin": "railway-dev"}}, now=_now()
+        )
+        is None
+    )
+
+
+def test_attempt_cap_follows_the_database_not_the_env_override(monkeypatch) -> None:
+    """Claimability is the RPC's call, so its cap is the one that counts.
+
+    claim_morpheuswire_pipeline_job hardcodes `attempt_count < 5`. The
+    classifier originally compared against WORKER_MAX_ATTEMPTS, which is
+    env-tunable via MORPHEUSWIRE_WORKER_MAX_ATTEMPTS. Raise that to 10 and rows
+    sitting at 5..9 attempts are refused by the database but reported as
+    claimable -- the diagnostic goes quiet in exactly the configuration that
+    produced the stall.
+    """
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "railway-dev")
+    monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "dev")
+    monkeypatch.setattr(worker, "WORKER_MAX_ATTEMPTS", 10)
+
+    row = {"payload": {"worker_origin": "railway-dev"}, "attempt_count": 6}
+    assert (
+        worker._classify_unclaimable_queued_row(row, now=_now())
+        == "attempt_cap_exhausted"
+    )
+    # Below the DB cap it really is claimable, whatever the override says.
+    row["attempt_count"] = 4
+    assert worker._classify_unclaimable_queued_row(row, now=_now()) is None
+
+
+def test_attempt_cap_reads_the_column_the_rpc_reads(monkeypatch) -> None:
+    """The RPC never consults the JSONB counter, so neither may the classifier.
+
+    A legacy payload counter left at 9 would otherwise mark a fresh row
+    unclaimable while the database happily hands it out.
+    """
+    monkeypatch.setattr(worker, "WORKER_ORIGIN", "railway-dev")
+    monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "dev")
+    row = {
+        "payload": {"worker_origin": "railway-dev", "attempt_count": 9},
+        "attempt_count": 0,
+    }
+    assert worker._classify_unclaimable_queued_row(row, now=_now()) is None
+
+
 def test_unclaimable_reason_named_for_each_blocking_condition(monkeypatch) -> None:
     monkeypatch.setattr(worker, "WORKER_ORIGIN", "railway-dev")
     monkeypatch.setattr(worker, "WORKER_BUILD_REVISION", "abc123def456")

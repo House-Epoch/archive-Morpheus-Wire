@@ -864,6 +864,19 @@ async function fetchApi<T>(
           if (typeof nested === 'string' && nested.trim()) {
             errorMessage = nested;
           }
+        } else if (parsed.detail && typeof parsed.detail === 'object' && 'error' in parsed.detail) {
+          // Economy gate errors: {detail: {error, reason, economy}} (402
+          // insufficient_credits / team_quota_exceeded from the sidecar).
+          const detail = parsed.detail as { error?: unknown; reason?: unknown; economy?: unknown };
+          if (typeof detail.error === 'string' && detail.error.trim()) {
+            errorMessage = detail.error;
+            if (response.status === 402 && detail.error === 'insufficient_credits') {
+              errorMessage = 'Not enough credits to run this step.';
+              window.dispatchEvent(
+                new CustomEvent('morpheus:insufficient-credits', { detail: detail.economy ?? null }),
+              );
+            }
+          }
         }
       } catch {
         errorMessage = raw.trim();
