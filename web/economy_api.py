@@ -18,6 +18,7 @@ from core.economy import (
     estimate_job_cost,
     project_open_fee_credits,
     resolve_user_tier,
+    stage_label_from_job_ref,
     FALLBACK_MARKUP_RATES,
     PAYG_OPEN_FEES,
 )
@@ -137,12 +138,46 @@ async def list_transactions(
     offset: int = Query(default=0, ge=0),
     kind: str | None = Query(default=None),
 ) -> JSONResponse:
-    """Paginated ledger history for the viewer."""
+    """Paginated ledger history for the viewer.
+
+    Rows are enriched with display fields so the UI never has to show raw
+    job references: ``project_name`` (resolved from the reference id) and
+    ``stage_label`` (human name for the worker job key). Raw columns are
+    preserved for auditing.
+    """
     user_id = await _require_user(request)
     persistence = get_economy_persistence()
     if persistence is None:
         return JSONResponse(content=[])
     rows = await persistence.list_transactions(user_id, limit=limit, offset=offset, kind=kind)
+
+    # Resolve project names for job/project references in one lookup.
+    project_ids: set[str] = set()
+    for row in rows:
+        ref_kind = str(row.get("reference_kind") or "")
+        ref_id = str(row.get("reference_id") or "")
+        if not ref_id:
+            continue
+        if ref_kind == "pipeline_job" and ":" in ref_id:
+            project_ids.add(ref_id.split(":", 1)[0])
+        elif ref_kind == "project":
+            project_ids.add(ref_id)
+    project_names: dict[str, str] = {}
+    if project_ids:
+        try:
+            project_names = await persistence.get_project_names(sorted(project_ids))
+        except Exception as exc:  # noqa: BLE001 - display sugar, never fatal
+            logger.debug("txn_project_name_lookup_failed err=%s", exc)
+
+    for row in rows:
+        ref_kind = str(row.get("reference_kind") or "")
+        ref_id = str(row.get("reference_id") or "")
+        if ref_kind == "pipeline_job" and ":" in ref_id:
+            project_id, _, _job_key = ref_id.partition(":")
+            row["project_name"] = project_names.get(project_id)
+            row["stage_label"] = stage_label_from_job_ref(ref_id)
+        elif ref_kind == "project" and ref_id:
+            row["project_name"] = project_names.get(ref_id)
     return JSONResponse(content=rows)
 
 

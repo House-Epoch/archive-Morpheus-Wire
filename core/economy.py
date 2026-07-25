@@ -80,6 +80,32 @@ PHASE_BASE_COST_ESTIMATES_USD: dict[int, float] = {
 }
 
 
+# Human labels for the worker job keys that appear in hold/settle ledger
+# rows (reference_id = "{project_id}:{job_key}"). Used for write-time
+# descriptions and the /transactions display enrichment.
+STAGE_LABELS: dict[str, str] = {
+    "reference_build": "Reference renders",
+    "frame_generation": "Frame renders",
+    "video_generation": "Video renders",
+    "script_generation": "Script generation",
+    "page_generation": "Page renders",
+    "skeleton_generation": "Story outline",
+    "entity_generation": "Cast & locations",
+}
+
+
+def stage_label_from_job_ref(pipeline_job_id: str | None) -> str:
+    """'proj_abc:video_generation' -> 'Video renders' (title-cased fallback)."""
+    job_key = str(pipeline_job_id or "").rsplit(":", 1)[-1].strip()
+    if not job_key:
+        return "Pipeline run"
+    if job_key in STAGE_LABELS:
+        return STAGE_LABELS[job_key]
+    if job_key.startswith("phase_") and job_key[6:].isdigit():
+        return f"Phase {job_key[6:]}"
+    return job_key.replace("_", " ").replace("-", " ").strip().capitalize() or "Pipeline run"
+
+
 def _phase_cost_overrides() -> dict[int, float]:
     raw = os.getenv(PHASE_COST_ESTIMATES_ENV, "").strip()
     if not raw:
@@ -306,7 +332,7 @@ async def economy_preflight_gate(
                 reference_kind="pipeline_job",
                 tier_id=tier_id,
                 markup_rate=markup_rate,
-                description=f"Pre-flight hold for job {pipeline_job_id}",
+                description=f"Hold — {stage_label_from_job_ref(pipeline_job_id)} (refunds if unused)",
             )
             hold_row = await persistence.create_hold(
                 user_id=user_id,
@@ -401,7 +427,7 @@ async def charge_project_open_fee(user_id: str, project_id: str) -> dict[str, An
             reference_id=project_id,
             reference_kind="project",
             tier_id=tier_id,
-            description=f"Project open fee: {fee:.0f} credits",
+            description=f"New project fee ({fee:.0f} credits)",
         )
     except Exception as exc:
         logger.warning(
@@ -432,7 +458,7 @@ async def refund_project_open_fee(user_id: str, project_id: str, credits: float)
             "refund",
             reference_id=project_id,
             reference_kind="project",
-            description=f"Refund project open fee: {credits:.0f} credits (creation failed)",
+            description=f"Refund — new project fee returned ({credits:.0f} credits, creation failed)",
         )
     except Exception as exc:
         logger.warning(
@@ -455,7 +481,7 @@ async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:
             credits,
             "trial_grant",
             tier_id="trial",
-            description=f"Trial credit grant: {credits:.0f} credits",
+            description=f"Welcome trial credits ({credits:.0f})",
         )
     except Exception as exc:
         logger.warning("grant_trial_credits_failed user=%s err=%s", user_id, exc)

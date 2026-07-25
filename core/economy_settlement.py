@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 from persistence import get_economy_persistence
-from core.economy import economy_enabled
+from core.economy import economy_enabled, stage_label_from_job_ref
 from core.financials import job_credits_billed
 
 logger = logging.getLogger("core.economy_settlement")
@@ -63,7 +63,7 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
                 reference_id=pipeline_job_id,
                 reference_kind="pipeline_job",
                 tier_id=tier_id,
-                description=f"Refund excess hold for job {pipeline_job_id}",
+                description=f"Refund — unused hold returned ({stage_label_from_job_ref(pipeline_job_id)})",
             )
         except Exception as exc:
             logger.warning("settle_job_refund_failed hold=%s err=%s", hold_id, exc)
@@ -78,7 +78,7 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
                 reference_kind="pipeline_job",
                 tier_id=tier_id,
                 markup_rate=markup_rate,
-                description=f"Overage settlement for job {pipeline_job_id}",
+                description=f"Final charge — {stage_label_from_job_ref(pipeline_job_id)} used more than held",
             )
         except Exception as exc:
             logger.warning("settle_job_overage_failed hold=%s err=%s", hold_id, exc)
@@ -162,7 +162,7 @@ async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | N
                 reference_id=pipeline_job_id,
                 reference_kind="pipeline_job",
                 tier_id=tier_id,
-                description=f"Released hold for cancelled/failed job {pipeline_job_id}",
+                description=f"Refund — {stage_label_from_job_ref(pipeline_job_id)} cancelled or failed, nothing charged",
                 metadata={
                     "platform_loss_usd": platform_loss_usd,
                     "cost_class": "platform_loss",

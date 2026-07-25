@@ -108,6 +108,15 @@ def test_open_fee_refund(monkeypatch):
     assert persistence.credits == [(pytest.approx(50.0), "refund", "proj-1")]
 
 
+def test_stage_labels_humanize_job_refs():
+    assert economy.stage_label_from_job_ref("proj_x_01abc:video_generation") == "Video renders"
+    assert economy.stage_label_from_job_ref("proj_x_01abc:reference_build") == "Reference renders"
+    assert economy.stage_label_from_job_ref("proj_x_01abc:phase_6") == "Phase 6"
+    assert economy.stage_label_from_job_ref("proj_x_01abc:custom_odd_key") == "Custom odd key"
+    assert economy.stage_label_from_job_ref("") == "Pipeline run"
+    assert economy.stage_label_from_job_ref(None) == "Pipeline run"
+
+
 def test_economy_defaults_are_enforcing(monkeypatch):
     monkeypatch.delenv("MORPHEUSWIRE_ECONOMY_ENABLED", raising=False)
     monkeypatch.delenv("MORPHEUSWIRE_ECONOMY_AUDIT_MODE", raising=False)

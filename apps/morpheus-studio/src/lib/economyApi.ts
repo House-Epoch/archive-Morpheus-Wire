@@ -159,6 +159,9 @@ export interface CreditTransaction {
   api_markup_rate: number | null;
   description: string | null;
   created_at: string;
+  /** Server-side display enrichment (may be absent on older deployments). */
+  project_name?: string | null;
+  stage_label?: string | null;
 }
 
 export function getSubscription(opts: EconomyApiOptions): Promise<ActiveSubscription | null> {

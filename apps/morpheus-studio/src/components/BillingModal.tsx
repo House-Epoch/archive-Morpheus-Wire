@@ -53,19 +53,42 @@ type Phase = 'browse' | 'pay' | 'done';
 const FEATURED_TIER_ID = 'creator';
 
 const TXN_LABELS: Record<string, string> = {
-  pack_purchase: 'Credit pack',
-  subscription_grant: 'Subscription',
-  trial_grant: 'Trial grant',
-  job_hold: 'Job hold',
-  job_settle: 'Job settle',
+  pack_purchase: 'Credit pack purchase',
+  subscription_grant: 'Monthly plan credits',
+  trial_grant: 'Trial credits',
+  job_hold: 'Generation hold',
+  job_settle: 'Generation charge',
   job_refund: 'Refund',
   refund: 'Refund',
-  hold_release: 'Hold released',
-  project_open: 'Project open fee',
-  manual_grant: 'Manual grant',
-  admin_grant: 'Admin grant',
-  admin_debit: 'Admin debit',
+  hold_release: 'Hold refund',
+  project_open: 'New project fee',
+  expiry: 'Credits expired',
+  manual_grant: 'Credits granted',
+  admin_grant: 'Credits granted',
+  admin_debit: 'Credits removed',
 };
+
+/** One human line under the kind label. Prefers the server's enrichment
+ *  (stage + project name); falls back to the stored description, but never
+ *  shows a raw machine job reference — those are derived into a stage name
+ *  and the raw string moves to the row tooltip. */
+function txnDetail(txn: CreditTransaction): string | null {
+  const stage = (txn.stage_label || '').trim();
+  const project = (txn.project_name || '').trim();
+  if (stage || project) {
+    return [stage, project].filter(Boolean).join(' · ');
+  }
+  const desc = (txn.description || '').trim();
+  if (!desc) return null;
+  // Legacy rows: "Pre-flight hold for job <proj_ulid>:<job_key>" etc.
+  const rawJobRef = desc.match(/for job\s+(\S+)$/i);
+  if (rawJobRef) {
+    const jobKey = rawJobRef[1].split(':').pop() || '';
+    const pretty = jobKey.replace(/[_-]+/g, ' ').trim();
+    return pretty ? pretty.charAt(0).toUpperCase() + pretty.slice(1) : null;
+  }
+  return desc;
+}
 
 // loadStripe must run once per publishable key, not on every render.
 const stripeCache = new Map<string, Promise<Stripe | null>>();
@@ -100,7 +123,7 @@ function formatPeriodDate(iso: string): string {
 }
 
 // Mirrors the pipeline phase vocabulary used by the worker's usage_jobs rows
-// (phase = "phase_N"). Unknown phases fall back to the raw job key.
+// (phase = "phase_N"). Unknown phases fall back to a prettified job key.
 const USAGE_PHASE_LABELS: Record<string, string> = {
   phase_1: 'Script parsing',
   phase_2: 'Frame enrichment',
@@ -110,9 +133,24 @@ const USAGE_PHASE_LABELS: Record<string, string> = {
   phase_6: 'Video generation',
 };
 
+// Worker job keys → human stage names (mirrors core/economy.py STAGE_LABELS).
+const USAGE_JOB_KEY_LABELS: Record<string, string> = {
+  reference_build: 'Reference renders',
+  frame_generation: 'Frame renders',
+  video_generation: 'Video renders',
+  script_generation: 'Script generation',
+  page_generation: 'Page renders',
+  skeleton_generation: 'Story outline',
+  entity_generation: 'Cast & locations',
+};
+
 function usageJobLabel(job: UsageJobEntry): string {
   const phase = String(job.phase || '');
-  return USAGE_PHASE_LABELS[phase] || job.job_key || phase || 'Pipeline run';
+  if (USAGE_PHASE_LABELS[phase]) return USAGE_PHASE_LABELS[phase];
+  const key = String(job.job_key || '');
+  if (USAGE_JOB_KEY_LABELS[key]) return USAGE_JOB_KEY_LABELS[key];
+  const pretty = key.replace(/[_-]+/g, ' ').trim();
+  return pretty ? pretty.charAt(0).toUpperCase() + pretty.slice(1) : phase || 'Pipeline run';
 }
 
 function formatTokens(count: number): string {
@@ -374,10 +412,10 @@ export default function BillingModal() {
                 <div className={`billing-txn-icon ${isCredit ? 'is-credit' : 'is-debit'}`}>
                   {isCredit ? <ArrowDownLeft size={15} /> : <ArrowUpRight size={15} />}
                 </div>
-                <div className="billing-txn-main">
-                  <div className="billing-txn-kind">{TXN_LABELS[txn.kind] || txn.kind}</div>
+                <div className="billing-txn-main" title={txn.description || undefined}>
+                  <div className="billing-txn-kind">{TXN_LABELS[txn.kind] || txn.kind.replace(/_/g, ' ')}</div>
                   <div className="billing-txn-meta">{formatTxnDate(txn.created_at)}</div>
-                  {txn.description ? <div className="billing-txn-desc">{txn.description}</div> : null}
+                  {txnDetail(txn) ? <div className="billing-txn-desc">{txnDetail(txn)}</div> : null}
                 </div>
                 <div className={`billing-txn-amount ${isCredit ? 'is-credit' : 'is-debit'}`}>
                   {isCredit ? '+' : ''}{formatCr(txn.credits)}
