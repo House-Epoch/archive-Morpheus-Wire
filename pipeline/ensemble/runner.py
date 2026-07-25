@@ -327,6 +327,11 @@ class EnsemblePipeline:
     ) -> None:
         self.project_dir = Path(project_dir).resolve()
         self.client = client
+        # True only when a caller handed us a client (unit/injected runs).
+        # Live runs start with client=None and lazily construct one in
+        # _client(), so "self.client is not None" mid-run does NOT mean the
+        # run is deterministic — gate test-only behavior on this flag instead.
+        self._client_injected = client is not None
         # Injectable story-atom engine (tests/smoke pass the fixture engine;
         # None defers SubprocessStoryAtomEngine construction until the
         # storyatom story engine is actually selected).
@@ -2173,8 +2178,10 @@ class EnsemblePipeline:
         def stream_subprocess(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
             # Unit/injected-client runs must remain deterministic and must not
             # attempt a real image-generation sidecar. The cover module then
-            # takes its existing local fallback path.
-            if self.client is not None:
+            # takes its existing local fallback path. Live runs lazily set
+            # self.client, so gate on injection rather than presence — the
+            # presence check forced every production cover to the fallback.
+            if self._client_injected:
                 command = args[0] if args else kwargs.get("cmd", [])
                 return subprocess.CompletedProcess(command, 1, "", "injected client")
             return run_project_cover_subprocess(*args, **kwargs)
@@ -2188,7 +2195,7 @@ class EnsemblePipeline:
             log_ok=lambda message: None,
             log_warn=lambda message: None,
         )
-        if self.client is not None:
+        if self._client_injected:
             # Same determinism contract as stream_subprocess above: injected-
             # client runs must not construct a live LLM client for the cover
             # summary either (the attempt trips the process-wide xai.chat
