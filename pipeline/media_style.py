@@ -1,0 +1,87 @@
+"""Canonical media-style prefix table and resolver.
+
+Every image generation prompt in the pipeline must LEAD with the resolved
+media style prefix. This module is the single source of truth: the graph
+prompt assembler, the ensemble media runtime, the location grid builders,
+the project cover generator, and the agent asset skills all resolve the
+prefix through here so no lane can drift back to the raw slug (e.g.
+"live_clear") or drop the prefix entirely.
+"""
+
+from __future__ import annotations
+
+# Media style → style prefix.
+#
+# IMPORTANT: each prefix is prepended VERBATIM to every frame and video
+# prompt assembled from the graph. Scene-content directives (specific
+# lighting direction, color palette, mood words like "moonlight",
+# "crimsons", "beige skin tones", "overhead spotlighting") therefore
+# leak into every frame regardless of the actual scene's lighting plan,
+# location, or time of day — a sunny tea-house scene under
+# `chiaroscuro_live` would have inherited "ambient moonlight"; a
+# day-lit street under `live_clear` would have inherited "overhead
+# spotlighting".
+#
+# These prefixes are now scrubbed of scene-content directives and
+# carry only the post-quality envelope: medium (live action / anime /
+# 3D), film stock / grain, render aesthetic, color-grade contour
+# (high-contrast vs soft, neutral vs warm), and shallow-depth-of-field
+# language. Specific lighting direction, palette colors, skin-tone
+# bias, and time-of-day mood are now driven by the authored frame
+# composition surface: driving shot description, background, position
+# blocks, acting, and camera context.
+MEDIA_STYLE_PREFIX = {
+    "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering. ",
+    "live_retro_grain":   "live action, refined fine-grain vintage analog film emulation. ",
+    "chiaroscuro_live":   "live action, high-contrast cinematic film aesthetic with crushed black levels and a subtle 35mm film grain. ",
+    "chiaroscuro_3d":     "3D computer generated graphic art, unreal-style game-play render, high-contrast aesthetic with crushed black levels. ",
+    "chiaroscuro_anime":  "anime modern, high-fidelity polished 2D digital anime illustration aesthetic, high-contrast rendering. ",
+    "black_ink_anime":    "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
+    "live_soft_light":    "live action, 35mm cinematic film aesthetic with shallow depth of field, gentle film grain, and a vintage studio grade. ",
+    "live_clear":         "live action, modern digital photography aesthetic captured with ultra-sharp clinical resolution and pristine clarity. ",
+    "claymation":         "claymation, handcrafted stop-motion clay animation aesthetic with sculpted plasticine surfaces, subtle thumbprint texture, and miniature practical-set depth. ",
+    "2d_animation":       "2D animation, clean flat-color cel animation aesthetic with confident uniform linework, simple graphic shapes, and smooth painted backgrounds. ",
+    "western_comic":      "western comic, inked comic-book illustration aesthetic with bold variable-weight outlines, expressive hatching, and flat halftone-accented color fills. ",
+}
+
+DEFAULT_MEDIA_STYLE = "live_clear"
+
+
+def resolve_media_style_prefix(
+    media_style_prefix: str | None,
+    media_style: str | None = None,
+) -> str:
+    """Resolve the prefix text that must lead every image prompt.
+
+    Priority chain (first non-empty wins):
+    1. ``media_style_prefix`` — the onboarding-supplied prefix, verbatim.
+    2. ``MEDIA_STYLE_PREFIX`` lookup from the ``media_style`` slug. A value
+       that is not a known slug is treated as prefix prose and returned
+       as-is, so callers holding either form can pass what they have.
+    3. The ``live_clear`` prefix.
+    """
+    prefix = (media_style_prefix or "").strip()
+    if prefix:
+        return prefix
+    slug = (media_style or "").strip()
+    if not slug:
+        return MEDIA_STYLE_PREFIX[DEFAULT_MEDIA_STYLE].strip()
+    table = MEDIA_STYLE_PREFIX.get(slug)
+    if table:
+        return table.strip()
+    return slug
+
+
+def lead_with_media_style_prefix(prompt: str, prefix: str) -> str:
+    """Return ``prompt`` guaranteed to start with ``prefix``.
+
+    No-op when the prompt already leads with the prefix (case-insensitive)
+    so double application is safe.
+    """
+    prefix = (prefix or "").strip()
+    body = (prompt or "").strip()
+    if not prefix:
+        return body
+    if body.lower().startswith(prefix.lower()):
+        return body
+    return f"{prefix} {body}".strip()

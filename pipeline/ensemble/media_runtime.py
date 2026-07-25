@@ -32,6 +32,7 @@ from pipeline.ensemble.media_plan import (
     scoped_render_plan,
 )
 from pipeline.ensemble.prompt_stack import read_prompt_module
+from pipeline.media_style import resolve_media_style_prefix
 from pipeline.project_runtime_config import active_project_scopes
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
@@ -277,9 +278,14 @@ class EnsembleMediaRuntime:
             raise exc from None
 
     def _style(self) -> tuple[str, str]:
+        """(media_style slug, resolved prefix text).
+
+        The prefix text must LEAD every image prompt this runtime assembles;
+        the slug is for routing decisions only (e.g. live-action upscale).
+        """
         project = self._graph().project
-        return project.media_style or "live_clear", (
-            project.media_style_prefix or project.media_style or "the approved project style token"
+        return project.media_style or "live_clear", resolve_media_style_prefix(
+            project.media_style_prefix, project.media_style
         )
 
     def _active_scopes(self) -> tuple[str, ...]:
@@ -1180,7 +1186,7 @@ class EnsembleMediaRuntime:
 
         if kind == "base":
             lines = [
-                f"{self._CAST_BASE_PRESET}. Style: {style}.",
+                f"{style} {self._CAST_BASE_PRESET}.",
                 f"Subject: {subject}.",
             ]
             if species_line:
@@ -1212,7 +1218,7 @@ class EnsembleMediaRuntime:
                 ).strip()
                 phys = _fields_line(dict(getattr(age, "physiological", None) or {}))
             lines = [
-                f"Character age-period identity plate conditioned on the cast base. Style: {style}.",
+                f"{style} Character age-period identity plate conditioned on the cast base.",
                 f"Subject: {subject}. Preserve facial identity and body type from the base reference.",
             ]
             if species_line:
@@ -1235,7 +1241,7 @@ class EnsembleMediaRuntime:
         # State build — wardrobe/look, conditioned on the age plate.
         wardrobe = _fields_line(dict(state.wardrobe)) if state is not None else ""
         lines = [
-            f"Character state reference conditioned on the age identity plate. Style: {style}.",
+            f"{style} Character state reference conditioned on the age identity plate.",
             f"Subject: {subject}. Preserve identity and age from the provided age reference image.",
         ]
         if species_line:
@@ -1794,7 +1800,7 @@ class EnsembleMediaRuntime:
         force: bool = False,
     ) -> None:
         graph = self._graph()
-        media_style, _ = self._style()
+        media_style, style_prefix = self._style()
         # Snapshot ids only — re-resolve each body from the live graph so
         # mid-loop graph replaces cannot detach our mutations.
         target_ids: list[str] = []
@@ -1896,6 +1902,7 @@ class EnsembleMediaRuntime:
                         CastImageInput(
                             cast_id=base_owner.location_id,
                             prompt=(
+                                f"{style_prefix} "
                                 f"Empty establishing still of location "
                                 f"{base_owner.name or base_owner.location_id}. "
                                 f"{base_owner.description or ''} "
@@ -2041,7 +2048,9 @@ class EnsembleMediaRuntime:
                             prompt=base_prompt,
                             template_type=template_type,
                             grid_role=grid_role,
-                            media_style=media_style,
+                            # Resolved prefix text, not the slug — the grid
+                            # builders lead the prompt with this verbatim.
+                            media_style=style_prefix,
                             output_dir=self.project_dir,
                             construct_env=env if spatial_active else None,
                             construct_hash=construct_hash if spatial_active else "",
@@ -2485,8 +2494,8 @@ class EnsembleMediaRuntime:
             (item for item in locations if item.location_id == frame.location_id),
             None,
         )
-        _, style_prefix = self._style()
-        style = str(getattr(graph.project, "media_style_prefix", "") or style_prefix or "")
+        # _style() already resolves onboarding prefix → table → live_clear.
+        _, style = self._style()
         prompt = assemble_storyatom_shot_prompt(
             frame,
             media_style_prefix=style,
