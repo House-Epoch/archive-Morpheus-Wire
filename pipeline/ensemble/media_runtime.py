@@ -715,6 +715,30 @@ class EnsembleMediaRuntime:
             return [tour_rel], tour_rel
         return [], ""
 
+    def _base_identity_for_heal(self, location: Any) -> str:
+        """Local 16:9 base plate for a location, or "" when it owns none.
+
+        Read through ``uploaded_base_identity`` because that is the field which
+        means "base plate" -- and because a root's declared plate may be the
+        legacy ``locations/{id}_base.png`` rather than the canonical primary
+        path. Only roots stamp the field and only roots write to
+        ``locations/primary/``, so a sublocation resolves to "" here and keeps
+        healing its views from its own tour cells instead of inheriting a parent
+        establishing still that is not a view of it.
+        """
+        declared = (
+            str(getattr(location, "uploaded_base_identity", "") or "")
+            .strip()
+            .replace("\\", "/")
+        )
+        if declared and self._media_file_ready(declared):
+            return declared
+        location_id = str(getattr(location, "location_id", "") or "")
+        if not location_id:
+            return ""
+        primary = location_primary_path(location_id)
+        return primary if self._media_file_ready(primary) else ""
+
     def _heal_cast_reference_stamps(self) -> int:
         """Back-fill cast base/age/state reference_artifact_ids from local media."""
         healed = 0
@@ -823,7 +847,13 @@ class EnsembleMediaRuntime:
         return healed
 
     def _heal_location_reference_stamps(self) -> int:
-        """Back-fill empty location camera_view / grid stamps from local media."""
+        """Back-fill empty location camera_view / grid stamps from local media.
+
+        Two independent recoveries, one per field: tour cells / tour grid heal
+        ``camera_views`` and ``spatial.grid_artifact_ids``, while a root's base
+        plate heals ``camera_views`` alone. The plate is deliberately not a grid
+        candidate -- see ``_existing_location_media_for_heal``.
+        """
         healed = 0
         graph = self._graph()
         locations = [
@@ -835,6 +865,12 @@ class EnsembleMediaRuntime:
             if not location_id:
                 continue
             cells, grid_artifact = self._existing_location_media_for_heal(location_id)
+            # A gridless root has no cut cells to stamp views from; its one plate
+            # is the only image it owns, so all six directions point at it --
+            # exactly what _render_location_references does for a root.
+            view_sources = cells or [
+                rel for rel in (self._base_identity_for_heal(location),) if rel
+            ]
             views = list(getattr(location, "camera_views", None) or [])
             fully = bool(views) and all(
                 str(getattr(view, "asset_path", "") or "").strip() for view in views
@@ -846,13 +882,13 @@ class EnsembleMediaRuntime:
             }
             if fully and not needs_grid:
                 continue
-            if not cells and not grid_artifact:
+            if not view_sources and not grid_artifact:
                 continue
             changed = False
-            if views and not fully and cells:
+            if views and not fully and view_sources:
                 stamped = []
                 for index, view in enumerate(views):
-                    asset = cells[index % len(cells)]
+                    asset = view_sources[index % len(view_sources)]
                     try:
                         stamped.append(
                             view.model_copy(

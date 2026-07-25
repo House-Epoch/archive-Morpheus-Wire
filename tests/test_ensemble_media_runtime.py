@@ -205,6 +205,12 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert [view.asset_path for view in location.camera_views] == [
         location.uploaded_base_identity for _ in location.camera_views
     ]
+    # grid_artifact_ids was also how a root's plate reached frame reference
+    # resolution. It still gets there -- via the camera_view stamps above, and
+    # via uploaded_base_identity as the last resort -- so emptying the grid list
+    # costs a frame no location reference.
+    refs = _runtime(pipeline)._frame_reference_images(graph, graph.frames[0])
+    assert pipeline.project_dir / location.uploaded_base_identity in refs
 
 
 def test_reference_render_heals_lost_prop_cast_and_location_stamps(tmp_path: Path) -> None:
