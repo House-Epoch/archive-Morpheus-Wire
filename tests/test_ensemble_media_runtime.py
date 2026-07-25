@@ -178,15 +178,25 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     assert prop.states[0].reference_artifact_ids == ["props/generated/prop_lantern.png"]
     assert (pipeline.project_dir / "props/generated/prop_lantern.png").exists()
     location = graph.locations[0]
-    # Root locations always get a 16:9 establishing base plus the product
-    # 21:9 / 2×3 tour grid (Studio NW–SE cells).
+    # Northstar location_reference_handler: a MAIN location's deliverable is
+    # exactly one 16:9 establishing base plate. The 21:9 / 2x3 tour grids belong
+    # to its sublocations, which the Story Atom graph always provides, so a root
+    # renders no grid of its own -- that cost a grid plus six crops per root and
+    # put a 2x3 on the main card identical to the ones stacked beneath it.
     assert location.uploaded_base_identity == "locations/primary/loc_observatory.png"
     assert (pipeline.project_dir / location.uploaded_base_identity).exists()
-    # Northstar location_reference_handler: a MAIN location's deliverable is its
-    # single base plate. The 2x3 tour grids belong to its sublocations, which the
-    # Story Atom graph always provides, so a root no longer renders a grid of its
-    # own (that cost a grid + six crops per root and put a 2x3 on the main card).
-    assert f"locations/{location.location_id}_grid.png" not in location.spatial.grid_artifact_ids
+    # Assert the exact contents, not absence-of-one-name: `not in` would still
+    # pass if some OTHER grid artifact were stamped on the root.
+    #
+    # No tour grid of any flavour is produced for a root:
+    assert [a for a in location.spatial.grid_artifact_ids if "_grid." in a] == []
+    # ...and the single entry that IS here is the base plate, not a grid.
+    # _existing_location_media_for_heal() lists locations/primary/<id>.png last
+    # among its tour-grid candidates, so with no grid on disk the stamp healer
+    # falls back to the base plate. Benign for a root (that plate is its only
+    # image, and it is the right reference for a frame) but it does mean this
+    # field no longer means strictly "tour grids".
+    assert location.spatial.grid_artifact_ids == [location.uploaded_base_identity]
 
 
 def test_reference_render_heals_lost_prop_cast_and_location_stamps(tmp_path: Path) -> None:

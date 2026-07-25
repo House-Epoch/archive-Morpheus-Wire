@@ -316,10 +316,18 @@ class PipelineJobs(GraphSnapshots):
                 else:
                     payload_out["dispatch_revision"] = _current_service_build_revision()
         elif payload is not None:
-            _preserve_pipeline_payload_metadata(
-                await self._read_pipeline_job_payload(project_id, job_key),
-                payload_out,
-            )
+            existing_payload = await self._read_pipeline_job_payload(project_id, job_key)
+            if isinstance(existing_payload, dict):
+                _preserve_pipeline_payload_metadata(existing_payload, payload_out)
+            else:
+                # Same guard as update_pipeline_job_if_owned. The marker is a
+                # control signal for this writer, never row data, and
+                # _preserve_pipeline_payload_metadata only pops it once the
+                # isinstance check passes. On a brand-new row -- or when
+                # _read_pipeline_job_payload swallows a transient Supabase
+                # error and returns None -- the marker would otherwise be
+                # written straight into the payload JSONB.
+                payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
 
         row = {
             "project_id": project_id,
