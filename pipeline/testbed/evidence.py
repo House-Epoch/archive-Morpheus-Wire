@@ -263,6 +263,27 @@ def _check(name: str, passed: bool, detail: str) -> dict[str, Any]:
     return {"name": name, "status": "passed" if passed else "failed", "detail": detail}
 
 
+def _cast_reference_inventory(graph: NarrativeGraphV5) -> tuple[set[str], set[str], list[str]]:
+    """Return declared, referenced, and unresolved cast IDs for evidence checks."""
+
+    cast_ids = {item.cast_id for item in graph.cast}
+    referenced_cast_ids = {
+        cast_id
+        for scene in graph.scenes
+        for cast_id in scene.cast_ids
+    }
+    referenced_cast_ids.update(
+        line.speaker_id for line in graph.dialogue if line.speaker_id
+    )
+    referenced_cast_ids.update(
+        note.cast_id
+        for beat in graph.beats
+        for note in beat.performance
+        if note.cast_id
+    )
+    return cast_ids, referenced_cast_ids, sorted(referenced_cast_ids - cast_ids)
+
+
 def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
     """Run graph-v5-specific mechanical checks after one terminal stage."""
 
@@ -292,12 +313,20 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
         lineage_passed, lineage_detail = vendor_lineage_summary()
         checks.append(_check("vendor lineage", lineage_passed, lineage_detail))
     if phase >= 1:
+        cast_ids, referenced_cast_ids, unresolved_cast_ids = _cast_reference_inventory(graph)
         checks.extend(
             (
                 _check("story events", bool(graph.events), f"count={len(graph.events)}"),
                 _check("world locations", bool(graph.locations), f"count={len(graph.locations)}"),
                 _check("scene coverage", bool(graph.scenes), f"count={len(graph.scenes)}"),
-                _check("cast coverage", bool(graph.cast), f"count={len(graph.cast)}"),
+                _check(
+                    "cast reference coverage",
+                    not unresolved_cast_ids,
+                    (
+                        f"declared={len(cast_ids)} referenced={len(referenced_cast_ids)} "
+                        f"unresolved={len(unresolved_cast_ids)}"
+                    ),
+                ),
             )
         )
         agent_outputs = list((project_dir / "reports" / "agent_outputs").glob("*.json"))
@@ -345,12 +374,23 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
         compiled = [beat for beat in graph.beats if beat.act.status == "compiled"]
         descriptive = [beat for beat in graph.beats if beat.act.status == "failed"]
         degraded = graph.spatial_world.status == "failed"
+        approved_scene_ids = {scene.scene_id for scene in graph.scenes}
+        beat_scene_ids = {beat.scene_id for beat in graph.beats}
+        uncovered_scene_ids = sorted(approved_scene_ids - beat_scene_ids)
         a_only = all(
             not line.lstrip().startswith("K ") for beat in graph.beats for line in beat.act.lines
         )
         checks.extend(
             (
                 _check("beat coverage", bool(graph.beats), f"count={len(graph.beats)}"),
+                _check(
+                    "scene beat coverage",
+                    not uncovered_scene_ids,
+                    (
+                        f"scenes={len(approved_scene_ids)} covered={len(beat_scene_ids)} "
+                        f"uncovered={len(uncovered_scene_ids)}"
+                    ),
+                ),
                 _check(
                     "compiled or descriptive acts",
                     bool(graph.beats)
