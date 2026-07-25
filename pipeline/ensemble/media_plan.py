@@ -112,14 +112,71 @@ def _refs(graph: NarrativeGraphV5, beat_id: str, frame_ids: list[str]) -> list[s
         state = next((item for item in entity.states if item.state_id == binding.state_id), None)
         if state:
             refs.extend(state.reference_artifact_ids)
-    location = next((item for item in graph.locations if item.location_id == beat.location_id), None)
-    if location:
-        refs.extend(
-            view.untagged_asset_path or view.asset_path
-            for view in location.camera_views
-            if view.untagged_asset_path or view.asset_path
-        )
+    refs.extend(_beat_location_refs(graph, beat))
     return list(dict.fromkeys(refs))[:7]
+
+
+def _beat_location_refs(graph: NarrativeGraphV5, beat: BeatNode) -> list[str]:
+    """Location conditioning for a clip: the beat's SUBLOCATION TOUR GRID.
+
+    Spec (clip_handler input images): "cast, sublocation grid, and props". This
+    used to read graph.locations only -- never graph.sublocations -- and then
+    extend with individual camera_view cell crops rather than the grid plate.
+    Two problems: the grid is the coherent multi-angle reference R2V needs
+    (single cells lose the spatial grounding), and since main locations stopped
+    rendering a redundant grid of their own, roots carry no camera_views at all,
+    so the clip lane was shipping NO location reference whatsoever.
+
+    Falls back through the parent's base plate so a beat without a resolvable
+    sublocation still conditions on its location.
+    """
+    sublocation_id = str(getattr(beat, "sublocation_id", "") or "").strip()
+    location_id = str(getattr(beat, "location_id", "") or "").strip()
+    sublocations = list(getattr(graph, "sublocations", None) or [])
+
+    node = None
+    if sublocation_id:
+        node = next(
+            (item for item in sublocations if item.location_id == sublocation_id), None
+        )
+    if node is None and location_id:
+        # Beat pinned only to the main location: any of its sublocations still
+        # describes the space better than the establishing plate.
+        node = next(
+            (
+                item
+                for item in sublocations
+                if str(getattr(item, "parent_location_id", "") or "") == location_id
+            ),
+            None,
+        )
+
+    refs: list[str] = []
+    if node is not None:
+        spatial = getattr(node, "spatial", None)
+        refs.extend(
+            str(artifact)
+            for artifact in (getattr(spatial, "grid_artifact_ids", None) or [])
+            if str(artifact or "").strip()
+        )
+    if refs:
+        return refs
+
+    root = next(
+        (item for item in graph.locations if item.location_id == location_id), None
+    )
+    if root is None:
+        return refs
+    spatial = getattr(root, "spatial", None)
+    refs.extend(
+        str(artifact)
+        for artifact in (getattr(spatial, "grid_artifact_ids", None) or [])
+        if str(artifact or "").strip()
+    )
+    identity = str(getattr(root, "uploaded_base_identity", "") or "").strip()
+    if identity:
+        refs.append(identity)
+    return refs
 
 
 def _clip_prompt(graph: NarrativeGraphV5, beat_id: str, frame_ids: list[str]) -> str:
