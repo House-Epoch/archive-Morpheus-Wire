@@ -1374,9 +1374,16 @@ class EnsembleMediaRuntime:
                                 )
                             if output.image_path:
                                 break
-                            self._log(
-                                f"cast age {age_item_id} returned no image "
-                                f"(attempt {attempt}/{_CAST_AGE_RENDER_ATTEMPTS})"
+                            # report.notes, not a logger: EnsembleMediaRuntime
+                            # has no _log method (the `_log` in the cover helper
+                            # is a nested function), and calling one here raised
+                            # AttributeError mid-render -- turning a single
+                            # empty age plate into a hard reference_build
+                            # failure, which is the opposite of what this retry
+                            # exists to do.
+                            report.notes.append(
+                                f"cast_age:{age_item_id} empty on attempt "
+                                f"{attempt}/{_CAST_AGE_RENDER_ATTEMPTS}; retrying"
                             )
                         if not output or not output.image_path:
                             # An age OWNS its states, and each state renders
