@@ -312,17 +312,22 @@ _REPLICATE_BREAKER = get_breaker(
     window_seconds=60.0,
     open_seconds=30.0,
 )
-# Same process-wide singleton the LLM client guards its chat calls with
-# (registry is keyed by name; tunables mirror pipeline/llm/xai_client.py
-# and only apply when this module happens to create it first). Held here
-# so the health publisher can surface LLM-provider degradation as a
-# service_name='xai' row in worker_health_signals.
-_XAI_BREAKER = get_breaker(
-    "xai.chat",
-    failure_threshold=10,
-    window_seconds=60.0,
-    open_seconds=30.0,
-)
+def _get_xai_breaker():
+    """The process-wide singleton the LLM client guards its chat calls with.
+
+    Resolved from the registry at each publish rather than pinned at import
+    so the health row always reflects the breaker instance actually taking
+    traffic (registry is keyed by name; tunables mirror
+    pipeline/llm/xai_client.py and only apply on first creation). Lets the
+    health publisher surface LLM-provider degradation as a
+    service_name='xai' row in worker_health_signals.
+    """
+    return get_breaker(
+        "xai.chat",
+        failure_threshold=10,
+        window_seconds=60.0,
+        open_seconds=30.0,
+    )
 
 # Claim-loop liveness ledger behind the service_name='worker' heartbeat
 # row. The heartbeat used to publish _REPLICATE_BREAKER as a "worker-level
@@ -6111,12 +6116,13 @@ async def _publish_downstream_health_signals(persistence) -> None:
         _REPLICATE_BREAKER,
         _REPLICATE_BREAKER.get_latency_stats(),
     )
+    xai_breaker = _get_xai_breaker()
     await publish_health_signal(
         persistence,
         WORKER_NAME,
         "xai",
-        _XAI_BREAKER,
-        _XAI_BREAKER.get_latency_stats(),
+        xai_breaker,
+        xai_breaker.get_latency_stats(),
     )
     health_score = await aggregate_health_signals(persistence, "replicate")
     modulate_local_breaker(_REPLICATE_BREAKER, health_score)

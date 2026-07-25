@@ -413,6 +413,12 @@ async def test_downstream_health_publishes_replicate_and_xai_rows() -> None:
 
 
 def test_worker_xai_breaker_is_the_shared_chat_singleton() -> None:
+    """The published xai row must reflect the breaker instance the LLM
+    client actually guards its calls with. Resolved live from the registry
+    (not pinned at import) so the identity holds even after suites that
+    clear the process-wide registry (tests/test_core_circuit_breaker.py).
+    """
     from core.circuit_breaker import get_breaker
 
-    assert worker._XAI_BREAKER is get_breaker("xai.chat")
+    assert worker._get_xai_breaker() is get_breaker("xai.chat")
+    assert worker._get_xai_breaker().name == "xai.chat"
