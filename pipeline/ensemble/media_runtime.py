@@ -1359,6 +1359,7 @@ class EnsembleMediaRuntime:
                     )
                     if force or (not age_path.exists() and not age_recorded):
                         output = None
+                        degraded_to_base = False
                         for attempt in range(1, _CAST_AGE_RENDER_ATTEMPTS + 1):
                             handler = self._handler("cast_image")
                             async with handler:
@@ -1425,10 +1426,20 @@ class EnsembleMediaRuntime:
                             age_path = composite
                             age_rel = composite_rel
                             age_is_base = True
-                        if Path(output.image_path) != age_path:
-                            self._relocate(Path(output.image_path), age_path)
-                        report.rendered.append(age_rel)
+                            degraded_to_base = True
+                        # Only the SUCCESS path may touch output.image_path. On
+                        # a degrade it is empty, and Path("") is Path("."), so
+                        # this relocated a directory onto the age path and threw
+                        # -- failing the whole reference_build from inside the
+                        # branch meant to keep it alive. The stamping below
+                        # still runs: pointing the age at the base plate is the
+                        # entire point of degrading.
+                        if not degraded_to_base:
+                            if Path(output.image_path) != age_path:
+                                self._relocate(Path(output.image_path), age_path)
+                            report.rendered.append(age_rel)
                     else:
+                        degraded_to_base = False
                         report.skipped.append(age_rel)
                     refs = list(getattr(age, "reference_artifact_ids", None) or [])
                     if age_rel not in refs:
@@ -1443,7 +1454,10 @@ class EnsembleMediaRuntime:
                         force=force,
                     )
                     live_paths.append(age_rel)
-                    if progress:
+                    # A degraded age already emitted its "failed" checkpoint;
+                    # emitting "succeeded" too would double-count progress.done
+                    # and report the same item twice.
+                    if progress and not degraded_to_base:
                         progress.finish(
                             kind="cast_age",
                             item_id=age_item_id,
