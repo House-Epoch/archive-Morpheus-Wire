@@ -4323,6 +4323,10 @@ def make_project_tool_executor(
             "root_floorplan",
             "sub_anchor",
             "spatial_construct",
+            # Resolved style prefix — without it the grid handler falls back
+            # to live_clear and leads a styled base prompt with the wrong
+            # aesthetic on regeneration.
+            "media_style",
         ):
             value = prompt_payload.get(key)
             if value:

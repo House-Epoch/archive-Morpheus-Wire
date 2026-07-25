@@ -43,7 +43,10 @@ from media.paths import (
     location_photo_grid_path,
     location_variant_path,
 )
-from pipeline.media_style import resolve_media_style_prefix
+from pipeline.media_style import (
+    resolve_media_style_prefix,
+    strip_leading_media_style_prefix,
+)
 from pipeline.spatial.location_contract import (
     CARDINAL_2X2,
     CARDINAL_SPECS,
@@ -1912,6 +1915,9 @@ def build_spectrum_grid_prompt(
     # Accepts either the resolved prefix text or a media_style slug; the
     # media-style prefix must LEAD the prompt on every image generation.
     style = resolve_media_style_prefix(None, media_style)
+    # The assembler leads its flat prompt with the same prefix — drop it from
+    # the embedded base so the style envelope appears exactly once, up front.
+    base_prompt = strip_leading_media_style_prefix(base_prompt, style)
 
     # Always retain authored cardinal prose when present (identity anchors).
     # Slim/skeleton_first still omit the full base_prompt to avoid fighting
@@ -2607,6 +2613,9 @@ def build_spatial_tour_grid_prompt(
     # Accepts either the resolved prefix text or a media_style slug; the
     # media-style prefix must LEAD the prompt on every image generation.
     style = resolve_media_style_prefix(None, media_style)
+    # The assembler leads its flat prompt with the same prefix — drop it from
+    # the embedded base so the style envelope appears exactly once, up front.
+    base_prompt = strip_leading_media_style_prefix(base_prompt, style)
     # Structure from Morpheuswire.io.md location_reference_handler
     # ``is spatial active? → yes`` preset prompt, led by the style prefix.
     return (
@@ -2647,6 +2656,9 @@ def build_spatial_bypass_grid_prompt(
     # Accepts either the resolved prefix text or a media_style slug; the
     # media-style prefix must LEAD the prompt on every image generation.
     style = resolve_media_style_prefix(None, media_style)
+    # The assembler leads its flat prompt with the same prefix — drop it from
+    # the embedded base so the style envelope appears exactly once, up front.
+    base_prompt = strip_leading_media_style_prefix(base_prompt, style)
     seed = location_seed if isinstance(location_seed, dict) else {}
     name = str(seed.get("name") or location_id or "location").strip()
     tt = str(template_type or "").strip().lower()
@@ -2762,6 +2774,9 @@ def build_grid_prompt(
     # Accepts either the resolved prefix text or a media_style slug; the
     # media-style prefix must LEAD the prompt on every image generation.
     style = resolve_media_style_prefix(None, media_style)
+    # The assembler leads its flat prompt with the same prefix — drop it from
+    # the embedded base so the style envelope appears exactly once, up front.
+    base_prompt = strip_leading_media_style_prefix(base_prompt, style)
     parts = [
         style,
         f"Generate a 2x2 grid image showing four directional views of {base_prompt}.",

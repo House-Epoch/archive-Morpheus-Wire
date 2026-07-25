@@ -100,6 +100,68 @@ def test_grid_builders_fall_back_to_live_clear_when_style_missing() -> None:
     assert prompt.startswith(LIVE_CLEAR)
 
 
+def test_grid_builders_do_not_duplicate_style_led_base_prompt() -> None:
+    # assemble_location_prompt leads its flat prompt with the same prefix the
+    # grid wrapper leads with — the envelope must appear exactly once.
+    styled_base = f"{ANIME} Cinematic wide establishing shot. Dock."
+    for builder in (
+        lambda: build_spatial_tour_grid_prompt(base_prompt=styled_base, media_style=ANIME),
+        lambda: build_spatial_bypass_grid_prompt(base_prompt=styled_base, media_style=ANIME),
+        lambda: build_grid_prompt(styled_base, template_type="interior", media_style=ANIME, grid_mode="cardinal_2x2"),
+        lambda: build_spectrum_grid_prompt(styled_base, media_style=ANIME, prompt_density="full"),
+    ):
+        prompt = builder()
+        assert prompt.startswith(ANIME)
+        assert prompt.lower().count(ANIME.lower()) == 1, prompt[:300]
+
+
+# ── graph prompt assembler ───────────────────────────────────────────
+
+
+def _assembler_graph(media_style: str = "new_digital_anime", prefix: str = ""):
+    from pipeline.graph.schema import LocationNode, NarrativeGraph, ProjectNode, PropNode
+
+    graph = NarrativeGraph.model_construct()
+    graph.project = ProjectNode.model_construct(
+        media_style=media_style, media_style_prefix=prefix, aspect_ratio="16:9"
+    )
+    graph.locations = {"loc_a": LocationNode.model_construct(location_id="loc_a", name="Dock")}
+    graph.props = {"prop_a": PropNode.model_construct(prop_id="prop_a", name="Lantern")}
+    return graph
+
+
+def test_assembler_location_and_prop_prompts_lead_with_separated_prefix() -> None:
+    from pipeline.graph.prompt_assembler.core import (
+        assemble_location_prompt,
+        assemble_prop_prompt,
+    )
+
+    graph = _assembler_graph()
+    location_prompt = assemble_location_prompt(graph, "loc_a")["prompt"]
+    prop_prompt = assemble_prop_prompt(graph, "prop_a")["prompt"]
+    # The resolver strips the stored prefix, so the assembler must join with
+    # an explicit space — regression: "…material rendering.Cinematic…".
+    assert location_prompt.startswith(ANIME + " Cinematic")
+    assert prop_prompt.startswith(ANIME + " Detailed")
+
+
+def test_assembler_onboarding_prefix_gets_separator() -> None:
+    from pipeline.graph.prompt_assembler.core import assemble_location_prompt
+
+    graph = _assembler_graph(media_style="live_clear", prefix=CUSTOM)
+    prompt = assemble_location_prompt(graph, "loc_a")["prompt"]
+    assert prompt.startswith(CUSTOM + " Cinematic")
+    assert f"{CUSTOM}Cinematic" not in prompt
+
+
+def test_assembler_resolves_prefix_through_canonical_resolver() -> None:
+    from pipeline.graph.prompt_assembler.core import _resolve_style_prefix
+
+    assert _resolve_style_prefix(_assembler_graph()) == ANIME
+    assert _resolve_style_prefix(_assembler_graph(media_style="", prefix=CUSTOM)) == CUSTOM
+    assert _resolve_style_prefix(_assembler_graph(media_style="")) == LIVE_CLEAR
+
+
 # ── ensemble media runtime ───────────────────────────────────────────
 
 

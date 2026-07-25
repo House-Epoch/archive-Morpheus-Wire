@@ -67,7 +67,7 @@ logger = logging.getLogger("graph.prompt_assembler")
 # so every image lane (graph assembler, ensemble runtime, grid builders,
 # cover generator, agent skills) resolves the same prefix text; re-exported
 # here for the existing import surface.
-from pipeline.media_style import MEDIA_STYLE_PREFIX  # noqa: E402
+from pipeline.media_style import MEDIA_STYLE_PREFIX, resolve_media_style_prefix  # noqa: E402
 
 # Media style → kinetic motion physics hint for video lead lines.
 # Injected as a 2-3 word constraint so motion physics survive style_prefix omission in video.
@@ -256,14 +256,14 @@ def _resolve_style_prefix(graph: NarrativeGraph) -> str:
 
     NEVER uses VisualDirection.style_prefix — that field is LLM-authored and
     has historically produced wrong prefixes.
-    """
-    # 1. Onboarding-supplied prefix (authoritative)
-    if graph.project.media_style_prefix:
-        return graph.project.media_style_prefix
 
-    # 2. Lookup from media_style slug
-    media_style = graph.project.media_style or "live_clear"
-    return MEDIA_STYLE_PREFIX.get(media_style, MEDIA_STYLE_PREFIX["live_clear"])
+    Returns stripped prefix text (no trailing space) — join with an explicit
+    separator when leading a prompt.
+    """
+    return resolve_media_style_prefix(
+        graph.project.media_style_prefix,
+        graph.project.media_style,
+    )
 
 
 # A photographic image model can fall back to anime/illustration priors when a
@@ -4245,7 +4245,7 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
         )
 
     parts = [
-        style_prefix + identity_lead
+        f"{style_prefix} {identity_lead}"
     ]
 
     if canonical_parts:
@@ -4377,7 +4377,7 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     )
 
     parts = [
-        style_prefix + "Cinematic wide establishing shot.",
+        f"{style_prefix} Cinematic wide establishing shot.",
         f"{loc.name}: {canonical_prompt}." if canonical_prompt else f"{loc.name}.",
     ]
     if parent_location_id and parent_location_id in graph.locations:
@@ -4616,7 +4616,7 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "
     world_grounding = _reference_world_prompt(graph, "prop", prompt_node)
 
     parts = [
-        style_prefix + f"Detailed product-shot style image of {prop.name}.",
+        f"{style_prefix} Detailed product-shot style image of {prop.name}.",
         f"Active prop state: {state}." if variant is not None else "",
         "Prop details: " + canonical_prompt + "." if canonical_prompt else "",
         "World and period lock: " + world_grounding + ". Use only these world fields as object material and manufacturing constraints." if world_grounding else "",

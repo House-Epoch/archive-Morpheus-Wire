@@ -1238,14 +1238,16 @@ def _location_state_edit_prompt(
             media_style=style_prefix,
         )
 
+    # grid_prompt already leads with the resolved style prefix (media_style=
+    # style_prefix above) — leading with it again would repeat the style
+    # envelope, so the identity-lock instructions follow the grid prompt.
     return (
-        f"{style_prefix} "
-        "Use the source image as the LocationIdentity lock for the owning location. "
+        grid_prompt
+        + "\nUse the source image as the LocationIdentity lock for the owning location. "
         "Preserve the same world era, technology level, architectural language, materials, scale, atmospheric logic, visual style, "
         "and production-design continuity.\n"
         "Generate this sublocation in the same 2x3 directional tour grid style as the owning location.\n"
-        + grid_prompt
-        + "\nApply only the sublocation/state details declared for this location id, including spatial orientation anchors and fixed "
+        "Apply only the sublocation/state details declared for this location id, including spatial orientation anchors and fixed "
         "landmarks. Do not introduce new story subjects, new technology, new signage, new props, vehicles, weapons, documents, or "
         "extra architecture unless explicitly required by this sublocation/state. No people, no global title, no caption, no "
         "watermark, no UI, no readable text beyond the small directional cell labels."

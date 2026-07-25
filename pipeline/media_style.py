@@ -60,16 +60,34 @@ def resolve_media_style_prefix(
        as-is, so callers holding either form can pass what they have.
     3. The ``live_clear`` prefix.
     """
-    prefix = (media_style_prefix or "").strip()
+    # Callers pass raw onboarding/payload values, so coerce before stripping —
+    # a non-string (int, dict, model field) must degrade to the fallback chain,
+    # not raise inside prompt assembly.
+    prefix = str(media_style_prefix or "").strip()
     if prefix:
         return prefix
-    slug = (media_style or "").strip()
+    slug = str(media_style or "").strip()
     if not slug:
         return MEDIA_STYLE_PREFIX[DEFAULT_MEDIA_STYLE].strip()
     table = MEDIA_STYLE_PREFIX.get(slug)
     if table:
         return table.strip()
     return slug
+
+
+def strip_leading_media_style_prefix(prompt: str, prefix: str) -> str:
+    """Return ``prompt`` without a leading ``prefix``, for embedding contexts.
+
+    The grid builders lead the final wrapped prompt with the resolved prefix,
+    so a base prompt that already starts with the same prefix (the assembler
+    leads every flat prompt with it) would repeat the style envelope mid-prompt.
+    Case-insensitive match, mirroring ``lead_with_media_style_prefix``.
+    """
+    body = (prompt or "").strip()
+    lead = str(prefix or "").strip()
+    if lead and body.lower().startswith(lead.lower()):
+        return body[len(lead):].lstrip()
+    return body
 
 
 def lead_with_media_style_prefix(prompt: str, prefix: str) -> str:
