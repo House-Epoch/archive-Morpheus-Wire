@@ -4364,6 +4364,14 @@ async def _run_claimed_job_body(
             project_id=project_id,
             job_key=job_key,
         )
+    # Capture the credit hold NOW, while `payload` still refers to the queue
+    # row. Further down this function `payload` is reassigned to
+    # progress_state.snapshot_payload(...) -- a progress snapshot that carries
+    # no economy_hold_id -- so the terminal-status handlers were reading the
+    # wrong dict, found nothing, and skipped settlement entirely. Live effect:
+    # holds placed, jobs succeeded, and every hold stayed 'held' forever with
+    # the user's credits neither charged nor returned.
+    economy_hold_id = str(payload.get("economy_hold_id") or "").strip()
     env = dict(os.environ)
     # All readers are on canonical names after C.1 step 3; the env_compat
     # layer was retired in step 5.
@@ -5691,7 +5699,7 @@ async def _run_claimed_job_body(
                     )
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (success) failed: %s", _exc, exc_info=True)
-            _econ_hold_id = str(payload.get("economy_hold_id") or "").strip()
+            _econ_hold_id = economy_hold_id
             if _econ_hold_id:
                 try:
                     from core.economy_settlement import settle_job as _economy_settle_job
@@ -6023,7 +6031,7 @@ async def _run_claimed_job_body(
                     )
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (failure) failed: %s", _exc, exc_info=True)
-            _econ_hold_id_fail = str(payload.get("economy_hold_id") or "").strip()
+            _econ_hold_id_fail = economy_hold_id
             if _econ_hold_id_fail:
                 try:
                     from core.economy_settlement import release_hold as _economy_release_hold

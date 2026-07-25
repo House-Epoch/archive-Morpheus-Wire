@@ -195,6 +195,74 @@ def write_agent_output_envelope(
     return target
 
 
+def _split_provider_model(raw: dict[str, Any]) -> tuple[str, str]:
+    """Story Atom writes model as ``xai/grok-4.3``; billing wants them apart."""
+    model = str(raw.get("model") or "").strip()
+    provider = str(raw.get("provider") or "").strip().lower()
+    if "/" in model:
+        prefix, _, suffix = model.partition("/")
+        provider = provider or prefix.strip().lower()
+        model = suffix.strip() or model
+    return (provider or "xai"), model
+
+
+def _record_storyatom_billing_row(
+    raw: dict[str, Any],
+    *,
+    identity: str,
+    stage: str,
+) -> None:
+    """Emit one morpheuswire_token_usage row for a harvested Story Atom call.
+
+    Story Atom keeps its own complete, per-call, rate-card-priced accounting in
+    ``story_atom/<pid>/usage.json`` -- and it stopped there. Nothing bridged it
+    into the billing tables, so every outline was free: a live 4-beat comic
+    outline measured 12 xai/grok-4.3 calls, 77,704 tokens and $0.039746 across
+    36 invoice lines, while the wallet and admin console both read $0.
+
+    Called once per NEWLY harvested call. Rows already in
+    ``already_response_ids`` never reach here, so a resumed run cannot bill the
+    same call twice.
+    """
+    try:
+        from core.usage_tracking import record_token_usage_sync
+    except Exception:  # noqa: BLE001 - billing is advisory, never break a harvest
+        return
+
+    provider, model = _split_provider_model(raw)
+    if not model:
+        return
+
+    def _int(key: str, *alts: str) -> int:
+        for candidate in (key, *alts):
+            try:
+                value = int(raw.get(candidate) or 0)
+            except (TypeError, ValueError):
+                continue
+            if value:
+                return value
+        return 0
+
+    try:
+        record_token_usage_sync(
+            provider=provider,
+            model=model,
+            request_kind="chat",
+            input_tokens=_int("input_tokens"),
+            output_tokens=_int("output_tokens"),
+            reasoning_tokens=_int("reasoning_tokens"),
+            cached_input_tokens=_int("cache_hit_tokens", "cached_input_tokens"),
+            request_id=identity,
+            metadata={
+                "source": "storyatom_harvest",
+                "stage": stage,
+                "role": str(raw.get("role") or ""),
+            },
+        )
+    except Exception:  # noqa: BLE001 - never fail the pipeline on cost tracking
+        return
+
+
 def harvest_storyatom_usage(
     project_dir: Path | str,
     *,
@@ -261,6 +329,7 @@ def harvest_storyatom_usage(
         )
         calls_out.append(call)
         summary["harvested"] += 1
+        _record_storyatom_billing_row(raw, identity=identity, stage=stage)
 
     # Copy usage snapshot into reports for testbed field inventory.
     reports = root / "reports"
