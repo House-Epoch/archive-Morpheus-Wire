@@ -1176,7 +1176,10 @@ def resolve_direct_entity_state_upload(
         for age in list(getattr(graph, "ages", None) or []):
             if str(getattr(age, "cast_id", "") or "") != entity_id:
                 continue
-            if age_part and not _age_key_matches(age, age_part):
+            # A bare (age-less) tag targets the default age only. Matching it
+            # against every age would resolve one age's canonical path for a
+            # state id that may exist under several ages.
+            if not _age_key_matches(age, age_part):
                 continue
             for state in list(getattr(age, "states", None) or []):
                 if str(getattr(state, "state_id", "") or "") != state_part:
@@ -1192,12 +1195,13 @@ def resolve_direct_entity_state_upload(
                 )
                 label = str(getattr(state, "label", "") or state_part).strip() or state_part
                 return rel, f"{name} — {label}"
-        # Legacy flat states (no first-class age nodes).
+        # Legacy flat states (no first-class age nodes). A bare tag matches
+        # default/age-less rows only, mirroring the attach-side stamping.
         for state in list(getattr(cast, "states", None) or []):
             if str(getattr(state, "state_id", "") or "") != state_part:
                 continue
             row = state.model_dump(mode="json") if hasattr(state, "model_dump") else dict(state)
-            if age_part and not _state_row_age_matches(row, age_part):
+            if not _state_row_age_matches(row, age_part):
                 continue
             state_age = str(row.get("age_id") or "").strip() or "default"
             rel = cast_state_variant_rel(
@@ -1278,8 +1282,13 @@ def attach_direct_entity_state_image(
             return None
         ages = []
         for age in list(getattr(graph, "ages", None) or []):
-            if str(getattr(age, "cast_id", "") or "") != entity_id or (
-                age_part and not _age_key_matches(age, age_part)
+            # Stamp only the age the tag addresses (default age for bare
+            # tags). Stamping every age that happens to share the state id
+            # would attach one age's artifact path to the other ages' state
+            # records — wrong media on their cards and wrong per-state
+            # reference bookkeeping downstream.
+            if str(getattr(age, "cast_id", "") or "") != entity_id or not _age_key_matches(
+                age, age_part
             ):
                 ages.append(age)
                 continue
@@ -1296,8 +1305,8 @@ def attach_direct_entity_state_image(
         cast_node = graph.cast[cast_index]
         cast_payload = cast_node.model_dump(mode="json")
         for row in cast_payload.get("states") or []:
-            if str(row.get("state_id") or "") == state_part and (
-                not age_part or _state_row_age_matches(row, age_part) or row.get("age_id") == age_part
+            if str(row.get("state_id") or "") == state_part and _state_row_age_matches(
+                row, age_part
             ):
                 changed = _append_ref(row) or changed
         if not changed:

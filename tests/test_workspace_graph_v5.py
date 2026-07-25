@@ -117,6 +117,78 @@ def test_direct_entity_uploads_persist_in_native_graph_and_read_model(tmp_path: 
     assert projected["locations"]["loc_atrium"]["primary_image_path"] == "locations/primary/loc_atrium.png"
 
 
+def test_state_upload_targets_only_the_addressed_age(tmp_path: Path) -> None:
+    from pipeline.graph.v5.models import CastAgeNode, EntityState
+    from web.workspace_graph_v5 import (
+        attach_direct_entity_state_image,
+        resolve_direct_entity_state_upload,
+    )
+
+    graph = _write_direct_graph(tmp_path)
+    cast = graph.cast[0].model_copy(
+        update={
+            "states": [
+                EntityState(state_id="on_duty", age_id="age_young"),
+                EntityState(state_id="on_duty", age_id="age_old"),
+            ],
+        }
+    )
+    updated = graph.model_copy(
+        update={
+            "cast": [cast],
+            "ages": [
+                CastAgeNode(
+                    age_id="age_young",
+                    cast_id="cast_nova",
+                    source_age_id="age_young",
+                    states=[EntityState(state_id="on_duty", age_id="age_young")],
+                ),
+                CastAgeNode(
+                    age_id="age_old",
+                    cast_id="cast_nova",
+                    source_age_id="age_old",
+                    states=[EntityState(state_id="on_duty", age_id="age_old")],
+                ),
+            ],
+        }
+    )
+    graph_path = tmp_path / "graph" / "narrative_graph.v5.json"
+    graph_path.write_text(
+        stamp_content_hash(NarrativeGraphV5.model_validate(updated)).model_dump_json(indent=2),
+        encoding="utf-8",
+    )
+
+    resolved = resolve_direct_entity_state_upload(tmp_path, "cast", "cast_nova", "age_old:on_duty")
+    assert resolved is not None
+    rel, _label = resolved
+    assert rel == "cast/variants/cast_nova_age_old_on_duty.png"
+
+    attached = attach_direct_entity_state_image(
+        tmp_path, "cast", "cast_nova", "age_old:on_duty", rel
+    )
+    assert attached is not None
+
+    saved = load_graph_v5(tmp_path)
+    ages = {item["age_id"]: item for item in saved["ages"]}
+    assert ages["age_old"]["states"][0]["reference_artifact_ids"] == [rel]
+    # The sibling age sharing the state id must stay untouched: stamping it
+    # would show age_old's artifact on age_young's card and corrupt the
+    # per-state reference bookkeeping.
+    assert ages["age_young"]["states"][0]["reference_artifact_ids"] == []
+    mirror = {
+        (state["age_id"], state["state_id"]): state for state in saved["cast"][0]["states"]
+    }
+    assert mirror[("age_old", "on_duty")]["reference_artifact_ids"] == [rel]
+    assert mirror[("age_young", "on_duty")]["reference_artifact_ids"] == []
+
+    # A bare (age-less) tag addresses the default age only — it must not
+    # resolve to (or stamp) a named age's slot.
+    assert resolve_direct_entity_state_upload(tmp_path, "cast", "cast_nova", "on_duty") is None
+    assert (
+        attach_direct_entity_state_image(tmp_path, "cast", "cast_nova", "on_duty", rel) is None
+    )
+
+
 def test_direct_graph_projects_authored_facts_and_preserves_legacy_media(tmp_path: Path) -> None:
     _write_direct_graph(tmp_path)
     legacy_path = tmp_path / "graph" / "narrative_graph.json"

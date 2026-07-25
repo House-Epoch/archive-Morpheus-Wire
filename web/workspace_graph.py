@@ -618,8 +618,12 @@ def attach_entity_state_image(
 
     The upload was written to the state's canonical variant path, so the
     reference renderer skips it and generates only the states the user did
-    not supply. Mirrors ``attach_entity_image``'s invalidation semantics for
-    user uploads (dirty from phase 5, keep the reference-stage approvals).
+    not supply. Invalidation matches ``attach_entity_image``'s locked-upload
+    branch (``is_locked_upload``): dirty from phase 5 and clear only the
+    script/timeline/video approvals — ``preAssetsApprovedAt`` and
+    ``referencesApprovedAt`` are deliberately kept so an upload made during
+    the reference-upload park (or reference review) never re-parks the
+    project behind gates the user already passed.
     """
     rel_path = target_path.relative_to(project_dir).as_posix()
     is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
