@@ -345,6 +345,90 @@ def test_bridge_list_projects_does_not_touch_unchanged_rows(tmp_path: Path) -> N
     assert "touches" not in calls
 
 
+def test_bridge_list_projects_prefers_row_checkpoint_over_stale_replica(tmp_path: Path) -> None:
+    """A web pod whose replica trails the worker must not report the old phase.
+
+    Live incident: the dashboard showed generating_assets / 30% for ~10h while
+    user_projects already carried entity_review / 42% (written by the worker
+    pod). The disk derivation below is that pod's stale replica; the row is the
+    authoritative checkpoint, so the response must follow the row.
+    """
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    row = {
+        "id": "project_1",
+        "name": "Project One",
+        "status": "entity_review",
+        "progress": 42,
+        "current_gate": "entities",
+    }
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(_owner_user_id: str, _project_id: str, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "generating_assets",
+            "progress": 30,
+            "currentGate": None,
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert summary["status"] == "entity_review"
+    assert summary["progress"] == 42
+    assert summary["currentGate"] == "entities"
+
+
+def test_bridge_list_projects_keeps_replica_when_it_leads_the_row(tmp_path: Path) -> None:
+    """The override is one-directional: a fresher replica still wins, so a
+    lagging row cannot drag a project's visible progress backwards."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    row = {"id": "project_1", "name": "Project One", "status": "onboarding", "progress": 2}
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(_owner_user_id: str, _project_id: str, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "skeleton_review",
+            "progress": 20,
+            "currentGate": "skeleton",
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert summary["status"] == "skeleton_review"
+    assert summary["progress"] == 20
+
+
 def test_bridge_list_projects_bounds_hydration_concurrency(tmp_path: Path) -> None:
     import dataclasses
 

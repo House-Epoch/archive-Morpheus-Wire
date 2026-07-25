@@ -549,6 +549,21 @@ async def bridge_list_projects(
             row_cover = row.get("cover_image_url")
             if isinstance(row_cover, str) and row_cover.strip() and "v=remote" not in row_cover:
                 summary["coverImageUrl"] = row_cover.strip()
+        # The disk derivation above reads THIS pod's replica of the project. On
+        # multi-pod deploys the worker runs the phases, so a replica that never
+        # hydrated past an early phase keeps reporting that phase forever while
+        # the row already carries the worker's checkpoint -- live-observed as a
+        # dashboard stuck on "generating_assets / 30%" for ~10h against a row
+        # reading entity_review / 42%. _summary_checkpoint_patch already refuses
+        # to write a derived regression back to the row for exactly this reason;
+        # apply the same rule to the response so the customer-facing status
+        # never trails the authoritative checkpoint.
+        if _int_value(row.get("progress")) > _int_value(summary.get("progress")):
+            summary["status"] = row.get("status") or summary.get("status")
+            summary["progress"] = _int_value(row.get("progress"))
+            summary["currentGate"] = row.get("current_gate") or deps.current_gate_for_status(
+                str(row.get("status") or "")
+            )
         summaries.append(summary)
         if project_dir.exists() and project_dir.is_dir():
             # Never persist a checkpoint derived from a tree we know is stale.

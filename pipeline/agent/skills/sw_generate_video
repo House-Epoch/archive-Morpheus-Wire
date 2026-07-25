@@ -13,11 +13,22 @@ HTTP_TIMEOUT_S = float(os.environ.get("MORPHEUSWIRE_VIDEO_HTTP_TIMEOUT") or os.e
 
 
 def _usage_job_headers() -> dict:
-    """Forward the worker-planted usage_job id so sidecar cost rows roll up
-    under the pipeline run (see core.usage_tracking.usage_job_forward_headers;
+    """Headers every /internal/* call from this script needs.
+
+    Forwards the worker-planted usage_job id so sidecar cost rows roll up under
+    the pipeline run, and the deployment-scoped internal shared secret that
+    web.sidecar_app._internal_shared_secret_guard requires on hosted
+    deployments -- without it every generation here 401s and the caller
+    silently falls back (see core.usage_tracking.usage_job_forward_headers;
     inlined here to keep this script dependency-free)."""
+    headers: dict = {}
     job_id = os.environ.get("MORPHEUSWIRE_CURRENT_USAGE_JOB_ID", "").strip()
-    return {"X-MorpheusWire-Usage-Job-Id": job_id} if job_id else {}
+    if job_id:
+        headers["X-MorpheusWire-Usage-Job-Id"] = job_id
+    internal_secret = os.environ.get("MORPHEUSWIRE_INTERNAL_SHARED_SECRET", "").strip()
+    if internal_secret:
+        headers["X-MorpheusWire-Internal-Secret"] = internal_secret
+    return headers
 
 
 def _emit_marker(marker_type: str, **fields: object) -> None:
