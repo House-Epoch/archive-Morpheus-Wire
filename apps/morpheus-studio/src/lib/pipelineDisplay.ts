@@ -7,7 +7,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   onboarding: 'Project Setup',
   skeleton_review: 'Outline Approval',
   generating_assets: 'Outline & Spatial Scene Plan',
-  entity_review: 'Entity Approval',
+  entity_review: 'Reference Upload',
   generating_references: 'Rendering Entity References',
   reference_review: 'Reference Approval',
   generating_script: 'Writing Script',
@@ -31,7 +31,7 @@ export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
   skeleton: 'Outline Approval',
-  entity_review: 'Entity Approval',
+  entity_review: 'Reference Upload',
   references: 'Reference Approval',
   script: 'Script Approval',
   timeline: 'Timeline Approval',

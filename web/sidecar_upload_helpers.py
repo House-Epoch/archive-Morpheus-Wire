@@ -86,6 +86,29 @@ def remove_stale_entity_image_files(
     return removed
 
 
+def _write_upload_png(target: Path, raw_bytes: bytes) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with Image.open(BytesIO(raw_bytes)) as source:
+            if getattr(source, "is_animated", False):
+                source.seek(0)
+            image = ImageOps.exif_transpose(source)
+            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if has_alpha else "RGB")
+            image.save(target, format="PNG", optimize=True)
+    except (
+        UnidentifiedImageError,
+        # Pillow's pixel-count bomb guard subclasses Exception directly, so
+        # without this an absurd-dimension image escapes as a 500 instead of
+        # the 415 every other undecodable upload gets.
+        Image.DecompressionBombError,
+        OSError,
+        ValueError,
+    ) as exc:
+        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
+
+
 def save_entity_upload_as_png(
     project_dir: Path,
     entity_id: str,
@@ -98,24 +121,13 @@ def save_entity_upload_as_png(
         raise HTTPException(status_code=400, detail="Uploaded image is empty")
 
     target = entity_upload_path(project_dir, entity_id, entity_type, ".png")
-    target.parent.mkdir(parents=True, exist_ok=True)
     stale_rel_paths = [
         rel
         for rel in entity_image_candidate_rels(entity_type, entity_id)
         if rel != target.relative_to(project_dir).as_posix()
     ]
 
-    try:
-        with Image.open(BytesIO(raw_bytes)) as source:
-            if getattr(source, "is_animated", False):
-                source.seek(0)
-            image = ImageOps.exif_transpose(source)
-            has_alpha = image.mode in {"RGBA", "LA"} or "transparency" in image.info
-            if image.mode not in {"RGB", "RGBA"}:
-                image = image.convert("RGBA" if has_alpha else "RGB")
-            image.save(target, format="PNG", optimize=True)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
+    _write_upload_png(target, raw_bytes)
 
     remove_stale_entity_image_files(
         project_dir,
@@ -125,6 +137,27 @@ def save_entity_upload_as_png(
         log_exception=log_exception,
     )
     return target, stale_rel_paths
+
+
+def save_entity_state_upload_as_png(
+    project_dir: Path,
+    rel_path: str,
+    raw_bytes: bytes,
+) -> Path:
+    """Normalize an uploaded per-state reference to PNG at its canonical path.
+
+    ``rel_path`` must already be the renderer's canonical variant path for the
+    targeted entity state (resolved from the graph), so the reference render
+    skips it instead of regenerating over it.
+    """
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty")
+    normalized = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
+    if not normalized or ".." in normalized.split("/"):
+        raise HTTPException(status_code=400, detail="Invalid upload target path")
+    target = project_dir / normalized
+    _write_upload_png(target, raw_bytes)
+    return target
 
 
 def save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:

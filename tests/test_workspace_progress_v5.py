@@ -148,11 +148,32 @@ def test_status_ladder_walks_the_six_gates() -> None:
         (_graph(scenes=False), "onboarding"),
         (_graph(), "skeleton_review"),
         (_graph(gates={"outline": "approved"}), "generating_assets"),
-        # Stage 2: spatial ready → reference rendering without entity_review park.
-        (_graph(gates={"outline": "approved"}, spatial_built=True), "generating_references"),
+        # Spatial ready → park at the reference-upload window (entity gate)
+        # so the operator can drop their own references first.
+        (_graph(gates={"outline": "approved"}, spatial_built=True), "entity_review"),
+        (
+            _graph(
+                gates={"outline": "approved", "entity": "approved"},
+                spatial_built=True,
+            ),
+            "generating_references",
+        ),
         (
             _graph(
                 gates={"outline": "approved"},
+                spatial_built=True,
+                references_rendered=True,
+            ),
+            # references_rendered can flip true from base-only uploads while
+            # cast ages/state variants still need generating, so the park
+            # holds until the entity gate is approved — jumping ahead to
+            # reference_review would let that approval imply the entity gate
+            # and start scripting without ever running reference_build.
+            "entity_review",
+        ),
+        (
+            _graph(
+                gates={"outline": "approved", "entity": "approved"},
                 spatial_built=True,
                 references_rendered=True,
             ),
@@ -390,9 +411,13 @@ def test_next_operation_follows_gate_ladder() -> None:
         "preproduction_build",
         3,
     )
-    # Stage 2 auto-chain: spatial ready → reference_build without entity gate.
+    # Spatial ready parks at the reference-upload window: nothing schedules
+    # until the entity gate is approved.
     assert ensemble_next_operation(
         _graph(gates={"outline": "approved"}, spatial_built=True), {}
+    ) is None
+    assert ensemble_next_operation(
+        _graph(gates={"outline": "approved", "entity": "approved"}, spatial_built=True), {}
     ) == ("reference_build", 4)
     assert ensemble_next_operation(
         _graph(

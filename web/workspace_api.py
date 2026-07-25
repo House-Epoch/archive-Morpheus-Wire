@@ -205,6 +205,7 @@ from web.workspace_assets import (
 )
 from web.workspace_graph import (
     attach_entity_image,
+    attach_entity_state_image,
     clear_review_entity_changes,
     create_graph_node,
     delete_graph_node,

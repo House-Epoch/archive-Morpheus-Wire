@@ -19,6 +19,9 @@ def _client_for(
     patched: list[tuple[str, str, dict[str, Any], str]] | None = None,
     deleted: list[tuple[str, str, str]] | None = None,
     saved_uploads: list[tuple[str, str, bytes]] | None = None,
+    saved_state_uploads: list[tuple[str, bytes]] | None = None,
+    state_attached: list[dict[str, Any]] | None = None,
+    state_targets: dict[tuple[str, str, str], tuple[str, str]] | None = None,
     attached: list[dict[str, Any]] | None = None,
     synced_assets: list[str] | None = None,
     deleted_assets: list[list[str]] | None = None,
@@ -103,6 +106,45 @@ def _client_for(
                 }
             )
 
+    def resolve_entity_state_upload(
+        _project_dir: Path,
+        entity_type: str,
+        entity_id: str,
+        state_tag: str,
+    ) -> tuple[str, str] | None:
+        return (state_targets or {}).get((entity_type, entity_id, state_tag))
+
+    def save_entity_state_upload_as_png(
+        _project_dir: Path,
+        rel_path: str,
+        raw_bytes: bytes,
+    ) -> Path:
+        if saved_state_uploads is not None:
+            saved_state_uploads.append((rel_path, raw_bytes))
+        target = project_dir / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(raw_bytes)
+        return target
+
+    def attach_entity_state_image(
+        _project_dir: Path,
+        entity_type: str,
+        entity_id: str,
+        state_tag: str,
+        target: Path,
+        **kwargs: Any,
+    ) -> None:
+        if state_attached is not None:
+            state_attached.append(
+                {
+                    "entity_type": entity_type,
+                    "entity_id": entity_id,
+                    "state_tag": state_tag,
+                    "target": target.relative_to(project_dir).as_posix(),
+                    **kwargs,
+                }
+            )
+
     async def sync_project_asset(_project_dir: Path, rel_path: str | Path) -> dict[str, Any]:
         if synced_assets is not None:
             synced_assets.append(Path(rel_path).as_posix())
@@ -158,7 +200,10 @@ def _client_for(
                 patch_graph_node=patch_graph_node,
                 delete_graph_node=delete_graph_node,
                 save_entity_upload_as_png=save_entity_upload_as_png,
+                save_entity_state_upload_as_png=save_entity_state_upload_as_png,
+                resolve_entity_state_upload=resolve_entity_state_upload,
                 attach_entity_image=attach_entity_image,
+                attach_entity_state_image=attach_entity_state_image,
                 sync_project_asset_if_needed=sync_project_asset,
                 delete_stale_project_assets_if_needed=delete_stale_project_assets,
                 queue_execution_enabled=lambda: queue_enabled,
@@ -344,3 +389,116 @@ def test_entity_upload_tags_syncs_attaches_and_cancels_downstream_queue_jobs(
         )
     ]
     assert side_effects == [("context", None), ("catchup", "project-a")]
+
+
+def test_entity_state_upload_targets_variant_path_and_state_attach(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    tagged: list[tuple[str, str, bool]] = []
+    monkeypatch.setitem(
+        sys.modules,
+        "media.image_tagger",
+        SimpleNamespace(
+            tag_image=lambda target, label, _project_dir, *, force: tagged.append(
+                (Path(target).name, label, force)
+            )
+        ),
+    )
+    saved_state_uploads: list[tuple[str, bytes]] = []
+    state_attached: list[dict[str, Any]] = []
+    attached: list[dict[str, Any]] = []
+    synced_assets: list[str] = []
+
+    response = _client_for(
+        tmp_path / "project-a",
+        saved_state_uploads=saved_state_uploads,
+        state_attached=state_attached,
+        attached=attached,
+        synced_assets=synced_assets,
+        state_targets={
+            ("cast", "cast_nova", "age_old:on_duty"): (
+                "cast/variants/cast_nova_age_old_on_duty.png",
+                "Nova — On Duty",
+            )
+        },
+    ).post(
+        "/api/projects/project-a/entities/cast_nova/upload",
+        data={"state_tag": "age_old:on_duty"},
+        files={"image": ("nova.jpg", b"state-bytes", "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "imageUrl": "/api/project/file/cast/variants/cast_nova_age_old_on_duty.png",
+        "cancelledJobs": [],
+    }
+    assert saved_state_uploads == [("cast/variants/cast_nova_age_old_on_duty.png", b"state-bytes")]
+    assert state_attached == [
+        {
+            "entity_type": "cast",
+            "entity_id": "cast_nova",
+            "state_tag": "age_old:on_duty",
+            "target": "cast/variants/cast_nova_age_old_on_duty.png",
+            "modified_by": "ui_upload",
+        }
+    ]
+    # Base attach must not run for a per-state upload.
+    assert attached == []
+    assert tagged == [("cast_nova_age_old_on_duty.png", "Nova — On Duty", True)]
+    assert synced_assets == ["cast/variants/cast_nova_age_old_on_duty.png"]
+
+
+def test_entity_state_upload_unknown_state_is_404(tmp_path: Path) -> None:
+    response = _client_for(tmp_path / "project-a").post(
+        "/api/projects/project-a/entities/cast_nova/upload",
+        data={"state_tag": "age_old:missing"},
+        files={"image": ("nova.jpg", b"state-bytes", "image/jpeg")},
+    )
+    assert response.status_code == 404
+
+
+def test_cast_variant_row_upload_routes_to_parent_state(
+    tmp_path: Path,
+    monkeypatch: Any,
+) -> None:
+    monkeypatch.setitem(
+        sys.modules,
+        "media.image_tagger",
+        SimpleNamespace(tag_image=lambda *args, **kwargs: None),
+    )
+    state_attached: list[dict[str, Any]] = []
+    response = _client_for(
+        tmp_path / "project-a",
+        entities={
+            "cast_nova": {"id": "cast_nova", "type": "cast", "name": "Nova"},
+            "cast_nova:on_duty": {
+                "id": "cast_nova:on_duty",
+                "type": "cast_variant",
+                "name": "Nova (On Duty)",
+                "parentId": "cast_nova",
+                "tag": "on_duty",
+            },
+        },
+        state_attached=state_attached,
+        state_targets={
+            ("cast", "cast_nova", "on_duty"): (
+                "cast/variants/cast_nova_on_duty.png",
+                "Nova — On Duty",
+            )
+        },
+    ).post(
+        "/api/projects/project-a/entities/cast_nova:on_duty/upload",
+        files={"image": ("nova.jpg", b"variant-bytes", "image/jpeg")},
+    )
+
+    assert response.status_code == 200
+    assert state_attached == [
+        {
+            "entity_type": "cast",
+            "entity_id": "cast_nova",
+            "state_tag": "on_duty",
+            "target": "cast/variants/cast_nova_on_duty.png",
+            "modified_by": "ui_upload",
+        }
+    ]

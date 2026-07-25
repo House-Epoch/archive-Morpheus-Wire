@@ -1554,71 +1554,6 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
     }
 
 
-async def _auto_chain_stage2_reference_build(
-    persistence: Any,
-    *,
-    project_id: str,
-    project_dir: Path,
-    parent_job: dict[str, Any] | None = None,
-) -> None:
-    """Queue ``reference_build`` after successful ``preproduction_build``.
-
-    Northstar Stage 2 is spatial + reference images with a single human wait
-    after references. The legacy ``entity_review`` park is skipped; we soft-
-    stamp ``preAssetsApprovedAt`` when a workspace approvals file exists and
-    enqueue the render job immediately.
-    """
-    parent = parent_job if isinstance(parent_job, dict) else {}
-    owner_user_id = str(parent.get("owner_user_id") or "").strip() or None
-    owner_email = str(parent.get("owner_email") or "").strip() or None
-    # Soft entity stamp for older clients / approval ladders that still look
-    # for preAssetsApprovedAt (not a blocking human gate).
-    try:
-        from web.workspace_state import load_workspace_state, save_workspace_state
-
-        state = load_workspace_state(project_dir)
-        approvals = dict(state.get("approvals") or {})
-        if not str(approvals.get("preAssetsApprovedAt") or "").strip():
-            approvals["preAssetsApprovedAt"] = _utc_iso()
-            state["approvals"] = approvals
-            save_workspace_state(project_dir, state)
-    except Exception as stamp_exc:  # noqa: BLE001
-        log_event(
-            LOGGER,
-            logging.WARNING,
-            "worker_stage2_soft_entity_stamp_failed",
-            project_id=project_id,
-            error_type=type(stamp_exc).__name__,
-            error=str(stamp_exc)[:200],
-        )
-    payload = {
-        "phaseNumbers": [4],
-        "worker_origin": WORKER_ORIGIN,
-        "auto_chained_from": "preproduction_build",
-        "stage2_single_wait": True,
-    }
-    await persistence.update_pipeline_job(
-        project_id=project_id,
-        job_key="reference_build",
-        status="queued",
-        progress=0,
-        message="Stage 2 auto-chain: rendering cast, prop, and location references",
-        active_phase=4,
-        target_phase=4,
-        payload=payload,
-        worker_name=None,
-        owner_user_id=owner_user_id,
-        owner_email=owner_email,
-    )
-    log_event(
-        LOGGER,
-        logging.INFO,
-        "worker_stage2_reference_auto_chained",
-        project_id=project_id,
-        job_key="reference_build",
-    )
-
-
 async def _sync_completed_project_listing(
     persistence: Any,
     project_id: str,
@@ -5403,24 +5338,11 @@ async def _run_claimed_job_body(
                     "listing_progress": listing_fields.get("progress"),
                 },
             )
-            # Northstar Stage 2: spatial/preproduction auto-chains into
-            # reference renders — no human park at entity_review.
-            if str(job_key or "").strip() in {"preproduction_build"}:
-                try:
-                    await _auto_chain_stage2_reference_build(
-                        persistence,
-                        project_id=project_id,
-                        project_dir=project_dir,
-                        parent_job=job,
-                    )
-                except Exception as chain_exc:  # noqa: BLE001
-                    log_exception(
-                        LOGGER,
-                        "worker_stage2_reference_auto_chain_failed",
-                        chain_exc,
-                        project_id=project_id,
-                        job_key=job_key,
-                    )
+            # A completed preproduction_build intentionally does NOT chain
+            # into reference_build here. The pipeline parks at entity_review
+            # (the reference-upload window) so the operator can drop their
+            # own cast/prop/location reference images first; approving the
+            # entity gate spawns the render for whatever is still missing.
 
             # Generate Phase Translation Audit PDF report.
             # The DB row write is decoupled from the PDF subprocess: even

@@ -15,9 +15,8 @@ APPROVAL_KEY_BY_GATE = {
 }
 APPROVAL_KEY_BY_GATE.update(
     {
-        # Soft Stage-2 mid key (auto-stamped; not a blocking human park).
-        "entity": "preAssetsApprovedAt",
-        "entity_review": "preAssetsApprovedAt",
+        # The entity rung is the reference-upload park (a real human gate
+        # again). These aliases cover older stored gate strings.
         "pre_asset": "preAssetsApprovedAt",
         "pre_assets": "preAssetsApprovedAt",
         "reference": "referencesApprovedAt",
@@ -26,47 +25,28 @@ APPROVAL_KEY_BY_GATE.update(
 )
 
 APPROVAL_LADDER = tuple(contract.approval_key for contract in GATE_CONTRACTS)
-# Soft Stage-2 mid key (auto-stamped; not a blocking human gate). Kept after
-# outline in the implied cascade so older clients still see a full ladder.
-_LEGACY_ENTITY_KEY = "preAssetsApprovedAt"
 
-
-def _implied_with_soft_entity(*human_keys: str) -> tuple[str, ...]:
-    out: list[str] = []
-    for key in human_keys:
-        out.append(key)
-        if key == "skeletonApprovedAt":
-            out.append(_LEGACY_ENTITY_KEY)
-    return tuple(out)
+def _implied_up_to(key: str) -> tuple[str, ...]:
+    """Ladder prefix through ``key`` — approving a rung implies every rung
+    below it. Derived from APPROVAL_LADDER so inserting a rung in the spec
+    (like the entity reference-upload park) updates every gate here at once.
+    Skeleton maps to its own rung only: it must NOT imply preAssetsApprovedAt,
+    or the reference-upload park would be skipped."""
+    return APPROVAL_LADDER[: APPROVAL_LADDER.index(key) + 1]
 
 
 IMPLIED_APPROVAL_KEYS_BY_GATE = {
-    "skeleton": _implied_with_soft_entity("skeletonApprovedAt"),
-    "entity": _implied_with_soft_entity("skeletonApprovedAt"),
-    "entity_review": _implied_with_soft_entity("skeletonApprovedAt"),
-    "pre_asset": _implied_with_soft_entity("skeletonApprovedAt"),
-    "pre_assets": _implied_with_soft_entity("skeletonApprovedAt"),
-    "reference": _implied_with_soft_entity("skeletonApprovedAt", "referencesApprovedAt"),
-    "references": _implied_with_soft_entity("skeletonApprovedAt", "referencesApprovedAt"),
-    "script": _implied_with_soft_entity(
-        "skeletonApprovedAt", "referencesApprovedAt", "scriptApprovedAt"
-    ),
-    "script_review": _implied_with_soft_entity(
-        "skeletonApprovedAt", "referencesApprovedAt", "scriptApprovedAt"
-    ),
-    "timeline": _implied_with_soft_entity(
-        "skeletonApprovedAt",
-        "referencesApprovedAt",
-        "scriptApprovedAt",
-        "timelineApprovedAt",
-    ),
-    "video": _implied_with_soft_entity(
-        "skeletonApprovedAt",
-        "referencesApprovedAt",
-        "scriptApprovedAt",
-        "timelineApprovedAt",
-        "videoApprovedAt",
-    ),
+    "skeleton": _implied_up_to("skeletonApprovedAt"),
+    "entity": _implied_up_to("preAssetsApprovedAt"),
+    "entity_review": _implied_up_to("preAssetsApprovedAt"),
+    "pre_asset": _implied_up_to("preAssetsApprovedAt"),
+    "pre_assets": _implied_up_to("preAssetsApprovedAt"),
+    "reference": _implied_up_to("referencesApprovedAt"),
+    "references": _implied_up_to("referencesApprovedAt"),
+    "script": _implied_up_to("scriptApprovedAt"),
+    "script_review": _implied_up_to("scriptApprovedAt"),
+    "timeline": _implied_up_to("timelineApprovedAt"),
+    "video": _implied_up_to("videoApprovedAt"),
 }
 
 CURRENT_GATE_BY_APPROVAL_GATE = {
