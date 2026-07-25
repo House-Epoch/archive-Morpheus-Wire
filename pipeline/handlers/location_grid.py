@@ -43,6 +43,10 @@ from media.paths import (
     location_photo_grid_path,
     location_variant_path,
 )
+from pipeline.media_style import (
+    resolve_media_style_prefix,
+    strip_leading_media_style_prefix,
+)
 from pipeline.spatial.location_contract import (
     CARDINAL_2X2,
     CARDINAL_SPECS,
@@ -1908,6 +1912,12 @@ def build_spectrum_grid_prompt(
     density = (prompt_density or location_prompt_density()).strip().lower()
     if density not in {"full", "slim", "skeleton_first"}:
         density = "full"
+    # Accepts either the resolved prefix text or a media_style slug; the
+    # media-style prefix must LEAD the prompt on every image generation.
+    style = resolve_media_style_prefix(None, media_style)
+    # The assembler leads its flat prompt with the same prefix — drop it from
+    # the embedded base so the style envelope appears exactly once, up front.
+    base_prompt = strip_leading_media_style_prefix(base_prompt, style)
 
     # Always retain authored cardinal prose when present (identity anchors).
     # Slim/skeleton_first still omit the full base_prompt to avoid fighting
@@ -1982,6 +1992,7 @@ def build_spectrum_grid_prompt(
                 "materials and domain."
             )
         parts = [
+            style,
             skeleton_note,
             f"Domain/materials (not layout): {base_prompt}",
             f"Compact id form: {text_form}",
@@ -2000,12 +2011,11 @@ def build_spectrum_grid_prompt(
                 "Empty of people. No yellow label glyphs or bottom text strip in final art."
             ),
         ]
-        if media_style:
-            parts.append(media_style)
         return "\n".join(parts)
 
     if use_slim or density == "slim":
         parts = [
+            style,
             (
                 f"Generate a SINGLE 3x3 GRID (nine equal cells, bold dark separators) "
                 f"of this location. Target structure ~{_SS_PHOTO_CANVAS_W}x{_SS_PHOTO_CANVAS_H}."
@@ -2028,12 +2038,11 @@ def build_spectrum_grid_prompt(
                 "Attached skeleton is spatial ground truth — match massing, "
                 "landmark positions, and per-cell camera facing; text is materials/domain only."
             )
-        if media_style:
-            parts.append(media_style)
         return "\n".join(parts)
 
     # full (legacy)
     parts = [
+        style,
         (
             f"Generate a SINGLE 3x3 GRID image (nine equal cells) of this location. "
             f"Target structural layout ~{_SS_PHOTO_CANVAS_W}x{_SS_PHOTO_CANVAS_H} "
@@ -2061,8 +2070,6 @@ def build_spectrum_grid_prompt(
         ),
         "",
     ]
-    if media_style:
-        parts.append(media_style)
     parts.append(
         "All nine panels show the same location with consistent lighting, "
         "time of day, materials, and architectural details, from rotating angles."
@@ -2603,11 +2610,16 @@ def build_spatial_tour_grid_prompt(
     media_style: str = "",
 ) -> str:
     """Northstar spatial-active prompt (Morpheuswire.io.md): 21:9 / 2×3 tour."""
-    style = (media_style or "").strip() or "the approved project style"
-    # Verbatim structure from Morpheuswire.io.md location_reference_handler
-    # ``is spatial active? → yes`` preset prompt.
+    # Accepts either the resolved prefix text or a media_style slug; the
+    # media-style prefix must LEAD the prompt on every image generation.
+    style = resolve_media_style_prefix(None, media_style)
+    # The assembler leads its flat prompt with the same prefix — drop it from
+    # the embedded base so the style envelope appears exactly once, up front.
+    base_prompt = strip_leading_media_style_prefix(base_prompt, style)
+    # Structure from Morpheuswire.io.md location_reference_handler
+    # ``is spatial active? → yes`` preset prompt, led by the style prefix.
     return (
-        f"generate a grid image touring a single location, in {style}. "
+        f"{style} generate a grid image touring a single location. "
         "The grid cells must be coherent view of the same location, the cardinal "
         "directions are to be inferred to create grounding, assume topleft cell is "
         "north and then cycle getting different angles per cell of the same "
@@ -2641,7 +2653,12 @@ def build_spatial_bypass_grid_prompt(
     **21:9 / 2×3 even cells**, six Story Atom view slices (NW/N/NE/SW/S/SE),
     base still + ``grid_guide.png`` as image_input.
     """
-    style = (media_style or "").strip() or "the approved project style"
+    # Accepts either the resolved prefix text or a media_style slug; the
+    # media-style prefix must LEAD the prompt on every image generation.
+    style = resolve_media_style_prefix(None, media_style)
+    # The assembler leads its flat prompt with the same prefix — drop it from
+    # the embedded base so the style envelope appears exactly once, up front.
+    base_prompt = strip_leading_media_style_prefix(base_prompt, style)
     seed = location_seed if isinstance(location_seed, dict) else {}
     name = str(seed.get("name") or location_id or "location").strip()
     tt = str(template_type or "").strip().lower()
@@ -2683,7 +2700,7 @@ def build_spatial_bypass_grid_prompt(
         else "a tour of the exterior of this location"
     )
     return (
-        f"get a image grid showing {space_phrase}, the image style is to be in {style}. "
+        f"{style} get a image grid showing {space_phrase} in that image style. "
         f"grid cells should be {cells}, "
         f"The location is {graph_slice} "
         f"{mandates} "
@@ -2754,7 +2771,14 @@ def build_grid_prompt(
             f"Label '{p.direction}' at {p.label_corner}."
         )
 
+    # Accepts either the resolved prefix text or a media_style slug; the
+    # media-style prefix must LEAD the prompt on every image generation.
+    style = resolve_media_style_prefix(None, media_style)
+    # The assembler leads its flat prompt with the same prefix — drop it from
+    # the embedded base so the style envelope appears exactly once, up front.
+    base_prompt = strip_leading_media_style_prefix(base_prompt, style)
     parts = [
+        style,
         f"Generate a 2x2 grid image showing four directional views of {base_prompt}.",
         _DIRECTIONAL_CONTINUITY_RULE,
         "",
@@ -2772,8 +2796,6 @@ def build_grid_prompt(
         ),
         "",
     ]
-    if media_style:
-        parts.append(media_style)
     parts.append(
         "All four panels show the same location with consistent lighting, "
         "time of day, and architectural details."

@@ -18,6 +18,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from media.paths import cast_variant_path, location_primary_path, prop_image_path
 from pipeline import project_runtime_config
+from pipeline.media_style import resolve_media_style_prefix
 from pipeline.llm.xai_client import DEFAULT_REASONING_MODEL, SyncXAIClient, build_prompt_cache_key
 
 MIN_VALID_SIZE = 10240
@@ -498,7 +499,11 @@ def build_project_cover_summary(
     top_entities = project_cover_entity_candidates(project_dir)[:3]
     project_name = manifest.get("projectName") or onboarding.get("projectName") or project_dir.name
     media_style = onboarding.get("mediaStyle") or "live_clear"
-    media_style_prefix = onboarding.get("mediaStylePrefix") or ""
+    # Fall back to the canonical table when onboarding only carries the slug,
+    # so the cover prompt never loses its leading media-style prefix.
+    media_style_prefix = resolve_media_style_prefix(
+        onboarding.get("mediaStylePrefix") or "", media_style
+    )
 
     outline_excerpt = skeleton_md[:5000].strip()
     creative_excerpt = creative_md.strip()
@@ -1003,7 +1008,9 @@ def generate_project_cover_art(
 
         focus_names = ", ".join(item["name"] for item in top_entities[:3]) or "the core cast and world"
         summary = payload.get("summary", "").strip()
-        media_prefix = payload.get("mediaStylePrefix", "")
+        media_prefix = resolve_media_style_prefix(
+            payload.get("mediaStylePrefix", ""), payload.get("mediaStyle", "")
+        )
         project_name = payload.get("projectName", project_dir.name)
 
         # Northstar (Morpheuswire.io.mmap stage 2 cover): movie-poster composition

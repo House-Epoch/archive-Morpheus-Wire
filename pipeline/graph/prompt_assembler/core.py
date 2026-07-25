@@ -63,39 +63,11 @@ logger = logging.getLogger("graph.prompt_assembler")
 # LOOKUP TABLES
 # ═══════════════════════════════════════════════════════════════════════════════
 
-# Media style → style prefix.
-#
-# IMPORTANT: each prefix is prepended VERBATIM to every frame and video
-# prompt assembled by this module. Scene-content directives (specific
-# lighting direction, color palette, mood words like "moonlight",
-# "crimsons", "beige skin tones", "overhead spotlighting") therefore
-# leak into every frame regardless of the actual scene's lighting plan,
-# location, or time of day — a sunny tea-house scene under
-# `chiaroscuro_live` would have inherited "ambient moonlight"; a
-# day-lit street under `live_clear` would have inherited "overhead
-# spotlighting".
-#
-# These prefixes are now scrubbed of scene-content directives and
-# carry only the post-quality envelope: medium (live action / anime /
-# 3D), film stock / grain, render aesthetic, color-grade contour
-# (high-contrast vs soft, neutral vs warm), and shallow-depth-of-field
-# language. Specific lighting direction, palette colors, skin-tone
-# bias, and time-of-day mood are now driven by the authored frame
-# composition surface: driving shot description, background, position
-# blocks, acting, and camera context.
-MEDIA_STYLE_PREFIX = {
-    "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering. ",
-    "live_retro_grain":   "live action, refined fine-grain vintage analog film emulation. ",
-    "chiaroscuro_live":   "live action, high-contrast cinematic film aesthetic with crushed black levels and a subtle 35mm film grain. ",
-    "chiaroscuro_3d":     "3D computer generated graphic art, unreal-style game-play render, high-contrast aesthetic with crushed black levels. ",
-    "chiaroscuro_anime":  "anime modern, high-fidelity polished 2D digital anime illustration aesthetic, high-contrast rendering. ",
-    "black_ink_anime":    "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
-    "live_soft_light":    "live action, 35mm cinematic film aesthetic with shallow depth of field, gentle film grain, and a vintage studio grade. ",
-    "live_clear":         "live action, modern digital photography aesthetic captured with ultra-sharp clinical resolution and pristine clarity. ",
-    "claymation":         "claymation, handcrafted stop-motion clay animation aesthetic with sculpted plasticine surfaces, subtle thumbprint texture, and miniature practical-set depth. ",
-    "2d_animation":       "2D animation, clean flat-color cel animation aesthetic with confident uniform linework, simple graphic shapes, and smooth painted backgrounds. ",
-    "western_comic":      "western comic, inked comic-book illustration aesthetic with bold variable-weight outlines, expressive hatching, and flat halftone-accented color fills. ",
-}
+# Media style → style prefix. Canonical table lives in pipeline.media_style
+# so every image lane (graph assembler, ensemble runtime, grid builders,
+# cover generator, agent skills) resolves the same prefix text; re-exported
+# here for the existing import surface.
+from pipeline.media_style import MEDIA_STYLE_PREFIX, resolve_media_style_prefix  # noqa: E402
 
 # Media style → kinetic motion physics hint for video lead lines.
 # Injected as a 2-3 word constraint so motion physics survive style_prefix omission in video.
@@ -284,14 +256,14 @@ def _resolve_style_prefix(graph: NarrativeGraph) -> str:
 
     NEVER uses VisualDirection.style_prefix — that field is LLM-authored and
     has historically produced wrong prefixes.
-    """
-    # 1. Onboarding-supplied prefix (authoritative)
-    if graph.project.media_style_prefix:
-        return graph.project.media_style_prefix
 
-    # 2. Lookup from media_style slug
-    media_style = graph.project.media_style or "live_clear"
-    return MEDIA_STYLE_PREFIX.get(media_style, MEDIA_STYLE_PREFIX["live_clear"])
+    Returns stripped prefix text (no trailing space) — join with an explicit
+    separator when leading a prompt.
+    """
+    return resolve_media_style_prefix(
+        graph.project.media_style_prefix,
+        graph.project.media_style,
+    )
 
 
 # A photographic image model can fall back to anime/illustration priors when a
@@ -4273,7 +4245,7 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
         )
 
     parts = [
-        style_prefix + identity_lead
+        f"{style_prefix} {identity_lead}"
     ]
 
     if canonical_parts:
@@ -4301,6 +4273,9 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
         "prompt": " ".join(parts),
         "size": "portrait_9_16",  # canonical schema key — cast composites are always portrait_9_16
         "out_path": cast_age_identity_path(cast_id, requested_age),
+        # Slug for handler routing (live-action upscale decision); the prompt
+        # above already leads with the resolved style prefix.
+        "media_style": graph.project.media_style or "live_clear",
     }
 
 
@@ -4402,7 +4377,7 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     )
 
     parts = [
-        style_prefix + "Cinematic wide establishing shot.",
+        f"{style_prefix} Cinematic wide establishing shot.",
         f"{loc.name}: {canonical_prompt}." if canonical_prompt else f"{loc.name}.",
     ]
     if parent_location_id and parent_location_id in graph.locations:
@@ -4493,6 +4468,9 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         "template_type": template_type,
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
         "out_path": location_primary_path(location_id),
+        # Resolved prefix text — the location grid builders LEAD the final
+        # grid prompt with this verbatim, so it survives the grid wrapping.
+        "media_style": style_prefix,
     }
 
     # Per-cardinal SEMANTIC view text (northfacing/southfacing/eastfacing/
@@ -4638,7 +4616,7 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "
     world_grounding = _reference_world_prompt(graph, "prop", prompt_node)
 
     parts = [
-        style_prefix + f"Detailed product-shot style image of {prop.name}.",
+        f"{style_prefix} Detailed product-shot style image of {prop.name}.",
         f"Active prop state: {state}." if variant is not None else "",
         "Prop details: " + canonical_prompt + "." if canonical_prompt else "",
         "World and period lock: " + world_grounding + ". Use only these world fields as object material and manufacturing constraints." if world_grounding else "",
@@ -4660,6 +4638,8 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "
         "prompt": " ".join(p for p in parts if p),
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
         "out_path": prop_variant_path(prop_id, state) if variant is not None else prop_image_path(prop_id),
+        # Slug for handler routing; the prompt already leads with the prefix.
+        "media_style": graph.project.media_style or "live_clear",
     }
 
 

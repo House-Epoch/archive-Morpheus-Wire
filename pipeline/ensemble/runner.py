@@ -35,6 +35,7 @@ from pipeline.ensemble.contracts import (
     validate_contract,
 )
 from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan, narrative_beat_order
+from pipeline.media_style import resolve_media_style_prefix
 from core.usage_tracking import activate_usage_context
 from observability.api_call_logger import (
     full_pipeline_observability_enabled,
@@ -597,7 +598,12 @@ class EnsemblePipeline:
             scope=scope,
             creativity=creativity,
             media_style=str(self.config.get("mediaStyle") or "live_clear"),
-            media_style_prefix=str(self.config.get("mediaStylePrefix") or ""),
+            # Resolve onboarding prefix → table → live_clear at graph build so
+            # every downstream image prompt lane sees a non-empty prefix.
+            media_style_prefix=resolve_media_style_prefix(
+                str(self.config.get("mediaStylePrefix") or ""),
+                str(self.config.get("mediaStyle") or "live_clear"),
+            ),
             frame_budget=self.config.get("frameBudget", "auto"),
             aspect_ratio=str(self.config.get("aspectRatio") or "16:9"),
             output_size=str(self.config.get("outputSize") or "landscape_16_9"),
