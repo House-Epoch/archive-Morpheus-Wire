@@ -41,6 +41,7 @@ USER_FACING_PROJECT_STATUSES = {
     "script_review",
     "generating_frames",
     "timeline_review",
+    "video_review",
     "generating_video",
     "complete",
 }

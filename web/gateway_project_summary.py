@@ -232,6 +232,7 @@ def current_gate_for_status(status: str) -> str | None:
         "reference_review": "references",
         "script_review": "script",
         "timeline_review": "timeline",
+        "video_review": "video",
     }
     return mapping.get(str(status or "").strip().lower())
 

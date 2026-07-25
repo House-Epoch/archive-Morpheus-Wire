@@ -32,6 +32,7 @@ STATUS_PROGRESS = {
     "generating_frames": 70,
     "timeline_review": 75,
     "generating_video": 85,
+    "video_review": 92,
     "complete": 100,
 }
 
@@ -47,6 +48,7 @@ STATUS_MESSAGES = {
     "generating_frames": "Rendering Story Atom frame images...",
     "timeline_review": "Frame images ready for review.",
     "generating_video": "Rendering video clips...",
+    "video_review": "Video ready for review.",
     "complete": "Production complete.",
 }
 
@@ -63,6 +65,7 @@ STATUS_ACTIVE_PHASE = {
     "generating_frames": 5,
     "timeline_review": 5,
     "generating_video": 6,
+    "video_review": 6,
     "complete": 7,
 }
 
@@ -208,7 +211,7 @@ _LANE_CEILING = {
     "generating_references": STATUS_PROGRESS["reference_review"],
     "generating_script": STATUS_PROGRESS["script_review"],
     "generating_frames": STATUS_PROGRESS["timeline_review"],
-    "generating_video": STATUS_PROGRESS["complete"],
+    "generating_video": STATUS_PROGRESS["video_review"],
 }
 
 
@@ -388,6 +391,13 @@ def ensemble_phase_status(
         status = "timeline_review"
     elif not (facts["clips_done"] if renders_video else facts["pages_done"]):
         status = "generating_video"
+    elif not approved("video"):
+        # Fifth and final human rung. spec.py has always declared this contract
+        # (stop_status="video_review", continue_operation="export"), but the
+        # ladder jumped straight to complete, so export shipped without the
+        # approval the northstar requires -- and the Studio already renders a
+        # status the backend could not emit.
+        status = "video_review"
     else:
         status = "complete"
     return status, ensemble_stage_progress(graph, status)[0]
@@ -461,6 +471,8 @@ def ensemble_next_operation(
         facts["clips_done"] if renders_video else facts["pages_done"]
     ):
         return ("video_generation", 6)
+    if approved("video"):
+        return ("export", 7)
     return None
 
 
