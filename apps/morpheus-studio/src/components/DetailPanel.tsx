@@ -649,9 +649,37 @@ export function DetailPanel() {
     }
   };
 
-  const handleImageUpload = async (entityId: string, file: File) => {
+  // Upload refs are either a bare entity id (base reference) or
+  // "{entityId}::{stateTag}" for a drop on one specific state card.
+  const splitUploadRef = (ref: string): { entityId: string; stateTag: string | null } => {
+    const separator = ref.indexOf('::');
+    if (separator === -1) return { entityId: ref, stateTag: null };
+    return { entityId: ref.slice(0, separator), stateTag: ref.slice(separator + 2) || null };
+  };
+
+  const handleImageUpload = async (uploadRef: string, file: File) => {
+    const { entityId, stateTag } = splitUploadRef(uploadRef);
     if (!currentProject) {
       uploadEntityImage(entityId, URL.createObjectURL(file));
+      return;
+    }
+    if (stateTag) {
+      try {
+        await API.entities.uploadImage(currentProject.id, entityId, file, undefined, stateTag);
+        // The uploaded image belongs to one state card, not the base
+        // portrait — refresh the entity so its stateVariants pick up the
+        // new variant imageUrl.
+        const fresh = await API.entities.get(currentProject.id, entityId);
+        updateEntity(entityId, { stateVariants: fresh.stateVariants, status: fresh.status });
+      } catch (error) {
+        console.error('Failed to upload entity state reference:', error);
+        toast.error('State reference upload failed', {
+          description:
+            error instanceof Error
+              ? `${error.message} — the state card remains uncommitted until you retry.`
+              : 'The state card remains uncommitted until you retry.',
+        });
+      }
       return;
     }
     updateEntity(entityId, { status: 'generating' });
@@ -826,7 +854,10 @@ export function DetailPanel() {
     cardClickIndex = 0,
   ) => {
     const isSelected = isItemSelected(entity.id);
-    const isDragOver = dragState.isDragging && dragState.entityId === entity.id;
+    // Per-state cards upload against "{entityId}::{tag}" so the drop lands on
+    // that state's canonical variant slot instead of the base reference.
+    const uploadRef = variantOverride ? `${entity.id}::${variantOverride.tag}` : entity.id;
+    const isDragOver = dragState.isDragging && dragState.entityId === uploadRef;
     const isCastEntity = entity.type === 'cast';
     const isWideEntity = entity.type === 'location';
     const variantLabel = variantOverride
@@ -887,20 +918,20 @@ export function DetailPanel() {
           cursor: 'pointer',
           position: 'relative',
         }}
-        onDragOver={(e) => handleDragOver(e, entity.id)}
-        onDragLeave={(e) => handleDragLeave(e, entity.id)}
-        onDrop={(e) => handleDrop(e, entity.id)}
+        onDragOver={(e) => handleDragOver(e, uploadRef)}
+        onDragLeave={(e) => handleDragLeave(e, uploadRef)}
+        onDrop={(e) => handleDrop(e, uploadRef)}
       >
         <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`}>
           {!isObserver && (
             <button
               type="button"
               className="entity-card-upload-btn"
-              data-testid={`entity-dropzone-${entity.id}`}
-              aria-label={`Upload reference image for ${entity.name}`}
+              data-testid={`entity-dropzone-${cardKey}`}
+              aria-label={`Upload reference image for ${displayName}`}
               onClick={(e) => {
                 e.stopPropagation();
-                handleFileSelect(entity.id);
+                handleFileSelect(uploadRef);
               }}
             >
               <Upload size={15} />
@@ -928,7 +959,7 @@ export function DetailPanel() {
               onClick={(e) => {
                 e.stopPropagation();
                 if (isObserver) return;
-                handleFileSelect(entity.id);
+                handleFileSelect(uploadRef);
               }}
             >
               {entity.type === 'cast' && <Users size={30} style={{ color: 'var(--text-muted)' }} />}
@@ -1612,11 +1643,13 @@ export function DetailPanel() {
         // available from the main portrait when explicitly opened.
         const renderCastMemberCard = (member: Entity, index: number) => {
           const baseUrl = member.thumbnailUrl || member.imageUrl || null;
-          const states = referenceUploadWindow
-            ? []
-            : (member.stateVariants || []).filter(
-                (variant) => variant.tag && variant.tag !== 'base',
-              );
+          // The state rail stays visible during the reference-upload window:
+          // each state thumb is a drop target, so the user can supply their
+          // own image per state (base, wardrobe, age...) before the pipeline
+          // auto-generates the ones they skipped.
+          const states = (member.stateVariants || []).filter(
+            (variant) => variant.tag && variant.tag !== 'base',
+          );
           const lightboxItems: LightboxItem[] = [
             {
               id: member.id,
@@ -1795,20 +1828,44 @@ export function DetailPanel() {
                           : variant.status === 'skipped'
                             ? 'Skipped'
                             : 'Pending';
+                      // Drops on a state thumb upload against that state's
+                      // canonical variant slot ("{castId}::{tag}") instead of
+                      // the member's base reference.
+                      const stateUploadRef = `${member.id}::${variant.tag}`;
+                      const isStateDragOver =
+                        dragState.isDragging && dragState.entityId === stateUploadRef;
                       return (
                         <button
                           key={variant.tag}
                           type="button"
                           role="listitem"
-                          className={`cast-card-state-thumb ${variant.imageUrl ? 'has-image' : ''} is-${variant.status}`}
+                          className={`cast-card-state-thumb ${variant.imageUrl ? 'has-image' : ''} is-${variant.status} ${isStateDragOver ? 'is-drag-over' : ''}`}
                           data-testid={`entity-card-${member.id}-${variant.tag}`}
                           data-variant-tag={variant.tag}
                           data-variant-status={variant.status}
-                          title={`${member.name} — ${variant.tag.replace(/_/g, ' ')} (${statusLabel})`}
+                          title={
+                            isObserver
+                              ? `${member.name} — ${variant.tag.replace(/_/g, ' ')} (${statusLabel})`
+                              : `${member.name} — ${variant.tag.replace(/_/g, ' ')} (${statusLabel}). Drop an image here to use your own reference for this state.`
+                          }
                           aria-label={`Preview ${member.name} state ${shortLabel || variant.tag}`}
                           aria-pressed={activeStateTag === variant.tag}
+                          style={
+                            isStateDragOver
+                              ? { outline: '2px dashed var(--accent)', outlineOffset: '-2px', background: 'var(--accent-dim)' }
+                              : undefined
+                          }
+                          onDragOver={(e) => handleDragOver(e, stateUploadRef)}
+                          onDragLeave={(e) => handleDragLeave(e, stateUploadRef)}
+                          onDrop={(e) => handleDrop(e, stateUploadRef)}
                           onClick={(e) => {
                             e.stopPropagation();
+                            // During the reference-upload window an empty
+                            // state thumb doubles as a file-picker target.
+                            if (referenceUploadWindow && !variant.imageUrl && !isObserver) {
+                              handleFileSelect(stateUploadRef);
+                              return;
+                            }
                             setActiveCastStateByMember((previous) => ({
                               ...previous,
                               [member.id]: variant.tag,
@@ -1824,7 +1881,7 @@ export function DetailPanel() {
                             />
                           ) : (
                             <span className="cast-card-state-thumb-empty" aria-hidden>
-                              <Users size={14} />
+                              {referenceUploadWindow && !isObserver ? <Upload size={14} /> : <Users size={14} />}
                             </span>
                           )}
                           <span className="cast-card-state-thumb-label">
@@ -1962,7 +2019,9 @@ export function DetailPanel() {
         }> = [];
         props.forEach((prop) => {
           propStateCards.push({ prop, variant: null });
-          if (referenceUploadWindow) return;
+          // State cards stay visible during the reference-upload window so
+          // the user can drop a reference per prop state; anything left
+          // empty is auto-generated after the entity gate is approved.
           (prop.stateVariants || []).forEach((variant) => {
             if (!variant.tag || variant.tag === 'base') return;
             propStateCards.push({
@@ -2356,10 +2415,12 @@ export function DetailPanel() {
             <Upload size={16} />
           </div>
           <div className="reference-upload-nudge-copy">
-            <span className="reference-upload-nudge-title">Upload base references (optional)</span>
+            <span className="reference-upload-nudge-title">Upload references (optional)</span>
             <p>
-              Blank cards are ready for your cast, location, and prop images. Each committed upload
-              fills its card in place; anything you skip is generated after approval.
+              Drag and drop your own images onto cast, location, and prop cards — drop onto the
+              base portrait or onto any state thumbnail to assign the image to that state. You can
+              drop multiple images for different states; anything you skip is auto-generated when
+              you continue.
             </p>
             <div className="reference-upload-nudge-actions">
               {populatedReferenceUploadTargets.map(({ tab, label, count, Icon }) => (

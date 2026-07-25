@@ -86,25 +86,8 @@ def remove_stale_entity_image_files(
     return removed
 
 
-def save_entity_upload_as_png(
-    project_dir: Path,
-    entity_id: str,
-    entity_type: str,
-    raw_bytes: bytes,
-    *,
-    log_exception: Callable[..., None],
-) -> tuple[Path, list[str]]:
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded image is empty")
-
-    target = entity_upload_path(project_dir, entity_id, entity_type, ".png")
+def _write_upload_png(target: Path, raw_bytes: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
-    stale_rel_paths = [
-        rel
-        for rel in entity_image_candidate_rels(entity_type, entity_id)
-        if rel != target.relative_to(project_dir).as_posix()
-    ]
-
     try:
         with Image.open(BytesIO(raw_bytes)) as source:
             if getattr(source, "is_animated", False):
@@ -117,6 +100,27 @@ def save_entity_upload_as_png(
     except (UnidentifiedImageError, OSError, ValueError) as exc:
         raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
 
+
+def save_entity_upload_as_png(
+    project_dir: Path,
+    entity_id: str,
+    entity_type: str,
+    raw_bytes: bytes,
+    *,
+    log_exception: Callable[..., None],
+) -> tuple[Path, list[str]]:
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty")
+
+    target = entity_upload_path(project_dir, entity_id, entity_type, ".png")
+    stale_rel_paths = [
+        rel
+        for rel in entity_image_candidate_rels(entity_type, entity_id)
+        if rel != target.relative_to(project_dir).as_posix()
+    ]
+
+    _write_upload_png(target, raw_bytes)
+
     remove_stale_entity_image_files(
         project_dir,
         entity_type,
@@ -125,6 +129,27 @@ def save_entity_upload_as_png(
         log_exception=log_exception,
     )
     return target, stale_rel_paths
+
+
+def save_entity_state_upload_as_png(
+    project_dir: Path,
+    rel_path: str,
+    raw_bytes: bytes,
+) -> Path:
+    """Normalize an uploaded per-state reference to PNG at its canonical path.
+
+    ``rel_path`` must already be the renderer's canonical variant path for the
+    targeted entity state (resolved from the graph), so the reference render
+    skips it instead of regenerating over it.
+    """
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded image is empty")
+    normalized = str(rel_path or "").strip().replace("\\", "/").lstrip("/")
+    if not normalized or ".." in normalized.split("/"):
+        raise HTTPException(status_code=400, detail="Invalid upload target path")
+    target = project_dir / normalized
+    _write_upload_png(target, raw_bytes)
+    return target
 
 
 def save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:

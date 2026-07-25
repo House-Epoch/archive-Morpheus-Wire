@@ -175,11 +175,14 @@ AGENT_PIPELINE: tuple[AgentPipelineNode, ...] = (
 
 
 # Human gate ladder matches northstar Stages 1–6:
-#   Stage1 stop outline → Stage2 (spatial + refs, auto-chained) stop references
-#   → Stage3 stop script → Stage4 stop timeline → Stage5/6 stop video.
-# Legacy ``entity`` / ``preAssetsApprovedAt`` remains a soft compatibility key
-# (auto-stamped when Stage 2 continues into reference_build) and is not a
-# blocking human park.
+#   Stage1 stop outline → Stage2 spatial, stop entity (reference upload
+#   window) → reference renders, stop references → Stage3 stop script →
+#   Stage4 stop timeline → Stage5/6 stop video.
+# The ``entity`` rung is the reference-upload park: after spatial lands the
+# pipeline waits so the operator can drop their own cast/prop/location
+# reference images (base or per-state). Continuing renders only the
+# references that are still missing (media_runtime skips artifacts that
+# already exist on disk or are stamped on the graph).
 GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
     GateContinueContract(
         gate="outline",
@@ -195,6 +198,21 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         requires_approved=(),
     ),
     GateContinueContract(
+        gate="entity",
+        # studio_gate matches the stored UI gate string for this park
+        # (WorkflowGate 'entity_review' in Studio / older checkpoint rows).
+        studio_gate="entity_review",
+        approval_key="preAssetsApprovedAt",
+        stop_after="spatial_build",
+        stop_status="entity_review",
+        evidence=("spatial_world", "reference_plan"),
+        # reference_build is a render-only operation: resume_phase must stay
+        # None so DIRECT_PHASE_BY_OPERATION keeps it off the authoring CLI.
+        continue_operation="reference_build",
+        resume_phase=None,
+        requires_approved=("outline",),
+    ),
+    GateContinueContract(
         gate="references",
         studio_gate="references",
         approval_key="referencesApprovedAt",
@@ -203,7 +221,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("cast_references", "prop_references", "location_views"),
         continue_operation="script_generation",
         resume_phase=3,
-        requires_approved=("outline",),
+        requires_approved=("outline", "entity"),
     ),
     GateContinueContract(
         gate="script",
@@ -214,7 +232,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("beats", "compiled_acts", "continuity_evidence"),
         continue_operation="frame_generation",
         resume_phase=4,
-        requires_approved=("outline", "references"),
+        requires_approved=("outline", "entity", "references"),
     ),
     GateContinueContract(
         gate="timeline",
@@ -225,7 +243,7 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("frame_images", "frame_review"),
         continue_operation="video_generation",
         resume_phase=5,
-        requires_approved=("outline", "references", "script"),
+        requires_approved=("outline", "entity", "references", "script"),
     ),
     GateContinueContract(
         gate="video",
@@ -236,12 +254,13 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         evidence=("clips_or_pages", "export_plan"),
         continue_operation="export",
         resume_phase=None,
-        requires_approved=("outline", "references", "script", "timeline"),
+        requires_approved=("outline", "entity", "references", "script", "timeline"),
     ),
 )
 
-# Soft Stage-2 mid key (not in GATE_ORDER). Auto-stamped when spatial is ready
-# and reference_build is enqueued so older clients/checkpoints stay valid.
+# Alias for the entity gate's approval key. Older code paths refer to it as
+# the "pre-assets" stamp; it is now a real human rung again (the reference
+# upload window), not an auto-stamped soft key.
 LEGACY_ENTITY_APPROVAL_KEY = "preAssetsApprovedAt"
 
 GATE_ORDER = tuple(item.gate for item in GATE_CONTRACTS)

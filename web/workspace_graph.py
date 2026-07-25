@@ -18,6 +18,7 @@ from web.workspace_state import (
 from web.workspace_graph_data import load_workspace_graph_data
 from web.workspace_graph_v5 import (
     attach_direct_entity_image,
+    attach_direct_entity_state_image,
     create_direct_entity,
     delete_direct_entity,
     is_direct_graph,
@@ -601,4 +602,52 @@ def attach_entity_image(
             subject_id=entity_id,
             clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
         )
+    return updated
+
+
+def attach_entity_state_image(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    state_tag: str,
+    target_path: Path,
+    *,
+    modified_by: str = "ui_upload",
+) -> dict[str, Any]:
+    """Attach an uploaded reference to one specific entity state (graph-v5 only).
+
+    The upload was written to the state's canonical variant path, so the
+    reference renderer skips it and generates only the states the user did
+    not supply. Mirrors ``attach_entity_image``'s invalidation semantics for
+    user uploads (dirty from phase 5, keep the reference-stage approvals).
+    """
+    rel_path = target_path.relative_to(project_dir).as_posix()
+    is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
+    if not is_direct_graph(load_graph_v5(project_dir)):
+        raise ValueError("Per-state reference uploads require a graph-v5 project")
+    updated = attach_direct_entity_state_image(
+        project_dir,
+        entity_type,
+        entity_id,
+        state_tag,
+        rel_path,
+        reason=(
+            "user_reference_image_uploaded"
+            if is_user_upload
+            else "entity_reference_image_updated"
+        ),
+    )
+    if updated is None:
+        raise KeyError(f"{entity_type}:{entity_id}:{state_tag}")
+    invalidate_workspace_snapshot_cache(project_dir)
+    record_review_entity_change(project_dir, entity_type, entity_id, action="image_updated", image_path=rel_path)
+    mark_pipeline_invalidation(
+        project_dir,
+        5,
+        "user_reference_image_uploaded",
+        source=modified_by,
+        subject_type=entity_type,
+        subject_id=entity_id,
+        clear_approvals=("scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+    )
     return updated

@@ -3,11 +3,12 @@
 The legacy percent/label engine reads REP checkpoints, ``manifest.md`` and the
 v3/v4 graph — none of which exist for direct ensemble projects. This module
 derives workspace status, progress, and the next pipeline operation purely
-from the graph-v5 gate ladder. Northstar Stage 2 is a **single** human wait
-after spatial + reference renders (``outline → references → script →
-timeline → video``). The legacy ``entity`` approval key may still exist for
-compatibility and is auto-implied when spatial is ready / refs start, so
-operators no longer park at ``entity_review``.
+from the graph-v5 gate ladder (``outline → entity → references → script →
+timeline → video``). The ``entity`` rung is the reference-upload park: after
+the spatial build the pipeline waits at ``entity_review`` so the operator can
+drop their own cast/prop/location reference images (base or per-state) before
+continuing — the reference render then generates only whatever is still
+missing (media_runtime skips artifacts already on disk or stamped).
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ STATUS_MESSAGES = {
     "onboarding": "Setting up your project...",
     "skeleton_review": "Story outline ready for review.",
     "generating_assets": "Building spatial world and preparing references...",
-    "entity_review": "Preparing reference rendering...",  # legacy alias; not a park
+    "entity_review": "Upload your own reference images, or continue to auto-generate the missing ones.",
     "generating_references": "Rendering cast, prop, and location references...",
     "reference_review": "References ready for review.",
     "generating_script": "Authoring scene beats...",
@@ -75,16 +76,18 @@ STATUS_ACTIVE_PHASE = {
 
 def _gate_approved(graph: dict[str, Any], approvals: dict[str, Any], gate: str) -> bool:
     """A gate counts approved via the graph ledger OR the Studio approval
-    ladder (higher approvals imply lower ones, matching the legacy cascade)."""
+    ladder. Higher approvals imply lower ones on BOTH sources (monotone
+    cascade): a graph whose references gate is approved must never re-park at
+    the entity rung that was added below it."""
     gates = {
         str(item.get("name") or ""): str(item.get("status") or "")
         for item in (graph.get("project") or {}).get("gates") or []
     }
-    if gates.get(gate) == "approved":
-        return True
     ordered = [name for name, _ in GATE_APPROVAL_KEYS]
     keys = dict(GATE_APPROVAL_KEYS)
     for name in ordered[ordered.index(gate):]:
+        if gates.get(name) == "approved":
+            return True
         if str(approvals.get(keys[name]) or "").strip():
             return True
     return False
@@ -396,9 +399,16 @@ def ensemble_phase_status(
     elif not facts["spatial_ready"]:
         # Stage 2 in flight: spatial world (or degrade) not yet stamped.
         status = "generating_assets"
+    elif not approved("entity") and not facts["references_rendered"]:
+        # Reference-upload park: spatial is ready, reference renders have not
+        # been signed off. The operator can drop their own reference images
+        # onto entity/state cards here; approving the entity gate renders
+        # whatever is still missing. Projects whose references already
+        # finished rendering (in-flight before this park existed) fall
+        # through to reference_review via the ladder implication instead of
+        # re-parking behind work that is already done.
+        status = "entity_review"
     elif not approved("references") and not facts["references_rendered"]:
-        # Northstar Stage 2 continues straight into reference renders —
-        # do not park at entity_review for a second human approval.
         status = "generating_references"
     elif not approved("references"):
         status = "reference_review"
@@ -479,10 +489,12 @@ def ensemble_next_operation(
         return ("atom_outline", 1)
     if approved("outline") and not facts["spatial_ready"]:
         return ("preproduction_build", 3)
-    # Stage 2 auto-chain: after spatial is ready, enqueue refs without a
-    # separate entity_review human stop (entity gate auto-implied).
+    # Reference renders wait for the entity gate (the reference-upload park):
+    # the operator may drop their own reference images first, and approving
+    # the gate is what authorizes the render of whatever is still missing.
     if (
         approved("outline")
+        and approved("entity")
         and facts["spatial_ready"]
         and not approved("references")
         and not facts["references_rendered"]

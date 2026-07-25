@@ -384,6 +384,9 @@ class EnsemblePipeline:
             self._require_gate("outline")
             self.phase2_entities_and_spatial()
             if auto_approve:
+                # The entity rung is the interactive reference-upload park;
+                # unattended runs approve straight through it.
+                self.approve_gate("entity", approval_actor or "automatic-validation")
                 self.approve_gate("references", approval_actor or "automatic-validation")
         if from_phase <= 3 <= through_phase:
             self._require_gate("references")

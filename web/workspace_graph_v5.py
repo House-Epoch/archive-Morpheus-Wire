@@ -1118,6 +1118,217 @@ def attach_direct_entity_image(
     )
 
 
+def _split_state_tag(state_tag: str) -> tuple[str, str]:
+    """Split a Studio state tag (``age_id:state_id`` or ``state_id``)."""
+    tag = str(state_tag or "").strip()
+    age, sep, state = tag.rpartition(":")
+    if sep:
+        return age.strip(), state.strip()
+    return "", state.strip()
+
+
+def _age_key_matches(age: Any, age_part: str) -> bool:
+    source = str(getattr(age, "source_age_id", "") or "").strip()
+    aid = str(getattr(age, "age_id", "") or "").strip()
+    if not age_part or age_part == "default":
+        return (source or aid or "default") == "default" or aid in {"", "default"}
+    return age_part in {source, aid}
+
+
+def _state_row_age_matches(row: dict[str, Any], age_part: str) -> bool:
+    row_age = str(row.get("age_id") or "").strip()
+    if not age_part or age_part == "default":
+        return row_age in {"", "default"}
+    return row_age == age_part or not row_age
+
+
+def resolve_direct_entity_state_upload(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    state_tag: str,
+) -> tuple[str, str] | None:
+    """Resolve an entity state tag to its canonical reference artifact path.
+
+    Returns ``(project_relative_path, display_label)`` for the exact path the
+    reference renderer would write that state variant to, so an uploaded image
+    landing there is honored by the renderer's exists/stamped skip guards.
+    Returns None when the graph is not direct-v5 or the state does not exist.
+    """
+    from media.paths import cast_composite_path, cast_state_variant_rel, prop_image_path
+
+    graph = _direct_model(project_dir)
+    if graph is None:
+        return None
+    normalized_type = str(entity_type or "").strip().lower().rstrip("s")
+    age_part, state_part = _split_state_tag(state_tag)
+    if not state_part or "/" in state_part or "\\" in state_part or ".." in state_part:
+        return None
+
+    if normalized_type == "cast":
+        cast = next((item for item in graph.cast if item.cast_id == entity_id), None)
+        if cast is None:
+            return None
+        name = str(getattr(cast, "name", "") or entity_id).strip() or entity_id
+        if state_part in {"base", "default"}:
+            return cast_composite_path(entity_id), name
+        # Prefer first-class age nodes (the renderer's source of truth).
+        for age in list(getattr(graph, "ages", None) or []):
+            if str(getattr(age, "cast_id", "") or "") != entity_id:
+                continue
+            if age_part and not _age_key_matches(age, age_part):
+                continue
+            for state in list(getattr(age, "states", None) or []):
+                if str(getattr(state, "state_id", "") or "") != state_part:
+                    continue
+                source_age = (
+                    str(getattr(age, "source_age_id", "") or getattr(age, "age_id", "") or "").strip()
+                    or "default"
+                )
+                rel = cast_state_variant_rel(
+                    entity_id,
+                    state,
+                    age_id=source_age if source_age != "default" else "",
+                )
+                label = str(getattr(state, "label", "") or state_part).strip() or state_part
+                return rel, f"{name} — {label}"
+        # Legacy flat states (no first-class age nodes).
+        for state in list(getattr(cast, "states", None) or []):
+            if str(getattr(state, "state_id", "") or "") != state_part:
+                continue
+            row = state.model_dump(mode="json") if hasattr(state, "model_dump") else dict(state)
+            if age_part and not _state_row_age_matches(row, age_part):
+                continue
+            state_age = str(row.get("age_id") or "").strip() or "default"
+            rel = cast_state_variant_rel(
+                entity_id,
+                state,
+                age_id=state_age if state_age != "default" else "",
+            )
+            label = str(row.get("label") or state_part).strip() or state_part
+            return rel, f"{name} — {label}"
+        return None
+
+    if normalized_type == "prop":
+        prop = next((item for item in graph.props if item.prop_id == entity_id), None)
+        if prop is None:
+            return None
+        name = str(getattr(prop, "name", "") or entity_id).strip() or entity_id
+        states = list(getattr(prop, "states", None) or [])
+        for index, state in enumerate(states):
+            if str(getattr(state, "state_id", "") or "") != state_part:
+                continue
+            if index == 0 or state_part in {"base", "default"}:
+                # The renderer stamps the base prop image onto states[0].
+                return prop_image_path(entity_id), name
+            # Renderer path contract (media_runtime._render_prop_references):
+            # props/variants/{prop_id}_{state_id}.png with the raw state id.
+            rel = f"props/variants/{entity_id}_{state_part}.png"
+            label = str(getattr(state, "label", "") or state_part).strip() or state_part
+            return rel, f"{name} — {label}"
+        return None
+
+    return None
+
+
+def attach_direct_entity_state_image(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    state_tag: str,
+    rel_path: str,
+    *,
+    reason: str = "user_reference_image_uploaded",
+) -> dict[str, Any] | None:
+    """Stamp an uploaded per-state reference onto the graph-v5 state records.
+
+    Appends ``rel_path`` to the matching ``EntityState.reference_artifact_ids``
+    on the first-class age nodes (the renderer's idempotency authority) and on
+    the denormalized ``cast.states`` / ``prop.states`` mirrors the workspace
+    read model consumes. Deliberately does NOT plan a dirty record: a stamp of
+    already-rendered/uploaded media is not an authored content change, and a
+    dirty entity would make a later dirty-scoped re-render force-regenerate
+    over the user's upload.
+    """
+    graph = _direct_model(project_dir)
+    if graph is None:
+        return None
+    normalized_type = str(entity_type or "").strip().lower().rstrip("s")
+    rel_path = str(rel_path or "").strip().replace("\\", "/")
+    age_part, state_part = _split_state_tag(state_tag)
+    if not rel_path or not state_part or normalized_type not in {"cast", "prop"}:
+        return None
+
+    def _append_ref(row: dict[str, Any]) -> bool:
+        refs = [str(item) for item in row.get("reference_artifact_ids") or [] if str(item).strip()]
+        if rel_path in refs:
+            return False
+        refs.append(rel_path)
+        row["reference_artifact_ids"] = refs
+        return True
+
+    changed = False
+    update: dict[str, Any] = {}
+
+    if normalized_type == "cast":
+        cast_index = next(
+            (i for i, item in enumerate(graph.cast) if item.cast_id == entity_id), None
+        )
+        if cast_index is None:
+            return None
+        ages = []
+        for age in list(getattr(graph, "ages", None) or []):
+            if str(getattr(age, "cast_id", "") or "") != entity_id or (
+                age_part and not _age_key_matches(age, age_part)
+            ):
+                ages.append(age)
+                continue
+            payload = age.model_dump(mode="json")
+            age_changed = False
+            for row in payload.get("states") or []:
+                if str(row.get("state_id") or "") == state_part:
+                    age_changed = _append_ref(row) or age_changed
+            if age_changed:
+                changed = True
+                ages.append(age.__class__.model_validate(payload))
+            else:
+                ages.append(age)
+        cast_node = graph.cast[cast_index]
+        cast_payload = cast_node.model_dump(mode="json")
+        for row in cast_payload.get("states") or []:
+            if str(row.get("state_id") or "") == state_part and (
+                not age_part or _state_row_age_matches(row, age_part) or row.get("age_id") == age_part
+            ):
+                changed = _append_ref(row) or changed
+        if not changed:
+            return None
+        collection = list(graph.cast)
+        collection[cast_index] = cast_node.__class__.model_validate(cast_payload)
+        update = {"ages": ages, "cast": collection}
+        result_node = collection[cast_index]
+    else:
+        prop_index = next(
+            (i for i, item in enumerate(graph.props) if item.prop_id == entity_id), None
+        )
+        if prop_index is None:
+            return None
+        prop_node = graph.props[prop_index]
+        prop_payload = prop_node.model_dump(mode="json")
+        for row in prop_payload.get("states") or []:
+            if str(row.get("state_id") or "") == state_part:
+                changed = _append_ref(row) or changed
+        if not changed:
+            return None
+        collection = list(graph.props)
+        collection[prop_index] = prop_node.__class__.model_validate(prop_payload)
+        update = {"props": collection}
+        result_node = collection[prop_index]
+
+    updated_graph = graph.model_copy(update=update)
+    _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(updated_graph))
+    return result_node.model_dump(mode="json")
+
+
 def attach_direct_frame_image(
     project_dir: Path,
     frame_id: str,

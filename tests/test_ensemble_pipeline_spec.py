@@ -38,8 +38,10 @@ def test_agent_pipeline_is_dependency_ordered_and_story_atom_shaped() -> None:
 
 
 def test_gate_continue_contracts_form_one_ordered_ladder() -> None:
-    # Northstar: one Stage-2 human wait after references (no entity mid-gate).
-    assert GATE_ORDER == ("outline", "references", "script", "timeline", "video")
+    # The entity rung is the reference-upload park: spatial stops there so the
+    # operator can drop their own references before reference_build renders
+    # whatever is still missing.
+    assert GATE_ORDER == ("outline", "entity", "references", "script", "timeline", "video")
     assert tuple(gate.gate for gate in GATE_CONTRACTS) == GATE_ORDER
     assert tuple(name for name, _key in GATE_APPROVAL_KEYS) == GATE_ORDER
 
@@ -62,7 +64,12 @@ def test_directing_payload_exposes_stop_and_resume_contract() -> None:
     assert contract["continue_operation"] == "frame_generation"
     assert contract["resume_phase"] == 4
     assert continue_contract_for_status("generating_script") is None
-    assert continue_contract_for_status("entity_review") is None
+    assert continue_contract_for_status("entity_review") is not None
+    assert continue_contract_for_status("entity_review")["continue_operation"] == (
+        "reference_build"
+    )
+    # reference_build stays a render-only operation (no authoring phase).
+    assert continue_contract_for_status("entity_review")["resume_phase"] is None
     assert continue_contract_for_status("reference_review") is not None
     assert continue_contract_for_status("reference_review")["continue_operation"] == (
         "script_generation"
