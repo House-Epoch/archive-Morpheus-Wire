@@ -26,44 +26,27 @@ APPROVAL_KEY_BY_GATE.update(
 
 APPROVAL_LADDER = tuple(contract.approval_key for contract in GATE_CONTRACTS)
 
-# Approving a rung implies every rung below it. Approving skeleton no longer
-# auto-stamps preAssetsApprovedAt: the entity gate is the reference-upload
-# park, and stamping it early would skip the park entirely.
+def _implied_up_to(key: str) -> tuple[str, ...]:
+    """Ladder prefix through ``key`` — approving a rung implies every rung
+    below it. Derived from APPROVAL_LADDER so inserting a rung in the spec
+    (like the entity reference-upload park) updates every gate here at once.
+    Skeleton maps to its own rung only: it must NOT imply preAssetsApprovedAt,
+    or the reference-upload park would be skipped."""
+    return APPROVAL_LADDER[: APPROVAL_LADDER.index(key) + 1]
+
+
 IMPLIED_APPROVAL_KEYS_BY_GATE = {
-    "skeleton": ("skeletonApprovedAt",),
-    "entity": ("skeletonApprovedAt", "preAssetsApprovedAt"),
-    "entity_review": ("skeletonApprovedAt", "preAssetsApprovedAt"),
-    "pre_asset": ("skeletonApprovedAt", "preAssetsApprovedAt"),
-    "pre_assets": ("skeletonApprovedAt", "preAssetsApprovedAt"),
-    "reference": ("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt"),
-    "references": ("skeletonApprovedAt", "preAssetsApprovedAt", "referencesApprovedAt"),
-    "script": (
-        "skeletonApprovedAt",
-        "preAssetsApprovedAt",
-        "referencesApprovedAt",
-        "scriptApprovedAt",
-    ),
-    "script_review": (
-        "skeletonApprovedAt",
-        "preAssetsApprovedAt",
-        "referencesApprovedAt",
-        "scriptApprovedAt",
-    ),
-    "timeline": (
-        "skeletonApprovedAt",
-        "preAssetsApprovedAt",
-        "referencesApprovedAt",
-        "scriptApprovedAt",
-        "timelineApprovedAt",
-    ),
-    "video": (
-        "skeletonApprovedAt",
-        "preAssetsApprovedAt",
-        "referencesApprovedAt",
-        "scriptApprovedAt",
-        "timelineApprovedAt",
-        "videoApprovedAt",
-    ),
+    "skeleton": _implied_up_to("skeletonApprovedAt"),
+    "entity": _implied_up_to("preAssetsApprovedAt"),
+    "entity_review": _implied_up_to("preAssetsApprovedAt"),
+    "pre_asset": _implied_up_to("preAssetsApprovedAt"),
+    "pre_assets": _implied_up_to("preAssetsApprovedAt"),
+    "reference": _implied_up_to("referencesApprovedAt"),
+    "references": _implied_up_to("referencesApprovedAt"),
+    "script": _implied_up_to("scriptApprovedAt"),
+    "script_review": _implied_up_to("scriptApprovedAt"),
+    "timeline": _implied_up_to("timelineApprovedAt"),
+    "video": _implied_up_to("videoApprovedAt"),
 }
 
 CURRENT_GATE_BY_APPROVAL_GATE = {

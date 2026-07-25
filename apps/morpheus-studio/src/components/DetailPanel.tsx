@@ -664,6 +664,11 @@ export function DetailPanel() {
       return;
     }
     if (stateTag) {
+      // Unlike the base path there is no card status to flip, so a loading
+      // toast is the in-flight signal — without it a slow upload looks like
+      // a dead drop and invites duplicate re-drops.
+      const stateLabel = stateTag.replace(/_/g, ' ').replace(':', ' / ');
+      const pendingToast = toast.loading(`Uploading ${stateLabel} reference...`);
       try {
         await API.entities.uploadImage(currentProject.id, entityId, file, undefined, stateTag);
         // The uploaded image belongs to one state card, not the base
@@ -679,6 +684,8 @@ export function DetailPanel() {
               ? `${error.message} — the state card remains uncommitted until you retry.`
               : 'The state card remains uncommitted until you retry.',
         });
+      } finally {
+        toast.dismiss(pendingToast);
       }
       return;
     }

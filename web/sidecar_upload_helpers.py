@@ -97,7 +97,15 @@ def _write_upload_png(target: Path, raw_bytes: bytes) -> None:
             if image.mode not in {"RGB", "RGBA"}:
                 image = image.convert("RGBA" if has_alpha else "RGB")
             image.save(target, format="PNG", optimize=True)
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+    except (
+        UnidentifiedImageError,
+        # Pillow's pixel-count bomb guard subclasses Exception directly, so
+        # without this an absurd-dimension image escapes as a 500 instead of
+        # the 415 every other undecodable upload gets.
+        Image.DecompressionBombError,
+        OSError,
+        ValueError,
+    ) as exc:
         raise HTTPException(status_code=415, detail=f"Unable to decode uploaded image: {exc}") from exc
 
 

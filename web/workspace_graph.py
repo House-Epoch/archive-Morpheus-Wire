@@ -629,17 +629,18 @@ def attach_entity_state_image(
     is_user_upload = modified_by.startswith("ui_") or modified_by == "user_upload"
     if not is_direct_graph(load_graph_v5(project_dir)):
         raise ValueError("Per-state reference uploads require a graph-v5 project")
+    reason = (
+        "user_reference_image_uploaded"
+        if is_user_upload
+        else "entity_reference_image_updated"
+    )
     updated = attach_direct_entity_state_image(
         project_dir,
         entity_type,
         entity_id,
         state_tag,
         rel_path,
-        reason=(
-            "user_reference_image_uploaded"
-            if is_user_upload
-            else "entity_reference_image_updated"
-        ),
+        reason=reason,
     )
     if updated is None:
         raise KeyError(f"{entity_type}:{entity_id}:{state_tag}")
@@ -648,7 +649,7 @@ def attach_entity_state_image(
     mark_pipeline_invalidation(
         project_dir,
         5,
-        "user_reference_image_uploaded",
+        reason,
         source=modified_by,
         subject_type=entity_type,
         subject_id=entity_id,
