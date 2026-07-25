@@ -5697,7 +5697,16 @@ async def _run_claimed_job_body(
                     from core.economy_settlement import settle_job as _economy_settle_job
                     await _economy_settle_job(_econ_hold_id, f"{project_id}:{job_key}")
                 except Exception as _econ_exc:
-                    LOGGER.debug("Economy settle_job (success) failed: %s", _econ_exc, exc_info=True)
+                    # WARNING, not debug: a settlement that never runs leaves the
+                    # hold stuck at 'held' forever -- the user's credits are
+                    # neither charged nor returned, and the wallet silently
+                    # diverges from actual usage. Live audit found holds still
+                    # 'held' on jobs that had succeeded, invisible because this
+                    # was logged below the deployed log level.
+                    LOGGER.warning(
+                        "economy_settle_job_failed hold=%s project=%s job=%s err=%s",
+                        _econ_hold_id, project_id, job_key, _econ_exc, exc_info=True,
+                    )
             log_event(
                 LOGGER,
                 logging.INFO,
@@ -6020,7 +6029,12 @@ async def _run_claimed_job_body(
                     from core.economy_settlement import release_hold as _economy_release_hold
                     await _economy_release_hold(_econ_hold_id_fail, f"{project_id}:{job_key}")
                 except Exception as _econ_exc:
-                    LOGGER.debug("Economy release_hold (failure) failed: %s", _econ_exc, exc_info=True)
+                    # WARNING, not debug: this is the refund path. A silent
+                    # failure here means a user paid for a job that failed.
+                    LOGGER.warning(
+                        "economy_release_hold_failed hold=%s project=%s job=%s err=%s",
+                        _econ_hold_id_fail, project_id, job_key, _econ_exc, exc_info=True,
+                    )
             log_event(
                 LOGGER,
                 logging.ERROR,
