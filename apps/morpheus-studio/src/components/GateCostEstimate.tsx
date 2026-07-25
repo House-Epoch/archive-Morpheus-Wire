@@ -41,6 +41,11 @@ interface GateCostEstimateProps {
 }
 
 interface EstimateState {
+  // Which projectId:gate this estimate belongs to. Stale entries stay in
+  // state but never render (see the key check below), which lets the fetch
+  // effect avoid the synchronous reset-setState that
+  // react-hooks/set-state-in-effect forbids.
+  key: string;
   usd: number;
   estimate: CostEstimate | null;
   balanceCredits: number | null;
@@ -50,10 +55,10 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
   const [state, setState] = useState<EstimateState | null>(null);
 
   const active = visible && Boolean(projectId) && Boolean(gate);
+  const stateKey = `${projectId}:${gate}`;
 
   useEffect(() => {
     if (!active || !gate) {
-      setState(null);
       return;
     }
     let cancelled = false;
@@ -91,6 +96,7 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
           return;
         }
         setState({
+          key: `${projectId}:${gate}`,
           usd: estimate ? estimate.base_cost_usd : mediaUsd,
           estimate,
           balanceCredits: balance ? balance.credits : null,
@@ -105,20 +111,21 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
     };
   }, [active, projectId, gate]);
 
-  if (!active || !state) return null;
+  const current = state && state.key === stateKey ? state : null;
+  if (!active || !current) return null;
 
-  const credits = state.estimate ? Math.ceil(state.estimate.estimated_credits) : null;
-  const usdLabel = `$${state.usd.toFixed(2)}`;
+  const credits = current.estimate ? Math.ceil(current.estimate.estimated_credits) : null;
+  const usdLabel = `$${current.usd.toFixed(2)}`;
   const insufficient =
-    credits != null && state.balanceCredits != null && state.balanceCredits < credits;
-  const shortBy = insufficient ? Math.ceil(credits - (state.balanceCredits ?? 0)) : 0;
+    credits != null && current.balanceCredits != null && current.balanceCredits < credits;
+  const shortBy = insufficient ? Math.ceil(credits - (current.balanceCredits ?? 0)) : 0;
   const label = insufficient
     ? `Needs ${credits.toLocaleString('en-US')} CR — ${shortBy.toLocaleString('en-US')} short`
     : credits != null
       ? `≈ ${credits.toLocaleString('en-US')} CR`
       : `≈ ${usdLabel}`;
   const title = insufficient
-    ? `This step is estimated at ${credits!.toLocaleString('en-US')} credits but your balance is ${Math.floor(state.balanceCredits ?? 0).toLocaleString('en-US')}. Approving will be blocked — add credits first.`
+    ? `This step is estimated at ${credits!.toLocaleString('en-US')} credits but your balance is ${Math.floor(current.balanceCredits ?? 0).toLocaleString('en-US')}. Approving will be blocked — add credits first.`
     : credits != null
       ? `Approving this step generates media estimated at up to ${credits.toLocaleString('en-US')} credits (~${usdLabel} provider max) at your tier. Unused hold is refunded after the run.`
       : `Approving this step generates media estimated at up to ${usdLabel} (provider max).`;
