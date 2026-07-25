@@ -784,9 +784,9 @@ def test_cli_can_approve_an_existing_gate(tmp_path: Path, capsys):
         (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
     )
     assert response["approvedGate"] == "outline"
-    # Northstar ladder: outline continues into Stage 2 references (entity is
-    # no longer a blocking human park).
-    assert graph.project.current_gate == "references"
+    # After outline the ladder advances to the entity rung — the
+    # reference-upload park where the operator can drop their own references.
+    assert graph.project.current_gate == "entity"
 
 
 def test_ui_approval_ladder_is_mirrored_before_resume(tmp_path: Path) -> None:

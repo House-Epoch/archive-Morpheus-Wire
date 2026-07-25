@@ -106,6 +106,7 @@ from web.workspace_api import (
     pipeline_artifact_progress,
     rewind_manifest_phases,
     attach_entity_image,
+    attach_entity_state_image,
     patch_graph_node,
     is_phase_artifact_complete,
     phase_completion_state,
@@ -1183,6 +1184,27 @@ def _save_entity_upload_as_png(
 
 def _save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
     return _asset_runtime.save_cover_upload_as_png(project_dir, raw_bytes)
+
+
+def _save_entity_state_upload_as_png(
+    project_dir: Path,
+    rel_path: str,
+    raw_bytes: bytes,
+) -> Path:
+    from web.sidecar_upload_helpers import save_entity_state_upload_as_png
+
+    return save_entity_state_upload_as_png(project_dir, rel_path, raw_bytes)
+
+
+def _resolve_entity_state_upload(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    state_tag: str,
+) -> tuple[str, str] | None:
+    from web.workspace_graph_v5 import resolve_direct_entity_state_upload
+
+    return resolve_direct_entity_state_upload(project_dir, entity_type, entity_id, state_tag)
 
 
 def _record_cover_upload_meta(project_dir: Path) -> None:
@@ -2341,11 +2363,10 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         return await _workspace_snapshot_async(project_id)
 
     if normalized_gate == "skeleton":
-        # Stage 2 northstar: outline approve starts spatial + auto-chained
-        # reference renders. Approving this step authorizes references spend
-        # (with buffer for preproduction graph growth) so the worker does not
-        # fail on a missing separate media-spend click.
-        authorize_media_spend_for_gate("references", gate_name="skeleton")
+        # Outline approve starts the spatial build only (LLM authoring, no
+        # paid media). The references spend is authorized by the entity-gate
+        # approve below — the click that actually starts reference rendering
+        # after the reference-upload window.
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
@@ -2401,17 +2422,23 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # loops when storage pointers lagged the manifest on cold web pods.
         # Pre-asset gate keeps the legacy spawn behavior because that gate
         # signals the *start* of asset gen, not its completion.
-        if pre_asset_gate and phase4_manifest_complete:
+        if pre_asset_gate and phase4_manifest_complete and not direct_pipeline:
             approvals = dict(existing_approvals)
             timestamp = datetime.now(timezone.utc).isoformat()
             for implied_key in _implied_approval_keys("pre_assets"):
                 approvals.setdefault(implied_key, timestamp)
             state["approvals"] = approvals
             _save_workspace_state_file(state)
-            # Idempotent fast-forward: if Phase 4 already completed but the
-            # project row is still parked on pre_assets, do not re-run
-            # reference generation. Move the gate to references so the next
-            # user approval starts frame generation.
+            # Idempotent fast-forward (legacy manifest projects only): if
+            # Phase 4 already completed but the project row is still parked on
+            # pre_assets, do not re-run reference generation. Move the gate to
+            # references so the next user approval starts frame generation.
+            # Direct projects deliberately fall through to the reference_build
+            # spawn below even when the base references look complete: the
+            # entity gate is the reference-upload park, and user uploads can
+            # satisfy the base artifacts while state variants, age plates, and
+            # sublocation tour grids still need rendering. The render itself
+            # skips everything that already exists, so re-running is cheap.
             await _sync_checkpoint_state_to_supabase(
                 project_id,
                 approvals,
@@ -3419,7 +3446,10 @@ app.include_router(
             patch_graph_node=patch_graph_node,
             delete_graph_node=delete_graph_node,
             save_entity_upload_as_png=_save_entity_upload_as_png,
+            save_entity_state_upload_as_png=_save_entity_state_upload_as_png,
+            resolve_entity_state_upload=_resolve_entity_state_upload,
             attach_entity_image=attach_entity_image,
+            attach_entity_state_image=attach_entity_state_image,
             sync_project_asset_if_needed=_sync_project_asset_if_needed,
             delete_stale_project_assets_if_needed=_delete_stale_project_assets_if_needed,
             queue_execution_enabled=_queue_execution_enabled,

@@ -35,8 +35,12 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
-  // Northstar Stage 2: no human park at entity_review — spatial auto-chains
-  // into reference rendering. Only reference_review is a Stage-2 approve stop.
+  // Reference-upload park: after the spatial build the pipeline waits so the
+  // user can drop their own reference images onto entity/state cards.
+  // Approving the entity gate renders whatever references are still missing.
+  if (status === 'entity_review') {
+    return 'entity_review';
+  }
   if (status === 'reference_review') {
     return 'references';
   }

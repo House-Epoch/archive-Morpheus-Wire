@@ -75,19 +75,23 @@ user without reconstructing the ladder from prompt memory.
 
 The canonical **human** ladder (northstar Stages 1–6) is:
 
-`outline -> references -> script -> timeline -> video`.
+`outline -> entity -> references -> script -> timeline -> video`.
 
-Stage 2 runs `preproduction_build` (spatial) then auto-chains
-`reference_build` with **no** intermediate human park. Legacy
-`entity` / `preAssetsApprovedAt` may still be soft-stamped for older
-clients. Do not add local copies of this order or of the Studio
-approval-key mapping. Extend the directing graph and its contract tests
-instead.
+Stage 2 runs `preproduction_build` (spatial), then parks at the `entity`
+gate (`entity_review` — the reference-upload window). The user can drop
+their own cast/prop/location reference images onto entity cards or their
+state thumbnails there; the upload lands on that state's canonical
+variant path and is stamped on the graph, so the renderer's exists/stamped
+skip guards honor it. Approving the entity gate spawns `reference_build`,
+which auto-generates only the references still missing. Do not add local
+copies of this order or of the Studio approval-key mapping. Extend the
+directing graph and its contract tests instead.
 
 | Northstar stage | Job / op | Human gate |
 |---|---|---|
 | 1 | `atom_outline` (SA 1–4) | `outline` / `skeleton_review` |
-| 2 | `preproduction_build` → auto `reference_build` | `references` / `reference_review` only |
+| 2 | `preproduction_build` | `entity` / `entity_review` (reference upload) |
+| 2 | `reference_build` (renders whatever was not uploaded) | `references` / `reference_review` |
 | 3 | `script_generation` (SA 5–6) | `script` |
 | 4 | `frame_generation` | `timeline` |
 | 5–6 | `video_generation` + export | `video` |

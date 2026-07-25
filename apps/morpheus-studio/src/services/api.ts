@@ -1524,13 +1524,13 @@ export interface MediaSpendPlan {
   currency: 'USD';
 }
 
-/** Paid media stages started by a human gate click (Stage 2 outline→refs). */
+/** Paid media stages started by a human gate click. */
 export const PAID_STAGES_BY_GATE: Readonly<
   Partial<Record<'skeleton' | 'entity_review' | 'script' | 'timeline', readonly MediaSpendStage[]>>
 > = {
-  // Stage 2: approving outline starts spatial + auto-chained reference renders.
-  skeleton: ['references'],
-  // Legacy mid-stage park (soft-stamped under northstar; kept for older rows).
+  // The entity gate (reference-upload window) is the click that starts
+  // reference rendering for whatever the user did not upload; outline
+  // approval only runs the LLM spatial build.
   entity_review: ['references'],
   script: ['frames'],
   // Timeline spawns clips and/or pages; inactive scopes return plan:null.
@@ -1660,12 +1660,18 @@ export const EntitiesAPI = {
   delete: (projectId: string, entityId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/entities/${entityId}`, { method: 'DELETE' }),
 
-  // POST /api/projects/:id/entities/:entityId/upload - Upload entity image
-  uploadImage: (projectId: string, entityId: string, file: File, label?: string): Promise<{ imageUrl: string }> => {
+  // POST /api/projects/:id/entities/:entityId/upload - Upload entity image.
+  // Pass stateTag ("state_id" or "age_id:state_id") to target one specific
+  // entity state instead of the base reference — the server writes the file
+  // to that state's canonical variant path so reference generation skips it.
+  uploadImage: (projectId: string, entityId: string, file: File, label?: string, stateTag?: string): Promise<{ imageUrl: string }> => {
     const formData = new FormData();
     formData.append('image', file);
     if (label?.trim()) {
       formData.append('label', label.trim());
+    }
+    if (stateTag?.trim()) {
+      formData.append('state_tag', stateTag.trim());
     }
     return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
       method: 'POST',
