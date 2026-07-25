@@ -1396,17 +1396,27 @@ export function DetailPanel() {
   void renderLocationGrid;
 
   const renderLocationMainCard = (entity: Location, index = 0) => {
-    // Prefer a real tour composite when available; fall back to the 16:9 base
-    // plate. Never treat a missing grid as the composite (that left empty 16:9
-    // voids with broken lightbox URLs).
+    // A main location card leads with its BASE image -- the single
+    // locations/primary/{id}.png plate that is also the input used to render
+    // this location's sublocation tour grids. The tour composite used to win
+    // here, so the main card rendered a 2x3 grid that looked exactly like the
+    // sublocation grids stacked beneath it: every card in the tab was a grid
+    // and the base plate never appeared. The tour stays as the fallback for
+    // locations that have no primary plate yet.
     const tour = locationTourComposite(entity);
+    const primaryUrl =
+      entity.locationGrid?.primary?.available && !isTourGridRel(entity.locationGrid.primary.relPath)
+        ? entity.locationGrid.primary.imageUrl
+        : null;
     const gridCompositeUrl = tour?.url || null;
     const baseUrl =
-      gridCompositeUrl ||
-      (entity.locationGrid?.primary?.available ? entity.locationGrid.primary.imageUrl : null) ||
+      primaryUrl ||
       entity.thumbnailUrl ||
       entity.imageUrl ||
+      gridCompositeUrl ||
       null;
+    const showingTourFallback = !primaryUrl && !entity.thumbnailUrl && !entity.imageUrl
+      && Boolean(gridCompositeUrl);
     const selected = isItemSelected(entity.id);
     const dragOver = dragState.isDragging && dragState.entityId === entity.id;
     const description = entityCardDescription(entity);
@@ -1414,7 +1424,7 @@ export function DetailPanel() {
       id: `${entity.id}:main`,
       name: entity.name,
       imageUrl: baseUrl,
-      subtitle: gridCompositeUrl ? 'Main location tour grid' : 'Main location reference',
+      subtitle: showingTourFallback ? 'Main location tour grid' : 'Main location reference',
     };
     return (
       <div
@@ -1483,7 +1493,7 @@ export function DetailPanel() {
     const tour = locationTourComposite(entity);
     const gridCompositeUrl = tour?.url || null;
     const availableCells = cells.filter((cell) => Boolean(cell.available && cell.imageUrl));
-    const showCellStrip = availableCells.length > 0 || (cells.length > 0 && gridCompositeUrl);
+    const showCellStrip = cells.length > 0;
     const lightboxItems: LightboxItem[] = [
       ...(gridCompositeUrl
         ? [{
@@ -1500,10 +1510,6 @@ export function DetailPanel() {
         subtitle: `View cell · ${cell.label}`,
       })),
     ];
-    const openComposite = () => {
-      if (!gridCompositeUrl) return;
-      openLightbox(lightboxItems, 0);
-    };
     const modeLabel = artifact?.mode
       ? String(artifact.mode).replace(/_/g, ' ')
       : 'Sub-location';
@@ -1517,29 +1523,12 @@ export function DetailPanel() {
           <span className="location-sublocation-tag">{modeLabel}</span>
         </div>
 
-        {/* Hero: tour grid when ready; compact pending when not */}
-        <button
-          type="button"
-          className={`location-sublocation-composite ${gridCompositeUrl ? 'is-available' : 'is-pending'}`.trim()}
-          data-testid={`location-sublocation-grid-${entity.id}`}
-          disabled={!gridCompositeUrl}
-          onClick={gridCompositeUrl ? openComposite : undefined}
-          aria-label={gridCompositeUrl ? `Preview ${entity.name} location grid` : `${entity.name} grid pending`}
-        >
-          <span className="location-grid-stage-label">Location grid</span>
-          {gridCompositeUrl ? (
-            <OverflowMediaImage
-              src={gridCompositeUrl}
-              alt={`${entity.name} — location grid`}
-              eager={index < CARD_PRELOAD_LIMIT}
-            />
-          ) : (
-            <div className="location-cardinal-cell-pending">
-              <MapPin size={18} />
-              <span>Grid pending</span>
-            </div>
-          )}
-        </button>
+        {/* The dissected cells below ARE the grid. Rendering the source
+            composite here as well showed every sublocation twice: the same
+            2x3 plate, then its six crops. The cells carry the six-dir
+            labels that matter for frame.camera_facing_direction, so they
+            are the useful form; the composite stays reachable in the
+            lightbox behind any cell. */}
 
         {/* Six-dir cells only when we have something to show or a live composite */}
         {showCellStrip ? (
@@ -1580,7 +1569,14 @@ export function DetailPanel() {
               );
             })}
           </div>
-        ) : null}
+        ) : (
+          // No cells authored yet. The hero used to carry this pending
+          // state; keep an affordance so the card is not an empty shell.
+          <div className="location-cardinal-cell-pending" data-testid={`location-sublocation-pending-${entity.id}`}>
+            <MapPin size={18} />
+            <span>Grid pending</span>
+          </div>
+        )}
       </section>
     );
   };

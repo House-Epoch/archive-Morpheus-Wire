@@ -31,6 +31,7 @@ PIPELINE_OPERATIONS = frozenset(
         "script_generation",
         "frame_generation",
         "video_generation",
+        "export",
     }
 )
 CANONICAL_PIPELINE_OPERATIONS = frozenset(
@@ -41,6 +42,7 @@ CANONICAL_PIPELINE_OPERATIONS = frozenset(
         "script_generation",
         "frame_generation",
         "video_generation",
+        "export",
     }
 )
 

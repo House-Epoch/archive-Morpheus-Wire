@@ -76,11 +76,11 @@ def test_worker_resume_phases_are_derived_from_continue_contracts() -> None:
         "preproduction_build": 2,
         "reference_build": None,
     }
+    # `export` is now a routable operation of its own: northstar stage 5 ends at
+    # GATE video and stage 6 export is that gate's continuation, so it is no
+    # longer chained as a child of the video_generation job.
     expected.update(
-        {
-            gate.continue_operation: gate.resume_phase
-            for gate in GATE_CONTRACTS
-            if gate.continue_operation != "export"
-        }
+        {gate.continue_operation: gate.resume_phase for gate in GATE_CONTRACTS}
     )
     assert DIRECT_PHASE_BY_OPERATION == expected
+    assert expected["export"] is None

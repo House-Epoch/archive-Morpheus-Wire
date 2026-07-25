@@ -264,11 +264,20 @@ def test_comic_only_ladder_completes_on_rendered_pages() -> None:
             "media_artifact_id": "comic/pages/page_scene_1_01.png",
         }
     )
+    # Northstar stage 5 ends at GATE video (video_review / videoApprovedAt);
+    # export is its continuation. Rendered pages therefore park for approval
+    # rather than resolving complete on their own.
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "video_review",
+        STATUS_PROGRESS["video_review"],
+    )
+    assert ensemble_next_operation(graph, {}, renders_video=False) is None
+    graph["project"]["gates"].append({"name": "video", "status": "approved"})
     assert ensemble_phase_status(graph, {}, renders_video=False) == (
         "complete",
         STATUS_PROGRESS["complete"],
     )
-    assert ensemble_next_operation(graph, {}, renders_video=False) is None
+    assert ensemble_next_operation(graph, {}, renders_video=False) == ("export", 7)
     # Film scope unchanged: pending clips keep the video stage open even when
     # rendered pages exist.
     assert ensemble_phase_status(graph, {}) == (
@@ -306,9 +315,11 @@ def test_comic_ladder_ignores_zero_panel_pages() -> None:
             "media_artifact_id": "comic/pages/page_scene_1_01.png",
         }
     )
+    # The panel-bearing page closes the render lane; the project then parks at
+    # GATE video for approval before export.
     assert ensemble_phase_status(graph, {}, renders_video=False) == (
-        "complete",
-        STATUS_PROGRESS["complete"],
+        "video_review",
+        STATUS_PROGRESS["video_review"],
     )
 
 
@@ -384,7 +395,8 @@ def test_next_operation_follows_gate_ladder() -> None:
         frames_rendered=True,
         clips_done=True,
     )
-    assert ensemble_next_operation(complete, {}) is None
+    # video approved -> stage 6 export is the continuation of GATE video.
+    assert ensemble_next_operation(complete, {}) == ("export", 7)
 
 
 def test_approved_references_do_not_reopen_generation_when_location_is_degraded() -> None:

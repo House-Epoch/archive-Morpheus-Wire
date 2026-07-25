@@ -182,10 +182,11 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     # 21:9 / 2×3 tour grid (Studio NW–SE cells).
     assert location.uploaded_base_identity == "locations/primary/loc_observatory.png"
     assert (pipeline.project_dir / location.uploaded_base_identity).exists()
-    assert location.spatial.grid_artifact_ids == [
-        f"locations/{location.location_id}_grid.png"
-    ]
-    assert (pipeline.project_dir / location.spatial.grid_artifact_ids[0]).exists()
+    # Northstar location_reference_handler: a MAIN location's deliverable is its
+    # single base plate. The 2x3 tour grids belong to its sublocations, which the
+    # Story Atom graph always provides, so a root no longer renders a grid of its
+    # own (that cost a grid + six crops per root and put a 2x3 on the main card).
+    assert f"locations/{location.location_id}_grid.png" not in location.spatial.grid_artifact_ids
 
 
 def test_reference_render_heals_lost_prop_cast_and_location_stamps(tmp_path: Path) -> None:
@@ -307,9 +308,13 @@ def test_reference_render_generates_graph_owned_sublocation_grid_and_frame_uses_
     )
     saved_parent = saved.locations[0]
     saved_sub = saved.sublocations[0]
-    assert saved_parent.spatial.grid_artifact_ids == [
-        f"locations/{saved_parent.location_id}_grid.png"
-    ]
+    # The parent keeps only its base plate; the tour lives on the sublocation.
+    assert saved_parent.uploaded_base_identity == (
+        f"locations/primary/{saved_parent.location_id}.png"
+    )
+    assert f"locations/{saved_parent.location_id}_grid.png" not in (
+        saved_parent.spatial.grid_artifact_ids
+    )
     assert saved_sub.spatial.grid_artifact_ids == [
         "locations/subloc_observatory_dome_grid.png"
     ]

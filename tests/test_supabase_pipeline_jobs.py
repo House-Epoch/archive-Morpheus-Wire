@@ -324,6 +324,132 @@ def test_queued_reset_still_clears_dead_letter_keys():
     assert "prior_failure_cause" not in payload
 
 
+def _client_with_existing_payload(existing_payload):
+    client, captured = _client_with_captured_upserts()
+
+    async def fake_select(*args, **kwargs):
+        return [{"payload": dict(existing_payload)}]
+
+    client.select_rows = fake_select
+    return client, captured
+
+
+def test_queued_requeue_preserves_payload_metadata():
+    """A requeue used to REPLACE the payload wholesale, so every stall
+    recovery reset attempt/circuit-breaker/stuck-recovery bookkeeping and the
+    correlation history — the next failure then looked like a first failure."""
+    client, captured = _client_with_existing_payload(
+        {
+            "correlation_id": "cid-123",
+            "attempt_count": 3,
+            "last_claim_at": "2026-06-10T01:02:03+00:00",
+            "last_worker_name": "worker:pod-a",
+            "circuit_breaker": {"same_count": 2, "signature": "sig"},
+            "stuckRecoveryCount": 2,
+            "stuckRecoveryLimit": 3,
+            "worker_origin": "railway-dev",
+            "target_frames": ["f_008"],
+        }
+    )
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Recovered stale worker claim",
+            active_phase=5,
+            target_phase=5,
+            payload={"stuck_requeue_reason": "no_progress"},
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert payload["stuck_requeue_reason"] == "no_progress"
+    assert payload["correlation_id"] == "cid-123"
+    assert payload["attempt_count"] == 3
+    assert payload["last_claim_at"] == "2026-06-10T01:02:03+00:00"
+    assert payload["last_worker_name"] == "worker:pod-a"
+    assert payload["circuit_breaker"] == {"same_count": 2, "signature": "sig"}
+    assert payload["stuckRecoveryCount"] == 2
+    assert payload["stuckRecoveryLimit"] == 3
+    assert payload["worker_origin"] == "railway-dev"
+    assert payload["target_frames"] == ["f_008"]
+    # The column-level reset is the authoritative attempt counter and must
+    # still fire so a requeue is a genuine fresh claim.
+    assert captured[0]["attempt_count"] == 0
+    assert captured[0]["next_eligible_at"] is None
+    assert captured[0]["started_at"] is None
+    assert captured[0]["completed_at"] is None
+
+
+def test_queued_requeue_still_clears_dead_letter_context_from_existing_row():
+    """Preservation must not resurrect dead-letter state off the stored row —
+    a requeue is exactly the operator action that clears it."""
+    client, captured = _client_with_existing_payload(
+        {
+            "dead_lettered": True,
+            "dead_lettered_at": "2026-06-09T00:00:00+00:00",
+            "dead_lettered_by": "worker:pod-a",
+            "prior_failure_cause": "phase_failed",
+            "correlation_id": "cid-123",
+        }
+    )
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Queued",
+            active_phase=5,
+            target_phase=5,
+            payload={},
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert "dead_lettered" not in payload
+    assert "dead_lettered_at" not in payload
+    assert "dead_lettered_by" not in payload
+    assert "prior_failure_cause" not in payload
+    assert payload["correlation_id"] == "cid-123"
+
+
+def test_queued_requeue_does_not_resurrect_stripped_dispatch_revision(monkeypatch):
+    """Recovery paths call _clear_dispatch_revision_metadata to drop a dead
+    deploy's build pin. Preserving that key off the stored row would put the
+    pin straight back and leave the row permanently unclaimable."""
+    client, captured = _client_with_existing_payload(
+        {
+            "dispatch_revision": "oldrevdead00",
+            "required_worker_revision": "oldrevdead00",
+            "correlation_id": "cid-123",
+        }
+    )
+    monkeypatch.setenv("MORPHEUSWIRE_BUILD_REVISION", "abcdef1234567890")
+
+    asyncio.run(
+        client.update_pipeline_job(
+            project_id="project_1",
+            job_key="frame_generation",
+            status="queued",
+            progress=0,
+            message="Recovered stale worker claim",
+            active_phase=5,
+            target_phase=5,
+            payload={"stale_requeue_reason": "running_without_worker_heartbeat"},
+        )
+    )
+
+    payload = captured[0]["payload"]
+    assert payload["dispatch_revision"] == "abcdef123456"
+    assert "required_worker_revision" not in payload
+    assert payload["correlation_id"] == "cid-123"
+
+
 def _client_with_captured_patches(*, patch_result):
     client = SupabasePersistence(
         SupabaseSettings(

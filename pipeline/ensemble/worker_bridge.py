@@ -33,7 +33,6 @@ DIRECT_PHASE_BY_OPERATION = {
     **{
         contract.continue_operation: contract.resume_phase
         for contract in GATE_CONTRACTS_BY_NAME.values()
-        if contract.continue_operation != "export"
     },
 }
 # Native media render executed after (or instead of) the authoring phase.
@@ -45,6 +44,7 @@ RENDER_BY_OPERATION = {
     "script_generation": None,
     "frame_generation": "frames",
     "video_generation": "clips",
+    "export": "export",
 }
 # UI target-phase fallback (jobs enqueued without an explicit operation).
 OPERATION_BY_UI_TARGET = {
@@ -53,6 +53,7 @@ OPERATION_BY_UI_TARGET = {
     4: "reference_build",
     5: "frame_generation",
     6: "video_generation",
+    7: "export",
 }
 
 
@@ -144,8 +145,12 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
         plan.append(("Native_media_render_clips", _render_command(args, "clips")))
     if args.comic_pages:
         plan.append(("Native_media_render_pages", _render_command(args, "pages")))
-    if args.compat_through_export or args.comic_pages:
-        plan.append(("Graph-v5_final_export", _render_command(args, "export")))
+    # Export is NOT chained here. Northstar stage 5 ends at GATE video
+    # (video_review / videoApprovedAt) and stage 6 export is that gate's
+    # continuation, so assembling the MP4 / comic zip / PDF inside the clip job
+    # shipped deliverables with no human approval boundary. Export now runs as
+    # its own operation, routed by ensemble_next_operation once video is
+    # approved.
     return plan
 
 

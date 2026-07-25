@@ -495,7 +495,15 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   status={currentProject.status}
                   projectProgress={currentProject.progress}
                   workers={workers}
-                  canApprove={Boolean(continueGate) && finalFramesReady && !showExportAction && !hasFailed && !isStagePaused}
+                  // `!hasFailed` used to be part of this. It made the control
+                  // inert whenever any job row was in error -- including when
+                  // the gate had legitimately opened and only a non-blocking
+                  // item had failed, so the button read "Approve ... and
+                  // continue" and then did nothing on click. `continueGate` is
+                  // the real precondition (it is derived from a *_review
+                  // status), and `continueDisabled` above already guards the
+                  // click handler without consulting hasFailed.
+                  canApprove={Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused}
                   continueGate={continueGate}
                   hasFailed={hasFailed && !isStagePaused}
                   failureMessage={failureMessage}

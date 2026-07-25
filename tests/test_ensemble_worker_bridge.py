@@ -106,9 +106,7 @@ def test_video_compat_flag_runs_verified_graph_v5_export() -> None:
     assert [label for label, _ in plan] == [
         "Graph-v5_authoring_phase_5",
         "Native_media_render_clips",
-        "Graph-v5_final_export",
     ]
-    assert _flag_value(plan[2][1], "--render") == "export"
 
 
 def test_film_comic_mix_renders_pages_between_clips_and_export() -> None:
@@ -119,10 +117,8 @@ def test_film_comic_mix_renders_pages_between_clips_and_export() -> None:
         "Graph-v5_authoring_phase_5",
         "Native_media_render_clips",
         "Native_media_render_pages",
-        "Graph-v5_final_export",
     ]
     assert _flag_value(plan[2][1], "--render") == "pages"
-    assert _flag_value(plan[3][1], "--render") == "export"
 
 
 def test_comic_only_renders_pages_then_export_without_clips() -> None:
@@ -130,10 +126,8 @@ def test_comic_only_renders_pages_then_export_without_clips() -> None:
     assert [label for label, _ in plan] == [
         "Graph-v5_authoring_phase_5",
         "Native_media_render_pages",
-        "Graph-v5_final_export",
     ]
     assert _flag_value(plan[1][1], "--render") == "pages"
-    assert _flag_value(plan[2][1], "--render") == "export"
 
 
 def test_ui_target_phase_fallback_maps_to_operations() -> None:
@@ -144,3 +138,24 @@ def test_ui_target_phase_fallback_maps_to_operations() -> None:
         "Graph-v5_authoring_phase_5",
         "Native_media_render_clips",
     ]
+
+
+def test_export_is_its_own_operation_not_a_phase_six_child() -> None:
+    """Northstar: stage 5 ends at GATE video; stage 6 export continues it.
+
+    Chaining Graph-v5_final_export onto the video_generation job assembled the
+    MP4 / comic zip / PDF in the same job that rendered clips, so deliverables
+    shipped with no human approval boundary between stage 5 and stage 6.
+    """
+    for kwargs in ({"compat_export": True}, {"comic_pages": True}, {"compat_export": True, "comic_pages": True}):
+        plan = build_command_plan(_args("video_generation", target_phase=6, **kwargs))
+        renders = [
+            _flag_value(command, "--render")
+            for _, command in plan
+            if "--render" in command
+        ]
+        assert "export" not in renders, kwargs
+
+    plan = build_command_plan(_args("export", target_phase=7))
+    assert [label for label, _ in plan] == ["Native_media_render_export"]
+    assert _flag_value(plan[0][1], "--render") == "export"

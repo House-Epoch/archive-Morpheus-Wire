@@ -15,6 +15,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   generating_frames: 'Rendering Story Atom Frame Images',
   timeline_review: 'Timeline Approval',
   generating_video: 'Rendering Film Clips',
+  video_review: 'Video Approval',
   complete: 'Complete',
 };
 
@@ -134,6 +135,13 @@ export interface ProgressButtonViewState {
    * - paused: user stopped the stage (show pause icon; click resumes)
    */
   transport: ProgressTransport;
+  /**
+   * Approve mode only: the gate is open, but a non-blocking item failed on
+   * the way (e.g. one cast age variant returned empty output while every
+   * reference still stamped). Approving is still the right primary action;
+   * callers surface this in title/aria copy so the failure is not hidden.
+   */
+  hadFailure?: boolean;
 }
 
 /** Frame stills + film clip stages support pause/resume on ProgressButton. */
@@ -215,7 +223,10 @@ export function isOutlineJobPending(status?: string | null): boolean {
  * framing    → Story Atom frame images
  * produce    → film render / export
  */
-export function progressWaveForStatus(status?: string | null): ProgressWave {
+export function progressWaveForStatus(
+  status?: string | null,
+  activeTargetPhase?: number | null,
+): ProgressWave {
   const s = String(status || '').trim().toLowerCase();
   if (
     s === 'generating_script' ||
@@ -243,7 +254,28 @@ export function progressWaveForStatus(status?: string | null): ProgressWave {
   ) {
     return 'casting';
   }
-  // onboarding, draft, generating_assets, skeleton_review, default
+  // `generating_assets` is emitted at TWO different points of the gate ladder
+  // (web/workspace_progress_v5.ensemble_phase_status): once before any scene
+  // exists, while atom_outline runs, and again after the outline gate is
+  // approved while spatial is still building -- i.e. stage 2,
+  // preproduction_build. The status alone cannot tell them apart.
+  //
+  // Without the phase hint both collapse to 'outlining', so approving the
+  // outline gate flipped the button from "Approve outlining and continue"
+  // straight back to "Outlining in progress". Nothing was being redone -- the
+  // work had moved on to spatial + entity prep, and the ~1 minute wait is real
+  // preproduction_build time -- but it read as bouncing into a stage the user
+  // had just signed off, and because approve mode pins the fill to 100% the
+  // bar collapsed to the 30% band in the same instant.
+  //
+  // The active job's target phase is the discriminator: atom_outline runs at
+  // phase 1, preproduction_build at phase 3+. The northstar treats stage 2 as
+  // one unit (preproduction + refs, a single human wait at GATE references),
+  // so the post-approval span reads as 'casting' throughout.
+  if (s === 'generating_assets' && (activeTargetPhase ?? 0) >= 3) {
+    return 'casting';
+  }
+  // onboarding, draft, generating_assets (pre-outline), skeleton_review, default
   return 'outlining';
 }
 
@@ -394,9 +426,16 @@ export function progressButtonState(input: {
    * project-open right after onboarding submit).
    */
   hasActiveWorkers?: boolean;
+  /**
+   * target_phase of the job currently in flight. Disambiguates the two
+   * points at which the ladder emits `generating_assets`: atom_outline
+   * (phase 1) vs preproduction_build (phase 3+). Without it, approving
+   * the outline gate reads as bouncing back into outlining.
+   */
+  activeTargetPhase?: number | null;
 }): ProgressButtonViewState {
   const status = String(input.status || '').trim().toLowerCase();
-  const wave = progressWaveForStatus(status);
+  const wave = progressWaveForStatus(status, input.activeTargetPhase);
   const measured = measuredProgressPercent({
     projectProgress: input.projectProgress,
     workerProgress: input.workerProgress,
@@ -414,8 +453,18 @@ export function progressButtonState(input: {
       outliningStartup ||
       Boolean(input.hasActiveWorkers));
 
-  // Failure wins over approve/progress so the operator always has a recovery path.
-  if (input.hasFailed) {
+  // Failure wins over progress so the operator always has a recovery path --
+  // but NOT over an open gate. A phase can legitimately reach its review gate
+  // while a single non-blocking item failed: observed live on railway-dev
+  // 2026-07-24, where reference_build stamped every cast/prop/location and the
+  // project advanced to reference_review, yet one cast age variant came back
+  // empty_output. The button offered only "Retry failed project", so the sole
+  // action available was re-running a phase that had already satisfied its
+  // gate -- a dead end exactly where the user needs to move forward. When the
+  // gate is open, approve wins and the failure is surfaced in the label copy;
+  // per-job retry stays available in the worker strip.
+  const gateOpen = isReviewStatus(status) || Boolean(input.canApprove);
+  if (input.hasFailed && !gateOpen) {
     return {
       wave,
       mode: 'retry',
@@ -451,7 +500,7 @@ export function progressButtonState(input: {
     };
   }
 
-  if (isReviewStatus(status) || input.canApprove) {
+  if (gateOpen) {
     return {
       wave,
       mode: 'approve',
@@ -459,6 +508,10 @@ export function progressButtonState(input: {
       indeterminate: false,
       label: 'approve',
       transport: null,
+      // The gate is open, so approving is the right primary action -- but a
+      // non-blocking item did fail, and hiding that would be worse than the
+      // dead end we just removed. The caller surfaces it in title/aria copy.
+      hadFailure: Boolean(input.hasFailed),
     };
   }
 

@@ -66,6 +66,12 @@ class MediaRuntimeError(RuntimeError):
     """A media render failed in a way the operation cannot recover from."""
 
 
+# A cast age plate is the img2img source for every state that age owns, so a
+# single empty response used to drop the whole branch. Retry before falling
+# back to the cast base.
+_CAST_AGE_RENDER_ATTEMPTS = 2
+
+
 @dataclass
 class MediaRenderReport:
     operation: str
@@ -1352,32 +1358,88 @@ class EnsembleMediaRuntime:
                         getattr(age, "reference_artifact_ids", None) or []
                     )
                     if force or (not age_path.exists() and not age_recorded):
-                        handler = self._handler("cast_image")
-                        async with handler:
-                            output = await handler.generate(
-                                CastImageInput(
-                                    cast_id=cast.cast_id,
-                                    prompt=self._cast_prompt(cast, kind="age", age=age),
-                                    media_style=media_style,
-                                    output_dir=self.project_dir,
-                                    base_image=composite if composite.exists() else None,
-                                    output_path=age_path,
+                        output = None
+                        degraded_to_base = False
+                        for attempt in range(1, _CAST_AGE_RENDER_ATTEMPTS + 1):
+                            handler = self._handler("cast_image")
+                            async with handler:
+                                output = await handler.generate(
+                                    CastImageInput(
+                                        cast_id=cast.cast_id,
+                                        prompt=self._cast_prompt(cast, kind="age", age=age),
+                                        media_style=media_style,
+                                        output_dir=self.project_dir,
+                                        base_image=composite if composite.exists() else None,
+                                        output_path=age_path,
+                                    )
                                 )
+                            if output.image_path:
+                                break
+                            # report.notes, not a logger: EnsembleMediaRuntime
+                            # has no _log method (the `_log` in the cover helper
+                            # is a nested function), and calling one here raised
+                            # AttributeError mid-render -- turning a single
+                            # empty age plate into a hard reference_build
+                            # failure, which is the opposite of what this retry
+                            # exists to do.
+                            report.notes.append(
+                                f"cast_age:{age_item_id} empty on attempt "
+                                f"{attempt}/{_CAST_AGE_RENDER_ATTEMPTS}; retrying"
                             )
-                        if not output.image_path:
-                            report.failures.append(f"cast_age:{age_item_id}")
+                        if not output or not output.image_path:
+                            # An age OWNS its states, and each state renders
+                            # img2img FROM the age plate. `continue` here
+                            # silently dropped every state under this age AND
+                            # hard-failed the whole job -- observed live on
+                            # railway-dev 2026-07-24, where cast_003:age_003
+                            # came back empty_output and failed a
+                            # reference_build in which every other entity had
+                            # rendered and stamped.
+                            #
+                            # Degrade to the cast base instead of dropping the
+                            # branch: the handler contract already allows a
+                            # state to source from "(cast_id)_age.png OR
+                            # base_(cast_id).png". The states still render, the
+                            # references gate can still open, and the
+                            # degradation stays visible in notes/itemErrors
+                            # rather than failing an otherwise good build.
+                            report.item_errors[f"cast_age:{age_item_id}"] = (
+                                "empty_output; states degraded to cast base"
+                            )
+                            report.notes.append(
+                                f"cast_age:{age_item_id} empty after "
+                                f"{_CAST_AGE_RENDER_ATTEMPTS} attempts; "
+                                "states rendered from cast base"
+                            )
                             if progress:
                                 progress.finish(
                                     kind="cast_age",
                                     item_id=age_item_id,
                                     status="failed",
-                                    error_type="empty_output",
+                                    error_type="empty_output_degraded_to_base",
                                 )
-                            continue
-                        if Path(output.image_path) != age_path:
-                            self._relocate(Path(output.image_path), age_path)
-                        report.rendered.append(age_rel)
+                            if not composite.exists():
+                                # No base either -- nothing to source states
+                                # from, so this branch really is unrenderable.
+                                report.failures.append(f"cast_age:{age_item_id}")
+                                continue
+                            age_path = composite
+                            age_rel = composite_rel
+                            age_is_base = True
+                            degraded_to_base = True
+                        # Only the SUCCESS path may touch output.image_path. On
+                        # a degrade it is empty, and Path("") is Path("."), so
+                        # this relocated a directory onto the age path and threw
+                        # -- failing the whole reference_build from inside the
+                        # branch meant to keep it alive. The stamping below
+                        # still runs: pointing the age at the base plate is the
+                        # entire point of degrading.
+                        if not degraded_to_base:
+                            if Path(output.image_path) != age_path:
+                                self._relocate(Path(output.image_path), age_path)
+                            report.rendered.append(age_rel)
                     else:
+                        degraded_to_base = False
                         report.skipped.append(age_rel)
                     refs = list(getattr(age, "reference_artifact_ids", None) or [])
                     if age_rel not in refs:
@@ -1392,7 +1454,10 @@ class EnsembleMediaRuntime:
                         force=force,
                     )
                     live_paths.append(age_rel)
-                    if progress:
+                    # A degraded age already emitted its "failed" checkpoint;
+                    # emitting "succeeded" too would double-count progress.done
+                    # and report the same item twice.
+                    if progress and not degraded_to_base:
                         progress.finish(
                             kind="cast_age",
                             item_id=age_item_id,
@@ -1803,6 +1868,42 @@ class EnsembleMediaRuntime:
                 )
                 # Defer Storage push until after grid stamps — publishing here
                 # replaces pipeline.graph and would detach further mutations.
+
+            if not is_sublocation:
+                # Northstar location_reference_handler, non-spatial branch:
+                #   1. main-location primary still -> locations/primary/{id}.png
+                #   2. graph-owned SUB-location 2x3 tour grids, conditioned on
+                #      that base plate.
+                # A main location's deliverable is the single base plate; the
+                # tour belongs to its sublocations, and per the Story Atom graph
+                # a main location always has at least one. Rendering a root grid
+                # too (justified in-code as "so Studio NW-SE cells fill") cost a
+                # grid plus six crops per root -- 21 extra renders on a 3-root
+                # project measured on railway-dev 2026-07-24 -- and put a 2x3
+                # grid on the main card that looked identical to the sublocation
+                # grids stacked beneath it.
+                if not base_path.is_file():
+                    report.failures.append(f"location:{location.location_id}")
+                    if progress:
+                        progress.finish(
+                            kind="location",
+                            item_id=location.location_id,
+                            status="failed",
+                            error_type="empty_output",
+                        )
+                    continue
+                base_rel = self._rel(base_path)
+                report.rendered.append(base_rel)
+                self._publish_live_media(base_rel)
+                if progress:
+                    progress.finish(
+                        kind="location",
+                        item_id=location.location_id,
+                        status="succeeded",
+                        path=base_rel,
+                    )
+                continue
+
             if is_sublocation and parent_location is not None:
                 location_seed = {
                     **location_seed,
@@ -1936,15 +2037,46 @@ class EnsembleMediaRuntime:
                     label=location.name or location.location_id,
                     description=location.description,
                 )
+            # Map each crop to the view that shares its six-dir key. The old
+            # `variants[index % len(variants)]` assigned by array position, so
+            # nine seeded views over six crops silently duplicated three cells,
+            # and the alphabetical sort order (north, northeast, northwest,
+            # south, ...) never matched the row-major grid order the cells were
+            # actually cropped in. A view then pointed at a crop from a
+            # different cell, which is exactly what frame.camera_facing_direction
+            # resolves against.
+            from pipeline.spatial.location_contract import SIX_DIR_VIEW_KEYS
+
+            def _direction_of(rel_path: str) -> str:
+                stem = Path(rel_path).stem.lower()
+                for key in sorted(SIX_DIR_VIEW_KEYS, key=len, reverse=True):
+                    if stem.endswith(f"_{key}"):
+                        return key
+                return ""
+
+            interior_by_dir = {d: rel for rel in variants if (d := _direction_of(rel))}
+            exterior_by_dir: dict[str, str] = {}
+            if exterior_out:
+                exterior_by_dir = {
+                    d: rel
+                    for _, path in sorted(exterior_out.variant_paths.items())
+                    if (d := _direction_of(rel := self._rel(Path(path))))
+                }
             for index, view in enumerate(location.camera_views):
-                view_variants = variants
-                if exterior_out and getattr(view, "view_class", "") == "exterior":
-                    view_variants = [
-                        self._rel(Path(path))
-                        for _, path in sorted(exterior_out.variant_paths.items())
-                    ] or variants
-                if view_variants:
-                    view.asset_path = view_variants[index % len(view_variants)]
+                by_dir = interior_by_dir
+                if exterior_by_dir and getattr(view, "view_class", "") == "exterior":
+                    by_dir = exterior_by_dir
+                direction = str(getattr(view, "role", "") or "").strip().lower()
+                if direction not in SIX_DIR_VIEW_KEYS:
+                    direction = ""
+                resolved = by_dir.get(direction) if direction else None
+                if resolved is None:
+                    # Legacy graphs still carry 3x3 spectrum roles; fall back to
+                    # position so they keep rendering rather than blanking.
+                    view_variants = list(by_dir.values()) or variants
+                    resolved = view_variants[index % len(view_variants)] if view_variants else None
+                if resolved:
+                    view.asset_path = resolved
                 else:
                     view.asset_path = self._rel(Path(primary_out.image_path)) if primary_out.image_path else ""
                 view.untagged_asset_path = rough_rel or view.asset_path
@@ -2643,6 +2775,57 @@ class EnsembleMediaRuntime:
 
     # ── clips (Phase 5 plan execution) ──────────────────────────────────
 
+    async def _complete_clip_dialogue(
+        self,
+        report: MediaRenderReport,
+        clip_plan: Any,
+        hero_frame_id: str,
+        clip_path: Path,
+        dialogue_text: str,
+    ) -> None:
+        """Run the northstar "whisper check dialogue" pass over a fresh clip.
+
+        Advisory: a beat whose dialogue cannot be verified (no whisper
+        provider, no ffmpeg, extension transport down) still completes on the
+        clip that already rendered — this pass has no authority to fail one.
+        The merged take replaces the short clip at its canonical path so every
+        downstream reader (export order, content hash, Studio) needs no new
+        path rule; the pre-splice render survives as a versioned sibling.
+        """
+        if not dialogue_text.strip():
+            return
+        from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
+
+        try:
+            # Blocking work (ffmpeg, whisper, video extend) off the event loop.
+            outcome = await asyncio.to_thread(
+                complete_clip_dialogue,
+                hero_frame_id,
+                clip_path,
+                dialogue_text,
+                project_dir=self.project_dir,
+                motion_prompt=clip_plan.prompt,
+                clip_seconds=float(clip_plan.duration_seconds),
+            )
+        except Exception as exc:  # noqa: BLE001 - never fail a beat on its dialogue check
+            report.notes.append(
+                f"clip:{clip_plan.beat_id} dialogue check skipped ({type(exc).__name__}: {exc})"
+            )
+            return
+        if outcome.status == "failed":
+            report.notes.append(
+                f"clip:{clip_plan.beat_id} dialogue extension degraded: {outcome.detail or 'see log'}"
+            )
+            return
+        if not outcome.extended:
+            return
+        self._version_aside(clip_path)
+        self._relocate(outcome.video_path, clip_path)
+        report.notes.append(
+            f"clip:{clip_plan.beat_id} dialogue completed over "
+            f"{outcome.segments} extension segment(s)"
+        )
+
     async def render_clips(
         self,
         *,
@@ -2772,6 +2955,13 @@ class EnsembleMediaRuntime:
                     )
                     continue
                 report.rendered.append(self._rel(Path(output.video_path)))
+                await self._complete_clip_dialogue(
+                    report,
+                    clip_plan,
+                    hero_frame_id,
+                    Path(output.video_path),
+                    dialogue_text,
+                )
             beat.timeline_slot.clip_id = clip_id
             beat.clip.asset_ref = target_rel
             beat.clip.status = "complete"

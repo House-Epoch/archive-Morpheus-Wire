@@ -13,6 +13,7 @@ export type ProjectStatus =
   | 'generating_frames'
   | 'timeline_review'
   | 'generating_video'
+  | 'video_review'
   | 'complete';
 
 export type CreativityLevel = 'strict' | 'balanced' | 'creative';

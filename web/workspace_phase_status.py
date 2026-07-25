@@ -143,6 +143,7 @@ CHECKPOINT_PROGRESS = {
     "reference_review": 58,
     "script_review": 66,
     "timeline_review": 75,
+    "video_review": 92,
     "complete": 100,
 }
 

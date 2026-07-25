@@ -208,6 +208,37 @@ CANCEL_REQUESTED_REPAIR_LIMIT = max(
     1,
     int(os.getenv("MORPHEUSWIRE_WORKER_CANCEL_REQUESTED_REPAIR_LIMIT") or "5"),
 )
+# Unclaimable-queue diagnostic. dev and prod share one Supabase project and
+# rows are routed purely by `payload.worker_origin` (untagged defaults to
+# `deploy-hermetic-v2` in both the claim RPC and here), so a railway-dev worker
+# sitting next to hundreds of deploy-tagged rows claims nothing and says
+# nothing: no error, no release event, no log line. These knobs drive a purely
+# observational sweep that names the reason out loud. It rides the
+# stale-running repair cadence rather than the poll loop, and is rate-limited
+# on top of that so an idle worker emits at most one line per interval.
+UNCLAIMABLE_QUEUE_REPORT_INTERVAL_SECONDS = max(
+    0.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_UNCLAIMABLE_QUEUE_REPORT_INTERVAL_SECONDS") or "300"),
+)
+# Only complain once this worker has genuinely been starved. A worker that just
+# finished a job and is between claims is not stalled.
+UNCLAIMABLE_QUEUE_IDLE_SECONDS = max(
+    0.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_UNCLAIMABLE_QUEUE_IDLE_SECONDS") or "120"),
+)
+# Bounded read: this is a diagnostic, not a scheduler input. The counts only
+# need to be directionally right, never exact.
+UNCLAIMABLE_QUEUE_REPORT_LIMIT = max(
+    1,
+    int(os.getenv("MORPHEUSWIRE_WORKER_UNCLAIMABLE_QUEUE_REPORT_LIMIT") or "200"),
+)
+# Cadence for restating a blocked-claim prerequisite (missing generation
+# credentials, local-dev claim guard). Startup logs it once; a worker that has
+# been silently idle for hours needs to keep saying why.
+CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS = max(
+    0.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS") or "300"),
+)
 # Default 10 min for most phases. Phase 5 (script / scene-beat authoring) is a
 # long single LLM stretch — UI advertises ~10–30 min — so its default is 35 min
 # unless MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS overrides everything.
@@ -360,6 +391,27 @@ def _queue_claim_block_reason() -> str | None:
     if not _hosted_worker_runtime_detected():
         return "non_hosted_runtime_requires_explicit_queue_claims"
     return None
+
+
+def _claim_prerequisite_blockers() -> list[str]:
+    """Name every reason this worker will refuse to claim queue rows.
+
+    Both poll-loop guards below (`_local_queue_claims_blocked` and the
+    Replicate/xAI credential check) simply `continue`, so a worker missing one
+    env var produces log output byte-for-byte identical to a healthy worker
+    watching an empty queue. Returning the specific blockers lets the loop say
+    so out loud on a timer instead of going quiet forever. Purely descriptive —
+    the guards themselves stay exactly as strict as they were.
+    """
+    blockers: list[str] = []
+    block_reason = _queue_claim_block_reason()
+    if block_reason:
+        blockers.append(block_reason)
+    if not str(os.getenv("REPLICATE_API_TOKEN") or "").strip():
+        blockers.append("replicate_api_token_missing")
+    if not str(os.getenv("XAI_API_KEY") or "").strip():
+        blockers.append("xai_api_key_missing")
+    return blockers
 
 
 def _local_queue_claims_blocked() -> bool:
@@ -703,6 +755,166 @@ async def repair_stale_running_jobs(persistence) -> int:
                 worker_name=WORKER_NAME,
             )
     return repaired
+
+
+def report_claim_prerequisites_if_due(
+    last_report: float,
+    *,
+    now: float | None = None,
+) -> float:
+    """Restate, on a timer, why this worker is not claiming anything.
+
+    The startup ``worker_start_misconfigured`` /
+    ``worker_local_queue_claims_blocked`` lines scroll off a live Railway log
+    tail within minutes of a deploy, and the poll-loop guards then sleep in
+    complete silence — a worker with no ``REPLICATE_API_TOKEN`` produces output
+    indistinguishable from a healthy worker watching an empty queue. Restating
+    the blockers periodically is the whole point; rate-limiting keeps an idle
+    misconfigured worker from filling the log.
+
+    Returns the ``last_report`` monotonic stamp to carry into the next call,
+    unchanged when nothing was emitted.
+    """
+    if CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS <= 0:
+        return last_report
+    blockers = _claim_prerequisite_blockers()
+    if not blockers:
+        return last_report
+    now = time.monotonic() if now is None else now
+    if now - last_report < CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS:
+        return last_report
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_claim_prerequisites_missing",
+        worker_name=WORKER_NAME,
+        worker_origin=WORKER_ORIGIN,
+        worker_revision=WORKER_BUILD_REVISION,
+        blockers=blockers,
+        message=(
+            "Worker is polling but will not claim any queue row: "
+            + ", ".join(blockers)
+            + ". Health stays up; set the missing configuration to resume claiming."
+        ),
+    )
+    return now
+
+
+def _classify_unclaimable_queued_row(row: dict[str, Any], *, now: datetime) -> str | None:
+    """Name why *this* worker can never claim a ``status='queued'`` row.
+
+    Returns ``None`` when the row is claimable — a sibling pod winning the race
+    is normal and is not a fault. Order matters: origin and revision are
+    structural (no amount of waiting fixes them, the row is addressed to
+    another service) so they outrank the transient backoff window.
+    """
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    if not _job_matches_worker_origin(row):
+        return "worker_origin_mismatch"
+    if not _job_matches_worker_revision(row):
+        return "worker_revision_mismatch"
+    if payload.get("dead_lettered"):
+        return "dead_lettered"
+    if bool(row.get("cancel_requested")):
+        return "cancel_requested"
+    if _read_attempt_count(payload, column_value=row.get("attempt_count")) >= WORKER_MAX_ATTEMPTS:
+        return "attempt_cap_exhausted"
+    next_eligible = _parse_utc_datetime(row.get("next_eligible_at"))
+    if next_eligible is not None and next_eligible > now:
+        return "backoff_next_eligible_at"
+    return None
+
+
+async def report_unclaimable_queued_jobs(
+    persistence,
+    *,
+    idle_seconds: float,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Log one WARNING naming the queued rows this worker cannot claim.
+
+    The silent-stall shape this exists for: dev and prod share one Supabase
+    project, rows are routed only by ``payload.worker_origin``, and an untagged
+    row defaults to ``deploy-hermetic-v2`` in both the claim RPC and
+    :func:`_job_worker_origin`. A ``railway-dev`` worker therefore polls a queue
+    full of rows it can never be handed and emits nothing at all — no error, no
+    release event, no log line — while an operator watches jobs sit at
+    ``queued`` forever. Same for a dispatch-revision pin left by a dead deploy.
+
+    Observability only: this never claims, never writes, and never widens the
+    claim filters. ``idle_seconds`` is how long this worker has gone without a
+    successful claim; below :data:`UNCLAIMABLE_QUEUE_IDLE_SECONDS` we say
+    nothing, because a worker between jobs is not starved. The caller owns the
+    emit cadence (it rides the stale-running repair timer), and the read is a
+    single bounded, indexed ``status=eq.queued`` page — not a per-poll scan.
+
+    Returns the per-reason counts so callers and tests can assert on them.
+    """
+    if idle_seconds < UNCLAIMABLE_QUEUE_IDLE_SECONDS:
+        return {}
+    now = now or datetime.now(timezone.utc)
+    try:
+        rows = await persistence.select_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            columns=(
+                "project_id,job_key,payload,attempt_count,next_eligible_at,"
+                "cancel_requested,updated_at"
+            ),
+            filters={
+                "status": "eq.queued",
+                "order": "updated_at.asc",
+                "limit": str(UNCLAIMABLE_QUEUE_REPORT_LIMIT),
+            },
+        )
+    except Exception as exc:  # pragma: no cover - diagnostics are best-effort
+        log_exception(
+            LOGGER,
+            "worker_unclaimable_queue_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return {}
+
+    counts: dict[str, int] = {}
+    examples: dict[str, str] = {}
+    claimable = 0
+    for row in rows or []:
+        reason = _classify_unclaimable_queued_row(row, now=now)
+        if reason is None:
+            claimable += 1
+            continue
+        counts[reason] = counts.get(reason, 0) + 1
+        job_key = str(row.get("job_key") or "").strip()
+        if job_key:
+            examples.setdefault(reason, job_key)
+    if not counts:
+        return {}
+
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_queue_unclaimable_rows",
+        worker_name=WORKER_NAME,
+        worker_origin=WORKER_ORIGIN,
+        worker_revision=WORKER_BUILD_REVISION,
+        idle_seconds=int(idle_seconds),
+        unclaimable_queued=sum(counts.values()),
+        claimable_queued=claimable,
+        sampled_rows=len(rows or []),
+        reasons=counts,
+        example_job_keys=examples,
+        message=(
+            "Queued rows exist that this worker cannot claim; it has claimed "
+            "nothing for "
+            f"{int(idle_seconds)}s. Reasons: "
+            + ", ".join(f"{reason}={count}" for reason, count in sorted(counts.items()))
+            + ". worker_origin_mismatch means the rows are addressed to another "
+            "service lane (dev and prod share one Supabase project) — retag "
+            "payload.worker_origin or point this worker at the right origin."
+        ),
+    )
+    return counts
 
 
 async def repair_wedged_cancel_requested_jobs(persistence) -> int:
@@ -2403,6 +2615,34 @@ _EXCEPTION_LINE_RE = re.compile(
 # Lines carrying no diagnostic text — only closing brackets/quotes/commas
 # (the tail of a pretty-printed dict/JSON). Never a useful one-line summary.
 _STRUCTURAL_ONLY_RE = re.compile(r"^[\s)\]}\"',]*$")
+
+
+def _failed_items_summary(progress_state: Any) -> str:
+    """One-line, operator-readable summary of which items failed and why.
+
+    The run already tracks every failure as a structured record
+    ({id, kind, errorType}); nothing surfaced it, so a phase that lost a single
+    entity reported only the subprocess exit code. This is what replaces the
+    old always-None stderr/stdout tail summaries.
+    """
+    items = list(getattr(progress_state, "failed_items", None) or [])
+    if not items:
+        return ""
+    parts: list[str] = []
+    for item in items[:5]:
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("id") or "").strip() or "?"
+        kind = str(item.get("kind") or "").strip()
+        error_type = str(item.get("errorType") or item.get("error_type") or "").strip()
+        label = f"{item_id} ({kind})" if kind else item_id
+        parts.append(f"{label}: {error_type}" if error_type else label)
+    if not parts:
+        return ""
+    summary = "; ".join(parts)
+    if len(items) > 5:
+        summary = f"{summary}; +{len(items) - 5} more"
+    return summary[:240]
 
 
 def _last_stderr_line_summary(
@@ -5590,8 +5830,18 @@ async def _run_claimed_job_body(
             stderr_summary = _last_stderr_line_summary(stderr_tail, stdout_tail)
             stderr_tail_snippet = "\n".join(stderr_tail[-5:]) if stderr_tail else ""
             stdout_tail_snippet = "\n".join(stdout_tail[-5:]) if stdout_tail else ""
-            failure_payload["stderr_tail_summary"] = None
-            failure_payload["stdout_tail_summary"] = None
+            # `stderr_tail_summary` / `stdout_tail_summary` were written as a
+            # literal None here, so the payload carried two keys that could
+            # never say anything while the fingerprints below kept only a
+            # sha256. Combined with _last_stderr_line_summary picking the last
+            # stdout line -- often a bare "}" from a JSON tail -- the operator
+            # got "Pipeline job failed (exit 1, unknown): }" and had to read
+            # the raw row to learn anything. Observed live on railway-dev
+            # 2026-07-24. Replaced with the per-item failure detail the run
+            # already knows.
+            failed_items_summary = _failed_items_summary(progress_state)
+            if failed_items_summary:
+                failure_payload["failed_items_summary"] = failed_items_summary
             failure_payload["output_fingerprints"] = {
                 "stderr_line_count": len(stderr_tail),
                 "stdout_line_count": len(stdout_tail),
@@ -5637,8 +5887,12 @@ async def _run_claimed_job_body(
                 failure_message = (
                     f"Pipeline job failed (exit {effective_returncode}, {failure_cause})"
                 )
-                if stderr_summary:
-                    failure_message = f"{failure_message}: {stderr_summary}"
+                # Prefer the structured per-item detail: it names the entity and
+                # the error class, where the tail heuristic can land on a bare
+                # "}" from a JSON tail and tell the operator nothing.
+                detail_summary = failed_items_summary or stderr_summary
+                if detail_summary and detail_summary.strip(" {}[]()"):
+                    failure_message = f"{failure_message}: {detail_summary}"
             repeated_failure_alert = _should_alert_repeated_failure(new_signature, same_count)
             if repeated_failure_alert:
                 failure_payload["repeated_failure_alert"] = {
@@ -5845,6 +6099,24 @@ async def main() -> None:
     last_worker_heartbeat = 0.0
     last_stale_running_repair = 0.0
     last_privacy_purge = 0.0
+    last_unclaimable_queue_report = 0.0
+    last_claim_prerequisite_report = 0.0
+    # Seeded at loop entry, not 0.0: a worker that never claims must still look
+    # "idle since startup" rather than "idle since the epoch".
+    last_successful_claim = time.monotonic()
+
+    async def _report_unclaimable_queue_if_due() -> None:
+        nonlocal last_unclaimable_queue_report
+        if UNCLAIMABLE_QUEUE_REPORT_INTERVAL_SECONDS <= 0:
+            return
+        now = time.monotonic()
+        if now - last_unclaimable_queue_report < UNCLAIMABLE_QUEUE_REPORT_INTERVAL_SECONDS:
+            return
+        last_unclaimable_queue_report = now
+        await report_unclaimable_queued_jobs(
+            persistence,
+            idle_seconds=now - last_successful_claim,
+        )
 
     async def _purge_expired_privacy_data_if_due() -> None:
         nonlocal last_privacy_purge
@@ -6255,6 +6527,9 @@ async def main() -> None:
             await _publish_rep_health_if_due()
             await _publish_worker_heartbeat_if_due()
             await _purge_expired_privacy_data_if_due()
+            last_claim_prerequisite_report = report_claim_prerequisites_if_due(
+                last_claim_prerequisite_report
+            )
             if local_claims_blocked:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue
@@ -6266,6 +6541,8 @@ async def main() -> None:
                 last_stale_running_repair = now
                 await repair_stale_running_jobs(persistence)
                 await repair_wedged_cancel_requested_jobs(persistence)
+                # Ride the repair cadence rather than adding a poll-rate query.
+                await _report_unclaimable_queue_if_due()
             await slot_sem.acquire()
             if shutdown_event.is_set():
                 # A shutdown signal landed while we were parked waiting for a
@@ -6330,6 +6607,10 @@ async def main() -> None:
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
             job = policied_job
+            # Only a claim that survives the revision and reclaim gates counts
+            # as "this worker is working" — a row we claimed and immediately
+            # released is exactly the stall the diagnostic looks for.
+            last_successful_claim = time.monotonic()
             in_flight = len(active_tasks) + 1
             log_event(
                 LOGGER,
