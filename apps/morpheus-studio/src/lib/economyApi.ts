@@ -159,6 +159,9 @@ export interface CreditTransaction {
   api_markup_rate: number | null;
   description: string | null;
   created_at: string;
+  /** Server-side display enrichment (may be absent on older deployments). */
+  project_name?: string | null;
+  stage_label?: string | null;
 }
 
 export function getSubscription(opts: EconomyApiOptions): Promise<ActiveSubscription | null> {
@@ -302,6 +305,16 @@ export async function getEconomyBalance(signal?: AbortSignal): Promise<EconomyBa
 
 export function formatCredits(credits: number): string {
   return `${credits.toLocaleString('en-US')} credits`;
+}
+
+/** Credit amounts are whole numbers by design — render them plainly, and
+ *  only fall back to 2 decimals for legacy fractional ledger rows. */
+export function formatCr(credits: number): string {
+  const rounded = Math.round(credits);
+  if (Math.abs(credits - rounded) < 1e-9) {
+    return rounded.toLocaleString('en-US');
+  }
+  return credits.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /** Passive pre-run estimate: converts a worst-case USD figure (or a pipeline

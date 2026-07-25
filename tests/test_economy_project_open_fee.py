@@ -53,6 +53,14 @@ def test_open_fee_is_3_dollars_at_payg_rate():
     assert economy.project_open_fee_credits() == pytest.approx(50.0)
 
 
+def test_open_fee_is_always_whole_credits(monkeypatch):
+    """Wallets move in whole credits — a non-round fee env ceils to an int."""
+    monkeypatch.setenv("MORPHEUSWIRE_PROJECT_OPEN_FEE_USD", "2.99")
+    fee = economy.project_open_fee_credits()
+    assert fee == float(int(fee))
+    assert fee == 50.0  # ceil(2.99 / 0.06) = ceil(49.83)
+
+
 def test_open_fee_charges_wallet(monkeypatch):
     persistence = FakeOpenFeePersistence(balance=100.0)
     result = _charge(monkeypatch, persistence)
@@ -98,6 +106,15 @@ def test_open_fee_refund(monkeypatch):
     monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
     asyncio.run(economy.refund_project_open_fee("user-1", "proj-1", 50.0))
     assert persistence.credits == [(pytest.approx(50.0), "refund", "proj-1")]
+
+
+def test_stage_labels_humanize_job_refs():
+    assert economy.stage_label_from_job_ref("proj_x_01abc:video_generation") == "Video renders"
+    assert economy.stage_label_from_job_ref("proj_x_01abc:reference_build") == "Reference renders"
+    assert economy.stage_label_from_job_ref("proj_x_01abc:phase_6") == "Phase 6"
+    assert economy.stage_label_from_job_ref("proj_x_01abc:custom_odd_key") == "Custom odd key"
+    assert economy.stage_label_from_job_ref("") == "Pipeline run"
+    assert economy.stage_label_from_job_ref(None) == "Pipeline run"
 
 
 def test_economy_defaults_are_enforcing(monkeypatch):

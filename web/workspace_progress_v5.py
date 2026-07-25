@@ -128,7 +128,9 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         a redundant grid of their own.
 
         The camera_views and grid_artifact_ids paths remain for sublocations
-        and for legacy graphs whose roots still carry a grid.
+        and for legacy graphs whose roots still carry a grid (and cover healed
+        / degraded spatial graphs where cell paths were lost after a
+        successful render).
         """
         if str(item.get("uploaded_base_identity") or "").strip():
             return True
@@ -145,9 +147,10 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
     # Sublocations carry the 2x3 tour grids, which are the actual location
     # reference imagery. Roots now satisfy the check with their base plate
     # alone, so without this the references gate would open on establishing
-    # stills while every tour was still missing.
+    # stills while every tour was still missing; empty sublocation lists
+    # pass vacuously.
     sublocations = [item for item in (graph.get("sublocations") or []) if isinstance(item, dict)]
-    location_refs = location_refs and all(
+    sublocation_refs = all(
         _location_has_reference(item) for item in sublocations
     )
     # MediaRuntime.render_references() renders prop references too and
@@ -161,7 +164,7 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         for item in props
         if item.get("states")
     )
-    references_rendered = cast_refs and location_refs and prop_refs
+    references_rendered = cast_refs and location_refs and sublocation_refs and prop_refs
 
     # Frame readiness is per authored Story Atom frame. Timeline/hero
     # selection is a downstream editorial choice and must not hide missing

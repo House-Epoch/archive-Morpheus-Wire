@@ -7,6 +7,7 @@ from the gateway, workers, and background tasks alike.
 from __future__ import annotations
 
 import logging
+import math
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -49,10 +50,13 @@ def project_open_fee_usd() -> float:
 
 
 def project_open_fee_credits() -> float:
-    """Project-open fee in credits at the PAYG rate ($3 -> 50 credits)."""
+    """Project-open fee in WHOLE credits at the PAYG rate ($3 -> 50 credits)."""
     if USD_PER_CREDIT_PAYG <= 0:
         return 0.0
-    return round(project_open_fee_usd() / USD_PER_CREDIT_PAYG, 4)
+    usd = project_open_fee_usd()
+    if usd <= 0:
+        return 0.0
+    return float(math.ceil(usd / USD_PER_CREDIT_PAYG - 1e-9))
 
 # Per-tier markup used when the DB tier row is unavailable. Mirrors the
 # financial model's ladder (core/financials.py TIER_MARKUPS) so runtime
@@ -74,6 +78,32 @@ PHASE_BASE_COST_ESTIMATES_USD: dict[int, float] = {
     5: 0.25,
     6: 2.50,
 }
+
+
+# Human labels for the worker job keys that appear in hold/settle ledger
+# rows (reference_id = "{project_id}:{job_key}"). Used for write-time
+# descriptions and the /transactions display enrichment.
+STAGE_LABELS: dict[str, str] = {
+    "reference_build": "Reference renders",
+    "frame_generation": "Frame renders",
+    "video_generation": "Video renders",
+    "script_generation": "Script generation",
+    "page_generation": "Page renders",
+    "skeleton_generation": "Story outline",
+    "entity_generation": "Cast & locations",
+}
+
+
+def stage_label_from_job_ref(pipeline_job_id: str | None) -> str:
+    """'proj_abc:video_generation' -> 'Video renders' (title-cased fallback)."""
+    job_key = str(pipeline_job_id or "").rsplit(":", 1)[-1].strip()
+    if not job_key:
+        return "Pipeline run"
+    if job_key in STAGE_LABELS:
+        return STAGE_LABELS[job_key]
+    if job_key.startswith("phase_") and job_key[6:].isdigit():
+        return f"Phase {job_key[6:]}"
+    return job_key.replace("_", " ").replace("-", " ").strip().capitalize() or "Pipeline run"
 
 
 def _phase_cost_overrides() -> dict[int, float]:
@@ -255,7 +285,10 @@ async def economy_preflight_gate(
         project_profile=project_profile,
     )
     buffer = hold_buffer_percent()
-    hold_amount = estimated_credits * (1.0 + buffer)
+    # Whole credits only: the credit is the billing unit, so every wallet
+    # movement is integral. The hold rounds UP (buffer absorbs the round);
+    # settlement refunds land the net charge on the billed integer.
+    hold_amount = float(math.ceil(estimated_credits * (1.0 + buffer) - 1e-9)) if estimated_credits > 0 else 0.0
 
     wallet = await persistence.get_wallet(user_id)
     balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
@@ -299,7 +332,7 @@ async def economy_preflight_gate(
                 reference_kind="pipeline_job",
                 tier_id=tier_id,
                 markup_rate=markup_rate,
-                description=f"Pre-flight hold for job {pipeline_job_id}",
+                description=f"Hold — {stage_label_from_job_ref(pipeline_job_id)} (refunds if unused)",
             )
             hold_row = await persistence.create_hold(
                 user_id=user_id,
@@ -394,7 +427,7 @@ async def charge_project_open_fee(user_id: str, project_id: str) -> dict[str, An
             reference_id=project_id,
             reference_kind="project",
             tier_id=tier_id,
-            description=f"Project open fee: {fee:.0f} credits",
+            description=f"New project fee ({fee:.0f} credits)",
         )
     except Exception as exc:
         logger.warning(
@@ -425,7 +458,7 @@ async def refund_project_open_fee(user_id: str, project_id: str, credits: float)
             "refund",
             reference_id=project_id,
             reference_kind="project",
-            description=f"Refund project open fee: {credits:.0f} credits (creation failed)",
+            description=f"Refund — new project fee returned ({credits:.0f} credits, creation failed)",
         )
     except Exception as exc:
         logger.warning(
@@ -448,7 +481,7 @@ async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:
             credits,
             "trial_grant",
             tier_id="trial",
-            description=f"Trial credit grant: {credits:.0f} credits",
+            description=f"Welcome trial credits ({credits:.0f})",
         )
     except Exception as exc:
         logger.warning("grant_trial_credits_failed user=%s err=%s", user_id, exc)

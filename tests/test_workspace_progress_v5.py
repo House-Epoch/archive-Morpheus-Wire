@@ -113,6 +113,36 @@ def test_references_gate_requires_prop_references() -> None:
     assert ensemble_references_rendered(graph) is True
 
 
+def test_references_ready_when_location_grid_artifact_recorded() -> None:
+    """Grid artifact ids alone open the gate after a stamp-loss heal path."""
+    from web.workspace_progress_v5 import ensemble_references_rendered
+
+    graph = _graph(references_rendered=True)
+    graph["locations"][0]["camera_views"][0]["asset_path"] = ""
+    graph["locations"][0]["spatial"] = {
+        "grid_artifact_ids": ["locations/primary/loc_a.png"]
+    }
+    assert ensemble_references_rendered(graph) is True
+
+
+def test_references_gate_requires_sublocation_stamps_when_present() -> None:
+    from web.workspace_progress_v5 import ensemble_references_rendered
+
+    graph = _graph(references_rendered=True)
+    graph["sublocations"] = [
+        {
+            "location_id": "subloc_a",
+            "parent_location_id": "loc_a",
+            "camera_views": [{"view_id": "v1", "asset_path": ""}],
+        }
+    ]
+    assert ensemble_references_rendered(graph) is False
+    graph["sublocations"][0]["camera_views"][0]["asset_path"] = (
+        "locations/variants/subloc_a_north.png"
+    )
+    assert ensemble_references_rendered(graph) is True
+
+
 def test_status_ladder_walks_the_six_gates() -> None:
     expectations = [
         (_graph(scenes=False), "onboarding"),
