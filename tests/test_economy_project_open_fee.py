@@ -19,6 +19,8 @@ class FakeOpenFeePersistence:
         self.debit_raises = debit_raises
         self.debits: list[tuple[float, str, str | None]] = []
         self.credits: list[tuple[float, str, str | None]] = []
+        self.holds: list[dict] = []
+        self.released: list[str] = []
 
     async def get_active_subscription(self, user_id):
         return None
@@ -38,6 +40,31 @@ class FakeOpenFeePersistence:
     async def credit_credits(self, user_id, credits, kind, *, reference_id=None, **kwargs):
         self.credits.append((credits, kind, reference_id))
         return {}
+
+    async def create_hold(self, *, user_id, pipeline_job_id, hold_credits, **kwargs):
+        row = {
+            "id": f"hold-{len(self.holds) + 1}",
+            "user_id": user_id,
+            "pipeline_job_id": pipeline_job_id,
+            "hold_credits": hold_credits,
+            "status": "held",
+            "tier_id": kwargs.get("tier_id", "payg"),
+        }
+        self.holds.append(row)
+        return row
+
+    async def get_active_hold_for_job(self, pipeline_job_id):
+        for row in self.holds:
+            if row["pipeline_job_id"] == pipeline_job_id and row["status"] == "held":
+                return row
+        return None
+
+    async def release_hold(self, hold_id):
+        for row in self.holds:
+            if row["id"] == hold_id:
+                row["status"] = "released"
+        self.released.append(hold_id)
+        return [{}]
 
 
 def _charge(monkeypatch, persistence, *, enabled="true", audit="false"):
@@ -122,3 +149,71 @@ def test_economy_defaults_are_enforcing(monkeypatch):
     monkeypatch.delenv("MORPHEUSWIRE_ECONOMY_AUDIT_MODE", raising=False)
     assert economy.economy_enabled() is True
     assert economy.economy_audit_mode() is False
+
+
+# ---------------------------------------------------------------------------
+# The open fee is a RESERVE, not a sale.
+#
+# It exists so a project cannot be opened against a wallet that could never
+# fund it. What the user actually owes is their real LLM/media usage, billed
+# per generation with markup. So the 50 credits must come back once real spend
+# starts being billed -- otherwise the user pays the open fee AND their usage.
+# ---------------------------------------------------------------------------
+
+
+def test_open_fee_records_a_releasable_hold(monkeypatch):
+    persistence = FakeOpenFeePersistence(balance=500)
+    result = _charge(monkeypatch, persistence)
+
+    assert result["charged"] is True
+    assert len(persistence.holds) == 1
+    hold = persistence.holds[0]
+    assert hold["pipeline_job_id"] == economy.project_open_reserve_ref("proj-1")
+    assert hold["hold_credits"] == economy.project_open_fee_credits()
+    assert hold["status"] == "held"
+
+
+def test_open_reserve_is_returned_when_usage_starts_billing(monkeypatch):
+    persistence = FakeOpenFeePersistence(balance=500)
+    _charge(monkeypatch, persistence)
+    persistence.credits.clear()
+
+    monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
+    released = asyncio.run(economy.release_project_open_reserve("proj-1"))
+
+    assert released == {"project_id": "proj-1", "user_id": "user-1", "credits": 50}
+    assert persistence.credits == [(50, "hold_release", "proj-1")]
+    assert persistence.holds[0]["status"] == "released"
+
+
+def test_open_reserve_release_is_idempotent(monkeypatch):
+    persistence = FakeOpenFeePersistence(balance=500)
+    _charge(monkeypatch, persistence)
+    monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
+
+    asyncio.run(economy.release_project_open_reserve("proj-1"))
+    persistence.credits.clear()
+    second = asyncio.run(economy.release_project_open_reserve("proj-1"))
+
+    # A second settle on the same project must not refund the reserve twice.
+    assert second is None
+    assert persistence.credits == []
+
+
+def test_open_reserve_release_noops_for_unknown_project(monkeypatch):
+    persistence = FakeOpenFeePersistence(balance=500)
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
+
+    assert asyncio.run(economy.release_project_open_reserve("never-opened")) is None
+    assert persistence.credits == []
+
+
+def test_open_reserve_release_is_whole_credits(monkeypatch):
+    persistence = FakeOpenFeePersistence(balance=500)
+    _charge(monkeypatch, persistence)
+    monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
+
+    released = asyncio.run(economy.release_project_open_reserve("proj-1"))
+
+    assert isinstance(released["credits"], int)

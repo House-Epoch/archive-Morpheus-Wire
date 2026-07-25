@@ -385,8 +385,25 @@ async def economy_preflight_gate(
     )
 
 
+def project_open_reserve_ref(project_id: str) -> str:
+    """Hold key for a project's open reserve.
+
+    Mirrors the ``{project_id}:{job_key}`` convention the per-job holds use so
+    the reserve reads as a normal hold row everywhere else.
+    """
+    return f"{str(project_id or '').strip()}:project_open"
+
+
 async def charge_project_open_fee(user_id: str, project_id: str) -> dict[str, Any]:
-    """Charge the flat project-open fee (~$3 = 50 CR) at project creation.
+    """Reserve the flat project-open fee (~$3 = 50 CR) at project creation.
+
+    This is a RESERVE, not a sale. It exists so a project cannot be opened
+    against a wallet that could never fund it -- the money a user actually
+    owes is their real LLM/media usage, billed per generation with markup by
+    the per-job hold/settle path. The reserve is therefore recorded as a hold
+    row alongside the debit and released by
+    :func:`release_project_open_reserve` once real spend starts settling, so
+    an abandoned project costs nothing.
 
     Returns {"allowed", "charged", "reason", "credits", "balance_credits",
     "tier_id"}. Follows the same enabled/audit semantics as the preflight
@@ -438,8 +455,28 @@ async def charge_project_open_fee(user_id: str, project_id: str) -> dict[str, An
             reference_id=project_id,
             reference_kind="project",
             tier_id=tier_id,
-            description=f"New project fee ({fee:.0f} credits)",
+            description=f"Reserved — {fee:.0f} credits held to open the project (refunds as usage is billed)",
         )
+        # Record the reserve as a hold so it can be given back. Without this
+        # row the debit is indistinguishable from a sale and there is nothing
+        # for release_project_open_reserve to find.
+        try:
+            await persistence.create_hold(
+                user_id=user_id,
+                pipeline_job_id=project_open_reserve_ref(project_id),
+                hold_credits=fee,
+                estimated_cost_usd=project_open_fee_usd(),
+                tier_id=tier_id,
+                api_markup_rate=_markup,
+            )
+        except Exception as hold_exc:
+            # The debit already landed; a missing hold row means the reserve
+            # can't auto-release, so surface it rather than silently keeping
+            # the user's credits.
+            logger.warning(
+                "project_open_reserve_hold_missing user=%s project=%s err=%s",
+                user_id, project_id, hold_exc,
+            )
     except Exception as exc:
         logger.warning(
             "project_open_fee_debit_failed user=%s project=%s err=%s",
@@ -476,6 +513,62 @@ async def refund_project_open_fee(user_id: str, project_id: str, credits: float)
             "project_open_fee_refund_failed user=%s project=%s err=%s",
             user_id, project_id, exc,
         )
+
+
+async def release_project_open_reserve(project_id: str) -> dict[str, Any] | None:
+    """Give back a project's open reserve. Idempotent.
+
+    Called once the project's first real job settles: at that point usage is
+    being billed on its own merits, so the reserve has done its job (proving
+    the wallet could fund a start) and holding it any longer would double-charge
+    the user for opening a project they are now paying to run.
+
+    Returns None when there is nothing held -- no reserve, already released,
+    or the economy is off.
+    """
+    if not economy_enabled():
+        return None
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return None
+
+    ref = project_open_reserve_ref(project_id)
+    try:
+        hold = await persistence.get_active_hold_for_job(ref)
+    except Exception as exc:
+        logger.warning("project_open_reserve_lookup_failed project=%s err=%s", project_id, exc)
+        return None
+    if not hold:
+        return None
+
+    credits = int(hold.get("hold_credits") or 0)
+    user_id = str(hold.get("user_id") or "")
+    if credits <= 0 or not user_id:
+        return None
+
+    try:
+        await persistence.credit_credits(
+            user_id,
+            credits,
+            "hold_release",
+            reference_id=project_id,
+            reference_kind="project",
+            tier_id=str(hold.get("tier_id") or "payg"),
+            description=f"Released — project open reserve returned ({credits} credits); usage is billed directly",
+        )
+        await persistence.release_hold(str(hold.get("id")))
+    except Exception as exc:
+        logger.warning(
+            "project_open_reserve_release_failed project=%s user=%s err=%s",
+            project_id, user_id, exc,
+        )
+        return None
+
+    logger.info(
+        "project_open_reserve_released project=%s user=%s credits=%d",
+        project_id, user_id, credits,
+    )
+    return {"project_id": project_id, "user_id": user_id, "credits": credits}
 
 
 async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:

@@ -8,7 +8,11 @@ import logging
 from typing import Any
 
 from persistence import get_economy_persistence
-from core.economy import economy_enabled, stage_label_from_job_ref
+from core.economy import (
+    economy_enabled,
+    release_project_open_reserve,
+    stage_label_from_job_ref,
+)
 from core.financials import job_credits_billed, unit_credits_billed
 
 logger = logging.getLogger("core.economy_settlement")
@@ -114,6 +118,21 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
     # hold_release refund (or job_settle overage) already net out to the
     # billable charge. Error-recovery API spend is logged as platform loss
     # (not charged to the user) for admin cost accounting.
+
+    # The project-open reserve is a gate on starting, not a sale. Once a real
+    # job has billed actual usage, the reserve has served its purpose and must
+    # go back -- otherwise the user pays the open fee AND their usage.
+    if actual_credits > 0:
+        project_id = str(pipeline_job_id or "").split(":", 1)[0].strip()
+        if project_id:
+            try:
+                await release_project_open_reserve(project_id)
+            except Exception as exc:  # noqa: BLE001 - never fail a settlement on this
+                logger.warning(
+                    "settle_job_open_reserve_release_failed job=%s err=%s",
+                    pipeline_job_id,
+                    exc,
+                )
 
     if platform_loss_usd > 0:
         logger.warning(
