@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from core.morpheuswire_contracts import normalize_creative_freedom_tier
+from pipeline.media_style import resolve_media_style_prefix
 
 
 @dataclass(frozen=True)
@@ -124,7 +125,11 @@ def phase_3a_build_or_resume_graph(
         output_size_label=context.derive_output_size_label_from_frame_budget(declared_frame_budget),
         frame_range=context.derive_frame_range_from_budget(declared_frame_budget),
         media_style=config.get("mediaStyle", "live_clear"),
-        media_style_prefix=config.get("mediaStylePrefix", ""),
+        # Resolve onboarding prefix → table → live_clear at graph build so
+        # every downstream image prompt lane sees a non-empty prefix.
+        media_style_prefix=resolve_media_style_prefix(
+            config.get("mediaStylePrefix", ""), config.get("mediaStyle", "live_clear")
+        ),
         aspect_ratio=config.get("aspectRatio", "16:9"),
         style=config.get("style", []),
         genre=config.get("genre", []),

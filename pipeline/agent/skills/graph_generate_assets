@@ -30,6 +30,7 @@ from pipeline.graph.prompt_assembler import (
     assemble_prop_prompt,
 )
 from pipeline.handlers.location_grid import build_grid_prompt
+from pipeline.media_style import resolve_media_style_prefix
 from pipeline.graph.runtime_state import (
     mark_cast_age_identity_asset,
     mark_cast_asset,
@@ -481,6 +482,7 @@ async def generate_one(
             "output_path": str(out_abs),
             "output_format": "png",
             "template_type": prompt_data.get("template_type", "exterior"),
+            "media_style": prompt_data.get("media_style") or "",
             "run_id": run_id or None,
             "phase": phase,
         }
@@ -525,10 +527,9 @@ async def generate_one(
             "run_id": run_id or None,
             "phase": phase,
         }
-        if category in {"cast", "cast_age_identity"}:
-            media_style = prompt_data.get("media_style")
-            if media_style:
-                body["media_style"] = media_style
+        media_style = prompt_data.get("media_style")
+        if media_style:
+            body["media_style"] = media_style
 
     import time as _time
 
@@ -748,7 +749,7 @@ def _variant_detail_text(variant: CastStateVariant) -> str:
     return "; ".join(part for part in parts if part)
 
 
-def _variant_edit_prompt(cast, variant: CastStateVariant, *, age_tag: str = "default", world_prompt: str = "") -> str:
+def _variant_edit_prompt(cast, variant: CastStateVariant, *, age_tag: str = "default", world_prompt: str = "", style_prefix: str = "") -> str:
     tag = str(variant.state_tag or "").strip() or "base"
     details = _variant_detail_text(variant)
     instruction = details or _CAST_STATE_EDIT_INSTRUCTIONS.get(
@@ -765,8 +766,9 @@ def _variant_edit_prompt(cast, variant: CastStateVariant, *, age_tag: str = "def
         if world_prompt
         else ""
     )
+    style_lead = f"{style_prefix} " if str(style_prefix or "").strip() else ""
     return (
-        f"Create one portrait-format full-body image of {name}: state '{_humanize_tag(tag)}'.\n"
+        f"{style_lead}Create one portrait-format full-body image of {name}: state '{_humanize_tag(tag)}'.\n"
         f"Edit instruction: {instruction}.\n"
         + age_line
         + world_line
@@ -977,6 +979,7 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
     work_items: list[dict] = []
     projected_results: list[dict] = []
     world_prompt = _world_prompt_for_cast_reference(graph)
+    style_prefix = _graph_style_prefix(graph)
 
     for cast_id, cast in sorted(graph.cast.items()):
         for age_tag, tag, variant in _iter_cast_state_variants(cast):
@@ -1028,11 +1031,20 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
                     "base_abs": base_path,
                     "out_rel": out_rel,
                     "out_abs": out_abs,
-                    "prompt": _variant_edit_prompt(cast, variant, age_tag=age_tag, world_prompt=world_prompt),
+                    "prompt": _variant_edit_prompt(cast, variant, age_tag=age_tag, world_prompt=world_prompt, style_prefix=style_prefix),
                 }
             )
 
     return work_items, projected_results
+
+
+def _graph_style_prefix(graph) -> str:
+    """Resolved media-style prefix text — must lead every image prompt."""
+    project = getattr(graph, "project", None)
+    return resolve_media_style_prefix(
+        str(getattr(project, "media_style_prefix", "") or ""),
+        str(getattr(project, "media_style", "") or ""),
+    )
 
 
 def _prop_base_reference_path(project_dir: Path, prop_id: str, prop) -> Path:
@@ -1052,7 +1064,7 @@ def _prop_variant_detail_text(variant: PropStateVariant) -> str:
     return "; ".join(part for part in parts if part)
 
 
-def _prop_variant_edit_prompt(prop, variant: PropStateVariant) -> str:
+def _prop_variant_edit_prompt(prop, variant: PropStateVariant, *, style_prefix: str = "") -> str:
     tag = str(getattr(variant, "state_tag", "") or "").strip() or "base"
     details = _prop_variant_detail_text(variant) or (
         f"make the object appear in the '{_humanize_tag(tag)}' state"
@@ -1068,8 +1080,9 @@ def _prop_variant_edit_prompt(prop, variant: PropStateVariant) -> str:
         if part
     )
     base_line = f"Base object identity: {base_details}\n" if base_details else ""
+    style_lead = f"{style_prefix} " if str(style_prefix or "").strip() else ""
     return (
-        f"Create one object-only reference image of {name}: prop state '{_humanize_tag(tag)}'.\n"
+        f"{style_lead}Create one object-only reference image of {name}: prop state '{_humanize_tag(tag)}'.\n"
         f"Edit instruction: {details}.\n"
         + base_line
         + "Use the source image as the PropIdentity lock. Preserve the same object identity, silhouette, scale, "
@@ -1085,6 +1098,7 @@ def _prop_variant_edit_prompt(prop, variant: PropStateVariant) -> str:
 def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: bool) -> tuple[list[dict], list[dict]]:
     work_items: list[dict] = []
     projected_results: list[dict] = []
+    style_prefix = _graph_style_prefix(graph)
     for prop_id, prop in sorted(graph.props.items()):
         for tag, variant in sorted((getattr(prop, "state_variants", {}) or {}).items()):
             state_tag = str(tag or getattr(variant, "state_tag", "") or "").strip()
@@ -1130,7 +1144,7 @@ def _build_prop_variant_work_items(graph, project_dir: Path, *, skip_existing: b
                     "entity_id": prop_id,
                     "variant_tag": state_tag,
                     "base_abs": base_path,
-                    "prompt": _prop_variant_edit_prompt(prop, variant),
+                    "prompt": _prop_variant_edit_prompt(prop, variant, style_prefix=style_prefix),
                     "size": prompt_data.get("size", "landscape_16_9"),
                     "prompt_data": prompt_data,
                     "out_rel": out_rel,
@@ -1210,27 +1224,31 @@ def _location_state_edit_prompt(
         + " Use this sublocation as the active environmental reference, not the broad parent overview."
     )
     selected_template_type = str(template_type or prompt_data.get("template_type") or "exterior").strip() or "exterior"
+    style_prefix = _graph_style_prefix(graph)
     try:
         grid_prompt = build_grid_prompt(
             base_prompt=base_prompt,
             template_type=selected_template_type,
+            media_style=style_prefix,
         )
     except ValueError:
         grid_prompt = build_grid_prompt(
             base_prompt=base_prompt,
             template_type="exterior",
+            media_style=style_prefix,
         )
 
     return (
+        f"{style_prefix} "
         "Use the source image as the LocationIdentity lock for the owning location. "
         "Preserve the same world era, technology level, architectural language, materials, scale, atmospheric logic, visual style, "
         "and production-design continuity.\n"
-        "Generate this sublocation in the same 2x2 directional grid style as the owning location.\n"
+        "Generate this sublocation in the same 2x3 directional tour grid style as the owning location.\n"
         + grid_prompt
         + "\nApply only the sublocation/state details declared for this location id, including spatial orientation anchors and fixed "
         "landmarks. Do not introduce new story subjects, new technology, new signage, new props, vehicles, weapons, documents, or "
         "extra architecture unless explicitly required by this sublocation/state. No people, no global title, no caption, no "
-        "watermark, no UI, no readable text beyond the four small directional labels."
+        "watermark, no UI, no readable text beyond the small directional cell labels."
     )
 
 

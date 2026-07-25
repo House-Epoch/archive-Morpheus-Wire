@@ -10,6 +10,7 @@ from typing import Literal
 
 from pipeline.graph.v5.models import BeatNode, NarrativeGraphV5, PageNode
 from pipeline.ensemble.prompt_stack import read_prompt_module
+from pipeline.media_style import resolve_media_style_prefix
 from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
 
@@ -212,10 +213,8 @@ def _clip_prompt(graph: NarrativeGraphV5, beat_id: str, frame_ids: list[str]) ->
         beat_id=beat.beat_id,
         cast_visible=", ".join(cast_names.get(item, item) for item in visible_cast) or "none",
         speaker=", ".join(speakers),
-        style_token_qualities=(
-            graph.project.media_style_prefix
-            or graph.project.media_style
-            or "the approved project style token"
+        style_token_qualities=resolve_media_style_prefix(
+            graph.project.media_style_prefix, graph.project.media_style
         ),
         s=f"{duration:g}",
     )
