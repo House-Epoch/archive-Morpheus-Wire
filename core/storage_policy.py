@@ -63,16 +63,31 @@ def should_force_cloud_scaffold() -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def prefer_remote_graph_source() -> bool:
+def supabase_configured() -> bool:
+    """True when the Supabase env contract (URL + service role key) is set.
+
+    Same readiness predicate as ``persistence.client.SupabaseSettings.from_env``
+    and ``core.idempotency``, kept here as a plain env check so core stays
+    layer-neutral instead of importing the persistence layer.
+    """
+    # Mirror from_env exactly: it rstrips "/" before the emptiness check, so
+    # SUPABASE_URL="/" must read as unconfigured here too.
+    url = str(os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
+    service_role_key = str(os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
+    return bool(url and service_role_key)
+
+
+def prefer_remote_graph_source(*, supabase_ready: bool | None = None) -> bool:
     """Prefer Supabase graph snapshots over local narrative_graph files.
 
     Web role always prefers remote when Supabase is configured.
     MORPHEUSWIRE_GRAPH_SOURCE can force remote/local for workers and tools.
+    Callers that already hold Supabase settings may inject ``supabase_ready``;
+    by default readiness is derived from the environment.
     """
-    from persistence.client import SupabaseSettings
-
     mode = str(os.getenv("MORPHEUSWIRE_GRAPH_SOURCE") or "auto").strip().lower()
-    supabase_ready = SupabaseSettings.from_env() is not None
+    if supabase_ready is None:
+        supabase_ready = supabase_configured()
     if mode in {"local", "filesystem"}:
         # Web service cannot prefer local graph as authority when cloud is up.
         if is_web_service_role() and supabase_ready:
@@ -97,4 +112,5 @@ __all__ = [
     "require_cloud_project_storage",
     "service_role",
     "should_force_cloud_scaffold",
+    "supabase_configured",
 ]
