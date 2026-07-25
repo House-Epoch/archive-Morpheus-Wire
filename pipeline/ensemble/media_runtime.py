@@ -2754,6 +2754,57 @@ class EnsembleMediaRuntime:
 
     # ── clips (Phase 5 plan execution) ──────────────────────────────────
 
+    async def _complete_clip_dialogue(
+        self,
+        report: MediaRenderReport,
+        clip_plan: Any,
+        hero_frame_id: str,
+        clip_path: Path,
+        dialogue_text: str,
+    ) -> None:
+        """Run the northstar "whisper check dialogue" pass over a fresh clip.
+
+        Advisory: a beat whose dialogue cannot be verified (no whisper
+        provider, no ffmpeg, extension transport down) still completes on the
+        clip that already rendered — this pass has no authority to fail one.
+        The merged take replaces the short clip at its canonical path so every
+        downstream reader (export order, content hash, Studio) needs no new
+        path rule; the pre-splice render survives as a versioned sibling.
+        """
+        if not dialogue_text.strip():
+            return
+        from pipeline.ensemble.clip_dialogue import complete_clip_dialogue
+
+        try:
+            # Blocking work (ffmpeg, whisper, video extend) off the event loop.
+            outcome = await asyncio.to_thread(
+                complete_clip_dialogue,
+                hero_frame_id,
+                clip_path,
+                dialogue_text,
+                project_dir=self.project_dir,
+                motion_prompt=clip_plan.prompt,
+                clip_seconds=float(clip_plan.duration_seconds),
+            )
+        except Exception as exc:  # noqa: BLE001 - never fail a beat on its dialogue check
+            report.notes.append(
+                f"clip:{clip_plan.beat_id} dialogue check skipped ({type(exc).__name__}: {exc})"
+            )
+            return
+        if outcome.status == "failed":
+            report.notes.append(
+                f"clip:{clip_plan.beat_id} dialogue extension degraded: {outcome.detail or 'see log'}"
+            )
+            return
+        if not outcome.extended:
+            return
+        self._version_aside(clip_path)
+        self._relocate(outcome.video_path, clip_path)
+        report.notes.append(
+            f"clip:{clip_plan.beat_id} dialogue completed over "
+            f"{outcome.segments} extension segment(s)"
+        )
+
     async def render_clips(
         self,
         *,
@@ -2883,6 +2934,13 @@ class EnsembleMediaRuntime:
                     )
                     continue
                 report.rendered.append(self._rel(Path(output.video_path)))
+                await self._complete_clip_dialogue(
+                    report,
+                    clip_plan,
+                    hero_frame_id,
+                    Path(output.video_path),
+                    dialogue_text,
+                )
             beat.timeline_slot.clip_id = clip_id
             beat.clip.asset_ref = target_rel
             beat.clip.status = "complete"
