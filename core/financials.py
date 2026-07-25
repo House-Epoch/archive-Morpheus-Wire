@@ -150,6 +150,33 @@ def job_credits_billed(raw_usd: float, payg_price: float = USD_PER_CREDIT_PAYG,
     return max(1, math.ceil(exact - 1e-9))
 
 
+# A single generation costing less than this bills as exactly one credit.
+# Set at the primary image lane's rate (google/nano-banana-2-lite, $0.039) so
+# every ordinary image is one whole credit. At 1 CR = $0.06 retail that still
+# clears ~35% margin on the dearest image inside the band, and it keeps wallet
+# arithmetic whole-numbered instead of accumulating fractional credits nobody
+# can reason about.
+SINGLE_CREDIT_COST_CEILING_USD = 0.04
+
+
+def unit_credits_billed(raw_usd: float, payg_price: float = USD_PER_CREDIT_PAYG,
+                        base_markup: float = BASE_MARKUP) -> int:
+    """Billed credits for ONE generation. Always a whole number.
+
+    Charging is per generation, not per job total: summing dollars first and
+    converting once would let ten $0.005 images settle as two credits while
+    each is independently worth one. Bill each unit, then add the integers.
+
+    Anything at or above the ceiling falls back to the markup ratio, so a
+    $0.15 nano-banana-pro image is still 5 credits rather than 1.
+    """
+    if raw_usd <= 0:
+        return 0
+    if raw_usd < SINGLE_CREDIT_COST_CEILING_USD:
+        return 1
+    return job_credits_billed(raw_usd, payg_price, base_markup)
+
+
 def bundle_credits(tier_id: str, payg_price: float = USD_PER_CREDIT_PAYG,
                    base_markup: float = BASE_MARKUP) -> int:
     """Monthly included-credit bundle = monthly price / tier credit price.

@@ -84,8 +84,10 @@ def test_cast_state_img2img_route_is_nano_banana_only() -> None:
         "google/nano-banana-2-lite",
         "google/nano-banana-pro",
     ]
-    # Live-action states still upscale like base composites.
-    assert route.upscale == "prunaai/p-image-upscale"
+    # The p-image-upscale post-process is switched off for now. The handler
+    # gates it on `route.upscale`, so a null route is what disables the second
+    # billed Replicate call on every live-action cast render.
+    assert route.upscale is None
     spec = RESOLUTION_SPECS["cast_state_img2img"]
     assert spec.aspect_ratio == "9:16"
     assert spec.resolution == "1K"

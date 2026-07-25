@@ -430,6 +430,62 @@ class Economy(Usage):
                 pass
         return total
 
+    async def _token_costs_for_usage_jobs(self, usage_job_ids: list[str]) -> list[float]:
+        """Per-generation billable costs (one entry per token_usage row).
+
+        Credits are billed per generation, so settlement needs the individual
+        row costs -- summing to a single float first loses the per-unit
+        round-up (see core.financials.unit_credits_billed).
+        """
+        ids = [str(j).strip() for j in usage_job_ids if str(j or "").strip()]
+        if not ids:
+            return []
+        rows = await self.select_rows(
+            "morpheuswire_token_usage",
+            filters={
+                "usage_job_id": f"in.({','.join(ids)})",
+            },
+            columns="estimated_cost_usd",
+        )
+        costs: list[float] = []
+        for row in rows:
+            try:
+                costs.append(float(row.get("estimated_cost_usd") or 0))
+            except (TypeError, ValueError):
+                continue
+        return costs
+
+    async def list_job_unit_costs(self, pipeline_job_id: str) -> list[float]:
+        """Billable per-generation costs for a pipeline job.
+
+        Same resolution rules as :meth:`sum_job_cost` -- only succeeded
+        usage_jobs count; error-recovery redos are platform loss.
+        """
+        usage_job_ids = await self._resolve_billable_usage_job_ids(pipeline_job_id)
+        return await self._token_costs_for_usage_jobs(usage_job_ids)
+
+    async def _resolve_billable_usage_job_ids(self, pipeline_job_id: str) -> list[str]:
+        usage_job_ids = await self.resolve_usage_job_ids(
+            pipeline_job_id,
+            statuses=self.BILLABLE_USAGE_JOB_STATUSES,
+        )
+        if usage_job_ids:
+            return usage_job_ids
+        # Raw UUID path: only bill if that usage_job itself is billable.
+        raw = str(pipeline_job_id or "").strip()
+        if not raw or ":" in raw:
+            return []
+        rows = await self.select_rows(
+            "morpheuswire_usage_jobs",
+            filters={"id": f"eq.{raw}", "limit": "1"},
+            columns="id,status",
+        )
+        if rows:
+            status = str(rows[0].get("status") or "").strip().lower()
+            return [raw] if status in self.BILLABLE_USAGE_JOB_STATUSES else []
+        # Unknown row (tests \ legacy): treat raw id as billable.
+        return [raw]
+
     async def sum_job_cost(self, pipeline_job_id: str) -> float:
         """Sum **billable** API cost for a pipeline job (succeeded usage_jobs).
 

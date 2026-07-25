@@ -34,12 +34,19 @@ class ModelRoute(BaseModel):
 
 MODEL_ROUTES: dict[str, ModelRoute] = {
     # Northstar image-generation override: all image lanes use Nano Banana 2
-    # Lite, with Pro retained as the explicit fallback. The live-action
-    # upscaler remains a separate optional post-process.
+    # Lite, with Pro retained as the explicit fallback.
+    #
+    # The prunaai/p-image-upscale post-process is OFF. Leaving `upscale`
+    # unset is the whole switch: CastImageHandler gates the step on
+    # `is_live_action(media_style) and route.upscale`, so a null route skips
+    # the second Replicate call, the upload_to_replicate round trip, and the
+    # extra billed generation. Every other piece of the lane is intact --
+    # the handler branch, the p-image-upscale input adapter in
+    # handlers/base.py, and its rate-card rows -- so re-enabling is a matter
+    # of restoring this one field.
     "cast_image": ModelRoute(
         primary="google/nano-banana-2-lite",
         fallback=["google/nano-banana-pro"],
-        upscale="prunaai/p-image-upscale",
     ),
     # img2img lane for cast/prop STATE variants conditioned on the approved
     # base composite (northstar Stage 2: states generate from the base image
@@ -49,7 +56,6 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     "cast_state_img2img": ModelRoute(
         primary="google/nano-banana-2-lite",
         fallback=["google/nano-banana-pro"],
-        upscale="prunaai/p-image-upscale",
     ),
     # Northstar Stage 2: the location grid generates on nano banana; pro
     # fallback keeps the chain consistent with the frame route below.

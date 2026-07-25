@@ -689,6 +689,23 @@ async def bridge_regenerate_project_cover(
     owner_user_id = str(user.get("id") or "")
     project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
 
+    # Cover art is built FROM the project's reference media -- the poster prompt
+    # feeds on approved cast states, location plates and props (see
+    # pipeline/project_cover.project_cover_reference_image_paths). Before
+    # references render there is nothing to compose from, so a "regenerate"
+    # could only ever produce the generic fallback poster and would bill the
+    # user for it. Refuse with a reason the studio can show verbatim instead of
+    # silently handing back the same placeholder.
+    if not bridge_cover_heal_allowed(project_dir, deps=deps):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Cover art needs your project's reference images. "
+                "Progress the project further to unlock cover generation — "
+                "once entity references finish rendering you can generate a cover."
+            ),
+        )
+
     result: dict[str, Any] = {}
     fallback_reason = ""
     try:

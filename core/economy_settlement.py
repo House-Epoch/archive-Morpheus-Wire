@@ -9,7 +9,7 @@ from typing import Any
 
 from persistence import get_economy_persistence
 from core.economy import economy_enabled, stage_label_from_job_ref
-from core.financials import job_credits_billed
+from core.financials import job_credits_billed, unit_credits_billed
 
 logger = logging.getLogger("core.economy_settlement")
 
@@ -40,18 +40,36 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
     user_id = str(hold["user_id"])
     tier_id = str(hold.get("tier_id") or "payg")
     markup_rate = float(hold.get("api_markup_rate") or 0.75)
-    held_credits = float(hold.get("hold_credits") or 0)
+    # Credits are whole units end to end. Holds are placed as integers; coerce
+    # defensively so a legacy fractional row can't reintroduce float drift into
+    # the refund/overage arithmetic below.
+    held_credits = int(hold.get("hold_credits") or 0)
 
-    actual_base_cost = await persistence.sum_job_cost(pipeline_job_id)
     try:
         platform_loss_usd = await persistence.sum_job_loss_cost(pipeline_job_id)
     except Exception as exc:  # pragma: no cover - best-effort loss accounting
         logger.debug("settle_job_loss_sum_failed hold=%s err=%s", hold_id, exc)
         platform_loss_usd = 0.0
-    # Billable credits at the financial-model ratio: uniform count with the
-    # base markup baked in (see core/financials.py), 1-credit floor when the
-    # job spent anything, zero when nothing billable was recorded.
-    actual_credits = float(job_credits_billed(actual_base_cost)) if actual_base_cost > 0 else 0.0
+
+    # Bill per generation, not per job total. Credits are whole units, so ten
+    # $0.005 images are ten credits -- converting the $0.05 sum once would
+    # settle them as two and undercharge the wallet by eight.
+    # list_job_unit_costs is the newer per-row read; fall back to the summed
+    # cost if an older persistence build is in play.
+    unit_costs: list[float] | None = None
+    if hasattr(persistence, "list_job_unit_costs"):
+        try:
+            unit_costs = await persistence.list_job_unit_costs(pipeline_job_id)
+        except Exception as exc:  # pragma: no cover - defensive
+            logger.warning("settle_job_unit_costs_failed hold=%s err=%s", hold_id, exc)
+            unit_costs = None
+
+    if unit_costs is None:
+        actual_base_cost = await persistence.sum_job_cost(pipeline_job_id)
+        actual_credits = job_credits_billed(actual_base_cost) if actual_base_cost > 0 else 0
+    else:
+        actual_base_cost = float(sum(unit_costs))
+        actual_credits = sum(unit_credits_billed(cost) for cost in unit_costs)
 
     if actual_credits < held_credits:
         refund = held_credits - actual_credits

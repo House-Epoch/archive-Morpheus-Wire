@@ -189,9 +189,14 @@ class EconomyPreflightResult:
             "reason": self.reason,
             "tier_id": self.tier_id,
             "markup_rate": self.markup_rate,
-            "estimated_cost_credits": round(self.estimated_cost_credits, 4),
+            # Credits are whole units -- never surface a fractional credit to
+            # the API or the studio. The estimate rounds UP so a quoted cost is
+            # never less than what settlement can charge.
+            "estimated_cost_credits": math.ceil(self.estimated_cost_credits - 1e-9)
+            if self.estimated_cost_credits > 0
+            else 0,
             "hold_id": self.hold_id,
-            "balance_credits": round(self.balance_credits, 4),
+            "balance_credits": int(self.balance_credits),
             "audit_only": self.audit_only,
         }
 
@@ -288,7 +293,13 @@ async def economy_preflight_gate(
     # Whole credits only: the credit is the billing unit, so every wallet
     # movement is integral. The hold rounds UP (buffer absorbs the round);
     # settlement refunds land the net charge on the billed integer.
-    hold_amount = float(math.ceil(estimated_credits * (1.0 + buffer) - 1e-9)) if estimated_credits > 0 else 0.0
+    #
+    # The buffer also absorbs the gap between this estimate and per-generation
+    # billing. Settlement charges each generation its own whole credit
+    # (core.financials.unit_credits_billed), so a phase weighted toward $0.005
+    # upscales bills more credits than converting its dollar total once would
+    # suggest; at observed live model mixes that gap sits inside the 20%.
+    hold_amount = math.ceil(estimated_credits * (1.0 + buffer) - 1e-9) if estimated_credits > 0 else 0
 
     wallet = await persistence.get_wallet(user_id)
     balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0

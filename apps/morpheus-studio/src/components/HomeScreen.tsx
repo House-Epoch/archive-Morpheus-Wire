@@ -205,7 +205,12 @@ export function HomeScreen() {
       );
     } catch (err) {
       console.error('cover regenerate failed:', err);
-      setActionError('Could not regenerate project cover.');
+      // The gateway refuses cover generation until reference media exists and
+      // explains why (409). Show that reason instead of a generic failure —
+      // "progress the project further" is actionable, "could not regenerate"
+      // just looks broken.
+      const detail = err instanceof Error ? err.message.trim() : '';
+      setActionError(detail || 'Could not regenerate project cover.');
     } finally {
       setRegeneratingCoverId(null);
     }
