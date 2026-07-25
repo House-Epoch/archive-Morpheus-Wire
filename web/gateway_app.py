@@ -649,11 +649,34 @@ async def regenerate_project_cover_for_bridge(project_id: str, project_dir: Path
     def cover_log(level: int, event: str, message: str) -> None:
         gateway_log(level, event, project_id=project_id, message=message[:500])
 
+    # sw_fresh_generation posts to SW_SERVER_URL, defaulting to
+    # localhost:8000. That default is a worker-pod address: the worker runs its
+    # sidecar in-process on 8000, the web pod does not, and the worker's bind is
+    # loopback so it isn't reachable cross-service either. Left alone, every
+    # cover regenerate served by the gateway died on
+    # "[Errno 111] Connection refused" and fell through to the placeholder
+    # poster. The gateway spawns a per-project sidecar of its own -- point the
+    # subprocess at that port instead.
+    sidecar_env = dict(os.environ)
+    try:
+        sidecar_port = await ensure_runtime_backend(project_id, project_dir)
+        sidecar_env["SW_SERVER_URL"] = f"http://127.0.0.1:{sidecar_port}"
+    except Exception as exc:  # noqa: BLE001 - fall through to the caller's fallback
+        cover_log(
+            logging.WARNING,
+            "bridge_cover_regenerate_sidecar_unavailable",
+            f"Could not start a project sidecar for cover generation: {exc}",
+        )
+
+    def cover_subprocess(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
+        kwargs.setdefault("env", sidecar_env)
+        return _project_cover.run_project_cover_subprocess(*args, **kwargs)
+
     context = _project_cover.ProjectCoverContext(
         skills_dir=SKILLS_DIR,
         pipeline_run_id=run_id,
         phase="cover_regenerate",
-        stream_subprocess=_project_cover.run_project_cover_subprocess,
+        stream_subprocess=cover_subprocess,
         log=lambda message, *_args, **_kwargs: cover_log(logging.INFO, "bridge_cover_regenerate_log", str(message)),
         log_ok=lambda message: cover_log(logging.INFO, "bridge_cover_regenerate_ok", str(message)),
         log_warn=lambda message: cover_log(logging.WARNING, "bridge_cover_regenerate_warn", str(message)),

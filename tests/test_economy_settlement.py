@@ -193,20 +193,53 @@ def test_settle_refunds_excess_without_marker_debit(monkeypatch):
     # Actual cost $0.65 → 19 credits billed at the financial-model ratio
     # (ceil(0.65 * 1.75 / 0.06), core/financials.job_credits_billed). Credit
     # count is uniform across tiers — the 35% markup on the hold row is ledger
-    # metadata only. Held 22.75 credits (exact estimate + 20% buffer).
-    billed = 19.0
-    persistence = FakeSettlementPersistence(hold_credits=22.75, actual_cost=0.65, loss_cost=1.65)
+    # metadata only. Held 23 credits: the credit is the billing unit, so
+    # economy_preflight_gate places whole-credit holds (ceil of the 22.75
+    # estimate + 20% buffer). This persistence fake predates
+    # list_job_unit_costs, so settlement takes the summed-cost fallback.
+    held = 23
+    billed = 19
+    persistence = FakeSettlementPersistence(hold_credits=held, actual_cost=0.65, loss_cost=1.65)
     result = _run_settle(monkeypatch, persistence)
 
-    assert result["refunded"] == pytest.approx(22.75 - billed)
+    assert result["refunded"] == held - billed
     assert result["platform_loss_usd"] == pytest.approx(1.65)
-    assert persistence.credits == [(pytest.approx(22.75 - billed), "hold_release")]
+    assert persistence.credits == [(held - billed, "hold_release")]
     # The 0.01 "ledger marker" debit is gone — settlement must not charge
     # anything beyond the hold when actuals came in under it.
     assert persistence.debits == []
     # Settled figures are billable-only (loss is not charged).
     assert persistence.settled_with["actual_cost_usd"] == pytest.approx(0.65)
-    assert persistence.settled_with["settled_credits"] == pytest.approx(billed)
+    assert persistence.settled_with["settled_credits"] == billed
+
+
+def test_settled_credits_are_whole_numbers(monkeypatch):
+    """No fractional credit ever reaches the wallet or the hold row."""
+    persistence = FakeSettlementPersistence(hold_credits=23, actual_cost=0.65, loss_cost=0.0)
+    result = _run_settle(monkeypatch, persistence)
+
+    for value in (result["held_credits"], result["actual_credits"], result["refunded"]):
+        assert isinstance(value, int), value
+    assert isinstance(persistence.settled_with["settled_credits"], int)
+
+
+def test_settle_bills_each_generation_when_unit_costs_available(monkeypatch):
+    """Per-generation billing: ten $0.005 upscales are ten credits.
+
+    Summing to $0.05 first and converting once would settle them as two
+    (ceil(0.05 * 1.75 / 0.06)), undercharging the wallet by eight.
+    """
+
+    class UnitCostPersistence(FakeSettlementPersistence):
+        async def list_job_unit_costs(self, pipeline_job_id):
+            return [0.005] * 10
+
+    persistence = UnitCostPersistence(hold_credits=2, actual_cost=0.05, loss_cost=0.0)
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result["actual_credits"] == 10
+    assert result["overage"] == 8
+    assert persistence.debits == [(8, "job_settle")]
 
 
 def test_settle_debits_overage(monkeypatch):
