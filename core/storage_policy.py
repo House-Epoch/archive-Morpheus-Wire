@@ -70,7 +70,9 @@ def supabase_configured() -> bool:
     and ``core.idempotency``, kept here as a plain env check so core stays
     layer-neutral instead of importing the persistence layer.
     """
-    url = str(os.getenv("SUPABASE_URL") or "").strip()
+    # Mirror from_env exactly: it rstrips "/" before the emptiness check, so
+    # SUPABASE_URL="/" must read as unconfigured here too.
+    url = str(os.getenv("SUPABASE_URL") or "").strip().rstrip("/")
     service_role_key = str(os.getenv("SUPABASE_SERVICE_ROLE_KEY") or "").strip()
     return bool(url and service_role_key)
 
