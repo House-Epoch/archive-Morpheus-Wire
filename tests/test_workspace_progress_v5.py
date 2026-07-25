@@ -198,7 +198,8 @@ def test_status_ladder_walks_the_six_gates() -> None:
                 frames_rendered=True,
                 clips_done=True,
             ),
-            "complete",
+            # Video approved, export queued -- not complete until it lands.
+            "generating_export",
         ),
     ]
     for graph, expected in expectations:
@@ -273,11 +274,25 @@ def test_comic_only_ladder_completes_on_rendered_pages() -> None:
     )
     assert ensemble_next_operation(graph, {}, renders_video=False) is None
     graph["project"]["gates"].append({"name": "video", "status": "approved"})
+    # Approval hands off to export; the comic is complete when the export
+    # artifact exists, not when the gate is signed.
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "generating_export",
+        STATUS_PROGRESS["generating_export"],
+    )
+    assert ensemble_next_operation(graph, {}, renders_video=False) == ("export", 7)
+    graph["exports"] = [
+        {
+            "export_id": "export_comic",
+            "scope": "comic",
+            "artifact_id": "exports/comic/book.pdf",
+            "status": "complete",
+        }
+    ]
     assert ensemble_phase_status(graph, {}, renders_video=False) == (
         "complete",
         STATUS_PROGRESS["complete"],
     )
-    assert ensemble_next_operation(graph, {}, renders_video=False) == ("export", 7)
     # Film scope unchanged: pending clips keep the video stage open even when
     # rendered pages exist.
     assert ensemble_phase_status(graph, {}) == (

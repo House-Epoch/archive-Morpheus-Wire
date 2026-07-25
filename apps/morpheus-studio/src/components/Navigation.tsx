@@ -386,8 +386,17 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     }
   };
 
+  // One definition of "the gate is open", used by the label, the click handler
+  // and the disabled state alike. Splitting it across those three is how the
+  // approve dead-end survived two fixes: progressButtonState said approve,
+  // canApprove said interactive, and the click handler still retried.
+  const gateOpen =
+    Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused;
+
   const handleProgressButtonClick = () => {
-    if (hasFailed) {
+    // A non-blocking failure must not hijack an open gate. Retry still wins
+    // when the gate is shut -- that is the genuine recovery path.
+    if (hasFailed && !gateOpen) {
       void handleRetry();
       return;
     }
@@ -503,14 +512,14 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                   // the real precondition (it is derived from a *_review
                   // status), and `continueDisabled` above already guards the
                   // click handler without consulting hasFailed.
-                  canApprove={Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused}
+                  canApprove={gateOpen}
                   continueGate={continueGate}
                   hasFailed={hasFailed && !isStagePaused}
                   failureMessage={failureMessage}
                   isBusy={isContinuing || isRetrying || isTransportBusy}
                   isPaused={isStagePaused}
                   disabled={
-                    hasFailed && !isStagePaused
+                    hasFailed && !gateOpen && !isStagePaused
                       ? !retryWorkerId || isRetrying
                       : isFrameOrVideoStage && (isStagePaused || hasInflightWorker)
                         ? isTransportBusy

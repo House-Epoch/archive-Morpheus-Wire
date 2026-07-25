@@ -800,6 +800,28 @@ def report_claim_prerequisites_if_due(
     return now
 
 
+def _queued_row_claimable_by_revision(row: dict[str, Any]) -> bool:
+    """Mirror the claim RPC's ``strict_queued`` revision predicate.
+
+    Deliberately NOT :func:`_job_matches_worker_revision`. That one answers a
+    different question -- "may this worker EXECUTE a row it already holds?" --
+    and answers yes whenever either side reads ``dev``, because refusing to run
+    is worse than running slightly stale code. The RPC's CLAIM filter is
+    asymmetric: a row with no concrete pin is claimable by anyone, but a pinned
+    row is claimable only by a worker with a concrete, equal revision. A
+    ``dev`` worker can never take a pinned row.
+
+    Reusing the permissive predicate made the classifier report a pinned row as
+    claimable and stay silent -- precisely the dead-deploy pin the diagnostic
+    was written to surface, so it was blind in its own target case.
+    """
+    row_revision = _job_dispatch_revision(row) or "dev"
+    worker_revision = _normalise_revision(WORKER_BUILD_REVISION) or "dev"
+    if row_revision == "dev":
+        return True
+    return worker_revision != "dev" and row_revision == worker_revision
+
+
 def _classify_unclaimable_queued_row(row: dict[str, Any], *, now: datetime) -> str | None:
     """Name why *this* worker can never claim a ``status='queued'`` row.
 
@@ -811,7 +833,7 @@ def _classify_unclaimable_queued_row(row: dict[str, Any], *, now: datetime) -> s
     payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
     if not _job_matches_worker_origin(row):
         return "worker_origin_mismatch"
-    if not _job_matches_worker_revision(row):
+    if not _queued_row_claimable_by_revision(row):
         return "worker_revision_mismatch"
     if payload.get("dead_lettered"):
         return "dead_lettered"

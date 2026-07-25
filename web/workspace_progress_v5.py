@@ -33,6 +33,7 @@ STATUS_PROGRESS = {
     "timeline_review": 75,
     "generating_video": 85,
     "video_review": 92,
+    "generating_export": 96,
     "complete": 100,
 }
 
@@ -49,6 +50,7 @@ STATUS_MESSAGES = {
     "timeline_review": "Frame images ready for review.",
     "generating_video": "Rendering video clips...",
     "video_review": "Video ready for review.",
+    "generating_export": "Assembling final deliverables...",
     "complete": "Production complete.",
 }
 
@@ -66,6 +68,7 @@ STATUS_ACTIVE_PHASE = {
     "timeline_review": 5,
     "generating_video": 6,
     "video_review": 6,
+    "generating_export": 7,
     "complete": 7,
 }
 
@@ -190,6 +193,20 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         for item in content_pages
     )
 
+    # Stage 6 evidence: an ExportNode only carries an artifact_id once the
+    # deliverable actually exists. Without this, approving video reported
+    # "complete" the instant the gate was signed while the export job was
+    # still queued -- 100% with no film to download.
+    exports = [item for item in (graph.get("exports") or []) if isinstance(item, dict)]
+    # A failed export still writes an ExportNode -- status="failed" with an
+    # empty artifact_id -- so completion has to require BOTH the terminal
+    # status and a real artifact, not merely the node's presence.
+    exports_done = bool(exports) and all(
+        str(item.get("status") or "") == "complete"
+        and str(item.get("artifact_id") or "").strip()
+        for item in exports
+    )
+
     return {
         "has_scenes": bool(scenes),
         "spatial_built": spatial_built,
@@ -200,6 +217,7 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         "frames_rendered": frames_rendered,
         "clips_done": clips_done,
         "pages_done": pages_done,
+        "exports_done": exports_done,
     }
 
 
@@ -398,6 +416,10 @@ def ensemble_phase_status(
         # approval the northstar requires -- and the Studio already renders a
         # status the backend could not emit.
         status = "video_review"
+    elif not facts["exports_done"]:
+        # Video approved, export queued or running. Reporting complete here
+        # showed "Production complete" with no deliverable on disk.
+        status = "generating_export"
     else:
         status = "complete"
     return status, ensemble_stage_progress(graph, status)[0]
@@ -471,7 +493,7 @@ def ensemble_next_operation(
         facts["clips_done"] if renders_video else facts["pages_done"]
     ):
         return ("video_generation", 6)
-    if approved("video"):
+    if approved("video") and not facts["exports_done"]:
         return ("export", 7)
     return None
 

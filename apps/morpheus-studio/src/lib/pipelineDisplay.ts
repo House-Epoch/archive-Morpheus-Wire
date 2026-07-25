@@ -16,6 +16,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   timeline_review: 'Timeline Approval',
   generating_video: 'Rendering Film Clips',
   video_review: 'Video Approval',
+  generating_export: 'Assembling Deliverables',
   complete: 'Complete',
 };
 
@@ -25,6 +26,7 @@ export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
   'generating_script',
   'generating_frames',
   'generating_video',
+  'generating_export',
 ];
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
@@ -243,7 +245,8 @@ export function progressWaveForStatus(
   if (
     s === 'generating_video' ||
     s === 'complete' ||
-    s === 'video_review'
+    s === 'video_review' ||
+    s === 'generating_export'
   ) {
     return 'produce';
   }
