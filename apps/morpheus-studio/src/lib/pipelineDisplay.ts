@@ -15,6 +15,7 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   generating_frames: 'Rendering Story Atom Frame Images',
   timeline_review: 'Timeline Approval',
   generating_video: 'Rendering Film Clips',
+  video_review: 'Video Approval',
   complete: 'Complete',
 };
 
