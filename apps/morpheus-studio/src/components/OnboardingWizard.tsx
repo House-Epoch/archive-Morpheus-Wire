@@ -22,6 +22,7 @@ import {
 import type { CreativityLevel, MediaStyle, ProjectScope, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
 import { MEDIA_STYLES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
+import { getPaymentConfigQuiet } from '../lib/economyApi';
 
 const creativityLevels: { 
   level: CreativityLevel; 
@@ -199,6 +200,22 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
   const [beatCount, setBeatCount] = useState('10');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  // Project-open fee (credits) charged at creation — shown next to the
+  // submit button so the cost is visible BEFORE the click. 0/null hides it.
+  const [openFee, setOpenFee] = useState<{ credits: number; usd: number } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getPaymentConfigQuiet().then((config) => {
+      if (cancelled) return;
+      const credits = Number(config?.project_open_fee_credits) || 0;
+      const perCredit = Number(config?.usd_per_credit_payg) || 0;
+      setOpenFee(credits > 0 ? { credits, usd: credits * perCredit } : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const selectedStyle = MEDIA_STYLES.find((style) => style.id === selectedMediaStyle) ?? MEDIA_STYLES[0];
   const uploadedFilesRef = useRef<UploadedFile[]>([]);
 
@@ -916,6 +933,16 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
           </div>
         )}
 
+        {step === 2 && openFee ? (
+          <div
+            className="wizard-open-fee-note"
+            data-testid="onboarding-open-fee"
+            title="Charged from your wallet when the project is created. If creation fails, the fee is refunded automatically."
+          >
+            Starting this project uses {Math.round(openFee.credits).toLocaleString('en-US')} CR
+            {openFee.usd > 0 ? ` (~$${openFee.usd.toFixed(2)})` : ''} from your wallet.
+          </div>
+        ) : null}
         <div className="wizard-actions">
           <button
             type="button"

@@ -9,6 +9,7 @@ from typing import Any
 
 from persistence import get_economy_persistence
 from core.economy import economy_enabled
+from core.financials import job_credits_billed
 
 logger = logging.getLogger("core.economy_settlement")
 
@@ -19,7 +20,8 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
     1. Look up the hold row.
     2. Sum billable API costs (succeeded usage_jobs) from token_usage.
     3. Sum platform-loss spend from failed/interrupted/canceled redos (not charged).
-    4. Apply the tier markup: billable_cost * (1 + markup_rate).
+    4. Convert to credits at the financial-model ratio (uniform count,
+       base markup baked in — core/financials.job_credits_billed).
     5. Compare to held amount; refund excess or debit overage.
     6. Mark hold as 'settled' with billable figures; log loss separately.
     """
@@ -46,7 +48,10 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
     except Exception as exc:  # pragma: no cover - best-effort loss accounting
         logger.debug("settle_job_loss_sum_failed hold=%s err=%s", hold_id, exc)
         platform_loss_usd = 0.0
-    actual_credits = actual_base_cost * (1.0 + markup_rate)
+    # Billable credits at the financial-model ratio: uniform count with the
+    # base markup baked in (see core/financials.py), 1-credit floor when the
+    # job spent anything, zero when nothing billable was recorded.
+    actual_credits = float(job_credits_billed(actual_base_cost)) if actual_base_cost > 0 else 0.0
 
     if actual_credits < held_credits:
         refund = held_credits - actual_credits

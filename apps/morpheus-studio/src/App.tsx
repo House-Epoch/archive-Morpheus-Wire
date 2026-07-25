@@ -369,6 +369,15 @@ function StudioRuntime({
     return () => window.removeEventListener('morpheus:open-news-more', handler);
   }, [onOpenNewsMore]);
 
+  // A 402 insufficient_credits from any API call (fetchApi dispatches this)
+  // opens the Billing modal on the credits tab instead of leaving the user
+  // with a dead-end error toast.
+  useEffect(() => {
+    const handler = () => useMorpheusStore.getState().openBilling('credits');
+    window.addEventListener('morpheus:insufficient-credits', handler);
+    return () => window.removeEventListener('morpheus:insufficient-credits', handler);
+  }, []);
+
   useEffect(() => {
     if (!bridgeService.isAvailable()) {
       return;

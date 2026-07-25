@@ -169,6 +169,13 @@ if [[ "${ROLE}" == "worker" ]]; then
       export MORPHEUSWIRE_WORKER_HEALTH_PORT="${PORT}"
     else
       export MORPHEUSWIRE_WORKER_HEALTH_PORT="8080"
+      # Railway routes the healthcheck to $PORT. When PORT == SW_PORT (the
+      # image default 8000), the platform probes the loopback sidecar — which
+      # 503s whenever Supabase or the internal secret is degraded — instead of
+      # the worker health server on 8080, producing a silent restart loop.
+      # Set PORT=8080 on the worker service.
+      log_jsonl warning worker_health_port_collision \
+        "PORT (${PORT:-unset}) equals SW_PORT (${SW_PORT}); worker health falls back to 8080 but the platform healthcheck will probe the sidecar on ${SW_PORT}. Set PORT=8080 on the worker service."
     fi
   fi
 

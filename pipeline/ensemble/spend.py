@@ -363,11 +363,18 @@ def build_spend_plan(
     unit = _price(stage)
     # Pages ride the frame handler chain, so they share the image bucket.
     image_stage = stage in {"references", "frames", "pages"}
-    provider = "xai" if image_stage else "replicate"
-    model = str(
-        os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL" if image_stage else "MORPHEUSWIRE_VIDEO_MODEL")
-        or ("grok-imagine-image" if image_stage else "configured-video-model")
-    )
+    env_model = str(
+        os.getenv("MORPHEUSWIRE_XAI_IMAGE_MODEL" if image_stage else "MORPHEUSWIRE_VIDEO_MODEL") or ""
+    ).strip()
+    if env_model:
+        provider = "xai" if image_stage else "replicate"
+        model = env_model
+    elif image_stage:
+        # Actual primary image lane (pipeline/handlers/models.py MODEL_ROUTES),
+        # so plan-vs-actual reconciliation matches a real model id.
+        provider, model = "replicate", "google/nano-banana-2-lite"
+    else:
+        provider, model = "replicate", "xai/grok-imagine-r2v"
     unsigned = {
         "schemaVersion": 2,
         "projectId": graph.project.project_id,

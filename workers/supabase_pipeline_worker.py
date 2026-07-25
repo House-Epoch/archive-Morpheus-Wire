@@ -1257,17 +1257,40 @@ def _worker_health_port() -> int:
     return max(1, min(port, 65535))
 
 
+# Claim-loop liveness shared with the health server. The main loop stamps
+# these each iteration so /health reflects the loop actually running, not
+# just the socket being bound.
+_WORKER_RUNTIME_STATUS: dict[str, Any] = {
+    "started_monotonic": None,      # float | None
+    "last_loop_tick": None,         # float | None (monotonic)
+    "last_successful_claim": None,  # float | None (monotonic)
+    "active_jobs": 0,
+    "claims_blocked": False,
+    "claim_block_reason": None,
+}
+
+
 def _worker_health_payload() -> dict[str, Any]:
+    now = time.monotonic()
+    tick = _WORKER_RUNTIME_STATUS.get("last_loop_tick")
+    claim = _WORKER_RUNTIME_STATUS.get("last_successful_claim")
+    supabase_configured = get_persistence_client() is not None
     return {
-        "status": "ok",
+        "status": "ok" if supabase_configured else "degraded",
         "mode": "worker",
         "workerName": WORKER_NAME,
+        "workerRevision": WORKER_BUILD_REVISION,
         "projectsRoot": str(PROJECTS_DIR),
         "pollIntervalSeconds": POLL_INTERVAL_SECONDS,
         "maxConcurrentJobs": MAX_CONCURRENT_JOBS,
-        "supabaseConfigured": get_persistence_client() is not None,
+        "supabaseConfigured": supabase_configured,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+        "activeJobs": int(_WORKER_RUNTIME_STATUS.get("active_jobs") or 0),
+        "claimsBlocked": bool(_WORKER_RUNTIME_STATUS.get("claims_blocked")),
+        "claimBlockReason": _WORKER_RUNTIME_STATUS.get("claim_block_reason"),
+        "secondsSinceLoopTick": round(now - tick, 1) if tick is not None else None,
+        "secondsSinceLastClaim": round(now - claim, 1) if claim is not None else None,
     }
 
 
@@ -1326,10 +1349,24 @@ async def _handle_health_request(reader: asyncio.StreamReader, writer: asyncio.S
                 method=method,
             )
             return
+        payload = _worker_health_payload()
+        # /ready is the deploy gate: a worker without Supabase can never claim
+        # a job, so report 503 rather than letting a misconfigured pod pass
+        # the platform healthcheck. /health stays 200 (liveness, not readiness)
+        # but carries the same degraded payload for observability.
+        readiness_path = normalized_path in {"/ready", "/api/ready"}
+        if readiness_path and not payload.get("supabaseConfigured"):
+            await _write_health_response(
+                writer,
+                status_line="503 Service Unavailable",
+                payload=payload,
+                method=method,
+            )
+            return
         await _write_health_response(
             writer,
             status_line="200 OK",
-            payload=_worker_health_payload(),
+            payload=payload,
             method=method,
         )
     except Exception as exc:
@@ -6116,6 +6153,9 @@ async def main() -> None:
     )
     local_claims_blocked = _local_queue_claims_blocked()
     claim_block_reason = _queue_claim_block_reason()
+    _WORKER_RUNTIME_STATUS["started_monotonic"] = time.monotonic()
+    _WORKER_RUNTIME_STATUS["claims_blocked"] = bool(local_claims_blocked)
+    _WORKER_RUNTIME_STATUS["claim_block_reason"] = claim_block_reason or None
     if local_claims_blocked:
         log_event(
             LOGGER,
@@ -6562,6 +6602,8 @@ async def main() -> None:
 
     try:
         while not shutdown_event.is_set():
+            _WORKER_RUNTIME_STATUS["last_loop_tick"] = time.monotonic()
+            _WORKER_RUNTIME_STATUS["active_jobs"] = len(active_tasks)
             await _publish_rep_health_if_due()
             await _publish_worker_heartbeat_if_due()
             await _purge_expired_privacy_data_if_due()
@@ -6649,6 +6691,7 @@ async def main() -> None:
             # as "this worker is working" — a row we claimed and immediately
             # released is exactly the stall the diagnostic looks for.
             last_successful_claim = time.monotonic()
+            _WORKER_RUNTIME_STATUS["last_successful_claim"] = last_successful_claim
             in_flight = len(active_tasks) + 1
             log_event(
                 LOGGER,

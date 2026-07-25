@@ -12,6 +12,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from persistence import get_economy_persistence
+from core.financials import (
+    USD_PER_CREDIT_PAYG,
+    TIER_MARKUPS,
+    bundle_credits,
+    job_credits_exact,
+)
 
 logger = logging.getLogger("core.economy")
 
@@ -28,13 +34,30 @@ PAYG_OPEN_FEES: dict[str, float] = {
     "heavy": 29.99,
 }
 
-FALLBACK_MARKUP_RATES: dict[str, float] = {
-    "payg": 0.75,
-    "trial": 0.75,
-    "starter": 0.50,
-    "creator": 0.35,
-    "pro": 0.25,
-}
+# Flat fee charged to EVERY tier when a project is created (retail USD,
+# converted to credits at the PAYG rate — $3 = 50 credits). Distinct from
+# the per-profile PAYG_OPEN_FEES above, which only size PAYG estimates.
+PROJECT_OPEN_FEE_USD_ENV = "MORPHEUSWIRE_PROJECT_OPEN_FEE_USD"
+DEFAULT_PROJECT_OPEN_FEE_USD = 3.00
+
+
+def project_open_fee_usd() -> float:
+    try:
+        return max(0.0, float(os.getenv(PROJECT_OPEN_FEE_USD_ENV) or DEFAULT_PROJECT_OPEN_FEE_USD))
+    except (TypeError, ValueError):
+        return DEFAULT_PROJECT_OPEN_FEE_USD
+
+
+def project_open_fee_credits() -> float:
+    """Project-open fee in credits at the PAYG rate ($3 -> 50 credits)."""
+    if USD_PER_CREDIT_PAYG <= 0:
+        return 0.0
+    return round(project_open_fee_usd() / USD_PER_CREDIT_PAYG, 4)
+
+# Per-tier markup used when the DB tier row is unavailable. Mirrors the
+# financial model's ladder (core/financials.py TIER_MARKUPS) so runtime
+# charges and the admin Financials view stay in the same units.
+FALLBACK_MARKUP_RATES: dict[str, float] = dict(TIER_MARKUPS)
 
 # Pre-flight base API cost estimates (USD) per pipeline phase. These size the
 # credit hold only — settlement reconciles against actual token_usage rows, so
@@ -84,11 +107,16 @@ def estimate_base_cost_for_phases(phases: Any, *, default: float = 0.50) -> floa
 
 
 def economy_enabled() -> bool:
-    return os.getenv(ECONOMY_ENABLED_ENV, "false").strip().lower() in ("1", "true", "yes")
+    """Credit charging is ON by default — set the env var to false to opt out
+    (local tooling, CI). Wallets hold on job spawn, settle on completion, and
+    the project-open fee is charged at creation."""
+    return os.getenv(ECONOMY_ENABLED_ENV, "true").strip().lower() in ("1", "true", "yes")
 
 
 def economy_audit_mode() -> bool:
-    return os.getenv(ECONOMY_AUDIT_MODE_ENV, "true").strip().lower() in ("1", "true", "yes")
+    """Audit mode logs would-be blocks without enforcing. OFF by default —
+    insufficient balances genuinely block with HTTP 402."""
+    return os.getenv(ECONOMY_AUDIT_MODE_ENV, "false").strip().lower() in ("1", "true", "yes")
 
 
 def hold_buffer_percent() -> float:
@@ -99,10 +127,12 @@ def hold_buffer_percent() -> float:
 
 
 def default_trial_credits() -> float:
+    """Trial wallet grant in CREDITS (~1 week of the Creator bundle)."""
+    fallback = float(bundle_credits("trial"))
     try:
-        return max(0.0, float(os.getenv(DEFAULT_TRIAL_CREDITS_ENV) or 5.0))
+        return max(0.0, float(os.getenv(DEFAULT_TRIAL_CREDITS_ENV) or fallback))
     except (TypeError, ValueError):
-        return 5.0
+        return fallback
 
 
 def trial_frame_cap() -> int:
@@ -163,12 +193,20 @@ def estimate_job_cost(
     tier_id: str = "payg",
     project_profile: str | None = None,
 ) -> float:
-    """Estimate job cost in credits: base_cost * (1 + markup) + open_fee."""
-    marked_up = base_api_cost_usd * (1.0 + markup_rate)
-    open_fee = 0.0
+    """Estimate job cost in CREDITS at the financial-model ratio.
+
+    Per core/financials.py, the credit COUNT is uniform across tiers — the
+    base markup is baked in via the PAYG basis (raw * (1+BASE_MARKUP) /
+    USD_PER_CREDIT_PAYG). ``markup_rate`` is kept for ledger stamping only;
+    the tier discount lives in the $/credit purchase price, not the count.
+    PAYG project open fees (retail USD) convert at the PAYG credit price.
+    """
+    credits = job_credits_exact(base_api_cost_usd)
     if tier_id == "payg" and project_profile:
-        open_fee = PAYG_OPEN_FEES.get(project_profile.lower(), 0.0)
-    return marked_up + open_fee
+        open_fee_usd = PAYG_OPEN_FEES.get(project_profile.lower(), 0.0)
+        if USD_PER_CREDIT_PAYG > 0:
+            credits += open_fee_usd / USD_PER_CREDIT_PAYG
+    return credits
 
 
 async def economy_preflight_gate(
@@ -303,6 +341,99 @@ async def economy_preflight_gate(
     )
 
 
+async def charge_project_open_fee(user_id: str, project_id: str) -> dict[str, Any]:
+    """Charge the flat project-open fee (~$3 = 50 CR) at project creation.
+
+    Returns {"allowed", "charged", "reason", "credits", "balance_credits",
+    "tier_id"}. Follows the same enabled/audit semantics as the preflight
+    gate: disabled or persistence-less environments allow without charging;
+    audit mode logs a would-be block; enforcing mode returns allowed=False
+    on insufficient balance (caller raises 402).
+    """
+    fee = project_open_fee_credits()
+
+    def _result(*, allowed: bool, charged: bool, reason: str,
+                balance: float = 0.0, tier_id: str = "payg") -> dict[str, Any]:
+        return {
+            "allowed": allowed,
+            "charged": charged,
+            "reason": reason,
+            "credits": fee,
+            "balance_credits": round(balance, 4),
+            "tier_id": tier_id,
+        }
+
+    if fee <= 0 or not economy_enabled():
+        return _result(allowed=True, charged=False, reason="economy_disabled")
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return _result(allowed=True, charged=False, reason="persistence_unavailable")
+
+    audit_only = economy_audit_mode()
+    tier_id, _markup = await resolve_user_tier(user_id)
+    wallet = await persistence.get_wallet(user_id)
+    balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
+
+    if balance < fee:
+        logger.warning(
+            "project_open_fee_blocked user=%s project=%s balance=%.4f fee=%.4f audit=%s",
+            user_id, project_id, balance, fee, audit_only,
+        )
+        if audit_only:
+            return _result(allowed=True, charged=False,
+                           reason="audit:insufficient_credits",
+                           balance=balance, tier_id=tier_id)
+        return _result(allowed=False, charged=False, reason="insufficient_credits",
+                       balance=balance, tier_id=tier_id)
+
+    try:
+        await persistence.debit_credits(
+            user_id,
+            fee,
+            "project_open",
+            reference_id=project_id,
+            reference_kind="project",
+            tier_id=tier_id,
+            description=f"Project open fee: {fee:.0f} credits",
+        )
+    except Exception as exc:
+        logger.warning(
+            "project_open_fee_debit_failed user=%s project=%s err=%s",
+            user_id, project_id, exc,
+        )
+        if audit_only:
+            return _result(allowed=True, charged=False, reason="audit:debit_failed",
+                           balance=balance, tier_id=tier_id)
+        return _result(allowed=False, charged=False, reason="debit_failed",
+                       balance=balance, tier_id=tier_id)
+
+    return _result(allowed=True, charged=True, reason="charged",
+                   balance=balance - fee, tier_id=tier_id)
+
+
+async def refund_project_open_fee(user_id: str, project_id: str, credits: float) -> None:
+    """Return the open fee when project scaffolding fails after the debit."""
+    if credits <= 0:
+        return
+    persistence = get_economy_persistence()
+    if persistence is None:
+        return
+    try:
+        await persistence.credit_credits(
+            user_id,
+            credits,
+            "refund",
+            reference_id=project_id,
+            reference_kind="project",
+            description=f"Refund project open fee: {credits:.0f} credits (creation failed)",
+        )
+    except Exception as exc:
+        logger.warning(
+            "project_open_fee_refund_failed user=%s project=%s err=%s",
+            user_id, project_id, exc,
+        )
+
+
 async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:
     """Grant default trial credits to a user's wallet. Idempotent via upsert."""
     persistence = get_economy_persistence()
@@ -317,7 +448,7 @@ async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:
             credits,
             "trial_grant",
             tier_id="trial",
-            description=f"Trial credit grant: ${credits:.2f}",
+            description=f"Trial credit grant: {credits:.0f} credits",
         )
     except Exception as exc:
         logger.warning("grant_trial_credits_failed user=%s err=%s", user_id, exc)

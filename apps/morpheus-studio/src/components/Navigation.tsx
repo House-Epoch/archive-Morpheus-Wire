@@ -21,6 +21,7 @@ import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
 import { ProjectSpendTracker } from './ProjectSpendTracker';
 import { ProgressButton } from './ProgressButton';
+import { GateCostEstimate } from './GateCostEstimate';
 import { isStatusUnavailableWorker, workerStatusUnavailable } from './workerActivityState';
 import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { AuthViewerState, UserProfile } from '../types/auth';
@@ -498,6 +499,13 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
             </button>
           ) : showProjectChrome && currentProject ? (
             <>
+              {showProgressButton ? (
+                <GateCostEstimate
+                  projectId={currentProject.id}
+                  gate={continueGate}
+                  visible={gateOpen}
+                />
+              ) : null}
               {showProgressButton ? (
                 <ProgressButton
                   className="nav-progress-button"
