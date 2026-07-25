@@ -109,6 +109,34 @@ def write_local_graph_files(project_dir: Path, graph_payload: dict[str, Any]) ->
     return v5
 
 
+def write_legacy_graph_mirror(project_dir: Path, graph_payload: dict[str, Any]) -> Path:
+    """Write ONLY the legacy narrative_graph.json mirror.
+
+    upsert_graph_snapshot reads narrative_graph.v5.json and then used
+    write_local_graph_files to dual-write, which rewrites the v5 file from the
+    payload captured by that earlier read. In the happy path that is a no-op;
+    when a render-side _save_graph() os.replace lands between the read and the
+    write it silently rolls the canonical file back, discarding whatever stamps
+    that save had just persisted.
+
+    The window is small but the callers are not rare: schedule_graph_snapshot_sync
+    fires once per rendered item on a daemon thread's event loop, and the worker
+    parent's sync_project_tree calls upsert_graph_snapshot from a *different
+    process* against the same file. Losing artifact stamps this way is the same
+    class of bug as the _save_graph rebind, reached by a different route.
+
+    Never rewrite the file you just read; only mirror it.
+    """
+    graph_dir = Path(project_dir) / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(graph_payload, indent=2, ensure_ascii=False) + "\n"
+    legacy = graph_dir / "narrative_graph.json"
+    tmp_legacy = legacy.with_suffix(legacy.suffix + ".tmp")
+    tmp_legacy.write_text(raw, encoding="utf-8")
+    tmp_legacy.replace(legacy)
+    return legacy
+
+
 class GraphSnapshots(Projects):
     async def fetch_graph_snapshot(
         self,
@@ -141,9 +169,12 @@ class GraphSnapshots(Projects):
         # with v5 for the rest of the tree-sync path.
         if graph_path.name.endswith(".v5.json") and isinstance(graph_payload, dict):
             try:
-                write_local_graph_files(project_dir, graph_payload)
-                # Prefer the dual-written canonical bytes for checksum so
-                # v5 and legacy stay aligned with the digest we store.
+                # Mirror to legacy only. Rewriting the v5 source we just read
+                # would roll back any concurrent render-side save.
+                write_legacy_graph_mirror(project_dir, graph_payload)
+                # Re-read the canonical bytes for the checksum: if a save DID
+                # land while we were working, the digest must describe the file
+                # as it now stands, not the payload we captured.
                 raw = (project_dir / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
             except OSError:
                 pass
