@@ -25,6 +25,7 @@ import {
   cancelSubscription,
   createPackCheckout,
   createSubscriptionCheckout,
+  formatCr,
   getBalance,
   getOrder,
   getPaymentConfig,
@@ -334,7 +335,7 @@ export default function BillingModal() {
       <div className="billing-card billing-wallet-card">
         <div className="billing-balance-label">Available balance</div>
         <div className="billing-balance-amount">
-          {(balance?.balance_credits ?? 0).toFixed(2)} <span>credits</span>
+          {formatCr(balance?.balance_credits ?? 0)} <span>credits</span>
         </div>
         {balance?.usd_per_credit ? (
           <div className="billing-muted" style={{ marginTop: 4 }}>
@@ -345,15 +346,15 @@ export default function BillingModal() {
         <div className="billing-lifetime">
           <div className="billing-stat">
             <span className="billing-stat-label">Purchased</span>
-            <span className="billing-stat-value">{(balance?.lifetime_purchased ?? 0).toFixed(2)}</span>
+            <span className="billing-stat-value">{formatCr(balance?.lifetime_purchased ?? 0)}</span>
           </div>
           <div className="billing-stat">
             <span className="billing-stat-label">Spent</span>
-            <span className="billing-stat-value">{(balance?.lifetime_spent ?? 0).toFixed(2)}</span>
+            <span className="billing-stat-value">{formatCr(balance?.lifetime_spent ?? 0)}</span>
           </div>
           <div className="billing-stat">
             <span className="billing-stat-label">Granted</span>
-            <span className="billing-stat-value">{(balance?.lifetime_granted ?? 0).toFixed(2)}</span>
+            <span className="billing-stat-value">{formatCr(balance?.lifetime_granted ?? 0)}</span>
           </div>
         </div>
         <button type="button" className="billing-btn billing-btn-accent" style={{ marginTop: 16 }} onClick={() => setTab('credits')}>
@@ -379,7 +380,7 @@ export default function BillingModal() {
                   {txn.description ? <div className="billing-txn-desc">{txn.description}</div> : null}
                 </div>
                 <div className={`billing-txn-amount ${isCredit ? 'is-credit' : 'is-debit'}`}>
-                  {isCredit ? '+' : ''}{txn.credits.toFixed(2)}
+                  {isCredit ? '+' : ''}{formatCr(txn.credits)}
                 </div>
               </div>
             );
@@ -404,7 +405,7 @@ export default function BillingModal() {
         <div className="billing-usage-summary">
           <div className="billing-usage-tile">
             <span className="billing-stat-label">This month</span>
-            <span className="billing-usage-tile-value">{(summary?.month_credits ?? 0).toFixed(2)}</span>
+            <span className="billing-usage-tile-value">{formatCr(summary?.month_credits ?? 0)}</span>
             <span className="billing-usage-tile-sub">credits · {summary?.month_jobs ?? 0} jobs</span>
           </div>
           <div className="billing-usage-tile">
@@ -414,7 +415,7 @@ export default function BillingModal() {
           </div>
           <div className="billing-usage-tile">
             <span className="billing-stat-label">On hold</span>
-            <span className="billing-usage-tile-value">{(summary?.pending_credits ?? 0).toFixed(2)}</span>
+            <span className="billing-usage-tile-value">{formatCr(summary?.pending_credits ?? 0)}</span>
             <span className="billing-usage-tile-sub">running jobs</span>
           </div>
         </div>
@@ -450,19 +451,19 @@ export default function BillingModal() {
                   <div className="billing-usage-charge">
                     {job.hold_status === 'held' ? (
                       <>
-                        <span className="billing-txn-amount is-debit">{(credits ?? 0).toFixed(2)}</span>
+                        <span className="billing-txn-amount is-debit">{formatCr(credits ?? 0)}</span>
                         <span className="billing-usage-badge is-pending">Held</span>
                       </>
                     ) : job.hold_status === 'released' ? (
                       <>
-                        <span className="billing-txn-amount is-credit">0.00</span>
+                        <span className="billing-txn-amount is-credit">0</span>
                         <span className="billing-usage-badge is-refunded">Refunded</span>
                       </>
                     ) : credits != null ? (
-                      <span className="billing-txn-amount is-debit">-{credits.toFixed(2)}</span>
+                      <span className="billing-txn-amount is-debit">-{formatCr(credits)}</span>
                     ) : (
                       <>
-                        <span className="billing-txn-amount">{job.estimated_credits.toFixed(2)}</span>
+                        <span className="billing-txn-amount">{formatCr(job.estimated_credits)}</span>
                         <span className="billing-usage-badge">Est.</span>
                       </>
                     )}
@@ -676,7 +677,7 @@ export default function BillingModal() {
             <div className="billing-success-mark"><Check size={28} /></div>
             <div className="billing-success-title">Purchase complete</div>
             <p className="billing-muted">
-              Your credits have been added.{balance ? ` New balance: ${balance.balance_credits.toFixed(2)} credits.` : ''}
+              Your credits have been added.{balance ? ` New balance: ${formatCr(balance.balance_credits)} credits.` : ''}
             </p>
             <button type="button" className="billing-btn billing-btn-accent" onClick={() => { setPhase('browse'); setTab('wallet'); }}>
               View wallet
@@ -690,7 +691,7 @@ export default function BillingModal() {
               {balance && tab !== 'wallet' ? (
                 <div className="billing-balance-pill">
                   <Wallet size={14} />
-                  <strong>{balance.balance_credits.toFixed(2)}</strong> credits
+                  <strong>{formatCr(balance.balance_credits)}</strong> credits
                   <span className="billing-tier-chip">{balance.tier_id}</span>
                 </div>
               ) : null}

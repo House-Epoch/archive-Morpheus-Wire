@@ -7,6 +7,7 @@ from the gateway, workers, and background tasks alike.
 from __future__ import annotations
 
 import logging
+import math
 import os
 from dataclasses import dataclass
 from typing import Any
@@ -49,10 +50,13 @@ def project_open_fee_usd() -> float:
 
 
 def project_open_fee_credits() -> float:
-    """Project-open fee in credits at the PAYG rate ($3 -> 50 credits)."""
+    """Project-open fee in WHOLE credits at the PAYG rate ($3 -> 50 credits)."""
     if USD_PER_CREDIT_PAYG <= 0:
         return 0.0
-    return round(project_open_fee_usd() / USD_PER_CREDIT_PAYG, 4)
+    usd = project_open_fee_usd()
+    if usd <= 0:
+        return 0.0
+    return float(math.ceil(usd / USD_PER_CREDIT_PAYG - 1e-9))
 
 # Per-tier markup used when the DB tier row is unavailable. Mirrors the
 # financial model's ladder (core/financials.py TIER_MARKUPS) so runtime
@@ -255,7 +259,10 @@ async def economy_preflight_gate(
         project_profile=project_profile,
     )
     buffer = hold_buffer_percent()
-    hold_amount = estimated_credits * (1.0 + buffer)
+    # Whole credits only: the credit is the billing unit, so every wallet
+    # movement is integral. The hold rounds UP (buffer absorbs the round);
+    # settlement refunds land the net charge on the billed integer.
+    hold_amount = float(math.ceil(estimated_credits * (1.0 + buffer) - 1e-9)) if estimated_credits > 0 else 0.0
 
     wallet = await persistence.get_wallet(user_id)
     balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0

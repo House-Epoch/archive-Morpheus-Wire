@@ -304,6 +304,16 @@ export function formatCredits(credits: number): string {
   return `${credits.toLocaleString('en-US')} credits`;
 }
 
+/** Credit amounts are whole numbers by design — render them plainly, and
+ *  only fall back to 2 decimals for legacy fractional ledger rows. */
+export function formatCr(credits: number): string {
+  const rounded = Math.round(credits);
+  if (Math.abs(credits - rounded) < 1e-9) {
+    return rounded.toLocaleString('en-US');
+  }
+  return credits.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 /** Passive pre-run estimate: converts a worst-case USD figure (or a pipeline
  *  phase list) to credits at the viewer's tier via /api/economy/estimate.
  *  Returns null on any failure (economy disabled / endpoint absent) so

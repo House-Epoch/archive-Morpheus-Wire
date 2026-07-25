@@ -53,6 +53,14 @@ def test_open_fee_is_3_dollars_at_payg_rate():
     assert economy.project_open_fee_credits() == pytest.approx(50.0)
 
 
+def test_open_fee_is_always_whole_credits(monkeypatch):
+    """Wallets move in whole credits — a non-round fee env ceils to an int."""
+    monkeypatch.setenv("MORPHEUSWIRE_PROJECT_OPEN_FEE_USD", "2.99")
+    fee = economy.project_open_fee_credits()
+    assert fee == float(int(fee))
+    assert fee == 50.0  # ceil(2.99 / 0.06) = ceil(49.83)
+
+
 def test_open_fee_charges_wallet(monkeypatch):
     persistence = FakeOpenFeePersistence(balance=100.0)
     result = _charge(monkeypatch, persistence)
