@@ -163,6 +163,19 @@ class StructuredClient(Protocol):
     def generate_json(self, **kwargs: Any) -> dict[str, Any]: ...
 
 
+def allocate_scene_beat_counts(beat_budget: int | None, scene_count: int) -> list[int]:
+    """Distribute beats while guaranteeing every approved scene graph coverage."""
+
+    if beat_budget is None or scene_count <= 0:
+        return []
+    # The user-facing beat budget is a target, not permission to erase approved
+    # scenes from downstream graph slices. Expand a too-small target so every
+    # scene owns at least one beat and therefore receives six frame nodes.
+    effective_budget = max(beat_budget, scene_count)
+    base, remainder = divmod(effective_budget, scene_count)
+    return [base + (1 if index < remainder else 0) for index in range(scene_count)]
+
+
 @dataclass(frozen=True, slots=True)
 class AgentCall:
     sequence: int
@@ -1348,11 +1361,10 @@ class EnsemblePipeline:
 
         scene_contexts = []
         scene_count = len(graph.scenes)
-        allocations: list[int] = []
-        if numeric_beat_budget is not None and scene_count:
-            base, remainder = divmod(numeric_beat_budget, scene_count)
-            allocations = [base + (1 if index < remainder else 0) for index in range(scene_count)]
+        allocations = allocate_scene_beat_counts(numeric_beat_budget, scene_count)
+        effective_beat_budget = sum(allocations) if allocations else numeric_beat_budget
         for index, scene in enumerate(graph.scenes):
+            target_beats_for_scene = allocations[index] if allocations else None
             cast_spawn_map = {
                 item.cast_id: spatial_spawn_token(item.name)
                 for item in graph.cast
@@ -1378,10 +1390,15 @@ class EnsemblePipeline:
                 "scene": scene.model_dump(mode="json"),
                 "parent_nodes": parent_nodes,
                 "scope": graph.project.scope,
-                "beat_budget": numeric_beat_budget,
-                "frame_budget": graph.project.frame_budget,
-                "target_total_beats": numeric_beat_budget,
-                "target_beats_for_scene": allocations[index] if allocations else None,
+                "beat_budget": effective_beat_budget,
+                "frame_budget": (
+                    effective_beat_budget * 6
+                    if effective_beat_budget is not None
+                    else graph.project.frame_budget
+                ),
+                "configured_beat_budget": numeric_beat_budget,
+                "target_total_beats": effective_beat_budget,
+                "target_beats_for_scene": target_beats_for_scene,
                 "events": [
                     item.model_dump(mode="json") for item in graph.events if item.event_id in scene.event_ids
                 ],
@@ -1429,7 +1446,7 @@ class EnsemblePipeline:
                 if isinstance(target_count, int) and len(output.beats) != target_count:  # type: ignore[attr-defined]
                     errors.append(
                         f"scene {scene_context['scene']['scene_id']} must contain exactly "
-                        f"{target_count} beats for the configured {numeric_beat_budget}-beat budget; "
+                        f"{target_count} beats for the effective {effective_beat_budget}-beat budget; "
                         f"received {len(output.beats)}"
                     )
                 compiled_acts: dict[str, CompiledSpatialDocument] = {}
@@ -1678,8 +1695,18 @@ class EnsemblePipeline:
         if errors:
             raise ValueError("mechanical continuity validation failed: " + "; ".join(item.message for item in errors))
 
+        project = graph.project
+        if (
+            effective_beat_budget is not None
+            and isinstance(project.frame_budget, int)
+            and project.frame_budget < effective_beat_budget * 6
+        ):
+            project = project.model_copy(
+                update={"frame_budget": effective_beat_budget * 6}
+            )
         self.graph = graph.model_copy(
             update={
+                "project": project,
                 "beats": beats,
                 "frames": [],
                 "video_clips": [],
@@ -2126,10 +2153,9 @@ class EnsemblePipeline:
     def _ensure_project_cover_at_frame_generation_start(self) -> None:
         """Ensure the project poster exists before any frame work begins.
 
-        Direct graph-v5 runs do not pass through the legacy references phase,
-        which historically owned cover generation. Keep the same idempotent
-        cover implementation, but invoke it at the actual frame-generation
-        boundary so both pipelines expose the same project artifact.
+        Primary cover generation runs at the end of reference_build (stage 2 /
+        entity-reference media). This is a safety net for older projects that
+        reached frame generation without a poster.
         """
         skills_dir = Path(__file__).resolve().parents[1] / "agent" / "skills"
         pipeline_run_id = str(
@@ -3001,10 +3027,59 @@ class EnsemblePipeline:
             )
         repair = validate_contract(repair_contract, payload)
         assert isinstance(repair, TargetedRepairOutput)
-        patched_payload = self._apply_targeted_repair_patches(
-            output.model_dump(mode="json"), repair, diagnostics
-        )
-        patched = validate_contract(stack.contract_name, patched_payload)
+        try:
+            patched_payload = self._apply_targeted_repair_patches(
+                output.model_dump(mode="json"), repair, diagnostics
+            )
+            patched = validate_contract(stack.contract_name, patched_payload)
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
+            # A provider can satisfy targeted_repair_schema while proposing a
+            # value that violates the original contract (for example replacing
+            # `/beats` with null).  Record and reject that surgical attempt,
+            # then request one complete contract repair.  Invalid patches must
+            # never escape as a phase-ending Pydantic ValidationError.
+            self._record_call(
+                stack,
+                sequence=sequence,
+                artifact_relative=artifact_relative,
+                role=role,
+                attempt=attempt,
+                accepted=False,
+                payload=payload,
+                usage=usage,
+                call_stack_hash=call_stack_hash,
+                extra_prompt_paths=extra_prompt_paths,
+                schema_name=repair_contract,
+            )
+            self._mark_latest_call_downstream(
+                role,
+                "failed",
+                exc,
+                sequence=sequence,
+            )
+            return self._call(
+                role,
+                {
+                    **base_context,
+                    "rejected_output": output.model_dump(mode="json"),
+                    "contract_repair": {
+                        "attempt": attempt,
+                        "error": (
+                            "The targeted patch did not validate against the original "
+                            f"{stack.contract_name}; return a complete corrected response."
+                        ),
+                        "failed_paths": sorted(
+                            {
+                                str(item.get("path") or "")
+                                for item in diagnostics
+                                if str(item.get("path") or "")
+                            }
+                        ),
+                        "directive_path": directive_path,
+                        "directive": stage_directive,
+                    },
+                },
+            )
         self._validate_source_evidence(patched.model_dump(mode="json"))
         self._record_call(
             stack,
