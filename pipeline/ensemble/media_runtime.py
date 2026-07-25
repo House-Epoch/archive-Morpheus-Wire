@@ -600,8 +600,15 @@ class EnsembleMediaRuntime:
         def stream_subprocess(*args: Any, **kwargs: Any):
             # Injected/unit clients must stay deterministic and skip live image
             # generation; the cover module then takes its local fallback path.
-            client = getattr(self.pipeline, "client", None)
-            if client is not None:
+            # Live runs lazily construct pipeline.client mid-run, so gate on
+            # how the client arrived, not on whether one exists — the presence
+            # check forced every production cover to the fallback poster.
+            injected = getattr(
+                self.pipeline,
+                "_client_injected",
+                getattr(self.pipeline, "client", None) is not None,
+            )
+            if injected:
                 import subprocess
 
                 command = args[0] if args else kwargs.get("cmd", [])
