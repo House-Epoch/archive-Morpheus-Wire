@@ -1136,10 +1136,14 @@ def _age_key_matches(age: Any, age_part: str) -> bool:
 
 
 def _state_row_age_matches(row: dict[str, Any], age_part: str) -> bool:
+    """Exact age addressing: a bare tag matches default/age-less rows only,
+    and an age-scoped tag matches that age's rows only. Age-less rows must
+    NOT satisfy an explicit age tag — stamping the default mirror row for
+    ``age_x:state`` would show the age-scoped upload on the wrong card."""
     row_age = str(row.get("age_id") or "").strip()
     if not age_part or age_part == "default":
         return row_age in {"", "default"}
-    return row_age == age_part or not row_age
+    return row_age == age_part
 
 
 def resolve_direct_entity_state_upload(
@@ -1263,16 +1267,25 @@ def attach_direct_entity_state_image(
     if not rel_path or not state_part or normalized_type not in {"cast", "prop"}:
         return None
 
+    # `matched` (a state row the tag addresses exists) decides success;
+    # `changed` (the rel path was newly appended) decides whether the graph
+    # needs rewriting. A replacement upload overwrites the canonical file of
+    # an already-stamped state, so it matches without changing the graph —
+    # returning None for that case made the route 404 AFTER the new bytes
+    # had landed, skipping tagging, asset sync, and downstream cancellation.
+    matched = False
+    changed = False
+    update: dict[str, Any] = {}
+
     def _append_ref(row: dict[str, Any]) -> bool:
+        nonlocal matched
+        matched = True
         refs = [str(item) for item in row.get("reference_artifact_ids") or [] if str(item).strip()]
         if rel_path in refs:
             return False
         refs.append(rel_path)
         row["reference_artifact_ids"] = refs
         return True
-
-    changed = False
-    update: dict[str, Any] = {}
 
     if normalized_type == "cast":
         cast_index = next(
@@ -1309,8 +1322,10 @@ def attach_direct_entity_state_image(
                 row, age_part
             ):
                 changed = _append_ref(row) or changed
-        if not changed:
+        if not matched:
             return None
+        if not changed:
+            return cast_node.model_dump(mode="json")
         collection = list(graph.cast)
         collection[cast_index] = cast_node.__class__.model_validate(cast_payload)
         update = {"ages": ages, "cast": collection}
@@ -1326,8 +1341,10 @@ def attach_direct_entity_state_image(
         for row in prop_payload.get("states") or []:
             if str(row.get("state_id") or "") == state_part:
                 changed = _append_ref(row) or changed
-        if not changed:
+        if not matched:
             return None
+        if not changed:
+            return prop_node.model_dump(mode="json")
         collection = list(graph.props)
         collection[prop_index] = prop_node.__class__.model_validate(prop_payload)
         update = {"props": collection}

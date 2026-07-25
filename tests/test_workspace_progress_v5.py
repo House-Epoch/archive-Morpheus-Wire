@@ -164,8 +164,19 @@ def test_status_ladder_walks_the_six_gates() -> None:
                 spatial_built=True,
                 references_rendered=True,
             ),
-            # References already rendered (in-flight before the park existed):
-            # never re-park behind finished work.
+            # references_rendered can flip true from base-only uploads while
+            # cast ages/state variants still need generating, so the park
+            # holds until the entity gate is approved — jumping ahead to
+            # reference_review would let that approval imply the entity gate
+            # and start scripting without ever running reference_build.
+            "entity_review",
+        ),
+        (
+            _graph(
+                gates={"outline": "approved", "entity": "approved"},
+                spatial_built=True,
+                references_rendered=True,
+            ),
             "reference_review",
         ),
         (

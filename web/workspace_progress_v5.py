@@ -399,14 +399,20 @@ def ensemble_phase_status(
     elif not facts["spatial_ready"]:
         # Stage 2 in flight: spatial world (or degrade) not yet stamped.
         status = "generating_assets"
-    elif not approved("entity") and not facts["references_rendered"]:
-        # Reference-upload park: spatial is ready, reference renders have not
+    elif not approved("entity"):
+        # Reference-upload park: spatial is ready, the entity gate has not
         # been signed off. The operator can drop their own reference images
         # onto entity/state cards here; approving the entity gate renders
-        # whatever is still missing. Projects whose references already
-        # finished rendering (in-flight before this park existed) fall
-        # through to reference_review via the ladder implication instead of
-        # re-parking behind work that is already done.
+        # whatever is still missing. The park deliberately does NOT open
+        # early when references_rendered flips true: base-only uploads can
+        # satisfy that fact while cast ages/state variants and prop variants
+        # still need generating, and skipping to reference_review would let
+        # the references approval imply the entity gate and start
+        # script_generation without ever running reference_build. Projects
+        # genuinely past this point (in-flight before the park existed)
+        # carry a references-or-higher approval, which implies the entity
+        # gate; freshly-rendered-but-unapproved projects get one extra
+        # approve click that spawns a cheap all-skipped reference_build.
         status = "entity_review"
     elif not approved("references") and not facts["references_rendered"]:
         status = "generating_references"

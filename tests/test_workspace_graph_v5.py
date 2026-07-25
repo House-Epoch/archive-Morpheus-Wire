@@ -188,6 +188,18 @@ def test_state_upload_targets_only_the_addressed_age(tmp_path: Path) -> None:
         attach_direct_entity_state_image(tmp_path, "cast", "cast_nova", "on_duty", rel) is None
     )
 
+    # Replacement upload: the state is already stamped with this rel path, so
+    # the graph needs no rewrite — but the attach must still report success
+    # (the new bytes already overwrote the canonical file, and a None here
+    # made the route 404 after the fact, skipping tagging and asset sync).
+    replayed = attach_direct_entity_state_image(
+        tmp_path, "cast", "cast_nova", "age_old:on_duty", rel
+    )
+    assert replayed is not None
+    saved_again = load_graph_v5(tmp_path)
+    ages_again = {item["age_id"]: item for item in saved_again["ages"]}
+    assert ages_again["age_old"]["states"][0]["reference_artifact_ids"] == [rel]
+
 
 def test_direct_graph_projects_authored_facts_and_preserves_legacy_media(tmp_path: Path) -> None:
     _write_direct_graph(tmp_path)

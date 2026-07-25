@@ -41,6 +41,10 @@ interface GateCostEstimateProps {
 }
 
 interface EstimateState {
+  /** Gate the fetched figures belong to — stale entries are ignored at
+   *  render instead of being cleared synchronously inside the effect
+   *  (react-hooks/set-state-in-effect). */
+  forGate: GateName;
   usd: number;
   estimate: CostEstimate | null;
   balanceCredits: number | null;
@@ -53,7 +57,6 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
 
   useEffect(() => {
     if (!active || !gate) {
-      setState(null);
       return;
     }
     let cancelled = false;
@@ -91,6 +94,7 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
           return;
         }
         setState({
+          forGate: gate,
           usd: estimate ? estimate.base_cost_usd : mediaUsd,
           estimate,
           balanceCredits: balance ? balance.credits : null,
@@ -105,7 +109,7 @@ export function GateCostEstimate({ projectId, gate, visible }: GateCostEstimateP
     };
   }, [active, projectId, gate]);
 
-  if (!active || !state) return null;
+  if (!active || !state || state.forGate !== gate) return null;
 
   const credits = state.estimate ? Math.ceil(state.estimate.estimated_credits) : null;
   const usdLabel = `$${state.usd.toFixed(2)}`;

@@ -167,7 +167,7 @@ def test_media_runtime_lazy_client_still_runs_real_cover_subprocess(tmp_path: Pa
     pipeline = EnsemblePipeline(tmp_path)
     pipeline.config = {"runId": "run-live"}
     pipeline.client = object()  # lazily constructed mid-run
-    runtime = EnsembleMediaRuntime(pipeline, replicate_token="t", xai_key="k", handler_factory=lambda name, **_kw: None)
+    runtime = EnsembleMediaRuntime(pipeline, handler_factory=lambda name, **_kw: None)
 
     captured: dict = {}
     monkeypatch.setattr(
@@ -198,7 +198,7 @@ def test_media_runtime_injected_client_keeps_deterministic_cover_subprocess(tmp_
 
     pipeline = EnsemblePipeline(tmp_path, client=object())
     pipeline.config = {"runId": "run-test"}
-    runtime = EnsembleMediaRuntime(pipeline, replicate_token="t", xai_key="k", handler_factory=lambda name, **_kw: None)
+    runtime = EnsembleMediaRuntime(pipeline, handler_factory=lambda name, **_kw: None)
 
     captured: dict = {}
     monkeypatch.setattr(
