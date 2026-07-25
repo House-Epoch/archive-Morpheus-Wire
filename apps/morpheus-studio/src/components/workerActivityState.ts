@@ -244,6 +244,12 @@ export function getWorkerDisplayState(
     return clampProgress(primaryWorker.progress);
   })();
 
+  // Prefer the backend's structured waitReason; the message regex is a
+  // fallback for older rows that predate the field. Matching against the
+  // combined text means backend copy edits can't silently break the
+  // "Waiting (revision)" / "Waiting (preflight)" labels when a structured
+  // reason is present.
+  const waitReasonText = `${primaryWorker?.waitReason || ''} ${primaryWorker?.message || ''}`.trim();
   const hasOperatorWaitReason = Boolean(
     primaryWorker?.waitReason ||
       (primaryWorker?.message &&
@@ -258,14 +264,14 @@ export function getWorkerDisplayState(
       : isStatusUnavailableWorker(primaryWorker)
         ? 'Reconnecting'
           : primaryWorker?.status === 'running'
-            ? hasOperatorWaitReason && /preflight/i.test(primaryWorker?.message || '')
+            ? hasOperatorWaitReason && /preflight/i.test(waitReasonText)
               ? 'Waiting (preflight)'
               : 'In progress'
             : primaryWorker?.status === 'queued'
               ? hasOperatorWaitReason
-                ? /revision/i.test(primaryWorker?.message || '')
+                ? /revision/i.test(waitReasonText)
                   ? 'Waiting (revision)'
-                  : /preflight/i.test(primaryWorker?.message || '')
+                  : /preflight/i.test(waitReasonText)
                     ? 'Waiting (preflight)'
                     : 'Waiting'
                 : (primaryWorker.queuePosition ?? null) !== null && (primaryWorker.queuePosition ?? 0) <= 0

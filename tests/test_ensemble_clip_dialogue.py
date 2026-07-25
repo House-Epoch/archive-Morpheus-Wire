@@ -166,9 +166,16 @@ def test_extension_loop_is_bounded_when_the_transcript_stalls(
     assert 0 < len(calls["extend"]) <= whisper_check.VIDEO_DIALOGUE_EXTENSION_MAX_ITERATIONS
 
 
-def test_unavailable_transcription_degrades_to_the_rendered_clip(tmp_path: Path) -> None:
-    # No whisper provider (the unit-test default): nothing is known about what
-    # was spoken, so the pass must stand down instead of re-prompting.
+def test_unavailable_transcription_degrades_to_the_rendered_clip(
+    monkeypatch, tmp_path: Path
+) -> None:
+    # Pin the probe to False rather than leaning on it being the default. A
+    # developer machine or CI image with a transcription provider configured
+    # would otherwise flip this outcome to complete/extended and the degrade
+    # path would stop being tested without anyone noticing.
+    monkeypatch.setattr(
+        whisper_check, "dialogue_transcription_can_track", lambda **_kwargs: False
+    )
     clip = _clip(tmp_path)
     context, calls = _fake_context(tmp_path, transcripts=[""])
 

@@ -18,7 +18,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from media.paths import cast_age_identity_path, cast_composite_path, cast_state_variant_rel
+from media.paths import (
+    cast_age_identity_path,
+    cast_composite_path,
+    cast_state_variant_rel,
+    location_primary_path,
+)
 from pipeline.ensemble.media_plan import (
     Phase5Plan,
     comic_page_render_set,
@@ -669,7 +674,21 @@ class EnsembleMediaRuntime:
         return True
 
     def _existing_location_media_for_heal(self, location_id: str) -> tuple[list[str], str]:
-        """Discover local tour grid + cut cells for stamp recovery."""
+        """Discover local tour grid + cut cells for stamp recovery.
+
+        Tour candidates are tour grids only. ``locations/primary/{id}.png`` used
+        to be listed last here, which meant a root -- whose deliverable is that
+        single 16:9 establishing plate, no 2x3 tour of its own -- ended every
+        references run with its base plate stamped into
+        ``spatial.grid_artifact_ids``. Benign for the root itself (the plate is
+        its only image and the right frame reference) but the field's name and
+        its consumers mean "tour grid": ``_frame_reference_images`` feeds every
+        entry in as a full grid plate, and a consumer that cropped six cells out
+        of one would have been handed a 16:9 establishing still. A gridless
+        location now legitimately carries an empty list; its plate travels
+        ``uploaded_base_identity`` (see ``_base_identity_for_heal``), the field
+        that means "base plate".
+        """
         tour_candidates = [
             f"locations/{location_id}_grid.png",
             f"locations/{location_id}_grid.jpg",
@@ -677,7 +696,6 @@ class EnsembleMediaRuntime:
             f"locations/{location_id}_grid.webp",
             f"locations/{location_id}_interior_grid.png",
             f"locations/{location_id}_exterior_grid.png",
-            f"locations/primary/{location_id}.png",
         ]
         tour_rel = next((rel for rel in tour_candidates if self._media_file_ready(rel)), "")
         cells: list[str] = []
@@ -696,6 +714,30 @@ class EnsembleMediaRuntime:
         if tour_rel:
             return [tour_rel], tour_rel
         return [], ""
+
+    def _base_identity_for_heal(self, location: Any) -> str:
+        """Local 16:9 base plate for a location, or "" when it owns none.
+
+        Read through ``uploaded_base_identity`` because that is the field which
+        means "base plate" -- and because a root's declared plate may be the
+        legacy ``locations/{id}_base.png`` rather than the canonical primary
+        path. Only roots stamp the field and only roots write to
+        ``locations/primary/``, so a sublocation resolves to "" here and keeps
+        healing its views from its own tour cells instead of inheriting a parent
+        establishing still that is not a view of it.
+        """
+        declared = (
+            str(getattr(location, "uploaded_base_identity", "") or "")
+            .strip()
+            .replace("\\", "/")
+        )
+        if declared and self._media_file_ready(declared):
+            return declared
+        location_id = str(getattr(location, "location_id", "") or "")
+        if not location_id:
+            return ""
+        primary = location_primary_path(location_id)
+        return primary if self._media_file_ready(primary) else ""
 
     def _heal_cast_reference_stamps(self) -> int:
         """Back-fill cast base/age/state reference_artifact_ids from local media."""
@@ -805,7 +847,13 @@ class EnsembleMediaRuntime:
         return healed
 
     def _heal_location_reference_stamps(self) -> int:
-        """Back-fill empty location camera_view / grid stamps from local media."""
+        """Back-fill empty location camera_view / grid stamps from local media.
+
+        Two independent recoveries, one per field: tour cells / tour grid heal
+        ``camera_views`` and ``spatial.grid_artifact_ids``, while a root's base
+        plate heals ``camera_views`` alone. The plate is deliberately not a grid
+        candidate -- see ``_existing_location_media_for_heal``.
+        """
         healed = 0
         graph = self._graph()
         locations = [
@@ -817,6 +865,12 @@ class EnsembleMediaRuntime:
             if not location_id:
                 continue
             cells, grid_artifact = self._existing_location_media_for_heal(location_id)
+            # A gridless root has no cut cells to stamp views from; its one plate
+            # is the only image it owns, so all six directions point at it --
+            # exactly what _render_location_references does for a root.
+            view_sources = cells or [
+                rel for rel in (self._base_identity_for_heal(location),) if rel
+            ]
             views = list(getattr(location, "camera_views", None) or [])
             fully = bool(views) and all(
                 str(getattr(view, "asset_path", "") or "").strip() for view in views
@@ -828,13 +882,13 @@ class EnsembleMediaRuntime:
             }
             if fully and not needs_grid:
                 continue
-            if not cells and not grid_artifact:
+            if not view_sources and not grid_artifact:
                 continue
             changed = False
-            if views and not fully and cells:
+            if views and not fully and view_sources:
                 stamped = []
                 for index, view in enumerate(views):
-                    asset = cells[index % len(cells)]
+                    asset = view_sources[index % len(view_sources)]
                     try:
                         stamped.append(
                             view.model_copy(
@@ -1828,6 +1882,7 @@ class EnsembleMediaRuntime:
             alt_base = self.project_dir / f"locations/{base_owner.location_id}_base.png"
             if alt_base.is_file() and not base_path.is_file():
                 base_path = alt_base
+            base_existed = base_path.is_file()
             if not is_sublocation and not base_path.is_file():
                 base_path.parent.mkdir(parents=True, exist_ok=True)
                 # Reuse the cast image lane for generation plumbing only —
@@ -1893,7 +1948,31 @@ class EnsembleMediaRuntime:
                         )
                     continue
                 base_rel = self._rel(base_path)
-                report.rendered.append(base_rel)
+                # A root's only deliverable is this plate, but it still has to
+                # travel the view-stamping path before returning. The skip guard
+                # above closes on `all(view.asset_path)`, so a root that leaves
+                # camera_views unstamped reads as dirty on every subsequent
+                # references run and re-renders its plate forever -- and any
+                # frame resolving a root location by direction finds no asset.
+                # All six directions point at the one plate because that IS the
+                # only image a root has; the six distinct cells belong to its
+                # sublocations.
+                if not location.camera_views:
+                    from pipeline.spatial.location_views import build_descriptive_views
+
+                    location.camera_views = build_descriptive_views(
+                        location.location_id,
+                        label=location.name or location.location_id,
+                        description=location.description,
+                        space_kind=str(getattr(location, "space_kind", "") or "interior"),
+                    )
+                for view in location.camera_views:
+                    view.asset_path = base_rel
+                if base_existed:
+                    # Reusing a plate from an earlier run is not a render.
+                    report.skipped.append(f"location:{location.location_id}")
+                else:
+                    report.rendered.append(base_rel)
                 self._publish_live_media(base_rel)
                 if progress:
                     progress.finish(
@@ -2036,6 +2115,12 @@ class EnsembleMediaRuntime:
                     location.location_id,
                     label=location.name or location.location_id,
                     description=location.description,
+                    # Without this an exterior sublocation's six fallback views
+                    # were all classified interior, discarding the graph's
+                    # authored classification and skewing
+                    # select_location_views() scoring for establishing/wide
+                    # shots onto the wrong reference cell.
+                    space_kind=str(getattr(location, "space_kind", "") or "interior"),
                 )
             # Map each crop to the view that shares its six-dir key. The old
             # `variants[index % len(variants)]` assigned by array position, so

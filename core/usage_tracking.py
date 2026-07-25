@@ -188,6 +188,13 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("replicate", "bytedance/seedance-2.0-fast"): PricingRow("replicate", "bytedance/seedance-2.0-fast", per_call_usd=0.022, unit="second"),
     # GPT Image 2 via Replicate — quality=high landscape grid estimate.
     ("replicate", "openai/gpt-image-2"):       PricingRow("replicate", "openai/gpt-image-2",       per_call_usd=0.25,  unit="image"),
+
+    # ── Transcription (runs on every dialogue clip in Phase 6) ─────────────
+    # incredibly-fast-whisper bills per run on Replicate hardware; flat
+    # per-call estimate. whisper-1 is $0.006/min — flat estimate for the
+    # short (<= ~20s) dialogue clips the pipeline transcribes.
+    ("replicate", "vaibhavs10/incredibly-fast-whisper"): PricingRow("replicate", "vaibhavs10/incredibly-fast-whisper", per_call_usd=0.0062, unit="call"),
+    ("openai", "whisper-1"):                   PricingRow("openai", "whisper-1",                   per_call_usd=0.002, unit="call"),
 }
 
 

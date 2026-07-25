@@ -5583,6 +5583,32 @@
   text-overflow: ellipsis;
 }
 
+/* Pre-approval cost estimate pill next to the ProgressButton: what the
+   next paid step will hold in credits at the viewer's tier. */
+.nav-gate-cost-estimate {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 199, 92, 0.08);
+  border: 1px solid rgba(255, 199, 92, 0.35);
+  color: var(--text-secondary);
+  font-family: 'Geist', 'Manrope', 'Space Grotesk', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: help;
+}
+
+/* Balance below the estimate: the approve click WILL be blocked (402). */
+.nav-gate-cost-estimate.is-insufficient {
+  background: rgba(255, 92, 92, 0.1);
+  border-color: rgba(255, 92, 92, 0.45);
+  color: #ff8a8a;
+}
+
 /* Studio center pill shows project name (replaces stage-status copy). */
 .nav-project-name-pill {
   color: var(--text-primary, #f4f6fa);
@@ -17007,6 +17033,22 @@ button.outline-section-item {
   gap: 8px;
   font-size: 11px;
   color: var(--text-secondary);
+}
+
+/* Project-open fee callout above the wizard submit row. */
+.wizard-open-fee-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(255, 199, 92, 0.08);
+  border: 1px solid rgba(255, 199, 92, 0.3);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: help;
 }
 
 .wizard-actions {

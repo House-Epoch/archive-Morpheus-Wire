@@ -14,6 +14,7 @@ export type ProjectStatus =
   | 'timeline_review'
   | 'generating_video'
   | 'video_review'
+  | 'generating_export'
   | 'complete';
 
 export type CreativityLevel = 'strict' | 'balanced' | 'creative';

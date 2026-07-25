@@ -800,6 +800,28 @@ def report_claim_prerequisites_if_due(
     return now
 
 
+def _queued_row_claimable_by_revision(row: dict[str, Any]) -> bool:
+    """Mirror the claim RPC's ``strict_queued`` revision predicate.
+
+    Deliberately NOT :func:`_job_matches_worker_revision`. That one answers a
+    different question -- "may this worker EXECUTE a row it already holds?" --
+    and answers yes whenever either side reads ``dev``, because refusing to run
+    is worse than running slightly stale code. The RPC's CLAIM filter is
+    asymmetric: a row with no concrete pin is claimable by anyone, but a pinned
+    row is claimable only by a worker with a concrete, equal revision. A
+    ``dev`` worker can never take a pinned row.
+
+    Reusing the permissive predicate made the classifier report a pinned row as
+    claimable and stay silent -- precisely the dead-deploy pin the diagnostic
+    was written to surface, so it was blind in its own target case.
+    """
+    row_revision = _job_dispatch_revision(row) or "dev"
+    worker_revision = _normalise_revision(WORKER_BUILD_REVISION) or "dev"
+    if row_revision == "dev":
+        return True
+    return worker_revision != "dev" and row_revision == worker_revision
+
+
 def _classify_unclaimable_queued_row(row: dict[str, Any], *, now: datetime) -> str | None:
     """Name why *this* worker can never claim a ``status='queued'`` row.
 
@@ -811,13 +833,20 @@ def _classify_unclaimable_queued_row(row: dict[str, Any], *, now: datetime) -> s
     payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
     if not _job_matches_worker_origin(row):
         return "worker_origin_mismatch"
-    if not _job_matches_worker_revision(row):
+    if not _queued_row_claimable_by_revision(row):
         return "worker_revision_mismatch"
     if payload.get("dead_lettered"):
         return "dead_lettered"
     if bool(row.get("cancel_requested")):
         return "cancel_requested"
-    if _read_attempt_count(payload, column_value=row.get("attempt_count")) >= WORKER_MAX_ATTEMPTS:
+    # Mirror the RPC exactly: its own cap, and the COLUMN it actually reads.
+    # Using WORKER_MAX_ATTEMPTS here meant an operator who raised
+    # MORPHEUSWIRE_WORKER_MAX_ATTEMPTS to 10 would see rows at 5..9 attempts
+    # classified as claimable while the database refused to hand them over --
+    # the diagnostic going quiet again precisely when it was needed.
+    # Empty payload on purpose: the RPC never consults the JSONB counter, so
+    # neither may this. _read_attempt_count still gives us the coercion.
+    if _read_attempt_count({}, column_value=row.get("attempt_count")) >= CLAIM_RPC_MAX_ATTEMPTS:
         return "attempt_cap_exhausted"
     next_eligible = _parse_utc_datetime(row.get("next_eligible_at"))
     if next_eligible is not None and next_eligible > now:
@@ -1228,17 +1257,40 @@ def _worker_health_port() -> int:
     return max(1, min(port, 65535))
 
 
+# Claim-loop liveness shared with the health server. The main loop stamps
+# these each iteration so /health reflects the loop actually running, not
+# just the socket being bound.
+_WORKER_RUNTIME_STATUS: dict[str, Any] = {
+    "started_monotonic": None,      # float | None
+    "last_loop_tick": None,         # float | None (monotonic)
+    "last_successful_claim": None,  # float | None (monotonic)
+    "active_jobs": 0,
+    "claims_blocked": False,
+    "claim_block_reason": None,
+}
+
+
 def _worker_health_payload() -> dict[str, Any]:
+    now = time.monotonic()
+    tick = _WORKER_RUNTIME_STATUS.get("last_loop_tick")
+    claim = _WORKER_RUNTIME_STATUS.get("last_successful_claim")
+    supabase_configured = get_persistence_client() is not None
     return {
-        "status": "ok",
+        "status": "ok" if supabase_configured else "degraded",
         "mode": "worker",
         "workerName": WORKER_NAME,
+        "workerRevision": WORKER_BUILD_REVISION,
         "projectsRoot": str(PROJECTS_DIR),
         "pollIntervalSeconds": POLL_INTERVAL_SECONDS,
         "maxConcurrentJobs": MAX_CONCURRENT_JOBS,
-        "supabaseConfigured": get_persistence_client() is not None,
+        "supabaseConfigured": supabase_configured,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+        "activeJobs": int(_WORKER_RUNTIME_STATUS.get("active_jobs") or 0),
+        "claimsBlocked": bool(_WORKER_RUNTIME_STATUS.get("claims_blocked")),
+        "claimBlockReason": _WORKER_RUNTIME_STATUS.get("claim_block_reason"),
+        "secondsSinceLoopTick": round(now - tick, 1) if tick is not None else None,
+        "secondsSinceLastClaim": round(now - claim, 1) if claim is not None else None,
     }
 
 
@@ -1297,10 +1349,24 @@ async def _handle_health_request(reader: asyncio.StreamReader, writer: asyncio.S
                 method=method,
             )
             return
+        payload = _worker_health_payload()
+        # /ready is the deploy gate: a worker without Supabase can never claim
+        # a job, so report 503 rather than letting a misconfigured pod pass
+        # the platform healthcheck. /health stays 200 (liveness, not readiness)
+        # but carries the same degraded payload for observability.
+        readiness_path = normalized_path in {"/ready", "/api/ready"}
+        if readiness_path and not payload.get("supabaseConfigured"):
+            await _write_health_response(
+                writer,
+                status_line="503 Service Unavailable",
+                payload=payload,
+                method=method,
+            )
+            return
         await _write_health_response(
             writer,
             status_line="200 OK",
-            payload=_worker_health_payload(),
+            payload=payload,
             method=method,
         )
     except Exception as exc:
@@ -3063,6 +3129,15 @@ async def _wait_for_internal_sidecar(
 WORKER_MAX_ATTEMPTS = max(
     1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or "5")
 )
+# The cap the DATABASE enforces, which is a different number from the one above
+# whenever MORPHEUSWIRE_WORKER_MAX_ATTEMPTS is set. claim_morpheuswire_pipeline_job
+# hardcodes `job.attempt_count IS NULL OR job.attempt_count < 5` (see
+# supabase/migrations/20260725020000_claim_rpc_exempt_stale_running_from_attempt_cap.sql),
+# so 5 is what actually decides whether a row can be handed out. Anything asking
+# "could this worker ever be given this row?" must use THIS constant;
+# WORKER_MAX_ATTEMPTS governs only what this process does with a row it holds.
+# Raising the env override without changing the SQL silently widens that gap.
+CLAIM_RPC_MAX_ATTEMPTS = 5
 WORKER_RECLAIM_BASE_DELAY_SEC = max(
     0.0, float(os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC") or "30")
 )
@@ -6078,6 +6153,9 @@ async def main() -> None:
     )
     local_claims_blocked = _local_queue_claims_blocked()
     claim_block_reason = _queue_claim_block_reason()
+    _WORKER_RUNTIME_STATUS["started_monotonic"] = time.monotonic()
+    _WORKER_RUNTIME_STATUS["claims_blocked"] = bool(local_claims_blocked)
+    _WORKER_RUNTIME_STATUS["claim_block_reason"] = claim_block_reason or None
     if local_claims_blocked:
         log_event(
             LOGGER,
@@ -6524,6 +6602,8 @@ async def main() -> None:
 
     try:
         while not shutdown_event.is_set():
+            _WORKER_RUNTIME_STATUS["last_loop_tick"] = time.monotonic()
+            _WORKER_RUNTIME_STATUS["active_jobs"] = len(active_tasks)
             await _publish_rep_health_if_due()
             await _publish_worker_heartbeat_if_due()
             await _purge_expired_privacy_data_if_due()
@@ -6611,6 +6691,7 @@ async def main() -> None:
             # as "this worker is working" — a row we claimed and immediately
             # released is exactly the stall the diagnostic looks for.
             last_successful_claim = time.monotonic()
+            _WORKER_RUNTIME_STATUS["last_successful_claim"] = last_successful_claim
             in_flight = len(active_tasks) + 1
             log_event(
                 LOGGER,

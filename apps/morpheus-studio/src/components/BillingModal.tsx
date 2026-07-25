@@ -27,6 +27,7 @@ import {
   createSubscriptionCheckout,
   getBalance,
   getOrder,
+  getPaymentConfig,
   getSubscription,
   getUsageHistory,
   listCreditPacks,
@@ -57,7 +58,12 @@ const TXN_LABELS: Record<string, string> = {
   job_hold: 'Job hold',
   job_settle: 'Job settle',
   job_refund: 'Refund',
+  refund: 'Refund',
+  hold_release: 'Hold released',
+  project_open: 'Project open fee',
   manual_grant: 'Manual grant',
+  admin_grant: 'Admin grant',
+  admin_debit: 'Admin debit',
 };
 
 // loadStripe must run once per publishable key, not on every render.
@@ -135,6 +141,9 @@ export default function BillingModal() {
   const [loading, setLoading] = useState(true);
 
   const [checkout, setCheckout] = useState<{ clientSecret: string; publishableKey: string; orderId: string } | null>(null);
+  // null = unknown (assume enabled so we never hide a working button);
+  // false = provider not configured (alpha: Stripe deferred).
+  const [paymentsEnabled, setPaymentsEnabled] = useState<boolean | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -152,14 +161,16 @@ export default function BillingModal() {
       listSubscriptionTiers(o).catch(() => []),
       token ? getSubscription(o).catch(() => null) : Promise.resolve(null),
       token ? listTransactions(o, { limit: 25 }).catch(() => []) : Promise.resolve([]),
+      getPaymentConfig(o).catch(() => null),
     ])
-      .then(([b, p, t, sub, txns]) => {
+      .then(([b, p, t, sub, txns, config]) => {
         setBalance(b);
         setPacks(p);
         setTiers((t as SubscriptionTier[]).filter((tier) => tier.monthly_price_usd > 0));
         setSubscription(sub);
         setTransactions(txns);
         setHasMore(txns.length >= 25);
+        setPaymentsEnabled(config ? Boolean(config.enabled) : null);
       })
       .finally(() => setLoading(false));
   }, []);
@@ -325,6 +336,12 @@ export default function BillingModal() {
         <div className="billing-balance-amount">
           {(balance?.balance_credits ?? 0).toFixed(2)} <span>credits</span>
         </div>
+        {balance?.usd_per_credit ? (
+          <div className="billing-muted" style={{ marginTop: 4 }}>
+            ≈ ${((balance.balance_credits ?? 0) * balance.usd_per_credit).toFixed(2)} at your tier
+            (${balance.usd_per_credit.toFixed(4)}/credit)
+          </div>
+        ) : null}
         <div className="billing-lifetime">
           <div className="billing-stat">
             <span className="billing-stat-label">Purchased</span>
@@ -484,7 +501,8 @@ export default function BillingModal() {
       <button
         type="button"
         className="billing-btn billing-btn-accent"
-        disabled={busyId !== null}
+        disabled={busyId !== null || paymentsEnabled === false}
+        title={paymentsEnabled === false ? 'Purchases open after alpha — credits are granted by the team for now.' : undefined}
         onClick={() => startCheckout('pack', pack.id)}
       >
         {busyId === pack.id ? <Loader2 size={14} className="billing-spin" /> : <Zap size={14} />} Buy
@@ -494,6 +512,12 @@ export default function BillingModal() {
     return (
       <>
         {error ? <div className="billing-error">{error}</div> : null}
+        {paymentsEnabled === false ? (
+          <p className="billing-muted">
+            Purchases open after alpha. Alpha testers receive credit grants from the team — the
+            packs below show what will be available at launch.
+          </p>
+        ) : null}
 
         <div className="billing-feature">
           <div className="billing-feature-info">
@@ -604,7 +628,8 @@ export default function BillingModal() {
                   <button
                     type="button"
                     className={`billing-btn ${isFeatured ? 'billing-btn-accent' : 'billing-btn-ghost'}`}
-                    disabled={busyId !== null}
+                    disabled={busyId !== null || paymentsEnabled === false}
+                    title={paymentsEnabled === false ? 'Subscriptions open after alpha.' : undefined}
                     onClick={() => startCheckout('subscription', tier.id)}
                   >
                     {busyId === tier.id ? <Loader2 size={14} className="billing-spin" /> : <Sparkles size={14} />}

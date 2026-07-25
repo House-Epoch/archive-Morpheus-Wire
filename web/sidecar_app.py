@@ -371,6 +371,10 @@ def _parse_allowed_origins() -> list[str]:
             "http://localhost:4173",
             "http://127.0.0.1:4173",
             "http://host.docker.internal:3000",
+            # Keep production fallbacks aligned with gateway_app.py so the
+            # two services never diverge if the sidecar is ever exposed.
+            "https://app.morpheuswire.io",
+            "https://web-production-8fa2c.up.railway.app",
         ]
     public_domain = str(os.getenv("RAILWAY_PUBLIC_DOMAIN") or "").strip().rstrip("/")
     if public_domain:

@@ -24,11 +24,27 @@ def test_credit_unit_anchors():
 
 
 def test_nano_banana_marked_up_prices_match_spec():
-    # nano-banana-2 = $0.07 raw -> $0.13 at PAYG +75%; Pro price tracks Pro markup.
+    # nano-banana-2 = $0.039 raw (synced with the billing rate card,
+    # usage_tracking.FALLBACK_PRICING) -> $0.068 at PAYG +75%; Pro price
+    # tracks Pro markup.
     mc = fin.model_credit_cost("google/nano-banana-2")
-    assert abs(mc["raw_usd"] - 0.07) < 1e-9
-    assert abs(mc["payg_price_usd"] - 0.1225) < 1e-6   # ~ $0.13
-    assert abs(mc["pro_price_usd"] - round(0.07 * (1 + fin.TIER_MARKUPS["pro"]), 4)) < 1e-9
+    assert abs(mc["raw_usd"] - 0.039) < 1e-9
+    assert abs(mc["payg_price_usd"] - round(0.039 * 1.75, 4)) < 1e-6
+    assert abs(mc["pro_price_usd"] - round(0.039 * (1 + fin.TIER_MARKUPS["pro"]), 4)) < 1e-9
+
+
+def test_model_costs_match_billing_rate_card():
+    """financials MODEL_COSTS must not drift from the runtime billing card."""
+    from core.usage_tracking import FALLBACK_PRICING
+
+    by_model = {model: row for (_prov, model), row in FALLBACK_PRICING.items()}
+    for model_id, spec in fin.MODEL_COSTS.items():
+        row = by_model.get(model_id)
+        if row is None:  # synthetic ids (e.g. -4k multiplier alias)
+            continue
+        assert abs(float(spec["usd"]) - float(row.per_call_usd)) < 1e-9, (
+            f"{model_id}: financials ${spec['usd']} != rate card ${row.per_call_usd}"
+        )
 
 
 def test_pro_lands_at_25pct_gross_margin():

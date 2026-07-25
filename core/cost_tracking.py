@@ -18,9 +18,9 @@ schedule a tracker coroutine without awaiting it.
 become thin wrappers that compose provider-specific metadata and delegate
 to one of the ``record_*`` methods below.
 
-Whisper transcription (checklist 5.17) currently records **no cost at
-all**; wiring it up is net-new behavior, not consolidation, and is
-deferred to a follow-up PR.
+Whisper transcription (checklist 5.17) records per-call costs via
+``record_replicate`` (with ``provider="openai"`` for whisper-1) — see
+pipeline/phase6_video_transcription.py.
 """
 
 from __future__ import annotations
@@ -151,14 +151,17 @@ class CostTracker:
         per_call_multiplier: float = 1.0,
         metadata: dict[str, Any] | None = None,
         context: Any = None,
+        provider: str = "replicate",
     ) -> None:
-        """Record a successful Replicate per-call charge.
+        """Record a successful flat-rate per-call charge (Replicate default).
 
-        Delegates to :meth:`UsageTracker.record_flat_rate_call` (Replicate
-        bills per call, not per token). Cost is computed inside the
+        Delegates to :meth:`UsageTracker.record_flat_rate_call` (these
+        providers bill per call, not per token). Cost is computed inside the
         tracker from per-model pricing tables; the caller only passes the
         multiplier (which scales for things like batch size) and metadata
         (which carries resolution, aspect ratio, duration, prediction ID).
+        ``provider`` must match the FALLBACK_PRICING / model_pricing key
+        (e.g. ``openai`` for whisper-1 transcription).
         """
         tracker = self._tracker()
         if tracker is None:
@@ -166,7 +169,7 @@ class CostTracker:
         project_id, team_id, user_id, _tier = resolve_attribution(context)
         try:
             coro = tracker.record_flat_rate_call(
-                provider="replicate",
+                provider=str(provider or "replicate").strip().lower() or "replicate",
                 model=model,
                 project_id=project_id,
                 team_id=team_id,

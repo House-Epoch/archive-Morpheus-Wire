@@ -55,8 +55,8 @@ Recommended production values:
 - `MORPHEUSWIRE_SERVICE_ROLE=worker` on the worker service
 - `MORPHEUSWIRE_LOG_JSON=1`
 - `MORPHEUSWIRE_LOG_LEVEL=INFO`
-- `SUPABASE_ASSET_PUBLIC_URLS=false`
-- `SUPABASE_ASSET_SIGNED_URL_TTL_SECONDS=3600`
+- `SUPABASE_SIGNED_URL_TTL_SECONDS=3600`
+- `MORPHEUSWIRE_ECONOMY_ENABLED=true` + `MORPHEUSWIRE_ECONOMY_AUDIT_MODE=false` — credit charging (see docs/Architecture/CREDIT_ECONOMY.md)
 
 ## Local Deployment-Parity Harness
 
