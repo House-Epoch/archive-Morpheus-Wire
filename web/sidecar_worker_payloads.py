@@ -63,19 +63,33 @@ class ProjectWorkerPayloadDependencies:
 
 
 def service_build_revision() -> str:
-    # Prefer git commit SHAs so web-stamped dispatch_revision matches the
-    # worker's WORKER_BUILD_REVISION. Never use RAILWAY_DEPLOYMENT_ID — it
-    # differs per service redeploy and caused claim→stale-release loops.
-    return (
-        str(
-            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
-            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-            or os.getenv("GIT_COMMIT_SHA")
-            or os.getenv("SOURCE_COMMIT")
-            or ""
-        ).strip()[:12]
-        or "dev"
-    )
+    """The revision web stamps onto dispatch_revision.
+
+    Delegates to the worker's own resolver so both sides of the queue can never
+    disagree. This used to be a separate implementation that took the first
+    non-empty env var, truncated to 12 and stamped it verbatim -- no SHA
+    validation, no lowercasing -- while the worker validated against
+    ^[0-9a-fA-F]{7,40}$ and fell back to "dev".
+
+    Two ways that diverged, both of which strand jobs:
+
+    * A non-SHA value (a Railway deployment ID is the obvious one) got stamped
+      by web as a CONCRETE revision while the worker reported "dev". Every
+      branch of claim_morpheuswire_pipeline_job requires
+      `normalized_worker_revision <> 'dev'` before it will match a concrete
+      row revision -- strict_queued, stale_queued_revision AND stale_running --
+      so the row becomes permanently unclaimable and no rescue branch can ever
+      fire. The Python-side check would have accepted it; the block is purely
+      in SQL, so the symptom is silence, not a release event.
+    * An uppercase-hex SHA stamped uppercase by web and lowercased by the
+      worker missed on equality, costing the 10-minute stale_queued_revision
+      rescue on every job.
+
+    One resolver removes the whole class.
+    """
+    from persistence.pipeline_jobs import _current_service_build_revision
+
+    return _current_service_build_revision()
 
 
 def resolve_worker_origin() -> str:
