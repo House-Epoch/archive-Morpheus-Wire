@@ -250,6 +250,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "supabase_auth_transient",
     "supabase_bootstrap_failed",
     "supabase_graph_snapshot_sync_failed",
+    "supabase_graph_snapshot_v5_sync_failed",
     "supabase_readiness_probe_unreachable",
     "supabase_request",
     "supabase_request_failed",

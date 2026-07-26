@@ -34,3 +34,73 @@ def test_write_local_graph_files_dual_writes(tmp_path: Path) -> None:
     legacy = tmp_path / "graph" / "narrative_graph.json"
     assert legacy.is_file()
     assert json.loads(legacy.read_text(encoding="utf-8"))["schema_version"] == 5
+
+
+# ─── snapshot → local v5 sync ───────────────────────────────────────────────
+# sync_graph_snapshot_to_local wrote only narrative_graph.json, but every
+# Studio gate reads the v5 file (load_graph_v5 / _graph_facts /
+# ensemble_phase_status / direct_outline_scenes). On a web/sidecar host the v5
+# copy was therefore only ever populated by the project-assets hydrate and
+# never refreshed from the authoritative snapshot, so a project whose sidecar
+# spawned before atom_outline finished kept its zero-scene scaffold forever.
+
+
+def _v5(scenes: int, *, cast: int = 1) -> dict:
+    return {
+        "schema_version": 5,
+        "project": {"pipeline_engine": "ensemble_v0_2_1"},
+        "scenes": [{"scene_id": f"scene_{i:03d}"} for i in range(1, scenes + 1)],
+        "cast": [{"cast_id": f"cast_{i:03d}"} for i in range(1, cast + 1)],
+    }
+
+
+def test_snapshot_sync_lands_on_the_canonical_v5_path(tmp_path: Path) -> None:
+    from persistence.runtime import _sync_snapshot_to_local_v5
+
+    write_local_graph_files(tmp_path, _v5(0))  # scaffold: no scenes yet
+    assert _sync_snapshot_to_local_v5(tmp_path, _v5(10)) is True
+
+    v5 = json.loads((tmp_path / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8"))
+    assert len(v5["scenes"]) == 10
+
+
+def test_snapshot_sync_writes_v5_when_absent(tmp_path: Path) -> None:
+    from persistence.runtime import _sync_snapshot_to_local_v5
+
+    assert _sync_snapshot_to_local_v5(tmp_path, _v5(3)) is True
+    assert (tmp_path / "graph" / "narrative_graph.v5.json").is_file()
+
+
+def test_snapshot_sync_never_downgrades_a_richer_local_graph(tmp_path: Path) -> None:
+    """A stale/poorer snapshot must not roll back local stamps."""
+    from persistence.runtime import _sync_snapshot_to_local_v5
+
+    write_local_graph_files(tmp_path, _v5(10))
+    assert _sync_snapshot_to_local_v5(tmp_path, _v5(0)) is False
+
+    v5 = json.loads((tmp_path / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8"))
+    assert len(v5["scenes"]) == 10
+
+
+def test_snapshot_sync_ignores_a_legacy_shaped_snapshot(tmp_path: Path) -> None:
+    from persistence.runtime import _sync_snapshot_to_local_v5
+
+    write_local_graph_files(tmp_path, _v5(2))
+    assert _sync_snapshot_to_local_v5(tmp_path, {"schema_version": 4, "scenes": {}}) is False
+
+    v5 = json.loads((tmp_path / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8"))
+    assert len(v5["scenes"]) == 2
+
+
+def test_snapshot_sync_heals_an_unreadable_local_v5(tmp_path: Path) -> None:
+    """load_graph_v5 returns {} for a corrupt file, so the Studio reads the
+    project as non-direct. The snapshot can repair that for free."""
+    from persistence.runtime import _sync_snapshot_to_local_v5
+
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "narrative_graph.v5.json").write_text("{not json", encoding="utf-8")
+
+    assert _sync_snapshot_to_local_v5(tmp_path, _v5(4)) is True
+    v5 = json.loads((graph_dir / "narrative_graph.v5.json").read_text(encoding="utf-8"))
+    assert len(v5["scenes"]) == 4

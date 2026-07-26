@@ -396,11 +396,70 @@ def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> b
             return False
 
     graph_path.write_text(raw, encoding="utf-8")
+    _sync_snapshot_to_local_v5(project_dir, graph_payload)
     _GRAPH_SYNC_CACHE[cache_key] = {
         "checksum": checksum,
         "fetched_at": time.monotonic(),
     }
     return True
+
+
+def _sync_snapshot_to_local_v5(project_dir: Path, graph_payload: dict) -> bool:
+    """Land the remote snapshot on the CANONICAL graph-v5 path too.
+
+    sync_graph_snapshot_to_local only ever wrote graph/narrative_graph.json.
+    Everything the Studio actually gates on reads the v5 file instead --
+    load_graph_v5, _graph_facts, ensemble_phase_status, direct_outline_scenes
+    -- so on a web/sidecar host the v5 copy was only ever populated by the
+    project-assets hydrate and never refreshed from the authoritative
+    snapshot. A project whose sidecar spawned before atom_outline finished
+    kept its zero-scene scaffold v5 graph permanently: the Outline tab showed
+    "Outline is generating" with 0 scene cards and the phase status resolved
+    to `onboarding` (progress 2) forever, while creative_output/atom_outline.md
+    and bible/*.json -- files that did NOT exist locally at spawn, so the
+    hydrate downloaded them -- carried the full ten-scene outline. Observed
+    live 2026-07-26 on a fresh project after the listing-sync fix (#238).
+
+    Never downgrade: a snapshot poorer than the local file is refused via
+    graph_content_score, the same guard graph_snapshots.py already uses to
+    stop an empty shell clobbering a completed graph. That keeps a mid-render
+    local graph (carrying stamps not yet pushed) from being rolled back by an
+    older snapshot.
+    """
+    try:
+        from persistence.graph_snapshots import graph_content_score, write_local_graph_files
+    except Exception:  # noqa: BLE001 - never break the legacy sync
+        return False
+
+    v5_path = project_dir / "graph" / "narrative_graph.v5.json"
+    try:
+        if int(graph_payload.get("schema_version") or 0) != 5:
+            # Legacy-shaped snapshot: the v5 file is not ours to write.
+            return False
+        # A missing or unreadable local v5 scores 0, so the snapshot wins and
+        # heals it. load_graph_v5 returns {} for an unparseable file, which
+        # reads to the Studio as "not a direct project" -- leaving it in place
+        # would preserve a broken workspace we can repair for free.
+        local_score = 0
+        if v5_path.is_file():
+            try:
+                local_score = graph_content_score(
+                    json.loads(v5_path.read_text(encoding="utf-8"))
+                )
+            except (OSError, ValueError):
+                local_score = 0
+        if graph_content_score(graph_payload) < local_score:
+            return False
+        write_local_graph_files(project_dir, graph_payload)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log_exception(
+            LOGGER,
+            "supabase_graph_snapshot_v5_sync_failed",
+            exc,
+            project_id=project_dir.name,
+        )
+        return False
 
 
 # ---------------------------------------------------------------------------
