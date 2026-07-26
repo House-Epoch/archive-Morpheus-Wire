@@ -74,13 +74,81 @@ def _path_for_io(path: Path) -> Path:
     return Path("\\\\?\\" + resolved)
 
 
-def _price(stage: MediaStage) -> float:
-    defaults = {"references": 1.0, "frames": 0.75, "clips": 4.0, "pages": 0.75}
-    key = f"MORPHEUSWIRE_{stage.upper()}_WORST_CASE_USD"
+# Which handler route each paid stage renders through. The worst-case unit
+# price is derived from that route's dearest model, so a model migration can
+# never leave a stale ceiling behind again.
+_STAGE_ROUTE_KEYS: dict[str, str] = {
+    "references": "cast_image",
+    "frames": "frame",
+    "pages": "frame",
+    "clips": "video_clip",
+}
+
+# One full retry of the lane's normal model. Deliberately derived from the
+# PRIMARY model, not the fallback: the ceiling is soft by default
+# (spend_ceiling_is_hard) and post-approval drift re-authorizes rather than
+# stranding the project, so it does not need to pre-fund the pathological
+# case of every unit falling back AND retrying. Pricing off the fallback
+# quoted 64 frames at $19.20 / 560 credits for a $2.50 job.
+_WORST_CASE_RETRY_HEADROOM = 2.0
+
+# Seconds of video a single clip may bill at the per-second rate.
+_WORST_CASE_CLIP_SECONDS = 10.0
+
+
+def _rate_card_unit_max(stage: MediaStage) -> float | None:
+    """Dearest per-unit price the stage's model route can actually incur.
+
+    The defaults here used to be flat constants -- references 1.00, frames
+    0.75, clips 4.00, pages 0.75 -- authored alongside the spend controls and
+    never revisited. They were never derived from the rate card: when 0.75 was
+    written the frame route was already nano-banana-2 ($0.039) falling back to
+    nano-banana-pro ($0.15), so the ceiling was 5x the dearest model it could
+    reach and 19x the one it normally used.
+
+    Live effect once every lane moved to nano-banana-2-lite: a 64-frame comic
+    quoted 64 x $0.75 = $48 = 1400 credits for work that actually cost $2.496
+    and settled at 64 credits -- a 22x quote. The inflated ceiling also sets
+    the preflight hold, so when settlement had no recorded cost to settle
+    against, the inflated hold is what stuck.
+    """
     try:
-        value = float(os.getenv(key) or defaults[stage])
-    except ValueError as exc:
-        raise SpendAuthorizationError(f"{key} must be a numeric worst-case price") from exc
+        from core.usage_tracking import FALLBACK_PRICING, normalize_pricing_model
+        from pipeline.handlers.models import MODEL_ROUTES
+    except Exception:  # noqa: BLE001 - fall back to the env/default path
+        return None
+
+    route = MODEL_ROUTES.get(_STAGE_ROUTE_KEYS.get(stage, ""))
+    if route is None:
+        return None
+
+    if not route.primary:
+        return None
+    normalized = normalize_pricing_model("replicate", route.primary)
+    row = FALLBACK_PRICING.get(("replicate", normalized))
+    if row is None or row.per_call_usd <= 0:
+        return None
+    unit = row.per_call_usd
+    if row.unit == "second":
+        unit *= _WORST_CASE_CLIP_SECONDS
+    return round(unit * _WORST_CASE_RETRY_HEADROOM, 6)
+
+
+def _price(stage: MediaStage) -> float:
+    key = f"MORPHEUSWIRE_{stage.upper()}_WORST_CASE_USD"
+    override = os.getenv(key)
+    if override:
+        try:
+            value = float(override)
+        except ValueError as exc:
+            raise SpendAuthorizationError(f"{key} must be a numeric worst-case price") from exc
+    else:
+        derived = _rate_card_unit_max(stage)
+        if derived is None:
+            raise SpendAuthorizationError(
+                f"no rate-card price for the {stage} model route; set {key} to authorize spend"
+            )
+        value = derived
     if value <= 0:
         raise SpendAuthorizationError(f"{key} must be greater than zero")
     return round(value, 6)
