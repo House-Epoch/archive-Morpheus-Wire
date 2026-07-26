@@ -385,6 +385,14 @@ def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> b
     raw = json.dumps(graph_payload, indent=2) + "\n"
     checksum = str(snapshot.get("graph_checksum") or hashlib.sha256(raw.encode("utf-8")).hexdigest())
     graph_path.parent.mkdir(parents=True, exist_ok=True)
+    # BEFORE the legacy checksum short-circuit below, not after. Every volume
+    # this change exists to repair is ALREADY in the state that short-circuit
+    # catches: earlier versions synced the legacy file faithfully, so it
+    # matches the snapshot, while the v5 file is still the scaffold. Running
+    # the v5 repair after the early return would heal nothing until the remote
+    # graph happened to change for some unrelated reason, and force=True does
+    # not bypass the checksum return either.
+    v5_synced = _sync_snapshot_to_local_v5(project_dir, graph_payload)
     if graph_path.exists():
         existing_raw = graph_path.read_text(encoding="utf-8")
         existing_checksum = hashlib.sha256(existing_raw.encode("utf-8")).hexdigest()
@@ -393,10 +401,9 @@ def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> b
                 "checksum": checksum,
                 "fetched_at": time.monotonic(),
             }
-            return False
+            return v5_synced
 
     graph_path.write_text(raw, encoding="utf-8")
-    _sync_snapshot_to_local_v5(project_dir, graph_payload)
     _GRAPH_SYNC_CACHE[cache_key] = {
         "checksum": checksum,
         "fetched_at": time.monotonic(),
@@ -420,11 +427,12 @@ def _sync_snapshot_to_local_v5(project_dir: Path, graph_payload: dict) -> bool:
     hydrate downloaded them -- carried the full ten-scene outline. Observed
     live 2026-07-26 on a fresh project after the listing-sync fix (#238).
 
-    Never downgrade: a snapshot poorer than the local file is refused via
-    graph_content_score, the same guard graph_snapshots.py already uses to
-    stop an empty shell clobbering a completed graph. That keeps a mid-render
-    local graph (carrying stamps not yet pushed) from being rolled back by an
-    older snapshot.
+    Never downgrade, and ties belong to local: a snapshot that is not
+    STRICTLY richer than the local file is refused via graph_content_score,
+    the same guard graph_snapshots.py already uses to stop an empty shell
+    clobbering a completed graph. That keeps a mid-render local graph
+    (carrying stamps not yet pushed) from being rolled back by an older
+    snapshot.
     """
     try:
         from persistence.graph_snapshots import graph_content_score, write_local_graph_files
@@ -436,19 +444,28 @@ def _sync_snapshot_to_local_v5(project_dir: Path, graph_payload: dict) -> bool:
         if int(graph_payload.get("schema_version") or 0) != 5:
             # Legacy-shaped snapshot: the v5 file is not ours to write.
             return False
-        # A missing or unreadable local v5 scores 0, so the snapshot wins and
-        # heals it. load_graph_v5 returns {} for an unparseable file, which
-        # reads to the Studio as "not a direct project" -- leaving it in place
-        # would preserve a broken workspace we can repair for free.
-        local_score = 0
-        if v5_path.is_file():
-            try:
-                local_score = graph_content_score(
-                    json.loads(v5_path.read_text(encoding="utf-8"))
-                )
-            except (OSError, ValueError):
-                local_score = 0
-        if graph_content_score(graph_payload) < local_score:
+        # A missing or unreadable local v5 is healed unconditionally.
+        # load_graph_v5 returns {} for an unparseable file, which reads to the
+        # Studio as "not a direct project" -- leaving that in place would
+        # preserve a broken workspace we can repair for free.
+        if not v5_path.is_file():
+            write_local_graph_files(project_dir, graph_payload)
+            return True
+        try:
+            local = json.loads(v5_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            write_local_graph_files(project_dir, graph_payload)
+            return True
+        if local == graph_payload:
+            return False
+        # STRICTLY richer, not >=. Equal score does NOT mean equal content:
+        # patch_direct_graph_node writes a field edit locally and only then
+        # schedules the remote persist, while workspace_graph.py forces a sync
+        # in between. Ordinary Studio edits and freshly-written render stamps
+        # leave graph_content_score untouched, so a >= guard would let the
+        # stale remote payload tie and overwrite them -- and the pending
+        # persist task would then upload the rolled-back graph.
+        if graph_content_score(graph_payload) <= graph_content_score(local):
             return False
         write_local_graph_files(project_dir, graph_payload)
         return True
