@@ -18,6 +18,7 @@
 // authoritative signal that the reference-upload surface is usable.
 
 import {
+  BookOpen,
   FileText,
   Scroll,
   Users,
@@ -27,7 +28,7 @@ import {
   Play,
   Download,
 } from 'lucide-react';
-import type { ProjectStatus, TabType } from '../types';
+import type { ProjectScope, ProjectStatus, TabType } from '../types';
 
 export interface ProjectTabDef {
   id: TabType;
@@ -35,16 +36,47 @@ export interface ProjectTabDef {
   icon: React.ElementType;
 }
 
-export const PROJECT_TABS: ProjectTabDef[] = [
+// Scopes whose deliverable is rendered video. Mirrors
+// pipeline/ensemble/media_plan.VIDEO_RENDER_SCOPES — comic reuses already
+// rendered beat frames as page panels and never renders a clip.
+const VIDEO_RENDER_SCOPES: ReadonlySet<string> = new Set(['film', 'trailer', 'music_video']);
+
+const BASE_TABS: ProjectTabDef[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'props', label: 'Props', icon: Package },
   { id: 'locations', label: 'Locations', icon: MapPin },
   { id: 'script', label: 'Script', icon: Scroll },
   { id: 'storyboard', label: 'Frames', icon: LayoutGrid },
-  { id: 'video', label: 'Video', icon: Play },
-  { id: 'output', label: 'Output', icon: Download },
 ];
+
+const VIDEO_TAB: ProjectTabDef = { id: 'video', label: 'Video', icon: Play };
+const PAGES_TAB: ProjectTabDef = { id: 'pages', label: 'Pages', icon: BookOpen };
+const OUTPUT_TAB: ProjectTabDef = { id: 'output', label: 'Output', icon: Download };
+
+/**
+ * The tab strip for a project's active scope mix.
+ *
+ * A comic-only project has no clips to show: the stage-6 render produces
+ * pages, and the Video panel reads `timelineFrames[].videoUrl`, which such a
+ * project never populates. It used to render a Video tab with a play button
+ * over a permanently empty stage. Comic gets a Pages tab instead; a mix that
+ * renders both keeps both.
+ */
+export function projectTabsForScopes(scopes: readonly ProjectScope[] | null | undefined): ProjectTabDef[] {
+  const active = new Set((scopes || []).map((scope) => String(scope || '').trim().toLowerCase()).filter(Boolean));
+  const rendersVideo = [...active].some((scope) => VIDEO_RENDER_SCOPES.has(scope));
+  const rendersPages = active.has('comic');
+  // No scope information (legacy rows, cold summaries) keeps the film-shaped
+  // strip rather than hiding a tab the project may well need.
+  const stageTabs = active.size === 0
+    ? [VIDEO_TAB]
+    : [...(rendersVideo ? [VIDEO_TAB] : []), ...(rendersPages ? [PAGES_TAB] : [])];
+  return [...BASE_TABS, ...(stageTabs.length ? stageTabs : [VIDEO_TAB]), OUTPUT_TAB];
+}
+
+/** Film-shaped default. Prefer projectTabsForScopes when scopes are known. */
+export const PROJECT_TABS: ProjectTabDef[] = projectTabsForScopes(null);
 
 export interface TabPopulationContext {
   projectStatus?: ProjectStatus | null;
@@ -59,6 +91,7 @@ export interface TabPopulationContext {
   props: Array<unknown>;
   storyboardFrames: Array<{ imageUrl?: string | null; thumbnailUrl?: string | null }>;
   timelineFrames: Array<{ imageUrl?: string | null; videoUrl?: string | null }>;
+  comicPages?: Array<{ imageUrl?: string | null }>;
   finalExport: string | null | undefined;
 }
 
@@ -120,6 +153,8 @@ const REFERENCE_GENERATION_COMPLETE_STATUSES = new Set<ProjectStatus>([
 
 export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): boolean {
   if (tabId === 'outline') return true;
+  // Pages is the comic stage-6 render; it unlocks on the same gate as video.
+  if (tabId === 'pages') return isTabUnlocked('video', status);
   if (!status) return false;
   if (tabId === 'cast' || tabId === 'props' || tabId === 'locations') {
     return OUTLINE_APPROVED_STATUSES.has(status);
@@ -191,6 +226,8 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
       return ctx.storyboardFrames.length > 0;
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    case 'pages':
+      return (ctx.comicPages || []).some((page) => Boolean(page.imageUrl));
     case 'output':
       // Any downloadable deliverable: the final video, at least one clip
       // (clips zip), or at least one frame image (images zip — also the
@@ -221,6 +258,8 @@ export function tabUnlockHint(tabId: TabType): string {
       return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':
       return 'Video unlocks once media generation produces the first clip.';
+    case 'pages':
+      return 'Pages unlock once the comic page render finishes after the timeline gate.';
     case 'output':
       return 'Output unlocks once media generation produces downloadable deliverables.';
     default:

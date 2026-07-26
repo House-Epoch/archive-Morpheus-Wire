@@ -12,6 +12,7 @@ const KIND_LABELS: Record<string, string> = {
   admin_grant: 'Admin grant',
   admin_debit: 'Admin reclaim',
   trial_grant: 'Trial grant',
+  signup_bonus: 'Signup bonus',
   pack_purchase: 'Credit pack',
   subscription_grant: 'Subscription',
   job_hold: 'Job hold',

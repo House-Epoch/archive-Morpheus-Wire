@@ -27,6 +27,13 @@ ECONOMY_AUDIT_MODE_ENV = "MORPHEUSWIRE_ECONOMY_AUDIT_MODE"
 HOLD_BUFFER_PERCENT_ENV = "MORPHEUSWIRE_HOLD_BUFFER_PERCENT"
 DEFAULT_TRIAL_CREDITS_ENV = "MORPHEUSWIRE_DEFAULT_TRIAL_CREDITS"
 TRIAL_FRAME_CAP_ENV = "MORPHEUSWIRE_TRIAL_FRAME_CAP"
+SIGNUP_BONUS_CREDITS_ENV = "MORPHEUSWIRE_SIGNUP_BONUS_CREDITS"
+
+# Credits every account starts with, granted once on first authenticated
+# bootstrap regardless of role. This is also what creates the wallet row: a
+# wallet is account state, not something a user has to earn a credit movement
+# to obtain.
+DEFAULT_SIGNUP_BONUS_CREDITS = 500.0
 
 PAYG_OPEN_FEES: dict[str, float] = {
     "micro": 3.99,
@@ -185,6 +192,15 @@ def default_trial_credits() -> float:
         return max(0.0, float(os.getenv(DEFAULT_TRIAL_CREDITS_ENV) or fallback))
     except (TypeError, ValueError):
         return fallback
+
+
+def signup_bonus_credits() -> float:
+    """Starting credit balance for a brand-new account."""
+    try:
+        raw = os.getenv(SIGNUP_BONUS_CREDITS_ENV)
+        return max(0.0, float(raw) if raw else DEFAULT_SIGNUP_BONUS_CREDITS)
+    except (TypeError, ValueError):
+        return DEFAULT_SIGNUP_BONUS_CREDITS
 
 
 def trial_frame_cap() -> int:
@@ -599,22 +615,79 @@ async def release_project_open_reserve(project_id: str) -> dict[str, Any] | None
     return {"project_id": project_id, "user_id": user_id, "credits": credits}
 
 
-async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:
-    """Grant default trial credits to a user's wallet. Idempotent via upsert."""
+async def _already_granted(persistence: Any, user_id: str, kind: str) -> bool:
+    """Whether this user has ever received a credit of this ledger kind."""
+    rows = await persistence.list_transactions(user_id, limit=1, kind=kind)
+    return bool(rows)
+
+
+async def _grant_once(
+    user_id: str,
+    credits: float,
+    kind: str,
+    *,
+    tier_id: str | None,
+    description: str,
+) -> dict[str, Any] | None:
+    """Credit a one-time grant, skipping if the ledger already shows one.
+
+    ``economy_credit_credits`` ADDS to the balance -- it is an upsert on the
+    wallet row, not an idempotent grant -- so a caller that runs on every
+    bootstrap must check the ledger itself. Concurrent bootstraps can still
+    race past this read, which is why signup_bonus also carries a partial
+    unique index; the insert then fails and we treat it as already granted.
+    """
     persistence = get_economy_persistence()
-    if persistence is None:
-        return None
-    credits = default_trial_credits()
-    if credits <= 0:
+    if persistence is None or credits <= 0 or not user_id:
         return None
     try:
+        if await _already_granted(persistence, user_id, kind):
+            return None
         return await persistence.credit_credits(
             user_id,
             credits,
-            "trial_grant",
-            tier_id="trial",
-            description=f"Welcome trial credits ({credits:.0f})",
+            kind,
+            tier_id=tier_id,
+            description=description,
         )
     except Exception as exc:
-        logger.warning("grant_trial_credits_failed user=%s err=%s", user_id, exc)
+        logger.warning("grant_%s_failed user=%s err=%s", kind, user_id, exc)
         return None
+
+
+async def grant_signup_bonus(user_id: str) -> dict[str, Any] | None:
+    """Give a new account its starting credits, once, and with it a wallet.
+
+    Runs for every role on every bootstrap. The wallet row is created by this
+    grant, so until an account receives it, it has no wallet at all and cannot
+    be seen or credited from the admin console.
+    """
+    credits = signup_bonus_credits()
+    granted = await _grant_once(
+        user_id,
+        credits,
+        "signup_bonus",
+        tier_id=None,
+        description=f"Welcome bonus ({credits:.0f} credits)",
+    )
+    if granted is not None:
+        logger.info("signup_bonus_granted user=%s credits=%s", user_id, credits)
+    return granted
+
+
+async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:
+    """Grant default trial credits to a user's wallet, once.
+
+    This used to call credit_credits unconditionally on every bootstrap,
+    commented as "idempotent via upsert". The upsert is on the wallet row and
+    ADDS the credits, so a returning trial user was topped up on every single
+    sign-in.
+    """
+    credits = default_trial_credits()
+    return await _grant_once(
+        user_id,
+        credits,
+        "trial_grant",
+        tier_id="trial",
+        description=f"Welcome trial credits ({credits:.0f})",
+    )

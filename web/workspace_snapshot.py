@@ -43,7 +43,12 @@ from web.workspace_state import (
     read_text,
     ui_phase_report_path,
 )
-from web.workspace_timeline import _build_beat_frame_sets, _build_storyboard_frames, _build_timeline_frames
+from web.workspace_timeline import (
+    _build_beat_frame_sets,
+    _build_comic_pages,
+    _build_storyboard_frames,
+    _build_timeline_frames,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +68,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
         beat_frame_sets = _build_beat_frame_sets(timeline_frames)
         dialogue_blocks = _build_dialogue_blocks(project_dir, timeline_frames)
         storyboard_frames = _build_storyboard_frames(project_dir, manifest)
+        comic_pages = _build_comic_pages(project_dir)
         creative_output = read_text(project_dir / "creative_output" / "creative_output.md")
         graph_v5 = load_graph_v5(project_dir)
         script_text = render_script_markdown(graph_v5) if is_direct_graph(graph_v5) else creative_output
@@ -99,6 +105,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "entities": entities,
             "storyboardFrames": storyboard_frames,
             "timelineFrames": timeline_frames,
+            "comicPages": comic_pages,
             "beatFrameSets": beat_frame_sets,
             "timelineBeatSlots": [
                 {
@@ -155,6 +162,7 @@ def _build_workspace_snapshot_uncached(project_id: str, project_dir: Path) -> di
             "entities": {"cast": [], "locations": [], "props": []},
             "storyboardFrames": [],
             "timelineFrames": [],
+            "comicPages": [],
             "beatFrameSets": [],
             "timelineBeatSlots": [],
             "dialogueBlocks": [],

@@ -464,3 +464,44 @@ def _build_storyboard_frames(project_dir: Path, manifest: dict[str, Any]) -> lis
             }
         )
     return storyboard
+
+
+def _build_comic_pages(project_dir: Path) -> list[dict[str, Any]]:
+    """Rendered comic pages in reading order, for the studio Pages tab.
+
+    Comic is a first-class scope end to end -- comic_page_render_set plans the
+    pages, --comic-pages schedules the render, and the Output tab already
+    groups the pages zip + PDF under the "comic" form -- but the pages
+    themselves never reached the workspace snapshot. The studio therefore had
+    no page data at all and showed a comic project a Video tab whose panel
+    reads timelineFrames[].videoUrl, which a comic-only project never
+    populates because it renders no clips.
+    """
+    graph = _load_graph_data(project_dir)
+    pages = graph.get("pages") if isinstance(graph, dict) else None
+    if not isinstance(pages, list):
+        return []
+
+    def _order(item: dict[str, Any]) -> tuple[str, int]:
+        return (str(item.get("scene_id") or ""), int(item.get("number") or 0))
+
+    built: list[dict[str, Any]] = []
+    for index, page in enumerate(sorted(
+        (item for item in pages if isinstance(item, dict)), key=_order
+    ), start=1):
+        rel = str(page.get("media_artifact_id") or "").strip()
+        built.append(
+            {
+                "id": str(page.get("page_id") or f"page_{index:03d}"),
+                "sceneId": str(page.get("scene_id") or ""),
+                "number": int(page.get("number") or index),
+                "sequence": index,
+                "frameIds": [str(value) for value in (page.get("frame_ids") or [])],
+                "beatIds": [str(value) for value in (page.get("beat_ids") or [])],
+                "imageUrl": _project_file_url(project_dir, rel) if rel else None,
+                "thumbnailUrl": _project_thumbnail_url(project_dir, rel) if rel else None,
+                "imagePath": rel,
+                "status": str(page.get("render_status") or "pending"),
+            }
+        )
+    return built

@@ -25,7 +25,21 @@ export type BeatBudget = 'auto' | number;
 
 export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
 
-export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video' | 'output';
+export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video' | 'pages' | 'output';
+
+/** A rendered comic page (graph-v5 PageNode) as the studio sees it. */
+export interface ComicPage {
+  id: string;
+  sceneId: string;
+  number: number;
+  sequence: number;
+  frameIds: string[];
+  beatIds: string[];
+  imageUrl: string | null;
+  thumbnailUrl: string | null;
+  imagePath: string;
+  status: string;
+}
 
 export type GenerationMode = 'guided' | 'assisted' | 'open';
 
