@@ -247,15 +247,21 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
 
     viewer = await deps.resolve_viewer_from_email(str(user["email"]))
 
-    # Economy: ensure trial users have a credit wallet with trial credits.
-    # This is idempotent (upsert) and runs on every bootstrap for trial users,
-    # covering both fresh invite redemptions and returning trial users.
-    if viewer.get("role") == "trial" and user.get("id"):
+    # Economy: every account gets its wallet and starting credits here, for
+    # every role. This used to run only for role == "trial", which is why a
+    # member/premium/admin account had no wallet row at all -- nothing else
+    # creates one -- and so could not be seen or credited from the admin
+    # console. Both grants are once-per-user (ledger-checked, and signup_bonus
+    # is unique-indexed); they run on every bootstrap so accounts that predate
+    # this get theirs on next sign-in.
+    if user.get("id"):
         try:
-            from core.economy import grant_trial_credits
-            await grant_trial_credits(str(user["id"]))
+            from core.economy import grant_signup_bonus, grant_trial_credits
+            await grant_signup_bonus(str(user["id"]))
+            if viewer.get("role") == "trial":
+                await grant_trial_credits(str(user["id"]))
         except Exception as _econ_exc:
-            deps.gateway_log(logging.WARNING, "trial_credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
+            deps.gateway_log(logging.WARNING, "credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
 
     consent = await deps.fetch_consent_status(
         str(user.get("id") or ""), deps.normalize_email(str(user.get("email") or ""))
