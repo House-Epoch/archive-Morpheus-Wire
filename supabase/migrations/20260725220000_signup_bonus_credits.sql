@@ -18,6 +18,13 @@
 --      despite the "idempotent via upsert" comment it grew -- so without this
 --      index a double bootstrap silently doubles the bonus.
 
+-- A CHECK constraint cannot be extended in place, so the whole vocabulary is
+-- restated. The list below is the LIVE constraint plus 'signup_bonus' -- not
+-- the one in 20260703000000_economy_schema.sql, which is stale. Copying the
+-- original list here dropped 'project_open' (added later) and the ADD failed
+-- against existing project_open rows: "check constraint ... is violated by
+-- some row". Restate from the deployed constraint, never from the first
+-- migration that declared it.
 alter table public.morpheuswire_credit_transactions
     drop constraint if exists morpheuswire_credit_transactions_kind_check;
 
@@ -34,6 +41,7 @@ alter table public.morpheuswire_credit_transactions
         'refund',
         'expiry',
         'trial_grant',
+        'project_open',
         'signup_bonus'
     ));
 
