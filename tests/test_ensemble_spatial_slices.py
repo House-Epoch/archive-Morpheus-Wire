@@ -78,7 +78,15 @@ def test_spatial_world_slice_is_a_typed_graph_projection(tmp_path: Path) -> None
     assert spatial_slice_schema("spatial_frame_acts")["required"]
 
 
-def test_compiled_acts_and_frame_slice_drive_native_spatial_placement(tmp_path: Path) -> None:
+def test_compiled_acts_and_frame_slice_drive_native_spatial_placement(
+    tmp_path: Path, monkeypatch
+) -> None:
+    # Spatial is opt-in and off in the shipped image, so a test that asserts
+    # native placement has to turn it on itself. Reading the ambient env meant
+    # this only passed under CI's spatial-on job and never covered anything a
+    # deploy actually runs.
+    monkeypatch.setenv("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_SPATIAL_BACKEND", "native3d")
     project, document_id = _project(tmp_path)
     result = EnsemblePipeline(project, client=SpatialSliceClient(document_id)).run(
         through_phase=4,

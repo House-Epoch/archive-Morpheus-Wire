@@ -180,7 +180,8 @@ def test_next_pipeline_target_delegates_to_the_graph_ladder(tmp_path: Path, monk
     monkeypatch.setattr(gates, "load_graph_v5", lambda _dir: {"schema_version": 5})
     monkeypatch.setattr(
         "web.workspace_progress_v5.ensemble_next_operation",
-        lambda _graph, _approvals, renders_video=True: ("frame_generation", 5),
+        lambda _graph, _approvals, renders_video=True, renders_comic=False,
+        project_dir=None: ("frame_generation", 5),
     )
 
     assert next_pipeline_target(

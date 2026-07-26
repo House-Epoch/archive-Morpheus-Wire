@@ -85,18 +85,34 @@ def read_source_document_text(path: Path) -> str:
     extraction at the normalization boundary so phase 0 and resume use the
     same source representation and hashes.
 
-    Binary media (images, video) raises a named, actionable error instead of a
-    raw ``UnicodeDecodeError``: callers are expected to filter with
-    :func:`is_text_source_document` first, so reaching here with a PNG is a
-    wiring bug and the message has to say which file and which caller.
+    Known binary suffixes normalize to empty text.  Anything else that fails to
+    decode raises a named ``ValueError`` instead of a bare ``UnicodeDecodeError``
+    so the operator-facing failure payload says *which* declared source broke.
     """
     source = Path(path)
     suffix = source.suffix.lower()
+    # Binary declarations are legitimate -- SUPPORTED_SOURCE_SUFFIXES in
+    # pipeline/storyatom/adapter.py accepts .png/.jpg/.jpeg/.webp, and story-atom
+    # intake ingests them as visual reference. They carry no extractable text, so
+    # they normalize to empty rather than being decoded.
+    #
+    # Live failure this fixes (2026-07-26): a project whose sourceFiles[] named a
+    # PNG died at stage 1 with
+    #     UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in position 0
+    # -- 0x89 is the first byte of the PNG magic number. The rule was already
+    # right in two other places and missing here: web/workspace_sources.py
+    # filters to a text-only extension allowlist, and web/routes/concept.py:79
+    # guards with `"" if is_image else ...`. pipeline/ensemble/runner.py:449
+    # and :539 call this function on every declared source with no such guard,
+    # so the crash landed in the pipeline rather than at upload time.
+    #
+    # Widened from core.visual_references.IMAGE_SUFFIXES to
+    # NON_TEXT_SOURCE_SUFFIXES: web/routes/concept.py appends EVERY upload to
+    # sourceFiles before it checks whether the file is an image, so a .heic
+    # straight off an iPhone, an .avif, an .mp4 or a .zip reached this decode
+    # by exactly the same route as the .png did.
     if suffix in NON_TEXT_SOURCE_SUFFIXES:
-        raise ValueError(
-            f"{source.name} is binary media ({suffix}), not a narrative source document. "
-            "Declared sources must be filtered with is_text_source_document() before reading."
-        )
+        return ""
     if suffix == ".pdf":
         try:
             from pypdf import PdfReader

@@ -4884,13 +4884,23 @@ def make_project_tool_executor(
                 }
             )
             if kind == "location":
+                refresh = _refresh_location_view_cells(target)
+                # The refresh reports every failure mode as a `note` instead of
+                # raising -- missing grid primary, failed cell re-cut, or an
+                # incomplete variant/pointer refresh. Hard-coding ok=True here
+                # claimed the propagation had succeeded while frames were left
+                # resolving against stale cells, which is exactly the silent
+                # half-done state this step exists to prevent.
+                refresh_note = str(refresh.get("note") or "").strip()
                 report["steps"].append(
                     {
                         "step": "refresh_location_cells",
-                        "ok": True,
-                        **_refresh_location_direction_cells(target),
+                        **refresh,
+                        "ok": not refresh_note,
                     }
                 )
+                if refresh_note:
+                    report["ok"] = False
         elif regenerate_reference:
             regen = {
                 "cast": _regenerate_cast_composite,

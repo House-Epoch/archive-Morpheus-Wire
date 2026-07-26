@@ -1043,7 +1043,11 @@ def _status_from_phase_files(
 ) -> tuple[str, int]:
     # Direct v0.2.1 ensemble projects derive status from the graph-v5 gate
     # ladder; the legacy REP-artifact engine below never applies to them.
-    from web.workspace_progress_v5 import ensemble_phase_status, ensemble_renders_video
+    from web.workspace_progress_v5 import (
+        ensemble_phase_status,
+        ensemble_renders_comic,
+        ensemble_renders_video,
+    )
 
     v5_state = load_workspace_state(project_dir)
     onboarding_cfg = load_json(project_dir / "source_files" / "onboarding_config.json", {})
@@ -1054,6 +1058,8 @@ def _status_from_phase_files(
         v5_state.get("approvals") or {},
         concept_submitted=has_submitted_concept,
         renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
+        renders_comic=ensemble_renders_comic(graph_v5, onboarding_cfg),
+        project_dir=project_dir,
     )
     if v5_status is not None:
         return v5_status

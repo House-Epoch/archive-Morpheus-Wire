@@ -373,6 +373,7 @@ class Economy(Usage):
         pipeline_job_id: str,
         *,
         statuses: frozenset[str] | set[str] | None = None,
+        since: str | None = None,
     ) -> list[str]:
         """Map a hold's composite pipeline job key to usage_jobs UUIDs.
 
@@ -391,12 +392,23 @@ class Economy(Usage):
         project_id, _, run_id = composite.partition(":")
         if not project_id or not run_id:
             return []
+        filters: dict[str, str] = {
+            "project_id": f"eq.{project_id}",
+            "run_id": f"eq.{run_id}",
+        }
+        # `run_id` is the job_key -- a stable per-phase string like
+        # "video_generation" -- so (project_id, run_id) matches EVERY run of
+        # that stage the project has ever had, not just the one being settled.
+        # Re-running a stage therefore summed runs 1..N and charged the user
+        # for all of them again, compounding linearly with each regenerate.
+        # `since` is the settling hold's created_at: usage recorded before the
+        # hold was placed belongs to an earlier run that already settled.
+        since_text = str(since or "").strip()
+        if since_text:
+            filters["created_at"] = f"gte.{since_text}"
         rows = await self.select_rows(
             "morpheuswire_usage_jobs",
-            filters={
-                "project_id": f"eq.{project_id}",
-                "run_id": f"eq.{run_id}",
-            },
+            filters=filters,
             columns="id,status",
         )
         out: list[str] = []
@@ -461,19 +473,30 @@ class Economy(Usage):
             )
         return units
 
-    async def list_job_unit_costs(self, pipeline_job_id: str) -> list[dict[str, Any]]:
+    async def list_job_unit_costs(
+        self,
+        pipeline_job_id: str,
+        *,
+        since: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Billable per-generation rows for a pipeline job.
 
         Same resolution rules as :meth:`sum_job_cost` -- only succeeded
         usage_jobs count; error-recovery redos are platform loss.
         """
-        usage_job_ids = await self._resolve_billable_usage_job_ids(pipeline_job_id)
+        usage_job_ids = await self._resolve_billable_usage_job_ids(pipeline_job_id, since=since)
         return await self._token_costs_for_usage_jobs(usage_job_ids)
 
-    async def _resolve_billable_usage_job_ids(self, pipeline_job_id: str) -> list[str]:
+    async def _resolve_billable_usage_job_ids(
+        self,
+        pipeline_job_id: str,
+        *,
+        since: str | None = None,
+    ) -> list[str]:
         usage_job_ids = await self.resolve_usage_job_ids(
             pipeline_job_id,
             statuses=self.BILLABLE_USAGE_JOB_STATUSES,
+            since=since,
         )
         if usage_job_ids:
             return usage_job_ids
@@ -492,7 +515,12 @@ class Economy(Usage):
         # Unknown row (tests \ legacy): treat raw id as billable.
         return [raw]
 
-    async def sum_job_cost(self, pipeline_job_id: str) -> float:
+    async def sum_job_cost(
+        self,
+        pipeline_job_id: str,
+        *,
+        since: str | None = None,
+    ) -> float:
         """Sum **billable** API cost for a pipeline job (succeeded usage_jobs).
 
         Accepts either a composite ``"{project_id}:{job_key}"`` key (the hold
@@ -506,6 +534,7 @@ class Economy(Usage):
         usage_job_ids = await self.resolve_usage_job_ids(
             pipeline_job_id,
             statuses=self.BILLABLE_USAGE_JOB_STATUSES,
+            since=since,
         )
         if not usage_job_ids:
             # Raw UUID path: only bill if that usage_job itself is billable.
@@ -525,11 +554,17 @@ class Economy(Usage):
                     usage_job_ids = [raw]
         return await self._sum_token_cost_for_usage_jobs(usage_job_ids)
 
-    async def sum_job_loss_cost(self, pipeline_job_id: str) -> float:
+    async def sum_job_loss_cost(
+        self,
+        pipeline_job_id: str,
+        *,
+        since: str | None = None,
+    ) -> float:
         """Sum platform-loss API spend for failed / interrupted / canceled redos."""
         usage_job_ids = await self.resolve_usage_job_ids(
             pipeline_job_id,
             statuses=self.PLATFORM_LOSS_USAGE_JOB_STATUSES,
+            since=since,
         )
         if not usage_job_ids:
             raw = str(pipeline_job_id or "").strip()

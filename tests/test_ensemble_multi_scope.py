@@ -280,6 +280,50 @@ def test_comic_only_gate_requires_no_clip_spend_via_onboarding_config(tmp_path: 
     assert stage_spend_required(graph, "frames", project_dir=tmp_path) is True
 
 
+def test_unusable_scope_authoring_falls_back_to_the_superset(tmp_path: Path) -> None:
+    """An unreadable selection degrades to the film superset, never raises.
+
+    `scoped_render_plan` read `authoring.get("trailer")` straight off whatever
+    json.loads returned. Valid JSON that is not an object -- a bare list --
+    therefore raised AttributeError in the middle of phase 5 instead of falling
+    back, even though the gate in web/workspace_progress_v5.py already treats
+    "no usable selection" as "render everything".
+    """
+    from pipeline.ensemble.media_plan import scoped_render_plan
+
+    graph = _story_order_graph("trailer")
+    (tmp_path / "reports").mkdir(parents=True)
+    selection = tmp_path / "reports" / "scope_authoring.json"
+
+    for payload in ("[]", '["beat_finale_only"]', "null", '"trailer"', "42"):
+        selection.write_text(payload, encoding="utf-8")
+        plan = scoped_render_plan(
+            graph,
+            multi_frame_r2v_verified=True,
+            scopes=("trailer",),
+            project_dir=tmp_path,
+        )
+        assert [item.beat_id for item in plan.clips] == [
+            "beat_opening_first",
+            "beat_opening_second",
+            "beat_finale_only",
+        ], f"{payload} must fall back to the full superset"
+        assert plan.trailer_clips == ()
+
+    # A usable selection still narrows, so the fallback has not swallowed it.
+    selection.write_text(
+        json.dumps({"slots": [{"order": 1, "role": "hook", "beat": "beat_finale_only"}]}),
+        encoding="utf-8",
+    )
+    narrowed = scoped_render_plan(
+        graph,
+        multi_frame_r2v_verified=True,
+        scopes=("trailer",),
+        project_dir=tmp_path,
+    )
+    assert [item.beat_id for item in narrowed.clips] == ["beat_finale_only"]
+
+
 def test_trailer_only_clips_spend_prices_exactly_the_cut(tmp_path: Path) -> None:
     graph = _story_order_graph("trailer")
     (tmp_path / "reports").mkdir(parents=True)

@@ -264,8 +264,17 @@ export interface PhaseJobRow {
   subProgress?: WorkerSubProgress | null;
 }
 
-/** Queue job keys behind each content panel, for `phasePanelState`. */
-export const OUTLINE_JOB_KEYS = ['atom_outline'] as const;
+/**
+ * Queue job keys behind each content panel, for `phasePanelState`.
+ *
+ * `skeleton_generation` is the retired alias for the same job. Queue rows
+ * outlive deploys, and the backend still accepts it for in-flight jobs
+ * (`pipeline/ensemble/worker_bridge.py` `DIRECT_PHASE_BY_OPERATION`) and treats
+ * it as an outline job (`web/sidecar_pipeline_jobs.py` `_is_atom_outline_job`).
+ * Omitting it would let a failed legacy row fall through to the status-derived
+ * fallback -- recreating the exact "Outline is generating" hang this fixes.
+ */
+export const OUTLINE_JOB_KEYS = ['atom_outline', 'skeleton_generation'] as const;
 
 /**
  * Real job state for a phase content panel.

@@ -72,7 +72,12 @@ def test_outline_sections_keep_summary_entry_exit_only_and_flatten_frames() -> N
     assert beats["items"][0]["id"] == "scene_01:frame_1"
     assert beats["items"][0]["focusType"] == "outline_frame"
     assert beats["items"][0]["editSectionType"] == "scene_spec"
-    assert beats["items"][0]["dialogue"] == "Danny: Train's still late."
+    # The collapsed `dialogue` field is the bare first line, deliberately
+    # without a "Speaker: " prefix (web/workspace_outline.py ~1014) so Script
+    # cards do not re-parse a joined string back into extra turns. Attribution
+    # lives on dialogueLines, which is what OutlineSectionBlocks renders.
+    assert beats["items"][0]["dialogue"] == "Train's still late."
+    assert beats["items"][0]["dialogueLines"][0]["speaker"] == "Danny"
     assert beats["items"][0]["dialogueLines"][0]["line"] == "Train's still late."
 
 
@@ -217,7 +222,9 @@ def test_skeleton_plan_uses_simplified_graph_when_manifest_has_no_legacy_outline
     assert beats["items"][0]["shotDescription"] == "wide tracking shot through the mall"
     assert beats["items"][0]["beatTimeOfDay"] == "evening"
     assert beats["items"][0]["beatPrimaryLocation"] == "Mall"
-    assert beats["items"][0]["dialogue"] == "Sarah: I just got off work."
+    # Bare line by design; the speaker rides on dialogueLines (see above).
+    assert beats["items"][0]["dialogue"] == "I just got off work."
+    assert beats["items"][0]["dialogueLines"][0]["speaker"] == "Sarah"
     assert beats["items"][0]["cast"] == ["cast_sarah"]
     assert beats["items"][0]["props"] == ["prop_phone"]
     assert cast["items"][0]["eyes"] == "brown eyes"
@@ -271,5 +278,7 @@ def test_skeleton_plan_reads_string_dialogue_from_graph_frame(tmp_path: Path) ->
     beats = next(section for section in plan["outlineSections"] if section["kind"] == "beats")
 
     assert beats["items"][0]["description"] == "close profile of Mei at the courtyard threshold"
-    assert beats["items"][0]["dialogue"] == "Mei: I will not run from this house."
+    # Bare line by design; the speaker rides on dialogueLines (see above).
+    assert beats["items"][0]["dialogue"] == "I will not run from this house."
+    assert beats["items"][0]["dialogueLines"][0]["speaker"] == "Mei"
     assert beats["items"][0]["dialogueLines"][0]["performanceNote"] == "quiet resolve"

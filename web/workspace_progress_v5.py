@@ -13,6 +13,7 @@ missing (media_runtime skips artifacts already on disk or stamped).
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -109,7 +110,72 @@ def spatial_bypassed() -> bool:
         return True
 
 
-def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
+def _clip_selection_beat_ids(
+    graph: dict[str, Any],
+    project_dir: Path | None,
+) -> set[str] | None:
+    """Beat ids the deliverable renders clips for, or None when unnarrowed.
+
+    Mirrors the trailer branch of ``pipeline.ensemble.media_plan.scoped_render_plan``
+    without importing the graph model: phase 5 records the trailer_cut selection
+    as ``reports/scope_authoring.json`` slots, and the render plan *replaces*
+    ``clips`` with exactly those beats -- but only when film is not also active
+    (media_plan.py: ``if "film" not in active``). For a film+trailer mix the cut
+    is an extra pass (``trailer_clips``) on top of the full film superset, so
+    that gate must stay on every beat. The condition here is deliberately the
+    same shape, film included, so the two cannot drift.
+
+    Returning None means "no narrowing applies", so callers gate on every
+    authored beat -- the film behaviour.
+
+    Deliberately tolerant: a missing or malformed file yields None rather than
+    an empty set, because gating on nothing would report a project finished
+    that has rendered no clips at all.
+    """
+    if project_dir is None:
+        return None
+    root = Path(project_dir)
+    # Cheapest discriminator first. This runs on every _graph_facts call, which
+    # is every status poll, and only a trailer project past phase 5 has a
+    # selection file at all -- so film, comic and every pre-phase-5 project skip
+    # the scope lookup below entirely instead of re-parsing onboarding_config on
+    # each poll (the callers have already read it once to derive their lane
+    # flags).
+    selection_path = root / "reports" / "scope_authoring.json"
+    if not selection_path.is_file():
+        return None
+    from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+
+    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+    scopes = set(
+        active_project_scopes(read_onboarding_config(root), str(project.get("scope") or ""))
+    )
+    if "trailer" not in scopes or "film" in scopes:
+        return None
+    try:
+        authoring = json.loads(selection_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(authoring, dict):
+        return None
+    # Multi-scope runs nest under "trailer"; single-scope legacy files keep
+    # the slots at the top level.
+    nested = authoring.get("trailer")
+    trailer = nested if isinstance(nested, dict) else authoring
+    selected = {
+        str(slot.get("beat") or "").strip()
+        for slot in (trailer.get("slots") or [])
+        if isinstance(slot, dict) and str(slot.get("beat") or "").strip()
+    }
+    return selected or None
+
+
+def _graph_facts(
+    graph: dict[str, Any],
+    *,
+    project_dir: Path | None = None,
+) -> dict[str, bool]:
+    clip_beat_ids = _clip_selection_beat_ids(graph, project_dir)
     scenes = graph.get("scenes") or []
     beats = graph.get("beats") or []
     cast = graph.get("cast") or []
@@ -207,8 +273,26 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
         if isinstance(item, dict)
     )
 
-    clips_done = bool(beats) and all(
-        str((beat.get("clip") or {}).get("status") or "") == "complete" for beat in beats
+    # Clip readiness is per beat the deliverable actually renders, not per
+    # authored beat. A trailer's render plan is a *selection*: phase 5 writes
+    # the chosen beats to reports/scope_authoring.json and
+    # media_plan.scoped_render_plan narrows `clips` to them, so unselected beats
+    # keep BeatNode.clip.status at its "pending" default forever. Requiring all
+    # of them made clips_done unsatisfiable for every trailer -- observed live
+    # on verify_trailer_v2 (2026-07-26): 40 authored beats, 3 selected, all 3
+    # rendered, 37 permanently "pending", project pinned at generating_video.
+    #
+    # `clip_beat_ids` is the selection when one is known and every beat
+    # otherwise, so film (which renders the full superset) is unchanged.
+    clip_beats = [
+        beat
+        for beat in beats
+        if clip_beat_ids is None
+        or str(beat.get("beat_id") or "") in clip_beat_ids
+    ]
+    clips_done = bool(clip_beats) and all(
+        str((beat.get("clip") or {}).get("status") or "") == "complete"
+        for beat in clip_beats
     )
 
     # Comic deliverable signal: the phase-5 scope-authoring pass lands
@@ -268,12 +352,25 @@ _LANE_CEILING = {
 }
 
 
-def _lane_counts(graph: dict[str, Any], status: str) -> tuple[str, int, int] | None:
+def _lane_counts(
+    graph: dict[str, Any],
+    status: str,
+    *,
+    clip_beat_ids: set[str] | None = None,
+    renders_video: bool = True,
+    renders_comic: bool = False,
+) -> tuple[str, int, int] | None:
     """(kind, done, expected) of real work for the lane `status` is in.
 
     Counts come from the same graph fields the gate facts read, so the bar and
     the gate can never tell different stories. Returns None for lanes with no
     countable unit (spatial build), which keeps the flat band for those.
+
+    The scope arguments keep that promise for the video lane: they select the
+    same clip set and deliverable lanes as ``_graph_facts``. Without them a
+    trailer reported "3 of 40 clips" and a bar that crawled while its
+    three-clip cut rendered, and a comic-only project counted clips that
+    nothing ever renders.
     """
     if status == "generating_references":
         cast = graph.get("cast") or []
@@ -327,34 +424,65 @@ def _lane_counts(graph: dict[str, Any], status: str) -> tuple[str, int, int] | N
         return "frames", done, len(frames)
 
     if status == "generating_video":
-        beats = graph.get("beats") or []
-        if beats:
+        beats = [
+            beat
+            for beat in (graph.get("beats") or [])
+            if clip_beat_ids is None or str(beat.get("beat_id") or "") in clip_beat_ids
+        ]
+        pages = [
+            item
+            for item in (graph.get("pages") or [])
+            if item.get("beat_ids") or item.get("frame_ids")
+        ]
+
+        def _clips() -> tuple[str, int, int] | None:
+            if not beats:
+                return None
             done = sum(
                 1
                 for beat in beats
                 if str((beat.get("clip") or {}).get("status") or "") == "complete"
             )
             return "clips", done, len(beats)
-        pages = [
-            item
-            for item in (graph.get("pages") or [])
-            if item.get("beat_ids") or item.get("frame_ids")
-        ]
-        if not pages:
-            return None
-        done = sum(
-            1
-            for item in pages
-            if str(item.get("render_status") or "") == "complete"
-            and str(item.get("media_artifact_id") or "").strip()
-        )
-        return "pages", done, len(pages)
+
+        def _pages() -> tuple[str, int, int] | None:
+            if not pages:
+                return None
+            done = sum(
+                1
+                for item in pages
+                if str(item.get("render_status") or "") == "complete"
+                and str(item.get("media_artifact_id") or "").strip()
+            )
+            return "pages", done, len(pages)
+
+        candidates: list[tuple[str, int, int] | None] = []
+        if renders_video:
+            candidates.append(_clips())
+        if renders_comic or not renders_video:
+            candidates.append(_pages())
+        # A caller that has not been taught about scopes still gets a count
+        # rather than a flat band: fall through to the other lane when the
+        # chosen one has no countable unit yet.
+        if not any(candidate is not None for candidate in candidates):
+            candidates = [_clips(), _pages()]
+        # Report whichever shipped lane still owes work, so the bar tracks what
+        # the gate is actually waiting on rather than a lane already finished.
+        for detail in candidates:
+            if detail is not None and detail[1] < detail[2]:
+                return detail
+        return next((detail for detail in candidates if detail is not None), None)
 
     return None
 
 
 def ensemble_stage_progress(
-    graph: dict[str, Any], status: str
+    graph: dict[str, Any],
+    status: str,
+    *,
+    project_dir: Path | None = None,
+    renders_video: bool = True,
+    renders_comic: bool = False,
 ) -> tuple[int, dict[str, Any] | None]:
     """(progress, subProgress) for `status`, interpolated by real work done.
 
@@ -362,9 +490,22 @@ def ensemble_stage_progress(
     phase -- a legacy of the REP retirement, which removed the checkpoint feed
     the old percent engine read without replacing it. The counts here come
     straight off graph-v5, so no new instrumentation is needed.
+
+    The scope arguments are forwarded to _lane_counts so the video lane counts
+    the same work the gate waits on; omitting them counts every authored beat.
     """
     base = STATUS_PROGRESS[status]
-    detail = _lane_counts(graph, status)
+    detail = _lane_counts(
+        graph,
+        status,
+        clip_beat_ids=(
+            _clip_selection_beat_ids(graph, project_dir)
+            if status == "generating_video"
+            else None
+        ),
+        renders_video=renders_video,
+        renders_comic=renders_comic,
+    )
     if detail is None:
         return base, None
     kind, done, expected = detail
@@ -403,17 +544,63 @@ def ensemble_renders_video(graph: dict[str, Any], config: dict[str, Any]) -> boo
     return bool(VIDEO_RENDER_SCOPES & set(scopes))
 
 
+def ensemble_renders_comic(graph: dict[str, Any], config: dict[str, Any]) -> bool:
+    """Whether the active scope mix ships comic pages.
+
+    Counterpart to :func:`ensemble_renders_video`. Both can be true at once
+    (a comic+trailer mix), which is why the deliverable gate takes them as two
+    independent flags rather than one either/or.
+    """
+    from pipeline.project_runtime_config import active_project_scopes
+
+    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+    return "comic" in set(active_project_scopes(config, str(project.get("scope") or "")))
+
+
+def _deliverable_done(
+    facts: dict[str, bool],
+    *,
+    renders_video: bool,
+    renders_comic: bool,
+) -> bool:
+    """Whether every deliverable lane the active scopes ship has closed.
+
+    The ladder used to read ``clips_done if renders_video else pages_done``,
+    which treats the two as mutually exclusive. They are not: a comic+trailer
+    project renders both, and ``renders_video`` is true for it (trailer is in
+    VIDEO_RENDER_SCOPES), so the page set was never checked -- an unrendered
+    comic reported as a finished project. Each lane is now gated only when it
+    is actually shipped, and the old either/or remains the behaviour whenever
+    exactly one lane is active.
+    """
+    if not renders_video and not renders_comic:
+        # Neither flag set: keep the historical default of gating on pages so
+        # a caller that has not been taught about scopes cannot skip the gate
+        # entirely and jump a still-rendering project to video_review.
+        return facts["pages_done"]
+    return (not renders_video or facts["clips_done"]) and (
+        not renders_comic or facts["pages_done"]
+    )
+
+
 def ensemble_phase_status(
     graph: dict[str, Any],
     approvals: dict[str, Any],
     *,
     concept_submitted: bool = False,
     renders_video: bool = True,
+    renders_comic: bool = False,
+    project_dir: Path | None = None,
 ) -> tuple[str, int] | None:
-    """Return (status, progress) for a direct graph-v5 project, else None."""
+    """Return (status, progress) for a direct graph-v5 project, else None.
+
+    ``project_dir`` is optional so pure-graph unit tests and any caller
+    without a workspace on disk keep working; supplying it lets clips_done
+    honour the scoped render plan (see _clip_selection_beat_ids).
+    """
     if not is_direct_graph(graph):
         return None
-    facts = _graph_facts(graph)
+    facts = _graph_facts(graph, project_dir=project_dir)
 
     def approved(gate: str) -> bool:
         return _gate_approved(graph, approvals, gate)
@@ -455,7 +642,9 @@ def ensemble_phase_status(
         status = "generating_frames"
     elif not approved("timeline"):
         status = "timeline_review"
-    elif not (facts["clips_done"] if renders_video else facts["pages_done"]):
+    elif not _deliverable_done(
+        facts, renders_video=renders_video, renders_comic=renders_comic
+    ):
         status = "generating_video"
     elif not approved("video"):
         # Fifth and final human rung. spec.py has always declared this contract
@@ -470,7 +659,16 @@ def ensemble_phase_status(
         status = "generating_export"
     else:
         status = "complete"
-    return status, ensemble_stage_progress(graph, status)[0]
+    return (
+        status,
+        ensemble_stage_progress(
+            graph,
+            status,
+            project_dir=project_dir,
+            renders_video=renders_video,
+            renders_comic=renders_comic,
+        )[0],
+    )
 
 
 def ensemble_runtime_progress(
@@ -485,11 +683,19 @@ def ensemble_runtime_progress(
         approvals,
         concept_submitted=bool(str(config.get("conceptSubmittedAt") or "").strip()),
         renders_video=ensemble_renders_video(graph, config),
+        renders_comic=ensemble_renders_comic(graph, config),
+        project_dir=project_dir,
     )
     if resolved is None:
         return None
     status, progress = resolved
-    _, sub_progress = ensemble_stage_progress(graph, status)
+    _, sub_progress = ensemble_stage_progress(
+        graph,
+        status,
+        project_dir=project_dir,
+        renders_video=ensemble_renders_video(graph, config),
+        renders_comic=ensemble_renders_comic(graph, config),
+    )
     spatial_degraded = str((graph.get("spatial_world") or {}).get("status") or "") == "failed"
     return {
         "activePhase": STATUS_ACTIVE_PHASE[status],
@@ -507,15 +713,21 @@ def ensemble_next_operation(
     approvals: dict[str, Any],
     *,
     renders_video: bool = True,
+    renders_comic: bool = False,
+    project_dir: Path | None = None,
 ) -> tuple[str, int] | None:
     """Progression check: the next pipeline operation per the gate ladder.
 
     Returns (operation, ui_target_phase) or None when the project is either
     complete or parked at a review gate awaiting the user.
+
+    ``project_dir`` is optional for the same reason as in
+    ensemble_phase_status: without it clips_done gates on every authored
+    beat, which is correct for film and too strict for a trailer.
     """
     if not is_direct_graph(graph):
         return None
-    facts = _graph_facts(graph)
+    facts = _graph_facts(graph, project_dir=project_dir)
 
     def approved(gate: str) -> bool:
         return _gate_approved(graph, approvals, gate)
@@ -539,8 +751,8 @@ def ensemble_next_operation(
         return ("script_generation", 5)
     if approved("script") and not facts["frames_rendered"]:
         return ("frame_generation", 5)
-    if approved("timeline") and not (
-        facts["clips_done"] if renders_video else facts["pages_done"]
+    if approved("timeline") and not _deliverable_done(
+        facts, renders_video=renders_video, renders_comic=renders_comic
     ):
         return ("video_generation", 6)
     if approved("video") and not facts["exports_done"]:
@@ -556,6 +768,7 @@ __all__ = [
     "ensemble_next_operation",
     "ensemble_phase_status",
     "ensemble_references_rendered",
+    "ensemble_renders_comic",
     "ensemble_renders_video",
     "ensemble_runtime_progress",
 ]

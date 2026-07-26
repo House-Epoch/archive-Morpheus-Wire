@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from media.paths import cast_state_variant_rel, cast_variant_path
 from pipeline.graph.v5.models import (
     CastAgeNode,
@@ -85,6 +87,16 @@ def test_merge_keeps_single_default_when_world_ages_empty() -> None:
     assert merged[0]["id"] == "age_default"
 
 
+@pytest.mark.skipif(
+    not CAST_GRAPH_EXAMPLE.is_file(),
+    reason=(
+        "vendors/story_atom is not checked out; this is a cross-repo contract "
+        "test that must read Story Atom's own published cast_graph_example.json "
+        "-- vendoring a local copy would defeat its purpose (it exists to catch "
+        "the vendor changing that shape). Run `git submodule update --init` to "
+        "exercise it."
+    ),
+)
 def test_cast_nodes_from_sa_example_shape_name_only_states() -> None:
     example = json.loads(CAST_GRAPH_EXAMPLE.read_text(encoding="utf-8"))
     world = {

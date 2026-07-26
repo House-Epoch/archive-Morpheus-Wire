@@ -1,12 +1,20 @@
-"""Phase 0 must not read visual-reference images as narrative text.
+"""Phase 0 must not read declared binary sources as narrative text.
 
 Regression cover for the Interknotted stall: onboarding appends every
 operator-supplied visual-reference image to ``onboarding_config.json:sourceFiles``
-(``core.visual_references.apply_visual_references_to_onboarding``), and phase 0
-then handed every declaration to ``read_source_document_text``.  A ``.png``
-declaration blew up with ``UnicodeDecodeError: 'utf-8' codec can't decode byte
-0x89 in position 0`` before phase 1 ran, so the atom-outline job exited 1 and the
-project stayed at ``generating_assets`` forever.
+(``core.visual_references.apply_visual_references_to_onboarding``), and
+``web/routes/concept.py`` appends every upload before it checks whether the file
+is an image.  Phase 0 then handed every declaration to
+``read_source_document_text``.  A ``.png`` declaration blew up with
+``UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in position 0`` before
+phase 1 ran, so the atom-outline job exited 1 and the project stayed at
+``generating_assets`` forever.
+
+PR #236 fixed the ``.png`` case by normalizing ``IMAGE_SUFFIXES`` to empty text.
+These tests hold that line and extend it: every other binary an upload can
+produce (``.heic`` off a phone, ``.avif``, ``.mp4``, ``.zip``) took the identical
+route into the decode, and an all-binary declaration should say so plainly
+rather than freeze an empty project.
 """
 
 from __future__ import annotations
@@ -16,9 +24,10 @@ from pathlib import Path
 
 import pytest
 
-from core.visual_references import apply_visual_references_to_onboarding
+from core.visual_references import IMAGE_SUFFIXES, apply_visual_references_to_onboarding
 from pipeline.ensemble.runner import EnsemblePipeline, _declared_text_sources
 from pipeline.source_normalization import (
+    NON_TEXT_SOURCE_SUFFIXES,
     is_text_source_document,
     read_source_document_text,
 )
@@ -55,17 +64,22 @@ def test_extensionless_and_unusual_text_sources_stay_readable() -> None:
     assert is_text_source_document("source_files/outline.fountain") is True
 
 
-def test_read_source_document_text_names_the_binary_file(tmp_path: Path) -> None:
-    """The old failure was a bare UnicodeDecodeError with only a byte offset."""
-    png = _write_png(tmp_path / "source_files" / "hero_ref.png")
+def test_binary_sources_normalize_to_empty_text(tmp_path: Path) -> None:
+    """Binary declarations carry no narrative text; they must not decode."""
+    for name in ("hero_ref.png", "hero_ref.heic", "clip.mp4", "bundle.zip"):
+        path = _write_png(tmp_path / "source_files" / name)
+        assert read_source_document_text(path) == "", name
 
-    with pytest.raises(ValueError) as excinfo:
-        read_source_document_text(png)
 
-    message = str(excinfo.value)
-    assert "hero_ref.png" in message
-    assert "binary media" in message
-    assert not isinstance(excinfo.value, UnicodeDecodeError)
+def test_image_suffixes_are_a_subset_of_the_denylist() -> None:
+    """Guards against the two lists drifting apart.
+
+    `read_source_document_text` previously keyed off
+    `core.visual_references.IMAGE_SUFFIXES`; the denylist widened it because
+    `web/routes/concept.py` appends every upload to sourceFiles before checking
+    whether it is an image. Anything IMAGE_SUFFIXES accepts must stay covered.
+    """
+    assert IMAGE_SUFFIXES <= set(NON_TEXT_SOURCE_SUFFIXES)
 
 
 def test_read_source_document_text_reports_undecodable_text_file(tmp_path: Path) -> None:
@@ -175,16 +189,30 @@ def test_phase0_freeze_survives_a_declared_visual_reference_image(tmp_path: Path
         (project / "source_files" / "source_freeze.v1.json").read_text(encoding="utf-8")
     )
     frozen_paths = [item["sourcePath"] for item in freeze["sources"]]
-    assert frozen_paths == ["source_files/pitch.md"]
+    # The image stays in the frozen set (it normalizes to empty text) so the
+    # freeze/declaration equality check keeps holding for projects frozen by
+    # earlier builds.
+    assert frozen_paths == ["source_files/pitch.md", "source_files/hero_ref.png"]
 
 
-def test_resume_matches_the_filtered_freeze_set(tmp_path: Path) -> None:
-    """Resume compares the frozen set against the declaration -- they must agree.
+def test_phase0_freeze_survives_a_non_image_binary_upload(tmp_path: Path) -> None:
+    """`concept.py` appends EVERY upload, so .heic/.mp4/.zip land here too."""
+    project = _seed_project(tmp_path, source_files=["source_files/pitch.md", "source_files/from_phone.heic"])
+    _write_png(project / "source_files" / "from_phone.heic")
 
-    Narrowing only the freeze side would leave ``load_existing`` raising
-    "frozen source set differs from onboarding declaration" on every resume of a
-    project that has visual references.
-    """
+    EnsemblePipeline(project).phase0_freeze_sources()
+
+    freeze = json.loads(
+        (project / "source_files" / "source_freeze.v1.json").read_text(encoding="utf-8")
+    )
+    assert [item["sourcePath"] for item in freeze["sources"]] == [
+        "source_files/pitch.md",
+        "source_files/from_phone.heic",
+    ]
+
+
+def test_resume_agrees_with_the_frozen_set(tmp_path: Path) -> None:
+    """Resume compares the frozen set against the declaration -- they must agree."""
     project = _seed_project(
         tmp_path,
         source_files=["source_files/pitch.md", "source_files/hero_ref.png"],
@@ -194,7 +222,10 @@ def test_resume_matches_the_filtered_freeze_set(tmp_path: Path) -> None:
     resumed = EnsemblePipeline(project)
     resumed.load_existing()
 
-    assert [source.name for source in resumed.sources.values()] == ["pitch.md"]
+    assert sorted(source.name for source in resumed.sources.values()) == [
+        "hero_ref.png",
+        "pitch.md",
+    ]
 
 
 def test_phase0_freeze_rejects_an_image_only_declaration(tmp_path: Path) -> None:

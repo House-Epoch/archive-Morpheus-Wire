@@ -98,6 +98,18 @@ describe('phasePanelState', () => {
     expect(state.reason).toBeNull();
   });
 
+  it('honours the retired skeleton_generation alias', () => {
+    // Queue rows outlive deploys and the backend still treats this key as an
+    // outline job. Missing it would fall through to the status-derived
+    // fallback and recreate the "Outline is generating" hang.
+    const state = outline({
+      status: 'generating_assets',
+      workers: [{ ...failedOutlineWorker, id: 'skeleton_generation' }],
+      hasContent: false,
+    });
+    expect(state.kind).toBe('failed');
+  });
+
   it('does not blame the outline for another phase failing', () => {
     // Without job-key scoping, any project-wide error became "Outline failed".
     const state = outline({

@@ -403,6 +403,13 @@ def scoped_render_plan(
         authoring = json.loads(selection_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return plan
+    if not isinstance(authoring, dict):
+        # Valid JSON that is not an object (a bare list, say) used to reach
+        # .get() and raise AttributeError here, failing the render outright.
+        # The documented contract for an unusable selection is "fall back to the
+        # film superset", which is also what workspace_progress_v5's gate does,
+        # so a malformed file must degrade rather than crash phase 5.
+        return plan
     # Multi-scope runs nest the trailer output; single-scope legacy files
     # keep the trailer_cut output (and its "slots") at the top level.
     trailer_authoring = (

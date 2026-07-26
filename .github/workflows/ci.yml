@@ -28,13 +28,24 @@ jobs:
       - name: Install test / audit tools
         run: pip install -r requirements-dev.txt
       - name: Run tests
+        # These must match the shipped image (see Dockerfile), or CI green says
+        # nothing about the deploy. Spatial was pinned ON here while the
+        # Dockerfile ships it OFF, so the only configuration ever tested was one
+        # no user runs. Three tests passed solely because of that: they asserted
+        # native-spatial behaviour while reading the ambient env instead of
+        # declaring it. They now set their own env (monkeypatch.setenv), so they
+        # still cover the opt-in path from a shipped-config baseline.
+        #
+        # Measured on 2026-07-26: the shipped config fails a strict superset of
+        # the spatial-on config (28 vs 25 pre-fix, identical 25 after) -- nothing
+        # fails only when spatial is on, so this loses no coverage.
         env:
           MORPHEUSWIRE_PROJECTS_ROOT: /tmp/projects
           MORPHEUSWIRE_LOG_DIR: /tmp/logs
           MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE: full
-          MORPHEUSWIRE_PREFERRED_SPATIAL: '1'
+          MORPHEUSWIRE_PREFERRED_SPATIAL: '0'
           MORPHEUSWIRE_SPATIAL_BACKEND: native3d
-          MORPHEUSWIRE_NATIVE3D_REQUIRED: '1'
+          MORPHEUSWIRE_NATIVE3D_REQUIRED: '0'
           MORPHEUSWIRE_RUN_LIVE_PIPELINE_SMOKE: '0'
           MORPHEUSWIRE_ALLOW_NETWORK_TESTS: '0'
         run: |

@@ -265,26 +265,27 @@ def _declared_text_sources(config: dict[str, Any]) -> list[str]:
 
     ``onboarding_config.json:sourceFiles`` is not a pure text-document list.
     ``core.visual_references.apply_visual_references_to_onboarding`` appends
-    every operator-supplied visual-reference image to it (plus the generated
-    ``visual_references.md`` index), so a project onboarded with reference
-    images declares ``.png`` entries alongside its story documents.
+    every operator-supplied visual-reference image to it, and
+    ``web/routes/concept.py`` appends every upload before it checks whether the
+    file is an image.  So a project onboarded with reference images declares
+    ``.png`` (or ``.heic``, ``.mp4``, ...) entries alongside its story documents.
 
-    Phase 0 used to hand each declaration straight to
-    :func:`read_source_document_text`, which fell through to a UTF-8 text read
-    and died on the PNG header with ``UnicodeDecodeError: ... byte 0x89 in
-    position 0`` -- before phase 1 ever ran.  The job exited 1, the project
-    stayed at ``generating_assets``, and every later phase stayed locked.
-
-    Both the freeze and the resume path narrow through here so the frozen set
-    and the declaration stay comparable.
+    Binary declarations normalize to empty text rather than being dropped, so
+    they stay in the frozen set exactly as before -- this is only used to answer
+    "is there any actual story text here?".
     """
     declared = config.get("sourceFiles") or []
     if not isinstance(declared, list):
         return []
     return [
-        Path(str(item)).as_posix()
+        # `Path(...).as_posix()` alone does NOT rewrite backslashes on POSIX --
+        # there a backslash is an ordinary filename character, so a Windows-style
+        # declaration would survive verbatim and never match the pipeline's
+        # posix-style source names. Normalize the separator explicitly first,
+        # the same way core.visual_references._project_relative_path does.
+        Path(str(item).replace("\\", "/")).as_posix()
         for item in declared
-        if str(item).strip() and is_text_source_document(str(item))
+        if str(item).strip() and is_text_source_document(str(item).replace("\\", "/"))
     ]
 
 
@@ -469,8 +470,8 @@ class EnsemblePipeline:
             if isinstance(item, dict)
         }
         source_context: list[dict[str, str]] = []
-        declared_text = _declared_text_sources(self.config)
-        for rel in declared_text:
+        for relative in self.config.get("sourceFiles") or []:
+            rel = Path(str(relative)).as_posix()
             record = freeze_by_path.get(rel)
             if record is None:
                 raise RuntimeError(f"source is not in the frozen set: {rel}")
@@ -488,7 +489,7 @@ class EnsemblePipeline:
             source_context.append(
                 {"document_id": normalized.document_id, "name": normalized.name, "text": normalized.text}
             )
-        if set(freeze_by_path) != set(declared_text):
+        if set(freeze_by_path) != {Path(str(item)).as_posix() for item in self.config.get("sourceFiles") or []}:
             raise RuntimeError("frozen source set differs from onboarding declaration")
         self._source_context = source_context
         checkpoint = _migrate_checkpoint_payload(_read_json(self.graph_path))
@@ -546,8 +547,11 @@ class EnsemblePipeline:
         raw_declared = self.config.get("sourceFiles") or []
         if not isinstance(raw_declared, list) or not raw_declared:
             raise ValueError("onboarding sourceFiles must declare at least one source")
-        declared = _declared_text_sources(self.config)
-        if not declared:
+        declared = raw_declared
+        # Binary declarations normalize to empty text, so an image-only project
+        # would freeze successfully with nothing to write about and then fail
+        # deeper in phase 1 with no hint of why. Say it here instead.
+        if not _declared_text_sources(self.config):
             raise ValueError(
                 "onboarding sourceFiles declares no readable narrative source "
                 f"({len(raw_declared)} entry/entries are all binary media). "
