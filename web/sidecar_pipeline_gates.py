@@ -95,11 +95,18 @@ def next_pipeline_target(
     # Progression derives from the graph-v5 gate ladder + native artifact
     # fields, never from manifest phase rows.
     from pipeline.project_runtime_config import read_onboarding_config
-    from web.workspace_progress_v5 import ensemble_next_operation, ensemble_renders_video
+    from web.workspace_progress_v5 import (
+        ensemble_next_operation,
+        ensemble_renders_comic,
+        ensemble_renders_video,
+    )
 
     graph_v5 = load_graph_v5(project_dir)
+    onboarding_cfg = read_onboarding_config(project_dir)
     return ensemble_next_operation(
         graph_v5,
         approvals,
-        renders_video=ensemble_renders_video(graph_v5, read_onboarding_config(project_dir)),
+        renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
+        renders_comic=ensemble_renders_comic(graph_v5, onboarding_cfg),
+        project_dir=project_dir,
     )

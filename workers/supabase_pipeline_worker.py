@@ -1829,7 +1829,7 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
         return []
 
     try:
-        facts = _graph_facts(graph)
+        facts = _graph_facts(graph, project_dir=project_dir)
     except Exception as exc:  # noqa: BLE001
         log_exception(
             LOGGER,
