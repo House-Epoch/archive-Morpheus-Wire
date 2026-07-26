@@ -223,7 +223,7 @@ def test_settled_credits_are_whole_numbers(monkeypatch):
     assert isinstance(persistence.settled_with["settled_credits"], int)
 
 
-def test_settle_bills_each_generation_when_unit_costs_available(monkeypatch):
+def test_settle_bills_each_media_generation_separately(monkeypatch):
     """Per-generation billing: ten $0.005 upscales are ten credits.
 
     Summing to $0.05 first and converting once would settle them as two
@@ -232,7 +232,7 @@ def test_settle_bills_each_generation_when_unit_costs_available(monkeypatch):
 
     class UnitCostPersistence(FakeSettlementPersistence):
         async def list_job_unit_costs(self, pipeline_job_id):
-            return [0.005] * 10
+            return [{"cost_usd": 0.005, "request_kind": "image"} for _ in range(10)]
 
     persistence = UnitCostPersistence(hold_credits=2, actual_cost=0.05, loss_cost=0.0)
     result = _run_settle(monkeypatch, persistence)
@@ -240,6 +240,33 @@ def test_settle_bills_each_generation_when_unit_costs_available(monkeypatch):
     assert result["actual_credits"] == 10
     assert result["overage"] == 8
     assert persistence.debits == [(8, "job_settle")]
+
+
+def test_settle_bills_llm_text_in_aggregate_not_per_call(monkeypatch):
+    """An outline is 12 internal Grok calls but one artifact.
+
+    Every call is under the $0.04 media ceiling, so a per-unit floor would
+    bill 12 credits ($0.72) for $0.0397 of Grok -- an 18x markup instead of
+    the intended 1.75x.
+    """
+
+    class TextCostPersistence(FakeSettlementPersistence):
+        async def list_job_unit_costs(self, pipeline_job_id):
+            return [
+                {"cost_usd": cost, "request_kind": "chat"}
+                for cost in [
+                    0.015539, 0.012200, 0.004100, 0.003300, 0.001900, 0.000900,
+                    0.000600, 0.000400, 0.000300, 0.000250, 0.000213, 0.000044,
+                ]
+            ]
+
+    persistence = TextCostPersistence(hold_credits=5, actual_cost=0.039746, loss_cost=0.0)
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result["actual_credits"] == 2
+    # The 5-credit phase-1 reserve refunds the unused 3.
+    assert result["refunded"] == 3
+    assert persistence.credits == [(3, "hold_release")]
 
 
 def test_settle_debits_overage(monkeypatch):

@@ -87,3 +87,74 @@ def test_margin_holds_at_the_ceiling_boundary():
     dearest_in_band = SINGLE_CREDIT_COST_CEILING_USD - 0.001
     assert unit_credits_billed(dearest_in_band) == 1
     assert dearest_in_band < USD_PER_CREDIT_PAYG
+
+
+# ---------------------------------------------------------------------------
+# The one-credit floor is a MEDIA rule, not a universal one.
+#
+# A user asks for one image and gets one artifact, so one image = one credit.
+# A user asks for one outline and also gets one artifact -- but that outline is
+# 10-14 internal Grok calls. Measured across four live 4-beat runs: 10-14
+# calls, 65-88k tokens, $0.036-$0.043 raw, every single call under the $0.04
+# ceiling. Applying the floor per call billed a $0.0397 outline at 12 credits
+# ($0.72, an 18x markup) instead of 2 ($0.12, the intended 1.75x).
+# ---------------------------------------------------------------------------
+
+from core.financials import is_media_unit, settle_credits_for_units
+
+
+@pytest.mark.parametrize("kind", ["image", "video", "second", "frame", "upscale", "IMAGE"])
+def test_media_kinds_get_the_credit_floor(kind):
+    assert is_media_unit(kind) is True
+
+
+@pytest.mark.parametrize("kind", ["chat", "text", "", None, "completion"])
+def test_text_kinds_do_not_get_the_credit_floor(kind):
+    assert is_media_unit(kind) is False
+
+
+def test_an_outline_bills_two_credits_not_twelve():
+    """The real measured shape of verify_comic_v2's phase 1."""
+    per_call = [
+        0.015539, 0.012200, 0.004100, 0.003300, 0.001900, 0.000900,
+        0.000600, 0.000400, 0.000300, 0.000250, 0.000213, 0.000044,
+    ]
+    units = [{"cost_usd": c, "request_kind": "chat"} for c in per_call]
+    assert len(units) == 12
+    assert all(c < 0.04 for c in per_call)
+
+    credits = settle_credits_for_units(units)
+
+    # ceil(0.039746 * 1.75 / 0.06) = ceil(1.159) = 2
+    assert credits == 2
+    # The bug this replaced would have charged one credit per call.
+    assert credits != len(units)
+
+
+def test_images_still_bill_one_credit_each():
+    units = [{"cost_usd": 0.039, "request_kind": "image"} for _ in range(10)]
+    assert settle_credits_for_units(units) == 10
+
+
+def test_mixed_job_bills_media_per_unit_and_text_in_aggregate():
+    """A frame batch that also ran some Grok calls."""
+    units = [{"cost_usd": 0.039, "request_kind": "image"} for _ in range(30)]
+    units += [{"cost_usd": 0.005, "request_kind": "image"} for _ in range(10)]
+    units += [{"cost_usd": 0.003, "request_kind": "chat"} for _ in range(12)]
+
+    # 40 media credits + ceil(0.036 * 1.75 / 0.06) = 40 + 2
+    assert settle_credits_for_units(units) == 42
+
+
+def test_settle_credits_is_always_a_whole_number():
+    units = [
+        {"cost_usd": 0.0007, "request_kind": "chat"},
+        {"cost_usd": 0.039, "request_kind": "image"},
+    ]
+    total = settle_credits_for_units(units)
+    assert isinstance(total, int)
+
+
+def test_zero_and_empty_settle_to_nothing():
+    assert settle_credits_for_units([]) == 0
+    assert settle_credits_for_units([{"cost_usd": 0, "request_kind": "image"}]) == 0
