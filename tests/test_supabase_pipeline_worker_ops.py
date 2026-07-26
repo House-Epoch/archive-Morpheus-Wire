@@ -517,3 +517,74 @@ def test_worker_xai_breaker_is_the_shared_chat_singleton() -> None:
 
     assert worker._get_xai_breaker() is get_breaker("xai.chat")
     assert worker._get_xai_breaker().name == "xai.chat"
+
+
+@pytest.mark.asyncio
+async def test_listing_derivation_failure_is_loud_not_silent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A completed job that derives no listing status must raise a signal.
+
+    _sync_completed_project_listing is the ONLY writer of user_projects after a
+    job completes. When the derivation yields nothing the row stays frozen on
+    its previous checkpoint and the Studio shows "in progress" forever -- no
+    error, no retry. That is how the legacy-manifest precondition wedged every
+    graph-v5 project (#238), and it took a live production audit to find because
+    this path returned {} silently.
+    """
+    events: list[tuple] = []
+    monkeypatch.setattr(
+        worker,
+        "log_event",
+        lambda _logger, _level, event, **fields: events.append((event, fields)),
+    )
+
+    class FakePersistence:
+        async def update_user_project_listing_fields(self, project_id, fields):
+            raise AssertionError("must not write when nothing was derived")
+
+    # Empty project dir: no manifest, no direct graph -> nothing derivable.
+    fields = await worker._sync_completed_project_listing(
+        FakePersistence(), "project-empty", tmp_path
+    )
+
+    assert fields == {}
+    names = [name for name, _ in events]
+    assert "worker_project_listing_contract_failed" in names
+    payload = dict(events[names.index("worker_project_listing_contract_failed")][1])
+    assert payload["project_id"] == "project-empty"
+    assert payload["has_manifest"] is False
+    assert payload["is_direct_graph"] is False
+
+
+@pytest.mark.asyncio
+async def test_listing_write_failure_stays_soft(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A transient Supabase write failure must NOT be reported as the contract
+    violation above -- the next completion catches up."""
+    _write_direct_graph(tmp_path)
+    events: list[tuple] = []
+    monkeypatch.setattr(
+        worker,
+        "log_event",
+        lambda _logger, _level, event, **fields: events.append((event, fields)),
+    )
+    monkeypatch.setattr(
+        worker,
+        "_status_from_phase_files",
+        lambda _project_dir, _manifest: ("skeleton_review", 20),
+    )
+
+    class FlakyPersistence:
+        async def update_user_project_listing_fields(self, project_id, fields):
+            raise RuntimeError("supabase 503")
+
+    fields = await worker._sync_completed_project_listing(
+        FlakyPersistence(), "project-flaky", tmp_path
+    )
+
+    assert fields == {}
+    assert "worker_project_listing_contract_failed" not in [n for n, _ in events]

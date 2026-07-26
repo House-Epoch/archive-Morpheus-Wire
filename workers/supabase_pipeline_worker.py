@@ -1594,9 +1594,36 @@ async def _sync_completed_project_listing(
     ``user_projects``. Keep the listing in sync after terminal success while
     allowing a transient listing write failure to leave the already-complete
     pipeline job terminal and diagnosable.
+
+    Two different failures used to share one silent ``return {}``:
+
+    * the derivation produced no status at all -- a LOGIC failure. This is the
+      only writer of ``user_projects`` after a job completes, so the row stays
+      frozen on whatever checkpoint preceded the job and the Studio shows
+      "in progress" forever with no error and no retry. That is exactly how the
+      legacy-``project_manifest.json`` precondition wedged every graph-v5
+      project (fixed in #238) and it took a live production audit to find.
+    * the write failed -- an INFRA failure, usually transient, and the next
+      completion catches up.
+
+    Only the second is soft. A derivation that yields nothing is now a loud,
+    queryable error so the next occurrence of this bug class announces itself.
     """
     fields = _completed_project_listing_fields(project_dir)
     if not fields.get("status"):
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_project_listing_contract_failed",
+            project_id=project_id,
+            reason=(
+                "completed job derived no Studio listing status; user_projects "
+                "will stay on its previous checkpoint and the project will read "
+                "as still running"
+            ),
+            has_manifest=(project_dir / "project_manifest.json").is_file(),
+            is_direct_graph=_is_direct_graph_project(project_dir),
+        )
         return {}
     updater = getattr(persistence, "update_user_project_listing_fields", None)
     if not callable(updater):
