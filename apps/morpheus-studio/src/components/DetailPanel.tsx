@@ -34,6 +34,7 @@ import type {
 } from '../types';
 import {
   PROJECT_TABS,
+  projectTabsForScopes,
   isTabPopulated,
   isTabUnlocked,
   isReferenceGenerationComplete,
@@ -201,6 +202,7 @@ export function DetailPanel() {
     entities, 
     storyboardFrames,
     timelineFrames,
+    comicPages,
     beatFrameSets,
     selectedFrameId,
     setSelectedFrameId,
@@ -2211,6 +2213,44 @@ export function DetailPanel() {
         );
       }
 
+      case 'pages': {
+        // Comic stage-6 deliverable. A comic-only project renders no clips, so
+        // the Video panel it used to be handed reads timelineFrames[].videoUrl
+        // and is permanently empty; pages are the thing the user actually made.
+        const rendered = comicPages.filter((page) => page.imageUrl);
+        if (!rendered.length) {
+          return (
+            <div className="detail-empty">
+              <BookOpen size={28} />
+              <p>Comic pages appear here once the page render finishes.</p>
+            </div>
+          );
+        }
+        return (
+          <div className="storyboard-grid" data-testid="comic-pages-grid">
+            {rendered.map((page) => (
+              <button
+                key={page.id}
+                type="button"
+                className="storyboard-card"
+                onClick={() => page.imageUrl && setViewerMedia({ url: page.imageUrl, kind: 'image' })}
+                title={`Page ${page.number}`}
+              >
+                <img
+                  src={page.thumbnailUrl || page.imageUrl || ''}
+                  alt={`Comic page ${page.number}`}
+                  loading="lazy"
+                />
+                <span className="storyboard-card-label">
+                  Page {page.number}
+                  <span className="storyboard-card-sub">{page.frameIds.length} panels</span>
+                </span>
+              </button>
+            ))}
+          </div>
+        );
+      }
+
       case 'video':
         return (
           <div className="video-panel-shell">
@@ -2362,7 +2402,7 @@ export function DetailPanel() {
 
       {/* Just tabs - no header bar */}
       <div className="detail-tabs">
-        {PROJECT_TABS.map((tab) => {
+        {projectTabsForScopes(currentProject?.projectScopes).map((tab) => {
           const Icon = tab.icon;
           // Mirror LeftPanel's gating: empty tabs render muted AND
           // disabled. Active still wins so a tab the user has already
@@ -2379,6 +2419,7 @@ export function DetailPanel() {
             props: entities.filter((e) => e.type === 'prop'),
             storyboardFrames,
             timelineFrames,
+            comicPages,
             finalExport: reports?.finalExport ?? null,
           });
           const isActive = activeTab === tab.id;

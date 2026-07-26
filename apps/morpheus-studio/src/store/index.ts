@@ -7,6 +7,7 @@ import type {
   CreativeConcept,
   SkeletonPlan,
   Entity,
+  ComicPage,
   StoryboardFrame,
   TimelineFrame,
   BeatFrameSet,
@@ -183,6 +184,10 @@ interface MorpheusState {
   storyboardFrames: StoryboardFrame[];
   setStoryboardFrames: (frames: StoryboardFrame[]) => void;
 
+  // Comic pages (stage-6 render for the comic scope)
+  comicPages: ComicPage[];
+  setComicPages: (pages: ComicPage[]) => void;
+
   // Timeline
   timelineFrames: TimelineFrame[];
   beatFrameSets: BeatFrameSet[];
@@ -259,6 +264,7 @@ interface MorpheusState {
     entities: Entity[];
     storyboardFrames: StoryboardFrame[];
     timelineFrames: TimelineFrame[];
+    comicPages?: ComicPage[];
     beatFrameSets?: BeatFrameSet[];
     timelineBeatSlots?: TimelineBeatSlot[];
     dialogueBlocks: DialogueBlock[];
@@ -424,7 +430,9 @@ export const useMorpheusStore = create<MorpheusState>()(
                   scriptText: '',
                   entities: [],
                   storyboardFrames: [],
+            comicPages: [],
                   timelineFrames: [],
+                  comicPages: [],
                   beatFrameSets: [],
                   timelineBeatSlots: [],
                   dialogueBlocks: [],
@@ -525,6 +533,9 @@ export const useMorpheusStore = create<MorpheusState>()(
       // Storyboard
       storyboardFrames: [],
       setStoryboardFrames: (frames) => set({ storyboardFrames: frames }),
+
+      comicPages: [],
+      setComicPages: (pages) => set({ comicPages: pages }),
 
       // Timeline
       timelineFrames: [],
@@ -762,6 +773,7 @@ export const useMorpheusStore = create<MorpheusState>()(
             scriptText: snapshot.scriptText,
             entities: snapshot.entities,
             storyboardFrames: snapshot.storyboardFrames,
+            comicPages: snapshot.comicPages ?? [],
             timelineFrames: snapshot.timelineFrames,
             beatFrameSets: snapshot.beatFrameSets || [],
             timelineBeatSlots: snapshot.timelineBeatSlots || [],
