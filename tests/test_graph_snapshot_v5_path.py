@@ -104,3 +104,75 @@ def test_snapshot_sync_heals_an_unreadable_local_v5(tmp_path: Path) -> None:
     assert _sync_snapshot_to_local_v5(tmp_path, _v5(4)) is True
     v5 = json.loads((graph_dir / "narrative_graph.v5.json").read_text(encoding="utf-8"))
     assert len(v5["scenes"]) == 4
+
+
+def test_snapshot_sync_preserves_an_equal_score_local_edit(tmp_path: Path) -> None:
+    """A field edit does not change graph_content_score. Ties must keep local."""
+    from persistence.runtime import _sync_snapshot_to_local_v5
+
+    edited = _v5(3)
+    edited["scenes"][0]["title"] = "locally edited, not yet persisted"
+    write_local_graph_files(tmp_path, edited)
+
+    assert _sync_snapshot_to_local_v5(tmp_path, _v5(3)) is False
+
+    v5 = json.loads((tmp_path / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8"))
+    assert v5["scenes"][0]["title"] == "locally edited, not yet persisted"
+
+
+# ─── public entry point ─────────────────────────────────────────────────────
+# The wrapper's checksum short-circuit is exactly the state every already-broken
+# volume is in: legacy narrative_graph.json already matches the snapshot, v5
+# still scaffold. The v5 repair has to run BEFORE that early return or the
+# rollout heals nothing.
+
+
+def _drive_sync(monkeypatch, tmp_path: Path, payload: dict, **kwargs) -> bool:
+    from persistence import runtime as rt
+
+    monkeypatch.setattr(rt, "prefer_remote_graph_source", lambda: True)
+    monkeypatch.setattr(
+        rt, "fetch_graph_snapshot_sync", lambda _project_id: {"graph": payload}
+    )
+    rt._GRAPH_SYNC_CACHE.clear()
+    return rt.sync_graph_snapshot_to_local(tmp_path, **kwargs)
+
+
+def test_public_sync_heals_v5_even_when_legacy_checksum_matches(
+    tmp_path: Path, monkeypatch
+) -> None:
+    snapshot = _v5(10)
+    graph_dir = tmp_path / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    # Legacy already carries the snapshot byte-for-byte. The wrapper derives
+    # its checksum as sha256 of exactly this serialization when the row has no
+    # graph_checksum column, so writing `raw` is what puts us in the
+    # short-circuit state -- the precondition this regression test needs.
+    raw = json.dumps(snapshot, indent=2) + "\n"
+    legacy = graph_dir / "narrative_graph.json"
+    legacy.write_text(raw, encoding="utf-8")
+    # ...while v5 is still the zero-scene scaffold.
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps(_v5(0)), encoding="utf-8"
+    )
+
+    assert _drive_sync(monkeypatch, tmp_path, snapshot) is True
+
+    v5 = json.loads((graph_dir / "narrative_graph.v5.json").read_text(encoding="utf-8"))
+    assert len(v5["scenes"]) == 10
+    # Legacy untouched proves the checksum short-circuit really was taken --
+    # otherwise this test would pass through the ordinary write path and would
+    # not pin the defect it exists for.
+    assert legacy.read_text(encoding="utf-8") == raw
+
+
+def test_public_sync_reports_no_change_when_both_paths_are_current(
+    tmp_path: Path, monkeypatch
+) -> None:
+    snapshot = _v5(10)
+    write_local_graph_files(tmp_path, snapshot)
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(snapshot, indent=2) + "\n", encoding="utf-8"
+    )
+
+    assert _drive_sync(monkeypatch, tmp_path, snapshot) is False
