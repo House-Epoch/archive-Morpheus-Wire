@@ -14,6 +14,33 @@ import web.gateway_app as web_gateway
 from media.paths import media_content_type, relative_media_path_candidates
 from persistence import SupabasePersistence, SupabaseSettings
 
+_CANDIDATE_REL_PATHS = (
+    "frames/composed/f_001_gen.png",
+    "frames/composed/f_001.png",
+    "video/clips/frame_001.mp4",
+    "props/variants/prop_lantern_lit.png",
+    "props/generated/prop_lantern_lit.png",
+    "cast/composites/cast_mara_ref.png",
+    "locations/primary/loc_observatory.png",
+    "covers/project_cover.png",
+)
+
+
+def _list_from_rel_path_fake(get_asset_by_rel_path, rel_paths):
+    """Build a list_project_assets fake from an existing per-path fake."""
+
+    async def list_project_assets(project_id, *, asset_kinds=None):
+        rows = []
+        for rel in rel_paths:
+            row = await get_asset_by_rel_path(project_id, rel)
+            if row:
+                rows.append({**row, "logical_path": rel})
+        return rows
+
+    return list_project_assets
+
+
+
 
 def test_media_content_type_forces_browser_playable_video_types() -> None:
     assert media_content_type("clip.mp4") == "video/mp4"
@@ -58,6 +85,9 @@ def test_supabase_project_asset_upload_uses_video_content_type(tmp_path) -> None
 
     client.ensure_project = fake_ensure_project
     client.get_asset_by_rel_path = fake_get_asset_by_rel_path
+    client.list_project_assets = _list_from_rel_path_fake(
+        fake_get_asset_by_rel_path, _CANDIDATE_REL_PATHS
+    )
     client._upload_storage_object = fake_upload_storage_object
     client._verify_upload_cache_control = fake_verify_upload_cache_control
     client.upsert_rows = fake_upsert_rows
@@ -106,6 +136,9 @@ def test_supabase_project_asset_upload_sanitizes_storage_object_key(tmp_path) ->
 
     client.ensure_project = fake_ensure_project
     client.get_asset_by_rel_path = fake_get_asset_by_rel_path
+    client.list_project_assets = _list_from_rel_path_fake(
+        fake_get_asset_by_rel_path, _CANDIDATE_REL_PATHS
+    )
     client._upload_storage_object = fake_upload_storage_object
     client._verify_upload_cache_control = fake_verify_upload_cache_control
     client.upsert_rows = fake_upsert_rows
@@ -148,6 +181,9 @@ def test_project_asset_signed_url_preserves_video_content_type(tmp_path) -> None
         return "https://example.supabase.co/storage/v1/object/sign/project-assets/project_1/video/clips/frame_001.mp4"
 
     client.get_asset_by_rel_path = fake_get_asset_by_rel_path
+    client.list_project_assets = _list_from_rel_path_fake(
+        fake_get_asset_by_rel_path, _CANDIDATE_REL_PATHS
+    )
     client.create_signed_url = fake_create_signed_url
 
     url = asyncio.run(client.get_signed_url_for_rel_path(project_dir, "video/clips/frame_001.mp4"))
@@ -224,6 +260,14 @@ def test_bridge_media_signed_url_preserves_project_asset_content_type(monkeypatc
         return tmp_path / owner_user_id / project_id
 
     class FakePersistence:
+        async def list_project_assets(self, project_id, *, asset_kinds=None):
+            rows = []
+            for rel in _CANDIDATE_REL_PATHS:
+                row = await self.get_asset_by_rel_path(project_id, rel)
+                if row:
+                    rows.append({**row, "logical_path": rel})
+            return rows
+
         async def get_asset_by_rel_path(self, project_id, rel_path):
             if rel_path == "video/clips/frame_001.mp4":
                 return {
@@ -280,8 +324,20 @@ def test_bridge_media_signed_url_resolves_prop_variant_project_asset(monkeypatch
         return tmp_path / owner_user_id / project_id
 
     class FakePersistence:
+        async def list_project_assets(self, project_id, *, asset_kinds=None):
+            lookup_paths.append("props/variants/prop_radio_radio_active.png")
+            return [
+                {
+                    "logical_path": "props/variants/prop_radio_radio_active.png",
+                    "storage_bucket": "project-assets",
+                    "storage_object_path": (
+                        f"{project_id}/props/variants/prop_radio_radio_active.png"
+                    ),
+                    "content_type": "image/png",
+                }
+            ]
+
         async def get_asset_by_rel_path(self, project_id, rel_path):
-            lookup_paths.append(rel_path)
             if rel_path == "props/variants/prop_radio_radio_active.png":
                 return {
                     "storage_bucket": "project-assets",
@@ -311,10 +367,10 @@ def test_bridge_media_signed_url_resolves_prop_variant_project_asset(monkeypatch
     )
 
     assert result["signedUrl"].startswith("https://example.supabase.co/storage/v1/object/sign/")
-    assert lookup_paths == [
-        "props/generated/prop_radio_radio_active.png",
-        "props/variants/prop_radio_radio_active.png",
-    ]
+    # The index is read once for the project; candidate precedence
+    # (generated -> variants) is then resolved in memory, so the variant row
+    # is what signs even though "generated" is tried first.
+    assert lookup_paths == ["props/variants/prop_radio_radio_active.png"]
     assert signed_payload == {
         "bucket": "project-assets",
         "object_path": "project_1/props/variants/prop_radio_radio_active.png",
@@ -333,6 +389,14 @@ def test_bridge_media_signed_url_returns_pending_for_indexed_asset_race(monkeypa
         return tmp_path / owner_user_id / project_id
 
     class FakePersistence:
+        async def list_project_assets(self, project_id, *, asset_kinds=None):
+            rows = []
+            for rel in _CANDIDATE_REL_PATHS:
+                row = await self.get_asset_by_rel_path(project_id, rel)
+                if row:
+                    rows.append({**row, "logical_path": rel})
+            return rows
+
         async def get_asset_by_rel_path(self, project_id, rel_path):
             return None
 

@@ -143,125 +143,49 @@ def test_next_pipeline_target_respects_blocked_phase(tmp_path: Path) -> None:
     ) is None
 
 
-def test_next_pipeline_target_starts_skeleton_when_no_skeleton_exists(tmp_path: Path) -> None:
-    assert next_pipeline_target(
-        tmp_path,
-        _manifest_with_complete_phases(),
+# Everything below used to drive routing from manifest phase rows plus an
+# outline_skeleton.md on disk. That contract was deliberately removed:
+#
+#   "Progression derives from the graph-v5 gate ladder + native artifact
+#    fields, never from manifest phase rows."
+#       -- web/sidecar_pipeline_gates.next_pipeline_target
+#
+# next_pipeline_target now loads the project's graph-v5 and delegates to
+# ensemble_next_operation, so a synthetic manifest with no graph correctly
+# routes nowhere. The ladder is covered against real graphs in
+# tests/test_workspace_progress_v5.py and tests/test_video_gate.py; these pin
+# the delegation and the one rule that still lives in this function.
+
+
+def test_manifest_phase_rows_no_longer_route_anything(tmp_path: Path) -> None:
+    """A fully-complete manifest with no graph on disk routes nowhere."""
+    for approvals in (
         {},
-        phase_complete=_phase_complete(set()),
-    ) == ("skeleton_generation", 1)
-
-
-def test_next_pipeline_target_waits_for_skeleton_approval(tmp_path: Path) -> None:
-    skeleton = tmp_path / "creative_output" / "outline_skeleton.md"
-    skeleton.parent.mkdir(parents=True)
-    skeleton.write_text("outline", encoding="utf-8")
-
-    assert next_pipeline_target(
-        tmp_path,
-        _manifest_with_complete_phases(),
-        {},
-        phase_complete=_phase_complete(set()),
-    ) is None
-    assert next_pipeline_target(
-        tmp_path,
-        _manifest_with_complete_phases(),
         {"skeletonApprovedAt": "now"},
-        phase_complete=_phase_complete(set()),
-    ) == ("preproduction_build", 3)
-
-
-def test_next_pipeline_target_routes_pre_asset_gate_to_references(tmp_path: Path) -> None:
-    manifest = _manifest_with_complete_phases(1, 2, 3)
-
-    assert next_pipeline_target(
-        tmp_path,
-        manifest,
         {"preAssetsApprovedAt": "now"},
-        phase_complete=_phase_complete({1, 2, 3}),
-    ) == ("reference_build", 4)
-
-
-def test_next_pipeline_target_routes_frame_and_video_by_manifest(tmp_path: Path) -> None:
-    # With manifest phases 0-4 complete but NOT 5, frame generation is needed
-    manifest = _manifest_with_complete_phases(0, 1, 2, 3, 4)
-
-    assert next_pipeline_target(
-        tmp_path,
-        manifest,
         {"referencesApprovedAt": "now"},
-        phase_complete=_phase_complete({0, 1, 2, 3, 4}),
-    ) == ("frame_generation", 5)
-
-    # With manifest phases 0-5 complete but NOT 6, video generation is needed
-    video_ready_manifest = _manifest_with_complete_phases(0, 1, 2, 3, 4, 5)
-    assert next_pipeline_target(
-        tmp_path,
-        video_ready_manifest,
         {"timelineApprovedAt": "now"},
-        phase_complete=_phase_complete({0, 1, 2, 3, 4, 5}),
-    ) == ("video_generation", 6)
+    ):
+        assert next_pipeline_target(
+            tmp_path,
+            _manifest_with_complete_phases(0, 1, 2, 3, 4, 5, 6),
+            approvals,
+            phase_complete=_phase_complete({0, 1, 2, 3, 4, 5, 6}),
+        ) is None
 
-    # With all manifest phases complete, no target needed
-    all_complete = _manifest_with_complete_phases(0, 1, 2, 3, 4, 5, 6)
+
+def test_next_pipeline_target_delegates_to_the_graph_ladder(tmp_path: Path, monkeypatch) -> None:
+    import web.sidecar_pipeline_gates as gates
+
+    monkeypatch.setattr(gates, "load_graph_v5", lambda _dir: {"schema_version": 5})
+    monkeypatch.setattr(
+        "web.workspace_progress_v5.ensemble_next_operation",
+        lambda _graph, _approvals, renders_video=True: ("frame_generation", 5),
+    )
+
     assert next_pipeline_target(
         tmp_path,
-        all_complete,
-        {"timelineApprovedAt": "now"},
-        phase_complete=_phase_complete({0, 1, 2, 3, 4, 5, 6}),
-    ) is None
-
-
-def test_direct_pipeline_routes_references_to_script_before_frames(tmp_path: Path) -> None:
-    manifest = _manifest_with_complete_phases(0, 1, 2, 3, 4)
-    _write_direct_graph(tmp_path, script_compiled=False)
-
-    assert next_pipeline_target(
-        tmp_path,
-        manifest,
+        _manifest_with_complete_phases(),
         {"referencesApprovedAt": "now"},
-        phase_complete=_phase_complete({0, 1, 2, 3, 4}),
-    ) == ("script_generation", 5)
-
-
-def test_direct_pipeline_waits_for_script_review_then_routes_approval_to_frames(tmp_path: Path) -> None:
-    manifest = _manifest_with_complete_phases(0, 1, 2, 3, 4)
-    _write_direct_graph(tmp_path, script_compiled=True)
-
-    assert next_pipeline_target(
-        tmp_path,
-        manifest,
-        {"referencesApprovedAt": "now"},
-        phase_complete=_phase_complete({0, 1, 2, 3, 4}),
-    ) is None
-    assert next_pipeline_target(
-        tmp_path,
-        manifest,
-        {"referencesApprovedAt": "now", "scriptApprovedAt": "now"},
-        phase_complete=_phase_complete({0, 1, 2, 3, 4}),
-    ) == ("frame_generation", 5)
-
-
-def test_video_approval_requires_timeline_manifest_and_clip_evidence() -> None:
-    complete_manifest = _manifest_with_complete_phases(6)
-
-    assert video_approval_readiness_error(
-        complete_manifest,
-        {},
-        phase_complete=_phase_complete({6}),
-    ) == "Timeline approval is required before video approval"
-    assert video_approval_readiness_error(
-        _manifest_with_complete_phases(5),
-        {"timelineApprovedAt": "now"},
-        phase_complete=_phase_complete({6}),
-    ) == "Video approval is not ready because Phase 6 is not complete"
-    assert video_approval_readiness_error(
-        complete_manifest,
-        {"timelineApprovedAt": "now"},
         phase_complete=_phase_complete(set()),
-    ) == "Video approval is not ready because rendered clip evidence is incomplete"
-    assert video_approval_readiness_error(
-        complete_manifest,
-        {"timelineApprovedAt": "now"},
-        phase_complete=_phase_complete({6}),
-    ) is None
+    ) == ("frame_generation", 5)

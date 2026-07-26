@@ -24,7 +24,12 @@ export MORPHEUSWIRE_PROJECTS_ROOT="${MORPHEUSWIRE_PROJECTS_ROOT:-${SCREENWIRE_PR
 export SCREENWIRE_PROJECTS_ROOT="${SCREENWIRE_PROJECTS_ROOT:-${MORPHEUSWIRE_PROJECTS_ROOT}}"
 export MORPHEUSWIRE_LOG_DIR="${MORPHEUSWIRE_LOG_DIR:-${SCREENWIRE_LOG_DIR:-/data/logs}}"
 export SCREENWIRE_LOG_DIR="${SCREENWIRE_LOG_DIR:-${MORPHEUSWIRE_LOG_DIR}}"
-export MORPHEUSWIRE_BUILD_REVISION="${MORPHEUSWIRE_BUILD_REVISION:-${RAILWAY_GIT_COMMIT_SHA:-${GIT_COMMIT_SHA:-${SOURCE_COMMIT:-${RAILWAY_DEPLOYMENT_ID:-dev}}}}}"
+# Prefer git SHAs shared by web + worker. Never fall back to
+# RAILWAY_DEPLOYMENT_ID here: that id differs per Railway service, so web
+# would pin payload.dispatch_revision to a value the worker never claims
+# (claim RPC returns empty forever). Without a git SHA, use "dev" so the
+# revision filter is open (see persistence.pipeline_jobs and worker claim).
+export MORPHEUSWIRE_BUILD_REVISION="${MORPHEUSWIRE_BUILD_REVISION:-${RAILWAY_GIT_COMMIT_SHA:-${GIT_COMMIT_SHA:-${SOURCE_COMMIT:-dev}}}}"
 export SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY="${SUPABASE_SCAFFOLD_HYDRATE_CONCURRENCY:-4}"
 export SUPABASE_HYDRATE_CONCURRENCY="${SUPABASE_HYDRATE_CONCURRENCY:-8}"
 mkdir -p "${MORPHEUSWIRE_PROJECTS_ROOT}" "${MORPHEUSWIRE_LOG_DIR}" /data/tmp
@@ -164,6 +169,13 @@ if [[ "${ROLE}" == "worker" ]]; then
       export MORPHEUSWIRE_WORKER_HEALTH_PORT="${PORT}"
     else
       export MORPHEUSWIRE_WORKER_HEALTH_PORT="8080"
+      # Railway routes the healthcheck to $PORT. When PORT == SW_PORT (the
+      # image default 8000), the platform probes the loopback sidecar — which
+      # 503s whenever Supabase or the internal secret is degraded — instead of
+      # the worker health server on 8080, producing a silent restart loop.
+      # Set PORT=8080 on the worker service.
+      log_jsonl warning worker_health_port_collision \
+        "PORT (${PORT:-unset}) equals SW_PORT (${SW_PORT}); worker health falls back to 8080 but the platform healthcheck will probe the sidecar on ${SW_PORT}. Set PORT=8080 on the worker service."
     fi
   fi
 

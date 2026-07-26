@@ -87,7 +87,7 @@ def _phase_5_world_lock_check(context: Phase5FramesContext) -> None:
 def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -> None:
     """Run Phase 5 final frame generation and post-generation reporting."""
     context.log_header("PHASE 5 -- Final Frame Generation")
-    context.emit_substage(phase=5, stage="5", label="Generating spatial camera frames")
+    context.emit_substage(phase=5, stage="5", label="Rendering authored frame images")
     timer = context.timer_factory()
     context.phase_timers["phase_5"] = timer
     base = context.project_dir
@@ -157,7 +157,7 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        "(cam POV previs first, then cast/prop/location; prior frame last when enabled)..."
+        "(cam POV previs first, then location/cast/prop; prior frame last when enabled)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")

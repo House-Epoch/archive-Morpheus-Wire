@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any
 
@@ -165,26 +166,57 @@ def test_bridge_create_project_rejects_blank_name(tmp_path: Path) -> None:
         raise AssertionError("blank project names should be rejected")
 
 
-def test_bridge_create_project_rejects_comic_scope_while_coming_soon(tmp_path: Path) -> None:
-    deps = _deps(tmp_path, {})
+def test_bridge_normalize_project_scopes_accepts_comic_and_coerces_unknowns() -> None:
+    normalize = gateway_bridge_projects.normalize_project_scopes
+
+    assert normalize([], "comic") == ["comic"]
+    assert normalize(["comic", "film"], "film") == ["comic", "film"]
+    assert normalize(["Film", "film", " TRAILER "], "film") == ["film", "trailer"]
+    assert normalize(["musical"], "unknown") == ["film"]
+    assert normalize([], "") == ["film"]
+
+
+def test_bridge_create_project_accepts_comic_and_forwards_scopes(tmp_path: Path) -> None:
+    script = tmp_path / "scripts" / "create_project.py"
+    script.parent.mkdir(parents=True)
+    # Stand-in for the real create-project subprocess: records its argv.
+    script.write_text(
+        "import json, pathlib, sys\n"
+        "pathlib.Path(sys.argv[0]).with_name('argv.json').write_text(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    summary = {
+        "name": "Comic project",
+        "description": "",
+        "status": "created",
+        "progress": 0,
+        "coverSummary": None,
+        "coverImageUrl": None,
+        "currentGate": None,
+    }
+    deps = _deps(
+        tmp_path,
+        {},
+        build_project_summary_scoped=lambda *_args, **_kwargs: dict(summary),
+    )
     payload = gateway_bridge_projects.BridgeCreateProjectRequest(
         name="Comic project",
-        projectScope="comic",
+        projectScopes=["comic", "film"],
     )
 
-    try:
-        asyncio.run(
-            gateway_bridge_projects.bridge_create_project(
-                payload,
-                object(),
-                deps=deps,
-            )
+    result = asyncio.run(
+        gateway_bridge_projects.bridge_create_project(
+            payload,
+            object(),
+            deps=deps,
         )
-    except HTTPException as exc:
-        assert exc.status_code == 400
-        assert exc.detail == "Comic projects are coming soon."
-    else:
-        raise AssertionError("comic projects should remain unavailable")
+    )
+
+    assert result["name"] == "Comic project"
+    argv = json.loads(script.with_name("argv.json").read_text(encoding="utf-8"))
+    index = argv.index("--scopes")
+    assert argv[index + 1 : index + 3] == ["comic", "film"]
+    assert "--project-scope" not in argv
 
 
 def test_bridge_update_project_patches_allowed_name(tmp_path: Path) -> None:
@@ -311,6 +343,90 @@ def test_bridge_list_projects_does_not_touch_unchanged_rows(tmp_path: Path) -> N
 
     assert result["total"] == 1
     assert "touches" not in calls
+
+
+def test_bridge_list_projects_prefers_row_checkpoint_over_stale_replica(tmp_path: Path) -> None:
+    """A web pod whose replica trails the worker must not report the old phase.
+
+    Live incident: the dashboard showed generating_assets / 30% for ~10h while
+    user_projects already carried entity_review / 42% (written by the worker
+    pod). The disk derivation below is that pod's stale replica; the row is the
+    authoritative checkpoint, so the response must follow the row.
+    """
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    row = {
+        "id": "project_1",
+        "name": "Project One",
+        "status": "entity_review",
+        "progress": 42,
+        "current_gate": "entities",
+    }
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(_owner_user_id: str, _project_id: str, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "generating_assets",
+            "progress": 30,
+            "currentGate": None,
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert summary["status"] == "entity_review"
+    assert summary["progress"] == 42
+    assert summary["currentGate"] == "entities"
+
+
+def test_bridge_list_projects_keeps_replica_when_it_leads_the_row(tmp_path: Path) -> None:
+    """The override is one-directional: a fresher replica still wins, so a
+    lagging row cannot drag a project's visible progress backwards."""
+    calls: dict[str, Any] = {}
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "project_manifest.json").write_text("{}", encoding="utf-8")
+
+    row = {"id": "project_1", "name": "Project One", "status": "onboarding", "progress": 2}
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [row]
+
+    def build_project_summary_scoped(_owner_user_id: str, _project_id: str, **_kwargs: Any):
+        return {
+            "id": "project_1",
+            "name": "Project One",
+            "status": "skeleton_review",
+            "progress": 20,
+            "currentGate": "skeleton",
+        }
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        build_project_summary_scoped=build_project_summary_scoped,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    summary = result["items"][0]
+    assert summary["status"] == "skeleton_review"
+    assert summary["progress"] == 20
 
 
 def test_bridge_list_projects_bounds_hydration_concurrency(tmp_path: Path) -> None:

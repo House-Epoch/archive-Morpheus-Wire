@@ -205,7 +205,12 @@ export function HomeScreen() {
       );
     } catch (err) {
       console.error('cover regenerate failed:', err);
-      setActionError('Could not regenerate project cover.');
+      // The gateway refuses cover generation until reference media exists and
+      // explains why (409). Show that reason instead of a generic failure —
+      // "progress the project further" is actionable, "could not regenerate"
+      // just looks broken.
+      const detail = err instanceof Error ? err.message.trim() : '';
+      setActionError(detail || 'Could not regenerate project cover.');
     } finally {
       setRegeneratingCoverId(null);
     }
@@ -414,7 +419,9 @@ export function HomeScreen() {
         // redundant and often skipped.
         description: '',
         creativityLevel: 'balanced',
-        projectScope: 'film',
+        // No scope here: the onboarding wizard's scope step is the authority
+        // and submits the full projectScopes multi-select; the backend
+        // defaults new projects to film until then.
         beatBudget: 'auto',
         mediaStyle: 'live_clear',
       });
@@ -422,19 +429,31 @@ export function HomeScreen() {
         setActionError('Project creation returned no project. Restart Morpheus and try again.');
         return;
       }
-      const selected = await bridgeService.selectProject(created.id);
-      if (!selected) {
-        setActionError('Project runtime failed to start. Check the deployment logs and try again.');
-        return;
-      }
+      // Project row exists — surface it immediately and close the modal so a
+      // slow sidecar select cannot leave "Creating…" stuck while the card is
+      // already visible in the list (live 2026-07-23 Railway validation).
       rememberProject(created);
       setProjectListPage(0);
       setProjectListTotal((total) => total + 1);
       setDisplayProjects((prev) => [created, ...prev.filter((project) => project.id !== created.id)]);
-      selectProject(created);
-      setCurrentView('onboarding');
       setShowNewProjectModal(false);
       setNewProjectName('');
+      setIsCreatingProject(false);
+
+      setOpeningProjectId(created.id);
+      try {
+        const selected = await bridgeService.selectProject(created.id);
+        if (!selected) {
+          setActionError(
+            'Project was created but the runtime failed to start. Open it from the list to retry.',
+          );
+          return;
+        }
+        selectProject(created);
+        setCurrentView('onboarding');
+      } finally {
+        setOpeningProjectId(null);
+      }
     } catch (error) {
       console.error('Failed to create Morpheus project:', error);
       setActionError(error instanceof Error ? error.message : 'Failed to create project.');

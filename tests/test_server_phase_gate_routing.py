@@ -28,91 +28,82 @@ def _approved() -> dict:
     }
 
 
-def test_reference_approval_routes_to_phase_4_when_manifest_phase_4_ready(tmp_path, monkeypatch) -> None:
-    (tmp_path / "creative_output").mkdir()
-    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
+# Routing no longer reads manifest phase rows. next_pipeline_target loads the
+# project's graph-v5 and delegates to ensemble_next_operation:
+#
+#   "Progression derives from the graph-v5 gate ladder + native artifact
+#    fields, never from manifest phase rows."
+#       -- web/sidecar_pipeline_gates.next_pipeline_target
+#
+# The three tests that used to live here drove routing purely from a synthetic
+# manifest with no graph on disk, so they asserted a contract that was
+# deliberately deleted. The ladder itself is covered against real graphs in
+# tests/test_workspace_progress_v5.py and tests/test_video_gate.py; what is
+# worth pinning HERE is the delegation itself.
+
+
+def test_routing_ignores_manifest_phase_rows_without_a_graph(tmp_path, monkeypatch) -> None:
+    """A complete-looking manifest routes nowhere on its own."""
     monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
+    monkeypatch.setattr(server, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(server, "_phase_complete", lambda _m, _n: True)
+
+    assert server._next_pipeline_target(_manifest("complete"), _approved()) is None
+
+
+def test_routing_delegates_to_the_graph_v5_ladder(tmp_path, monkeypatch) -> None:
+    """The manifest is inert; the graph decides."""
+    import web.sidecar_pipeline_gates as gates
+
+    monkeypatch.setattr(server, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(gates, "load_graph_v5", lambda _dir: {"schema_version": 5})
     monkeypatch.setattr(
-        server,
-        "_phase_complete",
-        lambda _manifest, phase_number: phase_number in {1, 2, 3},
+        "web.workspace_progress_v5.ensemble_next_operation",
+        lambda _graph, _approvals, renders_video=True: ("reference_build", 4),
     )
 
-    assert server._next_pipeline_target(_manifest("ready"), _approved()) == (
-        "reference_build",
-        4,
-    )
+    assert server._next_pipeline_target(_manifest("pending"), {}) == ("reference_build", 4)
 
 
-def test_reference_approval_heals_phase_4_manifest_when_artifacts_are_complete(tmp_path, monkeypatch) -> None:
-    (tmp_path / "creative_output").mkdir()
-    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
-    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
-    monkeypatch.setattr(
-        server,
-        "_phase_complete",
-        lambda _manifest, phase_number: phase_number in {1, 2, 3, 4},
-    )
-
-    assert server._next_pipeline_target(_manifest("ready"), _approved()) == (
-        "reference_build",
-        4,
-    )
-
-
-def test_reference_approval_routes_to_phase_5_after_phase_4_is_complete(tmp_path, monkeypatch) -> None:
-    (tmp_path / "creative_output").mkdir()
-    (tmp_path / "creative_output" / "outline_skeleton.md").touch()
-    monkeypatch.setattr(server, "_default_project_dir", lambda: tmp_path)
-    monkeypatch.setattr(
-        server,
-        "_phase_complete",
-        lambda _manifest, phase_number: phase_number in {0, 1, 2, 3, 4},
-    )
-
-    assert server._next_pipeline_target(_manifest("complete"), _approved()) == (
-        "frame_generation",
-        5,
-    )
-
-
-def test_reference_build_command_runs_resume_through_phase_4(monkeypatch) -> None:
+def _bind_project(monkeypatch, tmp_path):
+    """build_pipeline_job_command is project-scoped: it reads the onboarding
+    config to derive the phase-6 per-scope ladder, so it needs a real dir."""
+    project = tmp_path / "project-test"
+    (project / "source_files").mkdir(parents=True, exist_ok=True)
+    (project / "source_files" / "onboarding_config.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
-    monkeypatch.setattr(server, "_optional_current_project_dir", lambda: None)
+    monkeypatch.setattr(server, "_current_project_dir", lambda: project)
+    return project
+
+
+def test_reference_build_command_targets_phase_4(monkeypatch, tmp_path) -> None:
+    _bind_project(monkeypatch, tmp_path)
 
     command = server._build_pipeline_job_command(4)
 
-    assert command[1] == str(server.ORCHESTRATOR_PATH)
-    assert "--resume" in command
-    assert "--through-phase" in command
-    assert command[command.index("--through-phase") + 1] == "4"
-    assert "--phase" not in command
+    assert command[1:3] == ["-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--target-phase") + 1] == "4"
+    assert "--skeleton-only" not in command
 
 
-def test_preproduction_build_command_runs_resume_through_phase_3(monkeypatch) -> None:
-    monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
-    monkeypatch.setattr(server, "_optional_current_project_dir", lambda: None)
+def test_preproduction_build_command_targets_phase_3(monkeypatch, tmp_path) -> None:
+    _bind_project(monkeypatch, tmp_path)
 
     command = server._build_pipeline_job_command(3)
 
-    assert command[1] == str(server.ORCHESTRATOR_PATH)
-    assert "--resume" in command
-    assert "--through-phase" in command
-    assert command[command.index("--through-phase") + 1] == "3"
-    assert "--phase" not in command
+    assert command[1:3] == ["-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--target-phase") + 1] == "3"
+    assert "--skeleton-only" not in command
 
 
-def test_skeleton_build_command_runs_phase_1_directly(monkeypatch) -> None:
-    monkeypatch.setattr(server, "_current_project_id", lambda: "project-test")
-    monkeypatch.setattr(server, "_optional_current_project_dir", lambda: None)
+def test_skeleton_build_command_targets_phase_1_with_skeleton_only(monkeypatch, tmp_path) -> None:
+    _bind_project(monkeypatch, tmp_path)
 
     command = server._build_pipeline_job_command(1, skeleton_only=True)
 
-    assert command[1] == str(server.ORCHESTRATOR_PATH)
-    assert "--phase" in command
-    assert command[command.index("--phase") + 1] == "1"
+    assert command[1:3] == ["-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--target-phase") + 1] == "1"
     assert "--skeleton-only" in command
-    assert "--resume" not in command
 
 
 def test_default_worker_origin_is_hermetic_v2(monkeypatch) -> None:

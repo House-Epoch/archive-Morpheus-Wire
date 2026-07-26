@@ -691,11 +691,12 @@ class ReferenceImageCollector:
         """
         try:
             from pipeline.graph.directional_bridge import render_frame_blocking
-            from pipeline.manifest_language import load_scene_identity_sidecar
 
-            registry = load_scene_identity_sidecar(self.project_dir) or None
+            # The legacy scene_identity.json registry (written only by the
+            # retired manifest phases) no longer exists; blocking renders are
+            # produced without the named-subject color registry.
             rendered = render_frame_blocking(
-                self.graph, frame_id, self.project_dir, registry=registry
+                self.graph, frame_id, self.project_dir, registry=None
             )
         except Exception:  # noqa: BLE001 - calculator render never breaks resolution
             rendered = {}

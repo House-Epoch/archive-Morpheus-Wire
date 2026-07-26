@@ -8,6 +8,7 @@ export interface BridgeProjectSummary {
   lastOpenedAt?: string | null;
   creativityLevel: 'strict' | 'balanced' | 'creative';
   projectScope?: 'film' | 'comic' | 'trailer';
+  projectScopes?: ('film' | 'comic' | 'trailer')[];
   beatBudget?: 'auto' | number;
   generationMode: 'guided' | 'assisted' | 'open';
   progress: number;
@@ -19,7 +20,9 @@ export interface BridgeCreateProjectRequest {
   name: string;
   description?: string;
   creativityLevel?: 'strict' | 'balanced' | 'creative';
+  // Legacy single-scope mirror; projectScopes wins on the backend when present.
   projectScope?: 'film' | 'comic' | 'trailer';
+  projectScopes?: ('film' | 'comic' | 'trailer')[];
   beatBudget?: 'auto' | number;
   mediaStyle?: string;
   seedFile?: string;

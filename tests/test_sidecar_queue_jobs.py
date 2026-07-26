@@ -12,6 +12,7 @@ from web.sidecar_queue_jobs import (
     clear_queue_invalidations_covered_by_completion,
     completed_queue_job_covers_dirty_state,
     failed_queue_job,
+    queue_job_is_unclaimed,
     queue_job_stop_phase_and_approvals,
 )
 
@@ -197,6 +198,88 @@ async def test_cancel_queue_job_marks_cancel_requested_and_invalidates(tmp_path:
         }
     ]
     assert logs[0][0][:2] == ("Queue", "Cancellation requested for pipeline job")
+
+
+@pytest.mark.asyncio
+async def test_cancel_queue_job_finalizes_unclaimed_queued_row(tmp_path: Path) -> None:
+    # An unclaimed queued row has no worker that will ever observe the cancel
+    # flag, so parking it in `cancel_requested` wedges the job key forever.
+    persistence = FakePipelineJobsPersistence()
+    job = {
+        "project_id": "project_1",
+        "job_key": "video_generation",
+        "status": "queued",
+        "progress": 0,
+        "active_phase": 0,
+        "target_phase": 6,
+        "payload": {"worker_origin": "deploy"},
+        "result": {},
+        "worker_name": None,
+        "claimed_by": None,
+    }
+
+    await cancel_queue_job(
+        job,
+        project_id="project_1",
+        project_dir=tmp_path,
+        persistence=persistence,
+        requester={"id": "user_1", "email": "user@example.com"},
+        mark_pipeline_invalidation=lambda *args, **kwargs: None,
+        log=lambda *args, **kwargs: None,
+    )
+
+    update = persistence.updates[0]
+    assert update["status"] == "error"
+    assert update["cancel_requested"] is True
+    assert update["message"] == "Stopped by user"
+    assert update["payload"]["cancel_finalized_reason"] == "unclaimed_queued_cancel"
+    assert update["payload"]["cancelled_by"] == "user@example.com"
+    assert update["payload"]["worker_origin"] == "deploy"
+
+
+@pytest.mark.asyncio
+async def test_cancel_queue_job_finalizes_queued_row_with_stale_worker_name(tmp_path: Path) -> None:
+    # A requeue can leave the prior claimant stamped on a `queued` row. There
+    # is still no live subprocess, so it must finalize rather than park in
+    # `cancel_requested` with nobody to drain it.
+    persistence = FakePipelineJobsPersistence()
+    job = {
+        "project_id": "project_1",
+        "job_key": "frame_generation",
+        "status": "queued",
+        "progress": 0,
+        "target_phase": 5,
+        "payload": {"worker_origin": "deploy"},
+        "result": {},
+        "worker_name": "worker-1",
+        "claimed_by": "worker-1",
+    }
+
+    await cancel_queue_job(
+        job,
+        project_id="project_1",
+        project_dir=tmp_path,
+        persistence=persistence,
+        requester={"id": "user_1", "email": "user@example.com"},
+        mark_pipeline_invalidation=lambda *args, **kwargs: None,
+        log=lambda *args, **kwargs: None,
+    )
+
+    update = persistence.updates[0]
+    assert update["status"] == "error"
+    assert update["cancel_requested"] is True
+    assert update["payload"]["cancel_finalized_reason"] == "unclaimed_queued_cancel"
+
+
+def test_queue_job_is_unclaimed_for_every_queued_row() -> None:
+    assert queue_job_is_unclaimed({"status": "queued"}) is True
+    assert queue_job_is_unclaimed({"status": "queued", "worker_name": ""}) is True
+    # A stale worker_name left behind by a requeue does not mean a live
+    # subprocess: `queued` is only reachable with the claim released.
+    assert queue_job_is_unclaimed({"status": "queued", "worker_name": "worker-1"}) is True
+    assert queue_job_is_unclaimed({"status": "queued", "claimed_by": "worker-1"}) is True
+    assert queue_job_is_unclaimed({"status": "running"}) is False
+    assert queue_job_is_unclaimed({"status": "cancel_requested"}) is False
 
 
 def test_queue_job_stop_phase_and_approvals_preserves_phase_mapping() -> None:

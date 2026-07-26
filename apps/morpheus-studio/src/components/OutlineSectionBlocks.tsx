@@ -127,15 +127,33 @@ function renderItem(
   const beatShotDescription = textValue(item.shotDescription);
   const beatDescription =
     beatShotDescription ||
-    textValue(item.description) ||
-    textValue(item.camera);
+    textValue(item.description);
+  // Prefer structured dialogueLines; free-text item.dialogue is often a
+  // collapsed copy of the first structured line and would double-paint.
+  const structuredDialogue = Array.isArray(item.dialogueLines)
+    ? (item.dialogueLines as Array<Record<string, unknown>>)
+        .map((line) => {
+          const speaker = textValue(line.speaker) || textValue(line.character);
+          const text =
+            textValue(line.line) || textValue(line.text) || textValue(line.dialogue);
+          if (!text) return '';
+          return [speaker, text].filter(Boolean).join(': ');
+        })
+        .filter(Boolean)
+        // de-dupe speaker:text within the beat card
+        .filter((value, index, all) => all.findIndex((other) => other.toLowerCase() === value.toLowerCase()) === index)
+        .join(' ')
+    : '';
   const beatDialogue =
+    structuredDialogue ||
     fullDialogueForOutlineItem(item, dialogueBlocks, storyboardFrames, timelineFrames) ||
-    textValue(item.dialogue);
+    (Array.isArray(item.dialogueLines) && item.dialogueLines.length > 0
+      ? ''
+      : textValue(item.dialogue));
   const beatShotTypeTag = textValue(item.shotTypeTag);
   const beatShot = beatShotTypeTag && beatShotTypeTag !== beatShotDescription
     ? beatShotTypeTag
-    : textValue(item.camera);
+    : '';
   const beatInlineText = beatDescription || beatShot;
   const beatLocation = textValue(item.locationId);
   const beatCast = textValue(item.cast);
@@ -176,7 +194,7 @@ function renderItem(
         <div className="outline-section-frame-strip">
           {frames.slice(0, 12).map((frame, frameIndex) => (
             <span key={`${title}-frame-${frameIndex}`}>
-              F{textValue(frame.localFrame) || frameIndex + 1}: {textValue(frame.camera) || 'camera'} {textValue(frame.shotTypeTag)}
+              F{textValue(frame.localFrame) || frameIndex + 1}: {textValue(frame.description) || textValue(frame.shotDescription) || textValue(frame.shotTypeTag)}
             </span>
           ))}
         </div>

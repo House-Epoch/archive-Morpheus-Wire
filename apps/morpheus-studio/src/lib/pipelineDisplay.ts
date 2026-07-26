@@ -1,4 +1,4 @@
-import type { ProjectStatus } from '../types';
+import type { ProjectStatus, WorkerSubProgress } from '../types';
 
 export type WorkflowGate = 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video';
 
@@ -7,14 +7,16 @@ export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
   onboarding: 'Project Setup',
   skeleton_review: 'Outline Approval',
   generating_assets: 'Outline & Spatial Scene Plan',
-  entity_review: 'Entity Approval',
+  entity_review: 'Reference Upload',
   generating_references: 'Rendering Entity References',
   reference_review: 'Reference Approval',
   generating_script: 'Writing Script',
   script_review: 'Script Approval',
-  generating_frames: 'Generating Spatial Camera Frames',
+  generating_frames: 'Rendering Story Atom Frame Images',
   timeline_review: 'Timeline Approval',
   generating_video: 'Rendering Film Clips',
+  video_review: 'Video Approval',
+  generating_export: 'Assembling Deliverables',
   complete: 'Complete',
 };
 
@@ -24,11 +26,12 @@ export const GENERATING_PROJECT_STATUSES: readonly ProjectStatus[] = [
   'generating_script',
   'generating_frames',
   'generating_video',
+  'generating_export',
 ];
 
 export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
   skeleton: 'Outline Approval',
-  entity_review: 'Entity Approval',
+  entity_review: 'Reference Upload',
   references: 'Reference Approval',
   script: 'Script Approval',
   timeline: 'Timeline Approval',
@@ -36,11 +39,13 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
 };
 
 export const PIPELINE_WORKER_NAMES = {
-  creativeOutline: 'Outline Generation',
+  /** Story Atom stages 1–4 (world → story → enrich → scenes). */
+  creativeOutline: 'Atom Outline',
+  atomOutline: 'Atom Outline',
   creativeBuild: 'Spatial Scene Plan',
   referencePopulate: 'Entity Reference Rendering',
   scriptAuthoring: 'Script Authoring',
-  frameGeneration: 'Spatial Camera Frames',
+  frameGeneration: 'Story Atom Frame Images',
   videoGeneration: 'Film Render',
 } as const;
 
@@ -63,11 +68,15 @@ export function pipelineOperationCopy(value: string | null | undefined): string 
     .replace(/Running spatial scene plan/gi, 'Building spatial scene plan')
     .replace(/Running Stage 2/gi, 'Building the spatial scene plan')
     .replace(/Building the shot list/gi, 'Solving the spatial scene graph')
-    .replace(/Drafting the story outline/gi, 'Drafting the scene outline')
+    .replace(/Drafting the story outline/gi, 'Running Story Atom outline (world → story → enrich → scenes)')
+    .replace(/Drafting the scene outline/gi, 'Running Story Atom outline (world → story → enrich → scenes)')
+    .replace(/Outline Generation/g, 'Atom Outline')
+    .replace(/Creative Outline/g, 'Atom Outline')
+    .replace(/skeleton_generation/g, 'atom_outline')
     .replace(/Reference Image Populate/g, 'Entity Reference Rendering')
     .replace(/reference image populate/gi, 'entity reference rendering')
-    .replace(/Frame Generation/g, 'Spatial Camera Frames')
-    .replace(/frame generation/gi, 'spatial camera frame generation')
+    .replace(/Frame Generation/g, 'Story Atom Frame Images')
+    .replace(/frame generation/gi, 'Story Atom frame image rendering')
     .replace(/Video Generation/g, 'Film Render')
     .replace(/video generation/gi, 'film rendering');
 }
@@ -83,18 +92,441 @@ export function continueTitleForGate(gate: WorkflowGate): string {
 export function continueButtonLabelForGate(gate: WorkflowGate): string {
   switch (gate) {
     case 'skeleton':
-      return 'Build Spatial Scene Plan';
+      return 'Approve';
     case 'entity_review':
-      return 'Render Entity References';
+      return 'Approve';
     case 'references':
-      return 'Write Script';
+      return 'Approve';
     case 'script':
-      return 'Generate Spatial Camera Frames';
+      return 'Approve';
     case 'timeline':
-      return 'Render Film';
+      return 'Approve';
     case 'video':
-      return 'Export Film';
+      return 'Approve';
     default:
       return 'Continue';
   }
+}
+
+/** Five creative waves shown on the nav ProgressButton. */
+export type ProgressWave = 'outlining' | 'casting' | 'scripting' | 'framing' | 'produce';
+
+export type ProgressButtonMode = 'progress' | 'approve' | 'export' | 'retry';
+
+/**
+ * Transport control for long media stages (frame images + film clips).
+ * Icon reflects current state: play head while actioning, pause while stopped.
+ */
+export type ProgressTransport = 'playing' | 'paused' | null;
+
+export interface ProgressButtonViewState {
+  wave: ProgressWave;
+  mode: ProgressButtonMode;
+  /** 0–100 fill for gradient text reveal only (never paints the chrome). */
+  fillPercent: number;
+  /**
+   * True when work is in flight but the backend has not reported any
+   * progress yet. The fill stays at the measured 0 — callers render an
+   * indeterminate "waiting" treatment instead of inventing a percentage.
+   */
+  indeterminate: boolean;
+  label: string;
+  /**
+   * Frame/video stages only. Null for outline/cast/script (no pause control).
+   * - playing: generation is actioning (show play head)
+   * - paused: user stopped the stage (show pause icon; click resumes)
+   */
+  transport: ProgressTransport;
+  /**
+   * Approve mode only: the gate is open, but a non-blocking item failed on
+   * the way (e.g. one cast age variant returned empty output while every
+   * reference still stamped). Approving is still the right primary action;
+   * callers surface this in title/aria copy so the failure is not hidden.
+   */
+  hadFailure?: boolean;
+}
+
+/** Frame stills + film clip stages support pause/resume on ProgressButton. */
+export function isFrameOrVideoStage(status?: string | null): boolean {
+  const s = String(status || '').trim().toLowerCase();
+  return s === 'generating_frames' || s === 'generating_video';
+}
+
+const WAVE_LABEL: Record<ProgressWave, string> = {
+  outlining: 'outlining',
+  casting: 'casting',
+  scripting: 'scripting',
+  framing: 'framing',
+  produce: 'produce',
+};
+
+/** Approximate wall-clock wait shown while scripting (beats LLM pass). */
+export type ScriptWaitMinutes = 10 | 30;
+
+/**
+ * Heuristic project-size band for scripting wait copy.
+ *
+ * Small/medium packs land near ~10 min; large entity/scene/beat packs near ~30 min.
+ * Purely presentational — the worker stuck threshold should stay ≥ the large band.
+ */
+export function scriptWaitMinutesForProjectSize(input: {
+  castCount?: number | null;
+  locationCount?: number | null;
+  propCount?: number | null;
+  sceneCount?: number | null;
+  beatBudget?: number | string | null;
+}): ScriptWaitMinutes {
+  const cast = Math.max(0, Number(input.castCount) || 0);
+  const locations = Math.max(0, Number(input.locationCount) || 0);
+  const props = Math.max(0, Number(input.propCount) || 0);
+  const scenes = Math.max(0, Number(input.sceneCount) || 0);
+  const rawBeats = input.beatBudget;
+  const beats =
+    typeof rawBeats === 'number'
+      ? rawBeats
+      : typeof rawBeats === 'string' && rawBeats.trim() && rawBeats.trim().toLowerCase() !== 'auto'
+        ? Number(rawBeats)
+        : 0;
+  const entities = cast + locations + props;
+  // Large: many entities, many scenes, or a high explicit beat budget.
+  if (entities >= 18 || scenes >= 10 || (Number.isFinite(beats) && beats >= 16)) {
+    return 30;
+  }
+  return 10;
+}
+
+export function scriptWaitLabel(minutes: ScriptWaitMinutes): string {
+  return `~${minutes}min wait`;
+}
+
+/** Atom outline pass wall-clock band shown on ProgressButton + Outline tab. */
+export const OUTLINE_WAIT_MINUTES = 5 as const;
+
+export function outlineWaitLabel(minutes: number = OUTLINE_WAIT_MINUTES): string {
+  return `~${minutes}min wait`;
+}
+
+/**
+ * True while the atom-outline job is in flight (or about to start) and the
+ * Outline tab should stay empty. Skeleton review and later statuses own the
+ * committed scene cards.
+ */
+export function isOutlineJobPending(status?: string | null): boolean {
+  const s = String(status || '').trim().toLowerCase();
+  return s === 'generating_assets' || s === 'onboarding' || s === 'draft' || s === '';
+}
+
+/**
+ * Map project status → creative wave for the ProgressButton.
+ *
+ * outlining  → atom outline / skeleton gate
+ * casting    → entity + reference work
+ * scripting  → script authoring
+ * framing    → Story Atom frame images
+ * produce    → film render / export
+ */
+export function progressWaveForStatus(
+  status?: string | null,
+  activeTargetPhase?: number | null,
+): ProgressWave {
+  const s = String(status || '').trim().toLowerCase();
+  if (
+    s === 'generating_script' ||
+    s === 'script_review'
+  ) {
+    return 'scripting';
+  }
+  if (
+    s === 'generating_frames' ||
+    s === 'timeline_review'
+  ) {
+    return 'framing';
+  }
+  if (
+    s === 'generating_video' ||
+    s === 'complete' ||
+    s === 'video_review' ||
+    s === 'generating_export'
+  ) {
+    return 'produce';
+  }
+  if (
+    s === 'entity_review' ||
+    s === 'generating_references' ||
+    s === 'reference_review'
+  ) {
+    return 'casting';
+  }
+  // `generating_assets` is emitted at TWO different points of the gate ladder
+  // (web/workspace_progress_v5.ensemble_phase_status): once before any scene
+  // exists, while atom_outline runs, and again after the outline gate is
+  // approved while spatial is still building -- i.e. stage 2,
+  // preproduction_build. The status alone cannot tell them apart.
+  //
+  // Without the phase hint both collapse to 'outlining', so approving the
+  // outline gate flipped the button from "Approve outlining and continue"
+  // straight back to "Outlining in progress". Nothing was being redone -- the
+  // work had moved on to spatial + entity prep, and the ~1 minute wait is real
+  // preproduction_build time -- but it read as bouncing into a stage the user
+  // had just signed off, and because approve mode pins the fill to 100% the
+  // bar collapsed to the 30% band in the same instant.
+  //
+  // The active job's target phase is the discriminator: atom_outline runs at
+  // phase 1, preproduction_build at phase 3+. The northstar treats stage 2 as
+  // one unit (preproduction + refs, a single human wait at GATE references),
+  // so the post-approval span reads as 'casting' throughout.
+  if (s === 'generating_assets' && (activeTargetPhase ?? 0) >= 3) {
+    return 'casting';
+  }
+  // onboarding, draft, generating_assets (pre-outline), skeleton_review, default
+  return 'outlining';
+}
+
+export function isReviewStatus(status?: string | null): boolean {
+  const s = String(status || '').trim().toLowerCase();
+  return (
+    s === 'skeleton_review' ||
+    s === 'entity_review' ||
+    s === 'reference_review' ||
+    s === 'script_review' ||
+    s === 'timeline_review' ||
+    s === 'video_review'
+  );
+}
+
+function clampProgressPercent(value: number): number {
+  return Math.max(0, Math.min(100, value));
+}
+
+/**
+ * Prefer the higher of worker/project progress so a lagging project row
+ * cannot hide a live worker fill (and vice versa).
+ */
+export function measuredProgressPercent(input: {
+  projectProgress?: number | null;
+  workerProgress?: number | null;
+}): number {
+  const fromWorker =
+    input.workerProgress != null && Number.isFinite(input.workerProgress)
+      ? Number(input.workerProgress)
+      : null;
+  const fromProject =
+    input.projectProgress != null && Number.isFinite(input.projectProgress)
+      ? Number(input.projectProgress)
+      : null;
+  if (fromWorker != null && fromProject != null) {
+    return clampProgressPercent(Math.max(fromWorker, fromProject));
+  }
+  if (fromWorker != null) return clampProgressPercent(fromWorker);
+  if (fromProject != null) return clampProgressPercent(fromProject);
+  return 0;
+}
+
+/**
+ * subProgress kinds that carry a terminal-state sentinel instead of an
+ * enumerable counter. They must never render as "17/26" — WorkerActivity
+ * gives them their own affordance and the ProgressButton simply ignores them.
+ */
+const SUB_PROGRESS_SENTINEL_KINDS: ReadonlySet<string> = new Set([
+  'failure',
+  'paused',
+  'stalled',
+  'status_unavailable',
+]);
+
+/** Human label for each known subProgress kind. */
+export function subProgressKindLabel(kind: string): string {
+  switch (kind) {
+    case 'scenes_written': return 'scenes';
+    case 'frame_contracts': return 'frame contracts';
+    case 'reference_entities': return 'references';
+    case 'frames_composed': return 'frames';
+    case 'clips_rendered': return 'clips';
+    default: return kind.replace(/_/g, ' ');
+  }
+}
+
+/**
+ * Compact "~4m left" ETA for the narrow nav pill. WorkerActivity keeps the
+ * longer "~4m remaining" phrasing because its strip has room for it.
+ */
+export function formatEtaCompact(seconds: number): string | null {
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  if (seconds < 45) return `~${Math.max(1, Math.round(seconds))}s left`;
+  if (seconds < 90) return '~1m left';
+  // Round the total once, then split. Rounding the minute and hour parts
+  // independently overflows on the boundary ("~60m left", "~1h 60m left").
+  const totalMinutes = Math.round(seconds / 60);
+  if (totalMinutes < 60) return `~${totalMinutes}m left`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes > 0 ? `~${hours}h ${minutes}m left` : `~${hours}h left`;
+}
+
+/**
+ * Real backend progress detail for the ProgressButton.
+ *
+ * `counter` mirrors the enumerable {kind, done, expected} sub-counter
+ * ("17/26 frames"); `eta` is the worker's linear projection. Either is null
+ * when the backend has not populated that signal (older queue rows,
+ * non-enumerable phases) — callers fall back to the client-side wait band
+ * only in that case.
+ */
+export interface ProgressDetailLabels {
+  counter: string | null;
+  eta: string | null;
+}
+
+export function progressDetailLabels(input: {
+  subProgress?: WorkerSubProgress | null;
+  etaSeconds?: number | null;
+}): ProgressDetailLabels {
+  const sub = input.subProgress ?? null;
+  const kind = String(sub?.kind ?? '').trim();
+  const done = Number(sub?.done);
+  const expected = Number(sub?.expected);
+  const counter =
+    kind &&
+    !SUB_PROGRESS_SENTINEL_KINDS.has(kind) &&
+    Number.isFinite(done) &&
+    Number.isFinite(expected) &&
+    expected > 0
+      ? `${Math.max(0, Math.round(done))}/${Math.round(expected)} ${subProgressKindLabel(kind)}`
+      : null;
+  const rawEta = input.etaSeconds;
+  const eta =
+    rawEta != null && Number.isFinite(Number(rawEta)) ? formatEtaCompact(Number(rawEta)) : null;
+  return { counter, eta };
+}
+
+/**
+ * Resolve ProgressButton presentation from project + worker progress.
+ *
+ * - During generating_* / outlining startup: wave label fills L→R with
+ *   measured progress (animated theme-gradient over solid white text).
+ * - At *_review : solid approve (caller enables click when gate is ready).
+ * - On failure : solid retry in red (caller wires re-queue).
+ * - complete : produce / export.
+ */
+export function progressButtonState(input: {
+  status?: string | null;
+  projectProgress?: number | null;
+  workerProgress?: number | null;
+  canApprove?: boolean;
+  isExport?: boolean;
+  exportReady?: boolean;
+  /** Pipeline worker error or blocked ledger — surfaces RETRY. */
+  hasFailed?: boolean;
+  /**
+   * User-paused frame/video job. Only applied on generating_frames /
+   * generating_video so earlier waves stay non-interactive progress.
+   */
+  isPaused?: boolean;
+  /**
+   * True when any queue row is running/queued/idle/paused. Marks the button
+   * as indeterminate ("waiting") before the first progress report even if
+   * project.status has not flipped to generating_* yet (common on cold
+   * project-open right after onboarding submit).
+   */
+  hasActiveWorkers?: boolean;
+  /**
+   * target_phase of the job currently in flight. Disambiguates the two
+   * points at which the ladder emits `generating_assets`: atom_outline
+   * (phase 1) vs preproduction_build (phase 3+). Without it, approving
+   * the outline gate reads as bouncing back into outlining.
+   */
+  activeTargetPhase?: number | null;
+}): ProgressButtonViewState {
+  const status = String(input.status || '').trim().toLowerCase();
+  const wave = progressWaveForStatus(status, input.activeTargetPhase);
+  const measured = measuredProgressPercent({
+    projectProgress: input.projectProgress,
+    workerProgress: input.workerProgress,
+  });
+  const frameOrVideo = isFrameOrVideoStage(status);
+  const outliningStartup =
+    wave === 'outlining' &&
+    (isOutlineJobPending(status) || Boolean(input.hasActiveWorkers));
+  // Work is in flight but nothing has reported yet. The fill stays at the
+  // measured 0 — we never invent a percentage; the caller renders motion
+  // instead so the control still reads as "started".
+  const awaitingFirstReport =
+    measured <= 0 &&
+    (GENERATING_PROJECT_STATUSES.includes(status as ProjectStatus) ||
+      outliningStartup ||
+      Boolean(input.hasActiveWorkers));
+
+  // Failure wins over progress so the operator always has a recovery path --
+  // but NOT over an open gate. A phase can legitimately reach its review gate
+  // while a single non-blocking item failed: observed live on railway-dev
+  // 2026-07-24, where reference_build stamped every cast/prop/location and the
+  // project advanced to reference_review, yet one cast age variant came back
+  // empty_output. The button offered only "Retry failed project", so the sole
+  // action available was re-running a phase that had already satisfied its
+  // gate -- a dead end exactly where the user needs to move forward. When the
+  // gate is open, approve wins and the failure is surfaced in the label copy;
+  // per-job retry stays available in the worker strip.
+  const gateOpen = isReviewStatus(status) || Boolean(input.canApprove);
+  if (input.hasFailed && !gateOpen) {
+    return {
+      wave,
+      mode: 'retry',
+      fillPercent: 100,
+      indeterminate: false,
+      label: 'retry',
+      transport: null,
+    };
+  }
+
+  if (input.isExport || status === 'complete') {
+    return {
+      wave: 'produce',
+      mode: 'export',
+      fillPercent: 100,
+      indeterminate: false,
+      label: 'produce',
+      transport: null,
+    };
+  }
+
+  // Paused frame/video: stay on progress chrome (fill freezes) with pause icon.
+  // Do not flip to approve while the stage is intentionally stopped mid-run.
+  // A paused stage is not "waiting on a first report", so never indeterminate.
+  if (frameOrVideo && input.isPaused) {
+    return {
+      wave,
+      mode: 'progress',
+      fillPercent: measured,
+      indeterminate: false,
+      label: WAVE_LABEL[wave],
+      transport: 'paused',
+    };
+  }
+
+  if (gateOpen) {
+    return {
+      wave,
+      mode: 'approve',
+      fillPercent: 100,
+      indeterminate: false,
+      label: 'approve',
+      transport: null,
+      // The gate is open, so approving is the right primary action -- but a
+      // non-blocking item did fail, and hiding that would be worse than the
+      // dead end we just removed. The caller surfaces it in title/aria copy.
+      hadFailure: Boolean(input.hasFailed),
+    };
+  }
+
+  // Generating / transitional — solid white wave text fills with theme gradient L→R.
+  // The fill is exactly what the backend measured: 0 renders as 0.
+  return {
+    wave,
+    mode: 'progress',
+    fillPercent: measured,
+    indeterminate: awaitingFirstReport,
+    label: WAVE_LABEL[wave],
+    // Frame/video: play head while actioning. Other stages: no transport control.
+    transport: frameOrVideo ? 'playing' : null,
+  };
 }

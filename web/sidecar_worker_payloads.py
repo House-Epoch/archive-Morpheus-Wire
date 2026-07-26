@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -12,6 +14,40 @@ from fastapi import HTTPException
 
 DEPLOY_WORKER_ORIGIN_ALIASES = {"deploy", "deploy-hermetic-v2"}
 WORKER_HEALTH_TABLE = "worker_health_signals"
+
+# Global queue snapshot cache.
+#
+# The running/queued reads below are UNSCOPED full-table scans (no project_id
+# filter) used only to compute queue positions, and worker capacity is a
+# process-wide number whose source rows are themselves considered fresh for 90s
+# (MORPHEUSWIRE_WORKER_HEALTH_STALE_SECONDS). Every websocket client and every
+# /workers or /workspace poll re-issued all three, so N clients multiplied
+# identical global reads N-fold. Measured live on railway-dev 2026-07-24:
+# 8-14 pipeline_jobs reads/sec for two projects, which exhausted the Supabase
+# connection pool and took the whole web pod down.
+#
+# One short TTL plus single-flight coalescing makes this O(1) per TTL window
+# per process regardless of client count. Queue position is advisory display
+# data, so a few seconds of staleness is not user-visible.
+_QUEUE_SNAPSHOT_TTL_SECONDS = 3.0
+_queue_snapshot_lock: asyncio.Lock | None = None
+_queue_snapshot_value: tuple[list[dict[str, Any]], list[dict[str, Any]], int] | None = None
+_queue_snapshot_expires_at: float = 0.0
+
+
+def _get_queue_snapshot_lock() -> asyncio.Lock:
+    # Created lazily so the lock binds to the running loop, not import time.
+    global _queue_snapshot_lock
+    if _queue_snapshot_lock is None:
+        _queue_snapshot_lock = asyncio.Lock()
+    return _queue_snapshot_lock
+
+
+def reset_queue_snapshot_cache() -> None:
+    """Drop the cached global queue snapshot (tests and explicit invalidation)."""
+    global _queue_snapshot_value, _queue_snapshot_expires_at
+    _queue_snapshot_value = None
+    _queue_snapshot_expires_at = 0.0
 
 
 @dataclass(frozen=True)
@@ -27,19 +63,33 @@ class ProjectWorkerPayloadDependencies:
 
 
 def service_build_revision() -> str:
-    # Prefer git commit SHAs so web-stamped dispatch_revision matches the
-    # worker's WORKER_BUILD_REVISION. Never use RAILWAY_DEPLOYMENT_ID — it
-    # differs per service redeploy and caused claim→stale-release loops.
-    return (
-        str(
-            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
-            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-            or os.getenv("GIT_COMMIT_SHA")
-            or os.getenv("SOURCE_COMMIT")
-            or ""
-        ).strip()[:12]
-        or "dev"
-    )
+    """The revision web stamps onto dispatch_revision.
+
+    Delegates to the worker's own resolver so both sides of the queue can never
+    disagree. This used to be a separate implementation that took the first
+    non-empty env var, truncated to 12 and stamped it verbatim -- no SHA
+    validation, no lowercasing -- while the worker validated against
+    ^[0-9a-fA-F]{7,40}$ and fell back to "dev".
+
+    Two ways that diverged, both of which strand jobs:
+
+    * A non-SHA value (a Railway deployment ID is the obvious one) got stamped
+      by web as a CONCRETE revision while the worker reported "dev". Every
+      branch of claim_morpheuswire_pipeline_job requires
+      `normalized_worker_revision <> 'dev'` before it will match a concrete
+      row revision -- strict_queued, stale_queued_revision AND stale_running --
+      so the row becomes permanently unclaimable and no rescue branch can ever
+      fire. The Python-side check would have accepted it; the block is purely
+      in SQL, so the symptom is silence, not a release event.
+    * An uppercase-hex SHA stamped uppercase by web and lowercased by the
+      worker missed on equality, costing the 10-minute stale_queued_revision
+      rescue on every job.
+
+    One resolver removes the whole class.
+    """
+    from persistence.pipeline_jobs import _current_service_build_revision
+
+    return _current_service_build_revision()
 
 
 def resolve_worker_origin() -> str:
@@ -424,6 +474,78 @@ def supabase_job_to_worker_payload(
     }
 
 
+async def _global_queue_snapshot(
+    persistence: Any,
+    deps: ProjectWorkerPayloadDependencies,
+    *,
+    project_id: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+    """Origin-filtered running/queued rows + worker capacity, cached process-wide.
+
+    These three reads are project-independent, so they are fetched at most once
+    per `_QUEUE_SNAPSHOT_TTL_SECONDS` no matter how many websocket clients or
+    poll loops ask. The lock also gives single-flight behaviour: concurrent
+    callers arriving on a cold cache await one fetch instead of stampeding.
+    """
+    global _queue_snapshot_value, _queue_snapshot_expires_at
+
+    now = time.monotonic()
+    cached = _queue_snapshot_value
+    if cached is not None and now < _queue_snapshot_expires_at:
+        return cached
+
+    async with _get_queue_snapshot_lock():
+        # Re-check: a concurrent caller may have refreshed while we waited.
+        now = time.monotonic()
+        cached = _queue_snapshot_value
+        if cached is not None and now < _queue_snapshot_expires_at:
+            return cached
+
+        try:
+            running_rows = await persistence.select_rows(
+                deps.pipeline_jobs_table,
+                filters={
+                    "status": "eq.running",
+                    "select": "id,created_at,payload",
+                    "order": "created_at.asc",
+                    "limit": "200",
+                },
+            )
+            queued_rows = await persistence.select_rows(
+                deps.pipeline_jobs_table,
+                filters={
+                    "status": "eq.queued",
+                    "select": "id,created_at,payload",
+                    "order": "created_at.asc",
+                    "limit": "500",
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            deps.log_exception(
+                "SupabasePersistence",
+                "queue_position_lookup_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+            )
+            # Do NOT cache a failure: queue position degrades to unknown for
+            # this call, and the next caller retries. Caching [] here would
+            # pin every client to "no queue" for the whole TTL.
+            return [], [], await deps.current_worker_queue_capacity(persistence)
+
+        running_rows = [
+            row for row in running_rows if deps.queue_job_matches_current_worker_origin(row)
+        ]
+        queued_rows = [
+            row for row in queued_rows if deps.queue_job_matches_current_worker_origin(row)
+        ]
+        worker_capacity = await deps.current_worker_queue_capacity(persistence)
+
+        _queue_snapshot_value = (running_rows, queued_rows, worker_capacity)
+        _queue_snapshot_expires_at = time.monotonic() + _QUEUE_SNAPSHOT_TTL_SECONDS
+        return _queue_snapshot_value
+
+
 async def project_workers_payload_async(
     project_id: str,
     *,
@@ -482,39 +604,9 @@ async def project_workers_payload_async(
             for row in terminal_rows
         ]
 
-    try:
-        running_rows = await persistence.select_rows(
-            deps.pipeline_jobs_table,
-            filters={
-                "status": "eq.running",
-                "select": "id,created_at,payload",
-                "order": "created_at.asc",
-                "limit": "200",
-            },
-        )
-        queued_rows = await persistence.select_rows(
-            deps.pipeline_jobs_table,
-            filters={
-                "status": "eq.queued",
-                "select": "id,created_at,payload",
-                "order": "created_at.asc",
-                "limit": "500",
-            },
-        )
-    except Exception as exc:  # noqa: BLE001
-        deps.log_exception(
-            "SupabasePersistence",
-            "queue_position_lookup_failed",
-            exc,
-            level=logging.WARNING,
-            project_id=project_id,
-        )
-        running_rows = []
-        queued_rows = []
-
-    running_rows = [row for row in running_rows if deps.queue_job_matches_current_worker_origin(row)]
-    queued_rows = [row for row in queued_rows if deps.queue_job_matches_current_worker_origin(row)]
-    worker_capacity = await deps.current_worker_queue_capacity(persistence)
+    running_rows, queued_rows, worker_capacity = await _global_queue_snapshot(
+        persistence, deps, project_id=project_id
+    )
     queue_positions = compute_queue_positions(
         running_rows,
         queued_rows,

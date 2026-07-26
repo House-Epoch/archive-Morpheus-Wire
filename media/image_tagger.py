@@ -20,6 +20,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from media.paths import (
+    cast_age_identity_path,
     cast_composites_dir,
     cast_variant_path,
     cast_variants_dir,
@@ -61,6 +62,8 @@ TAGGED_DIRS = {
     cast_composites_dir(): "cast",
     cast_variants_dir(): "cast_variant",
     location_primary_dir(): "location",
+    # Dissected camera-facing cells (six-dir / spectrum) used by frame refs.
+    "locations/variants": "location_variant",
     prop_generated_dir(): "prop",
     prop_variants_dir(): "prop_variant",
     "assets/active/mood": "mood",
@@ -278,10 +281,10 @@ def tag_image(
 # Label resolution from filename and project data
 # ---------------------------------------------------------------------------
 
-# Cache the graph-derived label map keyed by graph path, invalidated on mtime
-# change. Building it walks the whole narrative graph, so we avoid re-reading
-# it for every image in a batch run.
-_GRAPH_LABEL_CACHE: dict[str, tuple[float, dict[str, str]]] = {}
+# Cache the graph-derived label map keyed by project dir, invalidated when any
+# narrative-graph file mtime changes. Building it walks the whole graph, so we
+# avoid re-reading it for every image in a batch run.
+_GRAPH_LABEL_CACHE: dict[str, tuple[object, dict[str, str]]] = {}
 
 
 def _humanize_tag(tag: str) -> str:
@@ -294,83 +297,291 @@ def _norm_rel(path_value: str) -> str:
     return str(path_value or "").replace("\\", "/").lstrip("/")
 
 
-def _build_graph_label_map(project_dir: Path) -> dict[str, str]:
-    """Map project-relative media paths to labels for state variants and sublocations.
+def _entity_display_name(node: dict, *id_keys: str, fallback: str = "") -> str:
+    """Prefer human name fields, then id keys, then an explicit fallback."""
+    for key in ("name", "display_name", *id_keys):
+        value = str(node.get(key) or "").strip()
+        if value:
+            return value
+    return str(fallback or "").strip()
 
-    The narrative graph is the authoritative source for entity names, state
-    tags, and the canonical media path each variant is written to. Cast state
-    variants live under ``cast.age_variants[age].states[state]`` (with a legacy
-    ``cast.state_variants`` fallback), prop states under
-    ``prop.state_variants``, and sublocations as top-level ``sublocations``
-    nodes whose references are written into ``locations/primary``.
+
+def _state_display_name(state: dict, *, fallback_tag: str = "") -> str:
+    """Prefer ``state.name`` (UI card), then label, then a humanized tag/id.
+
+    Graph-v5 EntityState carries ``label`` today; Story Atom / UI cards also
+    project a human ``name``. The burned-in overlay must match that card text
+    (``cast.name`` + ``state.name``), not the machine ``state_id``.
     """
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    try:
-        data = json.loads(graph_path.read_text(encoding="utf-8"))
-    except Exception as _exc:
-        _logger.debug("Failed to load narrative graph for labels: %s", _exc, exc_info=True)
-        return {}
+    for key in ("name", "label"):
+        value = str(state.get(key) or "").strip()
+        if not value:
+            continue
+        # Authored human names keep spaces/capitals; bare machine tokens humanize.
+        if " " in value or any(ch.isupper() for ch in value):
+            return value
+        return _humanize_tag(value)
+    tag = str(
+        fallback_tag
+        or state.get("state_tag")
+        or state.get("state_id")
+        or ""
+    ).strip()
+    return _humanize_tag(tag) if tag else ""
 
+
+def _compose_entity_state_label(entity_name: str, state_name: str = "") -> str:
+    """Visible overlay: ``cast.name`` or ``cast.name — state.name``."""
+    base = str(entity_name or "").strip()
+    state = str(state_name or "").strip()
+    if base and state:
+        return f"{base} — {state}"
+    return base or state
+
+
+def _load_graph_payload(project_dir: Path) -> tuple[Path | None, dict]:
+    """Load the newest narrative graph payload (v5 preferred, legacy fallback)."""
+    candidates = (
+        project_dir / "graph" / "narrative_graph.v5.json",
+        project_dir / "graph" / "narrative_graph.json",
+    )
+    for path in candidates:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as _exc:
+            _logger.debug("Failed to load %s for labels: %s", path, _exc, exc_info=True)
+            continue
+        if isinstance(data, dict) and data:
+            return path, data
+    return None, {}
+
+
+def _put_label(labels: dict[str, str], rel_path: str, label: str) -> None:
+    rel = _norm_rel(rel_path)
+    if rel and label:
+        labels[rel] = label
+
+
+def _build_graph_label_map_v5(data: dict) -> dict[str, str]:
+    """Map graph-v5 list nodes → burned-in labels (cast.name / state.name)."""
     labels: dict[str, str] = {}
+    cast_names: dict[str, str] = {}
 
-    def _put(rel_path: str, label: str) -> None:
-        rel = _norm_rel(rel_path)
-        if rel and label:
-            labels[rel] = label
-
-    for cast_id, cast in (data.get("cast") or {}).items():
-        name = str(cast.get("name") or cast.get("display_name") or cast_id).strip() or cast_id
-        for age_tag, age_variant in (cast.get("age_variants") or {}).items():
-            for state_tag, variant in (age_variant.get("states") or {}).items():
-                tag = str(state_tag or variant.get("state_tag") or "").strip()
-                if not tag:
-                    continue
-                aged = age_tag and age_tag != "default"
-                state_label = _humanize_tag(f"{age_tag}_{tag}" if aged else tag)
-                label = f"{name} — {state_label}" if state_label else name
-                _put(cast_variant_path(cast_id, tag, age_tag=age_tag), label)
-                _put(str(variant.get("media_path") or ""), label)
-        for state_tag, variant in (cast.get("state_variants") or {}).items():
-            tag = str(state_tag or variant.get("state_tag") or "").strip()
-            if not tag:
+    for cast in data.get("cast") or []:
+        if not isinstance(cast, dict):
+            continue
+        cast_id = str(cast.get("cast_id") or "").strip()
+        if not cast_id:
+            continue
+        name = _entity_display_name(cast, "cast_id", fallback=cast_id)
+        cast_names[cast_id] = name
+        _put_label(labels, f"cast/composites/{cast_id}_ref.png", name)
+        for index, state in enumerate(cast.get("states") or []):
+            if not isinstance(state, dict):
                 continue
-            state_label = _humanize_tag(tag)
-            label = f"{name} — {state_label}" if state_label else name
-            _put(cast_variant_path(cast_id, tag), label)
-            _put(str(variant.get("media_path") or ""), label)
+            state_id = str(state.get("state_id") or "").strip()
+            age_id = str(state.get("age_id") or "").strip()
+            state_name = _state_display_name(state, fallback_tag=state_id)
+            # Base state is the composite identity image: cast.name only.
+            if index == 0:
+                label = name
+            else:
+                label = _compose_entity_state_label(name, state_name)
+            if state_id:
+                _put_label(labels, cast_variant_path(cast_id, state_id, age_tag=age_id), label)
+            for artifact in state.get("reference_artifact_ids") or []:
+                _put_label(labels, str(artifact or ""), label)
 
-    for prop_id, prop in (data.get("props") or {}).items():
-        name = str(prop.get("name") or prop_id).strip() or prop_id
-        for state_tag, variant in (prop.get("state_variants") or {}).items():
-            tag = str(state_tag or variant.get("state_tag") or "").strip()
-            if not tag or tag == "base":
+    # Story Atom age DAG: cast owns ages; each age owns states + identity plates.
+    for age in data.get("ages") or []:
+        if not isinstance(age, dict):
+            continue
+        cast_id = str(age.get("cast_id") or "").strip()
+        if not cast_id:
+            continue
+        name = cast_names.get(cast_id) or cast_id
+        age_id = str(age.get("source_age_id") or age.get("age_id") or "").strip()
+        age_name = _state_display_name(age, fallback_tag=age_id)
+        age_label = (
+            name
+            if not age_id or age_id == "default"
+            else _compose_entity_state_label(name, age_name)
+        )
+        _put_label(labels, cast_age_identity_path(cast_id, age_id), age_label)
+        for artifact in age.get("reference_artifact_ids") or []:
+            _put_label(labels, str(artifact or ""), age_label)
+        for state in age.get("states") or []:
+            if not isinstance(state, dict):
                 continue
-            state_label = str(variant.get("name") or "").strip() or _humanize_tag(tag)
-            label = f"{name} — {state_label}" if state_label else name
-            _put(prop_variant_path(prop_id, tag), label)
-            _put(str(variant.get("media_path") or ""), label)
+            state_id = str(state.get("state_id") or "").strip()
+            state_name = _state_display_name(state, fallback_tag=state_id)
+            label = _compose_entity_state_label(name, state_name)
+            if state_id:
+                _put_label(
+                    labels,
+                    cast_variant_path(
+                        cast_id,
+                        state_id,
+                        age_tag=age_id if age_id != "default" else "",
+                    ),
+                    label,
+                )
+            for artifact in state.get("reference_artifact_ids") or []:
+                _put_label(labels, str(artifact or ""), label)
 
-    for subloc_id, subloc in (data.get("sublocations") or {}).items():
-        name = str(subloc.get("name") or subloc_id).strip() or subloc_id
-        _put(location_primary_path(subloc_id), name)
-        _put(str(subloc.get("media_path") or ""), name)
-        _put(str(subloc.get("primary_image_path") or ""), name)
+    for prop in data.get("props") or []:
+        if not isinstance(prop, dict):
+            continue
+        prop_id = str(prop.get("prop_id") or "").strip()
+        if not prop_id:
+            continue
+        name = _entity_display_name(prop, "prop_id", fallback=prop_id)
+        _put_label(labels, f"props/generated/{prop_id}.png", name)
+        for index, state in enumerate(prop.get("states") or []):
+            if not isinstance(state, dict):
+                continue
+            state_id = str(state.get("state_id") or "").strip()
+            state_name = _state_display_name(state, fallback_tag=state_id)
+            label = name if index == 0 else _compose_entity_state_label(name, state_name)
+            if state_id and index > 0 and state_id != "base":
+                _put_label(labels, prop_variant_path(prop_id, state_id), label)
+            for artifact in state.get("reference_artifact_ids") or []:
+                _put_label(labels, str(artifact or ""), label)
+
+    for location in [*(data.get("locations") or []), *(data.get("sublocations") or [])]:
+        if not isinstance(location, dict):
+            continue
+        loc_id = str(location.get("location_id") or "").strip()
+        if not loc_id:
+            continue
+        name = _entity_display_name(location, "location_id", fallback=loc_id)
+        _put_label(labels, location_primary_path(loc_id), name)
+        spatial = location.get("spatial") if isinstance(location.get("spatial"), dict) else {}
+        for artifact in spatial.get("grid_artifact_ids") or []:
+            _put_label(labels, str(artifact or ""), name)
+        for view in location.get("camera_views") or []:
+            if isinstance(view, dict):
+                _put_label(labels, str(view.get("asset_path") or ""), name)
+                _put_label(labels, str(view.get("untagged_asset_path") or ""), name)
 
     return labels
 
 
+def _build_graph_label_map_legacy(data: dict) -> dict[str, str]:
+    """Map legacy dict-shaped narrative_graph.json paths → labels."""
+    labels: dict[str, str] = {}
+
+    for cast_id, cast in (data.get("cast") or {}).items():
+        if not isinstance(cast, dict):
+            continue
+        name = _entity_display_name(cast, fallback=str(cast_id))
+        _put_label(labels, f"cast/composites/{cast_id}_ref.png", name)
+        for age_tag, age_variant in (cast.get("age_variants") or {}).items():
+            if not isinstance(age_variant, dict):
+                continue
+            for state_tag, variant in (age_variant.get("states") or {}).items():
+                if not isinstance(variant, dict):
+                    continue
+                tag = str(state_tag or variant.get("state_tag") or "").strip()
+                if not tag:
+                    continue
+                aged = age_tag and age_tag != "default"
+                state_label = _state_display_name(
+                    variant,
+                    fallback_tag=f"{age_tag}_{tag}" if aged else tag,
+                )
+                label = _compose_entity_state_label(name, state_label)
+                _put_label(labels, cast_variant_path(cast_id, tag, age_tag=age_tag), label)
+                _put_label(labels, str(variant.get("media_path") or ""), label)
+        for state_tag, variant in (cast.get("state_variants") or {}).items():
+            if not isinstance(variant, dict):
+                continue
+            tag = str(state_tag or variant.get("state_tag") or "").strip()
+            if not tag:
+                continue
+            state_label = _state_display_name(variant, fallback_tag=tag)
+            label = _compose_entity_state_label(name, state_label)
+            _put_label(labels, cast_variant_path(cast_id, tag), label)
+            _put_label(labels, str(variant.get("media_path") or ""), label)
+
+    for prop_id, prop in (data.get("props") or {}).items():
+        if not isinstance(prop, dict):
+            continue
+        name = _entity_display_name(prop, fallback=str(prop_id))
+        _put_label(labels, f"props/generated/{prop_id}.png", name)
+        for state_tag, variant in (prop.get("state_variants") or {}).items():
+            if not isinstance(variant, dict):
+                continue
+            tag = str(state_tag or variant.get("state_tag") or "").strip()
+            if not tag or tag == "base":
+                continue
+            state_label = _state_display_name(variant, fallback_tag=tag)
+            label = _compose_entity_state_label(name, state_label)
+            _put_label(labels, prop_variant_path(prop_id, tag), label)
+            _put_label(labels, str(variant.get("media_path") or ""), label)
+
+    for subloc_id, subloc in (data.get("sublocations") or {}).items():
+        if not isinstance(subloc, dict):
+            continue
+        name = _entity_display_name(subloc, fallback=str(subloc_id))
+        _put_label(labels, location_primary_path(subloc_id), name)
+        _put_label(labels, str(subloc.get("media_path") or ""), name)
+        _put_label(labels, str(subloc.get("primary_image_path") or ""), name)
+
+    for loc_id, loc in (data.get("locations") or {}).items():
+        if not isinstance(loc, dict):
+            continue
+        name = _entity_display_name(loc, fallback=str(loc_id))
+        _put_label(labels, location_primary_path(loc_id), name)
+        _put_label(labels, str(loc.get("media_path") or ""), name)
+        _put_label(labels, str(loc.get("primary_image_path") or ""), name)
+
+    return labels
+
+
+def _build_graph_label_map(project_dir: Path) -> dict[str, str]:
+    """Map project-relative media paths to labels for references and variants.
+
+    The narrative graph is the authoritative source for entity names, state
+    names, and the canonical media path each image is written to.
+
+    * Graph-v5 (``narrative_graph.v5.json``): list nodes with
+      ``cast.name`` / ``states[].name|label`` and reference_artifact_ids.
+    * Legacy (``narrative_graph.json``): dict registries with
+      ``age_variants`` / ``state_variants`` maps.
+    """
+    _path, data = _load_graph_payload(project_dir)
+    if not data:
+        return {}
+    if data.get("schema_version") == 5 or isinstance(data.get("cast"), list):
+        return _build_graph_label_map_v5(data)
+    return _build_graph_label_map_legacy(data)
+
+
+def _graph_mtime_stamp(project_dir: Path) -> tuple[tuple[str, float], ...] | None:
+    """Stable cache key from available narrative-graph file mtimes."""
+    stamps: list[tuple[str, float]] = []
+    for path in (
+        project_dir / "graph" / "narrative_graph.v5.json",
+        project_dir / "graph" / "narrative_graph.json",
+    ):
+        try:
+            stamps.append((str(path), path.stat().st_mtime))
+        except OSError:
+            continue
+    return tuple(stamps) if stamps else None
+
+
 def _graph_label_for_path(image_path: Path, project_dir: Path) -> str | None:
-    """Return the graph-derived label for a variant/sublocation image, if any."""
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    try:
-        mtime = graph_path.stat().st_mtime
-    except OSError:
+    """Return the graph-derived label for a reference/variant image, if any."""
+    stamp = _graph_mtime_stamp(project_dir)
+    if stamp is None:
         return None
-    key = str(graph_path)
+    key = str(project_dir)
     cached = _GRAPH_LABEL_CACHE.get(key)
-    if cached is None or cached[0] != mtime:
+    if cached is None or cached[0] != stamp:
         label_map = _build_graph_label_map(project_dir)
-        _GRAPH_LABEL_CACHE[key] = (mtime, label_map)
+        _GRAPH_LABEL_CACHE[key] = (stamp, label_map)  # type: ignore[assignment]
     else:
         label_map = cached[1]
     try:

@@ -30,7 +30,7 @@ def _args() -> argparse.Namespace:
     parser.add_argument(
         "--stages",
         nargs="+",
-        choices=("references", "frames", "clips", "export"),
+        choices=("references", "frames", "clips", "pages", "export"),
         default=("frames", "clips", "export"),
     )
     parser.add_argument("--log-path", type=Path)
@@ -79,7 +79,7 @@ def main() -> int:
 
     paid = [stage for stage in args.stages if stage != "export"]
     required = ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]
-    if any(stage in {"references", "frames"} for stage in paid):
+    if any(stage in {"references", "frames", "pages"} for stage in paid):
         required.append("XAI_API_KEY")
     if "clips" in paid:
         required.append("REPLICATE_API_TOKEN")
@@ -102,7 +102,10 @@ def main() -> int:
     persistence = SupabasePersistence(settings)
     pipeline = EnsemblePipeline(args.project_dir)
     graph = pipeline.load_existing()
-    plans = {stage: build_spend_plan(graph, stage) for stage in paid}
+    plans = {
+        stage: build_spend_plan(graph, stage, project_dir=pipeline.project_dir)
+        for stage in paid
+    }
     reserved = round(sum(plan.estimated_max_usd for plan in plans.values()), 6)
     if reserved > args.max_usd:
         raise SystemExit(

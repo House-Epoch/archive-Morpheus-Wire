@@ -201,10 +201,10 @@ export function MobileTimelineTray() {
       frameIds: frames.map((frame) => frame.id),
       frames,
       selectedFrameId: frames.find((frame) => frame.isHero)?.id || frames[0]?.id || null,
-      expectedFrameCount: 6,
+      expectedFrameCount: frames.length,
       readyFrameCount: frames.filter((frame) => frame.status === 'complete' && Boolean(frame.imageUrl)).length,
       boardApproved: true,
-      ready: frames.length === 6 && frames.every((frame) => frame.status === 'complete' && Boolean(frame.imageUrl)),
+      ready: frames.length > 0 && frames.every((frame) => frame.status === 'complete' && Boolean(frame.imageUrl)),
     }));
   }, [beatFrameSets, timelineFrames]);
 
@@ -337,7 +337,7 @@ export function MobileTimelineTray() {
           ))}
         </div>
 
-        {/* Horizontal beat pages; each page vertically snap-scrolls its six cameras. */}
+        {/* Horizontal beat pages; each page vertically snap-scrolls its authored frames. */}
         <div style={{
           flex: 1,
           overflowX: 'auto',
@@ -390,7 +390,7 @@ export function MobileTimelineTray() {
           alignItems: 'center',
         }}>
           <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-            {resolvedBeatFrameSets.filter((beatSet) => beatSet.ready).length}/{resolvedBeatFrameSets.length} beats ready. The centered camera is timeline media.
+            {resolvedBeatFrameSets.filter((beatSet) => beatSet.ready).length}/{resolvedBeatFrameSets.length} beats ready. The selected frame is timeline media.
           </span>
         </div>
       </div>

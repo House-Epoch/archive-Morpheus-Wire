@@ -491,6 +491,7 @@ export function LeftPanel() {
           // if it momentarily de-populates (e.g. mid-resync) so the
           // current view doesn't visually flicker.
           const populated = isTabPopulated(tab.id, {
+            projectStatus: currentProject?.status,
             skeletonPlan,
             scriptText,
             cast,

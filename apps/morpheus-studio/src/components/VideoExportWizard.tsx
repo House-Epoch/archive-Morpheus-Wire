@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, Download, Film, X } from 'lucide-react';
+import { Archive, BookOpen, Download, Film, X } from 'lucide-react';
 import API, { backendConfig } from '../services/api';
 import { useMorpheusStore } from '../store';
 
@@ -49,6 +49,7 @@ export function VideoExportWizard() {
     currentProject,
     reports,
     timelineFrames,
+    storyboardFrames,
     isExportWizardOpen,
     setIsExportWizardOpen,
   } = useMorpheusStore();
@@ -83,8 +84,48 @@ export function VideoExportWizard() {
         defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-video-clips.zip`,
       });
     }
+    const imageCount = storyboardFrames.filter((frame) => Boolean(frame.imageUrl || frame.thumbnailUrl)).length;
+    if (currentProject && imageCount > 0) {
+      sources.push({
+        id: 'images-zip',
+        label: 'Frame images ZIP',
+        title: `${imageCount} frame image${imageCount === 1 ? '' : 's'}`,
+        description: 'All approved frame images in story order, plus a frame_index.json manifest.',
+        extension: 'zip',
+        url: API.storyboard.downloadImagesZipUrl(currentProject.id),
+        defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-frame-images.zip`,
+      });
+    }
+    // Comic deliverables (pages zip + PDF) only appear when the comic scope
+    // is active on the project; URLs come from the workspace reports, which
+    // resolve the ensemble export pass's comic/export/ artifacts.
+    const comicActive = (currentProject?.projectScopes ?? [currentProject?.projectScope]).includes('comic');
+    if (currentProject && comicActive) {
+      if (reports.comicPagesZip) {
+        sources.push({
+          id: 'comic-pages-zip',
+          label: 'Comic pages ZIP',
+          title: currentProject.name || 'Comic pages',
+          description: 'Every rendered comic page in reading order, plus a page_index.json manifest.',
+          extension: 'zip',
+          url: reports.comicPagesZip,
+          defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-comic-pages.zip`,
+        });
+      }
+      if (reports.comicPdf) {
+        sources.push({
+          id: 'comic-pdf',
+          label: 'Comic PDF',
+          title: currentProject.name || 'Comic PDF',
+          description: 'One sheet per rendered page, assembled for print or sharing.',
+          extension: 'pdf',
+          url: reports.comicPdf,
+          defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-comic.pdf`,
+        });
+      }
+    }
     return sources;
-  }, [currentProject, reports.finalExport, timelineFrames]);
+  }, [currentProject, reports.finalExport, reports.comicPagesZip, reports.comicPdf, storyboardFrames, timelineFrames]);
 
   const selectedSource =
     exportSources.find((source) => source.id === selectedSourceId) ??
@@ -172,9 +213,9 @@ export function VideoExportWizard() {
         <div className="modal-header export-wizard-header">
           <div className="export-wizard-copy">
             <span className="export-wizard-kicker">Export Wizard</span>
-            <h3 id="video-export-wizard-title" className="modal-title">Export video</h3>
+            <h3 id="video-export-wizard-title" className="modal-title">Export</h3>
             <p className="modal-subtitle">
-              Download the assembled program or a ZIP of individual rendered clips.
+              Download the assembled program, clip and frame-image ZIPs, or comic deliverables.
             </p>
           </div>
           <button
@@ -204,7 +245,13 @@ export function VideoExportWizard() {
                     >
                       <div className="export-source-card-head">
                         <span className="export-source-card-icon">
-                          {source.id === 'final-export' ? <Film size={16} /> : <Archive size={15} />}
+                          {source.id === 'final-export' ? (
+                            <Film size={16} />
+                          ) : source.id === 'comic-pdf' ? (
+                            <BookOpen size={15} />
+                          ) : (
+                            <Archive size={15} />
+                          )}
                         </span>
                         <span className="export-source-card-badge">{source.extension.toUpperCase()}</span>
                       </div>

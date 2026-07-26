@@ -16,26 +16,6 @@ import { OutlineReview } from './OutlineReview';
 import { ShotListView } from './ShotListView';
 import { dialogueCaptionEntriesForFrame } from '../lib/dialogueDisplay';
 
-function textField(item: Record<string, unknown>, ...keys: string[]): string {
-  for (const key of keys) {
-    const value = item[key];
-    if (typeof value === 'string' && value.trim()) {
-      return value.trim();
-    }
-  }
-  return '';
-}
-
-function entityNames(items: Record<string, unknown>[] | undefined, idKey: string): string[] {
-  return (items ?? [])
-    .map((item) => textField(item, 'name', 'display_name', idKey, 'id'))
-    .filter(Boolean);
-}
-
-function dialogueCount(dialogueBySpeaker: Record<string, string[]> | undefined): number {
-  return Object.values(dialogueBySpeaker ?? {}).reduce((total, lines) => total + (Array.isArray(lines) ? lines.length : 0), 0);
-}
-
 function referenceAssetLabel(entity: Entity): string {
   if (entity.type === 'cast_variant') {
     return 'Cast Variant';
@@ -62,7 +42,11 @@ export function MainStage() {
 	  const castCount = entities.filter((entity) => entity.type === 'cast' || entity.type === 'cast_variant').length;
 	  const locationCount = entities.filter((entity) => entity.type === 'location').length;
 	  const propCount = entities.filter((entity) => entity.type === 'prop').length;
-	  const isReferenceUploadCheckpoint = status === 'entity_review';
+	  // Soft Stage-2 upload window: during spatial/refs generation (no separate entity park).
+	  const isReferenceUploadCheckpoint =
+	    status === 'generating_assets' ||
+	    status === 'generating_references' ||
+	    status === 'entity_review';
   const referenceAssets = entities.filter((entity) =>
     entity.type === 'cast' ||
     entity.type === 'cast_variant' ||
@@ -109,87 +93,6 @@ export function MainStage() {
 	    );
 	  };
 
-  const renderOutlineArtifacts = () => {
-    if (!skeletonPlan) {
-      return null;
-    }
-    const summary = skeletonPlan.summary ?? skeletonPlan.bible?.summary;
-    const bible = skeletonPlan.bible;
-    const scenePacks = skeletonPlan.scenePacks ?? [];
-    const castNames = entityNames(bible?.cast, 'cast_id');
-    const locationNames = entityNames(bible?.locations, 'location_id');
-    const propNames = entityNames(bible?.props, 'prop_id');
-    const positionTemplates = scenePacks.filter((pack) => pack.positionBlockPlan && Object.keys(pack.positionBlockPlan).length > 0).length;
-
-    return (
-      <div className="outline-artifact-review">
-        <div className="outline-artifact-summary">
-          <div>
-            <span className="outline-artifact-kicker">Bible Summary</span>
-            <h3>{summary?.storyPremise || 'Story foundation pending'}</h3>
-            {summary?.arcSummary ? <p>{summary.arcSummary}</p> : summary?.foundationExcerpt ? <p>{summary.foundationExcerpt}</p> : null}
-          </div>
-          <div className="outline-artifact-counts">
-            <span>{summary?.entityCounts?.cast ?? castNames.length} cast</span>
-            <span>{summary?.entityCounts?.locations ?? locationNames.length} locations</span>
-            <span>{summary?.entityCounts?.props ?? propNames.length} props</span>
-            <span>{scenePacks.length} scene packs</span>
-          </div>
-          {summary?.thematicThroughLines?.length ? (
-            <div className="outline-artifact-themes">
-              {summary.thematicThroughLines.slice(0, 4).map((theme) => (
-                <span key={theme}>{theme}</span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="outline-artifact-grid">
-          <div className="outline-artifact-panel">
-            <span className="outline-artifact-kicker">Cast + Variants</span>
-            <p>{castNames.slice(0, 8).join(', ') || 'No cast extracted yet.'}</p>
-          </div>
-          <div className="outline-artifact-panel">
-            <span className="outline-artifact-kicker">Locations</span>
-            <p>{locationNames.slice(0, 8).join(', ') || 'No locations extracted yet.'}</p>
-          </div>
-          <div className="outline-artifact-panel">
-            <span className="outline-artifact-kicker">Props</span>
-            <p>{propNames.slice(0, 8).join(', ') || 'No props extracted yet.'}</p>
-          </div>
-          <div className="outline-artifact-panel">
-            <span className="outline-artifact-kicker">Position Templates</span>
-            <p>{positionTemplates}/{scenePacks.length} scene packs include cast, prop, and location block requirements.</p>
-          </div>
-        </div>
-
-        {scenePacks.length ? (
-          <div className="outline-scene-pack-list">
-            {scenePacks.slice(0, 4).map((pack) => {
-              const contract = pack.contract ?? {};
-              const frameBudget = typeof contract.frame_budget === 'number' || typeof contract.frame_budget === 'string'
-                ? String(contract.frame_budget)
-                : 'auto';
-              const timeOfDay = typeof contract.time_of_day === 'string' ? contract.time_of_day : '';
-              return (
-                <div key={pack.sceneId} className="outline-scene-pack">
-                  <span className="outline-artifact-kicker">Scene Pack {pack.sceneNumber}</span>
-                  <strong>{pack.title || pack.sceneId}</strong>
-                  {pack.summary ? <p>{pack.summary}</p> : null}
-                  <div className="outline-artifact-counts">
-                    <span>{frameBudget} frames</span>
-                    {timeOfDay ? <span>{timeOfDay}</span> : null}
-                    <span>{dialogueCount(pack.dialogueBySpeaker)} dialogue turns</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : null}
-      </div>
-    );
-  };
-
   const renderSkeletonApproval = () => (
     <div style={{ maxWidth: '800px', margin: '0 auto' }}>
       <div style={{ textAlign: 'center', marginBottom: '32px' }}>
@@ -215,8 +118,6 @@ export function MainStage() {
           Check the scenes, cast, story events, and world structure before entity production begins.
         </p>
       </div>
-
-      {renderOutlineArtifacts()}
 
       <div className="skeleton-viewer" style={{ marginBottom: '24px' }}>
         {skeletonPlan ? (
@@ -263,7 +164,7 @@ export function MainStage() {
 	        <p style={{ color: 'var(--text-secondary)' }}>
 	          {isReferenceUploadCheckpoint
 	            ? 'Check the authored cast, locations, and props, then add any references before the missing identity grids are rendered.'
-	            : 'Check each scene, beat, dialogue line, and compiled spatial action before camera frames are created.'}
+	            : 'Check each scene, beat, and speaker-blocked dialogue before Story Atom frame prompts are generated.'}
 	        </p>
 	      </div>
 

@@ -94,9 +94,9 @@ def create_skeleton_router(deps: SkeletonRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         _assert_skeleton_ready(project_dir, deps.load_json)
         job = await deps.spawn_pipeline_phase_job(
-            "skeleton_generation",
+            "atom_outline",
             1,
-            display_name="Creative Outline",
+            display_name="Atom Outline",
             skeleton_only=True,
         )
         return {

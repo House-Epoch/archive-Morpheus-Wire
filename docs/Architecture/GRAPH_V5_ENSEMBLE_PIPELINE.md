@@ -12,8 +12,8 @@ conflict with this guide or v0.2.1, the active graph-v5 contract wins.
 - `python -m pipeline.testbed --project-dir <path> --through-phase <0..5>` wraps
   that runner with terminal-only staged evidence and an automatic PDF. Its
   SQLite local envelope mirrors job/event/gate/writer-fence mechanics while
-  stripping all hosted persistence credentials. Live providers are the default;
-  `--smoke`/`-smoke` creates a fully network-blocked isolated fixture.
+  stripping all hosted persistence credentials. Live providers are required;
+  there is no offline/smoke fixture lane.
 - `scripts/create_project.py` writes `pipelineEngine: ensemble_v0_2_1` by default.
 - `pipeline/ensemble/runner.py` writes `graph/narrative_graph.v5.json` directly.
   It never invokes the legacy stage2 node-REP orchestrator and never builds v5
@@ -37,15 +37,21 @@ new ensemble writes must not depend on them.
 | Phase | Authored operations | Mechanical boundaries | Gate |
 |---|---|---|---|
 | 0 | none | normalize/freeze multi-document sources; pin registry and prompt hashes | — |
-| 1 | World + Story in parallel; then Cast, Prop, and Scene dependency waves | JSON/evidence/reference validation; bounded repair | Outline |
+| 1 | **Default:** Story Atom stages world/story/enrich/scenes → graph-v5 translate. **Opt-in ensemble:** World + Story parallel; then Cast, Prop, Scene waves | JSON/evidence/reference validation; bounded repair | Outline |
 | 2 | Spatial per location | compile BUILD, persist LocationConstruct/SpatialWorld, plan nine location views | Entity, References |
-| 3 | one Beat call per scene; Beat also authors each beat's A statements | state forward-fill/flicker check; compile ACTS with at most three Beat repairs | Script |
+| 3 | **Default:** Story Atom beats/frames → graph-v5 translate (acts start degraded; Spatial Act repair when native path available). **Opt-in ensemble:** one Beat call per scene + A statements | state forward-fill/flicker check; compile ACTS with at most three Beat repairs | Script |
 | 4 | none | six collision-aware camera roles, annotations, ActFrame hashes, ordered beat slots | Timeline |
 | 5 | trailer/comic/film scope plan | seven-reference priority and per-frame R2V fallback | Video after render |
 
-Story is the sole author of `evt_*` nodes. Scenes reference those IDs. Beat is
-the timeline atom and maps 1:1 to a compiled act. There is no required second
-neighbor/coherence LLM pass; continuity is a deterministic state-binding check.
+Story Atom is selected by onboarding `storyEngine` (default `storyatom`) or
+`MORPHEUSWIRE_STORY_ENGINE`. The adapter lives in `pipeline/storyatom/` and never
+imports `vendors/`. Successful Story Atom stage 3 harvests
+`reports/<project-slug>_wiki.pdf`.
+
+Under the ensemble author, Story is the sole author of `evt_*` nodes. Scenes
+reference those IDs. Beat is the timeline atom and maps 1:1 to a compiled act.
+There is no required second neighbor/coherence LLM pass; continuity is a
+deterministic state-binding check.
 
 ## Canonical directing graph and continuation contracts
 
@@ -67,18 +73,40 @@ the render-only reference operation, so its `resume_phase` is intentionally
 null. Morpheus receives the active contract from `phase_state` and can direct a
 user without reconstructing the ladder from prompt memory.
 
-The canonical ladder remains:
+The canonical **human** ladder (northstar Stages 1–6) is:
 
 `outline -> entity -> references -> script -> timeline -> video`.
 
-Do not add local copies of this order or of the Studio approval-key mapping.
-Extend the directing graph and its contract tests instead.
+Stage 2 runs `preproduction_build` (spatial), then parks at the `entity`
+gate (`entity_review` — the reference-upload window). The user can drop
+their own cast/prop/location reference images onto entity cards or their
+state thumbnails there; the upload lands on that state's canonical
+variant path and is stamped on the graph, so the renderer's exists/stamped
+skip guards honor it. Approving the entity gate spawns `reference_build`,
+which auto-generates only the references still missing. Do not add local
+copies of this order or of the Studio approval-key mapping. Extend the
+directing graph and its contract tests instead.
+
+| Northstar stage | Job / op | Human gate |
+|---|---|---|
+| 1 | `atom_outline` (SA 1–4) | `outline` / `skeleton_review` |
+| 2 | `preproduction_build` | `entity` / `entity_review` (reference upload) |
+| 2 | `reference_build` (renders whatever was not uploaded) | `references` / `reference_review` |
+| 3 | `script_generation` (SA 5–6) | `script` |
+| 4 | `frame_generation` | `timeline` |
+| 5–6 | `video_generation` + export | `video` |
 
 ## SpatialLang boundary
 
 SpatialLang 3.8 is vendored at `pipeline/spatial/spatiallang/` with its published
 registry, specification, reference implementation, and generated prompts. The
-pin and upstream commit are recorded in `VENDOR.md`.
+pin and upstream commit are recorded in `VENDOR.md`. The upstream repository is
+also present as the git submodule `vendors/spatial_lang` (branch `morpheus`),
+which is the update channel for that pin: `core/vendor_pins.py` verifies the
+submodule commit and pinned artifact hashes against `VENDOR.md`, and
+`scripts/sync_spatial_vendor.py` refreshes them after a deliberate submodule
+bump (workflow in `docs/VENDORS.md`). Runtime execution never touches
+`vendors/`.
 
 - BUILD accepts one W plus R/P/L/M and required C/X construction statements.
 - ACTS consumes the canonical world and Beat emits only A statements in Morpheus Wire.

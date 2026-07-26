@@ -6,14 +6,16 @@ import os
 import shutil
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 
+from core.economy import charge_project_open_fee, refund_project_open_fee
 from core.ulid import new_ulid
+from pipeline.project_runtime_config import project_scopes_from_config
 
 # Max projects hydrated concurrently by bridge_list_projects. The studio home
 # lists up to 100 projects and previously fanned out an unbounded
@@ -33,10 +35,24 @@ class BridgeCreateProjectRequest(BaseModel):
     description: str = ""
     creativityLevel: str = "balanced"
     projectScope: str = "film"
+    # Multi-scope selection; when present it wins over the single projectScope.
+    projectScopes: list[str] = []
     beatBudget: str | int = "auto"
     frameBudget: str | int | None = None
     mediaStyle: str = "live_clear"
     seedFile: str | None = None
+
+
+_KNOWN_PROJECT_SCOPES = ("film", "comic", "trailer")
+
+
+def normalize_project_scopes(project_scopes: list[str], project_scope: str) -> list[str]:
+    """Deduped known scopes; unknown entries coerce away and film backstops."""
+    requested = [str(item or "").strip().lower() for item in (project_scopes or [])]
+    if not any(requested):
+        requested = [str(project_scope or "film").strip().lower()]
+    scopes = [item for item in dict.fromkeys(requested) if item in _KNOWN_PROJECT_SCOPES]
+    return scopes or ["film"]
 
 
 @dataclass(frozen=True)
@@ -76,6 +92,12 @@ class GatewayBridgeProjectDependencies:
     normalize_email: Callable[[str | None], str]
     super_admin_emails: set[str]
     gateway_log: Callable[..., None]
+    # Defaulted so existing constructions (and tests) keep working; False
+    # when the last asset hydrate for a project failed, meaning local
+    # derivations are known-stale and must not be written back to the row.
+    project_local_state_is_fresh: Callable[[str], bool] = field(
+        default=lambda _project_id: True
+    )
 
 
 def _storage_headers(deps: GatewayBridgeProjectDependencies) -> dict[str, str]:
@@ -163,6 +185,10 @@ def summary_from_row(
             else (row.get("concept") or {}).get("creativeFreedom") or "balanced"
         ),
         "projectScope": (row.get("concept") or {}).get("projectScope") or "film",
+        # The concept column persists onboarding_config; emit the full scope
+        # list (scalar fallback included) so wizard re-entry off a row-only
+        # summary keeps the multi-scope selection.
+        "projectScopes": project_scopes_from_config(row.get("concept") or {}),
         "beatBudget": (row.get("concept") or {}).get("beatBudget") or "auto",
         "generationMode": "assisted",
         "progress": int(row.get("progress") or 0),
@@ -248,12 +274,25 @@ async def bridge_create_project(
     if not payload.name.strip():
         raise HTTPException(status_code=400, detail="Project name is required.")
 
-    requested_scope = str(payload.projectScope or "film").strip().lower()
-    if requested_scope == "comic":
-        raise HTTPException(status_code=400, detail="Comic projects are coming soon.")
+    requested_scopes = normalize_project_scopes(payload.projectScopes, payload.projectScope)
 
     project_ulid = new_ulid()
     project_id = f"{deps.slugify_project_id(payload.name)}_{project_ulid.lower()}"
+
+    # Flat project-open fee (~$3 = 50 credits, every tier) debited up front.
+    # Insufficient balance blocks creation with the same 402 shape the
+    # pipeline preflight uses, so the studio opens the Billing modal.
+    open_fee = await charge_project_open_fee(owner_user_id, project_id)
+    if not open_fee.get("allowed"):
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "error": "insufficient_credits",
+                "reason": "project_open_fee",
+                "economy": open_fee,
+            },
+        )
+
     owner_root = (deps.projects_root / owner_user_id).resolve()
     owner_root.mkdir(parents=True, exist_ok=True)
 
@@ -266,12 +305,8 @@ async def bridge_create_project(
         project_id,
         "--creative-freedom",
         deps.normalize_creativity(payload.creativityLevel),
-        "--project-scope",
-        (
-            requested_scope
-            if requested_scope in {"film", "trailer"}
-            else "film"
-        ),
+        "--scopes",
+        *requested_scopes,
         "--beat-budget",
         str(payload.beatBudget or "auto"),
         "--media-style",
@@ -297,6 +332,10 @@ async def bridge_create_project(
     )
     stdout, stderr = await process.communicate()
     if process.returncode != 0:
+        if open_fee.get("charged"):
+            await refund_project_open_fee(
+                owner_user_id, project_id, float(open_fee.get("credits") or 0)
+            )
         detail = stderr.decode("utf-8", errors="ignore").strip() or stdout.decode("utf-8", errors="ignore").strip()
         raise HTTPException(status_code=500, detail=detail or "Project creation failed.")
 
@@ -510,8 +549,34 @@ async def bridge_list_projects(
             row_cover = row.get("cover_image_url")
             if isinstance(row_cover, str) and row_cover.strip() and "v=remote" not in row_cover:
                 summary["coverImageUrl"] = row_cover.strip()
+        # The disk derivation above reads THIS pod's replica of the project. On
+        # multi-pod deploys the worker runs the phases, so a replica that never
+        # hydrated past an early phase keeps reporting that phase forever while
+        # the row already carries the worker's checkpoint -- live-observed as a
+        # dashboard stuck on "generating_assets / 30%" for ~10h against a row
+        # reading entity_review / 42%. _summary_checkpoint_patch already refuses
+        # to write a derived regression back to the row for exactly this reason;
+        # apply the same rule to the response so the customer-facing status
+        # never trails the authoritative checkpoint.
+        if _int_value(row.get("progress")) > _int_value(summary.get("progress")):
+            summary["status"] = row.get("status") or summary.get("status")
+            summary["progress"] = _int_value(row.get("progress"))
+            summary["currentGate"] = row.get("current_gate") or deps.current_gate_for_status(
+                str(row.get("status") or "")
+            )
         summaries.append(summary)
         if project_dir.exists() and project_dir.is_dir():
+            # Never persist a checkpoint derived from a tree we know is stale.
+            # A hydrate that timed out leaves the scaffold behind the worker's
+            # actual progress, and writing that back turns a transient read
+            # problem into a durable wrong status on the row.
+            if not deps.project_local_state_is_fresh(project_id):
+                deps.gateway_log(
+                    logging.INFO,
+                    "user_project_checkpoint_skipped_stale_local_state",
+                    project_id=project_id,
+                )
+                continue
             checkpoint_patch = _summary_checkpoint_patch(row, summary)
             if not checkpoint_patch:
                 continue

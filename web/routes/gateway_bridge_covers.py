@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -115,6 +116,23 @@ def bridge_cover_excerpt(project_dir: Path, *, deps: GatewayBridgeCoverDependenc
     return "A cinematic Morpheus Wire project is ready for review."
 
 
+def _graph_nodes(value: Any, id_key: str) -> list[tuple[str, dict[str, Any]]]:
+    """Read either the legacy registry or Story Atom's canonical node list."""
+    if isinstance(value, dict):
+        return [
+            (str(node_id), node)
+            for node_id, node in value.items()
+            if isinstance(node, dict)
+        ]
+    if isinstance(value, list):
+        return [
+            (str(node.get(id_key) or node.get("id") or ""), node)
+            for node in value
+            if isinstance(node, dict) and (node.get(id_key) or node.get("id"))
+        ]
+    return []
+
+
 def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependencies) -> list[dict[str, Any]]:
     graph = deps.read_json_if_exists(project_dir / "graph" / "narrative_graph.json", {})
     if not isinstance(graph, dict):
@@ -124,9 +142,7 @@ def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependen
         if isinstance(state, dict) and state.get("cast_id"):
             counts[str(state["cast_id"])] = counts.get(str(state["cast_id"]), 0) + 1
     entities: list[dict[str, Any]] = []
-    for cast_id, node in (graph.get("cast") or {}).items():
-        if not isinstance(node, dict):
-            continue
+    for cast_id, node in _graph_nodes(graph.get("cast"), "cast_id"):
         identity = node.get("identity") if isinstance(node.get("identity"), dict) else {}
         entities.append(
             {
@@ -141,16 +157,15 @@ def bridge_cover_entities(project_dir: Path, *, deps: GatewayBridgeCoverDependen
                 ).strip(),
             }
         )
-    for location_id, node in (graph.get("locations") or {}).items():
-        if isinstance(node, dict):
-            entities.append(
-                {
-                    "name": str(node.get("name") or location_id),
-                    "entityType": "location",
-                    "frameCount": 0,
-                    "description": str(node.get("description") or node.get("atmosphere") or "").strip(),
-                }
-            )
+    for location_id, node in _graph_nodes(graph.get("locations"), "location_id"):
+        entities.append(
+            {
+                "name": str(node.get("name") or location_id),
+                "entityType": "location",
+                "frameCount": 0,
+                "description": str(node.get("description") or node.get("atmosphere") or "").strip(),
+            }
+        )
     entities.sort(key=lambda item: (-int(item.get("frameCount") or 0), str(item.get("name") or "")))
     return entities[:3]
 
@@ -495,6 +510,63 @@ def bridge_project_cover_response(
     }
 
 
+# Projects whose row has already been told a cover exists, so a hot dashboard
+# cannot re-patch on every cover GET.
+_cover_row_stamped: set[str] = set()
+_COVER_ROW_STAMPED_MAX = 500
+
+
+def reset_cover_row_stamp_memo() -> None:
+    """Drop the per-process stamp memo (tests)."""
+    _cover_row_stamped.clear()
+
+
+def _remember_project_cover_url(
+    project_id: str,
+    owner_user_id: str,
+    *,
+    deps: GatewayBridgeCoverDependencies,
+) -> None:
+    """Record that this project has a cover, at most once per pod.
+
+    Deliberately NOT awaited by the request: serving the image must not block
+    on a database write. Deliberately versionless too -- a request-time token
+    would differ on every GET, so each fetch would patch the row again AND
+    hand the browser a new cache key for an image that never changed. The heal
+    and upload paths stamp a real mtime when they run locally; this write only
+    needs to answer "does a cover exist at all?" for row-only summaries.
+    """
+    if project_id in _cover_row_stamped:
+        return
+    _cover_row_stamped.add(project_id)
+    if len(_cover_row_stamped) > _COVER_ROW_STAMPED_MAX:
+        _cover_row_stamped.clear()
+        _cover_row_stamped.add(project_id)
+
+    async def _patch() -> None:
+        try:
+            await deps.touch_user_project_row(
+                owner_user_id,
+                project_id,
+                cover_image_url=f"/bridge/projects/{project_id}/cover",
+            )
+        except Exception as exc:  # noqa: BLE001
+            _cover_row_stamped.discard(project_id)
+            deps.gateway_log(
+                logging.WARNING,
+                "bridge_cover_project_row_patch_failed",
+                project_id=project_id,
+                error=str(exc)[:300],
+            )
+
+    task = asyncio.create_task(_patch())
+    _cover_row_patch_tasks.add(task)
+    task.add_done_callback(_cover_row_patch_tasks.discard)
+
+
+_cover_row_patch_tasks: set[asyncio.Task[None]] = set()
+
+
 async def bridge_project_cover(
     project_id: str,
     request: Request,
@@ -512,6 +584,12 @@ async def bridge_project_cover(
                 project_dir,
                 "reports/project_cover.png",
             )
+            # The cover exists in Storage. Record that on the row so row-only
+            # summaries (cold pod, project dir absent) and the dashboard's
+            # listing fallback stop reporting "no cover" for a project that
+            # demonstrably has one. Best-effort: serving the image must never
+            # fail because the bookkeeping write did.
+            _remember_project_cover_url(project_id, owner_user_id, deps=deps)
             return RedirectResponse(
                 signed_url,
                 status_code=307,
@@ -610,6 +688,23 @@ async def bridge_regenerate_project_cover(
     user = await deps.require_authenticated_user(request)
     owner_user_id = str(user.get("id") or "")
     project_dir = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
+
+    # Cover art is built FROM the project's reference media -- the poster prompt
+    # feeds on approved cast states, location plates and props (see
+    # pipeline/project_cover.project_cover_reference_image_paths). Before
+    # references render there is nothing to compose from, so a "regenerate"
+    # could only ever produce the generic fallback poster and would bill the
+    # user for it. Refuse with a reason the studio can show verbatim instead of
+    # silently handing back the same placeholder.
+    if not bridge_cover_heal_allowed(project_dir, deps=deps):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Cover art needs your project's reference images. "
+                "Progress the project further to unlock cover generation — "
+                "once entity references finish rendering you can generate a cover."
+            ),
+        )
 
     result: dict[str, Any] = {}
     fallback_reason = ""

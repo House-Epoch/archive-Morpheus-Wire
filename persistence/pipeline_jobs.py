@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -11,22 +12,50 @@ from persistence.projects import USER_PROJECTS_TABLE
 MORPHEUSWIRE_PIPELINE_JOBS_TABLE = "morpheuswire_pipeline_jobs"
 MORPHEUSWIRE_CLAIM_PIPELINE_JOB_RPC = "claim_morpheuswire_pipeline_job"
 
+# Git SHAs only. Railway deployment UUIDs contain hyphens (e.g. "43cbe151-cec")
+# and differ per service — stamping those as dispatch_revision makes jobs
+# unclaimable by the peer service (live incident 2026-07-11 / 2026-07-23).
+_GIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,40}$")
+
+
+def normalize_service_build_revision(raw: str | None) -> str:
+    """Return a claim-safe revision: git SHA prefix or ``dev``.
+
+    Rejects Railway deployment IDs and other non-SHA tokens that would pin
+    queue jobs to a single service replica identity.
+    """
+    value = str(raw or "").strip()
+    if not value:
+        return "dev"
+    # Allow an explicit open pin.
+    if value.lower() == "dev":
+        return "dev"
+    # Take leading 12 chars for comparison with claim RPC left(..., 12).
+    candidate = value[:12]
+    if _GIT_SHA_RE.fullmatch(candidate) or _GIT_SHA_RE.fullmatch(value):
+        return (value if _GIT_SHA_RE.fullmatch(value) else candidate)[:12].lower()
+    return "dev"
+
 
 def _current_service_build_revision() -> str:
     # Prefer git SHAs shared by web + worker. Never stamp RAILWAY_DEPLOYMENT_ID
-    # here: that id differs per Railway service redeploy, so web-enqueued jobs
-    # with deployment-id pins are claimed then immediately released by workers
-    # on a different revision string (live incident 2026-07-11).
-    return (
-        str(
-            os.getenv("MORPHEUSWIRE_BUILD_REVISION")
-            or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-            or os.getenv("GIT_COMMIT_SHA")
-            or os.getenv("SOURCE_COMMIT")
-            or ""
-        ).strip()[:12]
-        or "dev"
-    )
+    # (even if something exported it into MORPHEUSWIRE_BUILD_REVISION).
+    for key in (
+        "MORPHEUSWIRE_BUILD_REVISION",
+        "RAILWAY_GIT_COMMIT_SHA",
+        "GIT_COMMIT_SHA",
+        "SOURCE_COMMIT",
+    ):
+        raw = str(os.getenv(key) or "").strip()
+        if not raw:
+            continue
+        normalized = normalize_service_build_revision(raw)
+        if normalized != "dev":
+            return normalized
+        if raw.lower() == "dev":
+            return "dev"
+        # Non-empty but rejected (e.g. deployment UUID) — try next candidate.
+    return "dev"
 
 
 def _pipeline_payload_revision(payload: dict[str, Any]) -> str:
@@ -55,8 +84,9 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     # first heartbeat wiped `last_claim_at`/`circuit_breaker` and the
     # exponential reclaim backoff (`_is_backoff_elapsed` in the worker)
     # failed open — failing jobs re-claimed at full poll speed. The
-    # `status == "queued"` reset path below intentionally bypasses this
-    # preservation, so requeues still clear dead-letter context.
+    # `status == "queued"` requeue path preserves these too, minus the
+    # `_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS` subset, so a requeue still clears
+    # dead-letter context without wiping the rest of the row's history.
     "attempt_count",
     "last_claim_at",
     "last_worker_host",
@@ -93,14 +123,43 @@ _PIPELINE_DISPATCH_REVISION_KEYS = {
 
 _CLEAR_DISPATCH_REVISION_METADATA_KEY = "_clear_dispatch_revision_metadata"
 
+# Dead-letter context a requeue always clears, on the incoming payload and on
+# the stored row alike: re-queueing a job IS the act that retires its
+# dead-letter state, so carrying it forward would immediately re-quarantine the
+# row on the next claim.
+_PIPELINE_QUEUED_CLEARED_KEYS = frozenset(
+    {
+        "dead_lettered",
+        "dead_lettered_at",
+        "dead_lettered_by",
+        "prior_failure_cause",
+    }
+)
 
-def _preserve_pipeline_payload_metadata(existing: Any, payload_out: dict[str, Any]) -> None:
+# Keys the `status == "queued"` branch must not merge forward from the stored
+# row. On top of the cleared set, the dispatch-revision pins are re-resolved by
+# that branch itself — preserving them would resurrect a dead deploy's build
+# pin on exactly the rows recovery paths just stripped via
+# `_clear_dispatch_revision_metadata`, leaving them permanently unclaimable.
+_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS = frozenset(
+    _PIPELINE_QUEUED_CLEARED_KEYS | _PIPELINE_DISPATCH_REVISION_KEYS
+)
+
+
+def _preserve_pipeline_payload_metadata(
+    existing: Any,
+    payload_out: dict[str, Any],
+    *,
+    skip_keys: frozenset[str] = frozenset(),
+) -> None:
     if not isinstance(existing, dict):
         return
     clear_dispatch_revision_metadata = bool(
         payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, False)
     )
     for key in _PIPELINE_PAYLOAD_PRESERVED_KEYS:
+        if key in skip_keys:
+            continue
         if clear_dispatch_revision_metadata and key in _PIPELINE_DISPATCH_REVISION_KEYS:
             continue
         if key in payload_out:
@@ -182,6 +241,28 @@ class PipelineJobs(GraphSnapshots):
         )
         return rows[0] if rows else None
 
+    async def _read_pipeline_job_payload(self, project_id: str, job_key: str) -> Any:
+        """Return the row's stored ``payload``, or ``None`` when unreadable.
+
+        Payload merging is best-effort metadata preservation, never a gate on
+        the write itself: a transient Supabase 5xx here must degrade to "no
+        metadata carried forward" rather than fail the status transition the
+        caller actually asked for.
+        """
+        try:
+            rows = await self.select_rows(
+                MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+                columns="payload",
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "job_key": f"eq.{job_key}",
+                    "limit": "1",
+                },
+            )
+        except Exception:  # noqa: bare-except-ok
+            return None
+        return rows[0].get("payload") if rows else None
+
     async def update_pipeline_job(
         self,
         *,
@@ -204,13 +285,26 @@ class PipelineJobs(GraphSnapshots):
         payload_out: dict[str, Any] = dict(payload or {})
         write_payload = payload is not None or status == "queued"
         if status == "queued":
-            for key in ("dead_lettered", "dead_lettered_at", "dead_lettered_by", "prior_failure_cause"):
+            for key in _PIPELINE_QUEUED_CLEARED_KEYS:
                 payload_out.pop(key, None)
             # Shutdown / recovery requeues set this marker so a dying deploy
             # does not leave its own build pin on the row — the replacement
             # worker (new RAILWAY_GIT_COMMIT_SHA) would otherwise never claim.
             clear_revision_pin = bool(
                 payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, False)
+            )
+            # Merge the surviving metadata forward exactly like every other
+            # status does. This branch used to replace the payload wholesale,
+            # so each requeue silently reset `circuit_breaker`, `last_claim_at`,
+            # `stuckRecoveryCount` and the correlation ids for any caller that
+            # built a fresh payload dict instead of copying the row's — the
+            # bounded stall-recovery counter then never reached its limit and
+            # the reclaim backoff restarted from zero on every requeue.
+            existing_payload = await self._read_pipeline_job_payload(project_id, job_key)
+            _preserve_pipeline_payload_metadata(
+                existing_payload,
+                payload_out,
+                skip_keys=_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS,
             )
             if clear_revision_pin:
                 for key in _PIPELINE_DISPATCH_REVISION_KEYS:
@@ -222,20 +316,18 @@ class PipelineJobs(GraphSnapshots):
                 else:
                     payload_out["dispatch_revision"] = _current_service_build_revision()
         elif payload is not None:
-            try:
-                existing_rows = await self.select_rows(
-                    MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
-                    columns="payload",
-                    filters={
-                        "project_id": f"eq.{project_id}",
-                        "job_key": f"eq.{job_key}",
-                        "limit": "1",
-                    },
-                )
-            except Exception:  # noqa: bare-except-ok
-                existing_rows = []
-            if existing_rows:
-                _preserve_pipeline_payload_metadata(existing_rows[0].get("payload"), payload_out)
+            existing_payload = await self._read_pipeline_job_payload(project_id, job_key)
+            if isinstance(existing_payload, dict):
+                _preserve_pipeline_payload_metadata(existing_payload, payload_out)
+            else:
+                # Same guard as update_pipeline_job_if_owned. The marker is a
+                # control signal for this writer, never row data, and
+                # _preserve_pipeline_payload_metadata only pops it once the
+                # isinstance check passes. On a brand-new row -- or when
+                # _read_pipeline_job_payload swallows a transient Supabase
+                # error and returns None -- the marker would otherwise be
+                # written straight into the payload JSONB.
+                payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
 
         row = {
             "project_id": project_id,
@@ -316,20 +408,9 @@ class PipelineJobs(GraphSnapshots):
             row["target_phase"] = target_phase
         if payload is not None:
             payload_out = dict(payload)
-            try:
-                existing_rows = await self.select_rows(
-                    MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
-                    columns="payload",
-                    filters={
-                        "project_id": f"eq.{project_id}",
-                        "job_key": f"eq.{job_key}",
-                        "limit": "1",
-                    },
-                )
-            except Exception:  # noqa: bare-except-ok
-                existing_rows = []
-            if existing_rows:
-                _preserve_pipeline_payload_metadata(existing_rows[0].get("payload"), payload_out)
+            existing_payload = await self._read_pipeline_job_payload(project_id, job_key)
+            if isinstance(existing_payload, dict):
+                _preserve_pipeline_payload_metadata(existing_payload, payload_out)
             else:
                 # Still strip the clear-marker so it never lands in the row.
                 payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
@@ -392,4 +473,6 @@ __all__ = [
     "_current_service_build_revision",
     "_pipeline_payload_revision",
     "_preserve_pipeline_payload_metadata",
+    "_PIPELINE_QUEUED_CLEARED_KEYS",
+    "_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS",
 ]

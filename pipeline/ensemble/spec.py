@@ -20,14 +20,29 @@ PIPELINE_ENGINE = "ensemble_v0_2_1"
 # projects are stamped with PIPELINE_ENGINE so the selected product contract is
 # explicit instead of being inferred from the graph schema version.
 PIPELINE_ENGINE_ALIASES = frozenset({PIPELINE_ENGINE, "ensemble_v3_1"})
+# atom_outline = Story Atom phases 1–4 (world, story, enrich, scenes).
+# skeleton_generation is a deprecated alias accepted by the worker bridge only.
 PIPELINE_OPERATIONS = frozenset(
     {
-        "skeleton_generation",
+        "atom_outline",
+        "skeleton_generation",  # legacy alias → atom_outline
         "preproduction_build",
         "reference_build",
         "script_generation",
         "frame_generation",
         "video_generation",
+        "export",
+    }
+)
+CANONICAL_PIPELINE_OPERATIONS = frozenset(
+    {
+        "atom_outline",
+        "preproduction_build",
+        "reference_build",
+        "script_generation",
+        "frame_generation",
+        "video_generation",
+        "export",
     }
 )
 
@@ -41,7 +56,7 @@ class AgentPipelineNode:
     label: str
     owners: tuple[str, ...]
     depends_on: tuple[str, ...]
-    execution: Literal["single", "parallel", "fan_out", "mechanical", "render"]
+    execution: Literal["single", "parallel", "fan_out", "mechanical", "render", "storyatom"]
     outputs: tuple[str, ...]
 
 
@@ -62,7 +77,7 @@ class GateContinueContract:
 
 # Story Atom supplies the directing shape (foundation -> enrichment -> scenes ->
 # beats -> frames). Morpheus keeps its graph-v5, SpatialLang, reference-render,
-# six-camera, and scope-media boundaries.
+# frame-authoring, and scope-media boundaries.
 AGENT_PIPELINE: tuple[AgentPipelineNode, ...] = (
     AgentPipelineNode(
         key="source_freeze",
@@ -139,29 +154,40 @@ AGENT_PIPELINE: tuple[AgentPipelineNode, ...] = (
         ),
     ),
     AgentPipelineNode(
-        key="camera_frames",
+        key="frame_images",
         phase=4,
-        label="Mechanical six-camera frames",
-        owners=("frame_validator",),
+        label="Story Atom frame images",
+        owners=("frame", "frame_validator"),
         depends_on=("scene_beats",),
-        execution="mechanical",
-        outputs=("spatial_frame_acts_slices", "act_frames", "camera_views", "timeline_slots"),
+        execution="storyatom",
+        outputs=("frame_descriptions", "frame_images"),
     ),
     AgentPipelineNode(
         key="scope_media",
         phase=5,
         label="Scope-specific media",
         owners=("trailer_cut", "page_batch"),
-        depends_on=("camera_frames",),
+        depends_on=("frame_images",),
         execution="render",
         outputs=("clips_or_pages", "export_plan"),
     ),
 )
 
 
+# Human gate ladder matches northstar Stages 1–6:
+#   Stage1 stop outline → Stage2 spatial, stop entity (reference upload
+#   window) → reference renders, stop references → Stage3 stop script →
+#   Stage4 stop timeline → Stage5/6 stop video.
+# The ``entity`` rung is the reference-upload park: after spatial lands the
+# pipeline waits so the operator can drop their own cast/prop/location
+# reference images (base or per-state). Continuing renders only the
+# references that are still missing (media_runtime skips artifacts that
+# already exist on disk or are stamped on the graph).
 GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
     GateContinueContract(
         gate="outline",
+        # studio_gate kept as "skeleton" only for stored UI gate strings;
+        # operation that produces this stop is atom_outline (SA 1–4).
         studio_gate="skeleton",
         approval_key="skeletonApprovedAt",
         stop_after="scene_outline",
@@ -173,11 +199,15 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
     ),
     GateContinueContract(
         gate="entity",
+        # studio_gate matches the stored UI gate string for this park
+        # (WorkflowGate 'entity_review' in Studio / older checkpoint rows).
         studio_gate="entity_review",
         approval_key="preAssetsApprovedAt",
         stop_after="spatial_build",
         stop_status="entity_review",
-        evidence=("entity_states", "spatial_world", "location_constructs"),
+        evidence=("spatial_world", "reference_plan"),
+        # reference_build is a render-only operation: resume_phase must stay
+        # None so DIRECT_PHASE_BY_OPERATION keeps it off the authoring CLI.
         continue_operation="reference_build",
         resume_phase=None,
         requires_approved=("outline",),
@@ -208,9 +238,9 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         gate="timeline",
         studio_gate="timeline",
         approval_key="timelineApprovedAt",
-        stop_after="camera_frames",
+        stop_after="frame_images",
         stop_status="timeline_review",
-        evidence=("six_camera_frames", "selected_timeline_slots"),
+        evidence=("frame_images", "frame_review"),
         continue_operation="video_generation",
         resume_phase=5,
         requires_approved=("outline", "entity", "references", "script"),
@@ -227,6 +257,11 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         requires_approved=("outline", "entity", "references", "script", "timeline"),
     ),
 )
+
+# Alias for the entity gate's approval key. Older code paths refer to it as
+# the "pre-assets" stamp; it is now a real human rung again (the reference
+# upload window), not an auto-stamped soft key.
+LEGACY_ENTITY_APPROVAL_KEY = "preAssetsApprovedAt"
 
 GATE_ORDER = tuple(item.gate for item in GATE_CONTRACTS)
 GATE_APPROVAL_KEYS = tuple((item.gate, item.approval_key) for item in GATE_CONTRACTS)

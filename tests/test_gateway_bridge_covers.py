@@ -52,9 +52,25 @@ def _deps(tmp_path: Path, calls: dict[str, Any]) -> gateway_bridge_covers.Gatewa
     )
 
 
+def _mark_references_rendered(tmp_path: Path) -> Path:
+    """Give the project a phase-4-complete manifest.
+
+    Cover generation is gated on reference media existing, so any test that
+    expects a regenerate to run has to describe a project that got that far.
+    """
+    project_dir = tmp_path / "owner_1" / "project_1"
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "project_manifest.json").write_text(
+        '{"phases": {"phase_4": {"status": "complete"}}}',
+        encoding="utf-8",
+    )
+    return project_dir
+
+
 def test_bridge_regenerate_project_cover_updates_listing_metadata(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     deps = _deps(tmp_path, calls)
+    _mark_references_rendered(tmp_path)
 
     import asyncio
 
@@ -74,6 +90,68 @@ def test_bridge_regenerate_project_cover_updates_listing_metadata(tmp_path: Path
     assert calls["touch"][0] == ("owner_1", "project_1")
     assert calls["touch"][1]["cover_image_url"] == result["coverImageUrl"]
     assert calls["touch"][1]["manifest_summary"] == {"coverSummary": "Fresh cover."}
+
+
+def test_bridge_regenerate_project_cover_blocks_before_references_render(tmp_path: Path) -> None:
+    """A project that hasn't rendered references has nothing to compose a
+    poster from, so regenerate must refuse with a reason the studio can show
+    rather than billing the user for another placeholder."""
+    import asyncio
+
+    import pytest
+
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+    (tmp_path / "owner_1" / "project_1").mkdir(parents=True, exist_ok=True)
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(
+            gateway_bridge_covers.bridge_regenerate_project_cover(
+                "project_1",
+                object(),
+                deps=deps,
+            )
+        )
+
+    assert excinfo.value.status_code == 409
+    assert "Progress the project further" in excinfo.value.detail
+    # Nothing was generated, charged, or written.
+    assert "regenerated" not in calls
+    assert "touch" not in calls
+
+
+def test_bridge_regenerate_allowed_once_phase_completion_reports_references(tmp_path: Path) -> None:
+    """The gate also accepts the derived completion state, not just a manifest
+    that happens to carry a phase_4 block."""
+    import asyncio
+
+    calls: dict[str, Any] = {}
+    deps = replace(_deps(tmp_path, calls), phase_completion_state=lambda _dir, _manifest: {4: True})
+    (tmp_path / "owner_1" / "project_1").mkdir(parents=True, exist_ok=True)
+
+    result = asyncio.run(
+        gateway_bridge_covers.bridge_regenerate_project_cover("project_1", object(), deps=deps)
+    )
+
+    assert result["applied"] is True
+    assert calls["regenerated"][0] == "project_1"
+
+
+def test_bridge_cover_entities_accept_story_atom_node_lists(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+    project_dir = tmp_path / "owner_1" / "project_1"
+    graph_dir = project_dir / "graph"
+    graph_dir.mkdir(parents=True)
+    (graph_dir / "narrative_graph.json").write_text(
+        '{"cast":[{"cast_id":"cast_nova","name":"Nova"}],'
+        '"locations":[{"location_id":"loc_atrium","name":"Atrium"}]}',
+        encoding="utf-8",
+    )
+
+    entities = gateway_bridge_covers.bridge_cover_entities(project_dir, deps=deps)
+
+    assert [item["name"] for item in entities] == ["Atrium", "Nova"]
 
 
 def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_path: Path) -> None:
@@ -117,6 +195,7 @@ def test_bridge_upload_project_cover_persists_and_updates_listing_metadata(tmp_p
 def test_bridge_regenerate_project_cover_writes_fallback_when_generator_fails(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     deps = _deps(tmp_path, calls)
+    _mark_references_rendered(tmp_path)
 
     async def fail_regenerate(_project_id: str, _project_dir: Path) -> dict[str, Any]:
         raise RuntimeError("cover model unavailable")

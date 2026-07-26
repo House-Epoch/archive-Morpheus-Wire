@@ -13,6 +13,8 @@ export type ProjectStatus =
   | 'generating_frames'
   | 'timeline_review'
   | 'generating_video'
+  | 'video_review'
+  | 'generating_export'
   | 'complete';
 
 export type CreativityLevel = 'strict' | 'balanced' | 'creative';
@@ -23,7 +25,7 @@ export type BeatBudget = 'auto' | number;
 
 export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
 
-export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video';
+export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video' | 'output';
 
 export type GenerationMode = 'guided' | 'assisted' | 'open';
 
@@ -31,7 +33,7 @@ export type MediaView = 'prompt' | 'image' | 'video';
 
 export type VisualReferenceType = '' | 'cast' | 'location' | 'prop' | 'aesthetic';
 
-export type MediaStyle = 
+export type MediaStyle =
   | 'new_digital_anime'
   | 'live_retro_grain'
   | 'chiaroscuro_live'
@@ -39,7 +41,10 @@ export type MediaStyle =
   | 'chiaroscuro_anime'
   | 'black_ink_anime'
   | 'live_soft_light'
-  | 'live_clear';
+  | 'live_clear'
+  | 'claymation'
+  | '2d_animation'
+  | 'western_comic';
 
 export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; thumbnailUrl?: string }[] = [
   { id: 'new_digital_anime', name: 'New Digital Anime', description: 'High-fidelity polished anime rendering with clean linework and gradient shading.', thumbnailUrl: '/media-styles/new_digital_anime.jpg' },
@@ -50,6 +55,9 @@ export const MEDIA_STYLES: { id: MediaStyle; name: string; description: string; 
   { id: 'black_ink_anime', name: 'Black Ink Anime', description: 'Gritty cel-shaded animation with thick ink lines, stark blacks, and retro broadcast texture.', thumbnailUrl: '/media-styles/black_ink_anime.jpg' },
   { id: 'live_soft_light', name: 'Live Soft Light', description: 'Bright live-action softness with pastel warmth, shallow depth, and polished nostalgic film tone.', thumbnailUrl: '/media-styles/live_soft_light.jpg' },
   { id: 'live_clear', name: 'Live Clear', description: 'Sharp modern live-action clarity with hard directional light and clean digital precision.', thumbnailUrl: '/media-styles/live_clear.jpg' },
+  { id: 'claymation', name: 'Claymation', description: 'Handcrafted stop-motion clay with sculpted plasticine texture, thumbprints, and miniature-set depth.', thumbnailUrl: '/media-styles/claymation.jpg' },
+  { id: '2d_animation', name: '2d Animation', description: 'Clean flat-color cel animation with confident uniform linework and smooth painted backgrounds.', thumbnailUrl: '/media-styles/2d_animation.jpg' },
+  { id: 'western_comic', name: 'Western Comic', description: 'Inked comic-book illustration with bold outlines, expressive hatching, and halftone-accented color.', thumbnailUrl: '/media-styles/western_comic.jpg' },
 ];
 
 export interface Project {
@@ -63,6 +71,9 @@ export interface Project {
   lastOpenedAt?: Date | null;
   creativityLevel: CreativityLevel;
   projectScope: ProjectScope;
+  // Ordered active scopes, primary first. Optional because legacy project
+  // summaries only carry the single projectScope mirror.
+  projectScopes?: ProjectScope[];
   beatBudget: BeatBudget;
   generationMode: GenerationMode;
   progress: number;
@@ -118,6 +129,19 @@ export interface CreativeOutlineBible {
   cast: Record<string, unknown>[];
   locations: Record<string, unknown>[];
   props: Record<string, unknown>[];
+  narratives?: Array<{
+    id: string;
+    title: string;
+    /** Optional alias some graph projections may still send. */
+    name?: string;
+    description: string;
+    eventIds?: string[];
+    sceneIds?: string[];
+    castIds?: string[];
+    locationIds?: string[];
+    propIds?: string[];
+    entityIds?: string[];
+  }>;
   summary: CreativeOutlineSummary;
   warnings?: string[];
   artifactPaths?: Record<string, string>;
@@ -153,7 +177,7 @@ export interface OutlineFrame {
   beatOrdinal?: number;
   isBeat?: boolean;
   candidateFrameIds?: string[];
-  cameraCount?: number;
+  frameCount?: number;
   description?: string;
   camera?: string;
   shotTypeTag?: string;
@@ -166,6 +190,11 @@ export interface OutlineFrame {
   lighting?: string;
   emotion?: string;
   locationId?: string;
+  sublocationId?: string;
+  narrativeIds?: string[];
+  narratives?: string[];
+  castStates?: Array<{ entityId?: string; stateId?: string }>;
+  propStates?: Array<{ entityId?: string; stateId?: string }>;
   cast?: string[];
   castVisible?: Record<string, unknown>[];
   castVariants?: Record<string, string>;
@@ -209,6 +238,12 @@ export interface Scene {
   events?: string[];
   end?: string | null;
   presentEntityIds?: string[];
+  dialogueLines?: Array<{
+    dialogueId?: string;
+    speaker: string;
+    text: string;
+    performanceDirection?: string;
+  }>;
   dialogueExcerpt?: {
     speaker: string;
     text: string;
@@ -262,7 +297,10 @@ export interface LocationDirectionalCell {
   available?: boolean;
 }
 
-export type LocationGridMode = 'shot_spectrum_3x3' | 'cardinal_2x2';
+export type LocationGridMode =
+  | 'spatial_tour_2x3'
+  | 'shot_spectrum_3x3'
+  | 'cardinal_2x2';
 
 export interface LocationGridMedia {
   relPath: string;
@@ -280,13 +318,31 @@ export interface LocationViewCell extends LocationGridMedia {
   cardinal?: LocationCardinalDirection | string | null;
 }
 
+export type LocationPhotoGridKind = 'exterior' | 'interior';
+
+export interface LocationPhotoGridMedia extends LocationGridMedia {
+  kind: LocationPhotoGridKind | string;
+  label?: string;
+}
+
 export interface LocationGridArtifact {
   contractVersion: string;
   mode: LocationGridMode;
   status: 'pending' | 'degraded' | 'ready';
   columns: number;
   rows: number;
+  /**
+   * Runtime prefers optional spatial/Media3D build-ups. When true the Locations
+   * tab can toggle into a spatial-previs-only view.
+   */
+  spatialPrevisEnabled?: boolean;
+  /** Legacy composite slot (base plate and/or best photo-grid composite). */
   primary: LocationGridMedia;
+  /** Dual photographic tour grids: exterior + interior (plan northstar). */
+  grids?: {
+    exterior?: LocationPhotoGridMedia;
+    interior?: LocationPhotoGridMedia;
+  };
   buildUp: LocationGridMedia & { kind: 'media3d_solid_lit' | string };
   cells: LocationViewCell[];
   provenance?: {
@@ -351,6 +407,14 @@ export interface StoryboardFrame {
   sceneId: string;
   sequence: number;
   description: string;
+  prompt?: string;
+  shotDescription?: string;
+  beatId?: string;
+  locationId?: string;
+  sublocationId?: string;
+  castIds?: string[];
+  propIds?: string[];
+  dialogueIds?: string[];
   shotType: string;
   imageUrl?: string;
   thumbnailUrl?: string;
@@ -361,8 +425,9 @@ export interface TimelineFrame {
   id: string;
   storyboardId: string;
   sceneId?: string;
-  /** Stable semantic group for the six deterministic camera alternatives. */
+  /** Stable semantic group for authored Story Atom frames. */
   beatId?: string;
+  sublocationId?: string;
   sceneOrdinal?: number;
   beatOrdinal?: number;
   cameraRole?: string;
@@ -408,7 +473,7 @@ export interface BeatFrameSet {
   frameIds: string[];
   frames: TimelineFrame[];
   selectedFrameId: string | null;
-  expectedFrameCount: 6;
+  expectedFrameCount: number;
   readyFrameCount: number;
   boardApproved: boolean;
   ready: boolean;
@@ -639,6 +704,10 @@ export interface WorkerSubProgress {
     | 'failure'
     | 'paused'
     | 'stalled'
+    // Frontend-only sentinel: the `/workers` poll itself failed, so we have
+    // no queue state to report. NOT a failed pipeline job — see
+    // `isStatusUnavailableWorker` in components/workerActivityState.ts.
+    | 'status_unavailable'
     | string; // future-proof — allow unknown kinds to forward-compat
   done?: number;
   expected?: number;
@@ -727,11 +796,35 @@ export interface WorkspaceReports {
   projectReport?: string | null;
   videoPromptProjection?: string | null;
   finalExport?: string | null;
+  comicPagesZip?: string | null;
+  comicPdf?: string | null;
   projectCover?: string | null;
   projectCoverSummary?: string | null;
   projectCoverMeta?: string | null;
   greenlightReport?: string | null;
   uiPhaseReport?: string | null;
+}
+
+// GET /api/projects/:id/output — Stage 6 read model (web/workspace_output.py).
+// Every item an active scope can produce is listed; `available`/`url` reflect
+// on-disk truth so pending deliverables render without inventing downloads.
+export interface WorkspaceOutputItem {
+  id: string;
+  form: 'video' | 'comic' | 'images';
+  scope: ProjectScope | null;
+  kind: 'video' | 'archive' | 'document';
+  label: string;
+  description: string;
+  available: boolean;
+  url: string | null;
+  count?: number | null;
+  error?: string | null;
+}
+
+export interface WorkspaceOutput {
+  projectId: string;
+  scopes: ProjectScope[];
+  outputs: WorkspaceOutputItem[];
 }
 
 export interface WorkflowState {

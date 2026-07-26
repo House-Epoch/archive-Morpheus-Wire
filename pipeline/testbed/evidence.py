@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
+from core.vendor_pins import vendor_lineage_summary
 from pipeline.graph.v5.models import NarrativeGraphV5, stamp_content_hash
 
 
@@ -85,15 +86,23 @@ PHASE_INPUT_PATTERNS: dict[int, tuple[str, ...]] = {
         "source_files/source_freeze.v1.json",
         "source_files/normalized/*",
         "graph/narrative_graph.v5.json",
+        "story_atom/**/*",
     ),
-    2: ("graph/narrative_graph.v5.json", "reports/agent_outputs/*.json"),
+    2: (
+        "graph/narrative_graph.v5.json",
+        "reports/agent_outputs/*.json",
+        "reports/storyatom_usage_*.json",
+        "story_atom/**/*",
+    ),
     3: (
         "graph/narrative_graph.v5.json",
         "spatial/**/*",
         "reports/agent_outputs/*.json",
+        "reports/storyatom_usage_*.json",
+        "story_atom/**/*",
     ),
-    4: ("graph/narrative_graph.v5.json", "spatial/**/*"),
-    5: ("graph/narrative_graph.v5.json", "spatial/**/*"),
+    4: ("graph/narrative_graph.v5.json", "spatial/**/*", "reports/agent_outputs/*.json"),
+    5: ("graph/narrative_graph.v5.json", "spatial/**/*", "reports/**/*"),
 }
 
 
@@ -102,7 +111,7 @@ PHASE_LABELS = {
     1: "World / Story / Scene / Cast",
     2: "Prop / Spatial BUILD",
     3: "Beat / ACTS",
-    4: "Mechanical six-camera frames",
+    4: "Story Atom frame images",
     5: "Scope media plan",
 }
 
@@ -301,6 +310,8 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
         freeze = project_dir / "source_files" / "source_freeze.v1.json"
         checks.append(_check("frozen source manifest", freeze.is_file(), freeze.as_posix()))
         checks.append(_check("source references", bool(graph.sources), f"count={len(graph.sources)}"))
+        lineage_passed, lineage_detail = vendor_lineage_summary()
+        checks.append(_check("vendor lineage", lineage_passed, lineage_detail))
     if phase >= 1:
         cast_ids, referenced_cast_ids, unresolved_cast_ids = _cast_reference_inventory(graph)
         checks.extend(
@@ -315,6 +326,24 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
                         f"declared={len(cast_ids)} referenced={len(referenced_cast_ids)} "
                         f"unresolved={len(unresolved_cast_ids)}"
                     ),
+                ),
+            )
+        )
+        agent_outputs = list((project_dir / "reports" / "agent_outputs").glob("*.json"))
+        storyatom_usage = list(project_dir.glob("story_atom/*/usage.json"))
+        storyatom_snap = list((project_dir / "reports").glob("storyatom_usage_*.json"))
+        # Observability: either in-process ensemble calls or harvested Story Atom usage.
+        # Note: reports/ensemble_run.json is written after all phases complete, so
+        # stage validation must not require it mid-run.
+        obs_ok = bool(agent_outputs) or bool(storyatom_usage) or bool(storyatom_snap)
+        checks.append(
+            _check(
+                "agent observability artifacts",
+                obs_ok,
+                (
+                    f"agent_outputs={len(agent_outputs)} "
+                    f"storyatom_usage={len(storyatom_usage)} "
+                    f"usage_snapshots={len(storyatom_snap)}"
                 ),
             )
         )
@@ -378,18 +407,15 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
             )
         )
     if phase >= 4:
-        expected = len(graph.beats) * 6
         grouped: dict[str, list[Any]] = {}
         for frame in graph.frames:
             grouped.setdefault(frame.beat_id, []).append(frame)
-        six_unique = bool(graph.beats) and all(
-            len(items) == 6 and len({item.camera.role for item in items}) == 6
-            for items in grouped.values()
-        ) and len(grouped) == len(graph.beats)
+        authored_frames = bool(graph.beats) and bool(graph.frames) and all(
+            bool(frame.image_prompt.strip()) for frame in graph.frames
+        )
         checks.extend(
             (
-                _check("six frames per beat", len(graph.frames) == expected, f"frames={len(graph.frames)} expected={expected}"),
-                _check("six unique camera roles", six_unique, f"beatGroups={len(grouped)}"),
+                _check("authored frame coverage", authored_frames, f"frames={len(graph.frames)} beats={len(graph.beats)}"),
                 _check(
                     "ActFrame or descriptive-frame lineage",
                     all(
@@ -400,9 +426,13 @@ def validate_phase(project_dir: Path, phase: int) -> list[dict[str, Any]]:
                     f"frames={len(graph.frames)}",
                 ),
                 _check(
-                    "timeline selections",
-                    all(beat.timeline_slot.frames or beat.timeline_slot.frame_ids for beat in graph.beats),
-                    f"beats={len(graph.beats)}",
+                    "authored frame selections",
+                    all(
+                        beat.timeline_slot.frames or beat.timeline_slot.frame_ids
+                        for beat in graph.beats
+                        if beat.beat_id in grouped
+                    ),
+                    f"frameBeats={len(grouped)}",
                 ),
             )
         )
@@ -498,9 +528,7 @@ class EvidenceRecorder:
                 "projectDir": str(self.project_dir),
                 "artifactDir": str(self.artifact_dir),
                 "contentPolicy": (
-                    "isolated_smoke_fixture_exact"
-                    if self.mode == "smoke"
-                    else "consent_backed_exact"
+                    "consent_backed_exact"
                     if self.include_content
                     else "content_free_field_inventory"
                 ),

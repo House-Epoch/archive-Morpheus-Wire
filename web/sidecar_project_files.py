@@ -39,6 +39,8 @@ async def project_file_response(
     *,
     deps: ProjectFileResponseDependencies,
 ) -> FileResponse | RedirectResponse:
+    from core.storage_policy import require_cloud_project_storage
+
     normalized = Path(requested_path).as_posix().lstrip("./")
     target = (project_dir / normalized).resolve()
     if not str(target).startswith(str(project_dir.resolve())):
@@ -46,7 +48,16 @@ async def project_file_response(
 
     persistence = deps.get_assets_persistence(deps.http_client)
     is_media = Path(normalized).suffix.lower() in MEDIA_SUFFIXES
-    if persistence is not None and deps.should_persist_rel_path(normalized):
+    cloud_required = require_cloud_project_storage()
+    persistable = deps.should_persist_rel_path(normalized)
+
+    if cloud_required and persistence is None and (is_media or persistable):
+        raise HTTPException(
+            status_code=503,
+            detail="Cloud storage is required for web project assets but is not configured",
+        )
+
+    if persistence is not None and persistable:
         try:
             signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
             return RedirectResponse(
@@ -59,7 +70,7 @@ async def project_file_response(
                 },
             )
         except FileNotFoundError:
-            if is_media and target.exists() and target.is_file():
+            if target.exists() and target.is_file():
                 try:
                     await persistence.ensure_asset_synced(project_dir, normalized, local_path=target)
                     signed_url = await persistence.get_signed_url_for_rel_path(project_dir, normalized)
@@ -73,9 +84,12 @@ async def project_file_response(
                         project_id=project_dir.name,
                         asset_path=normalized,
                     )
-                    raise HTTPException(status_code=502, detail="Storage sync failed for media asset")
-            if is_media:
-                raise HTTPException(status_code=404, detail="Media asset not found in storage")
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Storage sync failed for project asset",
+                    )
+            if is_media or cloud_required:
+                raise HTTPException(status_code=404, detail="Project asset not found in cloud storage")
         except Exception as exc:
             deps.log_exception(
                 "SupabasePersistence",
@@ -85,8 +99,11 @@ async def project_file_response(
                 project_id=project_dir.name,
                 asset_path=normalized,
             )
-            if is_media:
-                raise HTTPException(status_code=502, detail="Storage sign failed for media asset")
+            if is_media or cloud_required:
+                raise HTTPException(
+                    status_code=502,
+                    detail="Storage sign failed for project asset",
+                )
 
     if not target.exists() or not target.is_file():
         deps.logger.warning(
@@ -104,15 +121,18 @@ async def project_file_response(
         )
         raise HTTPException(status_code=404, detail="Media asset is empty")
 
-    if persistence is not None and is_media:
+    # Web role (and explicit cloud-required mode): never serve project assets
+    # from the runtime filesystem as authority — only signed cloud URLs.
+    if cloud_required or (persistence is not None and is_media):
         deps.logger.warning(
-            "project_file_local_fallback_blocked project_id=%s rel_path=%s",
+            "project_file_local_fallback_blocked project_id=%s rel_path=%s cloud_required=%s",
             project_dir.name,
             normalized,
+            cloud_required,
         )
         raise HTTPException(
             status_code=404,
-            detail="Media asset must be served from cloud storage",
+            detail="Project asset must be served from cloud storage",
         )
 
     suffix = Path(target).suffix.lower()

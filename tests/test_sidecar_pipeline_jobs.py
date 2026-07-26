@@ -4,6 +4,8 @@ import json
 from datetime import timezone
 from pathlib import Path
 
+import pytest
+
 from web.sidecar_pipeline_jobs import (
     build_pipeline_job_command,
     default_job_complete_message,
@@ -25,66 +27,65 @@ def test_pipeline_job_labels_and_statuses() -> None:
     assert pipeline_status_for_phase(6) == "generating_video"
     assert default_job_name("preproduction_build", 3) == "Spatial Scene Plan"
     assert default_job_name("script_generation", 5) == "Script Authoring"
-    assert default_job_name("frame_generation", 5) == "Spatial Camera Frames"
+    assert default_job_name("frame_generation", 5) == "Story Atom Frame Images"
     assert default_job_name("custom_job", 9) == "Custom Job"
     assert default_job_running_message("preproduction_build", 3, 2) == "Building the spatial scene plan..."
-    assert default_job_running_message("script_generation", 5, 5) == "Writing beats and spatial action..."
+    assert default_job_running_message("script_generation", 5, 5) == "Authoring per-scene beats for script review..."
     assert default_job_running_message("video_generation", 6, 6) == "Rendering film clips from approved frames..."
     assert default_job_complete_message("reference_build", 4) == "Entity reference rendering completed"
     assert default_job_complete_message("script_generation", 5) == "Script authoring completed"
 
 
-def test_build_pipeline_job_command_routes_video_through_export() -> None:
-    orchestrator = Path("/repo/pipeline/orchestrator.py")
+def test_build_pipeline_job_command_requires_a_project_dir() -> None:
+    """Every job now runs through the worker bridge, which is project-scoped.
 
-    assert build_pipeline_job_command(
+    These two cases used to assert the legacy `python orchestrator.py
+    --project ... --through-phase N --live` shape. That routing is gone —
+    build_pipeline_job_command always emits `-m pipeline.ensemble.worker_bridge`
+    and reads the project's onboarding config to derive the phase-6 ladder, so
+    a call without a project_dir has no scope to plan against and must fail
+    loudly rather than emit a command that skips the per-scope flags.
+    """
+    with pytest.raises(ValueError, match="project_dir is required"):
+        build_pipeline_job_command(
+            executable="/usr/bin/python",
+            project_id="project_1",
+            target_phase=6,
+        )
+
+
+def test_build_pipeline_job_command_carries_phase_and_skeleton_flags(tmp_path: Path) -> None:
+    project = _ensemble_project(tmp_path / "skeleton", scope="film")
+
+    command = build_pipeline_job_command(
         executable="/usr/bin/python",
-        orchestrator_path=orchestrator,
-        project_id="project_1",
-        target_phase=6,
-    ) == [
-        "/usr/bin/python",
-        str(orchestrator),
-        "--project",
-        "project_1",
-        "--resume",
-        "--through-phase",
-        "7",
-        "--live",
-    ]
-    assert build_pipeline_job_command(
-        executable="/usr/bin/python",
-        orchestrator_path=orchestrator,
         project_id="project_1",
         target_phase=1,
         skeleton_only=True,
-    )[-4:] == ["--phase", "1", "--skeleton-only", "--live"]
+        project_dir=project,
+    )
+
+    assert command[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
+    assert command[command.index("--target-phase") + 1] == "1"
+    assert command[command.index("--project-id") + 1] == "project_1"
+    assert "--skeleton-only" in command
 
 
-def test_build_pipeline_job_command_routes_preproduction_through_resume() -> None:
-    orchestrator = Path("/repo/pipeline/orchestrator.py")
+def test_build_pipeline_job_command_routes_preproduction_by_target_phase(tmp_path: Path) -> None:
+    project = _ensemble_project(tmp_path / "preprod", scope="film")
 
-    assert build_pipeline_job_command(
-        executable="/usr/bin/python",
-        orchestrator_path=orchestrator,
-        project_id="project_1",
-        target_phase=3,
-    ) == [
-        "/usr/bin/python",
-        str(orchestrator),
-        "--project",
-        "project_1",
-        "--resume",
-        "--through-phase",
-        "3",
-        "--live",
-    ]
-    assert build_pipeline_job_command(
-        executable="/usr/bin/python",
-        orchestrator_path=orchestrator,
-        project_id="project_1",
-        target_phase=4,
-    )[-4:] == ["--resume", "--through-phase", "4", "--live"]
+    for phase in (3, 4):
+        command = build_pipeline_job_command(
+            executable="/usr/bin/python",
+            project_id="project_1",
+            target_phase=phase,
+            project_dir=project,
+        )
+        assert command[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
+        assert command[command.index("--target-phase") + 1] == str(phase)
+        # Pre-production phases never carry the phase-6 deliverable flags.
+        assert "--comic-pages" not in command
+        assert "--compat-through-export" not in command
 
 
 def test_build_pipeline_job_command_routes_v021_project_operation_through_worker_bridge(tmp_path: Path) -> None:
@@ -97,7 +98,6 @@ def test_build_pipeline_job_command_routes_v021_project_operation_through_worker
     )
     command = build_pipeline_job_command(
         executable="/usr/bin/python",
-        orchestrator_path=Path("/repo/pipeline/orchestrator.py"),
         project_id="project_1",
         target_phase=5,
         operation="script_generation",
@@ -107,6 +107,91 @@ def test_build_pipeline_job_command_routes_v021_project_operation_through_worker
     assert command[command.index("--target-phase") + 1] == "5"
     assert command[command.index("--operation") + 1] == "script_generation"
     assert command[command.index("--project-dir") + 1] == str(project)
+
+
+def _ensemble_project(
+    tmp_path: Path,
+    *,
+    scope: str | None,
+    project_scopes: list[str] | None = None,
+) -> Path:
+    project = tmp_path / "project_1"
+    source_dir = project / "source_files"
+    source_dir.mkdir(parents=True)
+    config: dict[str, object] = {"pipelineEngine": "ensemble_v0_2_1"}
+    if project_scopes is not None:
+        config["projectScopes"] = project_scopes
+    (source_dir / "onboarding_config.json").write_text(json.dumps(config), encoding="utf-8")
+    if scope is not None:
+        graph_dir = project / "graph"
+        graph_dir.mkdir(parents=True)
+        (graph_dir / "narrative_graph.v5.json").write_text(
+            json.dumps({"schema_version": 5, "project": {"scope": scope}}),
+            encoding="utf-8",
+        )
+    return project
+
+
+def _phase6_command(project: Path) -> list[str]:
+    # No orchestrator_path: the command runs the worker bridge as a module
+    # (`-m pipeline.ensemble.worker_bridge`), so build_pipeline_job_command
+    # stopped taking a script path. Passing it made every scope assertion
+    # below die on a TypeError before it could check anything.
+    return build_pipeline_job_command(
+        executable="/usr/bin/python",
+        project_id="project_1",
+        target_phase=6,
+        operation="video_generation",
+        project_dir=project,
+    )
+
+
+def test_build_pipeline_job_command_gates_export_on_video_render_scopes(tmp_path: Path) -> None:
+    # Comic-only: no video deliverable, so the final-export step (which is
+    # pinned to fail for comic-only) must never be scheduled.
+    comic_only = _phase6_command(_ensemble_project(tmp_path / "comic", scope="comic"))
+    assert comic_only[:3] == ["/usr/bin/python", "-m", "pipeline.ensemble.worker_bridge"]
+    assert "--compat-through-export" not in comic_only
+
+    film = _phase6_command(_ensemble_project(tmp_path / "film", scope="film"))
+    assert "--compat-through-export" in film
+
+    # A comic primary with a trailer extra still renders video.
+    trailer_mix = _phase6_command(
+        _ensemble_project(
+            tmp_path / "mix", scope="comic", project_scopes=["comic", "trailer"]
+        )
+    )
+    assert "--compat-through-export" in trailer_mix
+
+    # Missing graph defaults the primary scope to film (export kept).
+    no_graph = _phase6_command(_ensemble_project(tmp_path / "legacy", scope=None))
+    assert "--compat-through-export" in no_graph
+
+
+def test_build_pipeline_job_command_schedules_comic_pages_for_comic_scopes(tmp_path: Path) -> None:
+    # Comic-only: the pages render (and comic export) must be scheduled or
+    # the deliverable can never exist; no clip-export compat flag.
+    comic_only = _phase6_command(_ensemble_project(tmp_path / "comic", scope="comic"))
+    assert "--comic-pages" in comic_only
+    assert "--compat-through-export" not in comic_only
+
+    # Film+comic mix: both lanes ship inside the one phase-6 job.
+    film_comic = _phase6_command(
+        _ensemble_project(
+            tmp_path / "mix", scope="film", project_scopes=["film", "comic"]
+        )
+    )
+    assert "--comic-pages" in film_comic
+    assert "--compat-through-export" in film_comic
+
+    # Pure film never schedules the pages render.
+    film = _phase6_command(_ensemble_project(tmp_path / "film", scope="film"))
+    assert "--comic-pages" not in film
+
+    # Missing graph defaults to film: no comic lane for legacy-shaped projects.
+    no_graph = _phase6_command(_ensemble_project(tmp_path / "legacy", scope=None))
+    assert "--comic-pages" not in no_graph
 
 
 def test_build_pipeline_job_command_accepts_v31_migration_alias(tmp_path: Path) -> None:
@@ -120,7 +205,6 @@ def test_build_pipeline_job_command_accepts_v31_migration_alias(tmp_path: Path) 
 
     command = build_pipeline_job_command(
         executable="/usr/bin/python",
-        orchestrator_path=Path("/repo/pipeline/orchestrator.py"),
         project_id="project_1",
         target_phase=4,
         operation="reference_build",

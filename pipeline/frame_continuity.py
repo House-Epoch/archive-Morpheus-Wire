@@ -206,7 +206,7 @@ def apply_frame_continuity_ladder(
             seen.add(normalized)
 
     # SHOT-VARIETY guard: the prior composed frame is the second-strongest
-    # conditioning signal nano-banana-2 sees — the test_37 audit showed stuck
+    # conditioning signal nano-banana-2-lite sees — the test_37 audit showed stuck
     # consecutive pairs carried it even appended LAST. It now ships LAST again
     # (a soft temporal anchor for background/lighting/time-of-day), mitigated
     # by the anti-copy CONTINUITY LADDER line and the mechanical camera EDIT

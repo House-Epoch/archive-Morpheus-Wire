@@ -157,8 +157,8 @@ def test_skeleton_generate_requires_source_and_spawns_skeleton_job(tmp_path: Pat
     }
     assert spawned == [
         (
-            ("skeleton_generation", 1),
-            {"display_name": "Creative Outline", "skeleton_only": True},
+            ("atom_outline", 1),
+            {"display_name": "Atom Outline", "skeleton_only": True},
         )
     ]
 

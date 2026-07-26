@@ -5525,6 +5525,8 @@
 .nav-project-meta {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -5535,6 +5537,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: min(280px, 28vw);
 }
 
 .nav-back-btn {
@@ -5565,16 +5568,54 @@
   align-items: center;
   justify-content: center;
   min-height: 34px;
+  max-width: min(420px, 46vw);
   padding: 0 14px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 10px;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  font-family: 'Geist', 'Manrope', 'Space Grotesk', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Pre-approval cost estimate pill next to the ProgressButton: what the
+   next paid step will hold in credits at the viewer's tier. */
+.nav-gate-cost-estimate {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(255, 199, 92, 0.08);
+  border: 1px solid rgba(255, 199, 92, 0.35);
+  color: var(--text-secondary);
+  font-family: 'Geist', 'Manrope', 'Space Grotesk', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  cursor: help;
+}
+
+/* Balance below the estimate: the approve click WILL be blocked (402). */
+.nav-gate-cost-estimate.is-insufficient {
+  background: rgba(255, 92, 92, 0.1);
+  border-color: rgba(255, 92, 92, 0.45);
+  color: #ff8a8a;
+}
+
+/* Studio center pill shows project name (replaces stage-status copy). */
+.nav-project-name-pill {
+  color: var(--text-primary, #f4f6fa);
+  font-size: 13px;
+  font-weight: 650;
+  text-transform: none;
+  letter-spacing: 0.01em;
 }
 
 .nav-profile-menu {
@@ -5589,56 +5630,156 @@
   height: 56px;
 }
 
-.nav-credits-badge {
-  min-height: 16px;
-  max-width: 58px;
+/* Top-bar wallet — credits in wallet only (project selection + studio) */
+.nav-credits-wallet {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
   flex: 0 0 auto;
-  padding: 0 6px;
+  min-height: 34px;
+  padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid rgba(52, 211, 153, 0.24);
-  background: rgba(52, 211, 153, 0.055);
-  color: #86efac;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 8.5px;
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.12), rgba(52, 211, 153, 0.05));
+  color: #ecfdf5;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12.5px;
   font-weight: 700;
-  letter-spacing: 0;
+  letter-spacing: 0.01em;
   line-height: 1;
   white-space: nowrap;
   user-select: none;
   font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 140ms ease, background 140ms ease;
 }
 
-button.nav-credits-badge {
+button.nav-credits-wallet {
   cursor: pointer;
 }
 
-.nav-credits-badge span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+button.nav-credits-wallet:hover {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.18), rgba(52, 211, 153, 0.08));
 }
 
-button.nav-credits-badge:hover {
-  border-color: rgba(52, 211, 153, 0.5);
-  background: rgba(52, 211, 153, 0.11);
-  color: #bbf7d0;
-}
-
-.nav-profile-menu .nav-credits-badge {
-  min-height: 15px;
-  max-width: 52px;
-  margin-top: -8px;
-  position: relative;
-  z-index: 2;
-  transform: translateY(6px);
-}
-
-.nav-credits-badge:focus-visible {
+.nav-credits-wallet:focus-visible {
   outline: 2px solid rgba(52, 211, 153, 0.55);
   outline-offset: 3px;
+}
+
+.nav-credits-wallet.is-low {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.14), rgba(251, 191, 36, 0.05));
+}
+
+.nav-credits-wallet.is-empty {
+  border-color: rgba(248, 113, 113, 0.38);
+  background: linear-gradient(180deg, rgba(248, 113, 113, 0.12), rgba(248, 113, 113, 0.04));
+  color: #fecaca;
+}
+
+.nav-credits-wallet.is-loading {
+  opacity: 0.82;
+}
+
+.nav-credits-wallet-icon {
+  color: #86efac;
+  flex: 0 0 auto;
+}
+
+.nav-credits-wallet-value {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+/* Project studio — running spend tracker for the open project */
+.nav-project-spend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 34px;
+  margin-top: 4px;
+  padding: 4px 10px 4px 5px;
+  border-radius: 12px;
+  border: 1px solid rgba(123, 92, 255, 0.34);
+  background:
+    linear-gradient(135deg, rgba(123, 92, 255, 0.14), transparent 60%),
+    rgba(16, 18, 28, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  color: #e9e4ff;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  line-height: 1.05;
+  white-space: nowrap;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 140ms ease, transform 140ms ease;
+}
+
+button.nav-project-spend {
+  cursor: pointer;
+}
+
+button.nav-project-spend:hover {
+  border-color: rgba(167, 139, 250, 0.55);
+  transform: translateY(-1px);
+}
+
+.nav-project-spend:focus-visible {
+  outline: 2px solid rgba(167, 139, 250, 0.65);
+  outline-offset: 2px;
+}
+
+.nav-project-spend.has-spend {
+  border-color: rgba(251, 191, 36, 0.35);
+}
+
+.nav-project-spend.is-loading {
+  opacity: 0.85;
+}
+
+.nav-project-spend-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: #ddd6fe;
+}
+
+.nav-project-spend-wallet-icon {
+  /* Match the purple project-spend pill, not the green credits wallet. */
+  color: #ddd6fe;
+  flex: 0 0 auto;
+}
+
+.nav-project-spend.has-spend .nav-project-spend-wallet-icon {
+  color: #fde68a;
+}
+
+.nav-project-spend-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.nav-project-spend-unit {
+  font-size: 11px;
+  font-weight: 700;
+  opacity: 0.78;
+  text-transform: lowercase;
+}
+
+.nav-project-spend-used {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: lowercase;
+  color: rgba(214, 211, 255, 0.78);
 }
 
 .nav-profile-trigger {
@@ -6077,6 +6218,320 @@ button.nav-credits-badge:hover {
 
 .nav-continue-btn {
   min-width: 132px;
+}
+
+/* ------------------------------------------------------------------ */
+/* ProgressButton — white pill text fills with theme gradient          */
+/* Typography matches .nav-project-name-pill (center project name).    */
+/* Chrome never paints progress — only the label fill does.            */
+/* ------------------------------------------------------------------ */
+
+.progress-button {
+  --progress-button-fill: 0%;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* Wide enough for "~30min wait" when scripting rotates the wait estimate. */
+  min-width: 158px;
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: var(--text-primary, #eff6ff);
+  cursor: default;
+  overflow: visible;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background 160ms ease,
+    transform 160ms ease;
+}
+
+.progress-button-label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 1.1em;
+  /* Match .nav-runtime-pill / .nav-project-name-pill text. */
+  font-family: 'Geist', 'Manrope', 'Space Grotesk', system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+  color: var(--text-primary, #f4f6fa);
+}
+
+/* Frame/video transport: state icon next to progress wave text. */
+.progress-button-transport-icon {
+  flex-shrink: 0;
+  color: var(--text-primary, #eff6ff);
+  opacity: 0.92;
+}
+
+.progress-button-transport-icon.is-play {
+  /* Optical center for filled play triangle in a pill. */
+  margin-left: 1px;
+}
+
+.progress-button--transport-playing.is-clickable {
+  cursor: pointer;
+}
+
+.progress-button--transport-playing.is-clickable:hover:not(:disabled) {
+  border-color: rgba(101, 211, 255, 0.45);
+  box-shadow: 0 0 0 1px rgba(101, 211, 255, 0.12);
+}
+
+.progress-button--transport-paused {
+  border-color: rgba(250, 204, 21, 0.42);
+  background: rgba(64, 48, 8, 0.28);
+}
+
+.progress-button--transport-paused .progress-button-transport-icon {
+  color: #facc15;
+}
+
+.progress-button--transport-paused.is-clickable {
+  cursor: pointer;
+}
+
+.progress-button--transport-paused.is-clickable:hover:not(:disabled) {
+  border-color: rgba(250, 204, 21, 0.65);
+  box-shadow: 0 0 0 1px rgba(250, 204, 21, 0.16);
+}
+
+/* Wait estimate keeps tabular numbers for stable width while rotating. */
+.progress-button-label .progress-button-fill-text.is-wait-estimate {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+/* Solid white label; left→right reveal paints an animated site-theme gradient. */
+.progress-button-fill-text {
+  position: relative;
+  display: inline-block;
+}
+
+.progress-button-fill-text-outline {
+  /* Unfilled portion: regular solid white text (not hollow stroke). */
+  color: var(--text-primary, #eff6ff);
+  -webkit-text-fill-color: var(--text-primary, #eff6ff);
+  -webkit-text-stroke: 0;
+  paint-order: normal;
+}
+
+.progress-button-fill-text-solid {
+  position: absolute;
+  inset: 0 auto 0 0;
+  overflow: hidden;
+  white-space: nowrap;
+  /* Inline width is max(3px, N%) so a 1-2% fill is still visible without
+     inflating the reported number. 0% stays a true 0 (nothing painted). */
+  width: 0;
+  transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.progress-button-fill-text-solid > span {
+  display: inline-block;
+  /* Site theme: dream violet → cyan accent → ice highlight (animated). */
+  background-image: linear-gradient(
+    100deg,
+    #7b5cff 0%,
+    var(--accent, #65d3ff) 28%,
+    var(--accent-strong, #a8eeff) 52%,
+    var(--accent, #65d3ff) 74%,
+    #7b5cff 100%
+  );
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0;
+  animation: progress-button-text-gradient 2.6s linear infinite;
+}
+
+@keyframes progress-button-text-gradient {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+/* Indeterminate — the job is in flight but the backend has not reported any
+   progress yet. We refuse to paint a fake fill, so the "started" signal is a
+   slow accent sweep across the (still fully legible) white label. */
+.progress-button--indeterminate .progress-button-fill-text-outline {
+  background-image: linear-gradient(
+    100deg,
+    var(--text-primary, #eff6ff) 0%,
+    var(--text-primary, #eff6ff) 36%,
+    var(--accent, #65d3ff) 50%,
+    var(--text-primary, #eff6ff) 64%,
+    var(--text-primary, #eff6ff) 100%
+  );
+  background-size: 220% 100%;
+  background-position: 0% 50%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: progress-button-indeterminate-sweep 2.4s linear infinite;
+}
+
+@keyframes progress-button-indeterminate-sweep {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-button-fill-text-solid > span {
+    animation: none;
+    background-position: 40% 50%;
+  }
+
+  /* Reduced motion: keep the label plain white rather than a frozen sweep. */
+  .progress-button--indeterminate .progress-button-fill-text-outline {
+    animation: none;
+    background-image: none;
+    color: var(--text-primary, #eff6ff);
+    -webkit-text-fill-color: var(--text-primary, #eff6ff);
+  }
+}
+
+.progress-button-solid-text {
+  letter-spacing: 0.01em;
+  color: var(--text-primary, #f4f6fa);
+}
+
+.progress-button-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary, #f4f6fa);
+}
+
+/* In-progress: quiet transparent chrome; only text gradient fills. */
+.progress-button--progress {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Approve ready — inverted solid pill. */
+.progress-button--approve {
+  border-color: rgba(250, 250, 250, 0.88);
+  background: linear-gradient(180deg, #f7f7f8 0%, #e8e8ea 100%);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.progress-button--approve .progress-button-solid-text {
+  color: #0a0a0b;
+}
+
+.progress-button--approve.is-clickable {
+  cursor: pointer;
+}
+
+.progress-button--approve.is-clickable:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+.progress-button--approve.is-clickable:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Failure — red RETRY (prefer not to hit this; pipeline should heal). */
+.progress-button--retry {
+  border-color: rgba(248, 113, 113, 0.72);
+  background: linear-gradient(180deg, rgba(127, 29, 29, 0.92), rgba(69, 10, 10, 0.96));
+  box-shadow: 0 12px 28px rgba(80, 12, 12, 0.35);
+  cursor: pointer;
+}
+
+.progress-button--retry .progress-button-solid-text {
+  color: #fecaca;
+  letter-spacing: 0.01em;
+}
+
+.progress-button--retry.is-clickable:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(252, 165, 165, 0.9);
+  box-shadow: 0 16px 36px rgba(100, 16, 16, 0.42);
+}
+
+.progress-button--retry.is-clickable:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+/* Produce export when film is ready. */
+.progress-button--export.is-clickable {
+  cursor: pointer;
+  border-color: rgba(255, 210, 210, 0.55);
+  background: linear-gradient(180deg, #f6d5d5 0%, #e8a4a4 100%);
+  box-shadow: 0 10px 28px rgba(104, 28, 28, 0.28);
+}
+
+.progress-button--export.is-clickable .progress-button-solid-text {
+  color: #2a1010;
+}
+
+.progress-button--export.is-clickable:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 34px rgba(104, 28, 28, 0.34);
+}
+
+.progress-button.is-idle:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.progress-button.is-busy {
+  cursor: wait;
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(18, 18, 20, 0.55);
+}
+
+.progress-button.is-busy .progress-button-solid-text,
+.progress-button.is-busy .progress-button-busy {
+  color: var(--text-primary, #f4f6fa);
+}
+
+.progress-button--retry.is-busy {
+  border-color: rgba(248, 113, 113, 0.45);
+  background: rgba(69, 10, 10, 0.75);
+}
+
+.progress-button--retry.is-busy .progress-button-busy {
+  color: #fecaca;
+}
+
+.progress-button:focus-visible {
+  outline: 2px solid rgba(250, 250, 250, 0.55);
+  outline-offset: 3px;
+}
+
+.progress-button--retry:focus-visible {
+  outline-color: rgba(252, 165, 165, 0.75);
 }
 
 .nav-export-btn {
@@ -8495,9 +8950,284 @@ button.nav-credits-badge:hover {
 }
 
 .entity-grid-cast {
-  /* Five cast cards per row (smaller cards). minmax(0, 1fr) lets them shrink
-     below their content width so exactly five fit without overflow. */
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* Three readable cast cards per row; each card also carries a state rail. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+/*
+ * Cast member card: keep the base portrait at the usual 9:16 size, and
+ * park a narrow column of state thumbnails beside it. The outer card must
+ * NOT inherit the global .entity-card-cast / .has-image 9:16 lock — that
+ * would squash the rail inside the portrait box. Base owns the ratio;
+ * rail matches base height and scrolls when states overflow.
+ */
+.entity-card.entity-card-cast.entity-card-cast-with-states,
+.entity-card.entity-card-cast.entity-card-cast-with-states.has-image {
+  aspect-ratio: auto;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  overflow: hidden;
+  padding: 0;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+}
+
+.cast-card-layout {
+  /* Base portrait defines height; state rail is pinned to the full base
+     height so overflow-y scroll works even when many states stack. */
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.cast-card-base {
+  position: relative;
+  /* Cast references are native portrait images. Keep the main viewer at
+     that ratio and give the state rail enough width for usable thumbnails. */
+  width: calc(100% - 72px);
+  max-width: 100%;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at top, rgba(255, 255, 255, 0.1), rgba(8, 12, 18, 0.92) 74%),
+    linear-gradient(180deg, rgba(12, 19, 30, 0.96), rgba(8, 12, 18, 0.98));
+}
+
+/* No state rail: base fills the card like a classic cast portrait. */
+.entity-card-cast-with-states:not(:has(.cast-card-states)) .cast-card-base {
+  width: 100%;
+}
+
+/* Name pill + hover overlay live on the base image, not over the rail. */
+.entity-card-cast-with-states .cast-card-base .entity-card-name-pill {
+  max-width: calc(100% - 20px);
+}
+
+.entity-card-cast-with-states .cast-card-base .entity-card-overlay {
+  /* Keep glass overlay inside the base portrait only. */
+  inset: auto 8px 8px 8px;
+}
+
+/* Media fills the base box (same fill treatment as classic cast cards). */
+.entity-card-cast-with-states .cast-card-base .overflow-media-slot,
+.entity-card-cast-with-states .cast-card-base .media-image-wrapper,
+.entity-card-cast-with-states .cast-card-base .media-image,
+.entity-card-cast-with-states .cast-card-base img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  aspect-ratio: auto;
+  display: block;
+  object-fit: contain;
+  object-position: center center;
+  background: var(--bg-tertiary);
+}
+
+.entity-card-cast-with-states:not(.has-image) .cast-card-base {
+  display: flex;
+  flex-direction: column;
+}
+
+.entity-card-cast-with-states:not(.has-image) .cast-card-base .entity-card-empty-state {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  background: var(--bg-tertiary);
+  padding: 12px;
+}
+
+.cast-card-drop-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(59, 212, 160, 0.14), rgba(59, 212, 160, 0.28));
+  border: 2px dashed var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.cast-card-selected-mark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--success);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 4;
+}
+
+/* State rail — stacked thumbs next to base, overflow-y scroll. */
+.cast-card-states {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 72px;
+  min-width: 72px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 5px 4px;
+  border-left: 1px solid var(--border-subtle);
+  background: rgba(0, 0, 0, 0.28);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+  z-index: 2;
+}
+
+.cast-card-states::-webkit-scrollbar {
+  width: 3px;
+}
+
+.cast-card-states::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+}
+
+.cast-card-state-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cast-card-state-thumb:hover,
+.cast-card-state-thumb:focus-visible {
+  border-color: var(--accent-border);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+
+.cast-card-state-thumb.has-image {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.cast-card-state-thumb.is-pending,
+.cast-card-state-thumb.is-skipped {
+  opacity: 0.72;
+}
+
+.cast-card-state-thumb .overflow-media-slot,
+.cast-card-state-thumb .media-image-wrapper,
+.cast-card-state-thumb .media-image,
+.cast-card-state-thumb img,
+.cast-card-state-thumb-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  display: block;
+}
+
+.cast-card-state-thumb-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--text-muted);
+  background:
+    radial-gradient(circle at top, rgba(255, 255, 255, 0.06), transparent 70%),
+    var(--bg-tertiary);
+}
+
+.cast-card-state-thumb-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1;
+  padding: 10px 2px 2px;
+  font-size: 7px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  text-align: center;
+  color: #fff;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.88));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Addressable location cells use the same image treatment as the legacy
+   cardinal grid, but are rendered for both 2x2 and 3x3 location artifacts. */
+.location-photo-cell-grid {
+  width: min(100%, 1180px);
+  margin-top: 2px;
+}
+
+.location-photo-cell-grid.is-cardinal {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 720px;
+}
+
+.location-photo-cell-grid .location-view-cell {
+  border-radius: 12px;
+}
+
+.location-photo-cell-grid .location-view-cell.is-pending {
+  border-style: dashed;
+}
+
+@media (max-width: 1100px) {
+  .entity-grid-cast {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 780px) {
+  .entity-grid-cast {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cast-card-base {
+    width: calc(100% - 60px);
+  }
+
+  .cast-card-states {
+    width: 60px;
+    min-width: 60px;
+  }
 }
 
 .cast-state-panel {
@@ -8574,6 +9304,530 @@ button.nav-credits-badge:hover {
 
 .entity-grid.entity-grid-locations-base {
   grid-template-columns: 1fr;
+}
+
+/* ──────────────────────────────────────────────────────────────────────
+   Locations tab — Photo (base + exterior + interior grids) vs optional
+   Spatial previs sub-view when spatial build-ups are enabled/available.
+   ────────────────────────────────────────────────────────────────────── */
+.location-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  width: fit-content;
+}
+
+.location-view-toggle-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
+}
+
+.location-view-toggle-btn:hover {
+  color: var(--text-primary);
+}
+
+.location-view-toggle-btn.is-active {
+  background: rgba(99, 102, 241, 0.22);
+  color: #e0e7ff;
+  box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.45);
+}
+
+.location-photo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.location-group {
+  display: grid;
+  gap: 18px;
+}
+
+.location-main-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(260px, 1fr);
+  gap: 18px;
+  min-width: 0;
+  align-items: stretch;
+}
+
+.location-main-media,
+.location-main-copy,
+.location-sublocation-card {
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: rgba(18, 25, 36, 0.92);
+}
+
+.location-main-media {
+  position: relative;
+  min-height: 260px;
+  aspect-ratio: 16 / 9;
+  cursor: pointer;
+}
+
+.location-main-media img,
+.location-main-media .overflow-media-slot,
+.location-main-media .media-image-wrapper {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.location-main-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 14px;
+  min-width: 0;
+  /* height:0 + min-height:100% lets the media plate set row height while
+     long description text scrolls inside instead of stretching the card. */
+  height: 0;
+  min-height: 100%;
+  overflow: hidden;
+  padding: 24px 28px;
+  background: rgba(38, 38, 38, 0.92);
+}
+
+.location-main-copy h3,
+.location-sublocation-card h3 {
+  margin: 0;
+  flex: 0 0 auto;
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 400;
+}
+
+.location-main-description {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+  scrollbar-gutter: stable;
+}
+
+.location-main-description p,
+.location-main-copy p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.location-main-copy span {
+  margin-top: auto;
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 900px) {
+  .location-main-copy {
+    height: auto;
+    min-height: 0;
+    max-height: min(320px, 50vh);
+  }
+}
+
+.location-sublocation-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  padding: 0;
+  border-left: 0;
+}
+
+.location-sublocation-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 0 0 2px;
+  background: transparent;
+  border: 0;
+  overflow: visible;
+}
+
+.location-sublocation-card h3 {
+  text-align: center;
+  font-size: 18px;
+  margin: 0;
+}
+
+.location-sublocation-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Hero: generative tour grid (product 21:9 / 2×3). */
+.location-sublocation-composite {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 0;
+  aspect-ratio: 21 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.location-sublocation-composite.is-pending {
+  /* Collapse empty grid voids — do not reserve a full 21:9 hole. */
+  aspect-ratio: auto;
+  min-height: 56px;
+  max-height: 72px;
+  cursor: default;
+  opacity: 0.85;
+}
+
+.location-sublocation-composite img,
+.location-sublocation-composite .overflow-media-slot,
+.location-sublocation-composite .media-image-wrapper {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.location-sublocation-composite .location-grid-stage-label {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+}
+
+.location-sublocation-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  background: var(--border-subtle);
+}
+
+/* Six-dir tour: 3 columns × 2 rows, cells near 21:9 / (3×2) ≈ 7:4.5 */
+.location-sublocation-grid.is-tour-2x3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, auto));
+}
+
+.location-sublocation-grid.is-cardinal {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.location-sublocation-cell {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.location-sublocation-grid.is-tour-2x3 .location-sublocation-cell {
+  /* Match even cells cut from a 21:9 2×3 sheet */
+  aspect-ratio: 7 / 4.5;
+}
+
+.location-sublocation-cell img,
+.location-sublocation-cell .overflow-media-slot,
+.location-sublocation-cell .media-image-wrapper {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.location-sublocation-cell.is-pending {
+  aspect-ratio: 16 / 9;
+  min-height: 48px;
+  cursor: default;
+  opacity: 0.5;
+}
+
+.location-photo-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.location-photo-row-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.location-photo-row-header .location-sublocation-name {
+  color: var(--text-primary);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.location-photo-row-header .location-grid-status {
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  text-transform: uppercase;
+  font-size: 10px;
+}
+
+/* 2:1 split — base is the large 16:9 hero; exterior + interior stack as
+   smaller plates in the narrow column. Grids column height is locked to the
+   base so top and bottom edges stay flush (the 12px gap between grids is
+   taken out of their shared height, so each stays ~16:9). */
+.location-photo-trio {
+  --location-photo-gap: 12px;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--location-photo-gap);
+  width: min(100%, 1280px);
+}
+
+.location-photo-grids {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--location-photo-gap);
+  min-width: 0;
+  min-height: 0;
+  /* Stretch to the flex line height driven by the base plate. */
+  align-self: stretch;
+}
+
+.location-photo-slot {
+  position: relative;
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  text-align: left;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+
+.location-photo-base {
+  flex: 2 1 0;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  cursor: pointer;
+  /* Base owns the row height; do not stretch it taller than 16:9. */
+  align-self: flex-start;
+}
+
+.location-photo-grid {
+  /* Equal share of (base height − gap) → top and bottom flush with base.
+     At 2:1 column ratio each half is ~16:9; the inter-grid gap makes them
+     a hair shorter, which keeps the stack from overshooting the base. */
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  height: auto;
+  align-self: stretch;
+}
+
+.location-photo-slot.is-available:not(:disabled) {
+  cursor: pointer;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.location-photo-slot.is-available:not(:disabled):hover {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+}
+
+.location-photo-slot.is-pending,
+.location-photo-slot:disabled {
+  border-style: dashed;
+  cursor: default;
+}
+
+.location-photo-slot .overflow-media-slot,
+.location-photo-slot .media-image-wrapper,
+.location-photo-slot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.location-photo-base img,
+.location-photo-base .media-image {
+  object-fit: cover;
+  object-position: center center;
+}
+
+.location-photo-grid img,
+.location-photo-grid .media-image {
+  object-fit: cover;
+  object-position: center;
+}
+
+.location-photo-slot-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 28px 12px 12px;
+  background: linear-gradient(180deg, transparent 0%, rgba(5, 8, 14, 0.88) 55%);
+  pointer-events: none;
+}
+
+.location-photo-slot-title {
+  display: block;
+  color: var(--text-primary);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.location-photo-slot-summary {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.location-spatial-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
+  width: min(100%, 1280px);
+}
+
+.location-spatial-card {
+  position: relative;
+  display: block;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  text-align: left;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+
+.location-spatial-card.is-available {
+  cursor: pointer;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.location-spatial-card.is-available:hover {
+  border-color: var(--accent-border);
+  transform: translateY(-2px);
+}
+
+.location-spatial-card.is-pending,
+.location-spatial-card:disabled {
+  border-style: dashed;
+  cursor: default;
+}
+
+.location-spatial-card .overflow-media-slot,
+.location-spatial-card .media-image-wrapper,
+.location-spatial-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.location-spatial-card-name {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(7, 12, 18, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 700;
+  backdrop-filter: blur(10px);
+}
+
+@media (max-width: 960px) {
+  .location-photo-trio {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .location-photo-base {
+    flex: 0 0 auto;
+    width: 100%;
+    align-self: stretch;
+  }
+
+  .location-photo-grids {
+    flex: 0 0 auto;
+    height: auto;
+    align-self: stretch;
+  }
+
+  .location-photo-grid {
+    flex: 0 0 auto;
+    max-height: none;
+    aspect-ratio: 16 / 9;
+  }
 }
 
 /* ──────────────────────────────────────────────────────────────────────
@@ -9866,6 +11120,37 @@ button.nav-credits-badge:hover {
   cursor: not-allowed;
 }
 
+.storyboard-review-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.storyboard-review-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10px;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.storyboard-review-toggle button.is-active {
+  background: var(--accent);
+  color: var(--bg-primary);
+}
+
 .storyboard-panel {
   position: relative;
   border-radius: 22px;
@@ -9995,6 +11280,14 @@ button.nav-credits-badge:hover {
   overflow: hidden;
 }
 
+.storyboard-panel-context {
+  color: var(--accent-strong);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .storyboard-panel-caption {
   padding: 10px 14px;
   font-size: 12px;
@@ -10063,6 +11356,30 @@ button.nav-credits-badge:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+.outline-narrative-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.outline-narrative-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+
+.outline-narrative-card strong {
+  display: block;
+  margin-top: 4px;
+}
+
+.outline-narrative-card p {
+  margin: 6px 0 0;
 }
 
 .outline-artifact-counts span,
@@ -10962,6 +12279,21 @@ button.outline-section-item {
   color: var(--text-primary);
   font-size: 12px;
   line-height: 1.5;
+}
+
+.shot-list-context-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.shot-list-context-line span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(101, 211, 255, 0.16);
+  background: rgba(101, 211, 255, 0.06);
+  color: var(--text-muted);
+  font-size: 10px;
 }
 
 .shot-list-dialogue-blocks {
@@ -15619,6 +16951,20 @@ button.outline-section-item {
   text-transform: uppercase;
 }
 
+.scope-primary-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 @media (max-width: 720px) {
   .scope-grid {
     grid-template-columns: 1fr;
@@ -15687,6 +17033,22 @@ button.outline-section-item {
   gap: 8px;
   font-size: 11px;
   color: var(--text-secondary);
+}
+
+/* Project-open fee callout above the wizard submit row. */
+.wizard-open-fee-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(255, 199, 92, 0.08);
+  border: 1px solid rgba(255, 199, 92, 0.3);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: help;
 }
 
 .wizard-actions {
@@ -16514,7 +17876,9 @@ button.outline-section-item {
   }
 
   .entity-grid-cast {
-    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    /* Preserve three columns in this later responsive block; mobile is
+       intentionally reduced to two by the narrower rule above. */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .entity-grid-wide {
@@ -16648,11 +18012,25 @@ button.outline-section-item {
     padding: 0 14px;
   }
 
-  .nav-credits-badge {
-    width: auto;
-    min-width: 42px;
-    padding: 0 6px;
+  .nav-credits-wallet {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 11.5px;
   }
+
+  .nav-project-spend {
+    min-height: 30px;
+    max-width: min(160px, 42vw);
+  }
+
+  .nav-project-spend-value {
+    font-size: 12px;
+  }
+
+  .nav-project-name {
+    max-width: min(140px, 28vw);
+  }
+
 
   .nav-inline-error {
     max-width: min(300px, calc(100vw - 24px));
@@ -17568,6 +18946,33 @@ button.outline-section-item {
   font-size: 13px;
   line-height: 1.5;
   overflow: auto;
+}
+.edit-media-preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.edit-media-preset-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.edit-media-preset-chip:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+.edit-media-preset-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .edit-media-modal-prompt:focus {
   outline: none;
@@ -20023,5 +21428,410 @@ button.outline-section-item {
 
   .timeline-beat-frame.timeline-beat-option {
     width: 104px;
+  }
+}
+
+/* Northstar Outline review composition. Outline is a graph summary surface;
+   beat/frame blueprints and staging graphics belong to later approvals. */
+.outline-artifact-review {
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+/* Empty wait surface while atom outline runs (~5 min). */
+.outline-artifact-review--empty {
+  min-height: 220px;
+}
+
+.outline-empty-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 180px;
+  padding: 28px 26px;
+  border-radius: 20px;
+  background: rgba(13, 19, 29, 0.72);
+  border: 1px dashed rgba(178, 193, 214, 0.28);
+}
+
+.outline-empty-wait-kicker {
+  color: rgba(101, 211, 255, 0.85);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.outline-empty-wait-title {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.92);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.outline-empty-wait-copy {
+  margin: 0;
+  max-width: 42rem;
+  color: rgba(238, 242, 249, 0.62);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.outline-empty-wait-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(101, 211, 255, 0.32);
+  background: rgba(101, 211, 255, 0.08);
+  color: rgba(168, 238, 255, 0.95);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.outline-artifact-summary {
+  position: relative;
+  min-height: 148px;
+  justify-content: space-between;
+  padding: 22px 24px;
+  border-radius: 20px;
+  background: rgba(13, 19, 29, 0.94);
+  border: 1px solid rgba(178, 193, 214, 0.28);
+}
+
+.outline-summary-line,
+.outline-narrative-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 24px;
+  min-width: 0;
+}
+
+.outline-summary-label {
+  flex: 0 0 auto;
+  color: rgba(238, 242, 249, 0.88);
+  font-size: 25px;
+  font-weight: 400;
+  line-height: 1.15;
+}
+
+.outline-summary-value {
+  min-width: 0;
+  color: rgba(238, 242, 249, 0.76);
+  font-size: 24px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.outline-summary-span {
+  position: absolute;
+  top: 12px;
+  right: 24px;
+  color: rgba(238, 242, 249, 0.7);
+  font-size: 11px;
+}
+
+.outline-artifact-counts {
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 18px;
+}
+
+.outline-artifact-counts span {
+  min-width: 112px;
+  justify-content: center;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(35, 43, 57, 0.8);
+  border: 1px solid rgba(178, 193, 214, 0.12);
+  color: rgba(238, 242, 249, 0.75);
+  font-size: 12px;
+}
+
+.outline-artifact-counts strong {
+  margin-right: 5px;
+  color: rgba(238, 242, 249, 0.92);
+  font-weight: 500;
+}
+
+.outline-narrative-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0;
+}
+
+.outline-narrative-card {
+  display: block;
+  min-height: 0;
+  padding: 18px 20px;
+  border-radius: 20px;
+  background: rgba(18, 25, 36, 0.92);
+  border: 1px solid rgba(178, 193, 214, 0.26);
+}
+
+.outline-narrative-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.outline-narrative-heading {
+  gap: 16px;
+}
+
+.outline-narrative-heading .outline-summary-label {
+  font-size: 22px;
+}
+
+.outline-narrative-card h2,
+.outline-narrative-title {
+  min-width: 0;
+  margin: 0;
+  color: rgba(238, 242, 249, 0.92);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.outline-narrative-card p,
+.outline-narrative-description {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.7);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.outline-narrative-entity-rail,
+.scene-card-entity-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scene-card-entity-rail {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: flex-end;
+}
+
+.scene-card-entity-rail .outline-entity-pill {
+  flex: 0 1 auto;
+  min-width: 92px;
+}
+
+.outline-narrative-entity-rail {
+  max-height: 144px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.outline-entity-pill {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(34, 42, 56, 0.82);
+  border: 1px solid rgba(178, 193, 214, 0.12);
+  color: rgba(238, 242, 249, 0.86);
+  font-size: 12px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.outline-entity-pill small {
+  color: rgba(177, 194, 216, 0.65);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  text-transform: lowercase;
+}
+
+.outline-scene-pack-list {
+  gap: 14px;
+}
+
+.scene-outline-card {
+  gap: 18px;
+  min-height: 178px;
+  padding: 20px 20px 18px;
+  border-radius: 20px;
+  background: rgba(18, 25, 36, 0.92);
+  border: 1px solid rgba(178, 193, 214, 0.26);
+}
+
+.scene-card-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 35%);
+  gap: 20px;
+  min-width: 0;
+}
+
+.scene-card-copy {
+  min-width: 0;
+}
+
+.scene-card-eyebrow {
+  color: rgba(177, 194, 216, 0.72);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.scene-card-title {
+  margin: 8px 0 0;
+  color: rgba(238, 242, 249, 0.9);
+  font-size: 24px;
+  font-weight: 400;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.scene-card-synopsis {
+  margin: 16px 0 0;
+  color: rgba(238, 242, 249, 0.7);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.scene-dialogue-block {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+  min-height: 70px;
+  padding: 14px 18px;
+  border-radius: 8px;
+  background: rgba(4, 8, 14, 0.82);
+}
+
+.scene-dialogue-lines {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+}
+
+.scene-dialogue-line {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  gap: 18px;
+  align-items: baseline;
+}
+
+.scene-dialogue-block span {
+  color: rgba(238, 242, 249, 0.72);
+  font-size: 12px;
+}
+
+.scene-dialogue-block p {
+  margin: 0;
+  color: rgba(238, 242, 249, 0.72);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.scene-dialogue-block p em {
+  display: block;
+  margin-top: 3px;
+  color: rgba(238, 242, 249, 0.45);
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .outline-narrative-list {
+    grid-template-columns: 1fr;
+  }
+
+  .scene-card-main {
+    grid-template-columns: 1fr;
+  }
+
+  .scene-card-entity-rail {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .outline-summary-line,
+  .outline-narrative-heading {
+    display: block;
+  }
+
+  .outline-summary-value,
+  .outline-narrative-heading h2 {
+    display: block;
+    margin-top: 8px;
+    font-size: 18px;
+  }
+
+  .outline-summary-label,
+  .outline-narrative-heading .outline-summary-label {
+    font-size: 18px;
+  }
+
+  .outline-artifact-counts {
+    justify-content: flex-start;
+  }
+
+  .outline-artifact-counts span {
+    min-width: 0;
+  }
+
+  .outline-narrative-card {
+    grid-template-columns: 1fr;
+  }
+
+  .outline-narrative-entity-rail,
+  .scene-card-entity-rail {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .scene-dialogue-block {
+    grid-template-columns: 1fr;
+    gap: 5px;
+  }
+
+  .scene-dialogue-line {
+    grid-template-columns: 1fr;
+    gap: 3px;
+  }
+}
+
+/* Northstar location composition: one main-location plate followed by its
+   graph-owned sublocation reference grids. */
+.location-tab-panel .location-group {
+  display: grid;
+  gap: 18px;
+}
+
+.location-tab-panel .location-sublocation-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  padding-left: 0;
+  border-left: 0;
+}
+
+@media (max-width: 900px) {
+  .location-main-card,
+  .location-tab-panel .location-sublocation-list {
+    grid-template-columns: 1fr;
   }
 }

@@ -29,14 +29,16 @@ from core.morpheuswire_contracts import (
     default_dialogue_workflow,
 )
 from pipeline.source_normalization import persist_normalized_source
-from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_ENGINE_ALIASES
+from pipeline.ensemble.spec import PIPELINE_ENGINE
 
 if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
     load_dotenv(APP_DIR / ".env")
     load_dotenv(APP_DIR / ".env.local", override=True)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
 PROJECTS_DIR = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", default_projects_root())).resolve()
-TEMPLATE_DIR = Path(os.getenv("MORPHEUSWIRE_TEMPLATE_ROOT", project_template_root(APP_DIR))).resolve()
+# Resolve via project_template_root so a stale MORPHEUSWIRE_TEMPLATE_ROOT path
+# falls back to the checked-in scaffold under this app root (not an external checkout).
+TEMPLATE_DIR = project_template_root(APP_DIR)
 
 # ---------------------------------------------------------------------------
 # Creative freedom tiers
@@ -66,11 +68,23 @@ MEDIA_STYLE_DISPLAY = {
     "black_ink_anime":    "Black Ink Anime",
     "live_soft_light":    "Live Soft Light",
     "live_clear":         "Live Clear",
+    "claymation":         "Claymation",
+    "2d_animation":       "2d Animation",
+    "western_comic":      "Western Comic",
 }
 
 
 def slugify(name: str) -> str:
     return name.lower().replace(" ", "-").replace("'", "").replace('"', "")
+
+
+def normalize_project_scopes(
+    project_scopes: list[str] | tuple[str, ...] | None,
+    project_scope: str = "film",
+) -> list[str]:
+    """Deduped, ordered scope list; the explicit multi list wins over the scalar."""
+    raw = list(project_scopes) if project_scopes else [project_scope]
+    return list(dict.fromkeys(str(item or "").strip().lower() for item in raw if str(item or "").strip()))
 
 
 def create_project(
@@ -80,9 +94,9 @@ def create_project(
     creative_freedom: str = "balanced",
     beat_budget: int | str | None = None,
     project_scope: str = "film",
+    project_scopes: list[str] | tuple[str, ...] | None = None,
     media_style: str = "live_clear",
     pipeline_type: str = "story_upload",
-    pipeline_engine: str = PIPELINE_ENGINE,
 ) -> Path:
     project_dir = PROJECTS_DIR / project_id
 
@@ -101,9 +115,14 @@ def create_project(
         )
         sys.exit(1)
 
-    if project_scope not in PROJECT_SCOPES:
-        print(f"ERROR: project scope must be one of {PROJECT_SCOPES}, got '{project_scope}'")
+    scopes = normalize_project_scopes(project_scopes, project_scope)
+    if not scopes:
+        print(f"ERROR: at least one project scope from {PROJECT_SCOPES} is required")
         sys.exit(1)
+    for scope in scopes:
+        if scope not in PROJECT_SCOPES:
+            print(f"ERROR: project scope must be one of {PROJECT_SCOPES}, got '{scope}'")
+            sys.exit(1)
     raw_beat_budget = beat_budget
     if raw_beat_budget in (None, "", "auto"):
         normalized_beat_budget = None
@@ -154,7 +173,9 @@ def create_project(
         "projectName": project_name,
         "projectId": f"sw_lg_{project_id}",
         "creativeFreedom": creative_freedom,
-        "projectScope": project_scope,
+        # projectScope mirrors the primary scope for pre-multi-scope readers.
+        "projectScope": scopes[0],
+        "projectScopes": scopes,
         "beatBudget": "auto" if normalized_beat_budget is None else normalized_beat_budget,
         "creativeFreedomPermission": freedom["permission"],
         "creativeFreedomFailureModes": freedom["failure_modes"],
@@ -165,7 +186,10 @@ def create_project(
         "mediaStyle": media_style,
         "mediaStylePrefix": MEDIA_STYLE_PREFIX[media_style],
         "pipeline": pipeline_type,
-        "pipelineEngine": pipeline_engine,
+        "pipelineEngine": PIPELINE_ENGINE,
+        # Morpheuswire.io stages 1/3: Story Atom is the default authoring engine.
+        # Opt into the retained in-process ensemble with storyEngine=ensemble.
+        "storyEngine": "storyatom",
         "aspectRatio": "16:9",
         "style": [],
         "genre": [],
@@ -247,18 +271,19 @@ def main():
         ),
     )
     parser.add_argument("--project-scope", default="film", choices=list(PROJECT_SCOPES))
+    parser.add_argument(
+        "--scopes",
+        nargs="+",
+        default=None,
+        choices=list(PROJECT_SCOPES),
+        help="Active project scopes (multi-select); overrides --project-scope when given",
+    )
     parser.add_argument("--media-style", default="live_clear",
                         choices=list(MEDIA_STYLE_PREFIX.keys()),
                         help="Media style determines image generation prefix")
     parser.add_argument("--pipeline-type", default="story_upload",
                         choices=["story_upload", "pitch_idea", "music_video"],
                         help="Pipeline entry type")
-    parser.add_argument(
-        "--pipeline-engine",
-        default=PIPELINE_ENGINE,
-        choices=[*sorted(PIPELINE_ENGINE_ALIASES), "legacy_v2"],
-        help="Execution engine; the v0.2.1 direct graph ensemble is the default",
-    )
     args = parser.parse_args()
 
     create_project(
@@ -268,9 +293,9 @@ def main():
         creative_freedom=args.creative_freedom,
         beat_budget=args.beat_budget,
         project_scope=args.project_scope,
+        project_scopes=args.scopes,
         media_style=args.media_style,
         pipeline_type=args.pipeline_type,
-        pipeline_engine=args.pipeline_engine,
     )
 
 

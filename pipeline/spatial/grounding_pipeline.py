@@ -15,8 +15,20 @@ from typing import Any, Mapping, Optional
 logger = logging.getLogger("morpheuswire.spatial.grounding_pipeline")
 
 
-def _frame_ids(graph: Any, requested: Optional[list[str]]) -> list[str]:
+def _frames_view(graph: Any) -> Mapping[str, Any]:
+    """Frames keyed by id: legacy store Mappings pass through untouched;
+    direct graph-v5 FrameNode lists are viewed by ``frame_id``."""
     frames = getattr(graph, "frames", None) or {}
+    if isinstance(frames, Mapping):
+        return frames
+    return {
+        str(getattr(item, "frame_id", "") or ""): item
+        for item in frames
+        if str(getattr(item, "frame_id", "") or "")
+    }
+
+
+def _frame_ids(graph: Any, frames: Mapping[str, Any], requested: Optional[list[str]]) -> list[str]:
     order = [str(item) for item in (getattr(graph, "frame_order", None) or [])]
     ids = [frame_id for frame_id in order if frame_id in frames]
     ids.extend(str(frame_id) for frame_id in frames if str(frame_id) not in set(ids))
@@ -27,12 +39,17 @@ def _frame_ids(graph: Any, requested: Optional[list[str]]) -> list[str]:
 
 
 def _location_node(graph: Any, location_id: str) -> Any:
-    sublocations = getattr(graph, "sublocations", None) or {}
-    locations = getattr(graph, "locations", None) or {}
-    if isinstance(sublocations, Mapping) and location_id in sublocations:
-        return sublocations[location_id]
-    if isinstance(locations, Mapping) and location_id in locations:
-        return locations[location_id]
+    for source in (
+        getattr(graph, "sublocations", None) or {},
+        getattr(graph, "locations", None) or {},
+    ):
+        if isinstance(source, Mapping):
+            if location_id in source:
+                return source[location_id]
+        else:  # direct graph-v5 node lists
+            for node in source:
+                if str(getattr(node, "location_id", "") or "") == location_id:
+                    return node
     return None
 
 
@@ -156,8 +173,8 @@ def run_native_grounding(
             summary["errors"].append(f"graph load: {type(exc).__name__}: {exc}")
             return summary
 
-    frames = getattr(graph, "frames", None) or {}
-    if not isinstance(frames, Mapping) or not frames:
+    frames = _frames_view(graph)
+    if not frames:
         summary["errors"].append("graph has no frames")
         return summary
 
@@ -172,7 +189,7 @@ def run_native_grounding(
             f"construct: {item}" for item in construct_summary.get("errors") or []
         )
 
-    ids = _frame_ids(graph, frame_ids)
+    ids = _frame_ids(graph, frames, frame_ids)
     try:
         cap = int(max_frames)
     except (TypeError, ValueError):

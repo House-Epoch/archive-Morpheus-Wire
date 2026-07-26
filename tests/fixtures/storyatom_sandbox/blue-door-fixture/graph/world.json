@@ -1,0 +1,67 @@
+{
+  "world": {
+    "era": "contemporary coastal mystery",
+    "advancements": "standard 21st-century tools with anomalous magical artifacts",
+    "principles": [
+      {"tag": "mapping secrets", "description": "compasses and cartographers reveal hidden truths"},
+      {"tag": "rescue duty", "description": "bring the vanished home"}
+    ],
+    "species": {
+      "enum": ["human"],
+      "custom": []
+    }
+  },
+  "locations": [
+    {
+      "id": "loc_1",
+      "name": "Marrow Bay pier",
+      "description": "fog-shrouded pier with failed lights and a half-submerged blue door",
+      "source_excerpt": {"in": [7, 0], "out": [7, 0]}
+    }
+  ],
+  "factions": [
+    {
+      "id": "fac_1",
+      "name": "Marrow Bay Police",
+      "description": "local law enforcement investigating vanishings",
+      "attire": null
+    }
+  ],
+  "cast": [
+    {
+      "id": "cast_1",
+      "name": "Lila Chen",
+      "genotype": {"gender": "female", "eyes": "dark", "hair": "black", "skin": "olive", "species": "human"},
+      "ages": [{"id": "age_1", "label": "adult", "approx": "30s"}],
+      "relations": [
+        {"entity_id": "cast_2", "entity_type": "cast", "description": "neighbor and collaborator"},
+        {"entity_id": "prop_1", "entity_type": "prop", "description": "owner of brass compass"}
+      ]
+    },
+    {
+      "id": "cast_2",
+      "name": "Marco Ruiz",
+      "genotype": {"gender": "male", "eyes": "brown", "hair": "black", "skin": "tan", "species": "human"},
+      "ages": [{"id": "age_2", "label": "adult", "approx": "30s"}],
+      "relations": [
+        {"entity_id": "cast_1", "entity_type": "cast", "description": "neighbor and collaborator"},
+        {"entity_id": "fac_1", "entity_type": "faction", "description": "officer in Marrow Bay Police"}
+      ]
+    }
+  ],
+  "props": [
+    {
+      "id": "prop_1",
+      "name": "brass compass",
+      "appearance": {
+        "states": [
+          {"id": "state_1", "label": "normal", "appearance": "points toward secrets"},
+          {"id": "state_2", "label": "active", "appearance": "warms near anomalies"}
+        ]
+      },
+      "function": "guides to hidden locations",
+      "operation": "spins or warms in presence of magic"
+    }
+  ],
+  "assumptions": ["blue door connects to hidden realm"]
+}

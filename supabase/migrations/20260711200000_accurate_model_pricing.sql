@@ -181,6 +181,8 @@ values
      'Upscale 1-4MP; 5-8MP 2x via handler', '2026-07-11'),
     ('replicate', 'google/nano-banana-2',    0, 0, 0, 0, 0.039, 'image',
      'Nano Banana 2 Replicate flat rate', '2026-07-11'),
+    ('replicate', 'google/nano-banana-2-lite', 0, 0, 0, 0, 0.039, 'image',
+     'Nano Banana 2 Lite Northstar image-generation route; inherited flat-rate estimate pending vendor rate confirmation', '2026-07-20'),
     ('replicate', 'google/nano-banana-pro',  0, 0, 0, 0, 0.15, 'image',
      '1K/2K base; 4K 2x via handler', '2026-07-11'),
     ('replicate', 'bytedance/seedream-4.5',  0, 0, 0, 0, 0.04, 'image',

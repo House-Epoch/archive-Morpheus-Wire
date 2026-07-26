@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, run_render_operation
 from pipeline.ensemble.runner import EnsemblePipeline
-from pipeline.graph.v5.models import NarrativeGraphV5
+from pipeline.graph.v5.models import NarrativeGraphV5, SubLocationNode
 
 from tests.test_ensemble_pipeline_v31 import FakeClient, _project
 
@@ -27,12 +27,21 @@ class _FakeHandler:
     async def generate(self, inp):  # noqa: ANN001 - mirrors handler duck-type
         output_dir = Path(inp.output_dir)
         if self.name == "cast_image":
-            path = output_dir / "cast" / "composites" / f"{inp.cast_id}_ref.png"
+            # Honor explicit output_path so cast base → age → state cascade
+            # lands distinct artifacts (production FrameHandler does this).
+            if getattr(inp, "output_path", None):
+                path = Path(inp.output_path)
+            else:
+                path = output_dir / "cast" / "composites" / f"{inp.cast_id}_ref.png"
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(b"png:" + inp.cast_id.encode())
+            # Location establishing plates must request landscape 16:9; cast
+            # portraits keep the default empty override (handler → 9:16).
+            if "locations" in path.as_posix() and "primary" in path.as_posix():
+                assert str(getattr(inp, "aspect_ratio", "") or "") == "16:9"
+            path.write_bytes(b"png:" + inp.cast_id.encode() + b":" + path.name.encode())
             return SimpleNamespace(image_path=path)
         if self.name == "location_grid":
-            primary = output_dir / "locations" / "primary" / f"{inp.location_id}.png"
+            primary = output_dir / "locations" / f"{inp.location_id}_grid.png"
             primary.parent.mkdir(parents=True, exist_ok=True)
             primary.write_bytes(b"grid")
             variants = {}
@@ -105,6 +114,51 @@ def test_reference_render_emits_item_progress_markers(tmp_path: Path, capsys) ->
     assert "done=3" in output
 
 
+def test_reference_render_triggers_project_cover_generation(tmp_path: Path, monkeypatch) -> None:
+    """End of reference_build must compose the project poster (549b7a19)."""
+    pipeline = _built_pipeline(tmp_path)
+    import asyncio
+
+    calls: list[dict] = []
+
+    def _fake_generate(project_dir, *, dry_run, context, force_reference_refresh=False, force_regenerate=False):
+        calls.append(
+            {
+                "project_dir": Path(project_dir),
+                "dry_run": dry_run,
+                "phase": getattr(context, "phase", None),
+                "force_reference_refresh": force_reference_refresh,
+                "force_regenerate": force_regenerate,
+            }
+        )
+        reports = Path(project_dir) / "reports"
+        reports.mkdir(parents=True, exist_ok=True)
+        # Valid-size stub so project_cover_is_valid would pass on a second pass.
+        (reports / "project_cover.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 12000)
+        (reports / "project_cover_meta.json").write_text(
+            json.dumps({"generationStatus": "generated"}),
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(
+        "pipeline.project_cover.generate_project_cover_art",
+        _fake_generate,
+    )
+    monkeypatch.setattr(
+        "pipeline.project_cover.ensure_project_cover_art",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("ensure should not run when generate succeeds")),
+    )
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+
+    assert not report.failures
+    assert len(calls) == 1
+    assert calls[0]["project_dir"] == pipeline.project_dir
+    assert calls[0]["dry_run"] is False
+    assert calls[0]["phase"] == "phase_2_references"
+    assert (pipeline.project_dir / "reports" / "project_cover.png").exists()
+
+
 def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     import asyncio
@@ -116,29 +170,70 @@ def test_reference_render_fills_v5_artifact_fields(tmp_path: Path) -> None:
         pipeline.graph_path.read_text(encoding="utf-8")
     )
     cast = graph.cast[0]
-    assert cast.states[0].reference_artifact_ids == ["cast/composites/cast_mara_ref.png"]
+    # Cast base always stamped; wardrobe states may also attach a variant plate
+    # (cascade: cast base → age → state).
+    assert "cast/composites/cast_mara_ref.png" in cast.states[0].reference_artifact_ids
     assert (pipeline.project_dir / "cast/composites/cast_mara_ref.png").exists()
     prop = graph.props[0]
     assert prop.states[0].reference_artifact_ids == ["props/generated/prop_lantern.png"]
     assert (pipeline.project_dir / "props/generated/prop_lantern.png").exists()
     location = graph.locations[0]
-    assert location.spatial.grid_artifact_ids == ["locations/primary/loc_observatory.png"]
-    assert len(location.camera_views) == 9
-    assert all(view.asset_path for view in location.camera_views)
-    assert all(view.untagged_asset_path for view in location.camera_views)
+    # Northstar location_reference_handler: a MAIN location's deliverable is
+    # exactly one 16:9 establishing base plate. The 21:9 / 2x3 tour grids belong
+    # to its sublocations, which the Story Atom graph always provides, so a root
+    # renders no grid of its own -- that cost a grid plus six crops per root and
+    # put a 2x3 on the main card identical to the ones stacked beneath it.
+    assert location.uploaded_base_identity == "locations/primary/loc_observatory.png"
+    assert (pipeline.project_dir / location.uploaded_base_identity).exists()
+    # Assert the exact contents, not absence-of-one-name: `not in` would still
+    # pass if some OTHER grid artifact were stamped on the root. A gridless root
+    # carries nothing here -- not even its base plate.
+    #
+    # The plate used to land here: _existing_location_media_for_heal() listed
+    # locations/primary/<id>.png last among its tour-grid candidates, so with no
+    # grid on disk the stamp healer fell back to it. Harmless for the root
+    # itself, but grid_artifact_ids means "tour grid" to its name and to its
+    # consumers -- _frame_reference_images() feeds every entry in as a full grid
+    # plate, and one that cropped six cells out of a "grid" would have been
+    # handed a 16:9 establishing still. The plate is reachable through
+    # uploaded_base_identity, asserted above.
+    assert location.spatial.grid_artifact_ids == []
+    # ...and dropping that fallback must not cost the root its view stamps: the
+    # plate still reaches camera_views (through the base-identity channel now),
+    # so the references gate closes and the root does not re-render forever.
+    assert location.camera_views
+    assert [view.asset_path for view in location.camera_views] == [
+        location.uploaded_base_identity for _ in location.camera_views
+    ]
+    # grid_artifact_ids was also how a root's plate reached frame reference
+    # resolution. It still gets there -- via the camera_view stamps above, and
+    # via uploaded_base_identity as the last resort -- so emptying the grid list
+    # costs a frame no location reference.
+    refs = _runtime(pipeline)._frame_reference_images(graph, graph.frames[0])
+    assert pipeline.project_dir / location.uploaded_base_identity in refs
 
 
-def test_reference_render_heals_lost_location_view_stamps(tmp_path: Path) -> None:
-    """If media exists but camera_view.asset_path was cleared, re-open the gate."""
+def test_reference_render_heals_lost_prop_cast_and_location_stamps(tmp_path: Path) -> None:
+    """Media retained but stamps wiped (harbor-radio / mid-loop replace) reopens the gate."""
     pipeline = _built_pipeline(tmp_path)
     import asyncio
 
     asyncio.run(_runtime(pipeline).render_references())
     graph = pipeline._graph()
+    cast = graph.cast[0]
+    prop = graph.props[0]
     location = graph.locations[0]
-    primary = pipeline.project_dir / "locations" / "primary" / f"{location.location_id}.png"
-    assert primary.exists()
-    # Simulate the production failure: media retained, stamps wiped.
+    assert (pipeline.project_dir / "cast/composites" / f"{cast.cast_id}_ref.png").exists()
+    assert (pipeline.project_dir / "props/generated" / f"{prop.prop_id}.png").exists()
+
+    for state in cast.states:
+        state.reference_artifact_ids = []
+    for state in prop.states:
+        state.reference_artifact_ids = []
+    # Extra radio-style variant present on disk only.
+    idle = pipeline.project_dir / "props" / "variants" / f"{prop.prop_id}_state_idle.png"
+    idle.parent.mkdir(parents=True, exist_ok=True)
+    idle.write_bytes(b"variant")
     cleared = [
         view.model_copy(update={"asset_path": "", "untagged_asset_path": ""})
         for view in location.camera_views
@@ -148,14 +243,111 @@ def test_reference_render_heals_lost_location_view_stamps(tmp_path: Path) -> Non
         location.spatial = location.spatial.model_copy(update={"grid_artifact_ids": []})
     pipeline._save_graph()
 
+    runtime = _runtime(pipeline)
+    counts = runtime._heal_reference_stamps()
+    assert counts["cast"] >= 1
+    assert counts["prop"] >= 1
+    assert counts["location"] >= 1
+    healed = pipeline._graph()
+    assert healed.cast[0].states[0].reference_artifact_ids
+    assert healed.props[0].states[0].reference_artifact_ids
+    assert any(
+        "props/generated/" in path or f"{prop.prop_id}_" in path
+        for path in healed.props[0].states[0].reference_artifact_ids
+    )
+    assert all(view.asset_path for view in healed.locations[0].camera_views) or (
+        healed.locations[0].spatial.grid_artifact_ids
+    )
+
     report = asyncio.run(_runtime(pipeline).render_references())
     assert not report.failures
-    healed = pipeline._graph().locations[0]
-    assert all(view.asset_path for view in healed.camera_views)
-    assert healed.spatial.grid_artifact_ids
+    final = pipeline._graph()
+    assert final.props[0].states[0].reference_artifact_ids
+    assert final.cast[0].states[0].reference_artifact_ids
 
 
-def test_frame_render_writes_all_six_composed_frames_per_beat(tmp_path: Path) -> None:
+def test_cast_prompt_uses_story_atom_custom_species_anatomy(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    cast = graph.cast[0].model_copy(
+        update={"genotype": {"species": "Dragonkin", "gender": "woman"}}
+    )
+    graph = graph.model_copy(
+        update={
+            "cast": [cast, *graph.cast[1:]],
+            "world": graph.world.model_copy(
+                update={
+                    "species_records": [
+                        {
+                            "name": "Dragonkin",
+                            "description": "Scaled mountain people.",
+                            "anatomy": "Winged shoulders and heatproof scales.",
+                        }
+                    ]
+                }
+            ),
+        }
+    )
+    pipeline.graph = graph
+
+    prompt = _runtime(pipeline)._cast_prompt(cast, cast.states[0], kind="base")
+
+    assert "Species: Dragonkin (Winged shoulders and heatproof scales.). Honor" in prompt
+
+
+def test_reference_render_generates_graph_owned_sublocation_grid_and_frame_uses_it(
+    tmp_path: Path,
+) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    parent = graph.locations[0]
+    sub = SubLocationNode(
+        location_id="subloc_observatory_dome",
+        parent_location_id=parent.location_id,
+        name="Observatory Dome",
+        description="Interior dome with the telescope platform.",
+        space_kind="interior",
+    )
+    graph = graph.model_copy(
+        update={
+            "sublocations": [sub],
+            "beats": [graph.beats[0].model_copy(update={"sublocation_id": sub.location_id}), *graph.beats[1:]],
+            "frames": [graph.frames[0].model_copy(update={"sublocation_id": sub.location_id}), *graph.frames[1:]],
+        }
+    )
+    pipeline.graph = graph
+    pipeline._save_graph()
+
+    import asyncio
+
+    report = asyncio.run(_runtime(pipeline).render_references())
+
+    assert not report.failures
+    saved = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    saved_parent = saved.locations[0]
+    saved_sub = saved.sublocations[0]
+    # The parent keeps only its base plate; the tour lives on the sublocation.
+    assert saved_parent.uploaded_base_identity == (
+        f"locations/primary/{saved_parent.location_id}.png"
+    )
+    assert f"locations/{saved_parent.location_id}_grid.png" not in (
+        saved_parent.spatial.grid_artifact_ids
+    )
+    assert saved_sub.spatial.grid_artifact_ids == [
+        "locations/subloc_observatory_dome_grid.png"
+    ]
+    assert (pipeline.project_dir / saved_sub.spatial.grid_artifact_ids[0]).exists()
+    refs = _runtime(pipeline)._frame_reference_images(saved, saved.frames[0])
+    assert pipeline.project_dir / saved_sub.spatial.grid_artifact_ids[0] in refs
+
+
+def test_frame_render_writes_one_composed_image_per_authored_frame(tmp_path: Path) -> None:
     pipeline = _built_pipeline(tmp_path)
     import asyncio
 
@@ -173,16 +365,15 @@ def test_frame_render_writes_all_six_composed_frames_per_beat(tmp_path: Path) ->
     }
     all_frame_ids = {frame.frame_id for frame in graph.frames}
     assert selected
-    assert len(all_frame_ids) == 6
+    # Product path: one composed image per authored SA frame (not six-camera).
+    assert len(all_frame_ids) >= 1
     rendered = {
         frame.frame_id: frame.image_artifact_id
         for frame in graph.frames
         if frame.image_artifact_id
     }
     assert set(rendered) == all_frame_ids
-    assert len(graph.frame_grids) == 1
-    assert len(graph.frame_grids[0].tiles) == 8
-    assert graph.frame_grids[0].provider_request_count == 1
+    assert graph.frame_grids == []
     for artifact in rendered.values():
         assert (pipeline.project_dir / artifact).exists()
 
@@ -206,6 +397,87 @@ def test_clip_render_executes_phase5_plan_and_marks_beats(tmp_path: Path) -> Non
     for beat in graph.beats:
         assert beat.clip.status == "complete"
         assert beat.timeline_slot.clip_id == f"clip_{beat.beat_id}"
+
+
+class _RecordingFactory:
+    """Handler factory that captures every VideoClipInput the runtime builds."""
+
+    def __init__(self) -> None:
+        self.video_inputs: list = []
+
+    def __call__(self, name: str, **_kwargs) -> _FakeHandler:
+        handler = _FakeHandler(name)
+        if name == "video_clip":
+            inner = handler.generate
+
+            async def generate(inp):  # noqa: ANN001 - mirrors handler duck-type
+                self.video_inputs.append(inp)
+                return await inner(inp)
+
+            handler.generate = generate  # type: ignore[method-assign]
+        return handler
+
+
+def _rendered_clip_inputs(pipeline: EnsemblePipeline) -> list:
+    import asyncio
+
+    factory = _RecordingFactory()
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=factory,
+    )
+    asyncio.run(runtime.render_references())
+    asyncio.run(runtime.render_frames())
+    report = asyncio.run(runtime.render_clips())
+    assert not report.failures
+    return factory.video_inputs
+
+
+def test_clip_render_carries_prompt_sheet_text_when_prompt_overflows(
+    monkeypatch, tmp_path: Path
+) -> None:
+    # A beat prompt with sections the video handler slims out of the text
+    # prompt (assuming they ride prompt_sheet_video.png) must ship them in
+    # prompt_sheet_video_text — parity with the legacy phase6 CLI's
+    # --prompt-sheet-video-text flow.
+    import pipeline.ensemble.media_plan as media_plan
+
+    template = (
+        "Input: active frame for beat {beat_id} (start image), cast references for {cast_visible}.\n"
+        "Motion: {beat.resolving_action}. Duration target: {s}s.\n\n"
+        "CAMERA:\n"
+        "Hold the authored composition; motion belongs to subjects only.\n\n"
+        "NEGATIVE CONSTRAINTS:\n"
+        "No subtitles, captions, watermarks, or UI overlays.\n"
+    )
+    monkeypatch.setattr(media_plan, "read_prompt_module", lambda _name: template)
+
+    pipeline = _built_pipeline(tmp_path)
+    clip_inputs = _rendered_clip_inputs(pipeline)
+
+    assert clip_inputs
+    for inp in clip_inputs:
+        assert inp.prompt_sheet_video_text == (
+            "CAMERA:\nHold the authored composition; motion belongs to subjects only.\n\n"
+            "NEGATIVE CONSTRAINTS:\nNo subtitles, captions, watermarks, or UI overlays."
+        )
+        # The full assembled prompt still travels as motion_prompt; slimming
+        # the overlapping sections back out stays the handler's job.
+        assert "CAMERA:" in inp.motion_prompt
+
+
+def test_clip_render_omits_prompt_sheet_text_without_overflow(tmp_path: Path) -> None:
+    # The stock video_beat template has no sheet-bound sections, so the
+    # reserved final r2v slot must stay empty — matching the legacy CLI when
+    # the assembler ships no sheet text.
+    pipeline = _built_pipeline(tmp_path)
+    clip_inputs = _rendered_clip_inputs(pipeline)
+
+    assert clip_inputs
+    for inp in clip_inputs:
+        assert inp.prompt_sheet_video_text == ""
 
 
 def test_trailer_clip_render_honors_scope_authoring_selection(tmp_path: Path) -> None:

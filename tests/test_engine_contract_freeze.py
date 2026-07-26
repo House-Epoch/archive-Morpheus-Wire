@@ -93,9 +93,11 @@ def test_native_kernel_is_packaged_and_ignores_external_repo_env(monkeypatch) ->
     assert (path / "engine.py").is_file()
 
 
-def test_visual_standards_default_to_native_required_and_spectrum(monkeypatch) -> None:
+def test_visual_standards_default_spatial_optional_off(monkeypatch) -> None:
+    """Northstar: spatial optional and default-off until Media3D quality improves."""
     for key in (
         "MORPHEUSWIRE_LOCATION_GRID_MODE",
+        "MORPHEUSWIRE_LOCATION_PREVIS",
         "MORPHEUSWIRE_PREFERRED_SPATIAL",
         "MORPHEUSWIRE_SPATIAL_BACKEND",
         "MORPHEUSWIRE_NATIVE3D_REQUIRED",
@@ -104,13 +106,18 @@ def test_visual_standards_default_to_native_required_and_spectrum(monkeypatch) -
     ):
         monkeypatch.delenv(key, raising=False)
     from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
+    from pipeline.handlers.location_grid import location_previs_enabled
+    from pipeline.spatial.preferred_path import preferred_spatial_enabled
 
     applied = ensure_pipeline_visual_standards()
     assert applied["MORPHEUSWIRE_LOCATION_GRID_MODE"] == "shot_spectrum_3x3"
-    assert applied["MORPHEUSWIRE_PREFERRED_SPATIAL"] == "1"
+    assert applied["MORPHEUSWIRE_PREFERRED_SPATIAL"] == "0"
+    assert applied["MORPHEUSWIRE_LOCATION_PREVIS"] == "off"
     assert applied["MORPHEUSWIRE_SPATIAL_BACKEND"] == "native3d"
-    assert applied["MORPHEUSWIRE_NATIVE3D_REQUIRED"] == "1"
-    assert applied["MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE"] == "1"
+    assert applied["MORPHEUSWIRE_NATIVE3D_REQUIRED"] == "0"
+    assert applied["MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE"] == "0"
+    assert preferred_spatial_enabled() is False
+    assert location_previs_enabled() is False
 
 
 def test_spatial_contract_fixtures_validate() -> None:

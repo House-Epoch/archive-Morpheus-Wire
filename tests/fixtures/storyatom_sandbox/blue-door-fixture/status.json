@@ -1,0 +1,13 @@
+{
+  "project_id": "blue-door-fixture",
+  "name": "Blue Door Fixture",
+  "status": "completed",
+  "phase": "package",
+  "progress_pct": 100,
+  "creative_freedom": "balanced",
+  "scope": "short-film",
+  "ordered_phases": ["world", "story", "enrich", "scenes", "beats", "frames", "package"],
+  "created_at": "2026-07-18T16:00:00+00:00",
+  "updated_at": "2026-07-18T16:30:00+00:00",
+  "error": null
+}

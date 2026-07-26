@@ -27,6 +27,61 @@ class GatewayBridgeMediaDependencies:
     resolve_share_access: Callable[[Request, str], Awaitable[Any | None]] | None = None
 
 
+# Per-project asset index cache.
+#
+# Signing is per media FILE, and the studio asks for every visible asset as
+# soon as a workspace opens. Each call previously did its own
+# get_asset_by_rel_path round trip, so opening a project with ~1000 assets
+# fired hundreds of concurrent single-row queries against
+# morpheuswire_project_assets. Measured live on railway-dev 2026-07-24:
+# 326 lookups for one project open, which drained the 100-connection Supabase
+# pool and turned into 500s on unrelated endpoints (/api/economy/*).
+#
+# One paged read per project per TTL, shared by every signing request, with
+# single-flight so a cold cache cannot stampede either.
+_ASSET_INDEX_TTL_SECONDS = 20.0
+_asset_index_cache: dict[str, tuple[float, dict[str, dict[str, Any]]]] = {}
+_asset_index_locks: dict[str, asyncio.Lock] = {}
+
+
+def _normalized_rel_path(value: str) -> str:
+    return Path(value).as_posix().lstrip("./")
+
+
+def reset_asset_index_cache() -> None:
+    """Drop the cached per-project asset index (tests)."""
+    _asset_index_cache.clear()
+    _asset_index_locks.clear()
+
+
+async def _project_asset_index(persistence: Any, project_id: str) -> dict[str, dict[str, Any]]:
+    """logical_path -> asset row for `project_id`, cached briefly."""
+    cached = _asset_index_cache.get(project_id)
+    now = asyncio.get_running_loop().time()
+    if cached is not None and now < cached[0]:
+        return cached[1]
+
+    lock = _asset_index_locks.setdefault(project_id, asyncio.Lock())
+    async with lock:
+        cached = _asset_index_cache.get(project_id)
+        now = asyncio.get_running_loop().time()
+        if cached is not None and now < cached[0]:
+            return cached[1]
+        rows = await persistence.list_project_assets(project_id)
+        index = {
+            _normalized_rel_path(str(row.get("logical_path") or "")): row
+            for row in rows
+            if row.get("logical_path")
+        }
+        _asset_index_cache[project_id] = (now + _ASSET_INDEX_TTL_SECONDS, index)
+        if len(_asset_index_cache) > 50:
+            # Bounded: drop the coldest entries rather than grow unbounded.
+            for key in sorted(_asset_index_cache, key=lambda k: _asset_index_cache[k][0])[:10]:
+                _asset_index_cache.pop(key, None)
+                _asset_index_locks.pop(key, None)
+        return index
+
+
 class BridgeMediaSignedUrlBatchItem(BaseModel):
     kind: str
     filename: str
@@ -94,21 +149,23 @@ async def bridge_media_signed_url(
         persistence = deps.get_assets_persistence(None)
         if persistence is not None:
             row = None
-            for candidate in indexed_candidates:
-                try:
-                    row = await persistence.get_asset_by_rel_path(project_id, candidate)
-                except Exception as exc:
-                    deps.gateway_log(
-                        logging.WARNING,
-                        "media_signed_url_db_lookup_failed",
-                        project_id=project_id,
-                        kind=kind_norm,
-                        candidate=candidate,
-                        error=str(exc)[:300],
-                    )
-                    row = None
-                if row:
-                    break
+            try:
+                index = await _project_asset_index(persistence, project_id)
+            except Exception as exc:
+                deps.gateway_log(
+                    logging.WARNING,
+                    "media_signed_url_db_lookup_failed",
+                    project_id=project_id,
+                    kind=kind_norm,
+                    candidate=",".join(indexed_candidates[:3]),
+                    error=str(exc)[:300],
+                )
+                index = None
+            if index is not None:
+                for candidate in indexed_candidates:
+                    row = index.get(_normalized_rel_path(candidate))
+                    if row:
+                        break
             if row and row.get("storage_bucket") and row.get("storage_object_path"):
                 try:
                     signed = await persistence.create_signed_url(

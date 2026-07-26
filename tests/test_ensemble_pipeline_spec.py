@@ -25,19 +25,22 @@ def test_agent_pipeline_is_dependency_ordered_and_story_atom_shaped() -> None:
         "spatial_build",
         "reference_render",
         "scene_beats",
-        "camera_frames",
+        "frame_images",
         "scope_media",
     ]
     assert next(node for node in AGENT_PIPELINE if node.key == "story_foundation").owners == (
         "world",
         "story",
     )
-    assert next(node for node in AGENT_PIPELINE if node.key == "camera_frames").execution == (
-        "mechanical"
+    assert next(node for node in AGENT_PIPELINE if node.key == "frame_images").execution == (
+        "storyatom"
     )
 
 
 def test_gate_continue_contracts_form_one_ordered_ladder() -> None:
+    # The entity rung is the reference-upload park: spatial stops there so the
+    # operator can drop their own references before reference_build renders
+    # whatever is still missing.
     assert GATE_ORDER == ("outline", "entity", "references", "script", "timeline", "video")
     assert tuple(gate.gate for gate in GATE_CONTRACTS) == GATE_ORDER
     assert tuple(name for name, _key in GATE_APPROVAL_KEYS) == GATE_ORDER
@@ -61,15 +64,30 @@ def test_directing_payload_exposes_stop_and_resume_contract() -> None:
     assert contract["continue_operation"] == "frame_generation"
     assert contract["resume_phase"] == 4
     assert continue_contract_for_status("generating_script") is None
+    assert continue_contract_for_status("entity_review") is not None
+    assert continue_contract_for_status("entity_review")["continue_operation"] == (
+        "reference_build"
+    )
+    # reference_build stays a render-only operation (no authoring phase).
+    assert continue_contract_for_status("entity_review")["resume_phase"] is None
+    assert continue_contract_for_status("reference_review") is not None
+    assert continue_contract_for_status("reference_review")["continue_operation"] == (
+        "script_generation"
+    )
 
 
 def test_worker_resume_phases_are_derived_from_continue_contracts() -> None:
-    expected = {"skeleton_generation": 1}
+    expected = {
+        "atom_outline": 1,
+        "skeleton_generation": 1,
+        "preproduction_build": 2,
+        "reference_build": None,
+    }
+    # `export` is now a routable operation of its own: northstar stage 5 ends at
+    # GATE video and stage 6 export is that gate's continuation, so it is no
+    # longer chained as a child of the video_generation job.
     expected.update(
-        {
-            gate.continue_operation: gate.resume_phase
-            for gate in GATE_CONTRACTS
-            if gate.continue_operation != "export"
-        }
+        {gate.continue_operation: gate.resume_phase for gate in GATE_CONTRACTS}
     )
     assert DIRECT_PHASE_BY_OPERATION == expected
+    assert expected["export"] is None

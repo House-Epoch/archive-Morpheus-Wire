@@ -1,0 +1,192 @@
+"""Stage 6 output read model: available deliverables per active scope.
+
+Lists what the Output tab can offer for download right now, grouped by the
+northstar's three output forms — video (final assemblies + clips zip),
+images (frame images zip), comic (pages zip + PDF). Every item an active
+scope can produce is always listed; ``available``/``url`` reflect on-disk
+truth so the tab can render pending deliverables without inventing
+availability. Video finals prefer the graph-v5 export ledger and fall back
+to the legacy manifest lane's resolved final export, covering both
+pipeline lineages.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from pipeline.project_runtime_config import (
+    active_project_scopes,
+    project_scopes_from_config,
+    read_onboarding_config,
+)
+from web.workspace_assets import project_file_url as _project_file_url
+from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
+
+# ExportNode scopes with a final video assembly (music_video renders clips
+# but has no export variant in the beta).
+_VIDEO_EXPORT_SCOPES = ("film", "trailer")
+
+
+def comic_export_rels(project_dir: Path) -> dict[str, str | None]:
+    """Project-relative paths of the comic deliverables, when present.
+
+    Matches the ``comic/export/project_<safe>_comic_pages.zip`` /
+    ``..._comic.pdf`` naming written by ``EnsembleMediaRuntime._export_comic``
+    without re-deriving the sanitized project token.
+    """
+    export_dir = project_dir / "comic" / "export"
+
+    def first(pattern: str) -> str | None:
+        matches = sorted(export_dir.glob(pattern)) if export_dir.is_dir() else []
+        return matches[0].relative_to(project_dir).as_posix() if matches else None
+
+    return {"pagesZip": first("*_comic_pages.zip"), "pdf": first("*_comic.pdf")}
+
+
+def _output_item(
+    *,
+    item_id: str,
+    form: str,
+    scope: str | None,
+    kind: str,
+    label: str,
+    description: str,
+    url: str | None,
+    count: int | None = None,
+    error: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": item_id,
+        "form": form,
+        "scope": scope,
+        "kind": kind,
+        "label": label,
+        "description": description,
+        "available": bool(url),
+        "url": url,
+        "count": count,
+        "error": error or None,
+    }
+
+
+def build_workspace_output(
+    project_id: str,
+    project_dir: Path,
+    snapshot: dict[str, Any],
+) -> dict[str, Any]:
+    graph = load_graph_v5(project_dir)
+    config = read_onboarding_config(project_dir)
+    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+    if is_direct_graph(graph):
+        scopes = list(active_project_scopes(config, str(project.get("scope") or "")))
+    else:
+        # Legacy manifest projects predate the graph scalar; the onboarding
+        # list (defaulting to film) is the only scope authority they have.
+        scopes = project_scopes_from_config(config)
+
+    exports = {
+        str(item.get("export_id") or ""): item
+        for item in graph.get("exports") or []
+        if isinstance(item, dict)
+    }
+    reports = snapshot.get("reports") or {}
+    outputs: list[dict[str, Any]] = []
+
+    video_scopes = [scope for scope in scopes if scope in _VIDEO_EXPORT_SCOPES]
+    for scope in video_scopes:
+        node = exports.get(f"export_{scope}") or {}
+        rel = str(node.get("artifact_id") or "") if node.get("status") == "complete" else ""
+        url = _project_file_url(project_dir, rel) if rel and (project_dir / rel).is_file() else None
+        if url is None and scope == video_scopes[0]:
+            # Legacy lane: phase-7 writes video/export/*_final.mp4 with no
+            # graph export ledger; the snapshot already resolved it.
+            url = reports.get("finalExport")
+        outputs.append(
+            _output_item(
+                item_id=f"{scope}-final",
+                form="video",
+                scope=scope,
+                kind="video",
+                label="Final film" if scope == "film" else "Trailer cut",
+                description="Full assembled program — every approved clip stitched in timeline order."
+                if scope == "film"
+                else "Trailer assembly from the authored trailer cut.",
+                url=url,
+                error=str(node.get("error") or "") if node.get("status") == "failed" else None,
+            )
+        )
+    if video_scopes:
+        clip_count = sum(
+            1 for frame in snapshot.get("timelineFrames") or [] if frame.get("videoUrl")
+        )
+        outputs.append(
+            _output_item(
+                item_id="clips-zip",
+                form="video",
+                scope=video_scopes[0],
+                kind="archive",
+                label="Video clips ZIP",
+                description="Every rendered timeline clip as separate files, plus a clip_index.json manifest.",
+                url=f"/api/projects/{project_id}/video/clips.zip" if clip_count else None,
+                count=clip_count,
+            )
+        )
+
+    image_count = sum(
+        1
+        for frame in snapshot.get("storyboardFrames") or []
+        if frame.get("imageUrl") or frame.get("thumbnailUrl")
+    )
+    outputs.append(
+        _output_item(
+            item_id="images-zip",
+            form="images",
+            scope=None,
+            kind="archive",
+            label="Frame images ZIP",
+            description="All approved frame images in story order, plus a frame_index.json manifest.",
+            url=f"/api/projects/{project_id}/storyboard/images.zip" if image_count else None,
+            count=image_count,
+        )
+    )
+
+    if "comic" in scopes:
+        rels = comic_export_rels(project_dir)
+        comic_node = exports.get("export_comic") or {}
+        comic_error = (
+            str(comic_node.get("error") or "") if comic_node.get("status") == "failed" else None
+        )
+        page_count = sum(
+            1
+            for page in graph.get("pages") or []
+            if isinstance(page, dict) and page.get("render_status") == "complete"
+        )
+        outputs.append(
+            _output_item(
+                item_id="comic-pages-zip",
+                form="comic",
+                scope="comic",
+                kind="archive",
+                label="Comic pages ZIP",
+                description="Every rendered comic page in reading order, plus a page_index.json manifest.",
+                url=_project_file_url(project_dir, rels["pagesZip"]),
+                count=page_count,
+                error=comic_error,
+            )
+        )
+        outputs.append(
+            _output_item(
+                item_id="comic-pdf",
+                form="comic",
+                scope="comic",
+                kind="document",
+                label="Comic PDF",
+                description="One sheet per rendered page, assembled for print or sharing.",
+                url=_project_file_url(project_dir, rels["pdf"]),
+                count=page_count,
+                error=comic_error,
+            )
+        )
+
+    return {"projectId": project_id, "scopes": scopes, "outputs": outputs}

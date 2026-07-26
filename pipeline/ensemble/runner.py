@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import subprocess
@@ -34,6 +35,7 @@ from pipeline.ensemble.contracts import (
     validate_contract,
 )
 from pipeline.ensemble.media_plan import Phase5Plan, build_phase5_plan, narrative_beat_order
+from pipeline.media_style import resolve_media_style_prefix
 from core.usage_tracking import activate_usage_context
 from observability.api_call_logger import (
     full_pipeline_observability_enabled,
@@ -59,6 +61,7 @@ from pipeline.ensemble.spatial_slices import (
     build_spatial_scene_acts_slice,
     build_spatial_world_slice,
 )
+from pipeline.graph.v5.invalidation import REBUILT_KINDS_BY_PHASE, carry_over_dirty
 from pipeline.graph.v5.models import (
     ApprovalGate,
     ActFrameRef,
@@ -94,6 +97,27 @@ from pipeline.graph.v5.models import (
     WorldPrinciple,
     stamp_content_hash,
 )
+from pipeline.project_runtime_config import (
+    STORY_ENGINE_STORYATOM,
+    active_project_scopes,
+    project_scopes_from_config,
+    story_engine_from_config,
+)
+from pipeline.storyatom.adapter import (
+    StoryAtomEngine,
+    StoryAtomError,
+    SubprocessStoryAtomEngine,
+    package_wiki,
+    run_stage1,
+    run_stage3,
+    run_stage4,
+)
+from pipeline.storyatom.translate import (
+    translate_stage1,
+    translate_stage3,
+    translate_stage4,
+    write_spatial_degraded_report,
+)
 from pipeline.source_normalization import (
     NormalizedSource,
     persist_normalized_source,
@@ -101,6 +125,7 @@ from pipeline.source_normalization import (
 )
 from pipeline.project_cover import (
     build_project_cover_context,
+    build_project_cover_summary,
     ensure_project_cover_art,
     run_project_cover_subprocess,
 )
@@ -130,6 +155,9 @@ from pipeline.spatial.native_provider import (
     resolve_graph_v5_frame_scene,
 )
 from pipeline.llm.xai_client import StructuredOutputValidationError
+
+
+logger = logging.getLogger(__name__)
 
 
 class StructuredClient(Protocol):
@@ -259,8 +287,8 @@ def _migrate_checkpoint_payload(payload: dict[str, Any]) -> dict[str, Any]:
         project["gates"] = gates
         if not approved and references.get("status") == "approved":
             project["current_gate"] = "script"
-    # Strip transient cloud-first UI pointers that must never enter FrameNode
-    # (extra=forbid). These may be written by readiness heals or asset overlays.
+    # Strip transient cloud-first UI pointers that must never enter FrameNode.
+    # Readiness heals / asset overlays may stamp these; drop before validate.
     for frame in migrated.get("frames") or []:
         if isinstance(frame, dict):
             frame.pop("storage_object_path", None)
@@ -295,9 +323,19 @@ class EnsemblePipeline:
         client: StructuredClient | None = None,
         model: str = "grok-4.3",
         max_workers: int = 4,
+        storyatom_engine: StoryAtomEngine | None = None,
     ) -> None:
         self.project_dir = Path(project_dir).resolve()
         self.client = client
+        # True only when a caller handed us a client (unit/injected runs).
+        # Live runs start with client=None and lazily construct one in
+        # _client(), so "self.client is not None" mid-run does NOT mean the
+        # run is deterministic — gate test-only behavior on this flag instead.
+        self._client_injected = client is not None
+        # Injectable story-atom engine (tests/smoke pass the fixture engine;
+        # None defers SubprocessStoryAtomEngine construction until the
+        # storyatom story engine is actually selected).
+        self.storyatom_engine = storyatom_engine
         self.model = model
         self.max_workers = max(1, min(max_workers, 8))
         self.graph_path = self.project_dir / "graph" / "narrative_graph.v5.json"
@@ -346,6 +384,8 @@ class EnsemblePipeline:
             self._require_gate("outline")
             self.phase2_entities_and_spatial()
             if auto_approve:
+                # The entity rung is the interactive reference-upload park;
+                # unattended runs approve straight through it.
                 self.approve_gate("entity", approval_actor or "automatic-validation")
                 self.approve_gate("references", approval_actor or "automatic-validation")
         if from_phase <= 3 <= through_phase:
@@ -464,6 +504,10 @@ class EnsemblePipeline:
                 calls[call.sequence] = call
         self.agent_calls = [calls[key] for key in sorted(calls)]
         self._call_sequence = max(calls, default=0)
+        # Resume after a Story Atom stage: re-harvest usage.json into the ledger
+        # when agent_outputs were never written (pre-observability runs).
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            self._harvest_storyatom_observability(stage="resume")
 
     def phase0_freeze_sources(self) -> NarrativeGraphV5:
         config_path = self.project_dir / "source_files" / "onboarding_config.json"
@@ -540,9 +584,14 @@ class EnsemblePipeline:
             json.dumps(self.config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
 
-        scope = str(self.config.get("projectScope") or "film")
-        if scope not in {"film", "comic", "trailer", "music_video"}:
-            raise ValueError(f"unsupported project scope: {scope}")
+        scopes = project_scopes_from_config(self.config)
+        for item in scopes:
+            if item not in {"film", "comic", "trailer", "music_video"}:
+                raise ValueError(f"unsupported project scope: {item}")
+        # The strict graph keeps a scalar primary scope; the full active list
+        # stays in onboarding_config and is re-read at execution time (a new
+        # defaulted model field would break stored content hashes on restamp).
+        scope = scopes[0]
         creativity = str(self.config.get("creativeFreedom") or "balanced")
         if creativity not in {"strict", "balanced", "creative"}:
             raise ValueError(f"unsupported creative freedom: {creativity}")
@@ -557,7 +606,12 @@ class EnsemblePipeline:
             scope=scope,
             creativity=creativity,
             media_style=str(self.config.get("mediaStyle") or "live_clear"),
-            media_style_prefix=str(self.config.get("mediaStylePrefix") or ""),
+            # Resolve onboarding prefix → table → live_clear at graph build so
+            # every downstream image prompt lane sees a non-empty prefix.
+            media_style_prefix=resolve_media_style_prefix(
+                str(self.config.get("mediaStylePrefix") or ""),
+                str(self.config.get("mediaStyle") or "live_clear"),
+            ),
             frame_budget=self.config.get("frameBudget", "auto"),
             aspect_ratio=str(self.config.get("aspectRatio") or "16:9"),
             output_size=str(self.config.get("outputSize") or "landscape_16_9"),
@@ -574,6 +628,8 @@ class EnsemblePipeline:
         return self.graph
 
     def phase1_outline(self) -> NarrativeGraphV5:
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            return self._phase1_storyatom()
         graph = self._graph()
         base = {"sources": self._source_context, "project": graph.project.model_dump(mode="json")}
         with ThreadPoolExecutor(max_workers=min(2, self.max_workers)) as pool:
@@ -803,15 +859,204 @@ class EnsemblePipeline:
                 "frames": [],
                 "video_clips": [],
                 "pages": [],
-                "dirty": [],
+                # Kind-filtered carry-over: a phase rerun clears only the
+                # records it superseded; user edits on untouched kinds survive.
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[1]),
             }
         )
         self._save_graph(phase=1)
+        # Same Studio surface as Story Atom atom_outline: outline from graph.
+        from pipeline.storyatom.outline_artifacts import materialize_atom_outline_artifacts
+
+        materialize_atom_outline_artifacts(self.project_dir, self._graph())
         return self._graph()
 
-    def phase2_entities_and_spatial(self) -> NarrativeGraphV5:
-        """Build Spatial3D, or commit a description-backed degraded checkpoint."""
+    # ------------------------------------------------------------------
+    # Story-atom engine delegation (REBUILD_PLAN Tranche 1, decisions 1-3)
+    # ------------------------------------------------------------------
 
+    def _story_engine(self) -> str:
+        """``storyatom`` (product default) or ``ensemble``; env key overrides config."""
+        return story_engine_from_config(self.config)
+
+    def _storyatom_engine(self) -> StoryAtomEngine:
+        if self.storyatom_engine is None:
+            self.storyatom_engine = SubprocessStoryAtomEngine()
+        return self.storyatom_engine
+
+    def _phase1_storyatom(self) -> NarrativeGraphV5:
+        """Atom outline: Story Atom phases 1–4 (world/story/enrich/scenes).
+
+        Product operation name: ``atom_outline``. Runs the vendor Story Atom
+        plan through scenes, translates into graph-v5, then materializes Studio
+        outline artifacts (markdown + bible) from that graph only — no separate
+        legacy skeleton authoring path.
+
+        The translated checkpoint preserves the phase-0 project node (gates,
+        registry/prompt-stack hashes, engine id) via ``existing_graph`` and is
+        persisted through the runner's canonical validate + stamp + atomic
+        writer with the same kind-filtered dirty carry-over as the inline
+        ensemble. Engine failure raises — never a silent ensemble fallback.
+        """
+        from pipeline.storyatom.outline_artifacts import materialize_atom_outline_artifacts
+
+        graph = self._graph()
+        result = run_stage1(self.project_dir, self._storyatom_engine())
+        if not result.ok:
+            raise StoryAtomError(
+                "story-atom stage 1 (atom_outline: world/story/enrich/scenes) failed "
+                f"with returncode {result.returncode} "
+                f"(phases: {', '.join(result.phases) or 'intake'}); "
+                f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
+            )
+        translated = translate_stage1(
+            result.sandbox_dir,
+            project_name=graph.project.title,
+            project_id=graph.project.project_id,
+            existing_graph=graph,
+        )
+        self.graph = translated.model_copy(
+            update={"dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[1])}
+        )
+        self._save_graph(phase=1)
+        # Studio outline/review UI: always project Story Atom 1–4 graph facts.
+        materialize_atom_outline_artifacts(self.project_dir, self._graph())
+        self._harvest_storyatom_observability(stage="stage1")
+        return self._graph()
+
+    def _phase3_storyatom(self) -> NarrativeGraphV5:
+        """Delegate stage 3 (beats) to story-atom.
+
+        Story-atom authors no SpatialLang acts. When Phase 2 already built a
+        native spatial world, that BUILD is preserved (beat acts still start
+        as ``failed`` until Act repair). Otherwise the translated checkpoint
+        takes the documented degraded-spatial handoff (REBUILD_PLAN decision
+        2) and ``reports/spatial_degraded.json`` is written for evidence.
+        """
+        graph = self._graph()
+        prior_spatial = graph.spatial_world
+        result = run_stage3(self.project_dir, self._storyatom_engine())
+        if not result.ok:
+            raise StoryAtomError(
+                "story-atom stage 3 failed with returncode "
+                f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
+                f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
+            )
+        translated = translate_stage3(result.sandbox_dir, graph)
+        preserve_native = (
+            prior_spatial.status == "built" and bool(prior_spatial.construct_ref_map)
+        )
+        if not preserve_native:
+            write_spatial_degraded_report(self.project_dir, translated)
+        self._build_documents = {}
+        spatial_world = translated.spatial_world
+        if preserve_native:
+            spatial_world = prior_spatial
+        elif not spatial_world.registry_hash:
+            spatial_world = spatial_world.model_copy(
+                update={"registry_hash": load_registry().sha256}
+            )
+        self.graph = translated.model_copy(
+            update={
+                "spatial_world": spatial_world,
+                # Same carry-over as the inline phase 3: scene/beat/act/frame
+                # records clear with the rerun; entity records survive to
+                # drive a scoped reference re-render.
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[3]),
+            }
+        )
+        self._save_graph(phase=3)
+        self._harvest_storyatom_observability(stage="stage3")
+        self._package_storyatom_wiki()
+        return self._graph()
+
+    def _phase4_storyatom(self) -> NarrativeGraphV5:
+        """Delegate stage 4 (frames) to Story Atom after script approval."""
+        graph = self._graph()
+        prior_spatial = graph.spatial_world
+        result = run_stage4(self.project_dir, self._storyatom_engine())
+        if not result.ok:
+            raise StoryAtomError(
+                "story-atom stage 4 failed with returncode "
+                f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
+                f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
+            )
+        translated = translate_stage4(result.sandbox_dir, graph)
+        if translated.beats and not translated.frames:
+            raise StoryAtomError(
+                "story-atom stage 4 completed without authored frame records; "
+                "refusing to continue with synthetic camera slots"
+            )
+        spatial_world = translated.spatial_world
+        if prior_spatial.status == "built" and prior_spatial.construct_ref_map:
+            spatial_world = prior_spatial
+        elif not spatial_world.registry_hash:
+            spatial_world = spatial_world.model_copy(
+                update={"registry_hash": load_registry().sha256}
+            )
+        self.graph = translated.model_copy(
+            update={
+                "spatial_world": spatial_world,
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[4]),
+            }
+        )
+        self._save_graph(phase=4)
+        self._harvest_storyatom_observability(stage="stage4")
+        return self._graph()
+
+    def _harvest_storyatom_observability(self, *, stage: str) -> None:
+        """Pull Story Atom usage.json into ensemble agent_calls + agent_outputs."""
+        from pipeline.storyatom.observability import attach_harvest_to_pipeline
+
+        try:
+            summary = attach_harvest_to_pipeline(self, stage=stage)
+        except Exception as exc:  # noqa: BLE001 - observability must not fail authoring
+            logger.warning("story-atom usage harvest failed for %s: %s", stage, exc)
+            return
+        logger.info(
+            "story-atom usage harvest %s: harvested=%s skipped=%s path=%s",
+            stage,
+            summary.get("harvested"),
+            summary.get("skipped"),
+            summary.get("usagePath") or summary.get("status"),
+        )
+
+    def _package_storyatom_wiki(self) -> None:
+        """Best-effort wiki harvest: a wiki failure never fails the phase."""
+        try:
+            result = package_wiki(self.project_dir, self._storyatom_engine())
+        except Exception as exc:  # noqa: BLE001 - wiki harvest is best-effort by contract
+            logger.warning("story-atom wiki packaging failed; continuing: %s", exc)
+            return
+        if not result.ok:
+            logger.warning(
+                "story-atom package exited with returncode %s; continuing without a project wiki",
+                result.returncode,
+            )
+        elif result.wiki_pdf is None:
+            logger.warning("story-atom package produced no wiki PDF; continuing")
+        else:
+            logger.info("story-atom project wiki harvested to %s", result.wiki_pdf)
+
+    def phase2_entities_and_spatial(self) -> NarrativeGraphV5:
+        """Build Spatial3D when preferred spatial is on; otherwise skip (optional).
+
+        Northstar: SpatialLang is optional and defaults off. When disabled,
+        commit the description-backed degraded spatial checkpoint immediately
+        so location references use the non-spatial bypass path.
+        """
+        try:
+            from pipeline.spatial.preferred_path import preferred_spatial_enabled
+
+            if not preferred_spatial_enabled():
+                return self._phase2_descriptive_fallback(
+                    RuntimeError(
+                        "spatial optional and disabled "
+                        "(MORPHEUSWIRE_PREFERRED_SPATIAL=0 / location_reference_handler bypass)"
+                    )
+                )
+        except Exception:  # noqa: BLE001 - never block phase2 on flag import
+            pass
         try:
             return self._phase2_native_spatial()
         except Exception as exc:  # noqa: BLE001 - this is the explicit product fallback boundary
@@ -940,7 +1185,7 @@ class EnsemblePipeline:
                 "frames": [],
                 "video_clips": [],
                 "pages": [],
-                "dirty": [],
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[2]),
             }
         )
         self._save_graph(phase=2)
@@ -1014,7 +1259,7 @@ class EnsemblePipeline:
                 "frames": [],
                 "video_clips": [],
                 "pages": [],
-                "dirty": [],
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[2]),
             }
         )
         self._save_graph(phase=2)
@@ -1104,6 +1349,8 @@ class EnsemblePipeline:
     def phase3_beats_and_acts(self) -> NarrativeGraphV5:
         """Author beats and ACTS, retaining prose beats if ACTS cannot compile."""
 
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            return self._phase3_storyatom()
         try:
             return self._phase3_beats_and_acts_impl()
         except (SpatialLangCompileError, SpatialContractError) as exc:
@@ -1478,7 +1725,10 @@ class EnsemblePipeline:
                 "frames": [],
                 "video_clips": [],
                 "pages": [],
-                "dirty": [],
+                # scene/beat/act records MUST clear here or direct_script_status
+                # wedges in generating_script; entity records survive to drive
+                # a scoped reference re-render.
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[3]),
             }
         )
         self._save_graph(phase=3)
@@ -1490,7 +1740,10 @@ class EnsemblePipeline:
         auto_curate_timeline: bool = True,
         run_validator: bool = False,
     ) -> NarrativeGraphV5:
-        """Solve native frames, degrading to description coverage on spatial failure."""
+        """Author frames, then render them natively, with spatial fallback."""
+
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            return self._phase4_storyatom()
 
         try:
             return self._phase4_frames_impl(
@@ -1578,6 +1831,12 @@ class EnsemblePipeline:
         self._ensure_project_cover_at_frame_generation_start()
         graph = self._graph()
         degraded_spatial = graph.spatial_world.status == "failed"
+        # Six-camera ensemble is a Spatial previz feature only. On spatial
+        # bypass / failed spatial, author one editorial frame per beat from
+        # prose (never invent six mechanical cameras).
+        use_six_camera = (
+            not degraded_spatial and graph.spatial_world.status == "built"
+        )
         locations = {item.location_id: item for item in graph.locations}
         frames: list[FrameNode] = []
         updated_beats: list[BeatNode] = []
@@ -1591,12 +1850,67 @@ class EnsemblePipeline:
                     ]
                 )
             )
-            candidates = solve_six_camera_ensemble(beat.beat_id, entity_ids=entity_ids)
+            if use_six_camera:
+                candidates = solve_six_camera_ensemble(beat.beat_id, entity_ids=entity_ids)
+            else:
+                candidates = ()
             beat_frames: list[FrameNode] = []
-            location = locations[beat.location_id]
+            location = locations.get(beat.location_id) or (
+                graph.locations[0] if graph.locations else None
+            )
             performance_detail = "; ".join(
                 f"{item.cast_id}: {item.note}" for item in beat.performance
             )
+            if not use_six_camera:
+                # Single-frame bypass path (product frame_handler cardinality).
+                frame_id = f"frame_{beat.beat_id}_01"
+                location_name = location.name if location else ""
+                location_desc = location.description if location else ""
+                frame = FrameNode(
+                    frame_id=frame_id,
+                    beat_id=beat.beat_id,
+                    scene_id=beat.scene_id,
+                    camera_ordinal=None,
+                    camera=None,
+                    source_ordinal=1,
+                    location_id=beat.location_id,
+                    sublocation_id=beat.sublocation_id,
+                    visible_entity_ids=entity_ids,
+                    bound_states=[*beat.cast_states, *beat.prop_states],
+                    image_prompt=(
+                        f"{graph.project.media_style_prefix} {beat.initial_action} "
+                        f"Then: {beat.resolving_action}. "
+                        f"{location_name}: {location_desc}. "
+                        f"Performance: {performance_detail or 'follow the beat action'}."
+                    ).strip(),
+                )
+                beat_frames.append(frame)
+                frames.append(frame)
+                selections = (
+                    [
+                        TimelineFrameSelection(
+                            frame_id=frame.frame_id,
+                            duration_seconds=min(15.0, max(1.0, beat.duration_target / 2)),
+                        )
+                    ]
+                    if auto_curate_timeline
+                    else []
+                )
+                updated_beats.append(
+                    beat.model_copy(
+                        update={
+                            "timeline_slot": TimelineSlot(
+                                frames=selections,
+                                frame_ids=[frame.frame_id],
+                            )
+                        }
+                    )
+                )
+                continue
+            if location is None:
+                raise SpatialContractError(
+                    f"Phase 4 requires a location for beat {beat.beat_id}"
+                )
             for candidate in candidates:
                 selected = select_location_views(
                     candidate.role,
@@ -1822,7 +2136,7 @@ class EnsemblePipeline:
                 "frame_grids": [],
                 "exports": [],
                 "pages": [],
-                "dirty": [],
+                "dirty": carry_over_dirty(graph, REBUILT_KINDS_BY_PHASE[4]),
             }
         )
         self._save_graph(phase=4)
@@ -1867,8 +2181,10 @@ class EnsemblePipeline:
         def stream_subprocess(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
             # Unit/injected-client runs must remain deterministic and must not
             # attempt a real image-generation sidecar. The cover module then
-            # takes its existing local fallback path.
-            if self.client is not None:
+            # takes its existing local fallback path. Live runs lazily set
+            # self.client, so gate on injection rather than presence — the
+            # presence check forced every production cover to the fallback.
+            if self._client_injected:
                 command = args[0] if args else kwargs.get("cmd", [])
                 return subprocess.CompletedProcess(command, 1, "", "injected client")
             return run_project_cover_subprocess(*args, **kwargs)
@@ -1882,12 +2198,30 @@ class EnsemblePipeline:
             log_ok=lambda message: None,
             log_warn=lambda message: None,
         )
+        if self._client_injected:
+            # Same determinism contract as stream_subprocess above: injected-
+            # client runs must not construct a live LLM client for the cover
+            # summary either (the attempt trips the process-wide xai.chat
+            # breaker in test runs). The deterministic fallback payload is
+            # byte-identical to what a failed live call produces.
+            context = replace(
+                context,
+                build_project_cover_summary=lambda project_dir: build_project_cover_summary(
+                    project_dir,
+                    log_warn=lambda message: None,
+                    use_llm=False,
+                ),
+            )
         ensure_project_cover_art(
             self.project_dir,
             dry_run=False,
             reason="frame_generation_start",
             context=context,
         )
+
+    def _active_scopes(self) -> tuple[str, ...]:
+        """Active scope passes: the graph's primary scope plus config extras."""
+        return active_project_scopes(self.config, self._graph().project.scope)
 
     def phase5_scope_plan(
         self,
@@ -1896,84 +2230,24 @@ class EnsemblePipeline:
         confirm_media_spend: bool,
     ) -> Phase5Plan:
         graph = self._graph()
+        scopes = self._active_scopes()
         plan = build_phase5_plan(
-            graph, multi_frame_r2v_verified=multi_frame_r2v_verified
+            graph, multi_frame_r2v_verified=multi_frame_r2v_verified, scopes=scopes
         )
         authoring: dict[str, Any] = {}
-        if graph.project.scope == "comic":
-            page_outputs: list[PageBatchOutput] = []
-            with ThreadPoolExecutor(max_workers=min(4, self.max_workers)) as pool:
-                futures = {
-                    pool.submit(
-                        self._call,
-                        "page_batch",
-                        self._phase5_page_context(graph, scene.scene_id),
-                    ): scene.scene_id
-                    for scene in sorted(graph.scenes, key=lambda item: item.ordinal)
-                }
-                for future, scene_id in futures.items():
-                    output = future.result()
-                    assert isinstance(output, PageBatchOutput)
-                    page_attempt_limit = self._attempt_limit(3)
-                    for attempt in range(1, page_attempt_limit + 1):
-                        try:
-                            self._validate_page_batch_output(output, graph, scene_id)
-                            self._mark_call_downstream(output, "passed")
-                            break
-                        except ValueError as exc:
-                            self._mark_call_downstream(output, "failed", exc)
-                            if attempt >= page_attempt_limit:
-                                raise
-                            output = self._call_targeted_repair(
-                                "page_batch",
-                                self._phase5_page_context(graph, scene_id),
-                                output,
-                                self._page_repair_diagnostics(output, exc),
-                                attempt=attempt,
-                                directive_path="shared/G_directives/page_batch_repair.md",
-                            )
-                    page_outputs.append(output)
-                    authoring[scene_id] = output.model_dump(mode="json")
-            page_nodes = tuple(
-                page
-                for output in sorted(page_outputs, key=lambda item: next(
-                    scene.ordinal for scene in graph.scenes if scene.scene_id == item.scene_id
-                ))
-                for page in self._page_nodes_from_output(output)
-            )
-            plan = replace(plan, pages=page_nodes)
-        elif graph.project.scope == "trailer":
-            output = self._call("trailer_cut", self._phase5_trailer_context(graph))
-            assert isinstance(output, TrailerCutOutput)
-            trailer_attempt_limit = self._attempt_limit(3)
-            for trailer_attempt in range(1, trailer_attempt_limit + 1):
-                try:
-                    selected_beats = self._validate_trailer_cut_output(output, graph)
-                    self._mark_call_downstream(output, "passed")
-                    break
-                except ValueError as exc:
-                    self._mark_call_downstream(output, "failed", exc)
-                    if trailer_attempt >= trailer_attempt_limit:
-                        raise
-                    output = self._call_targeted_repair(
-                        "trailer_cut",
-                        self._phase5_trailer_context(graph),
-                        output,
-                        self._trailer_repair_diagnostics(output, exc),
-                        attempt=trailer_attempt,
-                        directive_path="shared/G_directives/trailer_cut_repair.md",
-                    )
-            authoring = output.model_dump(mode="json")
+        if "comic" in scopes:
+            plan = replace(plan, pages=self._phase5_comic_pass(graph, authoring))
+        if "trailer" in scopes:
+            selected_beats = self._phase5_trailer_pass(graph, authoring)
             clips_by_beat = {item.beat_id: item for item in plan.clips}
+            trailer_clips = tuple(clips_by_beat[beat_id] for beat_id in selected_beats)
+            plan = replace(plan, trailer_clips=trailer_clips)
+            if "film" not in scopes:
+                # No film pass: only the selected cut is rendered/exported.
+                plan = replace(plan, clips=trailer_clips)
+        if not confirm_media_spend:
             plan = replace(
                 plan,
-                clips=tuple(clips_by_beat[beat_id] for beat_id in selected_beats),
-            )
-        if not confirm_media_spend:
-            plan = Phase5Plan(
-                scope=plan.scope,
-                clips=plan.clips,
-                pages=plan.pages,
                 blockers=(*plan.blockers, "media generation awaits explicit cost confirmation"),
                 requires_cost_confirmation=True,
             )
@@ -1990,11 +2264,81 @@ class EnsemblePipeline:
         authoring_target.write_text(
             json.dumps(authoring, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-        if graph.project.scope == "comic":
+        if "comic" in scopes:
             self.graph = graph.model_copy(update={"pages": list(plan.pages)})
         self.phase5_plan = plan
         self._save_graph(phase=5)
         return plan
+
+    def _phase5_comic_pass(
+        self, graph: NarrativeGraphV5, authoring: dict[str, Any]
+    ) -> tuple[PageNode, ...]:
+        page_outputs: list[PageBatchOutput] = []
+        with ThreadPoolExecutor(max_workers=min(4, self.max_workers)) as pool:
+            futures = {
+                pool.submit(
+                    self._call,
+                    "page_batch",
+                    self._phase5_page_context(graph, scene.scene_id),
+                ): scene.scene_id
+                for scene in sorted(graph.scenes, key=lambda item: item.ordinal)
+            }
+            for future, scene_id in futures.items():
+                output = future.result()
+                assert isinstance(output, PageBatchOutput)
+                page_attempt_limit = self._attempt_limit(3)
+                for attempt in range(1, page_attempt_limit + 1):
+                    try:
+                        self._validate_page_batch_output(output, graph, scene_id)
+                        self._mark_call_downstream(output, "passed")
+                        break
+                    except ValueError as exc:
+                        self._mark_call_downstream(output, "failed", exc)
+                        if attempt >= page_attempt_limit:
+                            raise
+                        output = self._call_targeted_repair(
+                            "page_batch",
+                            self._phase5_page_context(graph, scene_id),
+                            output,
+                            self._page_repair_diagnostics(output, exc),
+                            attempt=attempt,
+                            directive_path="shared/G_directives/page_batch_repair.md",
+                        )
+                page_outputs.append(output)
+                authoring.setdefault("comic", {})[scene_id] = output.model_dump(mode="json")
+        return tuple(
+            page
+            for output in sorted(page_outputs, key=lambda item: next(
+                scene.ordinal for scene in graph.scenes if scene.scene_id == item.scene_id
+            ))
+            for page in self._page_nodes_from_output(output)
+        )
+
+    def _phase5_trailer_pass(
+        self, graph: NarrativeGraphV5, authoring: dict[str, Any]
+    ) -> tuple[str, ...]:
+        output = self._call("trailer_cut", self._phase5_trailer_context(graph))
+        assert isinstance(output, TrailerCutOutput)
+        trailer_attempt_limit = self._attempt_limit(3)
+        for trailer_attempt in range(1, trailer_attempt_limit + 1):
+            try:
+                selected_beats = self._validate_trailer_cut_output(output, graph)
+                self._mark_call_downstream(output, "passed")
+                break
+            except ValueError as exc:
+                self._mark_call_downstream(output, "failed", exc)
+                if trailer_attempt >= trailer_attempt_limit:
+                    raise
+                output = self._call_targeted_repair(
+                    "trailer_cut",
+                    self._phase5_trailer_context(graph),
+                    output,
+                    self._trailer_repair_diagnostics(output, exc),
+                    attempt=trailer_attempt,
+                    directive_path="shared/G_directives/trailer_cut_repair.md",
+                )
+        authoring["trailer"] = output.model_dump(mode="json")
+        return selected_beats
 
     def _phase5_authoring_context(self, graph: NarrativeGraphV5) -> dict[str, Any]:
         return {
@@ -2300,12 +2644,18 @@ class EnsemblePipeline:
     def _attempt_limit(self, normal_limit: int) -> int:
         return 1 if self._single_call_quality_check() else normal_limit
 
+    # Phase-5 scope passes always carry their own A_scope module: page_batch
+    # only ever authors the comic pass and trailer_cut the trailer pass, even
+    # when the project's primary scope differs under multi-scope onboarding.
+    _ROLE_SCOPE_OVERRIDES = {"page_batch": "comic", "trailer_cut": "trailer"}
+
     def _stack(self, role: str) -> PromptStack:
         project = self.graph.project if self.graph is not None else None
         config = self.config
+        role_scope = self._ROLE_SCOPE_OVERRIDES.get(role)
         return assemble_prompt_stack(
             role,
-            scope=str(project.scope if project else config.get("projectScope") or "film"),
+            scope=str(role_scope or (project.scope if project else config.get("projectScope") or "film")),
             creativity=str(project.creativity if project else config.get("creativeFreedom") or "balanced"),
             media_style=str(project.media_style if project else config.get("mediaStyle") or "live_clear"),
             media_style_prefix=str(
@@ -3547,13 +3897,53 @@ class EnsemblePipeline:
         return self.graph
 
     def _save_graph(self, *, phase: int | None = None) -> None:
-        graph = NarrativeGraphV5.model_validate(self._graph().model_dump(mode="json"))
-        self.graph = stamp_content_hash(graph)
-        self.graph_path.parent.mkdir(parents=True, exist_ok=True)
-        self.graph_path.write_text(
-            json.dumps(self.graph.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n",
-            encoding="utf-8",
+        import tempfile
+
+        # NEVER rebind self.graph here.
+        #
+        # This used to be `self.graph = stamp_content_hash(model_validate(
+        # model_dump(...)))`, which deep-reconstructs every child node
+        # (CastNode/PropNode/LocationNode/FrameNode/...). Render loops hold
+        # direct references to those nodes and stamp artifact ids onto them as
+        # each item finishes; `_publish_live_media` calls this method per item.
+        # So the first item's stamp was serialized, the rebind detached every
+        # held reference, and items 2..N wrote into an orphaned tree that was
+        # never written again -- exactly one item survived.
+        #
+        # Observed live on railway-dev 2026-07-24: 1 of 2 props stamped, and
+        # 1 of 114 frames stamped while all 114 images sat in Storage. The gate
+        # facts in web/workspace_progress_v5.py are all-must-pass, so a single
+        # lost stamp wedges the project forever while the job reports complete.
+        #
+        # The file still gets the validated+stamped snapshot (identical bytes to
+        # before); only the live object's identity is preserved.
+        live = self._graph()
+        snapshot = stamp_content_hash(
+            NarrativeGraphV5.model_validate(live.model_dump(mode="json"))
         )
+        live.authoring_hash = snapshot.authoring_hash
+        live.content_hash = snapshot.content_hash
+        self.graph_path.parent.mkdir(parents=True, exist_ok=True)
+        # Same atomic tempfile+os.replace discipline as the web-side
+        # _write_graph_v5 so a render-side save can never tear the stamped
+        # file under a concurrent reader.
+        descriptor, temporary = tempfile.mkstemp(
+            dir=str(self.graph_path.parent), prefix="graph_v5_", suffix=".tmp"
+        )
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                stream.write(
+                    json.dumps(
+                        snapshot.model_dump(mode="json"), indent=2, ensure_ascii=False
+                    )
+                    + "\n"
+                )
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.graph_path)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
         if phase is not None and phase not in self.completed_phases:
             self.completed_phases.append(phase)
 
@@ -3609,6 +3999,7 @@ class EnsemblePipeline:
                 else None
             ),
             "model": self.model,
+            "storyEngine": self._story_engine(),
             "completedPhases": self.completed_phases,
             "graphHash": graph.content_hash,
             "agentCalls": [asdict(item) for item in calls],
@@ -3622,6 +4013,7 @@ class EnsemblePipeline:
                 "estimatedCalls": sum(item.cost_source == "rate_card_estimate" for item in calls),
                 "unpricedCalls": sum(item.cost_source == "unavailable" for item in calls),
             },
+            "storyAtomObservability": list(getattr(self, "_storyatom_harvests", []) or []),
             "promptInventory": {
                 "root": "agent_prompts",
                 "stackHash": graph.project.prompt_stack_hash,

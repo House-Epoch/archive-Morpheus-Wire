@@ -195,21 +195,21 @@ def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
     assert first["location"] == "Rooftop Garden"
     assert first["characters"] == ["cast_juno"]
     assert first["propsPresent"] == ["prop_red_kite"]
-    assert first["estimatedFrames"] == 12  # two beats x six deterministic cameras
+    assert first["estimatedFrames"] == 6  # authored Story Atom frames only
     assert first["start"] == "Juno tightens the kite struts."
     assert first["end"] == "The kite is aloft."
     assert first["events"] == ["Juno tightens struts.", "Both brace at the edge."]
-    assert first["dialogueExcerpt"] == {
-        "speaker": "Juno",
-        "text": "You brought the storm jars,",
-    }
+    assert first["dialogueExcerpt"]["speaker"] == "Juno"
+    assert first["dialogueExcerpt"]["text"] == "You brought the storm jars,"
+    assert first["dialogueExcerpt"]["dialogueId"] == "dlg_001"
+    assert first["dialogueExcerpt"]["performanceDirection"] == ""
     # One flow entry per beat feeds the Script tab's scene-carded beat list.
     assert [frame["localFrame"] for frame in first["frames"]] == [1, 2]
     assert first["frames"][0]["beatId"] == "beat_wait"
     assert first["frames"][0]["candidateFrameIds"] == [
         f"frame_beat_wait_{index:02d}" for index in range(1, 7)
     ]
-    assert first["frames"][0]["cameraCount"] == 6
+    assert first["frames"][0]["frameCount"] == 6
     assert first["frames"][0]["dialogueLines"] == [
         {"speaker": "Juno", "line": "You brought the storm jars,"}
     ]

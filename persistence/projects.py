@@ -141,7 +141,9 @@ class Projects(SupabaseClient):
             )
             payload["slug"] = fallback_slug
             rows = await self.upsert_rows(MORPHEUSWIRE_PROJECTS_TABLE, payload, on_conflict="id")
-        if include_graph_snapshot and (project_dir / "graph" / "narrative_graph.json").exists():
+        from persistence.graph_snapshots import resolve_local_graph_path
+
+        if include_graph_snapshot and resolve_local_graph_path(project_dir) is not None:
             await self.upsert_graph_snapshot(project_dir, reason="project_ensure")
         manifest = _read_json(project_dir / "project_manifest.json", {})
         export_rel = str(manifest.get("exportPath") or "").strip()

@@ -186,7 +186,7 @@ export function ProjectWorkspace() {
 	      },
       script_review: {
         gate: 'script',
-        content: 'The script and spatial action are ready. Review every scene and beat, request changes, or accept the script to generate camera frames.',
+        content: 'The script and beat details are ready. Review every scene, beat, and dialogue block, request changes, or accept the script to generate Story Atom frame prompts.',
         actions: ['edit', 'accept'],
       },
       timeline_review: {

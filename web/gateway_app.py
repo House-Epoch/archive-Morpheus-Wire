@@ -195,7 +195,9 @@ except Exception as _otel_exc:  # pragma: no cover - defensive boot guard
 install_correlation_log_filter(logging.getLogger())
 DEFAULT_PROJECTS_ROOT = default_projects_root()
 PROJECTS_ROOT = Path(os.getenv("MORPHEUSWIRE_PROJECTS_ROOT", str(DEFAULT_PROJECTS_ROOT))).resolve()
-TEMPLATE_ROOT = Path(os.getenv("MORPHEUSWIRE_TEMPLATE_ROOT", project_template_root(APP_DIR))).resolve()
+# project_template_root ignores a missing/stale MORPHEUSWIRE_TEMPLATE_ROOT and
+# uses the scaffold shipped with this checkout (pipeline/project_template).
+TEMPLATE_ROOT = project_template_root(APP_DIR)
 FRONTEND_DIST = APP_DIR / "apps" / "morpheus-studio" / "dist"
 SIDECAR_APP_MODULE = os.getenv("MORPHEUSWIRE_SIDECAR_APP_MODULE", "web.sidecar:app")
 CREATE_PROJECT_SCRIPT = APP_DIR / "scripts" / "create_project.py"
@@ -647,11 +649,34 @@ async def regenerate_project_cover_for_bridge(project_id: str, project_dir: Path
     def cover_log(level: int, event: str, message: str) -> None:
         gateway_log(level, event, project_id=project_id, message=message[:500])
 
+    # sw_fresh_generation posts to SW_SERVER_URL, defaulting to
+    # localhost:8000. That default is a worker-pod address: the worker runs its
+    # sidecar in-process on 8000, the web pod does not, and the worker's bind is
+    # loopback so it isn't reachable cross-service either. Left alone, every
+    # cover regenerate served by the gateway died on
+    # "[Errno 111] Connection refused" and fell through to the placeholder
+    # poster. The gateway spawns a per-project sidecar of its own -- point the
+    # subprocess at that port instead.
+    sidecar_env = dict(os.environ)
+    try:
+        sidecar_port = await ensure_runtime_backend(project_id, project_dir)
+        sidecar_env["SW_SERVER_URL"] = f"http://127.0.0.1:{sidecar_port}"
+    except Exception as exc:  # noqa: BLE001 - fall through to the caller's fallback
+        cover_log(
+            logging.WARNING,
+            "bridge_cover_regenerate_sidecar_unavailable",
+            f"Could not start a project sidecar for cover generation: {exc}",
+        )
+
+    def cover_subprocess(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess:
+        kwargs.setdefault("env", sidecar_env)
+        return _project_cover.run_project_cover_subprocess(*args, **kwargs)
+
     context = _project_cover.ProjectCoverContext(
         skills_dir=SKILLS_DIR,
         pipeline_run_id=run_id,
         phase="cover_regenerate",
-        stream_subprocess=_project_cover.run_project_cover_subprocess,
+        stream_subprocess=cover_subprocess,
         log=lambda message, *_args, **_kwargs: cover_log(logging.INFO, "bridge_cover_regenerate_log", str(message)),
         log_ok=lambda message: cover_log(logging.INFO, "bridge_cover_regenerate_ok", str(message)),
         log_warn=lambda message: cover_log(logging.WARNING, "bridge_cover_regenerate_warn", str(message)),
@@ -1418,6 +1443,32 @@ class RuntimeManager:
 _HYDRATE_TTL_SECONDS = 30.0
 _HYDRATE_LAST_RUN_MAX_SIZE = 200
 _hydrate_last_run: dict[str, float] = {}
+
+
+def _hydrate_timeout_seconds() -> float:
+    raw = str(os.getenv("MORPHEUSWIRE_HYDRATE_TIMEOUT_SECONDS") or "").strip()
+    try:
+        value = float(raw) if raw else 20.0
+    except ValueError:
+        return 20.0
+    return value if value > 0 else 20.0
+
+
+# 10s was too tight for a cold scaffold pull whenever Supabase was under load,
+# and the timeout is swallowed -- so the pod silently fell back to deriving
+# status from a stale local graph. Raised and made tunable; the outcome map
+# below records whether the local tree can be trusted for derivations.
+_HYDRATE_TIMEOUT_SECONDS = _hydrate_timeout_seconds()
+_hydrate_last_outcome: dict[str, bool] = {}
+
+
+def project_local_state_is_fresh(project_id: str) -> bool:
+    """False when the last hydrate for this project failed or timed out.
+
+    Unknown projects return True: never having hydrated is not evidence of
+    staleness (single-pod and local-dev deployments never hydrate at all).
+    """
+    return _hydrate_last_outcome.get(project_id, True)
 # Web replicas render from the manifest, graph, creative-output and source
 # files; they never read a project's local log files (log viewing hits
 # Storage/DB directly). The generic scaffold set (ASSET_SCAFFOLD_KINDS in
@@ -1525,14 +1576,22 @@ async def _hydrate_project_assets_for_replica(
                 asset_kinds=_WEB_SCAFFOLD_ASSET_KINDS,
                 force_refresh=True,
             )
-        await asyncio.wait_for(hydrate_coro, timeout=10.0)
+        await asyncio.wait_for(hydrate_coro, timeout=_HYDRATE_TIMEOUT_SECONDS)
         if not targeted:
             _hydrate_last_run[project_id] = now
             if len(_hydrate_last_run) > _HYDRATE_LAST_RUN_MAX_SIZE:
                 oldest = sorted(_hydrate_last_run, key=lambda k: _hydrate_last_run[k])
                 for k in oldest[: len(_hydrate_last_run) - _HYDRATE_LAST_RUN_MAX_SIZE]:
                     _hydrate_last_run.pop(k, None)
+        _hydrate_last_outcome[project_id] = True
     except Exception as exc:  # noqa: BLE001
+        # A failed hydrate means every local-file derivation for this project
+        # (status, progress, entity listings) is now computed from state we
+        # KNOW is stale. Record that so callers can refuse to write a derived
+        # checkpoint back to user_projects on the strength of it. Do NOT
+        # re-raise: serving a stale read is still better than failing the
+        # request outright.
+        _hydrate_last_outcome[project_id] = False
         # asyncio.TimeoutError (the expected case once the wait_for bound
         # above trips) stringifies to "" -- error_type is what actually
         # distinguishes a hydrate timeout from a genuine transport/auth
@@ -2394,6 +2453,7 @@ def _gateway_bridge_project_dependencies() -> _gateway_bridge_projects.GatewayBr
         hydrate_project_assets_for_replica=_hydrate_project_assets_for_replica,
         build_project_summary_scoped=build_project_summary_scoped,
         touch_user_project_row=touch_user_project_row,
+        project_local_state_is_fresh=project_local_state_is_fresh,
         current_gate_for_status=current_gate_for_status,
         get_projects_persistence=get_projects_persistence,
         http_client=http_client,

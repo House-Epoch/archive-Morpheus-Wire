@@ -86,6 +86,166 @@ def test_build_project_cover_context_wires_sync_outputs(tmp_path: Path, monkeypa
     assert calls == [(tmp_path, "generated")]
 
 
+def test_injected_client_pipeline_run_uses_deterministic_cover_summary(tmp_path: Path, monkeypatch) -> None:
+    """Injected-client runs must never dial the live LLM for the cover summary.
+
+    The attempt is swallowed by the summary fallback, but each one feeds the
+    process-wide xai.chat circuit breaker and (with real keys in the env)
+    spends live tokens from unit tests. The runner must route injected-client
+    runs through build_project_cover_summary(use_llm=False).
+    """
+    from pipeline.ensemble.runner import EnsemblePipeline
+    from tests.test_ensemble_pipeline_v31 import FakeClient, _project
+
+    constructed: list[bool] = []
+
+    class _RecordingClient:
+        def __init__(self, *args, **kwargs) -> None:
+            constructed.append(True)
+
+        def generate_text(self, **kwargs) -> str:
+            return "LIVE SUMMARY\nTAGLINE: must never be used"
+
+    monkeypatch.setattr(project_cover_module, "SyncXAIClient", _RecordingClient)
+
+    project, document_id = _project(tmp_path)
+    pipeline = EnsemblePipeline(project, client=FakeClient(document_id), model="grok-4.3")
+    pipeline.run(through_phase=4, auto_approve=True, approval_actor="test")
+
+    assert not constructed
+    summary_path = pipeline.project_dir / "reports" / "project_cover_summary.md"
+    assert summary_path.exists()
+    assert "LIVE SUMMARY" not in summary_path.read_text(encoding="utf-8")
+
+
+def test_lazily_constructed_live_client_still_runs_real_cover_subprocess(tmp_path: Path, monkeypatch) -> None:
+    """A live run lazily sets pipeline.client on the first LLM call.
+
+    That must not be mistaken for an injected test client: the injected-client
+    guard fakes a failed subprocess, which forced every production cover to the
+    local fallback poster.
+    """
+    from pipeline.ensemble import runner as runner_module
+    from pipeline.ensemble.runner import EnsemblePipeline
+
+    pipeline = EnsemblePipeline(tmp_path)
+    pipeline.config = {"runId": "run-live"}
+    # Simulate what EnsemblePipeline._client() does mid-run on a live run.
+    pipeline.client = object()
+
+    captured: dict = {}
+    monkeypatch.setattr(
+        runner_module,
+        "ensure_project_cover_art",
+        lambda project_dir, *, dry_run, reason, context: captured.update(context=context),
+    )
+    real_calls: list = []
+
+    def fake_run(*args, **kwargs):
+        real_calls.append((args, kwargs))
+        return subprocess.CompletedProcess(list(args[0]) if args else [], 0, "", "")
+
+    monkeypatch.setattr(runner_module, "run_project_cover_subprocess", fake_run)
+
+    pipeline._ensure_project_cover_at_frame_generation_start()
+
+    context = captured["context"]
+    # Live runs keep the live LLM summary path.
+    assert context.build_project_cover_summary is None
+    result = context.stream_subprocess(["sw_fresh_generation", "--prompt", "x"])
+    assert real_calls, "live run must reach the real cover subprocess"
+    assert result.returncode == 0
+    assert result.stderr != "injected client"
+
+
+def test_media_runtime_lazy_client_still_runs_real_cover_subprocess(tmp_path: Path, monkeypatch) -> None:
+    """Same guard in the post-references trigger: a lazily constructed live
+    client must not fake a failed cover subprocess."""
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
+    from pipeline.ensemble.runner import EnsemblePipeline
+
+    pipeline = EnsemblePipeline(tmp_path)
+    pipeline.config = {"runId": "run-live"}
+    pipeline.client = object()  # lazily constructed mid-run
+    runtime = EnsembleMediaRuntime(pipeline, handler_factory=lambda name, **_kw: None)
+
+    captured: dict = {}
+    monkeypatch.setattr(
+        project_cover_module,
+        "generate_project_cover_art",
+        lambda project_dir, *, dry_run, context, **kwargs: captured.update(context=context),
+    )
+    real_calls: list = []
+
+    def fake_run(*args, **kwargs):
+        real_calls.append((args, kwargs))
+        return subprocess.CompletedProcess(list(args[0]) if args else [], 0, "", "")
+
+    monkeypatch.setattr(project_cover_module, "run_project_cover_subprocess", fake_run)
+
+    runtime._ensure_project_cover_after_references()
+
+    context = captured["context"]
+    result = context.stream_subprocess(["sw_fresh_generation", "--prompt", "x"])
+    assert real_calls, "live run must reach the real cover subprocess"
+    assert result.returncode == 0
+    assert result.stderr != "injected client"
+
+
+def test_media_runtime_injected_client_keeps_deterministic_cover_subprocess(tmp_path: Path, monkeypatch) -> None:
+    from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
+    from pipeline.ensemble.runner import EnsemblePipeline
+
+    pipeline = EnsemblePipeline(tmp_path, client=object())
+    pipeline.config = {"runId": "run-test"}
+    runtime = EnsembleMediaRuntime(pipeline, handler_factory=lambda name, **_kw: None)
+
+    captured: dict = {}
+    monkeypatch.setattr(
+        project_cover_module,
+        "generate_project_cover_art",
+        lambda project_dir, *, dry_run, context, **kwargs: captured.update(context=context),
+    )
+    monkeypatch.setattr(
+        project_cover_module,
+        "run_project_cover_subprocess",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("injected-client run must not shell out")),
+    )
+
+    runtime._ensure_project_cover_after_references()
+
+    result = captured["context"].stream_subprocess(["sw_fresh_generation", "--prompt", "x"])
+    assert result.returncode == 1
+    assert result.stderr == "injected client"
+
+
+def test_project_cover_summary_use_llm_false_matches_fallback_shape(tmp_path: Path, monkeypatch) -> None:
+    constructed: list[bool] = []
+
+    class _RecordingClient:
+        def __init__(self, *args, **kwargs) -> None:
+            constructed.append(True)
+
+    monkeypatch.setattr(project_cover_module, "SyncXAIClient", _RecordingClient)
+
+    payload = project_cover_module.build_project_cover_summary(
+        tmp_path, log_warn=lambda _message: None, use_llm=False
+    )
+
+    assert not constructed
+    assert payload["projectName"] == tmp_path.name
+    assert payload["tagline"] == ""
+    assert payload["summary"]  # deterministic fallback prose is still present
+    assert set(payload) == {
+        "projectName",
+        "mediaStyle",
+        "mediaStylePrefix",
+        "summary",
+        "tagline",
+        "topEntities",
+    }
+
+
 def test_project_cover_failure_writes_fallback_png_and_meta(tmp_path: Path, monkeypatch) -> None:
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
         assert "--size" in cmd
@@ -567,7 +727,7 @@ def test_project_cover_force_regenerate_replaces_user_uploaded_cover(tmp_path: P
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
     assert meta["generationStatus"] == "generated"
-    assert meta["model"] == "google/nano-banana-2 -> google/nano-banana-pro"
+    assert meta["model"] == "google/nano-banana-2-lite -> google/nano-banana-pro"
     assert cover_path.read_bytes() != b"u" * (MIN_VALID_SIZE + 1)
 
 

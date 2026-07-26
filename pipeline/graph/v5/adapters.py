@@ -37,7 +37,7 @@ def _registry(graph: Any, name: str) -> dict[str, Any]:
     return dict(value) if isinstance(value, Mapping) else {}
 
 
-def _state_records(records: Any) -> list[EntityState]:
+def _state_records(records: Any, *, age_id: str = "") -> list[EntityState]:
     if not isinstance(records, Mapping):
         return []
     result: list[EntityState] = []
@@ -45,6 +45,7 @@ def _state_records(records: Any) -> list[EntityState]:
         result.append(
             EntityState(
                 state_id=str(state_id),
+                age_id=str(_get(value, "age_id") or age_id or ""),
                 label=str(_get(value, "name") or _get(value, "label") or state_id),
                 description=str(
                     _get(value, "description")
@@ -100,7 +101,21 @@ def v3_to_v5(graph: Any) -> NarrativeGraphV5:
                     }.items()
                     if value
                 },
-                states=_state_records(_get(node, "state_variants", {})),
+                states=(
+                    _state_records(_get(node, "state_variants", {}))
+                    + [
+                        state
+                        for age_tag, age_raw in (
+                            (_get(node, "age_variants", {}) or {}).items()
+                            if isinstance(_get(node, "age_variants", {}), Mapping)
+                            else []
+                        )
+                        for state in _state_records(
+                            _get(age_raw, "states", {}) if isinstance(age_raw, Mapping) else {},
+                            age_id=str(_get(age_raw, "tag") or age_tag or ""),
+                        )
+                    ]
+                ),
             )
         )
 

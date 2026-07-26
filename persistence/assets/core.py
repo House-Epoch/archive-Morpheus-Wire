@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import os
 import re
@@ -80,15 +81,118 @@ def _positive_int_env(*names: str, default: int) -> int:
     return default
 
 
+def _win_long_path(path: Path | str) -> str:
+    """Return a Windows extended-length path (``\\\\?\\…``) when needed.
+
+    Owner-scoped project trees under
+    ``~/.morpheuswire-local-data/projects/<uuid>/<project_id>/story_atom/...``
+    routinely hit the legacy 260-char MAX_PATH limit. Extended paths allow
+    atomic hydrate writes past that ceiling when long-path awareness is off.
+    """
+    raw = str(path)
+    if os.name != "nt":
+        return raw
+    # Already extended / device path.
+    if raw.startswith("\\\\?\\") or raw.startswith("\\\\.\\"):
+        return raw
+    abs_path = os.path.abspath(raw)
+    if abs_path.startswith("\\\\"):
+        # UNC → \\?\UNC\server\share\...
+        return "\\\\?\\UNC\\" + abs_path.lstrip("\\")
+    return "\\\\?\\" + abs_path
+
+
+def _path_exists(path: Path | str) -> bool:
+    """``Path.exists`` is false for paths past legacy MAX_PATH on Windows."""
+    raw = str(path)
+    if os.name != "nt":
+        return Path(raw).exists()
+    if os.path.exists(raw):
+        return True
+    try:
+        return os.path.exists(_win_long_path(raw))
+    except OSError:
+        return False
+
+
+def _path_is_file(path: Path | str) -> bool:
+    raw = str(path)
+    if os.name != "nt":
+        return Path(raw).is_file()
+    if os.path.isfile(raw):
+        return True
+    try:
+        return os.path.isfile(_win_long_path(raw))
+    except OSError:
+        return False
+
+
+def _path_stat_mtime(path: Path | str) -> float | None:
+    raw = str(path)
+    try:
+        return os.stat(raw).st_mtime
+    except OSError:
+        if os.name != "nt":
+            return None
+        try:
+            return os.stat(_win_long_path(raw)).st_mtime
+        except OSError:
+            return None
+
+
+def _makedirs(path: Path | str, *, exist_ok: bool = True) -> None:
+    raw = str(path)
+    if os.name != "nt":
+        Path(raw).mkdir(parents=True, exist_ok=exist_ok)
+        return
+    try:
+        Path(raw).mkdir(parents=True, exist_ok=exist_ok)
+        return
+    except OSError:
+        pass
+    os.makedirs(_win_long_path(raw), exist_ok=exist_ok)
+
+
+def _utime_path(path: Path | str, times: tuple[float, float]) -> None:
+    raw = str(path)
+    try:
+        os.utime(raw, times)
+        return
+    except OSError:
+        if os.name != "nt":
+            raise
+        os.utime(_win_long_path(raw), times)
+
+
+def _short_temp_dir() -> str:
+    """Prefer the process TMP / local-data tmp so same-volume replace works."""
+    for key in ("TMP", "TEMP", "TMPDIR"):
+        raw = str(os.getenv(key) or "").strip()
+        if raw:
+            try:
+                Path(raw).mkdir(parents=True, exist_ok=True)
+                return raw
+            except OSError:
+                continue
+    return tempfile.gettempdir()
+
+
 def _write_bytes_atomic(target: Path, content: bytes) -> None:
-    """Publish bytes beside ``target`` without lengthening its basename.
+    """Publish bytes to ``target`` without tripping Windows MAX_PATH.
 
     Hydration previously used ``.{target.name}.{pid}.tmp``.  On Windows a
     valid 249-character final path therefore became a 260-character temp
     path and failed before ``os.replace`` when long paths were disabled.
-    ``mkstemp`` supplies uniqueness with a short fixed basename in the same
-    directory, preserving atomic same-volume replacement without echoing the
-    (potentially very long) final filename.
+
+    Under deep owner-scoped ``story_atom/...`` trees the *parent* directory
+    alone is often ~247 chars, so even a short ``.mw-XXXX.tmp`` name under
+    that parent exceeds 260 and ``mkstemp(dir=parent)`` raises
+    ``FileNotFoundError``. On Windows we therefore:
+
+    1. Ensure the destination parent with extended-length ``makedirs``.
+    2. Create the temp file under a short temp directory (process TMP).
+    3. ``os.replace`` via ``\\\\?\\…`` onto the long final path (same volume
+       when TMP lives under ``~/.morpheuswire-local-data/tmp``).
     """
     target_mode: int | None = None
     if os.name != "nt":
@@ -100,11 +204,25 @@ def _write_bytes_atomic(target: Path, content: bytes) -> None:
             # and make hydrated user assets more broadly readable than the
             # write path this helper replaced.
             target_mode = None
-    fd, tmp_name = tempfile.mkstemp(
-        dir=str(target.parent),
-        prefix=".mw-",
-        suffix=".tmp",
-    )
+    parent = target.parent
+    _makedirs(parent, exist_ok=True)
+
+    if os.name == "nt":
+        # Never mkstemp under a deep parent: parent+temp name routinely
+        # exceeds MAX_PATH even when the final basename alone would fit
+        # under an extended-path open.
+        temp_dir = _short_temp_dir()
+        fd, tmp_name = tempfile.mkstemp(
+            dir=temp_dir,
+            prefix=".mw-",
+            suffix=".tmp",
+        )
+    else:
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(parent),
+            prefix=".mw-",
+            suffix=".tmp",
+        )
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -112,11 +230,26 @@ def _write_bytes_atomic(target: Path, content: bytes) -> None:
             handle.write(content)
         if os.name != "nt" and target_mode is not None:
             os.chmod(tmp_path, target_mode)
-        os.replace(tmp_path, target)
+        if os.name == "nt":
+            os.replace(_win_long_path(tmp_path), _win_long_path(target))
+        else:
+            os.replace(tmp_path, target)
+        # Successful replace consumes tmp_path; clear so finally is a no-op.
+        tmp_path = Path("")
     finally:
         if fd >= 0:
             os.close(fd)
-        tmp_path.unlink(missing_ok=True)
+        if tmp_path and str(tmp_path):
+            try:
+                if os.name == "nt":
+                    os.unlink(_win_long_path(tmp_path))
+                else:
+                    tmp_path.unlink(missing_ok=True)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                with suppress(OSError):
+                    tmp_path.unlink(missing_ok=True)
 
 
 def _utc_now() -> str:
@@ -509,8 +642,22 @@ class Assets(Economy):
             )
             data = response.json()
             metadata = data.get("metadata") or {}
-            actual = metadata.get("cacheControl") or metadata.get("cache_control") or ""
-            if actual != expected:
+            # Info payload shape varies by Supabase edge version — check both
+            # nested metadata and top-level keys before treating as mismatch.
+            actual = (
+                metadata.get("cacheControl")
+                or metadata.get("cache_control")
+                or data.get("cacheControl")
+                or data.get("cache_control")
+                or ""
+            )
+            actual_s = str(actual).strip()
+            expected_s = str(expected).strip()
+            # Empty actual usually means info endpoint lag / field not exposed —
+            # not a confirmed CDN misconfig. Only warn on a positive mismatch.
+            if not actual_s:
+                return
+            if actual_s != expected_s and expected_s not in actual_s:
                 LOGGER.warning(
                     "cdn_cache_control_mismatch bucket=%s path=%s expected=%r actual=%r",
                     bucket,
@@ -1327,9 +1474,10 @@ class Assets(Economy):
 
         # Upsert the narrative graph snapshot first — the hydrate path on
         # the web pod reads it eagerly, and we don't want the heavy file
-        # uploads to delay it by the life of the fan-out.
+        # uploads to delay it by the life of the fan-out. Prefer v5 when
+        # present (ensemble / Story Atom); fall back to legacy path.
         for _path, rel in paths_to_sync:
-            if rel == "graph/narrative_graph.json":
+            if rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
                 await self.upsert_graph_snapshot(project_dir, reason="tree_sync")
                 break
 
@@ -1495,25 +1643,22 @@ class Assets(Economy):
             reason="tree_sync_storage_pointers",
         )
 
-        # Re-upload `graph/narrative_graph.json` as a storage object so the
-        # raw file in `morpheuswire_project_assets` matches the snapshot table
-        # we just pushed. The fan-out above uploaded the file alongside other
-        # assets — but with `concurrency=16` ordering is non-deterministic,
-        # so the storage-object copy may have been uploaded BEFORE the
-        # per-entity patches landed in memory. The next worker (e.g. Phase
-        # 4 frame_generation) hydrates from the storage object, not from
-        # the snapshot table, so it would otherwise start with a graph that
-        # is missing every entity / frame storage_object_path. When that
-        # worker finishes (success or failure) it calls
-        # `ensure_project(include_graph_snapshot=True)`, which clobbers the
-        # snapshot table back to the pre-patch state. Re-uploading the
-        # storage object here closes that race.
-        graph_path = project_dir / "graph" / "narrative_graph.json"
-        if graph_path.exists() and graph_path.is_file():
+        # Re-upload graph storage objects so morpheuswire_project_assets matches
+        # the snapshot table we just pushed. Fan-out upload order is
+        # non-deterministic under concurrency, so the storage copy may have
+        # been uploaded before in-memory storage_object_path patches landed.
+        # Prefer dual-write of v5 + legacy so hydrate on either path stays
+        # consistent (atom_outline writes v5 first).
+        from persistence.graph_snapshots import resolve_local_graph_path
+
+        for rel in ("graph/narrative_graph.v5.json", "graph/narrative_graph.json"):
+            graph_path = project_dir / rel
+            if not (graph_path.exists() and graph_path.is_file()):
+                continue
             try:
                 await self.ensure_asset_synced(
                     project_dir,
-                    "graph/narrative_graph.json",
+                    rel,
                     local_path=graph_path,
                 )
             except Exception as exc:
@@ -1522,9 +1667,24 @@ class Assets(Economy):
                     logging.WARNING,
                     "tree_sync_graph_object_resync_failed",
                     project_id=project_dir.name,
+                    rel=rel,
                     error_type=type(exc).__name__,
                     error=str(exc)[:200],
                 )
+        # Ensure dual-write when only one side exists on disk after sync.
+        resolved = resolve_local_graph_path(project_dir)
+        if resolved is not None and resolved.name.endswith(".v5.json"):
+            legacy = project_dir / "graph" / "narrative_graph.json"
+            if not legacy.is_file():
+                try:
+                    from persistence.graph_snapshots import write_local_graph_files
+
+                    write_local_graph_files(
+                        project_dir,
+                        json.loads(resolved.read_text(encoding="utf-8")),
+                    )
+                except Exception:
+                    pass
 
         return dict(stats)
 
@@ -1632,24 +1792,44 @@ class Assets(Economy):
                         pending.append((target, bucket, object_path, ""))
                     continue
                 target = project_dir / rel
-                # DB-updated_at vs. local-mtime freshness check for mutable
+                # DB-updated_at vs. local-mtime freshness for mutable
                 # coordination files (graph, workspace state, manifests).
                 # Previously `not force_refresh and exists` skipped forever, so
-                # mid-job graph stamps (image_artifact_id) never reached the
-                # web pod after the first hydrate — Studio showed blank
-                # timeline cards while Storage already had composed stills.
-                # Always honor remote updated_at when present; only use the
-                # blind exists-skip when the asset row has no timestamp.
+                # mid-job graph stamps (reference_artifact_ids / image_artifact_id)
+                # never reached the web pod after the first hydrate — Studio
+                # tabs stayed blank until full refresh or job completion while
+                # Storage already held the images. Always honor remote
+                # updated_at when present; only use the blind exists-skip when
+                # the asset row has no timestamp.
                 updated_at_raw = str(asset.get("updated_at") or "").strip()
-                if target.exists() and target.is_file():
+                if _path_exists(target) and _path_is_file(target):
                     if updated_at_raw:
-                        local_mtime = target.stat().st_mtime
+                        local_mtime = _path_stat_mtime(target)
                         remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
-                        if remote_ts is not None and local_mtime >= remote_ts:
+                        if (
+                            local_mtime is not None
+                            and remote_ts is not None
+                            and local_mtime >= remote_ts
+                        ):
                             continue
                     elif not force_refresh:
                         continue
-                target.parent.mkdir(parents=True, exist_ok=True)
+                # Windows MAX_PATH (~260) breaks deep story_atom/* trees under
+                # owner-scoped project ids. Skip mkdir failures per-asset so one
+                # long path cannot fail the entire Supabase hydrate pass.
+                try:
+                    _makedirs(target.parent, exist_ok=True)
+                except OSError as exc:
+                    log_event(
+                        LOGGER,
+                        logging.WARNING,
+                        "hydrate_mkdir_failed",
+                        project_id=project_id,
+                        logical_path=rel,
+                        error_type=type(exc).__name__,
+                        error=str(exc)[:200],
+                    )
+                    continue
                 pending.append((target, bucket, object_path, updated_at_raw))
 
             if pending:
@@ -1695,7 +1875,7 @@ class Assets(Economy):
                             remote_ts = _parse_iso_timestamp_seconds(updated_at_raw)
                             if remote_ts is not None:
                                 try:
-                                    os.utime(target, (remote_ts, remote_ts))
+                                    _utime_path(target, (remote_ts, remote_ts))
                                 except OSError:
                                     pass
 
@@ -1833,7 +2013,19 @@ class Assets(Economy):
         if not bucket or not object_path:
             return False
         target = project_dir / normalized
-        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            _makedirs(target.parent, exist_ok=True)
+        except OSError as exc:
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "hydrate_rehydrate_mkdir_failed",
+                project_id=project_id,
+                logical_path=normalized,
+                error_type=type(exc).__name__,
+                error=str(exc)[:200],
+            )
+            return False
         try:
             content = await self.download_storage_object(bucket, object_path)
             _write_bytes_atomic(target, content)

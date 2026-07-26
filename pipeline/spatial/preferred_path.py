@@ -16,13 +16,19 @@ logger = logging.getLogger("morpheuswire.spatial.preferred_path")
 
 
 def preferred_spatial_enabled() -> bool:
+    """Whether SpatialLang world/act/Media3D path is active.
+
+    Default **off** (northstar optional spatial). Enable with
+    ``MORPHEUSWIRE_PREFERRED_SPATIAL=1`` (and typically
+    ``MORPHEUSWIRE_LOCATION_PREVIS=solid_lit`` for location skeletons).
+    """
     try:
         from pipeline.spatial.runtime_defaults import ensure_pipeline_visual_standards
 
         ensure_pipeline_visual_standards()
     except Exception:  # noqa: BLE001
         pass
-    raw = (os.getenv("MORPHEUSWIRE_PREFERRED_SPATIAL") or "1").strip().lower()
+    raw = (os.getenv("MORPHEUSWIRE_PREFERRED_SPATIAL") or "0").strip().lower()
     return raw not in {"0", "false", "no", "off"}
 
 

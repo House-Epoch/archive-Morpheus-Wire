@@ -67,10 +67,8 @@ from pipeline.rep_health_coordinator import (  # noqa: E402
     modulate_local_breaker,
     publish_health_signal,
 )
-from pipeline.orchestrator import ORCHESTRATOR_PATH  # noqa: E402
-from pipeline.ensemble.spec import PIPELINE_OPERATIONS, uses_ensemble_engine  # noqa: E402
+from pipeline.ensemble.spec import PIPELINE_OPERATIONS  # noqa: E402
 from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree  # noqa: E402
-from core.morpheuswire_contracts import normalize_frame_budget  # noqa: E402
 
 
 # Pillar 1.3 — Cross-service tracing. Wrap the imported log_event /
@@ -193,9 +191,68 @@ STALE_RUNNING_REPAIR_LIMIT = max(
     1,
     int(os.getenv("MORPHEUSWIRE_WORKER_STALE_RUNNING_REPAIR_LIMIT") or "3"),
 )
+# Finalize `cancel_requested` rows that no live worker is draining.
+# `cancel_requested` is a request addressed to a worker, not a terminal
+# status: the owning worker polls the flag, stops its subprocess and writes
+# status='error' + cancel_requested=True. If the row was never claimed (or its
+# worker died mid-cancel) nothing performs that transition — the claim RPC
+# filters `cancel_requested = false`, `repair_stale_running_jobs` skips the
+# flag, and the (project_id, job_key) primary key then blocks that job key
+# from being re-enqueued for the project. Kept well above the mid-run cancel
+# poll cadence so a genuinely in-flight cancel is never stolen.
+CANCEL_REQUESTED_FINALIZE_SECONDS = max(
+    0.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_CANCEL_REQUESTED_FINALIZE_SECONDS") or "300"),
+)
+CANCEL_REQUESTED_REPAIR_LIMIT = max(
+    1,
+    int(os.getenv("MORPHEUSWIRE_WORKER_CANCEL_REQUESTED_REPAIR_LIMIT") or "5"),
+)
+# Unclaimable-queue diagnostic. dev and prod share one Supabase project and
+# rows are routed purely by `payload.worker_origin` (untagged defaults to
+# `deploy-hermetic-v2` in both the claim RPC and here), so a railway-dev worker
+# sitting next to hundreds of deploy-tagged rows claims nothing and says
+# nothing: no error, no release event, no log line. These knobs drive a purely
+# observational sweep that names the reason out loud. It rides the
+# stale-running repair cadence rather than the poll loop, and is rate-limited
+# on top of that so an idle worker emits at most one line per interval.
+UNCLAIMABLE_QUEUE_REPORT_INTERVAL_SECONDS = max(
+    0.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_UNCLAIMABLE_QUEUE_REPORT_INTERVAL_SECONDS") or "300"),
+)
+# Only complain once this worker has genuinely been starved. A worker that just
+# finished a job and is between claims is not stalled.
+UNCLAIMABLE_QUEUE_IDLE_SECONDS = max(
+    0.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_UNCLAIMABLE_QUEUE_IDLE_SECONDS") or "120"),
+)
+# Bounded read: this is a diagnostic, not a scheduler input. The counts only
+# need to be directionally right, never exact.
+UNCLAIMABLE_QUEUE_REPORT_LIMIT = max(
+    1,
+    int(os.getenv("MORPHEUSWIRE_WORKER_UNCLAIMABLE_QUEUE_REPORT_LIMIT") or "200"),
+)
+# Cadence for restating a blocked-claim prerequisite (missing generation
+# credentials, local-dev claim guard). Startup logs it once; a worker that has
+# been silently idle for hours needs to keep saying why.
+CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS = max(
+    0.0,
+    float(os.getenv("MORPHEUSWIRE_WORKER_CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS") or "300"),
+)
+# Default 10 min for most phases. Phase 5 (script / scene-beat authoring) is a
+# long single LLM stretch — UI advertises ~10–30 min — so its default is 35 min
+# unless MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS overrides everything.
 STUCK_PROGRESS_REQUEUE_SECONDS = max(
     0.0,
     float(os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS") or "600"),
+)
+STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5 = max(
+    0.0,
+    float(
+        os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5")
+        or os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_REQUEUE_SECONDS")
+        or "2100"
+    ),
 )
 STUCK_PROGRESS_PHASES = _parse_int_set_csv(
     os.getenv("MORPHEUSWIRE_WORKER_STUCK_PROGRESS_PHASES") or "3,4,5,6",
@@ -255,6 +312,91 @@ _REPLICATE_BREAKER = get_breaker(
     window_seconds=60.0,
     open_seconds=30.0,
 )
+def _get_xai_breaker():
+    """The process-wide singleton the LLM client guards its chat calls with.
+
+    Resolved from the registry at each publish rather than pinned at import
+    so the health row always reflects the breaker instance actually taking
+    traffic (registry is keyed by name; tunables mirror
+    pipeline/llm/xai_client.py and only apply on first creation). Lets the
+    health publisher surface LLM-provider degradation as a
+    service_name='xai' row in worker_health_signals.
+    """
+    return get_breaker(
+        "xai.chat",
+        failure_threshold=10,
+        window_seconds=60.0,
+        open_seconds=30.0,
+    )
+
+# Breaker semantics for the service_name='worker' heartbeat row, derived
+# from the claim loop's own liveness (_WORKER_RUNTIME_STATUS, defined next
+# to the health server below). The heartbeat used to publish
+# _REPLICATE_BREAKER as a "worker-level breaker proxy", so a worker wedged
+# on Supabase (claims and queue-stat selects failing) still reported
+# breaker_state='closed' as long as Replicate itself was healthy. Track the
+# claim loop's own Supabase outcomes and derive the published state instead.
+_WORKER_RUNTIME_OPEN_AFTER_FAILURES = max(
+    1, int(os.getenv("MORPHEUSWIRE_WORKER_RUNTIME_OPEN_AFTER_FAILURES") or "3")
+)
+# A claim loop that hasn't ticked in this long is wedged even if nothing
+# raised (e.g. an await that never returns). Publishing usually stops too
+# when that happens — the stale-row threshold catches it — but any publish
+# driven from elsewhere must not report 'closed' for a stalled loop.
+_WORKER_RUNTIME_STALL_SECONDS = max(60.0, POLL_INTERVAL_SECONDS * 10)
+
+
+def _note_claim_loop_tick() -> None:
+    _WORKER_RUNTIME_STATUS["last_loop_tick"] = time.monotonic()
+
+
+def _note_worker_supabase_ok() -> None:
+    _WORKER_RUNTIME_STATUS["consecutive_supabase_failures"] = 0
+
+
+def _note_worker_supabase_failure() -> None:
+    _WORKER_RUNTIME_STATUS["consecutive_supabase_failures"] = (
+        int(_WORKER_RUNTIME_STATUS.get("consecutive_supabase_failures") or 0) + 1
+    )
+
+
+def _worker_runtime_breaker_state(now: float | None = None) -> str:
+    """Map claim-loop liveness onto breaker semantics for the heartbeat row.
+
+    closed    — loop ticking, last Supabase operation succeeded.
+    half_open — loop ticking but the most recent Supabase operation(s)
+                failed (below the open threshold): degraded, self-healing.
+    open      — consecutive Supabase failures reached the threshold, or
+                the loop itself stopped ticking.
+    """
+    now = time.monotonic() if now is None else now
+    last_tick = _WORKER_RUNTIME_STATUS.get("last_loop_tick")
+    if last_tick is not None and (now - float(last_tick)) > _WORKER_RUNTIME_STALL_SECONDS:
+        return "open"
+    failures = int(_WORKER_RUNTIME_STATUS.get("consecutive_supabase_failures") or 0)
+    if failures >= _WORKER_RUNTIME_OPEN_AFTER_FAILURES:
+        return "open"
+    if failures > 0:
+        return "half_open"
+    return "closed"
+
+
+class _WorkerRuntimeBreakerProxy:
+    """Duck-typed stand-in for CircuitBreaker in publish_health_signal.
+
+    The coordinator only reads ``.state`` (rep_health_coordinator's
+    _breaker_state), so this proxy derives it from _WORKER_RUNTIME_STATUS
+    at publish time rather than from any downstream provider's breaker.
+    """
+
+    name = "worker.runtime"
+
+    @property
+    def state(self) -> str:
+        return _worker_runtime_breaker_state()
+
+
+_WORKER_RUNTIME_BREAKER = _WorkerRuntimeBreakerProxy()
 WORKER_ORIGIN = str(
     os.getenv("MORPHEUSWIRE_WORKER_ORIGIN")
     or (
@@ -264,19 +406,13 @@ WORKER_ORIGIN = str(
         else "deploy-hermetic-v2"
     )
 )
-WORKER_BUILD_REVISION = (
-    # Keep aligned with persistence.pipeline_jobs._current_service_build_revision:
-    # git SHAs only. RAILWAY_DEPLOYMENT_ID differs per service and caused
-    # claim→stale-release thrash on Railway (web pin vs worker pin mismatch).
-    str(
-        os.getenv("MORPHEUSWIRE_BUILD_REVISION")
-        or os.getenv("RAILWAY_GIT_COMMIT_SHA")
-        or os.getenv("GIT_COMMIT_SHA")
-        or os.getenv("SOURCE_COMMIT")
-        or ""
-    ).strip()[:12]
-    or "dev"
+from persistence.pipeline_jobs import (  # noqa: E402
+    _current_service_build_revision as _resolve_service_build_revision,
 )
+
+# Git SHAs only — shared helper rejects Railway deployment IDs that would
+# pin queue jobs to a single service and block the peer from claiming.
+WORKER_BUILD_REVISION = _resolve_service_build_revision()
 LOGGER = configure_logging("morpheuswire-worker")
 _T = TypeVar("_T")
 _TRANSIENT_SUPABASE_STATUS_CODES = {500, 502, 503, 504, 520, 521, 522, 523, 524}
@@ -340,6 +476,27 @@ def _queue_claim_block_reason() -> str | None:
     if not _hosted_worker_runtime_detected():
         return "non_hosted_runtime_requires_explicit_queue_claims"
     return None
+
+
+def _claim_prerequisite_blockers() -> list[str]:
+    """Name every reason this worker will refuse to claim queue rows.
+
+    Both poll-loop guards below (`_local_queue_claims_blocked` and the
+    Replicate/xAI credential check) simply `continue`, so a worker missing one
+    env var produces log output byte-for-byte identical to a healthy worker
+    watching an empty queue. Returning the specific blockers lets the loop say
+    so out loud on a timer instead of going quiet forever. Purely descriptive —
+    the guards themselves stay exactly as strict as they were.
+    """
+    blockers: list[str] = []
+    block_reason = _queue_claim_block_reason()
+    if block_reason:
+        blockers.append(block_reason)
+    if not str(os.getenv("REPLICATE_API_TOKEN") or "").strip():
+        blockers.append("replicate_api_token_missing")
+    if not str(os.getenv("XAI_API_KEY") or "").strip():
+        blockers.append("xai_api_key_missing")
+    return blockers
 
 
 def _local_queue_claims_blocked() -> bool:
@@ -685,6 +842,384 @@ async def repair_stale_running_jobs(persistence) -> int:
     return repaired
 
 
+def report_claim_prerequisites_if_due(
+    last_report: float,
+    *,
+    now: float | None = None,
+) -> float:
+    """Restate, on a timer, why this worker is not claiming anything.
+
+    The startup ``worker_start_misconfigured`` /
+    ``worker_local_queue_claims_blocked`` lines scroll off a live Railway log
+    tail within minutes of a deploy, and the poll-loop guards then sleep in
+    complete silence — a worker with no ``REPLICATE_API_TOKEN`` produces output
+    indistinguishable from a healthy worker watching an empty queue. Restating
+    the blockers periodically is the whole point; rate-limiting keeps an idle
+    misconfigured worker from filling the log.
+
+    Returns the ``last_report`` monotonic stamp to carry into the next call,
+    unchanged when nothing was emitted.
+    """
+    if CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS <= 0:
+        return last_report
+    blockers = _claim_prerequisite_blockers()
+    if not blockers:
+        return last_report
+    now = time.monotonic() if now is None else now
+    if now - last_report < CLAIM_PREREQUISITE_REPORT_INTERVAL_SECONDS:
+        return last_report
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_claim_prerequisites_missing",
+        worker_name=WORKER_NAME,
+        worker_origin=WORKER_ORIGIN,
+        worker_revision=WORKER_BUILD_REVISION,
+        blockers=blockers,
+        message=(
+            "Worker is polling but will not claim any queue row: "
+            + ", ".join(blockers)
+            + ". Health stays up; set the missing configuration to resume claiming."
+        ),
+    )
+    return now
+
+
+def _queued_row_claimable_by_revision(row: dict[str, Any]) -> bool:
+    """Mirror the claim RPC's ``strict_queued`` revision predicate.
+
+    Deliberately NOT :func:`_job_matches_worker_revision`. That one answers a
+    different question -- "may this worker EXECUTE a row it already holds?" --
+    and answers yes whenever either side reads ``dev``, because refusing to run
+    is worse than running slightly stale code. The RPC's CLAIM filter is
+    asymmetric: a row with no concrete pin is claimable by anyone, but a pinned
+    row is claimable only by a worker with a concrete, equal revision. A
+    ``dev`` worker can never take a pinned row.
+
+    Reusing the permissive predicate made the classifier report a pinned row as
+    claimable and stay silent -- precisely the dead-deploy pin the diagnostic
+    was written to surface, so it was blind in its own target case.
+    """
+    row_revision = _job_dispatch_revision(row) or "dev"
+    worker_revision = _normalise_revision(WORKER_BUILD_REVISION) or "dev"
+    if row_revision == "dev":
+        return True
+    return worker_revision != "dev" and row_revision == worker_revision
+
+
+def _classify_unclaimable_queued_row(row: dict[str, Any], *, now: datetime) -> str | None:
+    """Name why *this* worker can never claim a ``status='queued'`` row.
+
+    Returns ``None`` when the row is claimable — a sibling pod winning the race
+    is normal and is not a fault. Order matters: origin and revision are
+    structural (no amount of waiting fixes them, the row is addressed to
+    another service) so they outrank the transient backoff window.
+    """
+    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    if not _job_matches_worker_origin(row):
+        return "worker_origin_mismatch"
+    if not _queued_row_claimable_by_revision(row):
+        return "worker_revision_mismatch"
+    if payload.get("dead_lettered"):
+        return "dead_lettered"
+    if bool(row.get("cancel_requested")):
+        return "cancel_requested"
+    # Mirror the RPC exactly: its own cap, and the COLUMN it actually reads.
+    # Using WORKER_MAX_ATTEMPTS here meant an operator who raised
+    # MORPHEUSWIRE_WORKER_MAX_ATTEMPTS to 10 would see rows at 5..9 attempts
+    # classified as claimable while the database refused to hand them over --
+    # the diagnostic going quiet again precisely when it was needed.
+    # Empty payload on purpose: the RPC never consults the JSONB counter, so
+    # neither may this. _read_attempt_count still gives us the coercion.
+    if _read_attempt_count({}, column_value=row.get("attempt_count")) >= CLAIM_RPC_MAX_ATTEMPTS:
+        return "attempt_cap_exhausted"
+    next_eligible = _parse_utc_datetime(row.get("next_eligible_at"))
+    if next_eligible is not None and next_eligible > now:
+        return "backoff_next_eligible_at"
+    return None
+
+
+async def report_unclaimable_queued_jobs(
+    persistence,
+    *,
+    idle_seconds: float,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Log one WARNING naming the queued rows this worker cannot claim.
+
+    The silent-stall shape this exists for: dev and prod share one Supabase
+    project, rows are routed only by ``payload.worker_origin``, and an untagged
+    row defaults to ``deploy-hermetic-v2`` in both the claim RPC and
+    :func:`_job_worker_origin`. A ``railway-dev`` worker therefore polls a queue
+    full of rows it can never be handed and emits nothing at all — no error, no
+    release event, no log line — while an operator watches jobs sit at
+    ``queued`` forever. Same for a dispatch-revision pin left by a dead deploy.
+
+    Observability only: this never claims, never writes, and never widens the
+    claim filters. ``idle_seconds`` is how long this worker has gone without a
+    successful claim; below :data:`UNCLAIMABLE_QUEUE_IDLE_SECONDS` we say
+    nothing, because a worker between jobs is not starved. The caller owns the
+    emit cadence (it rides the stale-running repair timer), and the read is a
+    single bounded, indexed ``status=eq.queued`` page — not a per-poll scan.
+
+    Returns the per-reason counts so callers and tests can assert on them.
+    """
+    if idle_seconds < UNCLAIMABLE_QUEUE_IDLE_SECONDS:
+        return {}
+    now = now or datetime.now(timezone.utc)
+    try:
+        rows = await persistence.select_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            columns=(
+                "project_id,job_key,payload,attempt_count,next_eligible_at,"
+                "cancel_requested,updated_at"
+            ),
+            filters={
+                "status": "eq.queued",
+                "order": "updated_at.asc",
+                "limit": str(UNCLAIMABLE_QUEUE_REPORT_LIMIT),
+            },
+        )
+    except Exception as exc:  # pragma: no cover - diagnostics are best-effort
+        log_exception(
+            LOGGER,
+            "worker_unclaimable_queue_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return {}
+
+    counts: dict[str, int] = {}
+    examples: dict[str, str] = {}
+    claimable = 0
+    for row in rows or []:
+        reason = _classify_unclaimable_queued_row(row, now=now)
+        if reason is None:
+            claimable += 1
+            continue
+        counts[reason] = counts.get(reason, 0) + 1
+        job_key = str(row.get("job_key") or "").strip()
+        if job_key:
+            examples.setdefault(reason, job_key)
+    if not counts:
+        return {}
+
+    log_event(
+        LOGGER,
+        logging.WARNING,
+        "worker_queue_unclaimable_rows",
+        worker_name=WORKER_NAME,
+        worker_origin=WORKER_ORIGIN,
+        worker_revision=WORKER_BUILD_REVISION,
+        idle_seconds=int(idle_seconds),
+        unclaimable_queued=sum(counts.values()),
+        claimable_queued=claimable,
+        sampled_rows=len(rows or []),
+        reasons=counts,
+        example_job_keys=examples,
+        message=(
+            "Queued rows exist that this worker cannot claim; it has claimed "
+            "nothing for "
+            f"{int(idle_seconds)}s. Reasons: "
+            + ", ".join(f"{reason}={count}" for reason, count in sorted(counts.items()))
+            + ". worker_origin_mismatch means the rows are addressed to another "
+            "service lane (dev and prod share one Supabase project) — retag "
+            "payload.worker_origin or point this worker at the right origin."
+        ),
+    )
+    return counts
+
+
+async def repair_wedged_cancel_requested_jobs(persistence) -> int:
+    """Finalize `cancel_requested` rows that no live worker is draining.
+
+    A cancel lands on the row as `status='cancel_requested'` +
+    `cancel_requested=true`, and the owning worker is expected to observe the
+    flag, stop its subprocess and write the terminal shape
+    (`status='error'` + `cancel_requested=true`). When nobody owns the row —
+    it was cancelled before any claim, or the claiming worker died mid-cancel
+    — that transition never happens and the row is unrecoverable: the claim
+    RPC filters `cancel_requested = false`, `repair_stale_running_jobs` skips
+    the flag, `/retry` and `/cancel` both 409, and the (project_id, job_key)
+    primary key blocks re-enqueue of that job key for the project.
+
+    This sweeper reuses the `worker_health_signals` freshness check from
+    :func:`repair_stale_running_jobs` so a cancel that a healthy worker is
+    still draining is left alone, and re-reads each row before writing so a
+    worker that finalized between the listing and the write is not stomped.
+    """
+    if CANCEL_REQUESTED_FINALIZE_SECONDS <= 0:
+        return 0
+    now = datetime.now(timezone.utc)
+    cutoff = datetime.fromtimestamp(
+        now.timestamp() - CANCEL_REQUESTED_FINALIZE_SECONDS,
+        timezone.utc,
+    ).isoformat()
+    try:
+        rows = await persistence.select_rows(
+            MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+            columns=(
+                "project_id,job_key,status,progress,message,active_phase,target_phase,"
+                "payload,result,updated_at,attempt_count,worker_name,claimed_by,"
+                "cancel_requested,owner_user_id,owner_email"
+            ),
+            filters={
+                "status": "eq.cancel_requested",
+                "updated_at": f"lt.{cutoff}",
+                "order": "updated_at.asc",
+                "limit": str(max(CANCEL_REQUESTED_REPAIR_LIMIT * 3, CANCEL_REQUESTED_REPAIR_LIMIT)),
+            },
+        )
+    except Exception as exc:  # pragma: no cover - best-effort queue hygiene
+        log_exception(
+            LOGGER,
+            "wedged_cancel_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            worker_name=WORKER_NAME,
+        )
+        return 0
+
+    rows = [row for row in rows if _job_matches_worker_origin(row)]
+    if not rows:
+        return 0
+    fresh_names = await _fresh_worker_names(
+        persistence,
+        stale_seconds=max(90.0, CANCEL_REQUESTED_FINALIZE_SECONDS / 2),
+    )
+    repaired = 0
+    now_iso = now.isoformat()
+    for row in rows:
+        if repaired >= CANCEL_REQUESTED_REPAIR_LIMIT:
+            break
+        project_id = str(row.get("project_id") or "").strip()
+        job_key = str(row.get("job_key") or "").strip()
+        if not project_id or not job_key:
+            continue
+        payload = dict(row.get("payload") or {}) if isinstance(row.get("payload"), dict) else {}
+        prior_worker = (
+            str(row.get("worker_name") or "").strip()
+            or str(row.get("claimed_by") or "").strip()
+            or str(payload.get("last_worker_host") or "").strip()
+            or str(payload.get("workerName") or "").strip()
+        )
+        if prior_worker and prior_worker in fresh_names:
+            continue
+        updated_at = _parse_utc_datetime(row.get("updated_at"))
+        wedged_age_seconds = int((now - updated_at).total_seconds()) if updated_at else None
+        # Same fail-closed re-read as the stale-running repair: a worker may
+        # have finalized (or re-claimed) the row between the listing and now,
+        # and a verification read that errors is treated as "leave it alone"
+        # rather than as permission to overwrite.
+        try:
+            fresh_rows = await persistence.select_rows(
+                MORPHEUSWIRE_PIPELINE_JOBS_TABLE,
+                columns="status,updated_at,worker_name,claimed_by",
+                filters={
+                    "project_id": f"eq.{project_id}",
+                    "job_key": f"eq.{job_key}",
+                    "limit": "1",
+                },
+            )
+        except Exception as verify_exc:
+            log_exception(
+                LOGGER,
+                "wedged_cancel_lookup_failed",
+                verify_exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+                stage="verify_reread",
+                worker_name=WORKER_NAME,
+            )
+            continue  # fail-closed: skip this job this cycle
+        if not fresh_rows:
+            # Row vanished between the listing and the re-read (project
+            # deleted/purged). Finalizing would upsert it back into existence.
+            continue
+        fresh = fresh_rows[0]
+        if str(fresh.get("status") or "").strip().lower() != "cancel_requested":
+            continue
+        fresh_updated = _parse_utc_datetime(fresh.get("updated_at"))
+        if fresh_updated and (now - fresh_updated).total_seconds() < CANCEL_REQUESTED_FINALIZE_SECONDS:
+            continue
+        fresh_worker = str(fresh.get("worker_name") or fresh.get("claimed_by") or "").strip()
+        if fresh_worker and fresh_worker in fresh_names:
+            continue
+        # Drop the build pin so the operator's follow-up /retry (or a fresh
+        # catch-up enqueue) is claimable by whatever worker revision is live.
+        finalize_payload = _clear_dispatch_revision_metadata(dict(payload))
+        finalize_payload.update(
+            {
+                "cancelRequested": True,
+                "cancel_finalized_at": now_iso,
+                "cancel_finalized_by": WORKER_NAME,
+                "cancel_finalized_reason": "cancel_requested_without_worker_heartbeat",
+                "cancel_prior_worker_name": prior_worker or None,
+                "cancel_prior_updated_at": row.get("updated_at"),
+                "cancel_wedged_age_seconds": wedged_age_seconds,
+            }
+        )
+        try:
+            await persistence.update_pipeline_job(
+                project_id=project_id,
+                job_key=job_key,
+                status="error",
+                progress=int(row.get("progress") or 0),
+                message=str(row.get("message") or "").strip() or "Stopped by user",
+                active_phase=int(row.get("active_phase") or row.get("target_phase") or 0) or None,
+                target_phase=int(row.get("target_phase") or 0) or None,
+                cancel_requested=True,
+                payload=finalize_payload,
+                # `update_pipeline_job` always writes `result`, so omitting it
+                # would null out whatever partial output the cancelled run had
+                # already recorded. Forward the existing value.
+                result=dict(row.get("result") or {}) if isinstance(row.get("result"), dict) else {},
+                worker_name=None,
+                owner_user_id=str(row.get("owner_user_id") or "").strip() or None,
+                owner_email=str(row.get("owner_email") or "").strip() or None,
+            )
+            with suppress(Exception):
+                await persistence.append_pipeline_event(
+                    project_id=project_id,
+                    event="worker_job_cancel_finalized",
+                    level="warning",
+                    job_key=job_key,
+                    message="Finalized a cancel_requested queue row that no live worker was draining.",
+                    details={
+                        "prior_worker_name": prior_worker or None,
+                        "prior_updated_at": row.get("updated_at"),
+                        "wedged_age_seconds": wedged_age_seconds,
+                        "worker_origin": finalize_payload.get("worker_origin")
+                        or finalize_payload.get("workerOrigin")
+                        or WORKER_ORIGIN,
+                    },
+                )
+            repaired += 1
+            log_event(
+                LOGGER,
+                logging.WARNING,
+                "worker_job_cancel_finalized",
+                project_id=project_id,
+                job_key=job_key,
+                prior_worker_name=prior_worker or None,
+                wedged_age_seconds=wedged_age_seconds,
+                worker_name=WORKER_NAME,
+            )
+        except Exception as exc:  # pragma: no cover - best-effort repair
+            log_exception(
+                LOGGER,
+                "wedged_cancel_finalize_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+                worker_name=WORKER_NAME,
+            )
+    return repaired
+
+
 from core.usage_tracking import (
     activate_usage_context,
     get_usage_tracker,
@@ -703,7 +1238,7 @@ async def sync_graph_snapshot_to_local(
     force: bool = True,
 ) -> bool:
     """Pull the latest `morpheuswire_project_graph_snapshots` row for project_id
-    and write its payload atomically to `<project_dir>/graph/narrative_graph.json`.
+    and write its payload atomically to local graph files (v5 + legacy).
 
     The workflow ledger and graph snapshot contract is defined in
     docs/Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md. After the worker
@@ -719,7 +1254,9 @@ async def sync_graph_snapshot_to_local(
     """
     if persistence is None:
         return False
-    graph_path = project_dir / "graph" / "narrative_graph.json"
+    from persistence.graph_snapshots import write_local_graph_files
+
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
     try:
         snapshot = await persistence.fetch_graph_snapshot(project_id)
     except Exception as exc:  # pragma: no cover - network/transient
@@ -752,29 +1289,15 @@ async def sync_graph_snapshot_to_local(
         )
         return False
 
-    # Atomic write — temp+rename; never leave a partial file behind on error.
+    # Atomic dual-write (v5 + legacy) via shared helper.
     try:
-        graph_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path = graph_path.with_suffix(graph_path.suffix + ".tmp")
-        try:
-            tmp_path.write_text(
-                json.dumps(graph_payload, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            os.replace(tmp_path, graph_path)
-        finally:
-            # Clean up the temp if the rename never happened (e.g. disk full
-            # mid-write). os.replace is atomic on POSIX so this is rare.
-            if tmp_path.exists():
-                with suppress(OSError):
-                    tmp_path.unlink()
-    except Exception as exc:
+        written = write_local_graph_files(project_dir, graph_payload)
+    except Exception as exc:  # pragma: no cover
         log_event(
             LOGGER,
             logging.WARNING,
             "worker_graph_snapshot_write_failed",
             project_id=project_id,
-            graph_path=str(graph_path),
             error_type=type(exc).__name__,
             error=str(exc)[:200],
         )
@@ -785,7 +1308,7 @@ async def sync_graph_snapshot_to_local(
         logging.INFO,
         "worker_graph_snapshot_hydrated",
         project_id=project_id,
-        graph_path=str(graph_path),
+        graph_path=str(written),
         checksum=str(snapshot.get("graph_checksum") or "")[:16],
         forced=bool(force),
     )
@@ -819,17 +1342,44 @@ def _worker_health_port() -> int:
     return max(1, min(port, 65535))
 
 
+# Claim-loop liveness shared with the health server. The main loop stamps
+# these each iteration so /health reflects the loop actually running, not
+# just the socket being bound.
+_WORKER_RUNTIME_STATUS: dict[str, Any] = {
+    "started_monotonic": None,      # float | None
+    "last_loop_tick": None,         # float | None (monotonic)
+    "last_successful_claim": None,  # float | None (monotonic)
+    "active_jobs": 0,
+    "claims_blocked": False,
+    "claim_block_reason": None,
+    # Consecutive failed Supabase ops in the claim loop; feeds the
+    # service_name='worker' heartbeat breaker state — see
+    # _worker_runtime_breaker_state above.
+    "consecutive_supabase_failures": 0,
+}
+
+
 def _worker_health_payload() -> dict[str, Any]:
+    now = time.monotonic()
+    tick = _WORKER_RUNTIME_STATUS.get("last_loop_tick")
+    claim = _WORKER_RUNTIME_STATUS.get("last_successful_claim")
+    supabase_configured = get_persistence_client() is not None
     return {
-        "status": "ok",
+        "status": "ok" if supabase_configured else "degraded",
         "mode": "worker",
         "workerName": WORKER_NAME,
+        "workerRevision": WORKER_BUILD_REVISION,
         "projectsRoot": str(PROJECTS_DIR),
         "pollIntervalSeconds": POLL_INTERVAL_SECONDS,
         "maxConcurrentJobs": MAX_CONCURRENT_JOBS,
-        "supabaseConfigured": get_persistence_client() is not None,
+        "supabaseConfigured": supabase_configured,
         "replicateConfigured": bool(str(os.getenv("REPLICATE_API_TOKEN") or "").strip()),
         "xaiConfigured": bool(str(os.getenv("XAI_API_KEY") or "").strip()),
+        "activeJobs": int(_WORKER_RUNTIME_STATUS.get("active_jobs") or 0),
+        "claimsBlocked": bool(_WORKER_RUNTIME_STATUS.get("claims_blocked")),
+        "claimBlockReason": _WORKER_RUNTIME_STATUS.get("claim_block_reason"),
+        "secondsSinceLoopTick": round(now - tick, 1) if tick is not None else None,
+        "secondsSinceLastClaim": round(now - claim, 1) if claim is not None else None,
     }
 
 
@@ -888,10 +1438,24 @@ async def _handle_health_request(reader: asyncio.StreamReader, writer: asyncio.S
                 method=method,
             )
             return
+        payload = _worker_health_payload()
+        # /ready is the deploy gate: a worker without Supabase can never claim
+        # a job, so report 503 rather than letting a misconfigured pod pass
+        # the platform healthcheck. /health stays 200 (liveness, not readiness)
+        # but carries the same degraded payload for observability.
+        readiness_path = normalized_path in {"/ready", "/api/ready"}
+        if readiness_path and not payload.get("supabaseConfigured"):
+            await _write_health_response(
+                writer,
+                status_line="503 Service Unavailable",
+                payload=payload,
+                method=method,
+            )
+            return
         await _write_health_response(
             writer,
             status_line="200 OK",
-            payload=_worker_health_payload(),
+            payload=payload,
             method=method,
         )
     except Exception as exc:
@@ -1046,38 +1610,36 @@ def _build_pipeline_command(
     operation: str = "",
 ) -> list[str]:
     config = _read_json_file(project_dir / "source_files" / "onboarding_config.json") if project_dir else {}
-    if uses_ensemble_engine(config):
-        command = [
-            sys.executable,
-            "-m",
-            "pipeline.ensemble.worker_bridge",
-            "--project-dir",
-            str(project_dir),
-            "--project-id",
-            project_id,
-            "--target-phase",
-            str(target_phase),
-            "--orchestrator-path",
-            str(ORCHESTRATOR_PATH),
-        ]
-        if operation in PIPELINE_OPERATIONS:
-            command.extend(["--operation", operation])
-        if skeleton_only:
-            command.append("--skeleton-only")
-        if target_phase == 6:
-            command.append("--compat-through-export")
-        return command
-    cmd = [sys.executable, str(ORCHESTRATOR_PATH), "--project", project_id]
+    command = [
+        sys.executable,
+        "-m",
+        "pipeline.ensemble.worker_bridge",
+        "--project-dir",
+        str(project_dir),
+        "--project-id",
+        project_id,
+        "--target-phase",
+        str(target_phase),
+    ]
+    if operation in PIPELINE_OPERATIONS:
+        command.extend(["--operation", operation])
     if skeleton_only:
-        cmd.extend(["--phase", "1", "--skeleton-only"])
-    elif target_phase in {3, 4}:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    elif target_phase >= 5:
-        cmd.extend(["--phase", str(target_phase)])
-    else:
-        cmd.extend(["--resume", "--through-phase", str(target_phase)])
-    cmd.append("--live")
-    return cmd
+        command.append("--skeleton-only")
+    if target_phase == 6:
+        # Same per-scope flags as web/sidecar_pipeline_jobs: video scopes
+        # keep the export step, the comic scope schedules the pages render
+        # (and comic export). Missing graph defaults the primary to film.
+        from pipeline.ensemble.media_plan import VIDEO_RENDER_SCOPES
+        from pipeline.project_runtime_config import active_project_scopes
+
+        graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json") if project_dir else {}
+        project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+        scopes = set(active_project_scopes(config, str(project.get("scope") or "")))
+        if VIDEO_RENDER_SCOPES & scopes:
+            command.append("--compat-through-export")
+        if "comic" in scopes:
+            command.append("--comic-pages")
+    return command
 
 
 def _read_json_file(path: Path) -> dict[str, Any]:
@@ -1116,8 +1678,12 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
                 for state in states[1:]:
                     if isinstance(state, dict):
                         state_id = str(state.get("state_id") or state.get("stateId") or "").strip()
+                        age_id = str(state.get("age_id") or state.get("ageId") or "").strip()
                         if state_id:
-                            expected_paths.append(f"cast/variants/{cast_id}_{state_id}.png")
+                            if age_id and age_id != "default":
+                                expected_paths.append(f"cast/variants/{cast_id}_{age_id}_{state_id}.png")
+                            else:
+                                expected_paths.append(f"cast/variants/{cast_id}_{state_id}.png")
                             recorded_paths.update(str(item) for item in state.get("reference_artifact_ids") or [])
         for prop in graph.get("props") or []:
             if isinstance(prop, dict):
@@ -1206,88 +1772,92 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     }
 
 
-def _worker_project_frame_budget(project_dir: Path) -> int | None:
-    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
-    manifest = _read_json_file(project_dir / "project_manifest.json")
-    raw = (
-        config.get("frameBudget")
-        or config.get("frame_budget")
-        or manifest.get("frameBudget")
-        or manifest.get("frame_budget")
-    )
-    if raw in (None, "", []):
-        return None
-    try:
-        return normalize_frame_budget(raw)
-    except ValueError:
-        return None
-
-
 def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
-    # Ensemble projects author graph-v5 directly; the legacy manifest.md /
-    # outline_skeleton.md artifacts below only ever existed on the retired
-    # REP path, so checking them here failed every ensemble skeleton job.
-    config = _read_json_file(project_dir / "source_files" / "onboarding_config.json")
-    if uses_ensemble_engine(config):
-        graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
-        if graph.get("schema_version") != 5:
-            return ["narrative_graph.v5.json missing or invalid after Stage 1 success"]
-        # NarrativeGraphV5 defines scenes as a list; any other shape is an
-        # invalid graph, not a countable scene collection.
-        scenes = graph.get("scenes")
-        scene_count = len(scenes) if isinstance(scenes, list) else 0
-        if scene_count == 0:
-            return ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
+    # atom_outline / Stage 1 success = Story Atom 1–4 landed on graph-v5:
+    # schema v5 with at least one scene (scenes phase complete).
+    graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
+    if graph.get("schema_version") != 5:
+        return ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]
+    # NarrativeGraphV5 defines scenes as a list; any other shape is an
+    # invalid graph, not a countable scene collection.
+    scenes = graph.get("scenes")
+    scene_count = len(scenes) if isinstance(scenes, list) else 0
+    if scene_count == 0:
+        return [
+            "narrative_graph.v5.json has 0 scenes after atom_outline "
+            "(Story Atom stages world/story/enrich/scenes incomplete)"
+        ]
+    cast = graph.get("cast") if isinstance(graph.get("cast"), list) else []
+    locations = graph.get("locations") if isinstance(graph.get("locations"), list) else []
+    if not cast:
+        return ["atom_outline missing cast after Story Atom enrich"]
+    if not locations:
+        return ["atom_outline missing locations after Story Atom world/enrich"]
+    return []
+
+
+def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> list[str]:
+    """Assert the gate fact this phase exists to satisfy is actually true.
+
+    A media phase used to be declared complete purely because the subprocess
+    exited 0 -- nothing re-read the graph it had just written. When a stamp was
+    lost (see the _save_graph detach fixed in pipeline/ensemble/runner.py), the
+    render succeeded, the images landed in Storage, the job went `complete` with
+    failedCount=0, and the project silently wedged forever behind a gate that
+    could never open. Observed live on railway-dev 2026-07-24.
+
+    The criterion here is deliberately the SAME function the Studio gates on
+    (web.workspace_progress_v5._graph_facts), so "job complete" and "gate open"
+    can no longer disagree.
+    """
+    try:
+        from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
+        from web.workspace_progress_v5 import _graph_facts
+    except Exception as exc:  # noqa: BLE001 - contract must never crash the job
+        log_exception(
+            LOGGER,
+            "worker_gate_contract_import_failed",
+            exc,
+            level=logging.WARNING,
+            target_phase=target_phase,
+        )
         return []
 
-    manifest_path = project_dir / "creative_output" / "manifest.md"
-    if manifest_path.exists() and manifest_path.stat().st_size > 0:
-        text = manifest_path.read_text(encoding="utf-8", errors="replace")
-        issues: list[str] = []
-        required_patterns = {
-            "///World": r"^///World\b",
-            "///Cast": r"^///Cast\b",
-            "///Location(s)": r"^///Locations?\b",
-            "///Prop(s)": r"^///Props?\b",
-            "///Beat(s)": r"^///Beats?\b",
-            "//:Frame(s)": r"^//:Frames?\b",
-        }
-        for label, pattern in required_patterns.items():
-            if not re.search(pattern, text, flags=re.MULTILINE):
-                issues.append(f"manifest.md missing {label} block")
+    graph = load_graph_v5(project_dir)
+    if not is_direct_graph(graph):
+        # Legacy (non graph-v5) projects keep the previous exit-code contract.
+        return []
 
-        frame_count = len(re.findall(r"^//:Frames?\b", text, flags=re.MULTILINE))
-        frame_budget = _worker_project_frame_budget(project_dir)
-        if frame_budget is not None and frame_count != frame_budget:
-            issues.append(
-                f"manifest.md has {frame_count} //:Frame blocks; expected exactly {frame_budget}"
-            )
-        return issues
-
-    skeleton_path = project_dir / "creative_output" / "outline_skeleton.md"
-    if not skeleton_path.exists() or skeleton_path.stat().st_size == 0:
-        return ["outline_skeleton.md missing after Stage 1 success"]
-
-    text = skeleton_path.read_text(encoding="utf-8", errors="replace")
-    issues: list[str] = []
-    frame_count = len(re.findall(r"^///FRAME:\s*", text, flags=re.MULTILINE))
-    if frame_count == 0:
-        issues.append("outline_skeleton.md has 0 ///FRAME tags")
-    frame_budget = _worker_project_frame_budget(project_dir)
-    if frame_budget is not None and frame_count != frame_budget:
-        issues.append(
-            f"outline_skeleton.md has {frame_count} ///FRAME tags; expected exactly {frame_budget}"
+    try:
+        facts = _graph_facts(graph)
+    except Exception as exc:  # noqa: BLE001
+        log_exception(
+            LOGGER,
+            "worker_gate_contract_eval_failed",
+            exc,
+            level=logging.WARNING,
+            target_phase=target_phase,
         )
+        return []
 
-    scene_count = len(re.findall(r"^///SCENE:\s*", text, flags=re.MULTILINE))
-    scene_map = _read_json_file(project_dir / "source_files" / "scene_map.json")
-    mapped_scenes = scene_map.get("scenes") if isinstance(scene_map, dict) else None
-    mapped_scene_count = len(mapped_scenes) if isinstance(mapped_scenes, list) else 0
-    if mapped_scene_count and scene_count < mapped_scene_count:
-        issues.append(
-            f"outline_skeleton.md has {scene_count} ///SCENE tags; expected {mapped_scene_count} from scene_map.json"
-        )
-    return issues
+    if target_phase == 4 and not facts.get("references_rendered"):
+        return [
+            "references_rendered is still false after reference_build -- rendered "
+            "media did not reach the graph (cast/prop/location reference stamps "
+            "missing), so the references gate can never open"
+        ]
+    if target_phase == 5 and not facts.get("frames_rendered"):
+        return [
+            "frames_rendered is still false after frame_generation -- one or more "
+            "authored frames carry no image_artifact_id, so the timeline gate can "
+            "never open"
+        ]
+    if target_phase == 6 and not (facts.get("clips_done") or facts.get("pages_done")):
+        return [
+            "neither clips_done nor pages_done is true after video_generation -- "
+            "the deliverable lane never closed"
+        ]
+    return []
 
 
 async def _current_job_row(persistence, project_id: str, job_key: str) -> dict | None:
@@ -2123,6 +2693,46 @@ _PHASE_6_VIDEO_BLOCKED_EXIT_CODE = 43
 
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _LOG_PREFIX_RE = re.compile(r"^\s*\[\d{2}:\d{2}:\d{2}\]\s*")
+# A Python traceback's final exception line, e.g. ``ValueError: bad``,
+# ``RuntimeError: ...`` or a fully-qualified
+# ``pipeline.ensemble.spend.SpendAuthorizationError: ...``. Anchored at
+# column 0 (traceback frames are indented; the exception line is not) so it
+# survives even when the exception message is a multi-line dict/JSON whose
+# last physical line is a bare ``}``.
+_EXCEPTION_LINE_RE = re.compile(
+    r"^(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception)(?::|\b)"
+)
+# Lines carrying no diagnostic text — only closing brackets/quotes/commas
+# (the tail of a pretty-printed dict/JSON). Never a useful one-line summary.
+_STRUCTURAL_ONLY_RE = re.compile(r"^[\s)\]}\"',]*$")
+
+
+def _failed_items_summary(progress_state: Any) -> str:
+    """One-line, operator-readable summary of which items failed and why.
+
+    The run already tracks every failure as a structured record
+    ({id, kind, errorType}); nothing surfaced it, so a phase that lost a single
+    entity reported only the subprocess exit code. This is what replaces the
+    old always-None stderr/stdout tail summaries.
+    """
+    items = list(getattr(progress_state, "failed_items", None) or [])
+    if not items:
+        return ""
+    parts: list[str] = []
+    for item in items[:5]:
+        if not isinstance(item, dict):
+            continue
+        item_id = str(item.get("id") or "").strip() or "?"
+        kind = str(item.get("kind") or "").strip()
+        error_type = str(item.get("errorType") or item.get("error_type") or "").strip()
+        label = f"{item_id} ({kind})" if kind else item_id
+        parts.append(f"{label}: {error_type}" if error_type else label)
+    if not parts:
+        return ""
+    summary = "; ".join(parts)
+    if len(items) > 5:
+        summary = f"{summary}; +{len(items) - 5} more"
+    return summary[:240]
 
 
 def _last_stderr_line_summary(
@@ -2172,11 +2782,24 @@ def _last_stderr_line_summary(
             if any(line.startswith(p) for p in diagnostic_prefixes):
                 return line[:240]
 
+    # Pass 1b: the traceback's final exception line (`RuntimeError: ...`,
+    # `pipeline.ensemble.spend.SpendAuthorizationError: ...`). Scanned before
+    # the generic last-line passes so a multi-line exception message (a
+    # pretty-printed dict/JSON ending in a bare `}`) surfaces the exception
+    # sentence instead of the structural `}` tail.
+    for stream in streams:
+        for raw in reversed(stream):
+            line = _clean(raw)
+            if _EXCEPTION_LINE_RE.match(line):
+                return line[:240]
+
     # Pass 2: last non-noise line from stderr.
     if stderr_tail:
         for raw in reversed(stderr_tail[-40:]):
             line = _clean(raw)
             if not line.strip():
+                continue
+            if _STRUCTURAL_ONLY_RE.match(line):
                 continue
             if any(line.startswith(p) for p in skip_prefixes):
                 continue
@@ -2189,6 +2812,8 @@ def _last_stderr_line_summary(
         for raw in reversed(stdout_tail[-40:]):
             line = _clean(raw)
             if not line.strip():
+                continue
+            if _STRUCTURAL_ONLY_RE.match(line):
                 continue
             if any(line.startswith(p) for p in skip_prefixes):
                 continue
@@ -2528,6 +3153,15 @@ async def _wait_for_internal_sidecar(
 WORKER_MAX_ATTEMPTS = max(
     1, int(os.getenv("MORPHEUSWIRE_WORKER_MAX_ATTEMPTS") or "5")
 )
+# The cap the DATABASE enforces, which is a different number from the one above
+# whenever MORPHEUSWIRE_WORKER_MAX_ATTEMPTS is set. claim_morpheuswire_pipeline_job
+# hardcodes `job.attempt_count IS NULL OR job.attempt_count < 5` (see
+# supabase/migrations/20260725020000_claim_rpc_exempt_stale_running_from_attempt_cap.sql),
+# so 5 is what actually decides whether a row can be handed out. Anything asking
+# "could this worker ever be given this row?" must use THIS constant;
+# WORKER_MAX_ATTEMPTS governs only what this process does with a row it holds.
+# Raising the env override without changing the SQL silently widens that gap.
+CLAIM_RPC_MAX_ATTEMPTS = 5
 WORKER_RECLAIM_BASE_DELAY_SEC = max(
     0.0, float(os.getenv("MORPHEUSWIRE_WORKER_RECLAIM_BASE_DELAY_SEC") or "30")
 )
@@ -3374,153 +4008,6 @@ def _workflow_run_uuid(job: dict[str, Any], project_id: str, job_key: str) -> st
         return str(uuid.uuid5(uuid.NAMESPACE_URL, f"morpheuswire:{project_id}:{job_key}"))
 
 
-async def _begin_hosted_stage2_transaction(
-    persistence,
-    *,
-    job: dict[str, Any],
-    project_dir: Path,
-    project_id: str,
-    job_key: str,
-) -> dict[str, Any]:
-    """Atomically open the hosted Stage 2 attempt and acquire its fence."""
-    run_id = _workflow_run_uuid(job, project_id, job_key)
-    from pipeline.contracts.registry import get_stage
-    from pipeline.contracts.validation import validate_stage_io
-
-    stage_contract = get_stage(2)
-    input_report = validate_stage_io(project_dir, stage_contract, role="inputs")
-    if not input_report.satisfied:
-        codes = sorted({issue.code for issue in input_report.issues})
-        raise RuntimeError(
-            "hosted_stage2_input_contract_failed: " + ",".join(codes[:8])
-        )
-    input_material = {
-        "stage_key": stage_contract.key,
-        "contract_hash": stage_contract.contract_hash,
-        "artifacts": [
-            {
-                "contract_name": artifact.contract_name,
-                "logical_path": artifact.logical_path,
-                "sha256": artifact.sha256,
-                "size_bytes": artifact.size_bytes,
-            }
-            for artifact in input_report.artifacts
-        ],
-    }
-    input_hash = hashlib.sha256(
-        json.dumps(input_material, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-    lease = await persistence.rpc(
-        "morpheuswire_begin_stage",
-        {
-            "p_run_id": run_id,
-            "p_project_id": project_id,
-            "p_job_id": run_id,
-            "p_stage_key": stage_contract.key,
-            "p_phase_number": stage_contract.phase_number,
-            "p_label": stage_contract.label,
-            "p_owner": f"{WORKER_NAME}:{os.getpid()}",
-            "p_ttl_seconds": 180,
-            "p_input_hash": input_hash,
-            "p_contract_hash": stage_contract.contract_hash,
-            "p_metadata": {"jobKey": job_key, "stageContract": stage_contract.key},
-        },
-    )
-    if not isinstance(lease, dict) or not lease.get("lease_token"):
-        raise RuntimeError("hosted_stage2_lease_not_acquired")
-    return {**lease, "run_id": run_id}
-
-
-async def _heartbeat_hosted_stage2_transaction(
-    persistence,
-    lease: dict[str, Any],
-) -> bool:
-    return bool(
-        await persistence.rpc(
-            "morpheuswire_heartbeat_stage_lease",
-            {
-                "p_run_id": lease.get("run_id"),
-                "p_stage_key": "phase_2_writer",
-                "p_lease_token": lease.get("lease_token"),
-                "p_fence_version": lease.get("fence_version"),
-                "p_ttl_seconds": 180,
-            },
-        )
-    )
-
-
-async def _release_hosted_stage2_transaction(
-    persistence,
-    lease: dict[str, Any],
-) -> bool:
-    return bool(
-        await persistence.rpc(
-            "morpheuswire_release_stage_lease",
-            {
-                "p_run_id": lease.get("run_id"),
-                "p_stage_key": "phase_2_writer",
-                "p_lease_token": lease.get("lease_token"),
-                "p_fence_version": lease.get("fence_version"),
-            },
-        )
-    )
-
-
-async def _commit_hosted_stage2_transaction(
-    persistence,
-    *,
-    project_dir: Path,
-    lease: dict[str, Any],
-) -> str:
-    run_id = str(lease.get("run_id") or "")
-    manifest_rel = Path(".pipeline") / "commits" / run_id / "phase_2_writer.json"
-    manifest_path = project_dir / manifest_rel
-    raw = manifest_path.read_bytes()
-    from pipeline.kernel.transactional_stage import StageCommitManifest
-
-    manifest = StageCommitManifest.model_validate_json(raw)
-    if manifest.run_id != run_id:
-        raise RuntimeError("hosted_stage2_manifest_run_mismatch")
-    if manifest.stage_key != "phase_2_writer":
-        raise RuntimeError("hosted_stage2_manifest_stage_mismatch")
-    if manifest.fence_version != int(lease.get("fence_version") or 0):
-        raise RuntimeError("hosted_stage2_manifest_fence_mismatch")
-    if manifest.contract_hash != str(lease.get("contract_hash") or ""):
-        raise RuntimeError("hosted_stage2_manifest_contract_mismatch")
-    root = project_dir.resolve()
-    for artifact in manifest.artifacts:
-        for relative in (artifact.logical_path, artifact.object_path):
-            candidate = (root / relative).resolve()
-            try:
-                candidate.relative_to(root)
-            except ValueError as exc:
-                raise RuntimeError("hosted_stage2_artifact_path_escape") from exc
-            if (
-                not candidate.is_file()
-                or candidate.stat().st_size != artifact.size_bytes
-                or hashlib.sha256(candidate.read_bytes()).hexdigest() != artifact.sha256
-            ):
-                raise RuntimeError("hosted_stage2_artifact_verification_failed")
-    manifest_payload = manifest.model_dump(mode="json")
-    commit_id = await persistence.rpc(
-        "morpheuswire_commit_stage",
-        {
-            "p_run_id": run_id,
-            "p_stage_key": "phase_2_writer",
-            "p_lease_token": lease.get("lease_token"),
-            "p_fence_version": lease.get("fence_version"),
-            "p_contract_hash": manifest.contract_hash,
-            "p_manifest_path": manifest_rel.as_posix(),
-            "p_manifest_sha256": hashlib.sha256(raw).hexdigest(),
-            "p_manifest": manifest_payload,
-            "p_artifacts": manifest_payload.get("artifacts") or [],
-        },
-    )
-    if not commit_id:
-        raise RuntimeError("hosted_stage2_commit_rejected")
-    return str(commit_id)
-
-
 _UI_APPROVAL_COLUMN_MAP = {
     "skeleton_approved_at": "skeletonApprovedAt",
     "pre_assets_approved_at": "preAssetsApprovedAt",
@@ -3605,9 +4092,33 @@ async def _run_claimed_job_body(
     # resolved from morpheuswire_projects. Missing fields stay None and the
     # downstream writes will still succeed (with null attribution) rather
     # than blocking job execution.
+    #
+    # Also resolve layout: Studio/gateway authorize media spend under
+    # PROJECTS_ROOT/{owner}/{project_id}. If the claimed row still has a
+    # null owner (older enqueue paths), fall back to user_projects so the
+    # worker hydrates the same tree the UI just authorized against.
     owner_user_id = str(job.get("owner_user_id") or "").strip() or None
+    if not owner_user_id and persistence is not None:
+        try:
+            fallback = await persistence._project_owner_fallback(project_id)
+        except Exception as exc:  # pragma: no cover - best-effort
+            log_exception(
+                LOGGER,
+                "worker_owner_fallback_failed",
+                exc,
+                level=logging.WARNING,
+                project_id=project_id,
+                job_key=job_key,
+            )
+            fallback = None
+        if isinstance(fallback, dict):
+            owner_user_id = str(fallback.get("owner_user_id") or "").strip() or None
+            if owner_user_id:
+                job["owner_user_id"] = owner_user_id
+            owner_email_fb = str(fallback.get("owner_email") or "").strip() or None
+            if owner_email_fb and not str(job.get("owner_email") or "").strip():
+                job["owner_email"] = owner_email_fb
     job_started_at = _job_started_at(job)
-    hosted_stage2_lease: dict[str, Any] | None = None
 
     # Circuit breaker: refuse to spawn the subprocess if this (project, job_key)
     # has already failed CIRCUIT_BREAKER_MAX_SAME_FAILURES times in a row with
@@ -3742,8 +4253,13 @@ async def _run_claimed_job_body(
             "claimed_by": str(job.get("claimed_by") or job.get("worker_name") or ""),
         },
     )
+    # Match gateway layout when the job carries an owner: hydrate into
+    # PROJECTS_ROOT/{owner_user_id}/{project_id} so web + worker share one tree
+    # and Supabase assets land where Studio resolves the project.
+    owner_for_layout = str(job.get("owner_user_id") or "").strip()
+    hydrate_root = (PROJECTS_DIR / owner_for_layout) if owner_for_layout else PROJECTS_DIR
     project_dir = await persistence.hydrate_project_tree(
-        project_id, PROJECTS_DIR, force_refresh=True
+        project_id, hydrate_root, force_refresh=True
     )
     try:
         await _hydrate_workspace_state_from_user_projects(
@@ -3848,6 +4364,14 @@ async def _run_claimed_job_body(
             project_id=project_id,
             job_key=job_key,
         )
+    # Capture the credit hold NOW, while `payload` still refers to the queue
+    # row. Further down this function `payload` is reassigned to
+    # progress_state.snapshot_payload(...) -- a progress snapshot that carries
+    # no economy_hold_id -- so the terminal-status handlers were reading the
+    # wrong dict, found nothing, and skipped settlement entirely. Live effect:
+    # holds placed, jobs succeeded, and every hold stayed 'held' forever with
+    # the user's credits neither charged nor returned.
+    economy_hold_id = str(payload.get("economy_hold_id") or "").strip()
     env = dict(os.environ)
     # All readers are on canonical names after C.1 step 3; the env_compat
     # layer was retired in step 5.
@@ -3856,18 +4380,20 @@ async def _run_claimed_job_body(
     # Product visual standards for location grids + frame cam previs (Phase 4/5).
     # setdefault so operator/Railway overrides still win when explicitly set.
     env.setdefault("MORPHEUSWIRE_LOCATION_GRID_MODE", "shot_spectrum_3x3")
-    env.setdefault("MORPHEUSWIRE_LOCATION_PREVIS", "solid_lit")
+    # Northstar: spatial is optional / default OFF. Location grids use base +
+    # dual exterior/interior sheets without Media3D previs unless the operator
+    # opts in (PREFERRED_SPATIAL=1 + LOCATION_PREVIS=solid_lit).
+    env.setdefault("MORPHEUSWIRE_LOCATION_PREVIS", "off")
     env.setdefault("MORPHEUSWIRE_LOCATION_PROMPT_DENSITY", "skeleton_first")
-    # Native 3D is the product contract; degraded text-only mode must be an
-    # explicit operator choice rather than a worker-side silent default.
     env.setdefault("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
-    env.setdefault("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
-    env.setdefault("MORPHEUSWIRE_NATIVE3D_REQUIRED", "1")
+    env.setdefault("MORPHEUSWIRE_PREFERRED_SPATIAL", "0")
+    env.setdefault("MORPHEUSWIRE_NATIVE3D_REQUIRED", "0")
     env.setdefault("MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED", "1")
     env.setdefault("MORPHEUSWIRE_WORKFLOW_LEDGER", "shadow")
     env.setdefault("MORPHEUSWIRE_GRAPH_SCHEMA", "5")
-    env.setdefault("MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", "1")
-    env.setdefault("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "1")
+    # Frame spatial refs only required when preferred spatial is on.
+    env.setdefault("MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", "0")
+    env.setdefault("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "0")
     env.setdefault("MORPHEUSWIRE_PRIOR_FRAME_REF", "0")
     env.setdefault("MORPHEUSWIRE_SPATIAL_BACKEND", "native3d")
     # Windows-only: pin the subprocess's stdin/stdout/stderr to utf-8 so
@@ -4158,20 +4684,6 @@ async def _run_claimed_job_body(
             job_key=job_key,
         )
         return
-    if target_phase == 2:
-        hosted_stage2_lease = await _begin_hosted_stage2_transaction(
-            persistence,
-            job=job,
-            project_dir=project_dir,
-            project_id=project_id,
-            job_key=job_key,
-        )
-        env["MORPHEUSWIRE_HOSTED_FENCE_VERSION"] = str(
-            hosted_stage2_lease.get("fence_version") or ""
-        )
-        env["MORPHEUSWIRE_HOSTED_LEASE_TOKEN"] = str(
-            hosted_stage2_lease.get("lease_token") or ""
-        )
     log_event(
         LOGGER,
         logging.INFO,
@@ -4193,9 +4705,15 @@ async def _run_claimed_job_body(
     )
 
     progress_state = JobProgressState(target_phase=target_phase)
+    # Script/beat authoring (phase 5) may sit on one message for 10–30+ minutes.
+    stuck_threshold = (
+        STUCK_PROGRESS_REQUEUE_SECONDS_PHASE5
+        if int(target_phase or 0) >= 5
+        else STUCK_PROGRESS_REQUEUE_SECONDS
+    )
     stuck_watchdog = StuckProgressWatchdog(
         target_phase=target_phase,
-        threshold_seconds=STUCK_PROGRESS_REQUEUE_SECONDS,
+        threshold_seconds=stuck_threshold,
         enabled_phases=STUCK_PROGRESS_PHASES,
     )
     # Rolling stderr/stdout tails for the circuit breaker + classifier.
@@ -4281,7 +4799,6 @@ async def _run_claimed_job_body(
     last_sync_at = time.monotonic()
     next_sync_not_before = 0.0
     sync_failures = 0
-    last_hosted_stage_heartbeat = 0.0
     artifact_progress: dict[str, Any] = {}
     next_artifact_probe_at = 0.0
     try:
@@ -4349,17 +4866,6 @@ async def _run_claimed_job_body(
                 await _abort_for_ownership_loss(current, source="mid_job_poll")
                 return
 
-            if hosted_stage2_lease is not None:
-                heartbeat_now = time.monotonic()
-                if heartbeat_now - last_hosted_stage_heartbeat >= 30:
-                    last_hosted_stage_heartbeat = heartbeat_now
-                    if not await _heartbeat_hosted_stage2_transaction(
-                        persistence,
-                        hosted_stage2_lease,
-                    ):
-                        await terminate_process_tree(proc, grace_seconds=5)
-                        raise RuntimeError("hosted_stage2_fence_lost")
-
             active_phase, progress, message = _project_manifest_progress(project_dir, target_phase)
             payload = progress_state.snapshot_payload(target_phase=target_phase)
             probe_now = time.monotonic()
@@ -4418,7 +4924,7 @@ async def _run_claimed_job_body(
                     active_phase=active_phase,
                     progress=progress,
                     idle_seconds=int(stuck_idle_seconds),
-                    threshold_seconds=int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                    threshold_seconds=int(stuck_watchdog.threshold_seconds),
                     message=display_message[:500],
                 )
                 await terminate_process_tree(proc, grace_seconds=10)
@@ -4450,7 +4956,7 @@ async def _run_claimed_job_body(
                         "stuck_requeued_by": WORKER_NAME,
                         "stuck_requeue_reason": "semantic_progress_heartbeat_stale",
                         "stuck_idle_seconds": int(stuck_idle_seconds),
-                        "stuck_threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                        "stuck_threshold_seconds": int(stuck_watchdog.threshold_seconds),
                         "stuck_signature": stuck_signature,
                         "stuckRecoveryCount": stuck_recovery_count,
                         "stuckRecoveryLimit": STUCK_PROGRESS_RECOVERY_LIMIT,
@@ -4566,7 +5072,7 @@ async def _run_claimed_job_body(
                             "target_phase": target_phase,
                             "progress": progress,
                             "idle_seconds": int(stuck_idle_seconds),
-                            "threshold_seconds": int(STUCK_PROGRESS_REQUEUE_SECONDS),
+                            "threshold_seconds": int(stuck_watchdog.threshold_seconds),
                             "worker_name": WORKER_NAME,
                             "recovery_count": stuck_recovery_count,
                             "recovery_limit": STUCK_PROGRESS_RECOVERY_LIMIT,
@@ -4718,37 +5224,26 @@ async def _run_claimed_job_body(
                     issues=contract_issues,
                 )
 
-        if effective_returncode == 0 and target_phase == 2:
-            try:
-                if hosted_stage2_lease is None:
-                    raise RuntimeError("hosted_stage2_lease_missing")
-                hosted_commit_id = await _commit_hosted_stage2_transaction(
-                    persistence,
-                    project_dir=project_dir,
-                    lease=hosted_stage2_lease,
-                )
-                log_event(
-                    LOGGER,
-                    logging.INFO,
-                    "hosted_stage2_transaction_committed",
-                    project_id=project_id,
-                    job_key=job_key,
-                    commit_id=hosted_commit_id,
-                    fence_version=hosted_stage2_lease.get("fence_version"),
-                )
-            except Exception as exc:  # noqa: BLE001 - commit is part of success
+        # Media-phase gate contracts. This MUST run before the
+        # sync_project_tree(unlink_uploaded=True) below, so a failed contract
+        # does not first delete the local media the heal path would need.
+        if effective_returncode == 0 and target_phase in {4, 5, 6}:
+            gate_issues = _gate_fact_success_contract_issues(project_dir, target_phase)
+            if gate_issues:
                 effective_returncode = 1
-                stdout_tail.append(
-                    "FAIL: hosted Stage 2 transaction commit failed: "
-                    f"{type(exc).__name__}"
+                gate_summary = (
+                    f"FAIL: Phase {target_phase} gate contract failed after subprocess "
+                    "success: " + "; ".join(gate_issues[:8])
                 )
+                stdout_tail.append(gate_summary)
                 log_event(
                     LOGGER,
                     logging.ERROR,
-                    "hosted_stage2_transaction_failed",
+                    "worker_gate_contract_failed",
                     project_id=project_id,
                     job_key=job_key,
-                    error_type=type(exc).__name__,
+                    target_phase=target_phase,
+                    issues=gate_issues,
                 )
 
         if effective_returncode == 0:
@@ -4851,6 +5346,11 @@ async def _run_claimed_job_body(
                     "listing_progress": listing_fields.get("progress"),
                 },
             )
+            # A completed preproduction_build intentionally does NOT chain
+            # into reference_build here. The pipeline parks at entity_review
+            # (the reference-upload window) so the operator can drop their
+            # own cast/prop/location reference images first; approving the
+            # entity gate spawns the render for whatever is still missing.
 
             # Generate Phase Translation Audit PDF report.
             # The DB row write is decoupled from the PDF subprocess: even
@@ -5199,13 +5699,22 @@ async def _run_claimed_job_body(
                     )
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (success) failed: %s", _exc, exc_info=True)
-            _econ_hold_id = str(payload.get("economy_hold_id") or "").strip()
+            _econ_hold_id = economy_hold_id
             if _econ_hold_id:
                 try:
                     from core.economy_settlement import settle_job as _economy_settle_job
                     await _economy_settle_job(_econ_hold_id, f"{project_id}:{job_key}")
                 except Exception as _econ_exc:
-                    LOGGER.debug("Economy settle_job (success) failed: %s", _econ_exc, exc_info=True)
+                    # WARNING, not debug: a settlement that never runs leaves the
+                    # hold stuck at 'held' forever -- the user's credits are
+                    # neither charged nor returned, and the wallet silently
+                    # diverges from actual usage. Live audit found holds still
+                    # 'held' on jobs that had succeeded, invisible because this
+                    # was logged below the deployed log level.
+                    LOGGER.warning(
+                        "economy_settle_job_failed hold=%s project=%s job=%s err=%s",
+                        _econ_hold_id, project_id, job_key, _econ_exc, exc_info=True,
+                    )
             log_event(
                 LOGGER,
                 logging.INFO,
@@ -5424,8 +5933,18 @@ async def _run_claimed_job_body(
             stderr_summary = _last_stderr_line_summary(stderr_tail, stdout_tail)
             stderr_tail_snippet = "\n".join(stderr_tail[-5:]) if stderr_tail else ""
             stdout_tail_snippet = "\n".join(stdout_tail[-5:]) if stdout_tail else ""
-            failure_payload["stderr_tail_summary"] = None
-            failure_payload["stdout_tail_summary"] = None
+            # `stderr_tail_summary` / `stdout_tail_summary` were written as a
+            # literal None here, so the payload carried two keys that could
+            # never say anything while the fingerprints below kept only a
+            # sha256. Combined with _last_stderr_line_summary picking the last
+            # stdout line -- often a bare "}" from a JSON tail -- the operator
+            # got "Pipeline job failed (exit 1, unknown): }" and had to read
+            # the raw row to learn anything. Observed live on railway-dev
+            # 2026-07-24. Replaced with the per-item failure detail the run
+            # already knows.
+            failed_items_summary = _failed_items_summary(progress_state)
+            if failed_items_summary:
+                failure_payload["failed_items_summary"] = failed_items_summary
             failure_payload["output_fingerprints"] = {
                 "stderr_line_count": len(stderr_tail),
                 "stdout_line_count": len(stdout_tail),
@@ -5471,8 +5990,12 @@ async def _run_claimed_job_body(
                 failure_message = (
                     f"Pipeline job failed (exit {effective_returncode}, {failure_cause})"
                 )
-                if stderr_summary:
-                    failure_message = f"{failure_message}: {stderr_summary}"
+                # Prefer the structured per-item detail: it names the entity and
+                # the error class, where the tail heuristic can land on a bare
+                # "}" from a JSON tail and tell the operator nothing.
+                detail_summary = failed_items_summary or stderr_summary
+                if detail_summary and detail_summary.strip(" {}[]()"):
+                    failure_message = f"{failure_message}: {detail_summary}"
             repeated_failure_alert = _should_alert_repeated_failure(new_signature, same_count)
             if repeated_failure_alert:
                 failure_payload["repeated_failure_alert"] = {
@@ -5508,13 +6031,18 @@ async def _run_claimed_job_body(
                     )
                 except Exception as _exc:
                     LOGGER.debug("Usage tracker complete_job (failure) failed: %s", _exc, exc_info=True)
-            _econ_hold_id_fail = str(payload.get("economy_hold_id") or "").strip()
+            _econ_hold_id_fail = economy_hold_id
             if _econ_hold_id_fail:
                 try:
                     from core.economy_settlement import release_hold as _economy_release_hold
                     await _economy_release_hold(_econ_hold_id_fail, f"{project_id}:{job_key}")
                 except Exception as _econ_exc:
-                    LOGGER.debug("Economy release_hold (failure) failed: %s", _econ_exc, exc_info=True)
+                    # WARNING, not debug: this is the refund path. A silent
+                    # failure here means a user paid for a job that failed.
+                    LOGGER.warning(
+                        "economy_release_hold_failed hold=%s project=%s job=%s err=%s",
+                        _econ_hold_id_fail, project_id, job_key, _econ_exc, exc_info=True,
+                    )
             log_event(
                 LOGGER,
                 logging.ERROR,
@@ -5592,12 +6120,34 @@ async def _run_claimed_job_body(
             await terminate_process_tree(proc, grace_seconds=5)
         stdout_task.cancel()
         stderr_task.cancel()
-        if hosted_stage2_lease is not None:
-            with suppress(Exception):
-                await _release_hosted_stage2_transaction(
-                    persistence,
-                    hosted_stage2_lease,
-                )
+
+
+async def _publish_downstream_health_signals(persistence) -> None:
+    """Publish one worker_health_signals row per downstream provider.
+
+    Replicate keeps its REP coordination loop (aggregate collective health,
+    modulate the local breaker). The xAI row is publish-only: the
+    "xai.chat" breaker guards every chat call in-process, but until now it
+    was never surfaced, so LLM-provider degradation was invisible to
+    /system-health and the health score's circuit-breaker signal.
+    """
+    await publish_health_signal(
+        persistence,
+        WORKER_NAME,
+        "replicate",
+        _REPLICATE_BREAKER,
+        _REPLICATE_BREAKER.get_latency_stats(),
+    )
+    xai_breaker = _get_xai_breaker()
+    await publish_health_signal(
+        persistence,
+        WORKER_NAME,
+        "xai",
+        xai_breaker,
+        xai_breaker.get_latency_stats(),
+    )
+    health_score = await aggregate_health_signals(persistence, "replicate")
+    modulate_local_breaker(_REPLICATE_BREAKER, health_score)
 
 
 async def main() -> None:
@@ -5664,6 +6214,9 @@ async def main() -> None:
     )
     local_claims_blocked = _local_queue_claims_blocked()
     claim_block_reason = _queue_claim_block_reason()
+    _WORKER_RUNTIME_STATUS["started_monotonic"] = time.monotonic()
+    _WORKER_RUNTIME_STATUS["claims_blocked"] = bool(local_claims_blocked)
+    _WORKER_RUNTIME_STATUS["claim_block_reason"] = claim_block_reason or None
     if local_claims_blocked:
         log_event(
             LOGGER,
@@ -5685,6 +6238,24 @@ async def main() -> None:
     last_worker_heartbeat = 0.0
     last_stale_running_repair = 0.0
     last_privacy_purge = 0.0
+    last_unclaimable_queue_report = 0.0
+    last_claim_prerequisite_report = 0.0
+    # Seeded at loop entry, not 0.0: a worker that never claims must still look
+    # "idle since startup" rather than "idle since the epoch".
+    last_successful_claim = time.monotonic()
+
+    async def _report_unclaimable_queue_if_due() -> None:
+        nonlocal last_unclaimable_queue_report
+        if UNCLAIMABLE_QUEUE_REPORT_INTERVAL_SECONDS <= 0:
+            return
+        now = time.monotonic()
+        if now - last_unclaimable_queue_report < UNCLAIMABLE_QUEUE_REPORT_INTERVAL_SECONDS:
+            return
+        last_unclaimable_queue_report = now
+        await report_unclaimable_queued_jobs(
+            persistence,
+            idle_seconds=now - last_successful_claim,
+        )
 
     async def _purge_expired_privacy_data_if_due() -> None:
         nonlocal last_privacy_purge
@@ -5713,15 +6284,7 @@ async def main() -> None:
             return
         last_rep_health_publish = now
         try:
-            await publish_health_signal(
-                persistence,
-                WORKER_NAME,
-                "replicate",
-                _REPLICATE_BREAKER,
-                _REPLICATE_BREAKER.get_latency_stats(),
-            )
-            health_score = await aggregate_health_signals(persistence, "replicate")
-            modulate_local_breaker(_REPLICATE_BREAKER, health_score)
+            await _publish_downstream_health_signals(persistence)
         except Exception as exc:  # pragma: no cover - best-effort coordination
             log_exception(
                 LOGGER,
@@ -5767,7 +6330,9 @@ async def main() -> None:
                 now=datetime.now(timezone.utc),
                 slots_active=slots_active,
             )
+            _note_worker_supabase_ok()
         except Exception as exc:  # pragma: no cover - observability best-effort
+            _note_worker_supabase_failure()
             log_exception(
                 LOGGER,
                 "worker_heartbeat_queue_stats_failed",
@@ -5791,7 +6356,10 @@ async def main() -> None:
                 persistence,
                 WORKER_NAME,
                 "worker",
-                _REPLICATE_BREAKER,  # worker-level breaker proxy: open ⇒ workload distress
+                # Derived from the claim loop's own Supabase liveness — not
+                # _REPLICATE_BREAKER, which reported 'closed' while this
+                # worker was wedged on Supabase.
+                _WORKER_RUNTIME_BREAKER,
                 stats,
             )
         except Exception as exc:  # pragma: no cover - observability best-effort
@@ -6092,9 +6660,14 @@ async def main() -> None:
 
     try:
         while not shutdown_event.is_set():
+            _note_claim_loop_tick()
+            _WORKER_RUNTIME_STATUS["active_jobs"] = len(active_tasks)
             await _publish_rep_health_if_due()
             await _publish_worker_heartbeat_if_due()
             await _purge_expired_privacy_data_if_due()
+            last_claim_prerequisite_report = report_claim_prerequisites_if_due(
+                last_claim_prerequisite_report
+            )
             if local_claims_blocked:
                 await asyncio.sleep(max(POLL_INTERVAL_SECONDS, 5.0))
                 continue
@@ -6105,6 +6678,9 @@ async def main() -> None:
             if now - last_stale_running_repair >= STALE_RUNNING_REPAIR_INTERVAL_SECONDS:
                 last_stale_running_repair = now
                 await repair_stale_running_jobs(persistence)
+                await repair_wedged_cancel_requested_jobs(persistence)
+                # Ride the repair cadence rather than adding a poll-rate query.
+                await _report_unclaimable_queue_if_due()
             await slot_sem.acquire()
             if shutdown_event.is_set():
                 # A shutdown signal landed while we were parked waiting for a
@@ -6127,8 +6703,10 @@ async def main() -> None:
                     ),
                     operation_name="claim_pipeline_job",
                 )
+                _note_worker_supabase_ok()
             except Exception as exc:
                 slot_sem.release()
+                _note_worker_supabase_failure()
                 if _is_transient_supabase_error(exc):
                     log_exception(
                         LOGGER,
@@ -6169,6 +6747,11 @@ async def main() -> None:
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
                 continue
             job = policied_job
+            # Only a claim that survives the revision and reclaim gates counts
+            # as "this worker is working" — a row we claimed and immediately
+            # released is exactly the stall the diagnostic looks for.
+            last_successful_claim = time.monotonic()
+            _WORKER_RUNTIME_STATUS["last_successful_claim"] = last_successful_claim
             in_flight = len(active_tasks) + 1
             log_event(
                 LOGGER,

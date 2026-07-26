@@ -1,6 +1,10 @@
-"""Shot-spectrum 3×3 photo-grid cameras — scale × height **with orbiting azimuth**.
+"""Shot-spectrum 3×3 cameras — scale × height **with orbiting azimuth**.
 
-Cell keys (row-major, contract-stable)::
+Northstar location_reference_handler: this is the **single** 3×3 contract for
+both solid-lit Media3D build-up and the nano-banana photographic grid. Cell
+keys are stable across previs → photo → split/tag → frame lookup.
+
+Cell keys (row-major)::
 
     wide_high | mid_high | close_high
     wide_eye  | mid_eye  | close_eye
@@ -8,11 +12,7 @@ Cell keys (row-major, contract-stable)::
 
 Columns = scale (wide|mid|close → FOV + standoff).
 Rows = height (high|eye|low → eye Y + pitch).
-**Azimuth rotates per cell** so the nine plates cover the location instead of
-all sitting on the south rim looking north.
-
-Grid positions share the same compass facings as :mod:`pipeline.spatial.orbit_grid`
-so an orbit skeleton → spectrum photo i2i transfer keeps direction per cell.
+**Azimuth rotates per cell** so the nine plates cover the location.
 """
 
 from __future__ import annotations

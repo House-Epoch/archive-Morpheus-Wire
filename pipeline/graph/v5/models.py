@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 GRAPH_SCHEMA_VERSION_V5 = 5
@@ -34,10 +34,10 @@ DirtyKind = Literal[
 
 
 class _Strict(BaseModel):
-    # Live ensemble graphs evolve faster than the frozen field list (age_ids,
-    # space_kind, authored_camera, cast_blocking, etc.). Forbid-mode broke
-    # video_generation resume after frame completion. Ignore unknown keys on
-    # load so media phases can continue; writers still emit the known contract.
+    # Live Story Atom graphs evolve with fields the worker may not know yet
+    # (age_ids, space_kind, authored_camera extras, transient storage pointers).
+    # Forbid-mode aborted video_generation after frames completed; ignore keeps
+    # pipeline resume tolerant while known fields stay validated.
     model_config = ConfigDict(extra="ignore")
 
 
@@ -129,6 +129,10 @@ class EventNode(_Strict):
 
 class NarrativeNode(_Strict):
     narrative_id: str = Field(pattern=r"^nar_[a-z0-9_]+$")
+    # Human title/name for Studio outline cards. Older graphs may only have
+    # description (sometimes historically "Title: synopsis"); outline projection
+    # still recovers a header when title is empty.
+    title: str = ""
     description: str = ""
     event_ids: list[str] = Field(default_factory=list)
 
@@ -150,24 +154,54 @@ class WorldNode(_Strict):
 
 class EntityState(_Strict):
     state_id: str = Field(min_length=1)
+    # When nested under CastAgeNode, age_id is the parent age's source_age_id
+    # (Story Atom ages[].id). Empty for props / legacy flat states.
+    age_id: str = ""
     label: str = ""
     description: str = ""
     trigger: str = ""
     wardrobe: dict[str, str] = Field(default_factory=dict)
     appearance_delta: str = ""
     reference_artifact_ids: list[str] = Field(default_factory=list)
-    # Optional age ownership for multi-age cast states (base → ages → states).
-    age_id: str = ""
+
+
+class CastAgeNode(_Strict):
+    """First-class cast age: edged from cast, owns wardrobe/physiology states.
+
+    Graph identity: ``age_id`` is globally unique (``age_<cast>_<source>``).
+    Story Atom / frame bindings use ``source_age_id`` (e.g. ``age_1``).
+    """
+
+    age_id: str = Field(min_length=1)
+    cast_id: str = Field(min_length=1)
+    source_age_id: str = ""
+    label: str = ""
+    years: str = ""
+    physiological: dict[str, str] = Field(default_factory=dict)
+    states: list[EntityState] = Field(default_factory=list)
+    reference_artifact_ids: list[str] = Field(default_factory=list)
+    source_spans: list[SourceSpan] = Field(default_factory=list)
 
 
 class CastNode(_Strict):
+    """Cast identity only: name, species, genotype/phenotype.
+
+    Ages are first-class ``CastAgeNode`` rows edged via ``cast_id``. For
+    compatibility, ``states`` may still mirror a flat denormalized list
+    (age_id + state_id) so older render/UI paths keep working.
+    """
+
     cast_id: str = Field(min_length=1)
     name: str = ""
     tier: Literal["key", "extra"] = "key"
+    species: str = ""
+    # Human summary of primary age (display only); not a node id.
     age: str = ""
     genotype: dict[str, str] = Field(default_factory=dict)
     phenotype: dict[str, str] = Field(default_factory=dict)
+    # Denormalized mirror of ages[].states (optional). Prefer graph.ages.
     states: list[EntityState] = Field(default_factory=list)
+    age_ids: list[str] = Field(default_factory=list)
     source_spans: list[SourceSpan] = Field(default_factory=list)
 
 
@@ -236,16 +270,52 @@ class LocationNode(_Strict):
     source_spans: list[SourceSpan] = Field(default_factory=list)
 
 
+_SPACE_KIND_SYNONYMS: dict[str, str] = {
+    "interior": "interior",
+    "indoor": "interior",
+    "indoors": "interior",
+    "inside": "interior",
+    "exterior": "exterior",
+    "outdoor": "exterior",
+    "outdoors": "exterior",
+    "outside": "exterior",
+}
+
+
+def _normalize_space_kind(value: Any) -> str:
+    """Coerce an authored/legacy space_kind into the canonical tri-state.
+
+    Story Atom emits interior/exterior, but resume-loaded checkpoints and
+    agent-authored enrichment can carry casing, synonyms (indoor/outdoor), or a
+    kind the schema does not know. A single off sublocation must never hard-fail
+    the whole graph load; unknown kinds fall back to "" and frame mapping
+    (media_runtime) treats "" as interior.
+    """
+    if not isinstance(value, str):
+        return ""
+    return _SPACE_KIND_SYNONYMS.get(value.strip().lower(), "")
+
+
 class SubLocationNode(_Strict):
     location_id: str = Field(min_length=1)
     parent_location_id: str = Field(min_length=1)
     name: str = ""
     description: str = ""
+    # Story Atom's location enrichment distinguishes interior and exterior
+    # sub-location tours. Keep that source distinction on the graph instead
+    # of recovering it from prose at render time.
+    space_kind: Literal["", "interior", "exterior"] = ""
     anchor: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    spatial: LocationSpatialSpec = Field(default_factory=LocationSpatialSpec)
     spatial_construct: SpatialConstructRef = Field(default_factory=SpatialConstructRef)
     landmarks: list[str] = Field(default_factory=list)
     camera_views: list[LocationCameraView] = Field(default_factory=list)
     source_spans: list[SourceSpan] = Field(default_factory=list)
+
+    @field_validator("space_kind", mode="before")
+    @classmethod
+    def _coerce_space_kind(cls, value: Any) -> str:
+        return _normalize_space_kind(value)
 
 
 class PropNode(_Strict):
@@ -308,6 +378,8 @@ class PerformanceNote(_Strict):
 class EntityStateBinding(_Strict):
     entity_id: str = Field(min_length=1)
     state_id: str = Field(min_length=1)
+    # Optional age pin for cast_age_state pointers (Story Atom northstar).
+    age_id: str = ""
     base_reset: bool = False
 
 
@@ -421,6 +493,40 @@ class FrameAnnotation(_Strict):
     leader_line: bool = False
 
 
+class FrameAuthoredCamera(_Strict):
+    """Story Atom free-text camera (not the six-role mechanical ensemble)."""
+
+    angle: str = ""
+    focus: str = ""
+    focal_length: str = ""
+    # First-class SA edge: camera_facing_direction → one of six sublocation views.
+    facing_direction: str = ""  # northwest|north|northeast|southeast|south|southwest
+    facing_view: str = ""  # north_view | ...
+    facing_description: str = ""
+
+
+class FrameCastBlocking(_Strict):
+    """Per-cast blocking from Story Atom visible.cast_age_state / entities_visible."""
+
+    cast_id: str = Field(min_length=1)
+    age_id: str = ""
+    state_id: str = ""
+    action: str = ""
+    ground_depth: str = ""
+    facing: str = ""
+    pose: str = ""
+    appearance_note: str = ""
+    interaction_with: dict[str, Any] = Field(default_factory=dict)
+
+
+class FramePropBlocking(_Strict):
+    """Per-prop visibility from Story Atom visible.prop_state / props_visible."""
+
+    prop_id: str = Field(min_length=1)
+    state_id: str = ""
+    note: str = ""
+
+
 class MediaRevision(_Strict):
     revision: int = Field(ge=1)
     asset_path: str = Field(min_length=1)
@@ -431,13 +537,25 @@ class FrameNode(_Strict):
     frame_id: str = Field(min_length=1)
     beat_id: str = Field(min_length=1)
     scene_id: str = Field(min_length=1)
-    # Story Atom frames often ship with null camera fields and an
-    # authored_camera prose block instead. Accept null and fill defaults.
-    camera_ordinal: Annotated[int, Field(ge=1, le=6)] | None = 1
+    # Story Atom owns frame cardinality and authored order. These fields remain
+    # optional compatibility metadata for older native graphs; the creation
+    # pipeline must not synthesize camera slots from them when Story Atom
+    # authored the frame (use authored_camera + one image per SA event).
+    camera_ordinal: Annotated[int | None, Field(default=None, ge=1)] = None
     camera: CameraIntent | None = None
+    source_frame_id: str = ""
+    source_event_id: str = ""
+    source_ordinal: Annotated[int | None, Field(default=None, ge=1)] = None
+    previous_frame_id: str = ""
     location_id: str = ""
+    sublocation_id: str = ""
     visible_entity_ids: list[str] = Field(default_factory=list)
     bound_states: list[EntityStateBinding] = Field(default_factory=list)
+    # Story Atom phase-6 structured shot detail (single frame per event).
+    authored_camera: FrameAuthoredCamera = Field(default_factory=FrameAuthoredCamera)
+    cast_blocking: list[FrameCastBlocking] = Field(default_factory=list)
+    prop_blocking: list[FramePropBlocking] = Field(default_factory=list)
+    time_of_day_note: str = ""
     annotations: list[FrameAnnotation] = Field(default_factory=list)
     selected_location_view_ids: list[str] = Field(default_factory=list, max_length=4)
     act_frame: ActFrameRef = Field(default_factory=ActFrameRef)
@@ -447,32 +565,6 @@ class FrameNode(_Strict):
     previs_artifact_id: str = ""
     image_artifact_id: str = ""
     revision_history: list[MediaRevision] = Field(default_factory=list, max_length=3)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _default_camera_fields(cls, value: Any) -> Any:
-        if not isinstance(value, dict):
-            return value
-        data = dict(value)
-        ordinal = data.get("camera_ordinal")
-        if ordinal is None or ordinal == "":
-            data["camera_ordinal"] = 1
-        if data.get("camera") is None:
-            authored = data.get("authored_camera") if isinstance(data.get("authored_camera"), dict) else {}
-            # CameraRole is a closed literal; always use a valid default and
-            # preserve prose framing in framing_notes.
-            data["camera"] = {
-                "role": "medium_primary",
-                "shot_scale": str(authored.get("shot_scale") or authored.get("scale") or ""),
-                "elevation": str(authored.get("elevation") or "eye"),
-                "framing_notes": str(
-                    authored.get("framing_notes")
-                    or authored.get("angle")
-                    or authored.get("notes")
-                    or ""
-                ),
-            }
-        return data
 
 
 class VideoClipNode(_Strict):
@@ -503,7 +595,10 @@ class FrameGridArtifact(_Strict):
 
 class ExportNode(_Strict):
     export_id: str = Field(min_length=1)
-    scope: Literal["film", "trailer"]
+    # Widening this Literal is hash-safe: old graphs serialized "film"/"trailer"
+    # values unchanged, so load -> stamp_content_hash still reproduces their
+    # stored content_hash (proven in tests/test_comic_output_forms.py).
+    scope: Literal["film", "trailer", "comic"]
     ordered_clip_ids: list[str] = Field(default_factory=list)
     artifact_id: str = ""
     content_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")
@@ -559,6 +654,8 @@ class NarrativeGraphV5(_Strict):
     world: WorldNode = Field(default_factory=WorldNode)
     spatial_world: SpatialWorldNode = Field(default_factory=SpatialWorldNode)
     cast: list[CastNode] = Field(default_factory=list)
+    # First-class ages edged from cast (cast_id → age_id); each age owns states.
+    ages: list[CastAgeNode] = Field(default_factory=list)
     locations: list[LocationNode] = Field(default_factory=list)
     sublocations: list[SubLocationNode] = Field(default_factory=list)
     props: list[PropNode] = Field(default_factory=list)
@@ -578,6 +675,7 @@ class NarrativeGraphV5(_Strict):
             "source": [item.document_id for item in self.sources],
             "event": [item.event_id for item in self.events],
             "cast": [item.cast_id for item in self.cast],
+            "age": [item.age_id for item in self.ages],
             "location": [item.location_id for item in self.locations],
             "sublocation": [item.location_id for item in self.sublocations],
             "prop": [item.prop_id for item in self.props],
@@ -594,6 +692,7 @@ class NarrativeGraphV5(_Strict):
                 raise ValueError(f"duplicate {label} id")
 
         cast_ids = set(groups["cast"])
+        age_ids = set(groups["age"])
         location_ids = set(groups["location"])
         sublocation_ids = set(groups["sublocation"])
         prop_ids = set(groups["prop"])
@@ -603,6 +702,13 @@ class NarrativeGraphV5(_Strict):
         beat_ids = set(groups["beat"])
         frame_ids = set(groups["frame"])
         entity_ids = cast_ids | prop_ids | location_ids | sublocation_ids
+        for age in self.ages:
+            if age.cast_id not in cast_ids:
+                raise ValueError(
+                    f"age {age.age_id} references unknown cast {age.cast_id}"
+                )
+        for cast in self.cast:
+            _require_subset(cast.age_ids, age_ids, f"cast {cast.cast_id} ages")
         gate_names = [gate.name for gate in self.project.gates]
         if len(gate_names) != len(set(gate_names)):
             raise ValueError("project approval gates must be unique")
@@ -665,22 +771,9 @@ class NarrativeGraphV5(_Strict):
             if frame.scene_id not in scene_ids:
                 raise ValueError(f"frame {frame.frame_id} references unknown scene {frame.scene_id}")
             frames_by_beat.setdefault(frame.beat_id, []).append(frame)
-        for beat_id, frames in frames_by_beat.items():
-            # Ensemble native framing is always six camera slots. Story Atom /
-            # media-compat graphs may have 1-N stills per beat; once stills
-            # exist, allow variable counts so video resume can load the graph.
-            if all(str(frame.image_artifact_id or "").strip() for frame in frames):
-                continue
-            if len(frames) != 6:
-                raise ValueError(f"beat {beat_id} must have exactly six frames once framed")
-            ordinals = {frame.camera_ordinal for frame in frames if frame.camera_ordinal is not None}
-            roles = {
-                frame.camera.role
-                for frame in frames
-                if frame.camera is not None and getattr(frame.camera, "role", None)
-            }
-            if ordinals != set(range(1, 7)) or len(roles) != 6:
-                raise ValueError(f"beat {beat_id} must use six unique ordinals and camera roles")
+        # Frame cardinality is authored by Story Atom. A beat may have zero
+        # frames during script review, or any number after phase 6; neither
+        # state implies a camera plan.
         for beat in self.beats:
             selected = [item.frame_id for item in beat.timeline_slot.frames]
             selected.extend(beat.timeline_slot.frame_ids)

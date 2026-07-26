@@ -9,6 +9,7 @@ from __future__ import annotations
 import mimetypes
 import re
 from pathlib import Path
+from typing import Any
 
 MIRRORABLE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".webm", ".mov"}
 MEDIA_CONTENT_TYPES_BY_SUFFIX = {
@@ -86,8 +87,58 @@ def cast_variant_path(cast_id: str, state_tag: str, suffix: str = ".png", *, age
     return f"cast/variants/{cast_id}_{state}{suffix}"
 
 
+def cast_state_variant_rel(
+    cast_id: str,
+    state: Any = None,
+    *,
+    state_id: str = "",
+    age_id: str = "",
+    suffix: str = ".png",
+) -> str:
+    """Project-relative cast wardrobe-variant path from graph state or binding fields.
+
+    Prefer explicit ``age_id`` + pure ``state_id`` (Story Atom northstar). When
+    only a legacy composite ``state_id`` is present (``age_1_state_on_duty``),
+    the path remains ``cast/variants/{cast}_{composite}.png``.
+    """
+    sid = str(state_id or "").strip()
+    aid = str(age_id or "").strip()
+    if state is not None:
+        if not sid:
+            sid = str(getattr(state, "state_id", None) or (state.get("state_id") if isinstance(state, dict) else "") or "").strip()
+        if not aid:
+            aid = str(getattr(state, "age_id", None) or (state.get("age_id") if isinstance(state, dict) else "") or "").strip()
+    return cast_variant_path(str(cast_id), sid or "state", age_tag=aid)
+
+
 def location_primary_path(location_id: str, suffix: str = ".png") -> str:
     return f"locations/primary/{location_id}{suffix}"
+
+
+def location_grid_guide_path(suffix: str = ".png") -> str:
+    """Fixed 3×3 gutter template (white field, thin dividers) for location grids.
+
+    Northstar bypass path: second image_input after the location base still.
+    """
+    return f"locations/grid_guide{suffix}"
+
+
+def location_photo_grid_path(
+    location_id: str,
+    *,
+    view_class: str = "",
+    suffix: str = ".png",
+) -> str:
+    """Photographic tour grid composite for a location.
+
+    Plan dual path (spatial off): exterior + interior sheets as
+    ``locations/{id}_exterior_grid.png`` / ``…_interior_grid.png``.
+    Legacy single composite remains ``locations/{id}_grid.png``.
+    """
+    kind = str(view_class or "").strip().lower()
+    if kind in {"exterior", "interior"}:
+        return f"locations/{location_id}_{kind}_grid{suffix}"
+    return f"locations/{location_id}_grid{suffix}"
 
 
 def location_variant_path(location_id: str, facing: str, suffix: str = ".png") -> str:
@@ -218,7 +269,17 @@ def entity_image_candidates(entity_type: str, entity_id: str) -> list[str]:
             ]
         )
     if type_norm == "location":
-        return _dedupe_media_paths([location_primary_path(entity_id), location_primary_path(entity_id, ".*")])
+        # Prefer the canonical primary path, then the ensemble grid composite
+        # written by LocationGridHandler (locations/{id}_grid.png), then globs.
+        return _dedupe_media_paths(
+            [
+                location_primary_path(entity_id),
+                f"locations/{entity_id}_grid.png",
+                f"locations/{entity_id}_grid.jpg",
+                location_primary_path(entity_id, ".*"),
+                f"locations/{entity_id}_grid.*",
+            ]
+        )
     return _dedupe_media_paths([prop_image_path(entity_id), prop_image_path(entity_id, ".*")])
 
 

@@ -34,6 +34,9 @@ export interface WalletBalance {
   lifetime_granted: number;
   tier_id: string;
   markup_rate: number;
+  /** $/credit at the viewer's tier (core/financials.tier_credit_price). */
+  usd_per_credit?: number;
+  usd_per_credit_payg?: number;
 }
 
 export interface CheckoutSession {
@@ -85,6 +88,23 @@ async function request<T>(
     throw new Error(detail);
   }
   return response.json() as Promise<T>;
+}
+
+export interface PaymentConfig {
+  enabled: boolean;
+  provider: string;
+  publishable_key: string;
+  economy_enabled?: boolean;
+  /** Flat fee (credits) charged when a project is created (~$3 = 50 CR). */
+  project_open_fee_credits?: number;
+  usd_per_credit_payg?: number;
+}
+
+/** Whether the payment provider is configured — lets the UI disable purchase
+ *  buttons instead of surfacing a checkout failure (Stripe is deferred until
+ *  after alpha). */
+export function getPaymentConfig(opts: EconomyApiOptions): Promise<PaymentConfig> {
+  return request('/api/economy/config', opts);
 }
 
 export function listCreditPacks(opts: EconomyApiOptions): Promise<CreditPack[]> {
@@ -139,6 +159,9 @@ export interface CreditTransaction {
   api_markup_rate: number | null;
   description: string | null;
   created_at: string;
+  /** Server-side display enrichment (may be absent on older deployments). */
+  project_name?: string | null;
+  stage_label?: string | null;
 }
 
 export function getSubscription(opts: EconomyApiOptions): Promise<ActiveSubscription | null> {
@@ -215,20 +238,25 @@ export function getUsageHistory(
   return request(`/api/economy/usage${qs ? `?${qs}` : ''}`, opts);
 }
 
-export function getCostEstimate(
-  opts: EconomyApiOptions,
-  params?: { profile?: string; base_cost_usd?: number },
-): Promise<{
+export interface CostEstimate {
   tier_id: string;
   markup_rate: number;
   base_cost_usd: number;
   estimated_credits: number;
+  estimated_usd: number;
+  usd_per_credit: number;
   open_fee: number;
   profile: string;
-}> {
+}
+
+export function getCostEstimate(
+  opts: EconomyApiOptions,
+  params?: { profile?: string; base_cost_usd?: number; phases?: string },
+): Promise<CostEstimate> {
   const query = new URLSearchParams();
   if (params?.profile) query.set('profile', params.profile);
   if (params?.base_cost_usd != null) query.set('base_cost_usd', String(params.base_cost_usd));
+  if (params?.phases) query.set('phases', params.phases);
   const qs = query.toString();
   return request(`/api/economy/estimate${qs ? `?${qs}` : ''}`, opts);
 }
@@ -277,4 +305,51 @@ export async function getEconomyBalance(signal?: AbortSignal): Promise<EconomyBa
 
 export function formatCredits(credits: number): string {
   return `${credits.toLocaleString('en-US')} credits`;
+}
+
+/** Credit amounts are whole numbers by design — render them plainly, and
+ *  only fall back to 2 decimals for legacy fractional ledger rows. */
+export function formatCr(credits: number): string {
+  const rounded = Math.round(credits);
+  if (Math.abs(credits - rounded) < 1e-9) {
+    return rounded.toLocaleString('en-US');
+  }
+  return credits.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** Passive pre-run estimate: converts a worst-case USD figure (or a pipeline
+ *  phase list) to credits at the viewer's tier via /api/economy/estimate.
+ *  Returns null on any failure (economy disabled / endpoint absent) so
+ *  callers can hide their UI. */
+export async function getCostEstimateQuiet(
+  params: { baseCostUsd?: number; phases?: readonly number[] },
+  signal?: AbortSignal,
+): Promise<CostEstimate | null> {
+  try {
+    const token = authHeader?.();
+    const accessToken = token ? token.replace(/^Bearer\s+/i, '') : null;
+    // profile 'none' → no PAYG project-open fee: this estimates a mid-project
+    // step, not a project launch.
+    return await getCostEstimate(
+      { accessToken, signal },
+      {
+        profile: 'none',
+        ...(params.baseCostUsd != null ? { base_cost_usd: params.baseCostUsd } : {}),
+        ...(params.phases?.length ? { phases: params.phases.join(',') } : {}),
+      },
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Passive payment/economy config (project-open fee, economy on/off). */
+export async function getPaymentConfigQuiet(signal?: AbortSignal): Promise<PaymentConfig | null> {
+  try {
+    const token = authHeader?.();
+    const accessToken = token ? token.replace(/^Bearer\s+/i, '') : null;
+    return await getPaymentConfig({ accessToken, signal });
+  } catch {
+    return null;
+  }
 }

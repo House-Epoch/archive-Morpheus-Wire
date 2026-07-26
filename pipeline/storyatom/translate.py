@@ -1,0 +1,1661 @@
+"""Pure translation from a story-atom sandbox into the strict graph-v5 model.
+
+Reads only sandbox JSON files (``graph/{world,story,entities,scenes,beats,
+frames}.json``, ``source/source_grid.json``, ``intake/manifest.json``,
+``status.json``) — no subprocess, no network — and produces a validated
+:class:`~pipeline.graph.v5.models.NarrativeGraphV5`.
+
+Contract notes (mirrors ``docs/REBUILD_PLAN.md`` decision 2):
+
+* Missing optional sandbox files are tolerated exactly the way story-atom's
+  own coalesce tolerates them (empty payloads).
+* Story-atom beats carry **no SpatialLang acts**, so stage-3 translation takes
+  the documented degraded path: every beat's ``act.status`` is ``failed`` and
+  ``spatial_world.status`` is ``failed`` with descriptive location camera
+  views, exactly like the ensemble runner's spatial degradation.  Callers
+  persist ``reports/spatial_degraded.json`` via
+  :func:`write_spatial_degraded_report` so the evidence checks recognise the
+  degraded handoff.
+* Story-atom beat/event ids are scene-scoped (the same ``beat_1``/``evt_1``
+  ids repeat across scenes), so translated beat and frame ids embed the scene
+  id for global uniqueness.  Story-authored key events keep their global
+  ``evt_*`` ids.
+* Source spans are omitted: story-atom excerpts are grid line ranges without
+  normalized-document offsets, and fabricated offsets would be worse than
+  absent provenance.  Sources come from the sandbox intake manifest (or are
+  preserved from an existing graph).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from pipeline.ensemble.spec import PIPELINE_ENGINE, PIPELINE_SPEC_VERSION
+from pipeline.graph.v5.models import (
+    ActRef,
+    BeatNode,
+    CastAgeNode,
+    CastNode,
+    DialogueLine,
+    EntityState,
+    EntityStateBinding,
+    EventNode,
+    FrameAuthoredCamera,
+    FrameCastBlocking,
+    FrameNode,
+    FramePropBlocking,
+    LocationNode,
+    LocationSpatialSpec,
+    NarrativeGraphV5,
+    NarrativeNode,
+    ProjectNode,
+    PropNode,
+    SceneNode,
+    SourceDocumentRef,
+    SpatialConstructRef,
+    SpatialWorldNode,
+    StoryNode,
+    SubLocationNode,
+    TimelineSlot,
+    WorldNode,
+    WorldPrinciple,
+    stamp_content_hash,
+)
+from pipeline.spatial.location_views import build_descriptive_views
+
+
+_TIME_OF_DAY = {"dawn", "day", "dusk", "night"}
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+# ---------------------------------------------------------------------------
+# Sandbox loading (tolerant, mirroring story-atom's coalesce)
+# ---------------------------------------------------------------------------
+
+
+def _load_json(sandbox_dir: Path | str, relative: str) -> Any:
+    path = Path(sandbox_dir) / relative
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return None
+
+
+def load_status(sandbox_dir: Path | str) -> dict[str, Any]:
+    return _load_json(sandbox_dir, "status.json") or {}
+
+
+def load_world(sandbox_dir: Path | str) -> dict[str, Any]:
+    return _load_json(sandbox_dir, "graph/world.json") or {}
+
+
+def load_story(sandbox_dir: Path | str) -> dict[str, Any]:
+    return _load_json(sandbox_dir, "graph/story.json") or {}
+
+
+def load_entities(sandbox_dir: Path | str) -> dict[str, Any]:
+    return _load_json(sandbox_dir, "graph/entities.json") or {}
+
+
+def load_scenes(sandbox_dir: Path | str) -> list[dict[str, Any]]:
+    payload = _load_json(sandbox_dir, "graph/scenes.json") or {}
+    scenes = payload.get("scenes") if isinstance(payload, dict) else payload
+    return [item for item in scenes or [] if isinstance(item, dict)]
+
+
+def load_beats(sandbox_dir: Path | str) -> dict[str, Any]:
+    payload = _load_json(sandbox_dir, "graph/beats.json") or {}
+    by_scene = payload.get("by_scene") if isinstance(payload, dict) else {}
+    return by_scene if isinstance(by_scene, dict) else {}
+
+
+def load_frames(sandbox_dir: Path | str) -> list[dict[str, Any]]:
+    payload = _load_json(sandbox_dir, "graph/frames.json") or {}
+    frames = payload.get("frames") if isinstance(payload, dict) else payload
+    return [item for item in frames or [] if isinstance(item, dict)]
+
+
+def load_intake_manifest(sandbox_dir: Path | str) -> dict[str, Any]:
+    return _load_json(sandbox_dir, "intake/manifest.json") or {}
+
+
+def load_source_grid(sandbox_dir: Path | str) -> dict[int, str]:
+    """Line number -> text map from the sandbox source grid."""
+    payload = _load_json(sandbox_dir, "source/source_grid.json") or {}
+    lines: dict[int, str] = {}
+    for row in payload.get("lines") or []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            number = int(row.get("line"))
+        except (TypeError, ValueError):
+            continue
+        lines[number] = str(row.get("text") or "")
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# Id and excerpt helpers
+# ---------------------------------------------------------------------------
+
+
+def _safe_id(value: Any, prefix: str) -> str:
+    """Stable lowercase ``[a-z0-9_]`` id carrying the required wire prefix."""
+    cleaned = re.sub(r"[^a-z0-9_]+", "_", str(value or "").strip().lower()).strip("_")
+    if not cleaned:
+        cleaned = "1"
+    if not cleaned.startswith(prefix):
+        cleaned = f"{prefix}{cleaned}"
+    return cleaned
+
+
+def _line_range(excerpt: Any) -> tuple[int, int] | None:
+    """Story-atom ``{"in": [line, col], "out": [line, col]}`` -> line span."""
+    if not isinstance(excerpt, dict):
+        return None
+    try:
+        start = int((excerpt.get("in") or [])[0])
+        end = int((excerpt.get("out") or [])[0])
+    except (TypeError, ValueError, IndexError):
+        return None
+    if end < start:
+        start, end = end, start
+    return start, end
+
+
+def _overlaps(left: tuple[int, int] | None, right: tuple[int, int] | None) -> bool:
+    if left is None or right is None:
+        return False
+    return max(left[0], right[0]) <= min(left[1], right[1])
+
+
+def _grid_text(grid: dict[int, str], span: tuple[int, int] | None) -> str:
+    if span is None:
+        return ""
+    parts = [grid[line].strip() for line in range(span[0], span[1] + 1) if grid.get(line, "").strip()]
+    return " ".join(parts)
+
+
+def _join_traits(value: Any) -> str:
+    if isinstance(value, dict):
+        return ", ".join(f"{key}: {item}" for key, item in value.items() if item)
+    return str(value or "")
+
+
+def _str_map(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {str(key): str(item) for key, item in value.items() if item not in (None, "")}
+
+
+def _time_of_day(value: Any) -> str:
+    raw = str(value or "").strip().lower()
+    if raw in _TIME_OF_DAY:
+        return raw
+    if "dawn" in raw or "morning" in raw:
+        return "dawn"
+    if "dusk" in raw or "evening" in raw or "sunset" in raw:
+        return "dusk"
+    if "night" in raw or "midnight" in raw:
+        return "night"
+    return "day"
+
+
+def _dialogue_ranges(story: dict[str, Any]) -> list[tuple[str, tuple[int, int] | None, dict[str, Any]]]:
+    """Deterministic ``(dialogue_id, line span, raw entry)`` rows in story order."""
+    rows: list[tuple[str, tuple[int, int] | None, dict[str, Any]]] = []
+    for index, item in enumerate(story.get("dialogue") or []):
+        if not isinstance(item, dict):
+            continue
+        rows.append((f"dlg_{index + 1:03d}", _line_range(item.get("excerpt")), item))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: world / story / entities / scenes
+# ---------------------------------------------------------------------------
+
+
+def _source_references(sandbox_dir: Path | str) -> list[SourceDocumentRef]:
+    """Sources from the sandbox intake manifest.
+
+    Story-atom records one SHA-256 per raw intake file and performs no wire
+    normalization, so the normalized hash mirrors the original hash and the
+    recorded path is the sandbox-relative intake copy.
+    """
+    references: list[SourceDocumentRef] = []
+    for entry in load_intake_manifest(sandbox_dir).get("files") or []:
+        if not isinstance(entry, dict):
+            continue
+        digest = str(entry.get("sha256") or "").lower()
+        if not re.fullmatch(r"[a-f0-9]{64}", digest):
+            continue
+        sandbox_path = str(entry.get("sandbox_path") or entry.get("original_name") or "")
+        references.append(
+            SourceDocumentRef(
+                document_id="source_"
+                + hashlib.sha256(sandbox_path.encode("utf-8")).hexdigest()[:16],
+                name=str(entry.get("original_name") or Path(sandbox_path).name),
+                original_sha256=digest,
+                normalized_sha256=digest,
+                normalized_path=sandbox_path,
+            )
+        )
+    return references
+
+
+def _world_node(world: dict[str, Any]) -> WorldNode:
+    body = world.get("world") or {}
+    principles = [
+        WorldPrinciple(
+            principle_id=_safe_id(item.get("tag") or f"principle_{index + 1}", "principle_"),
+            description=str(item.get("description") or ""),
+        )
+        for index, item in enumerate(body.get("principles") or [])
+        if isinstance(item, dict)
+    ]
+    species = body.get("species") or {}
+    species_records: list[dict[str, Any]] = [
+        {"species_id": _safe_id(name, "species_"), "description": str(name)}
+        for name in species.get("enum") or []
+    ]
+    species_records.extend(dict(item) for item in species.get("custom") or [] if isinstance(item, dict))
+    return WorldNode(
+        era=str(body.get("era") or ""),
+        advancements=str(body.get("advancements") or ""),
+        principles=principles,
+        species_records=species_records,
+    )
+
+
+def _event_nodes(story: dict[str, Any]) -> list[EventNode]:
+    events: list[EventNode] = []
+    for index, item in enumerate(story.get("key_events") or []):
+        if not isinstance(item, dict):
+            continue
+        events.append(
+            EventNode(
+                event_id=_safe_id(item.get("id") or f"evt_{index + 1}", "evt_"),
+                ordinal=index + 1,
+                summary=str(item.get("summary") or ""),
+            )
+        )
+    return events
+
+
+def _story_node(story: dict[str, Any], events: list[EventNode]) -> StoryNode:
+    narratives = [
+        NarrativeNode(
+            narrative_id=_safe_id(item.get("id") or f"nar_{index + 1}", "nar_"),
+            # Keep title and body separate so Outline cards can show name as
+            # header and description as body (never the nar_* machine id).
+            title=str(item.get("title") or item.get("name") or "").strip(),
+            description=str(
+                item.get("synopsis") or item.get("description") or ""
+            ).strip(),
+        )
+        for index, item in enumerate(story.get("narratives") or [])
+        if isinstance(item, dict)
+    ]
+    return StoryNode(
+        synopsis=str(story.get("logline") or ""),
+        key_events=[item.event_id for item in events],
+        narratives=narratives,
+    )
+
+
+def _age_node_id(age: Any) -> str:
+    """Resolve cast_age node id from world (``id``) or enrich (``age_id``) shapes."""
+    if not isinstance(age, dict):
+        return ""
+    raw = age.get("id") if age.get("id") not in (None, "") else age.get("age_id")
+    if raw in (None, ""):
+        raw = age.get("age_id") or age.get("id")
+    text = str(raw or "").strip()
+    return text
+
+
+def _state_display_name(state: Any) -> str:
+    """Story Atom canonical state label is ``name``; ``label`` is a legacy alias."""
+    if not isinstance(state, dict):
+        return ""
+    return str(state.get("name") or state.get("label") or "").strip()
+
+
+def _state_machine_id(state: Any, *, index: int = 0) -> str:
+    if not isinstance(state, dict):
+        return f"state_{index + 1}"
+    raw = state.get("id") or state.get("state_id")
+    if raw not in (None, ""):
+        return str(raw).strip()
+    hint = _state_display_name(state) or f"state_{index + 1}"
+    slug = re.sub(r"[^a-z0-9]+", "_", str(hint).lower()).strip("_") or f"state_{index + 1}"
+    return slug if str(slug).startswith("state_") else f"state_{slug}"
+
+
+def _world_age_display(ages: list[Any]) -> str:
+    """Human age summary from world ages (label/name + years/approx)."""
+    for age in ages:
+        if not isinstance(age, dict):
+            continue
+        label = str(age.get("label") or age.get("name") or "").strip()
+        years = age.get("years")
+        approx = str(age.get("approx") or "").strip()
+        years_text = ""
+        if years not in (None, ""):
+            years_text = str(years).strip()
+        elif approx:
+            years_text = approx
+        if label and years_text:
+            return f"{label} ({years_text})"
+        if label:
+            return label
+        if years_text:
+            return years_text
+        aid = _age_node_id(age)
+        if aid:
+            return aid
+    return ""
+
+
+def _merge_cast_age_states(
+    world_cast: dict[str, Any],
+    enrichment: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Merge Phase 3 enrich states onto world ages (id ↔ age_id).
+
+    Mirrors Story Atom ``apply_cast_enrichment``:
+    - Match enrich ages to world-declared ages by id.
+    - Drop unmatched enrich ages when world ages exist (typos stay non-canonical).
+    - Allow a single enrich-only default age when world ages are empty.
+    - Also accept states already nested on world ages (post-coalesce dumps).
+    """
+    enr = enrichment if isinstance(enrichment, dict) else {}
+    enr_by_age: dict[str, dict[str, Any]] = {}
+    for age in enr.get("ages") or []:
+        if not isinstance(age, dict):
+            continue
+        aid = _age_node_id(age)
+        if aid:
+            enr_by_age[aid] = age
+
+    ages_out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for age in world_cast.get("ages") or []:
+        if not isinstance(age, dict):
+            continue
+        aid = _age_node_id(age)
+        if not aid:
+            continue
+        seen.add(aid)
+        node = dict(age)
+        node["id"] = aid
+        match = enr_by_age.get(aid)
+        if match is not None:
+            node["states"] = list(match.get("states") or node.get("states") or [])
+            if match.get("years") is not None and node.get("years") is None:
+                node["years"] = match.get("years")
+            if (match.get("name") or match.get("label")) and not (
+                node.get("label") or node.get("name")
+            ):
+                node["label"] = match.get("name") or match.get("label")
+        else:
+            node["states"] = list(node.get("states") or [])
+        ages_out.append(node)
+
+    if not seen and enr_by_age:
+        # World declared no ages — keep a single enrich default.
+        aid, match = next(iter(enr_by_age.items()))
+        ages_out.append(
+            {
+                "id": aid,
+                "label": match.get("name") or match.get("label") or aid,
+                "years": match.get("years"),
+                "states": list(match.get("states") or []),
+            }
+        )
+    return ages_out
+
+
+def _graph_age_id(cast_id: str, source_age_id: str) -> str:
+    """Globally unique age node id (SA age ids repeat across cast)."""
+    raw = str(source_age_id or "").strip()
+    if not raw:
+        raw = "1"
+    # Prefer age_<cast>_<source> without double-prefix noise.
+    cast_tail = cast_id[5:] if cast_id.startswith("cast_") else cast_id
+    age_tail = raw[4:] if raw.startswith("age_") else raw
+    return _safe_id(f"age_{cast_tail}_{age_tail}", "age_")
+
+
+def _cast_and_age_nodes(
+    world: dict[str, Any], entities: dict[str, Any]
+) -> tuple[list[CastNode], list[CastAgeNode]]:
+    """Build cast identity nodes + first-class age nodes (states hang on ages)."""
+    enrichment = entities.get("cast") or {}
+    cast_nodes: list[CastNode] = []
+    age_nodes: list[CastAgeNode] = []
+    for item in world.get("cast") or []:
+        if not isinstance(item, dict):
+            continue
+        raw_id = str(item.get("id") or "")
+        cast_id = _safe_id(raw_id, "cast_")
+        enr = enrichment.get(raw_id) if isinstance(enrichment, dict) else None
+        if not isinstance(enr, dict) and isinstance(enrichment, dict):
+            enr = enrichment.get(cast_id)
+        merged_ages = _merge_cast_age_states(item, enr if isinstance(enr, dict) else None)
+        age_label = _world_age_display(merged_ages or list(item.get("ages") or []))
+        flat_states: list[EntityState] = []
+        age_ids: list[str] = []
+        phenotype: dict[str, str] = {}
+        species = str(
+            item.get("species")
+            or item.get("species_id")
+            or (item.get("genotype") or {}).get("species")
+            or ""
+        ).strip()
+        seen_keys: set[tuple[str, str]] = set()
+        for age_entry in merged_ages:
+            source_age_id = _age_node_id(age_entry)
+            if not source_age_id:
+                continue
+            graph_age_id = _graph_age_id(cast_id, source_age_id)
+            age_states: list[EntityState] = []
+            age_phys: dict[str, str] = {}
+            for index, state in enumerate(age_entry.get("states") or []):
+                if not isinstance(state, dict):
+                    continue
+                state_id = _state_machine_id(state, index=index)
+                key = (source_age_id, state_id)
+                if key in seen_keys:
+                    continue
+                seen_keys.add(key)
+                physiological = state.get("physiological") or {}
+                description = "; ".join(
+                    f"{pkey}: {_join_traits(value)}"
+                    for pkey, value in physiological.items()
+                    if _join_traits(value)
+                )
+                wardrobe = _str_map((state.get("wardrobe") or {}).get("custom"))
+                phys_map = {
+                    str(pkey): _join_traits(value)
+                    for pkey, value in physiological.items()
+                    if _join_traits(value)
+                }
+                if phys_map and not age_phys:
+                    age_phys = phys_map
+                if phys_map and not phenotype:
+                    phenotype = dict(phys_map)
+                entity_state = EntityState(
+                    state_id=state_id,
+                    age_id=source_age_id,
+                    label=_state_display_name(state) or state_id,
+                    description=description,
+                    wardrobe=wardrobe,
+                )
+                age_states.append(entity_state)
+                flat_states.append(entity_state)
+            years_raw = age_entry.get("years")
+            years_text = (
+                str(years_raw).strip()
+                if years_raw not in (None, "")
+                else str(age_entry.get("approx") or "").strip()
+            )
+            label = str(
+                age_entry.get("label")
+                or age_entry.get("name")
+                or years_text
+                or source_age_id
+            ).strip()
+            age_nodes.append(
+                CastAgeNode(
+                    age_id=graph_age_id,
+                    cast_id=cast_id,
+                    source_age_id=source_age_id,
+                    label=label,
+                    years=years_text,
+                    physiological=age_phys,
+                    states=age_states,
+                )
+            )
+            age_ids.append(graph_age_id)
+        cast_nodes.append(
+            CastNode(
+                cast_id=cast_id,
+                name=str(item.get("name") or ""),
+                tier="key",
+                species=species,
+                age=age_label,
+                genotype=_str_map(item.get("genotype")),
+                phenotype=phenotype,
+                # Compatibility mirror for render/UI that still walk cast.states.
+                states=flat_states,
+                age_ids=age_ids,
+            )
+        )
+    return cast_nodes, age_nodes
+
+
+def _format_zone_blob(zone: Any, *, label: str) -> str:
+    """Serialize SA hierarchical interior/exterior for LocationNode.description."""
+    if zone is None:
+        return ""
+    if isinstance(zone, str):
+        return f"{label}: {zone.strip()}" if zone.strip() else ""
+    if not isinstance(zone, dict):
+        return ""
+    lines: list[str] = [f"{label}:"]
+    raw_subs = zone.get("sub_locations")
+    if raw_subs is None:
+        raw_subs = zone.get("sub_location")
+    if isinstance(raw_subs, dict):
+        raw_subs = [raw_subs]
+    for sub in raw_subs or []:
+        if not isinstance(sub, dict):
+            continue
+        name = str(sub.get("name") or sub.get("id") or "sub").strip()
+        lines.append(f"  - {name}")
+        for view_key in (
+            "northwest_view",
+            "north_view",
+            "northeast_view",
+            "southeast_view",
+            "south_view",
+            "southwest_view",
+            # Legacy cardinals (normalized upstream into six-dir when present).
+            "west_view",
+            "east_view",
+        ):
+            text = str(sub.get(view_key) or "").strip()
+            if text:
+                lines.append(f"    {view_key}: {text}")
+    # Allow plain description string under zone.
+    if str(zone.get("description") or "").strip():
+        lines.append(str(zone.get("description")).strip())
+    return "\n".join(lines) if len(lines) > 1 else ""
+
+
+def _scale_to_spatial(detail: dict[str, Any], item: dict[str, Any]) -> LocationSpatialSpec:
+    """Map SA scale enum/custom onto graph-v5 LocationSpatialSpec.size."""
+    scale = detail.get("scale") if isinstance(detail.get("scale"), dict) else item.get("scale")
+    size = ""
+    if isinstance(scale, dict):
+        enum_val = str(scale.get("enum") or "").strip()
+        custom = scale.get("custom") if isinstance(scale.get("custom"), dict) else {}
+        if enum_val:
+            size = enum_val
+        elif custom:
+            size = str(custom.get("name") or custom.get("description") or "").strip()
+    elif isinstance(scale, str):
+        size = scale.strip()
+    return LocationSpatialSpec(size=size) if size else LocationSpatialSpec()
+
+
+def _sublocations_from_zone(
+    *,
+    parent_id: str,
+    zone: Any,
+    zone_kind: str,
+    seen: set[str],
+) -> list[SubLocationNode]:
+    if not isinstance(zone, dict):
+        return []
+    out: list[SubLocationNode] = []
+    raw_subs = zone.get("sub_locations")
+    if raw_subs is None:
+        raw_subs = zone.get("sub_location")
+    if isinstance(raw_subs, dict):
+        raw_subs = [raw_subs]
+    for sub in raw_subs or []:
+        if not isinstance(sub, dict):
+            continue
+        raw_sub = str(sub.get("id") or sub.get("name") or "").strip()
+        if not raw_sub:
+            continue
+        # Prefer SA id; fall back to stable slug under parent.
+        sub_id = _safe_id(raw_sub if raw_sub.startswith("subloc") else f"subloc_{raw_sub}", "subloc_")
+        serial = 2
+        base = sub_id
+        while sub_id in seen:
+            sub_id = f"{base}_{serial}"
+            serial += 1
+        seen.add(sub_id)
+        view_keys = (
+            "northwest_view",
+            "north_view",
+            "northeast_view",
+            "southeast_view",
+            "south_view",
+            "southwest_view",
+            "west_view",
+            "east_view",
+        )
+        view_bits = [
+            f"{key}={str(sub.get(key) or '').strip()}"
+            for key in view_keys
+            if str(sub.get(key) or "").strip()
+        ]
+        desc = "; ".join(view_bits)
+        if zone_kind:
+            desc = f"[{zone_kind}] {desc}".strip()
+        out.append(
+            SubLocationNode(
+                location_id=sub_id,
+                parent_location_id=parent_id,
+                name=str(sub.get("name") or raw_sub),
+                description=desc,
+                space_kind=zone_kind if zone_kind in {"interior", "exterior"} else "",
+            )
+        )
+    return out
+
+
+def _location_nodes(
+    world: dict[str, Any], entities: dict[str, Any]
+) -> tuple[list[LocationNode], list[SubLocationNode]]:
+    """Build graph locations + hierarchical SA sublocations (interior/exterior)."""
+    enrichment = entities.get("locations") or {}
+    nodes: list[LocationNode] = []
+    sublocations: list[SubLocationNode] = []
+    seen_sub: set[str] = set()
+    for item in world.get("locations") or []:
+        if not isinstance(item, dict):
+            continue
+        raw_id = str(item.get("id") or "")
+        detail = enrichment.get(raw_id) or {}
+        if not isinstance(detail, dict):
+            detail = {}
+        parent_id = _safe_id(raw_id, "loc_")
+        # Main location description only. Interior/exterior sublocation tour
+        # text lives on SubLocationNode rows (and grids), never folded into
+        # the location card description pane.
+        main_description = str(
+            detail.get("description") or item.get("description") or ""
+        ).strip()
+        notes = str(detail.get("notes") or "").strip()
+        if notes and notes not in main_description:
+            main_description = "\n".join(
+                part for part in (main_description, notes) if part
+            ).strip()
+        exterior = detail.get("exterior")
+        if exterior is None:
+            exterior = item.get("exterior")
+        interior = detail.get("interior")
+        if interior is None:
+            interior = item.get("interior")
+        nodes.append(
+            LocationNode(
+                location_id=parent_id,
+                name=str(item.get("name") or ""),
+                description=main_description,
+                classification="named",
+                spatial=_scale_to_spatial(detail, item),
+            )
+        )
+        sublocations.extend(
+            _sublocations_from_zone(
+                parent_id=parent_id, zone=exterior, zone_kind="exterior", seen=seen_sub
+            )
+        )
+        sublocations.extend(
+            _sublocations_from_zone(
+                parent_id=parent_id, zone=interior, zone_kind="interior", seen=seen_sub
+            )
+        )
+    return nodes, sublocations
+
+
+def _event_space_sublocation(event: dict[str, Any]) -> str:
+    """Prefer exterior or interior sub_location id on a beat event (SA tip)."""
+    for key in ("exterior", "interior"):
+        zone = event.get(key)
+        if not isinstance(zone, dict):
+            continue
+        sub = zone.get("sub_location") or zone.get("sub_locations")
+        if isinstance(sub, dict):
+            raw = str(sub.get("id") or sub.get("name") or "").strip()
+            if raw:
+                return _safe_id(raw if raw.startswith("subloc") else f"subloc_{raw}", "subloc_")
+        if isinstance(sub, list) and sub and isinstance(sub[0], dict):
+            raw = str(sub[0].get("id") or sub[0].get("name") or "").strip()
+            if raw:
+                return _safe_id(raw if raw.startswith("subloc") else f"subloc_{raw}", "subloc_")
+    return ""
+
+
+def _entity_cast_ids(entities: dict[str, Any], cast_ids: set[str]) -> list[str]:
+    """Accept cast list, cast_age_state list, or nested present bags."""
+    out: list[str] = []
+    raw_list: list[Any] = []
+    if isinstance(entities.get("cast_age_state"), list):
+        raw_list = list(entities.get("cast_age_state") or [])
+    elif isinstance(entities.get("cast"), list):
+        raw_list = list(entities.get("cast") or [])
+    elif isinstance(entities.get("present"), dict):
+        raw_list = list((entities.get("present") or {}).get("cast_age_state") or [])
+    for raw in raw_list:
+        if isinstance(raw, dict):
+            cid = _safe_id(raw.get("cast_id") or raw.get("id"), "cast_")
+        else:
+            cid = _safe_id(raw, "cast_")
+        if cid in cast_ids and cid not in out:
+            out.append(cid)
+    return out
+
+
+def _entity_prop_ids(entities: dict[str, Any], prop_ids: set[str]) -> list[str]:
+    out: list[str] = []
+    raw_list: list[Any] = []
+    if isinstance(entities.get("prop_state"), list):
+        raw_list = list(entities.get("prop_state") or [])
+    elif isinstance(entities.get("props"), list):
+        raw_list = list(entities.get("props") or [])
+    elif isinstance(entities.get("present"), dict):
+        raw_list = list((entities.get("present") or {}).get("prop_state") or [])
+    for raw in raw_list:
+        if isinstance(raw, dict):
+            pid = _safe_id(raw.get("prop_id") or raw.get("id"), "prop_")
+        else:
+            pid = _safe_id(raw, "prop_")
+        if pid in prop_ids and pid not in out:
+            out.append(pid)
+    return out
+
+
+def _entity_main_location_ids(entities: dict[str, Any], location_ids: set[str]) -> list[str]:
+    """Prefer SA ``main_locations``; fall back to ``locations``."""
+    out: list[str] = []
+    raw_list: list[Any] = []
+    if isinstance(entities.get("main_locations"), list):
+        raw_list = list(entities.get("main_locations") or [])
+    elif isinstance(entities.get("locations"), list):
+        raw_list = list(entities.get("locations") or [])
+    elif entities.get("location"):
+        raw_list = [entities.get("location")]
+    for raw in raw_list:
+        if isinstance(raw, dict):
+            lid = _safe_id(raw.get("location_id") or raw.get("id") or raw.get("main_location_id"), "loc_")
+        else:
+            lid = _safe_id(raw, "loc_")
+        if lid in location_ids and lid not in out:
+            out.append(lid)
+    return out
+
+
+def _prop_nodes(world: dict[str, Any], entities: dict[str, Any]) -> list[PropNode]:
+    enrichment = entities.get("props") or {}
+    nodes: list[PropNode] = []
+    for item in world.get("props") or []:
+        if not isinstance(item, dict):
+            continue
+        raw_id = str(item.get("id") or "")
+        detail = enrichment.get(raw_id) or {}
+        raw_states = detail.get("states") or (item.get("appearance") or {}).get("states") or []
+        states = [
+            EntityState(
+                state_id=_state_machine_id(state, index=index),
+                label=_state_display_name(state) or _state_machine_id(state, index=index),
+                description=str(state.get("appearance") or ""),
+                trigger=str(state.get("operation") or ""),
+            )
+            for index, state in enumerate(raw_states)
+            if isinstance(state, dict)
+        ]
+        nodes.append(
+            PropNode(
+                prop_id=_safe_id(raw_id, "prop_"),
+                name=str(item.get("name") or ""),
+                appearance=states[0].description if states else "",
+                function=str(detail.get("notes") or item.get("function") or ""),
+                states=states,
+            )
+        )
+    return nodes
+
+
+def _dialogue_lines(
+    story: dict[str, Any],
+    grid: dict[int, str],
+    cast_ids: set[str],
+) -> list[DialogueLine]:
+    lines: list[DialogueLine] = []
+    for dialogue_id, span, item in _dialogue_ranges(story):
+        speaker = _safe_id(item.get("cast_id"), "cast_") if item.get("cast_id") else ""
+        lines.append(
+            DialogueLine(
+                dialogue_id=dialogue_id,
+                speaker_id=speaker if speaker in cast_ids else "",
+                text=_grid_text(grid, span),
+                delivery=str(item.get("note") or ""),
+            )
+        )
+    return lines
+
+
+def _speaker_blocked_lines(
+    blocks: Any,
+    *,
+    beat_id: str,
+    cast_ids: set[str],
+    existing_ids: set[str],
+) -> list[DialogueLine]:
+    """Materialize Story Atom speaker-blocked ``dialogue_block`` rows.
+
+    Northstar Stage 3 / SA tip require full spoken lines per speaker on beats
+    (not only story-level excerpt dialogue). Accepts list of dicts or legacy
+    ``"NAME: line"`` strings.
+    """
+    if not isinstance(blocks, list):
+        return []
+    out: list[DialogueLine] = []
+    for index, raw in enumerate(blocks):
+        speaker = ""
+        text = ""
+        delivery = ""
+        if isinstance(raw, str):
+            text = raw.strip()
+            if ":" in text:
+                head, tail = text.split(":", 1)
+                speaker_guess = _safe_id(head.strip(), "cast_")
+                if speaker_guess in cast_ids:
+                    speaker = speaker_guess
+                    text = tail.strip()
+        elif isinstance(raw, dict):
+            text = str(raw.get("line") or raw.get("text") or "").strip()
+            delivery = str(raw.get("direction") or raw.get("note") or "").strip()
+            for key in ("speaker_id", "cast_id", "speaker"):
+                if raw.get(key):
+                    candidate = _safe_id(raw.get(key), "cast_")
+                    if candidate in cast_ids:
+                        speaker = candidate
+                        break
+            if not speaker and raw.get("speaker_name"):
+                # Name-only: leave speaker empty but keep the spoken line.
+                pass
+            cas = raw.get("cast_age_state")
+            if not speaker and isinstance(cas, dict) and cas.get("cast_id"):
+                candidate = _safe_id(cas.get("cast_id"), "cast_")
+                if candidate in cast_ids:
+                    speaker = candidate
+        else:
+            continue
+        if not text:
+            continue
+        dialogue_id = f"dlg_{beat_id}_{index + 1:03d}"
+        serial = 2
+        while dialogue_id in existing_ids:
+            dialogue_id = f"dlg_{beat_id}_{index + 1:03d}_{serial}"
+            serial += 1
+        existing_ids.add(dialogue_id)
+        out.append(
+            DialogueLine(
+                dialogue_id=dialogue_id,
+                speaker_id=speaker,
+                text=text,
+                delivery=delivery,
+            )
+        )
+    return out
+
+
+def _scene_nodes(
+    scenes: list[dict[str, Any]],
+    story: dict[str, Any],
+    events: list[EventNode],
+    *,
+    cast_ids: set[str],
+    location_ids: set[str],
+    prop_ids: set[str],
+    dialogue_ids: set[str],
+    narrative_ids: set[str],
+) -> list[SceneNode]:
+    event_spans = [
+        (
+            _safe_id(item.get("id") or f"evt_{index + 1}", "evt_"),
+            _line_range(item.get("source_excerpt")),
+        )
+        for index, item in enumerate(story.get("key_events") or [])
+        if isinstance(item, dict)
+    ]
+    dialogue_spans = [(dialogue_id, span) for dialogue_id, span, _ in _dialogue_ranges(story)]
+    known_events = {item.event_id for item in events}
+
+    nodes: list[SceneNode] = []
+    ordered = sorted(
+        enumerate(scenes),
+        key=lambda pair: (int(pair[1].get("number") or (pair[0] + 1)), pair[0]),
+    )
+    for position, (_, item) in enumerate(ordered):
+        scene_id = _safe_id(item.get("id") or f"scene_{position + 1}", "scene_")
+        excerpts = item.get("excerpts") or {}
+        scene_span = _line_range(excerpts.get("scene"))
+        entities = item.get("entities") or {}
+        narratives = [
+            _safe_id(value, "nar_") for value in item.get("narrative_edges") or []
+        ]
+        nodes.append(
+            SceneNode(
+                scene_id=scene_id,
+                ordinal=position + 1,
+                number=int(item.get("number") or (position + 1)),
+                title=str(item.get("title") or ""),
+                summary=str(item.get("summary") or ""),
+                event_ids=[
+                    event_id
+                    for event_id, span in event_spans
+                    if event_id in known_events and _overlaps(span, scene_span)
+                ],
+                cast_ids=_entity_cast_ids(entities, cast_ids),
+                location_ids=_entity_main_location_ids(entities, location_ids),
+                prop_ids=_entity_prop_ids(entities, prop_ids),
+                dialogue_ids=[
+                    dialogue_id
+                    for dialogue_id, span in dialogue_spans
+                    if dialogue_id in dialogue_ids and _overlaps(span, scene_span)
+                ],
+                narrative_id=next((value for value in narratives if value in narrative_ids), ""),
+            )
+        )
+    return nodes
+
+
+def translate_stage1(
+    sandbox_dir: Path | str,
+    *,
+    project_name: str,
+    project_id: str,
+    scope: str = "film",
+    creative_freedom: str = "balanced",
+    media_style: str = "",
+    media_style_prefix: str = "",
+    existing_graph: NarrativeGraphV5 | None = None,
+) -> NarrativeGraphV5:
+    """Translate stage-1 sandbox output into a validated graph-v5 checkpoint.
+
+    When ``existing_graph`` is provided the project node (gates, approvals,
+    hashes, config) and non-empty source set are preserved and only the
+    authored stage-1 nodes are replaced; downstream beats/frames/clips/pages
+    are reset because re-authored scenes invalidate them.
+    """
+    sandbox = Path(sandbox_dir)
+    world = load_world(sandbox)
+    story = load_story(sandbox)
+    entities = load_entities(sandbox)
+    scenes = load_scenes(sandbox)
+    grid = load_source_grid(sandbox)
+
+    events = _event_nodes(story)
+    world_node = _world_node(world)
+    story_node = _story_node(story, events)
+    cast_nodes, age_nodes = _cast_and_age_nodes(world, entities)
+    location_nodes, sublocation_nodes = _location_nodes(world, entities)
+    prop_nodes = _prop_nodes(world, entities)
+    cast_ids = {item.cast_id for item in cast_nodes}
+    dialogue = _dialogue_lines(story, grid, cast_ids)
+    scene_nodes = _scene_nodes(
+        scenes,
+        story,
+        events,
+        cast_ids=cast_ids,
+        location_ids={item.location_id for item in location_nodes},
+        prop_ids={item.prop_id for item in prop_nodes},
+        dialogue_ids={item.dialogue_id for item in dialogue},
+        narrative_ids={item.narrative_id for item in story_node.narratives},
+    )
+
+    if existing_graph is not None:
+        project = existing_graph.project
+        revision = existing_graph.revision
+        sources = list(existing_graph.sources) or _source_references(sandbox)
+    else:
+        project = ProjectNode(
+            project_id=project_id,
+            title=project_name,
+            pipeline_engine=PIPELINE_ENGINE,
+            pipeline_spec_version=PIPELINE_SPEC_VERSION,
+            scope=scope,  # type: ignore[arg-type]
+            creativity=creative_freedom,  # type: ignore[arg-type]
+            media_style=media_style,
+            media_style_prefix=media_style_prefix,
+        )
+        revision = 1
+        sources = _source_references(sandbox)
+
+    graph = NarrativeGraphV5(
+        revision=revision,
+        project=project,
+        sources=sources,
+        story=story_node,
+        events=events,
+        world=world_node,
+        cast=cast_nodes,
+        ages=age_nodes,
+        locations=location_nodes,
+        sublocations=sublocation_nodes,
+        props=prop_nodes,
+        dialogue=dialogue,
+        scenes=scene_nodes,
+    )
+    validated = NarrativeGraphV5.model_validate(graph.model_dump(mode="json"))
+    return stamp_content_hash(validated)
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: beats plus deterministic review frame slots (degraded spatial semantics)
+# ---------------------------------------------------------------------------
+
+
+def _degraded_locations(
+    graph: NarrativeGraphV5,
+) -> tuple[list[LocationNode], dict[str, SpatialConstructRef]]:
+    """Mirror the runner's description-fallback location shape."""
+    refs: dict[str, SpatialConstructRef] = {}
+    locations: list[LocationNode] = []
+    for location in graph.locations:
+        failed_ref = location.spatial_construct.model_copy(
+            update={
+                "construct_id": f"degraded:{location.location_id}",
+                "construct_hash": "",
+                "canonical_path": "",
+                "status": "failed",
+            }
+        )
+        refs[location.location_id] = failed_ref
+        locations.append(
+            location.model_copy(
+                update={
+                    "spatial": LocationSpatialSpec(
+                        navigable_areas=["description_backed_unsolved"],
+                        build_source="",
+                    ),
+                    "spatial_construct": failed_ref,
+                    "camera_views": build_descriptive_views(
+                        location.location_id,
+                        label=location.name or location.location_id,
+                        description=location.description,
+                    ),
+                }
+            )
+        )
+    return locations, refs
+
+
+def _frame_visibility(
+    shot: dict[str, Any],
+    *,
+    cast_ids: set[str],
+    prop_ids: set[str],
+) -> tuple[list[FrameCastBlocking], list[FramePropBlocking], list[EntityStateBinding]]:
+    """Parse Story Atom visible / entities_visible / props_visible into graph fields."""
+    cast_blocking: list[FrameCastBlocking] = []
+    prop_blocking: list[FramePropBlocking] = []
+    bindings: list[EntityStateBinding] = []
+    seen_cast: set[str] = set()
+    seen_prop: set[str] = set()
+
+    def _add_cast(entry: dict[str, Any]) -> None:
+        raw_id = str(entry.get("cast_id") or entry.get("prop_id") or "").strip()
+        as_cast = _safe_id(raw_id, "cast_") if raw_id else ""
+        as_prop = _safe_id(raw_id, "prop_") if raw_id else ""
+        # Mis-tagged props sometimes appear under entities_visible with cast_id=prop_*.
+        if as_prop in prop_ids and as_cast not in cast_ids:
+            _add_prop(
+                {
+                    "prop_id": as_prop,
+                    "state_id": entry.get("state_id") or "",
+                    "note": entry.get("appearance_note") or entry.get("action") or "",
+                }
+            )
+            return
+        if as_cast not in cast_ids or as_cast in seen_cast:
+            return
+        seen_cast.add(as_cast)
+        position = entry.get("position") if isinstance(entry.get("position"), dict) else {}
+        interaction = (
+            entry.get("interaction_with")
+            if isinstance(entry.get("interaction_with"), dict)
+            else {}
+        )
+        age_id = str(entry.get("age_id") or "").strip()
+        state_id = str(entry.get("state_id") or "state").strip() or "state"
+        cast_blocking.append(
+            FrameCastBlocking(
+                cast_id=as_cast,
+                age_id=age_id,
+                state_id=state_id,
+                action=str(entry.get("action") or "").strip(),
+                ground_depth=str(position.get("ground_depth") or "").strip(),
+                facing=str(position.get("facing") or "").strip(),
+                pose=str(position.get("pose") or "").strip(),
+                appearance_note=str(entry.get("appearance_note") or "").strip(),
+                interaction_with={
+                    str(key): value for key, value in interaction.items() if value not in (None, "")
+                },
+            )
+        )
+        bindings.append(
+            EntityStateBinding(entity_id=as_cast, state_id=state_id, age_id=age_id)
+        )
+
+    def _add_prop(entry: dict[str, Any]) -> None:
+        raw_id = str(entry.get("prop_id") or entry.get("id") or "").strip()
+        as_prop = _safe_id(raw_id, "prop_") if raw_id else ""
+        if as_prop not in prop_ids or as_prop in seen_prop:
+            return
+        seen_prop.add(as_prop)
+        state_id = str(entry.get("state_id") or "state").strip() or "state"
+        prop_blocking.append(
+            FramePropBlocking(
+                prop_id=as_prop,
+                state_id=state_id,
+                note=str(entry.get("note") or "").strip(),
+            )
+        )
+        bindings.append(EntityStateBinding(entity_id=as_prop, state_id=state_id))
+
+    raw_visible = shot.get("visible") if isinstance(shot.get("visible"), dict) else {}
+    for entry in raw_visible.get("cast_age_state") or []:
+        if isinstance(entry, dict):
+            _add_cast(entry)
+    for entry in raw_visible.get("prop_state") or []:
+        if isinstance(entry, dict):
+            _add_prop(entry)
+    for entry in shot.get("entities_visible") or []:
+        if isinstance(entry, dict):
+            _add_cast(entry)
+        elif isinstance(entry, str) and entry.strip():
+            _add_cast({"cast_id": entry})
+    for entry in shot.get("props_visible") or []:
+        if isinstance(entry, dict):
+            _add_prop(entry)
+        elif isinstance(entry, str) and entry.strip():
+            _add_prop({"prop_id": entry})
+
+    return cast_blocking, prop_blocking, bindings
+
+
+def translate_stage3(
+    sandbox_dir: Path | str,
+    graph: NarrativeGraphV5,
+    *,
+    include_frame_descriptions: bool = False,
+) -> NarrativeGraphV5:
+    """Add Story Atom beats and, for the Stage 4 call, authored frame records.
+
+    Story-atom authors no SpatialLang acts, so every translated beat carries
+    ``act.status='failed'`` (descriptive act), and the spatial world is marked
+    ``failed`` with descriptive location views. Stage 3 produces beats and
+    dialogue only. When ``include_frame_descriptions`` is true (stage 4), one
+    graph frame is created for every Story Atom ``graph/frames.json`` record.
+    No camera slots, fallbacks, alternates, or frame-count normalization are
+    introduced.
+    """
+    sandbox = Path(sandbox_dir)
+    by_scene = load_beats(sandbox)
+    raw_frames = load_frames(sandbox) if include_frame_descriptions else []
+    story = load_story(sandbox)
+
+    cast_ids = {item.cast_id for item in graph.cast}
+    prop_ids = {item.prop_id for item in graph.props}
+    location_ids = {item.location_id for item in graph.locations}
+    dialogue_ids = {item.dialogue_id for item in graph.dialogue}
+    dialogue_spans = [(dialogue_id, span) for dialogue_id, span, _ in _dialogue_ranges(story)]
+    extra_dialogue: list[DialogueLine] = []
+
+    scene_order = {item.scene_id: item.ordinal for item in graph.scenes}
+    beats: list[BeatNode] = []
+    frames: list[FrameNode] = []
+
+    for raw_scene_id in sorted(by_scene, key=lambda key: scene_order.get(_safe_id(key, "scene_"), 10**6)):
+        scene_id = _safe_id(raw_scene_id, "scene_")
+        if scene_id not in scene_order:
+            continue
+        scene = next(item for item in graph.scenes if item.scene_id == scene_id)
+        doc = by_scene.get(raw_scene_id) or {}
+        raw_beats = [item for item in doc.get("beats") or [] if isinstance(item, dict)]
+        ordered = sorted(
+            enumerate(raw_beats),
+            key=lambda pair: (int(pair[1].get("order") or (pair[0] + 1)), pair[0]),
+        )
+        seen_beat_ids = {item.beat_id for item in beats}
+        for position, (_, item) in enumerate(ordered):
+            ordinal = int(item.get("order") or (position + 1))
+            raw_beat_id = str(item.get("id") or f"beat_{ordinal}")
+            beat_id = f"beat_{scene_id}_{ordinal:02d}"
+            serial = 2
+            while beat_id in seen_beat_ids:
+                beat_id = f"beat_{scene_id}_{ordinal:02d}_{serial}"
+                serial += 1
+            seen_beat_ids.add(beat_id)
+            events = [entry for entry in item.get("events") or [] if isinstance(entry, dict)]
+
+            cast_states: dict[str, EntityStateBinding] = {}
+            prop_states: dict[str, EntityStateBinding] = {}
+            beat_dialogue: list[str] = []
+
+            def _ingest_present(present: Any) -> None:
+                if not isinstance(present, dict):
+                    return
+                raw_entity = str(
+                    present.get("cast_id")
+                    or (present.get("cast_age_state") or {}).get("cast_id")
+                    or present.get("prop_id")
+                    or (present.get("prop_state") or {}).get("prop_id")
+                    or ""
+                )
+                cas = present.get("cast_age_state") if isinstance(present.get("cast_age_state"), dict) else {}
+                prop_state = present.get("prop_state") if isinstance(present.get("prop_state"), dict) else {}
+                state_id = str(
+                    present.get("state_id")
+                    or cas.get("state_id")
+                    or prop_state.get("state_id")
+                    or "state"
+                ).strip() or "state"
+                as_cast = _safe_id(raw_entity, "cast_")
+                as_prop = _safe_id(raw_entity, "prop_")
+                if as_cast in cast_ids and as_cast not in cast_states:
+                    age_id = str(
+                        present.get("age_id")
+                        or cas.get("age_id")
+                        or ""
+                    ).strip()
+                    cast_states[as_cast] = EntityStateBinding(
+                        entity_id=as_cast,
+                        state_id=state_id,
+                        age_id=age_id,
+                    )
+                elif as_prop in prop_ids and as_prop not in prop_states:
+                    prop_states[as_prop] = EntityStateBinding(
+                        entity_id=as_prop, state_id=state_id
+                    )
+
+            def _ingest_entity_bag(bag: Any) -> None:
+                if isinstance(bag, list):
+                    for present in bag:
+                        _ingest_present(present)
+                    return
+                if not isinstance(bag, dict):
+                    return
+                # Nested SA form: entities.present.{cast_age_state,prop_state}
+                present = bag.get("present") if "present" in bag else bag
+                if isinstance(present, list):
+                    for entry in present:
+                        _ingest_present(entry)
+                    return
+                if not isinstance(present, dict):
+                    return
+                for key in ("cast_age_state", "prop_state", "cast", "props"):
+                    for entry in present.get(key) or []:
+                        if isinstance(entry, dict):
+                            if key == "cast_age_state" and "cast_id" not in entry:
+                                continue
+                            if key == "prop_state" and "prop_id" not in entry and "cast_id" not in entry:
+                                entry = {**entry, "prop_id": entry.get("id")}
+                            _ingest_present(entry)
+                        elif isinstance(entry, str):
+                            _ingest_present({"cast_id": entry} if key in {"cast", "cast_age_state"} else {"prop_id": entry})
+
+            for event in events:
+                _ingest_entity_bag(event.get("entities") or {})
+                for span in ((event.get("edges") or {}).get("dialogue") or []):
+                    line_span = _line_range(span)
+                    for dialogue_id, known_span in dialogue_spans:
+                        if (
+                            dialogue_id in dialogue_ids
+                            and dialogue_id not in beat_dialogue
+                            and _overlaps(line_span, known_span)
+                        ):
+                            beat_dialogue.append(dialogue_id)
+                # Prefer event-level speaker-blocked blocks when present.
+                for line in _speaker_blocked_lines(
+                    event.get("dialogue_block"),
+                    beat_id=beat_id,
+                    cast_ids=cast_ids,
+                    existing_ids=dialogue_ids,
+                ):
+                    extra_dialogue.append(line)
+                    beat_dialogue.append(line.dialogue_id)
+            # Beat-level blocks (SA may roll up empty event blocks here).
+            for line in _speaker_blocked_lines(
+                item.get("dialogue_block"),
+                beat_id=beat_id,
+                cast_ids=cast_ids,
+                existing_ids=dialogue_ids,
+            ):
+                if line.dialogue_id not in beat_dialogue:
+                    extra_dialogue.append(line)
+                    beat_dialogue.append(line.dialogue_id)
+
+            # SA tip: main_location_id is preferred; location_id is legacy alias.
+            location_id = _safe_id(
+                item.get("main_location_id") or item.get("location_id"), "loc_"
+            )
+            if location_id not in location_ids:
+                location_id = scene.location_ids[0] if scene.location_ids else ""
+            # Event space pointer: first event with exterior/interior sub_location.
+            sublocation_id = ""
+            for event in events:
+                sublocation_id = _event_space_sublocation(event)
+                if sublocation_id:
+                    break
+
+            descriptions = [
+                str(event.get("description") or "") for event in events
+            ]
+            entity_ids = [*cast_states, *prop_states]
+            shot_frames = [
+                frame
+                for frame in raw_frames
+                if str(frame.get("parent_scene_id") or "") == raw_scene_id
+                and str(frame.get("parent_beat_id") or "") == raw_beat_id
+            ]
+            beat_frames: list[FrameNode] = []
+            if include_frame_descriptions:
+                for frame_index, shot in enumerate(shot_frames, start=1):
+                    raw_frame_id = str(
+                        shot.get("id")
+                        or shot.get("event_id")
+                        or f"{raw_beat_id}_{frame_index:03d}"
+                    )
+                    raw_event_id = str(shot.get("event_id") or "")
+                    frame_id = _safe_id(f"frame_{beat_id}_{raw_frame_id}", "frame_")
+
+                    cast_blocking, prop_blocking, bound_from_shot = _frame_visibility(
+                        shot, cast_ids=cast_ids, prop_ids=prop_ids
+                    )
+                    visible_ids = [item.cast_id for item in cast_blocking] + [
+                        item.prop_id for item in prop_blocking
+                    ]
+                    if not visible_ids:
+                        visible_ids = list(entity_ids)
+                    bound_by_entity = {
+                        binding.entity_id: binding
+                        for binding in [*cast_states.values(), *prop_states.values()]
+                    }
+                    for binding in bound_from_shot:
+                        bound_by_entity[binding.entity_id] = binding
+                    bound_states = [
+                        bound_by_entity[entity_id]
+                        for entity_id in visible_ids
+                        if entity_id in bound_by_entity
+                    ]
+                    assigned = shot.get("assigned_by_beat")
+                    shot_location = (
+                        str(assigned.get("main_location_id") or "")
+                        if isinstance(assigned, dict)
+                        else ""
+                    )
+                    frame_location_id = (
+                        shot_location if shot_location in location_ids else location_id
+                    )
+                    frame_sublocation_id = sublocation_id
+                    if isinstance(assigned, dict):
+                        for zone in ("interior", "exterior"):
+                            zone_payload = assigned.get(zone)
+                            if not isinstance(zone_payload, dict):
+                                continue
+                            sub = zone_payload.get("sub_location") or zone_payload.get(
+                                "sub_locations"
+                            )
+                            if isinstance(sub, list) and sub:
+                                sub = sub[0]
+                            if isinstance(sub, dict) and sub.get("id"):
+                                frame_sublocation_id = _safe_id(sub.get("id"), "subloc_")
+                                break
+                            if isinstance(sub, str) and sub.strip():
+                                frame_sublocation_id = _safe_id(sub, "subloc_")
+                                break
+                    cam_raw = shot.get("camera") if isinstance(shot.get("camera"), dict) else {}
+                    # Story Atom first-class edge: camera_facing_direction selects
+                    # one of six sublocation directional view PNGs for the frame.
+                    cfd = (
+                        shot.get("camera_facing_direction")
+                        if isinstance(shot.get("camera_facing_direction"), dict)
+                        else {}
+                    )
+                    if not cfd and isinstance(shot.get("edges"), dict):
+                        maybe = shot["edges"].get("camera_facing_direction")
+                        if isinstance(maybe, dict):
+                            cfd = maybe
+                    if not cfd and isinstance(cam_raw.get("sublocation_view"), dict):
+                        sub_view = cam_raw["sublocation_view"]
+                        cfd = {
+                            "direction": cam_raw.get("facing_direction")
+                            or str(sub_view.get("field") or "")
+                            .removesuffix("_view")
+                            .replace("_", ""),
+                            "view": sub_view.get("field") or "",
+                            "description": sub_view.get("description") or "",
+                        }
+                    facing_direction = str(
+                        cfd.get("direction") or cam_raw.get("facing_direction") or ""
+                    ).strip().lower()
+                    facing_view = str(cfd.get("view") or "").strip().lower()
+                    if not facing_view and facing_direction:
+                        facing_view = f"{facing_direction}_view"
+                    if facing_view.endswith("_view") and not facing_direction:
+                        facing_direction = facing_view[: -len("_view")]
+                    # Normalize short compass tokens to six-dir names.
+                    _facing_aliases = {
+                        "nw": "northwest",
+                        "n": "north",
+                        "ne": "northeast",
+                        "se": "southeast",
+                        "s": "south",
+                        "sw": "southwest",
+                        "w": "northwest",
+                        "west": "northwest",
+                        "e": "northeast",
+                        "east": "northeast",
+                    }
+                    facing_direction = _facing_aliases.get(
+                        facing_direction, facing_direction
+                    )
+                    if facing_view in {"west_view", "east_view"}:
+                        facing_direction = (
+                            "northwest" if facing_view == "west_view" else "northeast"
+                        )
+                        facing_view = f"{facing_direction}_view"
+                    authored_camera = FrameAuthoredCamera(
+                        angle=str(cam_raw.get("angle") or "").strip(),
+                        focus=str(cam_raw.get("focus") or "").strip(),
+                        focal_length=str(cam_raw.get("focal_length") or "").strip(),
+                        facing_direction=facing_direction,
+                        facing_view=facing_view,
+                        facing_description=str(cfd.get("description") or "").strip(),
+                    )
+                    # Prefer SA edge sub_location id when present on the facing edge.
+                    cfd_sub = cfd.get("sub_location") if isinstance(cfd.get("sub_location"), dict) else {}
+                    if cfd_sub.get("id"):
+                        frame_sublocation_id = _safe_id(cfd_sub.get("id"), "subloc_")
+                    beat_frames.append(
+                        FrameNode(
+                            frame_id=frame_id,
+                            beat_id=beat_id,
+                            scene_id=scene_id,
+                            camera_ordinal=None,
+                            camera=None,
+                            source_frame_id=raw_frame_id,
+                            source_event_id=raw_event_id,
+                            source_ordinal=frame_index,
+                            location_id=frame_location_id,
+                            sublocation_id=frame_sublocation_id,
+                            visible_entity_ids=list(dict.fromkeys(visible_ids)),
+                            bound_states=bound_states,
+                            authored_camera=authored_camera,
+                            cast_blocking=cast_blocking,
+                            prop_blocking=prop_blocking,
+                            time_of_day_note=str(
+                                shot.get("time_of_day") or item.get("time_of_day") or ""
+                            ).strip(),
+                            image_prompt=str(shot.get("shot_description") or "").strip(),
+                        )
+                    )
+            frames.extend(beat_frames)
+
+            beats.append(
+                BeatNode(
+                    beat_id=beat_id,
+                    scene_id=scene_id,
+                    ordinal=ordinal,
+                    location_id=location_id,
+                    sublocation_id=sublocation_id,
+                    time_of_day=_time_of_day(item.get("time_of_day")),  # type: ignore[arg-type]
+                    initial_action=descriptions[0] if descriptions else "",
+                    resolving_action=descriptions[-1] if descriptions else "",
+                    dialogue_ids=beat_dialogue,
+                    cast_states=list(cast_states.values()),
+                    prop_states=list(prop_states.values()),
+                    act=ActRef(status="failed"),
+                    timeline_slot=TimelineSlot(
+                        frame_ids=[beat_frames[0].frame_id] if beat_frames else []
+                    ),
+                )
+            )
+
+    # Frame continuity follows authored Story Atom order. This is a reference
+    # relationship only; it does not create or select a camera plan.
+    if frames:
+        frames = [
+            frame.model_copy(
+                update={
+                    "previous_frame_id": frames[index - 1].frame_id
+                    if index > 0
+                    else ""
+                }
+            )
+            for index, frame in enumerate(frames)
+        ]
+
+    # Preserve a Phase-2 native Spatial BUILD when the wire already solved it.
+    # Story Atom authors no acts, so beat.act stays failed until a later Act
+    # repair pass, but location constructs and camera-view slots must survive.
+    if graph.spatial_world.status == "built" and graph.spatial_world.construct_ref_map:
+        locations = list(graph.locations)
+        spatial_world = graph.spatial_world
+    else:
+        locations, refs = _degraded_locations(graph)
+        spatial_world = SpatialWorldNode(construct_ref_map=refs, status="failed")
+    # Ensure beat sublocation_ids resolve (SA event space pointers).
+    known_sub = {item.location_id for item in graph.sublocations}
+    extra_subs: list[SubLocationNode] = []
+    for beat in beats:
+        sid = str(beat.sublocation_id or "").strip()
+        if sid and sid not in known_sub and beat.location_id:
+            extra_subs.append(
+                SubLocationNode(
+                    location_id=sid,
+                    parent_location_id=beat.location_id,
+                    name=sid,
+                    description="storyatom event space pointer",
+                )
+            )
+            known_sub.add(sid)
+    dialogue = list(graph.dialogue) + extra_dialogue
+    updated = graph.model_copy(
+        update={
+            "locations": locations,
+            "sublocations": list(graph.sublocations) + extra_subs,
+            "spatial_world": spatial_world,
+            "beats": beats,
+            "frames": frames,
+            "dialogue": dialogue,
+            "video_clips": [],
+            "pages": [],
+            "dirty": [],
+        }
+    )
+    validated = NarrativeGraphV5.model_validate(updated.model_dump(mode="json"))
+    return stamp_content_hash(validated)
+
+
+def translate_stage4(sandbox_dir: Path | str, graph: NarrativeGraphV5) -> NarrativeGraphV5:
+    """Apply Story Atom phase-6 frame descriptions to the approved beat graph.
+
+    Stage 4 uses the same graph translation shape as stage 3, but is called
+    only after the script/beat approval gate. The sandbox already contains
+    the phase-5 beat checkpoint, while ``graph/frames.json`` is the new
+    phase-6 output being harvested here.
+    """
+    return translate_stage3(sandbox_dir, graph, include_frame_descriptions=True)
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+
+def write_graph(project_dir: Path | str, graph: NarrativeGraphV5) -> Path:
+    """Atomically write ``graph/narrative_graph.v5.json`` (tmp + replace)."""
+    graph_path = Path(project_dir) / "graph" / "narrative_graph.v5.json"
+    graph_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(
+        dir=str(graph_path.parent), suffix=".tmp", prefix="graph_v5_"
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(graph.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp_path, graph_path)
+    except BaseException:
+        Path(tmp_path).unlink(missing_ok=True)
+        raise
+    return graph_path
+
+
+def write_spatial_degraded_report(
+    project_dir: Path | str,
+    graph: NarrativeGraphV5,
+    *,
+    failed_at: str = "storyatom_stage3",
+) -> Path:
+    """Record the documented degraded-spatial handoff for evidence checks."""
+    diagnostic = (
+        "story-atom beats carry no SpatialLang acts; "
+        "descriptive fallback until the wire act compiler runs"
+    )
+    report = {
+        "schemaVersion": 1,
+        "mode": "description_fallback",
+        "errorType": "StoryAtomDescriptiveActs",
+        "diagnosticSha256": hashlib.sha256(diagnostic.encode("utf-8")).hexdigest(),
+        "locationIds": [item.location_id for item in graph.locations],
+        "continued": True,
+        "failedAt": failed_at,
+        "generatedAt": _utc_now(),
+    }
+    report_path = Path(project_dir) / "reports" / "spatial_degraded.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report_path
+
+
+__all__ = [
+    "load_beats",
+    "load_entities",
+    "load_frames",
+    "load_intake_manifest",
+    "load_scenes",
+    "load_source_grid",
+    "load_status",
+    "load_story",
+    "load_world",
+    "translate_stage1",
+    "translate_stage3",
+    "translate_stage4",
+    "write_graph",
+    "write_spatial_degraded_report",
+]

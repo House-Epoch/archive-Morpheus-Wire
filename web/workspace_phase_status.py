@@ -10,11 +10,6 @@ from typing import Any
 from web.workspace_graph_v5 import direct_script_status, load_graph_v5
 
 from pipeline.frame_contract import frame_is_ready
-from pipeline.phase6_transitions import (
-    required_transition_pair_ids,
-    transition_record_by_pair,
-    transition_record_is_tracked,
-)
 from web.workspace_entities import (
     _completed_reference_entity_count,
     _expected_reference_entity_count,
@@ -86,31 +81,20 @@ def pipeline_artifact_progress(
         if clip_rel or str(video_path_declared or "").strip():
             clip_count += 1
 
-    frame_ids = [
-        str(frame.get("frameId") or "").strip()
-        for frame in manifest_frames
-        if str(frame.get("frameId") or "").strip()
-    ]
-    transition_pair_ids = required_transition_pair_ids(frame_ids)
-    transition_records_by_pair = transition_record_by_pair(project_dir) if transition_pair_ids else {}
-    transition_count = sum(
-        1
-        for pair_id in transition_pair_ids
-        if transition_record_is_tracked(transition_records_by_pair.get(pair_id))
-    )
-    expected_transition_count = len(transition_pair_ids)
-
+    # Legacy phase6 transition tracking is retired with the manifest lineage;
+    # the graph-v5 clip plan carries no separate transition ledger. Keys stay
+    # for read-model compatibility with zeroed/neutral values.
     return {
         "expectedFrameCount": expected_frame_count,
         "composedFrameCount": composed_frame_count,
         "clipCount": clip_count,
-        "expectedTransitionCount": expected_transition_count,
-        "transitionCount": transition_count,
+        "expectedTransitionCount": 0,
+        "transitionCount": 0,
         "hasAnyComposedFrames": composed_frame_count > 0,
         "hasAnyClips": clip_count > 0,
         "allComposedFramesReady": expected_frame_count > 0 and composed_frame_count >= expected_frame_count,
         "allClipsReady": expected_frame_count > 0 and clip_count >= expected_frame_count,
-        "allTransitionsTracked": expected_transition_count == 0 or transition_count >= expected_transition_count,
+        "allTransitionsTracked": True,
     }
 
 
@@ -159,6 +143,7 @@ CHECKPOINT_PROGRESS = {
     "reference_review": 58,
     "script_review": 66,
     "timeline_review": 75,
+    "video_review": 92,
     "complete": 100,
 }
 
@@ -1058,11 +1043,17 @@ def _status_from_phase_files(
 ) -> tuple[str, int]:
     # Direct v0.2.1 ensemble projects derive status from the graph-v5 gate
     # ladder; the legacy REP-artifact engine below never applies to them.
-    from web.workspace_progress_v5 import ensemble_phase_status
+    from web.workspace_progress_v5 import ensemble_phase_status, ensemble_renders_video
 
     v5_state = load_workspace_state(project_dir)
+    onboarding_cfg = load_json(project_dir / "source_files" / "onboarding_config.json", {})
+    has_submitted_concept = bool(str(onboarding_cfg.get("conceptSubmittedAt") or "").strip())
+    graph_v5 = load_graph_v5(project_dir)
     v5_status = ensemble_phase_status(
-        load_graph_v5(project_dir), v5_state.get("approvals") or {}
+        graph_v5,
+        v5_state.get("approvals") or {},
+        concept_submitted=has_submitted_concept,
+        renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
     )
     if v5_status is not None:
         return v5_status
@@ -1091,8 +1082,6 @@ def _status_from_phase_files(
     phase_2_complete = bool(completion_state.get(2))
     phase_3_complete = bool(completion_state.get(3))
     pre_assets_approved = bool(approvals.get("preAssetsApprovedAt") or approvals.get("referencesApprovedAt"))
-    onboarding_cfg = load_json(project_dir / "source_files" / "onboarding_config.json", {})
-    has_submitted_concept = bool(str(onboarding_cfg.get("conceptSubmittedAt") or "").strip())
     phase_1_started = (manifest.get("phases") or {}).get("phase_1", {}).get("status") in {
         "running",
         "in_progress",
@@ -1137,7 +1126,7 @@ _PIPELINE_BLOCKED_PHASE_LABELS = {
     2: "Spatial Scene Plan",
     3: "Spatial Scene Graph",
     4: "Entity References",
-    5: "Spatial Camera Frames",
+    5: "Story Atom Frame Images",
     6: "Film Render",
     7: "Film Export",
 }

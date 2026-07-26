@@ -169,22 +169,28 @@ def test_build_storyboard_frames_projects_timeline_status_and_shot_type(tmp_path
 
     storyboard = workspace_timeline._build_storyboard_frames(tmp_path, manifest)
 
-    assert storyboard == [
-        {
-            "id": "f_001",
-            "sceneId": "scene_1",
-            "sequence": 1,
-            "description": "A rooftop signal blinks.",
-                "shotType": "Close-Up",
-                "imageUrl": storyboard[0]["imageUrl"],
-                "thumbnailUrl": storyboard[0]["thumbnailUrl"],
-                "status": "approved",
-        }
-    ]
+    assert storyboard[0] == {
+        "id": "f_001",
+        "sceneId": "scene_1",
+        "sequence": 1,
+        "description": "A rooftop signal blinks.",
+        "prompt": "close-up | signal light",
+        "shotDescription": "close-up | signal light",
+        "beatId": "scene_1",
+        "locationId": "",
+        "sublocationId": "",
+        "castIds": [],
+        "propIds": [],
+        "dialogueIds": [],
+        "shotType": "Frame",
+        "imageUrl": storyboard[0]["imageUrl"],
+        "thumbnailUrl": storyboard[0]["thumbnailUrl"],
+        "status": "approved",
+    }
     assert storyboard[0]["imageUrl"].startswith(f"/api/projects/{tmp_path.name}/file/frames/composed/f_001.png?v=")
 
 
-def test_six_frames_group_by_semantic_beat_and_persist_one_hero(tmp_path):
+def test_authored_frames_group_by_semantic_beat_and_persist_one_hero(tmp_path):
     frames = {}
     for index in range(1, 7):
         frame_id = f"f_{index:03d}"
@@ -210,7 +216,7 @@ def test_six_frames_group_by_semantic_beat_and_persist_one_hero(tmp_path):
     beat_sets = workspace_timeline._build_beat_frame_sets(timeline)
 
     assert [frame["beatId"] for frame in timeline] == ["beat_1"] * 6
-    assert [frame["cameraOrdinal"] for frame in timeline] == [1, 2, 3, 4, 5, 6]
+    assert [frame["cameraOrdinal"] for frame in timeline] == [0, 0, 0, 0, 0, 0]
     assert [frame["id"] for frame in timeline if frame["isHero"]] == ["f_004"]
     assert beat_sets == [
         {

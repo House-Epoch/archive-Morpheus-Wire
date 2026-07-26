@@ -53,7 +53,6 @@ from web import sidecar_ui_jobs as _sidecar_ui_jobs
 from web import sidecar_video_preflight as _sidecar_video_preflight
 from web import sidecar_worker_runtime as _sidecar_worker_runtime
 from web import sidecar_worker_payloads as _sidecar_worker_payloads
-from pipeline.orchestrator import ORCHESTRATOR_PATH
 from pipeline.ensemble.spec import uses_ensemble_engine
 from pipeline.runtime.processes import isolated_process_kwargs
 from pipeline.kernel.workflow_ledger import (
@@ -107,6 +106,7 @@ from web.workspace_api import (
     pipeline_artifact_progress,
     rewind_manifest_phases,
     attach_entity_image,
+    attach_entity_state_image,
     patch_graph_node,
     is_phase_artifact_complete,
     phase_completion_state,
@@ -172,6 +172,7 @@ from web.routes.observability import (
     ObservabilityRouteDependencies,
     create_observability_router,
 )
+from web.routes.output import OutputRouteDependencies, create_output_router
 from web.routes.media_spend import (
     MediaSpendRouteDependencies,
     create_media_spend_router,
@@ -371,6 +372,10 @@ def _parse_allowed_origins() -> list[str]:
             "http://localhost:4173",
             "http://127.0.0.1:4173",
             "http://host.docker.internal:3000",
+            # Keep production fallbacks aligned with gateway_app.py so the
+            # two services never diverge if the sidecar is ever exposed.
+            "https://app.morpheuswire.io",
+            "https://web-production-8fa2c.up.railway.app",
         ]
     public_domain = str(os.getenv("RAILWAY_PUBLIC_DOMAIN") or "").strip().rstrip("/")
     if public_domain:
@@ -416,7 +421,7 @@ async def _ensure_project_dir_async(project_id: str) -> Path:
     if project_dir.exists():
         return project_dir
 
-    persistence = get_persistence_bundle(http_client)
+    persistence = get_persistence_bundle(supabase_http_client)
     if persistence is not None:
         row = await persistence.projects.fetch_project(normalized)
         if row is not None:
@@ -471,7 +476,7 @@ def _extract_project_id_from_path(path: str) -> str | None:
 def _queue_execution_enabled() -> bool:
     if LOCAL_PIPELINE_EXECUTION:
         return False
-    return get_pipeline_jobs_persistence(http_client) is not None
+    return get_pipeline_jobs_persistence(supabase_http_client) is not None
 
 
 def _service_build_revision() -> str:
@@ -561,11 +566,42 @@ sentinel = (
 )
 agent_mgr = AgentProcessManager(app_dir=APP_DIR, default_model=DEFAULT_REASONING_MODEL, log=log)
 http_client: httpx.AsyncClient | None = None  # initialized in lifespan
+
+
+def _sb_pool_int(name: str, default: int) -> int:
+    try:
+        value = int(str(os.getenv(name) or "").strip() or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _sb_pool_float(name: str, default: float) -> float:
+    try:
+        value = float(str(os.getenv(name) or "").strip() or default)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+# Same env knobs as persistence/client.py so ops tunes one set of names.
+_SUPABASE_MAX_CONNECTIONS = _sb_pool_int("SUPABASE_HTTP_MAX_CONNECTIONS", 100)
+_SUPABASE_MAX_KEEPALIVE = _sb_pool_int("SUPABASE_HTTP_MAX_KEEPALIVE", 20)
+_SUPABASE_POOL_ACQUIRE_TIMEOUT = _sb_pool_float("SUPABASE_HTTP_POOL_TIMEOUT", 15.0)
+
+# Supabase persistence gets its OWN client, never the handler client above.
+# Sharing one pool between 300s Replicate/xAI media transfers and short DB
+# reads lets a media storm starve every queue/status read queued behind it.
+# That starvation surfaced live on railway-dev 2026-07-24 as httpcore
+# PoolTimeout -> "Workspace fetch timed out after 75s" and 500s across
+# /bridge/*, with /healthz on the same pod timing out too.
+supabase_http_client: httpx.AsyncClient | None = None  # initialized in lifespan
 ui_pipeline_jobs: dict[str, dict[str, Any]] = {}
 _scheduled_job_sync_tasks: set[asyncio.Task[Any]] = set()
 _video_preflight_repair_tasks: set[asyncio.Task[Any]] = set()
 _queue_prelaunch_tasks: set[asyncio.Task[Any]] = set()
 _catchup_last_run: dict[str, tuple[float, str]] = {}
+_CATCHUP_DEBOUNCE_SECONDS = _sb_pool_float("MORPHEUSWIRE_CATCHUP_DEBOUNCE_SECONDS", 5.0)
 _video_preflight_repair_cooldown: dict[str, float] = {}
 server_loop: asyncio.AbstractEventLoop | None = None
 project_asset_revision = 0
@@ -592,7 +628,7 @@ _replicate_runtime_deps = _sidecar_replicate_runtime.SidecarReplicateRuntimeDepe
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global http_client, server_loop
+    global http_client, supabase_http_client, server_loop
     # Never timeout=None: a black-holed connection must fail the coroutine, not
     # hang it forever. connect is bounded tight (10s is ample for a TLS
     # handshake to Replicate / xAI / Supabase); read/write/pool keep the 300s
@@ -602,8 +638,20 @@ async def lifespan(app: FastAPI):
     # Replicate create/poll/download apply tighter per-request overrides in
     # web.sidecar_replicate.
     http_client = httpx.AsyncClient(timeout=httpx.Timeout(300.0, connect=10.0))
+    # Dedicated Supabase pool. The 300s budget above is for media transfers and
+    # must never govern the pool-acquire wait on DB reads: injecting the handler
+    # client into persistence made SupabaseClient treat it as caller-managed
+    # (persistence/client.py `_owns_client`), which silently bypassed the
+    # deliberate 15s pool timeout there and let a starved read queue for 300s.
+    supabase_http_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(60.0, connect=10.0, pool=_SUPABASE_POOL_ACQUIRE_TIMEOUT),
+        limits=httpx.Limits(
+            max_connections=_SUPABASE_MAX_CONNECTIONS,
+            max_keepalive_connections=_SUPABASE_MAX_KEEPALIVE,
+        ),
+    )
     server_loop = asyncio.get_running_loop()
-    persistence = get_projects_persistence(http_client)
+    persistence = get_projects_persistence(supabase_http_client)
     # Forward every WARNING+ log_event from pipeline/handlers/base, web gateway,
     # server.py, and the pipeline into morpheuswire_pipeline_events so the
     # UI's Recent Failures panel and SQL queries see them all.
@@ -691,6 +739,8 @@ async def lifespan(app: FastAPI):
     if persistence is not None:
         await persistence.aclose()
     await http_client.aclose()
+    if supabase_http_client is not None:
+        await supabase_http_client.aclose()
     server_loop = None
     log("Engine", "Engine shut down cleanly")
 
@@ -1136,6 +1186,27 @@ def _save_cover_upload_as_png(project_dir: Path, raw_bytes: bytes) -> Path:
     return _asset_runtime.save_cover_upload_as_png(project_dir, raw_bytes)
 
 
+def _save_entity_state_upload_as_png(
+    project_dir: Path,
+    rel_path: str,
+    raw_bytes: bytes,
+) -> Path:
+    from web.sidecar_upload_helpers import save_entity_state_upload_as_png
+
+    return save_entity_state_upload_as_png(project_dir, rel_path, raw_bytes)
+
+
+def _resolve_entity_state_upload(
+    project_dir: Path,
+    entity_type: str,
+    entity_id: str,
+    state_tag: str,
+) -> tuple[str, str] | None:
+    from web.workspace_graph_v5 import resolve_direct_entity_state_upload
+
+    return resolve_direct_entity_state_upload(project_dir, entity_type, entity_id, state_tag)
+
+
 def _record_cover_upload_meta(project_dir: Path) -> None:
     _asset_runtime.record_cover_upload_meta(project_dir)
 
@@ -1238,7 +1309,8 @@ def _default_job_complete_message(job_name: str, target_phase: int) -> str:
 
 
 def _pipeline_spawn_kwargs(job_name: str, target_phase: int) -> dict[str, Any]:
-    if job_name == "skeleton_generation":
+    if job_name in {"atom_outline", "skeleton_generation"}:
+        # atom_outline = Story Atom stages 1–4 only (stop after scene outline).
         return {"skeleton_only": True}
     if job_name == "script_generation":
         return {}
@@ -1331,12 +1403,11 @@ def _build_pipeline_job_command(
 ) -> list[str]:
     return _sidecar_pipeline_jobs.build_pipeline_job_command(
         executable=sys.executable,
-        orchestrator_path=ORCHESTRATOR_PATH,
         project_id=_current_project_id(),
         target_phase=target_phase,
         operation=operation,
         skeleton_only=skeleton_only,
-        project_dir=_optional_current_project_dir(),
+        project_dir=_current_project_dir(),
     )
 
 
@@ -1538,7 +1609,7 @@ def _running_cancellable_jobs() -> list[dict[str, Any]]:
 async def _active_queue_jobs(project_id: str) -> list[dict[str, Any]] | None:
     return await _sidecar_queue_jobs.active_queue_jobs(
         project_id,
-        persistence=get_pipeline_jobs_persistence(http_client),
+        persistence=get_pipeline_jobs_persistence(supabase_http_client),
         queue_job_matches_current_worker_origin=_queue_job_matches_current_worker_origin,
         log_exception=log_exception_with_context,
     )
@@ -1548,7 +1619,7 @@ async def _failed_queue_job(project_id: str, job_key: str) -> dict[str, Any] | N
     return await _sidecar_queue_jobs.failed_queue_job(
         project_id,
         job_key,
-        persistence=get_pipeline_jobs_persistence(http_client),
+        persistence=get_pipeline_jobs_persistence(supabase_http_client),
         log_exception=log_exception_with_context,
     )
 
@@ -1587,7 +1658,7 @@ async def _completed_queue_job_covers_dirty_state(
         job_key,
         target_phase=target_phase,
         invalidations=invalidations,
-        persistence=get_pipeline_jobs_persistence(http_client),
+        persistence=get_pipeline_jobs_persistence(supabase_http_client),
         log_exception=log_exception_with_context,
     )
 
@@ -1603,7 +1674,7 @@ async def _clear_queue_invalidations_covered_by_completion(
         row,
         target_phase=target_phase,
         project_dir=PROJECT_DIR,
-        assets_persistence=get_assets_persistence(http_client),
+        assets_persistence=get_assets_persistence(supabase_http_client),
         clear_pipeline_invalidations=clear_pipeline_invalidations,
         log_exception=log_exception_with_context,
     )
@@ -1620,7 +1691,7 @@ async def _cancel_queue_job(
     request: Request | WebSocket | None = None,
     invalidate: bool = True,
 ) -> None:
-    persistence = get_pipeline_jobs_persistence(http_client)
+    persistence = get_pipeline_jobs_persistence(supabase_http_client)
     project_id = str(job.get("project_id") or job.get("projectId") or _current_project_id())
     project_dir = _assert_project(project_id)
     requester = current_request_user(request) if request is not None else {"id": "", "email": ""}
@@ -1695,8 +1766,55 @@ async def _overlay_asset_index_onto_local_graph(
     )
 
 
+def _catchup_signature_from_disk() -> str:
+    """Debounce key for catch-up, from LOCAL state only (no network).
+
+    Both inputs are local file reads, which is what lets the debounce gate sit
+    ahead of every Supabase call in `_ensure_pipeline_catchup`.
+    """
+    return json.dumps(
+        {
+            "approvals": dict(load_workspace_state(PROJECT_DIR).get("approvals") or {}),
+            "invalidations": load_pipeline_invalidations(PROJECT_DIR),
+        },
+        sort_keys=True,
+        default=str,
+    )
+
+
 async def _ensure_pipeline_catchup(project_id: str) -> None:
     _assert_project(project_id)
+    # Debounce FIRST. This gate used to sit ~100 lines lower, after
+    # fetch_user_project_approvals and the REP-converge heal had already made
+    # their Supabase round-trips, so a debounced call still cost network on
+    # every request -- and catch-up runs on every /workspace and /workers poll.
+    # A project parked in a generating_* status with no active queue row hits
+    # the full body, so this was a per-request multiplier on the load that
+    # exhausted the connection pool live on railway-dev 2026-07-24.
+    _catchup_entry_signature = _catchup_signature_from_disk()
+    _catchup_now = time.monotonic()
+    _catchup_last = _catchup_last_run.get(project_id)
+    if _catchup_last is not None:
+        _last_at, _last_signature = _catchup_last
+        if (
+            _catchup_now - _last_at < _CATCHUP_DEBOUNCE_SECONDS
+            and _last_signature == _catchup_entry_signature
+        ):
+            log_event(
+                logging.getLogger("PipelineCatchup"),
+                logging.INFO,
+                "catchup_debounced",
+                project_id=project_id,
+                seconds_since_last=round(_catchup_now - _last_at, 2),
+            )
+            return
+    # Claim the window NOW, before the first await. Stamping only at the end of
+    # the body left every concurrent poll that arrived while the first one was
+    # in flight passing the gate together -- exactly the stampede the debounce
+    # exists to stop, and this coroutine is re-entered from several routes at
+    # once. The end-of-body stamp below refreshes the signature after the body's
+    # own mutations; this one bounds concurrency.
+    _catchup_last_run[project_id] = (_catchup_now, _catchup_entry_signature)
     # Hydrate gate approvals from the durable user_projects DB row before
     # any local-file derivation runs. The local ui_workspace_state.json
     # can lag the DB after a fresh hydrate-from-Storage (scaffold-only A4)
@@ -1712,7 +1830,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     # whose downstream phases are already marked dirty (the local state
     # intentionally cleared them, likely via mark_pipeline_invalidation).
     invalidations = load_pipeline_invalidations(PROJECT_DIR)
-    persistence_bundle = get_persistence_bundle(http_client)
+    persistence_bundle = get_persistence_bundle(supabase_http_client)
     if persistence_bundle is not None:
         try:
             db_approvals = await persistence_bundle.projects.fetch_user_project_approvals(project_id)
@@ -1793,30 +1911,12 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
 
     workspace_state = _workspace_state()
     approvals = dict((workspace_state.get("approvals") or {}))
-    # `invalidations` was loaded before DB hydration so the hydration
-    # logic could gate zombie-restoration. Re-use it here.
-    catchup_signature = json.dumps(
-        {
-            "approvals": approvals,
-            "invalidations": invalidations,
-        },
-        sort_keys=True,
-        default=str,
-    )
-    now = time.monotonic()
-    last_catchup = _catchup_last_run.get(project_id)
-    if last_catchup is not None:
-        last_at, last_signature = last_catchup
-        if now - last_at < 5.0 and last_signature == catchup_signature:
-            log_event(
-                logging.getLogger("PipelineCatchup"),
-                logging.INFO,
-                "catchup_debounced",
-                project_id=project_id,
-                seconds_since_last=round(now - last_at, 2),
-            )
-            return
-    _catchup_last_run[project_id] = (now, catchup_signature)
+    # The debounce gate itself now runs at the top of this function, before any
+    # Supabase call. Stamp it here using the SAME disk-derived basis the entry
+    # check reads, so the next call compares like with like -- the previous
+    # implementation stamped a post-hydration in-memory signature that the
+    # entry read could never reproduce, so the debounce rarely matched.
+    _catchup_last_run[project_id] = (time.monotonic(), _catchup_signature_from_disk())
     log_event(
         logging.getLogger("PipelineCatchup"),
         logging.INFO,
@@ -1934,7 +2034,7 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
         completion_state_phase_4=bool(completion_state.get(4, False)),
     )
     if desynced_phases:
-        persistence = get_assets_persistence(http_client)
+        persistence = get_assets_persistence(supabase_http_client)
         if persistence is None:
             log_event(
                 logging.getLogger("PipelineCatchup"),
@@ -2141,50 +2241,132 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
     state = _workspace_state()
 
-    def require_media_spend(stage: str) -> None:
+    def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
+        """Step approval *is* the spend approval for the next paid media stage.
+
+        Writes a gate voucher + plan-bound authorization so auto-chained
+        workers (Stage 2 reference_build after preproduction) can re-bind
+        when the graph mutates within the approved ceiling. Wallet holds are
+        placed later when the job is spawned (economy preflight).
+        """
         graph_path = project_dir / "graph" / "narrative_graph.v5.json"
         if not graph_path.is_file():
             return
-        import json as _json
-
-        from pipeline.ensemble.spend import build_spend_plan, require_spend_authorization
+        from pipeline.ensemble.spend import (
+            SpendAuthorizationError,
+            authorize_spend_for_gate_approval,
+            build_spend_plan,
+            spend_authorization_required,
+        )
         from pipeline.graph.v5.models import NarrativeGraphV5
 
+        if not spend_authorization_required():
+            return
+        # The timeline gate only requests clips spend when a video-render
+        # scope is active (_video_render_scope_active) and pages spend when
+        # the comic scope is active, so an empty selection here is a real
+        # conflict (no curated timeline frames / no pageable content), never
+        # the inactive-scope skip — build_spend_plan raises and we 409.
         try:
-            # Tolerate transient cloud-first pointer fields that are not part of
-            # the FrameNode contract (e.g. storage_object_path stamped for UI
-            # readiness). Gate spend checks must not hard-fail the ladder.
+            # Tolerate transient cloud-first pointer fields stamped for UI
+            # readiness (storage_object_path, etc.) so gate spend checks do not
+            # hard-fail the approval ladder.
+            import json as _json
+
             payload = _json.loads(graph_path.read_text(encoding="utf-8"))
             for frame in payload.get("frames") or []:
                 if isinstance(frame, dict):
                     frame.pop("storage_object_path", None)
                     frame.pop("storage_bucket", None)
+                    frame.pop("video_storage_object_path", None)
+                    frame.pop("video_storage_bucket", None)
             graph = NarrativeGraphV5.model_validate(payload)
-            plan = build_spend_plan(graph, stage)
-            require_spend_authorization(project_dir, plan)
+            scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
+            plan = build_spend_plan(graph, stage, **scoped)
+            actor_id = str(current_request_user_ctx().get("id") or "").strip()
+            if not actor_id:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Authentication is required to authorize media spend",
+                )
+            authorize_spend_for_gate_approval(
+                project_dir,
+                plan,
+                actor_id=actor_id,
+                gate=gate_name,
+            )
+        except SpendAuthorizationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         except (OSError, ValueError, RuntimeError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    # Back-compat alias used by older call sites / tests that still check for
+    # a pre-existing plan-bound authorization rather than gate-step approve.
+    def require_media_spend(stage: str) -> None:
+        authorize_media_spend_for_gate(stage, gate_name=str(gate or "gate"))
+
+    def _video_render_scope_active() -> bool:
+        """Legacy projects (no v5 graph) always render video via phase 6."""
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return True
+        from pipeline.ensemble.media_plan import video_render_scope_active
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return True
+        return video_render_scope_active(graph, project_dir)
+
+    def _comic_render_scope_active() -> bool:
+        """Legacy projects (no v5 graph) never ship the comic deliverable."""
+        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+        if not graph_path.is_file():
+            return False
+        from pipeline.ensemble.media_plan import comic_render_scope_active
+        from pipeline.graph.v5.models import NarrativeGraphV5
+
+        try:
+            graph = NarrativeGraphV5.model_validate_json(graph_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return comic_render_scope_active(graph, project_dir)
+
     normalized_gate = str(gate or "").strip().lower()
     if normalized_gate == "timeline":
-        require_media_spend("clips")
+        renders_video = _video_render_scope_active()
+        if renders_video:
+            require_media_spend("clips")
+        # Comic-active mixes render pages inside the same phase-6 job
+        # (worker_bridge --comic-pages), so the spend must be authorized
+        # before the job spawns or the render 409s on missing authorization.
+        if _comic_render_scope_active():
+            require_media_spend("pages")
         # Validate gate name explicitly (raises HTTPException on unknown gates).
         _approval_key(gate)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
-        preflight_error = _video_generation_preflight_error()
-        if preflight_error:
-            await _spawn_video_preflight_repair_job()
-            return await _workspace_snapshot_async(project_id)
+        if renders_video:
+            preflight_error = _video_generation_preflight_error()
+            if preflight_error:
+                await _spawn_video_preflight_repair_job()
+                return await _workspace_snapshot_async(project_id)
+        # Comic-active mixes run the phase-5 authoring pass, then the pages
+        # render and comic export (worker_bridge --comic-pages children).
         await _spawn_pipeline_phase_job(
             "video_generation",
             6,
-            display_name="Film Render",
+            display_name="Film Render" if renders_video else "Page Assembly",
             **_pipeline_spawn_kwargs("video_generation", 6),
         )
         return await _workspace_snapshot_async(project_id)
 
     if normalized_gate == "skeleton":
+        # Outline approve starts the spatial build only (LLM authoring, no
+        # paid media). The references spend is authorized by the entity-gate
+        # approve below — the click that actually starts reference rendering
+        # after the reference-upload window.
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
@@ -2199,7 +2381,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         await _spawn_pipeline_phase_job(
             "frame_generation",
             5,
-            display_name="Spatial Camera Frames",
+            display_name="Story Atom Frame Images",
             **_pipeline_spawn_kwargs("frame_generation", 5),
         )
     elif normalized_gate in {"entity", "entity_review", "pre_asset", "pre_assets", "reference", "references"}:
@@ -2240,17 +2422,23 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
         # loops when storage pointers lagged the manifest on cold web pods.
         # Pre-asset gate keeps the legacy spawn behavior because that gate
         # signals the *start* of asset gen, not its completion.
-        if pre_asset_gate and phase4_manifest_complete:
+        if pre_asset_gate and phase4_manifest_complete and not direct_pipeline:
             approvals = dict(existing_approvals)
             timestamp = datetime.now(timezone.utc).isoformat()
             for implied_key in _implied_approval_keys("pre_assets"):
                 approvals.setdefault(implied_key, timestamp)
             state["approvals"] = approvals
             _save_workspace_state_file(state)
-            # Idempotent fast-forward: if Phase 4 already completed but the
-            # project row is still parked on pre_assets, do not re-run
-            # reference generation. Move the gate to references so the next
-            # user approval starts frame generation.
+            # Idempotent fast-forward (legacy manifest projects only): if
+            # Phase 4 already completed but the project row is still parked on
+            # pre_assets, do not re-run reference generation. Move the gate to
+            # references so the next user approval starts frame generation.
+            # Direct projects deliberately fall through to the reference_build
+            # spawn below even when the base references look complete: the
+            # entity gate is the reference-upload park, and user uploads can
+            # satisfy the base artifacts while state variants, age plates, and
+            # sublocation tour grids still need rendering. The render itself
+            # skips everything that already exists, so re-running is cheap.
             await _sync_checkpoint_state_to_supabase(
                 project_id,
                 approvals,
@@ -2264,7 +2452,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await _spawn_pipeline_phase_job(
                 "script_generation" if direct_pipeline else "frame_generation",
                 5,
-                display_name="Script Authoring" if direct_pipeline else "Spatial Camera Frames",
+                display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
                 **_pipeline_spawn_kwargs(
                     "script_generation" if direct_pipeline else "frame_generation",
                     5,
@@ -2293,7 +2481,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             await _spawn_pipeline_phase_job(
                 "script_generation" if direct_pipeline else "frame_generation",
                 5,
-                display_name="Script Authoring" if direct_pipeline else "Spatial Camera Frames",
+                display_name="Script Authoring" if direct_pipeline else "Story Atom Frame Images",
                 **_pipeline_spawn_kwargs(
                     "script_generation" if direct_pipeline else "frame_generation",
                     5,
@@ -2479,7 +2667,11 @@ async def _spawn_pipeline_phase_job(
     # Economy credit gate: estimate cost, check wallet, place hold.
     _economy_hold_id: str | None = None
     try:
-        from core.economy import economy_preflight_gate, estimate_base_cost_for_phases
+        from core.economy import (
+            economy_preflight_gate,
+            estimate_base_cost_for_phases,
+            min_hold_credits_for_phases,
+        )
 
         if _owner_user_id:
             _econ_result = await economy_preflight_gate(
@@ -2487,6 +2679,7 @@ async def _spawn_pipeline_phase_job(
                 f"{project_id}:{job_name}",
                 estimated_base_cost_usd=estimate_base_cost_for_phases(phases),
                 project_profile=None,
+                min_hold_credits=min_hold_credits_for_phases(phases),
             )
             if not _econ_result.allowed:
                 raise HTTPException(
@@ -2504,7 +2697,7 @@ async def _spawn_pipeline_phase_job(
         log("EconomyGate", f"preflight_check_failed: {_econ_exc}", project_id=project_id)
 
     if _queue_execution_enabled():
-        persistence = get_pipeline_jobs_persistence(http_client)
+        persistence = get_pipeline_jobs_persistence(supabase_http_client)
         if persistence is None:
             raise RuntimeError("Supabase persistence is required for queue execution mode.")
 
@@ -2875,7 +3068,7 @@ async def _spawn_pipeline_phase_job(
     # Persistence is still used opportunistically so manual local runs can sync
     # artifacts, but production/parity runs should use queue mode instead.
     persistence = (
-        get_assets_persistence(http_client)
+        get_assets_persistence(supabase_http_client)
         if not LOCAL_PIPELINE_EXECUTION or LOCAL_PIPELINE_SYNC_TO_SUPABASE
         else None
     )
@@ -3258,7 +3451,10 @@ app.include_router(
             patch_graph_node=patch_graph_node,
             delete_graph_node=delete_graph_node,
             save_entity_upload_as_png=_save_entity_upload_as_png,
+            save_entity_state_upload_as_png=_save_entity_state_upload_as_png,
+            resolve_entity_state_upload=_resolve_entity_state_upload,
             attach_entity_image=attach_entity_image,
+            attach_entity_state_image=attach_entity_state_image,
             sync_project_asset_if_needed=_sync_project_asset_if_needed,
             delete_stale_project_assets_if_needed=_delete_stale_project_assets_if_needed,
             queue_execution_enabled=_queue_execution_enabled,
@@ -3299,7 +3495,7 @@ app.include_router(
             assert_project=_assert_project,
             refresh_project_scaffold=_refresh_project_scaffold,
             workspace_snapshot=_workspace_snapshot,
-            get_assets_persistence=lambda: get_assets_persistence(http_client),
+            get_assets_persistence=lambda: get_assets_persistence(supabase_http_client),
             should_persist_rel_path=should_persist_rel_path,
             timeline_image_rel_from_url=_timeline_image_rel_from_url,
             continue_workflow_gate=_continue_workflow_gate,
@@ -3309,6 +3505,16 @@ app.include_router(
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             project_file_url=_project_file_url,
             log_exception=log_exception_with_context,
+        )
+    )
+)
+
+
+app.include_router(
+    create_output_router(
+        OutputRouteDependencies(
+            assert_project=_assert_project,
+            workspace_snapshot=_workspace_snapshot,
         )
     )
 )
@@ -3356,8 +3562,8 @@ app.include_router(
             assert_project=_assert_project,
             ensure_pipeline_catchup=_ensure_pipeline_catchup,
             project_workers_payload=_project_workers_payload_async,
-            get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(http_client),
-            get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(http_client),
+            get_pipeline_events_persistence=lambda: get_pipeline_events_persistence(supabase_http_client),
+            get_pipeline_jobs_persistence=lambda: get_pipeline_jobs_persistence(supabase_http_client),
             pipeline_events_table=MORPHEUSWIRE_PIPELINE_EVENTS_TABLE,
             log_exception=log_exception_with_context,
             queue_execution_enabled=_queue_execution_enabled,

@@ -289,13 +289,18 @@ def test_location_entity_surfaces_versioned_spectrum_bundle(tmp_path):
     location = next(item for item in entities if item["id"] == location_id)
     artifact = location["locationGrid"]
 
-    assert artifact["contractVersion"] == "1.0"
+    assert artifact["contractVersion"] == "1.1"
     assert artifact["mode"] == "shot_spectrum_3x3"
     assert artifact["status"] == "ready"
     assert (artifact["columns"], artifact["rows"]) == (3, 3)
     assert [cell["key"] for cell in artifact["cells"]] == keys
     assert artifact["buildUp"]["available"] is True
     assert artifact["provenance"]["available"] is True
+    assert "spatialPrevisEnabled" in artifact
+    assert "exterior" in artifact["grids"]
+    assert "interior" in artifact["grids"]
+    assert artifact["grids"]["exterior"]["kind"] == "exterior"
+    assert artifact["grids"]["interior"]["kind"] == "interior"
     assert location["directionalCells"] == []
 
 
@@ -336,6 +341,129 @@ def test_location_grid_available_after_cloud_sync_unlinks_local_files(tmp_path):
     assert artifact["mode"] == "shot_spectrum_3x3"
     assert artifact["status"] == "ready"
     assert artifact["primary"]["available"] is True
-    assert artifact["buildUp"]["available"] is True
+    # No rough/build-up was declared or present — spatial card stays pending.
+    assert artifact["buildUp"]["available"] is False
+    # Legacy single ``*_grid.png`` maps into the interior tour slot.
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == grid_rel
+    assert artifact["grids"]["exterior"]["available"] is False
     assert all(cell["available"] for cell in artifact["cells"])
     assert [cell["key"] for cell in artifact["cells"]] == keys
+
+
+def test_location_entity_surfaces_dual_exterior_interior_grids(tmp_path):
+    location_id = "loc_dual_house"
+    base_rel = f"locations/primary/{location_id}.png"
+    exterior_rel = f"locations/{location_id}_exterior_grid.png"
+    interior_rel = f"locations/{location_id}_interior_grid.png"
+    _touch(tmp_path / base_rel)
+    _touch(tmp_path / exterior_rel)
+    _touch(tmp_path / interior_rel)
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Dual House",
+                    "primary_image_path": base_rel,
+                }
+            }
+        },
+    )
+
+    entities = workspace_entities._build_entities(
+        tmp_path,
+        {
+            "locations": [
+                {
+                    "locationId": location_id,
+                    "name": "Dual House",
+                    "primaryImagePath": base_rel,
+                }
+            ]
+        },
+    )
+    location = next(item for item in entities if item["id"] == location_id)
+    artifact = location["locationGrid"]
+
+    assert artifact["grids"]["exterior"]["available"] is True
+    assert artifact["grids"]["exterior"]["relPath"] == exterior_rel
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == interior_rel
+    # Prefer an available photo-grid composite on the legacy primary slot.
+    assert artifact["primary"]["available"] is True
+    assert artifact["primary"]["relPath"] in {exterior_rel, interior_rel}
+
+
+def test_graph_empty_location_grid_hides_stale_root_grid_files(tmp_path):
+    location_id = "loc_stale_root"
+    base_rel = f"locations/primary/{location_id}.png"
+    stale_rel = f"locations/{location_id}_interior_grid.png"
+    _touch(tmp_path / base_rel)
+    _touch(tmp_path / stale_rel)
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                location_id: {
+                    "name": "Stale Root",
+                    "primary_image_path": base_rel,
+                    "spatial": {"grid_artifact_ids": []},
+                }
+            }
+        },
+    )
+
+    entities = workspace_entities._build_entities(tmp_path, {"locations": []})
+    artifact = next(item for item in entities if item["id"] == location_id)["locationGrid"]
+
+    assert artifact["primary"]["relPath"] == base_rel
+    assert artifact["grids"]["interior"]["available"] is False
+    assert artifact["grids"]["exterior"]["available"] is False
+    assert not any(cell["available"] for cell in artifact["cells"])
+
+
+def test_empty_grid_artifact_ids_still_recover_single_tour_and_cells(tmp_path):
+    """Stamp-loss leaves grid_artifact_ids=[] while tour PNGs exist on disk."""
+    location_id = "subloc_dome_control"
+    tour_rel = f"locations/{location_id}_grid.png"
+    cell_rel = f"locations/variants/{location_id}_northwest.png"
+    _touch(tmp_path / tour_rel)
+    _touch(tmp_path / cell_rel)
+    (tmp_path / "locations" / "variants").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "locations" / "variants" / f"{location_id}.grid.json").write_text(
+        json.dumps(
+            {
+                "location_id": location_id,
+                "grid_primary": f"{location_id}_grid.png",
+                "grid_mode": "spatial_tour_2x3",
+                "cells": [f"{location_id}_northwest.png"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    _write_graph(
+        tmp_path,
+        {
+            "locations": {
+                "loc_parent": {"name": "Parent", "spatial": {"grid_artifact_ids": []}},
+            },
+            "sublocations": {
+                location_id: {
+                    "name": "Dome Control",
+                    "parent_location_id": "loc_parent",
+                    "spatial": {"grid_artifact_ids": []},
+                }
+            },
+        },
+    )
+
+    entities = workspace_entities._build_entities(tmp_path, {"locations": []})
+    artifact = next(item for item in entities if item["id"] == location_id)["locationGrid"]
+
+    assert artifact["grids"]["interior"]["available"] is True
+    assert artifact["grids"]["interior"]["relPath"] == tour_rel
+    assert artifact["grids"]["exterior"]["available"] is False
+    nw = next(cell for cell in artifact["cells"] if cell["key"] == "northwest")
+    assert nw["available"] is True
+    assert cell_rel in nw["relPath"] or nw["relPath"].endswith("northwest.png")

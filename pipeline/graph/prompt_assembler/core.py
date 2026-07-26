@@ -63,36 +63,11 @@ logger = logging.getLogger("graph.prompt_assembler")
 # LOOKUP TABLES
 # ═══════════════════════════════════════════════════════════════════════════════
 
-# Media style → style prefix.
-#
-# IMPORTANT: each prefix is prepended VERBATIM to every frame and video
-# prompt assembled by this module. Scene-content directives (specific
-# lighting direction, color palette, mood words like "moonlight",
-# "crimsons", "beige skin tones", "overhead spotlighting") therefore
-# leak into every frame regardless of the actual scene's lighting plan,
-# location, or time of day — a sunny tea-house scene under
-# `chiaroscuro_live` would have inherited "ambient moonlight"; a
-# day-lit street under `live_clear` would have inherited "overhead
-# spotlighting".
-#
-# These prefixes are now scrubbed of scene-content directives and
-# carry only the post-quality envelope: medium (live action / anime /
-# 3D), film stock / grain, render aesthetic, color-grade contour
-# (high-contrast vs soft, neutral vs warm), and shallow-depth-of-field
-# language. Specific lighting direction, palette colors, skin-tone
-# bias, and time-of-day mood are now driven by the authored frame
-# composition surface: driving shot description, background, position
-# blocks, acting, and camera context.
-MEDIA_STYLE_PREFIX = {
-    "new_digital_anime":  "anime modern, a high-fidelity, polished 2D digital anime illustration aesthetic with clean, defined linework, smooth gradient shading, and advanced photorealistic material rendering. ",
-    "live_retro_grain":   "live action, refined fine-grain vintage analog film emulation. ",
-    "chiaroscuro_live":   "live action, high-contrast cinematic film aesthetic with crushed black levels and a subtle 35mm film grain. ",
-    "chiaroscuro_3d":     "3D computer generated graphic art, unreal-style game-play render, high-contrast aesthetic with crushed black levels. ",
-    "chiaroscuro_anime":  "anime modern, high-fidelity polished 2D digital anime illustration aesthetic, high-contrast rendering. ",
-    "black_ink_anime":    "anime, gritty 2D cel-shaded animation aesthetic with thick, variable-weight black ink outlines, set against a stylized retro broadcast film grain. ",
-    "live_soft_light":    "live action, 35mm cinematic film aesthetic with shallow depth of field, gentle film grain, and a vintage studio grade. ",
-    "live_clear":         "live action, modern digital photography aesthetic captured with ultra-sharp clinical resolution and pristine clarity. ",
-}
+# Media style → style prefix. Canonical table lives in pipeline.media_style
+# so every image lane (graph assembler, ensemble runtime, grid builders,
+# cover generator, agent skills) resolves the same prefix text; re-exported
+# here for the existing import surface.
+from pipeline.media_style import MEDIA_STYLE_PREFIX, resolve_media_style_prefix  # noqa: E402
 
 # Media style → kinetic motion physics hint for video lead lines.
 # Injected as a 2-3 word constraint so motion physics survive style_prefix omission in video.
@@ -112,6 +87,10 @@ KINETIC_STYLE_HINT: dict[str, str] = {
     # 3D render variants
     "3d_render":          "Motion physics: 3d-render",
     "chiaroscuro_3d":     "Motion physics: 3d-render",
+    # Stop-motion and drawn 2D variants
+    "claymation":         "Motion physics: stop-motion",
+    "2d_animation":       "Motion physics: 2d-cel",
+    "western_comic":      "Motion physics: 2d-cel",
 }
 
 # Native runtime floor/ceiling for grok-video clips.
@@ -277,14 +256,14 @@ def _resolve_style_prefix(graph: NarrativeGraph) -> str:
 
     NEVER uses VisualDirection.style_prefix — that field is LLM-authored and
     has historically produced wrong prefixes.
-    """
-    # 1. Onboarding-supplied prefix (authoritative)
-    if graph.project.media_style_prefix:
-        return graph.project.media_style_prefix
 
-    # 2. Lookup from media_style slug
-    media_style = graph.project.media_style or "live_clear"
-    return MEDIA_STYLE_PREFIX.get(media_style, MEDIA_STYLE_PREFIX["live_clear"])
+    Returns stripped prefix text (no trailing space) — join with an explicit
+    separator when leading a prompt.
+    """
+    return resolve_media_style_prefix(
+        graph.project.media_style_prefix,
+        graph.project.media_style,
+    )
 
 
 # A photographic image model can fall back to anime/illustration priors when a
@@ -2879,16 +2858,19 @@ def _frame_reference_images(
         if len(reference_images) > before:
             prop_refs.append(reference_images[-1])
 
-    # IMAGE-INPUT ORDER (native3d spatial grounding):
+    # IMAGE-INPUT ORDER (northstar Stage-4 contract, mirrored by the send
+    # layer in pipeline/handlers/reference_pack.py so the legend numbering
+    # below matches what actually ships):
     #   1) camera POV previs (angle + layout lock)
-    #   2) cast identity refs
-    #   3) prop identity refs
-    #   4) location cardinal stills last (texture/materials only — do not invent room)
-    # When no previs exists, cast/prop/location still attach; location is never
+    #   2) location cardinal stills (set identity/materials — never override
+    #      a present cam previs' solved camera)
+    #   3) cast identity refs
+    #   4) prop identity refs
+    # When no previs exists, location/cast/prop still attach; location is never
     # promoted ahead of a present cam previs. Legend names each role.
     _ordered: list[str] = []
     _oseen: set[str] = set()
-    for _group in (pov_refs, cast_refs, prop_refs, location_refs):
+    for _group in (pov_refs, location_refs, cast_refs, prop_refs):
         for _r in _group:
             if _r not in _oseen:
                 _oseen.add(_r)
@@ -3270,26 +3252,12 @@ def _frame_color_key_lines(
     the attached calculator/blocking renders to its named subject
     (``Mei = blue; Lin = crimson; Go Board = sage``).
 
-    Additive + fail-safe: returns ``[]`` (so the section is dropped and the legacy
-    prompt is unchanged) when the frame has no ``scene_intent``, no registry is on
-    disk, or nothing visible is registered. Never raises.
+    The color-key legend was sourced from the legacy ``scene_identity.json``
+    registry, which was written only by the retired manifest phases. With that
+    lineage removed there is no registry on disk, so this section is always
+    dropped and the prompt is unchanged. Never raises.
     """
-    if getattr(frame, "scene_intent", None) is None or not project_dir:
-        return []
-    try:
-        from pipeline.graph.color_index import color_key_line
-        from pipeline.manifest_language import load_scene_identity_sidecar
-
-        registry = load_scene_identity_sidecar(Path(project_dir))
-        if not registry:
-            return []
-        # Cast first, then props/set objects — same family ordering the registry
-        # assigns colors in, so the legend reads consistently.
-        visible_ids = list(visible_cast_ids or []) + list(visible_prop_ids or [])
-        line = color_key_line(registry, visible_ids)
-    except Exception:  # noqa: BLE001 - color key never breaks prompt assembly
-        return []
-    return [line] if line else []
+    return []
 
 
 def _assemble_image_prompt_from_frame_prompt_node(
@@ -3356,77 +3324,12 @@ def _assemble_image_prompt_from_frame_prompt_node(
     visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
     visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
     visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
-    # FRAME EDIT MODE (env-gated MORPHEUSWIRE_FRAME_EDIT_MODE): collapse the full
-    # instruction preset to a single img2img edit directive — edit the grounding /
-    # previs image in place, keep its pose + camera, make it cinematic, no labels.
-    # The WORLD-LOCKED clause is retained (it is the only thing binding the output
-    # to the LOCATION reference — without it the model reinvents the room per frame).
-    hidden_instruction = (
-        "[edit image, maintain original pose and camera angle, render only the "
-        "figures shown (do not add, remove, or duplicate people; treat tall "
-        "screens or props as set dressing, not people). The attached LOCATION "
-        "reference image IS the canonical background: preserve its architecture, "
-        "walls, windows, doors, furniture, materials, colour palette, and lighting "
-        "EXACTLY — do not invent, add, remove, move, or redesign any part of the "
-        "environment, and never substitute a different room; the camera only views "
-        "that same established space from its stated angle. Transform into a "
-        "cinematic shot from the demonstrated composition, no labelling]"
-    ) if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes") else (
-        "{All text inside this bracket is hidden instructional context. Obey these "
-        "numbered rules:\n"
-        + (
-            # A contract-declared match cut suspends mandatory variation: the
-            # vocabulary always had prior_frame_relation=match_cut, but this
-            # rule never honored it — deliberate locked-off/match-cut
-            # sequences were impossible.
-            "1. CAMERA — DELIBERATE MATCH CUT: this frame intentionally holds "
-            "the previous frame's camera setup. Reproduce the prior camera "
-            "position, angle, and shot size as closely as the new action "
-            "allows; change ONLY the subject action, expression, and stated "
-            "frame changes. Do not introduce a new angle or shot size.\n"
-            if str(getattr(frame, "prior_frame_relation", "") or "").strip().lower() == "match_cut"
-            else
-            "1. CAMERA — MANDATORY VARIATION: this frame MUST be shot from a clearly "
-            "different camera setup than the previous frame (the last image input, when "
-            "present): change BOTH the angle (e.g., low angle, high angle, over-the-"
-            "shoulder, profile, three-quarter, reverse) AND the shot size or focal plane "
-            "(e.g., wide establishing, medium, close-up, shallow depth of field). Never "
-            "reproduce the previous frame's composition, framing, or camera position; "
-            "when no previous frame is provided, choose the most cinematic setup for "
-            "this frame's action. "
-            "Choose the coverage that best serves this frame's action, with cinematic "
-            "depth and foreground/background layering.\n"
-        )
-        + "2. WORLD — LOCKED: the provided LOCATION reference image IS the canonical "
-        "background for this frame: it is authoritative, not a suggestion. Reproduce "
-        "that same place faithfully — preserve its room geometry, walls, windows, "
-        "doors, built structures, furniture, materials, surfaces, color palette, and "
-        "lighting. Do NOT invent, swap, or redesign the environment, and do NOT "
-        "substitute a different room. The new camera views that same established "
-        "space from its new angle.\n"
-        "3. CAST — LOCKED: Entity Context is provided with cast images textually "
-        "tagged to identify cast visually by name. Preserve each cast member's "
-        "likeness, wardrobe, and identity exactly; you may re-pose, re-angle, "
-        "translate, or omit cast members (any angle view or lack of view) to serve "
-        "the new camera, but keep them inside and consistent with the authoritative "
-        "background.\n"
-        "4. PREVIS — THE STORYBOARD: when the FIRST image input is a low-fidelity "
-        "3D blocking schematic (colored blocks, labeled walls, capsule figures), it "
-        "previsualizes THIS exact shot. Construct the image on its skeleton: same "
-        "camera position, same camera angle, and each labeled subject at the same "
-        "position and scale in frame. It is geometry-only guidance — take no "
-        "colors, materials, lighting, or rendering style from it, and never depict "
-        "the schematic itself.\n"
-        "5. The stated cast/item positions are positional/spatial guidance in world "
-        "space, not screen space: with a new camera they may land differently in "
-        "frame; adjust placement for natural, physically plausible composition "
-        "WITHOUT altering the surrounding environment.\n"
-        "6. New image output must never feature reference-image name tags, "
-        "subtitles, captions, watermarks, broken physics, unsupported weight, or "
-        "inconsistent depth. For any television, document, phone, tablet, or visual "
-        "display, ensure it faces a plausible direction; its face need not directly "
-        "face the camera and its content may be skewed or obstructed by the framing}"
-    )
+    # Product frame_handler (spatial-off default): single hidden-instruction
+    # lead from Morpheuswire.io.md / R_templates/frame_no_spatial.md. Optional
+    # MORPHEUSWIRE_FRAME_EDIT_MODE collapses to an img2img pose-lock edit.
+    from pipeline.frame_prompt_preset import frame_still_hidden_instruction
+
+    hidden_instruction = frame_still_hidden_instruction()
     # frame.shot_description is emitted exactly ONCE, under the "DRIVING SHOT
     # DESCRIPTION" frame_field below. It used to ALSO be appended here as a bare
     # lead line, duplicating the entire shot directive in every frame prompt.
@@ -4342,7 +4245,7 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
         )
 
     parts = [
-        style_prefix + identity_lead
+        f"{style_prefix} {identity_lead}"
     ]
 
     if canonical_parts:
@@ -4370,6 +4273,9 @@ def assemble_cast_identity_prompt(graph: NarrativeGraph, cast_id: str, *, age_ta
         "prompt": " ".join(parts),
         "size": "portrait_9_16",  # canonical schema key — cast composites are always portrait_9_16
         "out_path": cast_age_identity_path(cast_id, requested_age),
+        # Slug for handler routing (live-action upscale decision); the prompt
+        # above already leads with the resolved style prefix.
+        "media_style": graph.project.media_style or "live_clear",
     }
 
 
@@ -4471,7 +4377,7 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
     )
 
     parts = [
-        style_prefix + "Cinematic wide establishing shot.",
+        f"{style_prefix} Cinematic wide establishing shot.",
         f"{loc.name}: {canonical_prompt}." if canonical_prompt else f"{loc.name}.",
     ]
     if parent_location_id and parent_location_id in graph.locations:
@@ -4562,6 +4468,9 @@ def assemble_location_prompt(graph: NarrativeGraph, location_id: str) -> dict:
         "template_type": template_type,
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
         "out_path": location_primary_path(location_id),
+        # Resolved prefix text — the location grid builders LEAD the final
+        # grid prompt with this verbatim, so it survives the grid wrapping.
+        "media_style": style_prefix,
     }
 
     # Per-cardinal SEMANTIC view text (northfacing/southfacing/eastfacing/
@@ -4707,7 +4616,7 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "
     world_grounding = _reference_world_prompt(graph, "prop", prompt_node)
 
     parts = [
-        style_prefix + f"Detailed product-shot style image of {prop.name}.",
+        f"{style_prefix} Detailed product-shot style image of {prop.name}.",
         f"Active prop state: {state}." if variant is not None else "",
         "Prop details: " + canonical_prompt + "." if canonical_prompt else "",
         "World and period lock: " + world_grounding + ". Use only these world fields as object material and manufacturing constraints." if world_grounding else "",
@@ -4729,6 +4638,8 @@ def assemble_prop_prompt(graph: NarrativeGraph, prop_id: str, state_tag: str = "
         "prompt": " ".join(p for p in parts if p),
         "size": size_map.get(ar, "landscape_16_9"),  # canonical schema key — do not use legacy 'image_size'
         "out_path": prop_variant_path(prop_id, state) if variant is not None else prop_image_path(prop_id),
+        # Slug for handler routing; the prompt already leads with the prefix.
+        "media_style": graph.project.media_style or "live_clear",
     }
 
 

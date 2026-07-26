@@ -27,13 +27,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PORT=8000
 
 ENV MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE=full
-ENV MORPHEUSWIRE_PREFERRED_SPATIAL=1
+# Spatial is opt-in (product default off). Enable with PREFERRED_SPATIAL=1 in
+# the deploy env when SpatialLang previz is intentionally active.
+ENV MORPHEUSWIRE_PREFERRED_SPATIAL=0
 ENV MORPHEUSWIRE_SPATIAL_BACKEND=native3d
-ENV MORPHEUSWIRE_NATIVE3D_REQUIRED=1
-ENV MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE=1
-ENV MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE=1
+ENV MORPHEUSWIRE_NATIVE3D_REQUIRED=0
+ENV MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE=0
+ENV MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE=0
 ENV MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=0
-ENV MORPHEUSWIRE_PRIOR_FRAME_REF=0
+ENV MORPHEUSWIRE_PRIOR_FRAME_REF=1
 ENV MORPHEUSWIRE_WORKFLOW_LEDGER=shadow
 ENV MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED=1
 ENV MORPHEUSWIRE_GRAPH_SCHEMA=5
@@ -58,6 +60,24 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-studio/dist
+
+# Story Atom is a git submodule (vendors/story_atom, branch morpheus). Railway
+# GitHub checkouts do not populate submodule trees, so restore the pin when the
+# package is missing. Set service variable GITHUB_TOKEN (repo scope) so the
+# private houseepoch/story-atom clone succeeds at build time.
+#
+# Railway Metal builders do NOT support BuildKit secret mounts
+# (`--mount=type=secret` → "only type=cache is supported"). Service variables
+# are only visible to this RUN when declared as ARG (Railway maps matching
+# vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
+# extraHeader fails on Metal with "could not read Username for https://github.com".
+ARG STORY_ATOM_REF=bcb04577209847797adce516238108549ca68d1a
+ARG GITHUB_TOKEN
+ARG GH_TOKEN
+COPY scripts/restore_story_atom.sh /tmp/restore_story_atom.sh
+RUN chmod +x /tmp/restore_story_atom.sh \
+    && /tmp/restore_story_atom.sh \
+    && rm -f /tmp/restore_story_atom.sh
 
 RUN chmod +x /app/bin/start-service.sh \
     && useradd --create-home --shell /bin/bash morpheuswire \

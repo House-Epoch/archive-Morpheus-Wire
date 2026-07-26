@@ -1327,16 +1327,34 @@ async def team_system_health(team_id: str, request: Request) -> JSONResponse:
 
     # 2. Worker health signals from Supabase
     worker_signals: list[dict[str, Any]] = []
+    _base_signal_columns = (
+        "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,"
+        "p99_latency_ms,concurrency_level,sensitivity_text,updated_at"
+    )
+    _ops_signal_columns = (
+        ",slots_active,slots_free,slots_backoff,queue_depth,avg_wait_seconds,eta_seconds"
+    )
     try:
         worker_signals = await _pgrest_service_get(
             "worker_health_signals",
             params={
-                "select": "worker_name,service_name,breaker_state,error_rate_60s,avg_latency_ms,p99_latency_ms,concurrency_level,sensitivity_text,updated_at",
+                "select": _base_signal_columns + _ops_signal_columns,
                 "order": "updated_at.desc",
             },
         )
     except HTTPException:
-        pass
+        # Backends without the ops-fields migration reject the extended
+        # column list — retry with the base set rather than showing nothing.
+        try:
+            worker_signals = await _pgrest_service_get(
+                "worker_health_signals",
+                params={
+                    "select": _base_signal_columns,
+                    "order": "updated_at.desc",
+                },
+            )
+        except HTTPException:
+            pass
 
     # 3. Aggregate health score per service
     service_health: dict[str, dict[str, Any]] = {}
@@ -1392,6 +1410,14 @@ async def team_system_health(team_id: str, request: Request) -> JSONResponse:
             "sensitivity_text": sig.get("sensitivity_text"),
             "updated_at": sig.get("updated_at"),
             "is_stale": is_stale,
+            # Queue telemetry the worker heartbeat publishes (null on rows
+            # written before the ops-fields migration).
+            "slots_active": sig.get("slots_active"),
+            "slots_free": sig.get("slots_free"),
+            "slots_backoff": sig.get("slots_backoff"),
+            "queue_depth": sig.get("queue_depth"),
+            "avg_wait_seconds": sig.get("avg_wait_seconds"),
+            "eta_seconds": sig.get("eta_seconds"),
         })
 
     for entry in service_health.values():
@@ -2484,6 +2510,65 @@ async def revoke_project_observability(
     return JSONResponse({"status": "revoked", "project_id": project_id})
 
 
+def _local_breaker_states() -> dict[str, str]:
+    """States of this (gateway) process's own circuit breakers."""
+    try:
+        from core.circuit_breaker import snapshot_breaker_states
+        return snapshot_breaker_states()
+    except Exception:  # noqa: bare-except-ok
+        return {}
+
+
+def _apply_worker_health_rows(
+    signals: Any,
+    rows: list[dict[str, Any]],
+    local_breaker_states: dict[str, str] | None = None,
+) -> None:
+    """Split worker_health_signals rows across two independent signals.
+
+    The health score used to fill both the worker-fleet signal (weight
+    0.20) and the circuit-breaker signal (weight 0.10) from every row,
+    double-counting one input as 30% of the composite. Now the
+    service_name='worker' heartbeat rows feed the fleet signal only, and
+    the per-downstream rows (replicate, xai, ...) plus this process's own
+    breakers feed the circuit-breaker signal only.
+    """
+    worker_rows = [r for r in rows if str(r.get("service_name") or "") == "worker"]
+    service_rows = [r for r in rows if str(r.get("service_name") or "") != "worker"]
+    if not worker_rows and service_rows:
+        # Workers older than the heartbeat row publish only per-service
+        # rows. Collapse those to one synthetic entry per worker_name so
+        # the fleet signal still sees the fleet (worst state wins).
+        by_worker: dict[str, list[dict[str, Any]]] = {}
+        for row in service_rows:
+            by_worker.setdefault(str(row.get("worker_name") or "unknown"), []).append(row)
+        worker_rows = [
+            {
+                "breaker_state": (
+                    "open"
+                    if any(str(r.get("breaker_state") or "") == "open" for r in group)
+                    else "closed"
+                ),
+                "error_rate_60s": max(float(r.get("error_rate_60s") or 0) for r in group),
+            }
+            for group in by_worker.values()
+        ]
+    signals.worker_count = len(worker_rows)
+    for sig in worker_rows:
+        state = str(sig.get("breaker_state") or "closed")
+        err = float(sig.get("error_rate_60s") or 0)
+        if state == "open":
+            signals.worker_open += 1
+        elif err > 0.1:
+            signals.worker_degraded += 1
+        else:
+            signals.worker_healthy += 1
+    for sig in service_rows:
+        signals.breaker_states.append(str(sig.get("breaker_state") or "closed"))
+    for state in (local_breaker_states or {}).values():
+        signals.breaker_states.append(str(state))
+
+
 @router.get("/{team_id}/observability/health-score")
 async def health_score_endpoint(
     team_id: str,
@@ -2522,27 +2607,20 @@ async def health_score_endpoint(
     except (ImportError, Exception):  # noqa: bare-except-ok
         pass
 
-    # 3. Worker health from Supabase
+    # 3. Worker health from Supabase. Heartbeat rows (service_name='worker')
+    #    feed the fleet signal; per-downstream rows plus this process's own
+    #    breakers feed the circuit-breaker signal — see
+    #    _apply_worker_health_rows for why they must not share rows.
     try:
         worker_signals = await _pgrest_service_get(
             "worker_health_signals",
             params={
-                "select": "breaker_state,error_rate_60s",
+                "select": "worker_name,service_name,breaker_state,error_rate_60s",
                 "order": "updated_at.desc",
                 "limit": "50",
             },
         )
-        signals.worker_count = len(worker_signals)
-        for sig in worker_signals:
-            state = str(sig.get("breaker_state") or "closed")
-            err = float(sig.get("error_rate_60s") or 0)
-            signals.breaker_states.append(state)
-            if state == "open":
-                signals.worker_open += 1
-            elif err > 0.1:
-                signals.worker_degraded += 1
-            else:
-                signals.worker_healthy += 1
+        _apply_worker_health_rows(signals, worker_signals, _local_breaker_states())
     except (HTTPException, Exception):  # noqa: bare-except-ok
         pass
 

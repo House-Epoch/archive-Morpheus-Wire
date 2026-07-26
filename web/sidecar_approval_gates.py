@@ -15,6 +15,8 @@ APPROVAL_KEY_BY_GATE = {
 }
 APPROVAL_KEY_BY_GATE.update(
     {
+        # The entity rung is the reference-upload park (a real human gate
+        # again). These aliases cover older stored gate strings.
         "pre_asset": "preAssetsApprovedAt",
         "pre_assets": "preAssetsApprovedAt",
         "reference": "referencesApprovedAt",
@@ -24,18 +26,27 @@ APPROVAL_KEY_BY_GATE.update(
 
 APPROVAL_LADDER = tuple(contract.approval_key for contract in GATE_CONTRACTS)
 
+def _implied_up_to(key: str) -> tuple[str, ...]:
+    """Ladder prefix through ``key`` — approving a rung implies every rung
+    below it. Derived from APPROVAL_LADDER so inserting a rung in the spec
+    (like the entity reference-upload park) updates every gate here at once.
+    Skeleton maps to its own rung only: it must NOT imply preAssetsApprovedAt,
+    or the reference-upload park would be skipped."""
+    return APPROVAL_LADDER[: APPROVAL_LADDER.index(key) + 1]
+
+
 IMPLIED_APPROVAL_KEYS_BY_GATE = {
-    "skeleton": APPROVAL_LADDER[:1],
-    "entity": APPROVAL_LADDER[:2],
-    "entity_review": APPROVAL_LADDER[:2],
-    "pre_asset": APPROVAL_LADDER[:2],
-    "pre_assets": APPROVAL_LADDER[:2],
-    "reference": APPROVAL_LADDER[:3],
-    "references": APPROVAL_LADDER[:3],
-    "script": APPROVAL_LADDER[:4],
-    "script_review": APPROVAL_LADDER[:4],
-    "timeline": APPROVAL_LADDER[:5],
-    "video": APPROVAL_LADDER[:6],
+    "skeleton": _implied_up_to("skeletonApprovedAt"),
+    "entity": _implied_up_to("preAssetsApprovedAt"),
+    "entity_review": _implied_up_to("preAssetsApprovedAt"),
+    "pre_asset": _implied_up_to("preAssetsApprovedAt"),
+    "pre_assets": _implied_up_to("preAssetsApprovedAt"),
+    "reference": _implied_up_to("referencesApprovedAt"),
+    "references": _implied_up_to("referencesApprovedAt"),
+    "script": _implied_up_to("scriptApprovedAt"),
+    "script_review": _implied_up_to("scriptApprovedAt"),
+    "timeline": _implied_up_to("timelineApprovedAt"),
+    "video": _implied_up_to("videoApprovedAt"),
 }
 
 CURRENT_GATE_BY_APPROVAL_GATE = {

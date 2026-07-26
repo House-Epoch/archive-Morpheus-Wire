@@ -1,6 +1,6 @@
 // Shared project-tab definitions and population predicate. Both
 // Desktop and mobile render the same Outline / Script / Cast /
-// Locations / Props / Frames / Video tab strip; centralizing the
+// Locations / Props / Frames / Video / Output tab strip; centralizing the
 // list + the "is this tab populated yet" logic keeps the two surfaces
 // in lockstep so a tab that's clickable in one is clickable in the
 // other.
@@ -25,6 +25,7 @@ import {
   Package,
   LayoutGrid,
   Play,
+  Download,
 } from 'lucide-react';
 import type { ProjectStatus, TabType } from '../types';
 
@@ -42,6 +43,7 @@ export const PROJECT_TABS: ProjectTabDef[] = [
   { id: 'script', label: 'Script', icon: Scroll },
   { id: 'storyboard', label: 'Frames', icon: LayoutGrid },
   { id: 'video', label: 'Video', icon: Play },
+  { id: 'output', label: 'Output', icon: Download },
 ];
 
 export interface TabPopulationContext {
@@ -124,7 +126,10 @@ export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): bo
   }
   if (tabId === 'script') return SCRIPT_UNLOCKED_STATUSES.has(status);
   if (tabId === 'storyboard') return STORYBOARD_UNLOCKED_STATUSES.has(status);
-  if (tabId === 'video') return VIDEO_UNLOCKED_STATUSES.has(status);
+  // Output shares the video unlock window: Stage 6 deliverables (final
+  // video, zips, comic pages/PDF) only start existing once media
+  // generation runs, for every scope mix.
+  if (tabId === 'video' || tabId === 'output') return VIDEO_UNLOCKED_STATUSES.has(status);
   return false;
 }
 
@@ -157,7 +162,18 @@ export const REFERENCE_UPLOAD_TAB_IDS: ReadonlySet<TabType> = new Set<TabType>([
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
-      return true;
+      // Empty while atom outline is running; populated only once committed
+      // scenes land (typically at skeleton_review).
+      const status = String(ctx.projectStatus || '').trim().toLowerCase();
+      if (
+        status === 'generating_assets' ||
+        status === 'onboarding' ||
+        status === 'draft' ||
+        status === ''
+      ) {
+        return false;
+      }
+      return Boolean(ctx.skeletonPlan?.scenes?.length);
     }
     case 'script':
       return Boolean((ctx.scriptText ?? '').trim());
@@ -168,9 +184,22 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
     case 'props':
       return ctx.props.length > 0;
     case 'storyboard':
-      return ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl);
+      // Story Atom emits the frame records and image prompts before the
+      // renderer finishes the image artifact. Keep Frames available during
+      // that approval window so the UI can show pending prompt cards instead
+      // of treating a graph-backed frame pass as empty.
+      return ctx.storyboardFrames.length > 0;
     case 'video':
       return Boolean(ctx.finalExport) || ctx.timelineFrames.some((f) => f.videoUrl);
+    case 'output':
+      // Any downloadable deliverable: the final video, at least one clip
+      // (clips zip), or at least one frame image (images zip — also the
+      // floor for comic-scope projects, whose pages compose frame renders).
+      return (
+        Boolean(ctx.finalExport) ||
+        ctx.timelineFrames.some((f) => f.videoUrl) ||
+        ctx.storyboardFrames.some((f) => f.imageUrl || f.thumbnailUrl)
+      );
     default:
       return true;
   }
@@ -179,7 +208,7 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
 export function tabUnlockHint(tabId: TabType): string {
   switch (tabId) {
     case 'outline':
-      return 'Outline is available as soon as the project opens.';
+      return 'Outline stays empty for about five minutes while the atom outline job runs, then scene cards appear.';
     case 'script':
       return 'Script unlocks after entity approval and reference generation.';
     case 'cast':
@@ -192,6 +221,8 @@ export function tabUnlockHint(tabId: TabType): string {
       return 'Frames unlock once image generation produces the first composed frame.';
     case 'video':
       return 'Video unlocks once media generation produces the first clip.';
+    case 'output':
+      return 'Output unlocks once media generation produces downloadable deliverables.';
     default:
       return 'Not available yet.';
   }

@@ -143,15 +143,69 @@ def test_references_gate_requires_sublocation_stamps_when_present() -> None:
     assert ensemble_references_rendered(graph) is True
 
 
-def test_status_ladder_walks_the_six_gates() -> None:
+import pytest
+
+import web.workspace_progress_v5 as progress_v5
+
+
+@pytest.fixture
+def spatial_enabled(monkeypatch):
+    """Pin the SpatialLang path ON.
+
+    The ladder below has a "generating_assets while the spatial world builds"
+    rung that only exists when spatial is enabled. Spatial is optional and
+    bypassed by default (MORPHEUSWIRE_PREFERRED_SPATIAL=1 opts in), and a
+    bypassed subsystem is not a readiness gate -- see
+    test_bypassed_spatial_skips_the_world_build_rung.
+    """
+    monkeypatch.setattr(progress_v5, "spatial_bypassed", lambda: False)
+
+
+def test_bypassed_spatial_skips_the_world_build_rung(monkeypatch) -> None:
+    """With spatial off, an approved outline goes straight to the entity gate.
+
+    Requiring spatial_world.status in {built, failed} regardless of whether
+    spatial ever runs pinned every project on a bypassed deployment at
+    generating_assets/30% forever -- no job, no gate, no error. Observed live
+    on two projects whose graphs already read current_gate="references".
+    """
+    monkeypatch.setattr(progress_v5, "spatial_bypassed", lambda: True)
+
+    graph = _graph(gates={"outline": "approved"})
+    assert ensemble_phase_status(graph, {})[0] == "entity_review"
+
+    # And a stamped world still works when spatial IS on.
+    monkeypatch.setattr(progress_v5, "spatial_bypassed", lambda: False)
+    assert ensemble_phase_status(graph, {})[0] == "generating_assets"
+
+
+def test_status_ladder_walks_the_six_gates(spatial_enabled) -> None:
     expectations = [
         (_graph(scenes=False), "onboarding"),
         (_graph(), "skeleton_review"),
         (_graph(gates={"outline": "approved"}), "generating_assets"),
+        # Spatial ready → park at the reference-upload window (entity gate)
+        # so the operator can drop their own references first.
         (_graph(gates={"outline": "approved"}, spatial_built=True), "entity_review"),
         (
-            _graph(gates={"outline": "approved", "entity": "approved"}, spatial_built=True),
+            _graph(
+                gates={"outline": "approved", "entity": "approved"},
+                spatial_built=True,
+            ),
             "generating_references",
+        ),
+        (
+            _graph(
+                gates={"outline": "approved"},
+                spatial_built=True,
+                references_rendered=True,
+            ),
+            # references_rendered can flip true from base-only uploads while
+            # cast ages/state variants still need generating, so the park
+            # holds until the entity gate is approved — jumping ahead to
+            # reference_review would let that approval imply the entity gate
+            # and start scripting without ever running reference_build.
+            "entity_review",
         ),
         (
             _graph(
@@ -163,7 +217,7 @@ def test_status_ladder_walks_the_six_gates() -> None:
         ),
         (
             _graph(
-                gates={"outline": "approved", "entity": "approved", "references": "approved"},
+                gates={"outline": "approved", "references": "approved"},
                 spatial_built=True,
                 references_rendered=True,
             ),
@@ -171,7 +225,7 @@ def test_status_ladder_walks_the_six_gates() -> None:
         ),
         (
             _graph(
-                gates={"outline": "approved", "entity": "approved", "references": "approved"},
+                gates={"outline": "approved", "references": "approved"},
                 spatial_built=True,
                 references_rendered=True,
                 beats_compiled=True,
@@ -182,7 +236,6 @@ def test_status_ladder_walks_the_six_gates() -> None:
             _graph(
                 gates={
                     "outline": "approved",
-                    "entity": "approved",
                     "references": "approved",
                     "script": "approved",
                 },
@@ -196,7 +249,6 @@ def test_status_ladder_walks_the_six_gates() -> None:
             _graph(
                 gates={
                     "outline": "approved",
-                    "entity": "approved",
                     "references": "approved",
                     "script": "approved",
                 },
@@ -211,7 +263,6 @@ def test_status_ladder_walks_the_six_gates() -> None:
             _graph(
                 gates={
                     "outline": "approved",
-                    "entity": "approved",
                     "references": "approved",
                     "script": "approved",
                     "timeline": "approved",
@@ -226,7 +277,7 @@ def test_status_ladder_walks_the_six_gates() -> None:
         (
             _graph(
                 gates={name: "approved" for name in (
-                    "outline", "entity", "references", "script", "timeline", "video",
+                    "outline", "references", "script", "timeline", "video",
                 )},
                 spatial_built=True,
                 references_rendered=True,
@@ -234,7 +285,8 @@ def test_status_ladder_walks_the_six_gates() -> None:
                 frames_rendered=True,
                 clips_done=True,
             ),
-            "complete",
+            # Video approved, export queued -- not complete until it lands.
+            "generating_export",
         ),
     ]
     for graph, expected in expectations:
@@ -243,7 +295,7 @@ def test_status_ladder_walks_the_six_gates() -> None:
         assert progress == STATUS_PROGRESS[expected]
 
 
-def test_studio_approval_timestamps_satisfy_gates_before_graph_sync() -> None:
+def test_studio_approval_timestamps_satisfy_gates_before_graph_sync(spatial_enabled) -> None:
     graph = _graph()  # outline gate still pending in the graph ledger
     status, progress = ensemble_phase_status(graph, {"skeletonApprovedAt": "2026-07-16T00:00:00Z"})
     assert status == "generating_assets"
@@ -253,19 +305,159 @@ def test_studio_approval_timestamps_satisfy_gates_before_graph_sync() -> None:
     assert status == "generating_assets"
 
 
-def test_next_operation_follows_gate_ladder() -> None:
-    assert ensemble_next_operation(_graph(scenes=False), {}) == ("skeleton_generation", 1)
+def test_comic_only_ladder_completes_on_rendered_pages() -> None:
+    graph = _graph(
+        gates={
+            name: "approved"
+            for name in ("outline", "references", "script", "timeline")
+        },
+        spatial_built=True,
+        references_rendered=True,
+        beats_compiled=True,
+        frames_rendered=True,
+    )
+    # Timeline approved, Page Assembly not yet run: the pages deliverable is
+    # still owed, so the video stage stays open and progression schedules it.
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "generating_video",
+        STATUS_PROGRESS["generating_video"],
+    )
+    assert ensemble_next_operation(graph, {}, renders_video=False) == (
+        "video_generation",
+        6,
+    )
+    # Authored-but-unrendered pages are NOT the deliverable: the lane must
+    # stay open until every panel-bearing page carries a rendered artifact.
+    graph["pages"] = [
+        {
+            "page_id": "page_scene_1_01",
+            "number": 1,
+            "beat_ids": ["beat_1"],
+            "frame_ids": ["frame_beat_1_01"],
+        }
+    ]
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "generating_video",
+        STATUS_PROGRESS["generating_video"],
+    )
+    assert ensemble_next_operation(graph, {}, renders_video=False) == (
+        "video_generation",
+        6,
+    )
+    # Rendered pages are the comic terminal signal; clips stay pending forever
+    # (no video-render scope) yet the project must resolve complete.
+    graph["pages"][0].update(
+        {
+            "render_status": "complete",
+            "media_artifact_id": "comic/pages/page_scene_1_01.png",
+        }
+    )
+    # Northstar stage 5 ends at GATE video (video_review / videoApprovedAt);
+    # export is its continuation. Rendered pages therefore park for approval
+    # rather than resolving complete on their own.
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "video_review",
+        STATUS_PROGRESS["video_review"],
+    )
+    assert ensemble_next_operation(graph, {}, renders_video=False) is None
+    graph["project"]["gates"].append({"name": "video", "status": "approved"})
+    # Approval hands off to export; the comic is complete when the export
+    # artifact exists, not when the gate is signed.
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "generating_export",
+        STATUS_PROGRESS["generating_export"],
+    )
+    assert ensemble_next_operation(graph, {}, renders_video=False) == ("export", 7)
+    graph["exports"] = [
+        {
+            "export_id": "export_comic",
+            "scope": "comic",
+            "artifact_id": "exports/comic/book.pdf",
+            "status": "complete",
+        }
+    ]
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "complete",
+        STATUS_PROGRESS["complete"],
+    )
+    # Film scope unchanged: pending clips keep the video stage open even when
+    # rendered pages exist.
+    assert ensemble_phase_status(graph, {}) == (
+        "generating_video",
+        STATUS_PROGRESS["generating_video"],
+    )
+    assert ensemble_next_operation(graph, {}) == ("video_generation", 6)
+
+
+def test_comic_ladder_ignores_zero_panel_pages() -> None:
+    # comic_page_render_set never renders zero-panel pages, so a lone
+    # panel-less PageNode must not close (or hold open) the comic lane once
+    # the content pages are rendered.
+    graph = _graph(
+        gates={
+            name: "approved"
+            for name in ("outline", "entity", "references", "script", "timeline")
+        },
+        spatial_built=True,
+        references_rendered=True,
+        beats_compiled=True,
+        frames_rendered=True,
+    )
+    graph["pages"] = [{"page_id": "page_scene_1_02", "number": 2}]
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "generating_video",
+        STATUS_PROGRESS["generating_video"],
+    )
+    graph["pages"].append(
+        {
+            "page_id": "page_scene_1_01",
+            "number": 1,
+            "beat_ids": ["beat_1"],
+            "render_status": "complete",
+            "media_artifact_id": "comic/pages/page_scene_1_01.png",
+        }
+    )
+    # The panel-bearing page closes the render lane; the project then parks at
+    # GATE video for approval before export.
+    assert ensemble_phase_status(graph, {}, renders_video=False) == (
+        "video_review",
+        STATUS_PROGRESS["video_review"],
+    )
+
+
+def test_ensemble_renders_video_derives_from_graph_scope_and_config() -> None:
+    from web.workspace_progress_v5 import ensemble_renders_video
+
+    assert ensemble_renders_video({"project": {"scope": "comic"}}, {}) is False
+    assert ensemble_renders_video({"project": {"scope": "film"}}, {}) is True
+    assert (
+        ensemble_renders_video(
+            {"project": {"scope": "comic"}}, {"projectScopes": ["comic", "trailer"]}
+        )
+        is True
+    )
+    # Missing scope defaults to film so legacy-shaped graphs keep rendering.
+    assert ensemble_renders_video({}, {}) is True
+
+
+def test_next_operation_follows_gate_ladder(spatial_enabled) -> None:
+    assert ensemble_next_operation(_graph(scenes=False), {}) == ("atom_outline", 1)
     assert ensemble_next_operation(_graph(), {}) is None  # parked at outline review
     assert ensemble_next_operation(_graph(gates={"outline": "approved"}), {}) == (
         "preproduction_build",
         3,
     )
+    # Spatial ready parks at the reference-upload window: nothing schedules
+    # until the entity gate is approved.
+    assert ensemble_next_operation(
+        _graph(gates={"outline": "approved"}, spatial_built=True), {}
+    ) is None
     assert ensemble_next_operation(
         _graph(gates={"outline": "approved", "entity": "approved"}, spatial_built=True), {}
     ) == ("reference_build", 4)
     assert ensemble_next_operation(
         _graph(
-            gates={"outline": "approved", "entity": "approved", "references": "approved"},
+            gates={"outline": "approved", "references": "approved"},
             spatial_built=True,
             references_rendered=True,
         ),
@@ -275,7 +467,6 @@ def test_next_operation_follows_gate_ladder() -> None:
         _graph(
             gates={
                 "outline": "approved",
-                "entity": "approved",
                 "references": "approved",
                 "script": "approved",
             },
@@ -289,7 +480,6 @@ def test_next_operation_follows_gate_ladder() -> None:
         _graph(
             gates={
                 "outline": "approved",
-                "entity": "approved",
                 "references": "approved",
                 "script": "approved",
                 "timeline": "approved",
@@ -303,7 +493,7 @@ def test_next_operation_follows_gate_ladder() -> None:
     ) == ("video_generation", 6)
     complete = _graph(
         gates={name: "approved" for name in (
-            "outline", "entity", "references", "script", "timeline", "video",
+            "outline", "references", "script", "timeline", "video",
         )},
         spatial_built=True,
         references_rendered=True,
@@ -311,4 +501,20 @@ def test_next_operation_follows_gate_ladder() -> None:
         frames_rendered=True,
         clips_done=True,
     )
-    assert ensemble_next_operation(complete, {}) is None
+    # video approved -> stage 6 export is the continuation of GATE video.
+    assert ensemble_next_operation(complete, {}) == ("export", 7)
+
+
+def test_approved_references_do_not_reopen_generation_when_location_is_degraded() -> None:
+    graph = _graph(
+        gates={"outline": "approved", "references": "approved"},
+        spatial_built=True,
+        references_rendered=False,
+        beats_compiled=True,
+    )
+
+    assert ensemble_phase_status(graph, {}) == (
+        "script_review",
+        STATUS_PROGRESS["script_review"],
+    )
+    assert ensemble_next_operation(graph, {}) is None

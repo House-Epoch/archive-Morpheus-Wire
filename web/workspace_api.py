@@ -131,10 +131,6 @@ from web.workspace_outline import (
     _graph_outline_frames_by_beat,
     _legacy_outline_beat_lines,
     _location_name_map_from_bible,
-    _manifest_field_refs,
-    _manifest_field_value,
-    _manifest_outline_frames,
-    _manifest_outline_items,
     _merge_outline_main_fields,
     _outline_block_after_tag,
     _outline_bool,
@@ -209,6 +205,7 @@ from web.workspace_assets import (
 )
 from web.workspace_graph import (
     attach_entity_image,
+    attach_entity_state_image,
     clear_review_entity_changes,
     create_graph_node,
     delete_graph_node,

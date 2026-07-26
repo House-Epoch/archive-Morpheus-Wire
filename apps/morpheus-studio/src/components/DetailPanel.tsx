@@ -6,6 +6,7 @@ import { MediaImage } from './MediaImage';
 import { MediaLightbox, type LightboxItem } from './MediaLightbox';
 import { OutlineReview } from './OutlineReview';
 import { LoadingScreen, type HeadlineItem } from './LoadingScreen';
+import { OutputTab } from './OutputTab';
 import { ShotListView } from './ShotListView';
 // StagingBlockMap import removed with the deleted detail-editor-bar block.
 import {
@@ -20,6 +21,8 @@ import {
   Clock,
   AlertCircle,
   Upload,
+  Image as ImageIcon,
+  FileText,
 } from 'lucide-react';
 import type {
   Entity,
@@ -214,6 +217,8 @@ export function DetailPanel() {
     injectFocusToChat,
     reports,
     isObserver,
+    mediaView,
+    setMediaView,
   } = useMorpheusStore();
 
   const [dragState, setDragState] = useState<DragState>({ isDragging: false, entityId: null });
@@ -229,6 +234,12 @@ export function DetailPanel() {
     { ...EMPTY_VIDEO_PLAYER_SLOT },
     { ...EMPTY_VIDEO_PLAYER_SLOT },
   ]);
+  /** Locations tab: photo generations vs spatial-previs-only (when spatial is enabled). */
+  const [locationViewMode, setLocationViewMode] = useState<'photo' | 'spatial'>('photo');
+  // The large cast portrait is the in-tab main viewer for state references.
+  // Keep this local to the panel so selecting a state does not open a modal
+  // or disturb the selected/chat focus state.
+  const [activeCastStateByMember, setActiveCastStateByMember] = useState<Record<string, string>>({});
   const cast = entities.filter((e): e is Entity & { type: 'cast' } => e.type === 'cast');
   const locations = entities.filter((e): e is Entity & { type: 'location' } => e.type === 'location');
   const props = entities.filter((e): e is Entity & { type: 'prop' } => e.type === 'prop');
@@ -638,9 +649,44 @@ export function DetailPanel() {
     }
   };
 
-  const handleImageUpload = async (entityId: string, file: File) => {
+  // Upload refs are either a bare entity id (base reference) or
+  // "{entityId}::{stateTag}" for a drop on one specific state card.
+  const splitUploadRef = (ref: string): { entityId: string; stateTag: string | null } => {
+    const separator = ref.indexOf('::');
+    if (separator === -1) return { entityId: ref, stateTag: null };
+    return { entityId: ref.slice(0, separator), stateTag: ref.slice(separator + 2) || null };
+  };
+
+  const handleImageUpload = async (uploadRef: string, file: File) => {
+    const { entityId, stateTag } = splitUploadRef(uploadRef);
     if (!currentProject) {
       uploadEntityImage(entityId, URL.createObjectURL(file));
+      return;
+    }
+    if (stateTag) {
+      // Unlike the base path there is no card status to flip, so a loading
+      // toast is the in-flight signal — without it a slow upload looks like
+      // a dead drop and invites duplicate re-drops.
+      const stateLabel = stateTag.replace(/_/g, ' ').replace(':', ' / ');
+      const pendingToast = toast.loading(`Uploading ${stateLabel} reference...`);
+      try {
+        await API.entities.uploadImage(currentProject.id, entityId, file, undefined, stateTag);
+        // The uploaded image belongs to one state card, not the base
+        // portrait — refresh the entity so its stateVariants pick up the
+        // new variant imageUrl.
+        const fresh = await API.entities.get(currentProject.id, entityId);
+        updateEntity(entityId, { stateVariants: fresh.stateVariants, status: fresh.status });
+      } catch (error) {
+        console.error('Failed to upload entity state reference:', error);
+        toast.error('State reference upload failed', {
+          description:
+            error instanceof Error
+              ? `${error.message} — the state card remains uncommitted until you retry.`
+              : 'The state card remains uncommitted until you retry.',
+        });
+      } finally {
+        toast.dismiss(pendingToast);
+      }
       return;
     }
     updateEntity(entityId, { status: 'generating' });
@@ -714,6 +760,77 @@ export function DetailPanel() {
     return '';
   };
 
+  /**
+   * Main-location card copy only. Older graphs folded Interior/Exterior /
+   * sublocation tour text into description — strip those blocks for display
+   * so the card never lists sublocation details.
+   *
+   * Also strip Story Atom / pipeline meta lines that sometimes land in the
+   * free-text description (phase labels, northstar banners).
+   */
+  const mainLocationCardDescription = (entity: Entity) => {
+    const raw = (
+      (typeof entity.description === 'string' ? entity.description.trim() : '') ||
+      entityMetadataText(entity, 'description') ||
+      ''
+    ).trim();
+    if (!raw) {
+      return 'Location description will land here once the entity pack is enriched.';
+    }
+    const cut = raw.search(/\n(?:Exterior:|Interior:|space_kind:|\[exterior\]|\[interior\])/i);
+    let mainOnly = (cut >= 0 ? raw.slice(0, cut) : raw).trim();
+    mainOnly = mainOnly
+      .split('\n')
+      .filter((line) => {
+        const t = line.trim();
+        if (!t) return false;
+        if (/^phase\s*\d+/i.test(t)) return false;
+        if (/per[-_ ]?sub[_ ]?location/i.test(t)) return false;
+        if (/northstar/i.test(t) && t.length < 80) return false;
+        if (/^main\s+location$/i.test(t)) return false;
+        return true;
+      })
+      .join('\n')
+      .trim();
+    return mainOnly || raw.split('\n')[0]?.trim() || raw;
+  };
+
+  /** True only for real tour composites — never the base plate. */
+  const isTourGridRel = (rel?: string | null) => {
+    const path = String(rel || '').replace(/\\/g, '/').toLowerCase();
+    const name = path.split('/').pop() || '';
+    if (!name || name.includes('rough_location_')) return false;
+    if (path.includes('/primary/')) return false;
+    return /_grid\.(png|jpe?g|webp)$/i.test(name);
+  };
+
+  const locationTourComposite = (entity: Location) => {
+    const grid = entity.locationGrid;
+    const slots = [
+      grid?.grids?.interior,
+      grid?.grids?.exterior,
+      grid?.primary,
+    ];
+    for (const slot of slots) {
+      if (!slot?.available || !slot.imageUrl) continue;
+      // Prefer slots that look like tour grids; skip bare base plates.
+      if (slot.relPath && !isTourGridRel(slot.relPath) && slot === grid?.primary) {
+        continue;
+      }
+      if (slot.relPath && isTourGridRel(slot.relPath)) {
+        return { url: slot.imageUrl as string, relPath: String(slot.relPath) };
+      }
+      if (slot !== grid?.primary && slot.imageUrl) {
+        return { url: slot.imageUrl as string, relPath: String(slot.relPath || '') };
+      }
+    }
+    // Last resort: primary only when it is itself a grid path.
+    if (grid?.primary?.available && grid.primary.imageUrl && isTourGridRel(grid.primary.relPath)) {
+      return { url: grid.primary.imageUrl as string, relPath: String(grid.primary.relPath || '') };
+    }
+    return null;
+  };
+
   const entityCardDescription = (entity: Entity) => {
     if (entity.type === 'cast' || entity.type === 'cast_variant') {
       return (
@@ -723,11 +840,7 @@ export function DetailPanel() {
       );
     }
     if (entity.type === 'location') {
-      return (
-        entityMetadataText(entity, 'description') ||
-        entity.description?.trim() ||
-        'Location description will land here once the entity pack is enriched.'
-      );
+      return mainLocationCardDescription(entity);
     }
     if (entity.type === 'prop') {
       return (
@@ -748,7 +861,10 @@ export function DetailPanel() {
     cardClickIndex = 0,
   ) => {
     const isSelected = isItemSelected(entity.id);
-    const isDragOver = dragState.isDragging && dragState.entityId === entity.id;
+    // Per-state cards upload against "{entityId}::{tag}" so the drop lands on
+    // that state's canonical variant slot instead of the base reference.
+    const uploadRef = variantOverride ? `${entity.id}::${variantOverride.tag}` : entity.id;
+    const isDragOver = dragState.isDragging && dragState.entityId === uploadRef;
     const isCastEntity = entity.type === 'cast';
     const isWideEntity = entity.type === 'location';
     const variantLabel = variantOverride
@@ -809,20 +925,20 @@ export function DetailPanel() {
           cursor: 'pointer',
           position: 'relative',
         }}
-        onDragOver={(e) => handleDragOver(e, entity.id)}
-        onDragLeave={(e) => handleDragLeave(e, entity.id)}
-        onDrop={(e) => handleDrop(e, entity.id)}
+        onDragOver={(e) => handleDragOver(e, uploadRef)}
+        onDragLeave={(e) => handleDragLeave(e, uploadRef)}
+        onDrop={(e) => handleDrop(e, uploadRef)}
       >
         <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`}>
           {!isObserver && (
             <button
               type="button"
               className="entity-card-upload-btn"
-              data-testid={`entity-dropzone-${entity.id}`}
-              aria-label={`Upload reference image for ${entity.name}`}
+              data-testid={`entity-dropzone-${cardKey}`}
+              aria-label={`Upload reference image for ${displayName}`}
               onClick={(e) => {
                 e.stopPropagation();
-                handleFileSelect(entity.id);
+                handleFileSelect(uploadRef);
               }}
             >
               <Upload size={15} />
@@ -850,7 +966,7 @@ export function DetailPanel() {
               onClick={(e) => {
                 e.stopPropagation();
                 if (isObserver) return;
-                handleFileSelect(entity.id);
+                handleFileSelect(uploadRef);
               }}
             >
               {entity.type === 'cast' && <Users size={30} style={{ color: 'var(--text-muted)' }} />}
@@ -1001,140 +1117,505 @@ export function DetailPanel() {
     );
   };
 
-  const renderLocationGrid = (entity: Entity) => {
-    const artifact = entity.locationGrid;
-    if (!artifact) {
-      return renderDirectionalGrid(entity);
-    }
+  const locationHasSpatialPrevis = (entity: Entity) =>
+    // Only the runtime spatial preference opens the sub-tab. Leftover rough
+    // files from older runs must not surface the toggle when spatial is off.
+    Boolean(entity.locationGrid?.spatialPrevisEnabled);
 
-    const cells = [...(artifact.cells || [])].sort(
-      (left, right) => left.row - right.row || left.column - right.column,
+  const renderLocationSpatialCard = (entity: Entity, index = 0) => {
+    const buildUp = entity.locationGrid?.buildUp;
+    const available = Boolean(buildUp?.available && buildUp.imageUrl);
+    const items: LightboxItem[] = available
+      ? [{
+          id: `${entity.id}:media3d-build-up`,
+          name: `${entity.name} — spatial previs`,
+          imageUrl: buildUp!.imageUrl,
+          subtitle: 'Spatial build-up · solid-lit Media3D',
+        }]
+      : [];
+    return (
+      <button
+        type="button"
+        key={entity.id}
+        className={`location-spatial-card ${available ? 'is-available' : 'is-pending'}`}
+        data-testid={`location-spatial-card-${entity.id}`}
+        disabled={!available}
+        onClick={available ? () => openLightbox(items, 0) : undefined}
+      >
+        <span className="location-grid-stage-label">Spatial previs</span>
+        {available ? (
+          <OverflowMediaImage
+            src={buildUp!.imageUrl}
+            alt={`${entity.name} — spatial previs`}
+            eager={index < CARD_PRELOAD_LIMIT}
+          />
+        ) : (
+          <div className="location-cardinal-cell-pending">
+            <MapPin size={18} />
+            <span>Previs pending</span>
+          </div>
+        )}
+        <span className="location-spatial-card-name">{entity.name}</span>
+      </button>
     );
-    const availableCells = cells.filter((cell) => Boolean(cell.available && cell.imageUrl));
+  };
+
+  const renderLocationPhotoRow = (entity: Entity, index = 0) => {
+    const artifact = entity.locationGrid;
+    // Some generated locations persist their best photographic composite only
+    // in the versioned artifact. Use it as a fallback so a valid location
+    // image is not hidden just because the legacy entity image field is empty.
+    const artifactPrimaryUrl = artifact?.primary?.available && artifact.primary.imageUrl
+      ? artifact.primary.imageUrl
+      : null;
+    const baseUrl = entity.thumbnailUrl || entity.imageUrl || artifactPrimaryUrl;
+    const exterior = artifact?.grids?.exterior;
+    const interior = artifact?.grids?.interior;
+    // Legacy projects may only expose a single photo composite on primary.
+    const legacyGrid =
+      !exterior?.available && !interior?.available && artifact?.primary?.available
+        ? artifact.primary
+        : null;
+
+    const exteriorAvailable = Boolean(exterior?.available && exterior.imageUrl);
+    const interiorAvailable = Boolean(
+      (interior?.available && interior.imageUrl) ||
+        (legacyGrid?.available && legacyGrid.imageUrl),
+    );
+    const exteriorUrl = exteriorAvailable ? exterior!.imageUrl : null;
+    const interiorUrl = interior?.available && interior.imageUrl
+      ? interior.imageUrl
+      : legacyGrid?.imageUrl || null;
+    const gridCells = artifact?.cells || [];
+    const availableGridCells = gridCells.filter((cell) => Boolean(cell.available && cell.imageUrl));
+
     const stageItems: LightboxItem[] = [
-      ...(artifact.buildUp?.available && artifact.buildUp.imageUrl
+      ...(baseUrl
         ? [{
-            id: `${entity.id}:media3d-build-up`,
-            name: `${entity.name} — 3D build-up`,
-            imageUrl: artifact.buildUp.imageUrl,
-            subtitle: 'Spatial build-up · solid-lit Media3D',
+            id: `${entity.id}:base`,
+            name: `${entity.name} — base`,
+            imageUrl: baseUrl,
+            subtitle: 'Location base reference',
           }]
         : []),
-      ...(artifact.primary?.available && artifact.primary.imageUrl
+      ...(exteriorAvailable
         ? [{
-            id: `${entity.id}:location-grid`,
-            name: `${entity.name} — final location grid`,
-            imageUrl: artifact.primary.imageUrl,
-            subtitle: artifact.mode === 'shot_spectrum_3x3'
-              ? 'Final location grid · 3×3 shot spectrum'
-              : 'Final location grid · 2×2 cardinal',
+            id: `${entity.id}:grid-exterior`,
+            name: `${entity.name} — exterior grid`,
+            imageUrl: exteriorUrl,
+            subtitle: 'Photographic tour · exterior',
           }]
         : []),
-      ...availableCells.map((cell) => ({
-        id: `${entity.id}:${cell.key}`,
+      ...(interiorAvailable
+        ? [{
+            id: `${entity.id}:grid-interior`,
+            name: `${entity.name} — interior grid`,
+            imageUrl: interiorUrl,
+            subtitle: 'Photographic tour · interior',
+          }]
+        : []),
+      ...availableGridCells.map((cell) => ({
+        id: `${entity.id}:grid-cell:${cell.key}`,
         name: `${entity.name} — ${cell.label}`,
         imageUrl: cell.imageUrl,
-        subtitle: artifact.mode === 'shot_spectrum_3x3'
-          ? `Shot-spectrum view · ${cell.label}`
-          : `Cardinal view · ${cell.label}`,
+        subtitle: `Location view · ${cell.label}`,
       })),
     ];
 
     const openStageItem = (id: string) => {
-      const index = stageItems.findIndex((item) => item.id === id);
-      if (index >= 0) openLightbox(stageItems, index);
+      const itemIndex = stageItems.findIndex((item) => item.id === id);
+      if (itemIndex >= 0) openLightbox(stageItems, itemIndex);
     };
-    const spectrum = artifact.mode === 'shot_spectrum_3x3';
+
+    const isSelected = isItemSelected(entity.id);
+    const isDragOver = dragState.isDragging && dragState.entityId === entity.id;
+    const summaryText = entityCardDescription(entity);
 
     return (
       <div
-        className={`location-grid-artifact ${spectrum ? 'is-spectrum' : 'is-cardinal'}`}
-        data-testid={`location-grid-artifact-${entity.id}`}
-        data-grid-mode={artifact.mode}
-        data-contract-version={artifact.contractVersion}
+        key={entity.id}
+        className={`location-photo-row ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
+        data-testid={`location-photo-row-${entity.id}`}
+        data-grid-mode={artifact?.mode}
+        data-contract-version={artifact?.contractVersion}
+        onDragOver={(e) => handleDragOver(e, entity.id)}
+        onDragLeave={(e) => handleDragLeave(e, entity.id)}
+        onDrop={(e) => handleDrop(e, entity.id)}
       >
-        <div className="location-grid-contract-bar">
-          <span>{spectrum ? '3×3 shot spectrum' : '2×2 cardinal grid'}</span>
-          <span>{artifact.cells.length} addressable views</span>
-          <span className={`location-grid-status is-${artifact.status}`}>{artifact.status}</span>
+        <div className="location-photo-row-header">
+          <MapPin size={14} />
+          <span className="location-sublocation-name">{entity.name}</span>
+          <span className="location-sublocation-tag">
+            {isSublocationEntity(entity) ? 'Sub-location' : 'Location'}
+          </span>
+          {getStatusIcon(entity.status)}
+          {artifact?.status ? (
+            <span className={`location-grid-status is-${artifact.status}`}>{artifact.status}</span>
+          ) : null}
         </div>
 
-        <div className="location-grid-build-stages">
-          <button
-            type="button"
-            className={`location-grid-stage ${artifact.buildUp?.available ? 'is-available' : 'is-pending'}`}
-            onClick={artifact.buildUp?.available ? () => openStageItem(`${entity.id}:media3d-build-up`) : undefined}
-            disabled={!artifact.buildUp?.available}
-            data-testid={`location-grid-buildup-${entity.id}`}
+          <div className="location-photo-trio" data-testid={`location-photo-trio-${entity.id}`}>
+          {/* Base plate card */}
+          <div
+            className={`location-photo-slot location-photo-base ${baseUrl ? 'is-available' : 'is-pending'}`}
+            role="button"
+            tabIndex={0}
+            data-testid={`location-base-${entity.id}`}
+            aria-label={`Preview ${entity.name} base`}
+            onClick={(e) => {
+              const item: SelectedItem = {
+                type: 'location',
+                id: entity.id,
+                name: entity.name,
+              };
+              if (e.shiftKey) {
+                handleHighlightClick(item, e);
+                return;
+              }
+              if (baseUrl) openStageItem(`${entity.id}:base`);
+            }}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && baseUrl) {
+                e.preventDefault();
+                openStageItem(`${entity.id}:base`);
+              }
+            }}
           >
-            <span className="location-grid-stage-label">1 · 3D spatial build-up</span>
-            {artifact.buildUp?.available ? (
-              <OverflowMediaImage
-                src={artifact.buildUp.imageUrl}
-                alt={`${entity.name} — 3D spatial build-up`}
-              />
-            ) : (
-              <div className="location-cardinal-cell-pending">
-                <MapPin size={18} />
-                <span>Build-up pending</span>
-              </div>
-            )}
-          </button>
-          <button
-            type="button"
-            className={`location-grid-stage ${artifact.primary?.available ? 'is-available' : 'is-pending'}`}
-            onClick={artifact.primary?.available ? () => openStageItem(`${entity.id}:location-grid`) : undefined}
-            disabled={!artifact.primary?.available}
-            data-testid={`location-grid-primary-${entity.id}`}
-          >
-            <span className="location-grid-stage-label">2 · Final photographic grid</span>
-            {artifact.primary?.available ? (
-              <OverflowMediaImage
-                src={artifact.primary.imageUrl}
-                alt={`${entity.name} — final location grid`}
-              />
-            ) : (
-              <div className="location-cardinal-cell-pending">
-                <MapPin size={18} />
-                <span>Grid pending</span>
-              </div>
-            )}
-          </button>
-        </div>
-
-        <div
-          className="location-view-grid"
-          data-testid={`location-view-grid-${entity.id}`}
-        >
-          {cells.map((cell) => {
-            const available = Boolean(cell.available && cell.imageUrl);
-            return (
+            {!isObserver && (
               <button
                 type="button"
-                key={cell.key}
-                className={`location-view-cell ${available ? 'is-available' : 'is-pending'}`}
-                onClick={available ? () => openStageItem(`${entity.id}:${cell.key}`) : undefined}
-                disabled={!available}
-                data-view-key={cell.key}
-                data-testid={`location-view-cell-${entity.id}-${cell.key}`}
+                className="entity-card-upload-btn"
+                data-testid={`entity-dropzone-${entity.id}`}
+                aria-label={`Upload reference image for ${entity.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleFileSelect(entity.id);
+                }}
               >
-                <span className="location-cardinal-cell-label">{cell.label}</span>
-                {available ? (
-                  <OverflowMediaImage
-                    src={cell.imageUrl}
-                    alt={`${entity.name} — ${cell.label} view`}
-                  />
-                ) : (
-                  <div className="location-cardinal-cell-pending">
-                    <MapPin size={16} />
-                    <span>Pending</span>
-                  </div>
-                )}
+                <Upload size={15} />
               </button>
-            );
-          })}
+            )}
+            <span className="location-grid-stage-label">Base</span>
+            {baseUrl ? (
+              <OverflowMediaImage
+                src={baseUrl}
+                alt={`${entity.name} — base`}
+                eager={index < CARD_PRELOAD_LIMIT}
+              />
+            ) : (
+              <div
+                className={`entity-card-empty-state ${isDragOver ? 'is-active' : ''}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isObserver) return;
+                  handleFileSelect(entity.id);
+                }}
+              >
+                <MapPin size={28} style={{ color: 'var(--text-muted)' }} />
+                <p className="entity-card-empty-copy">
+                  Drag and drop reference image or let the system decide
+                </p>
+              </div>
+            )}
+            {isSelected && (
+              <div className="cast-card-selected-mark">
+                <Check size={12} style={{ color: 'var(--bg-primary)' }} />
+              </div>
+            )}
+            <div className="location-photo-slot-footer">
+              <span className="location-photo-slot-title">{entity.name}</span>
+              {summaryText ? (
+                <p className="location-photo-slot-summary">{summaryText}</p>
+              ) : null}
+            </div>
+          </div>
+
+          {/* Exterior + interior tour grids stacked in the 2fr column */}
+          <div
+            className="location-photo-grids"
+            data-testid={`location-photo-grids-${entity.id}`}
+          >
+            <button
+              type="button"
+              className={`location-photo-slot location-photo-grid ${exteriorAvailable ? 'is-available' : 'is-pending'}`}
+              data-testid={`location-grid-exterior-${entity.id}`}
+              disabled={!exteriorAvailable}
+              onClick={exteriorAvailable ? () => openStageItem(`${entity.id}:grid-exterior`) : undefined}
+            >
+              <span className="location-grid-stage-label">Exterior grid</span>
+              {exteriorAvailable ? (
+                <OverflowMediaImage
+                  src={exteriorUrl}
+                  alt={`${entity.name} — exterior grid`}
+                  eager={index < 2}
+                />
+              ) : (
+                <div className="location-cardinal-cell-pending">
+                  <MapPin size={18} />
+                  <span>Exterior pending</span>
+                </div>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={`location-photo-slot location-photo-grid ${interiorAvailable ? 'is-available' : 'is-pending'}`}
+              data-testid={`location-grid-interior-${entity.id}`}
+              disabled={!interiorAvailable}
+              onClick={interiorAvailable ? () => openStageItem(`${entity.id}:grid-interior`) : undefined}
+            >
+              <span className="location-grid-stage-label">Interior grid</span>
+              {interiorAvailable ? (
+                <OverflowMediaImage
+                  src={interiorUrl}
+                  alt={`${entity.name} — interior grid`}
+                  eager={index < 2}
+                />
+              ) : (
+                <div className="location-cardinal-cell-pending">
+                  <MapPin size={18} />
+                  <span>Interior pending</span>
+                </div>
+              )}
+            </button>
+            </div>
+          </div>
+
+        {gridCells.length > 0 ? (
+          <div
+            className={`location-view-grid location-photo-cell-grid ${artifact?.mode === 'cardinal_2x2' ? 'is-cardinal' : ''}`.trim()}
+            data-testid={`location-view-grid-${entity.id}`}
+          >
+            {gridCells.map((cell) => {
+              const available = Boolean(cell.available && cell.imageUrl);
+              return (
+                <button
+                  key={cell.key}
+                  type="button"
+                  className={`location-view-cell ${available ? 'is-available' : 'is-pending'}`}
+                  data-testid={`location-view-cell-${entity.id}-${cell.key}`}
+                  disabled={!available}
+                  onClick={available ? () => openStageItem(`${entity.id}:grid-cell:${cell.key}`) : undefined}
+                >
+                  <span className="location-cardinal-cell-label">{cell.label}</span>
+                  {available ? (
+                    <OverflowMediaImage
+                      src={cell.imageUrl}
+                      alt={`${entity.name} — ${cell.label}`}
+                      eager={index < 2}
+                    />
+                  ) : (
+                    <div className="location-cardinal-cell-pending">
+                      <MapPin size={18} />
+                      <span>Pending</span>
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        </div>
+      );
+  };
+
+  const renderLocationGrid = (entity: Entity, index = 0) => {
+    // Prefer the base + dual-grid presentation whenever we have a versioned
+    // artifact (or even just a base image). Fall back to legacy 2×2 cardinal
+    // only when no locationGrid contract is present at all.
+    if (!entity.locationGrid && (entity.directionalCells || []).length > 0) {
+      return renderDirectionalGrid(entity);
+    }
+    return renderLocationPhotoRow(entity, index);
+  };
+
+  // Kept as a compatibility renderer for older callers while the Northstar
+  // location tab uses the grouped composition below.
+  void renderLocationGrid;
+
+  const renderLocationMainCard = (entity: Location, index = 0) => {
+    // A main location card leads with its BASE image -- the single
+    // locations/primary/{id}.png plate that is also the input used to render
+    // this location's sublocation tour grids. The tour composite used to win
+    // here, so the main card rendered a 2x3 grid that looked exactly like the
+    // sublocation grids stacked beneath it: every card in the tab was a grid
+    // and the base plate never appeared. The tour stays as the fallback for
+    // locations that have no primary plate yet.
+    const tour = locationTourComposite(entity);
+    const primaryUrl =
+      entity.locationGrid?.primary?.available && !isTourGridRel(entity.locationGrid.primary.relPath)
+        ? entity.locationGrid.primary.imageUrl
+        : null;
+    const gridCompositeUrl = tour?.url || null;
+    const baseUrl =
+      primaryUrl ||
+      entity.thumbnailUrl ||
+      entity.imageUrl ||
+      gridCompositeUrl ||
+      null;
+    const showingTourFallback = !primaryUrl && !entity.thumbnailUrl && !entity.imageUrl
+      && Boolean(gridCompositeUrl);
+    const selected = isItemSelected(entity.id);
+    const dragOver = dragState.isDragging && dragState.entityId === entity.id;
+    const description = entityCardDescription(entity);
+    const item: LightboxItem = {
+      id: `${entity.id}:main`,
+      name: entity.name,
+      imageUrl: baseUrl,
+      subtitle: showingTourFallback ? 'Main location tour grid' : 'Main location reference',
+    };
+    return (
+      <div
+        className={`location-main-card ${selected ? 'is-selected' : ''} ${dragOver ? 'is-drag-over' : ''}`.trim()}
+        data-testid={`location-main-card-${entity.id}`}
+        onDragOver={(event) => handleDragOver(event, entity.id)}
+        onDragLeave={(event) => handleDragLeave(event, entity.id)}
+        onDrop={(event) => handleDrop(event, entity.id)}
+      >
+        <div
+          className={`location-main-media ${baseUrl ? 'is-available' : 'is-pending'}`.trim()}
+          role="button"
+          tabIndex={0}
+          onClick={() => (baseUrl ? openLightbox([item], 0) : (!isObserver ? handleFileSelect(entity.id) : undefined))}
+          onKeyDown={(event) => {
+            if ((event.key === 'Enter' || event.key === ' ') && baseUrl) {
+              event.preventDefault();
+              openLightbox([item], 0);
+            }
+          }}
+          aria-label={`Preview ${entity.name}`}
+        >
+          {baseUrl ? (
+            <OverflowMediaImage src={baseUrl} alt={entity.name} eager={index < CARD_PRELOAD_LIMIT} />
+          ) : (
+            <div className="entity-card-empty-state">
+              <MapPin size={28} style={{ color: 'var(--text-muted)' }} />
+              <p className="entity-card-empty-copy">Location reference pending</p>
+            </div>
+          )}
+          {!isObserver ? (
+            <button
+              type="button"
+              className="entity-card-upload-btn"
+              aria-label={`Upload reference image for ${entity.name}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                handleFileSelect(entity.id);
+              }}
+            >
+              <Upload size={15} />
+            </button>
+          ) : null}
+        </div>
+        <div className="location-main-copy">
+          <h3>{entity.name}</h3>
+          <div
+            className="location-main-description"
+            data-testid={`location-main-description-${entity.id}`}
+          >
+            <p>{description || 'Location description pending from the Story Atom graph.'}</p>
+          </div>
+          <span>main location</span>
         </div>
       </div>
+    );
+  };
+
+  const renderSublocationGrid = (entity: Location, index = 0) => {
+    const artifact = entity.locationGrid;
+    const cells = artifact?.cells || [];
+    // Northstar: one generative tour grid is the identity plate for the
+    // sublocation; cells are mechanical crops for frame.camera_facing_direction.
+    // Only use real tour composites — never fall back to base plate / broken
+    // thumbnail URLs (that produced huge empty 16:9 voids + broken lightbox).
+    const tour = locationTourComposite(entity);
+    const gridCompositeUrl = tour?.url || null;
+    const availableCells = cells.filter((cell) => Boolean(cell.available && cell.imageUrl));
+    const showCellStrip = cells.length > 0;
+    const lightboxItems: LightboxItem[] = [
+      ...(gridCompositeUrl
+        ? [{
+            id: `${entity.id}:grid-composite`,
+            name: `${entity.name} — location grid`,
+            imageUrl: gridCompositeUrl,
+            subtitle: 'Sublocation tour grid (source plate)',
+          }]
+        : []),
+      ...availableCells.map((cell) => ({
+        id: `${entity.id}:${cell.key}`,
+        name: `${entity.name} · ${cell.label}`,
+        imageUrl: cell.imageUrl,
+        subtitle: `View cell · ${cell.label}`,
+      })),
+    ];
+    const modeLabel = artifact?.mode
+      ? String(artifact.mode).replace(/_/g, ' ')
+      : 'Sub-location';
+    return (
+      <section className="location-sublocation-card" key={entity.id} data-testid={`location-sublocation-card-${entity.id}`}>
+        <div className="location-sublocation-header">
+          <h3>{entity.name}</h3>
+          {artifact?.status ? (
+            <span className={`location-grid-status is-${artifact.status}`}>{artifact.status}</span>
+          ) : null}
+          <span className="location-sublocation-tag">{modeLabel}</span>
+        </div>
+
+        {/* The dissected cells below ARE the grid. Rendering the source
+            composite here as well showed every sublocation twice: the same
+            2x3 plate, then its six crops. The cells carry the six-dir
+            labels that matter for frame.camera_facing_direction, so they
+            are the useful form; the composite stays reachable in the
+            lightbox behind any cell. */}
+
+        {/* Six-dir cells only when we have something to show or a live composite */}
+        {showCellStrip ? (
+          <div
+            className={`location-sublocation-grid location-view-grid ${
+              artifact?.mode === 'cardinal_2x2'
+                ? 'is-cardinal'
+                : artifact?.mode === 'spatial_tour_2x3' || !artifact?.mode
+                  ? 'is-tour-2x3'
+                  : ''
+            }`.trim()}
+            data-testid={`location-sublocation-cells-${entity.id}`}
+          >
+            {cells.map((cell, cellIndex) => {
+              const available = Boolean(cell.available && cell.imageUrl);
+              const lightboxIndex = lightboxItems.findIndex((item) => item.id === `${entity.id}:${cell.key}`);
+              return (
+                <button
+                  type="button"
+                  key={cell.key}
+                  className={`location-sublocation-cell ${available ? 'is-available' : 'is-pending'}`.trim()}
+                  data-testid={`location-sublocation-cell-${entity.id}-${cell.key}`}
+                  disabled={!available}
+                  onClick={() => (lightboxIndex >= 0 ? openLightbox(lightboxItems, lightboxIndex) : undefined)}
+                  aria-label={available ? `${entity.name} · ${cell.label}` : `${cell.label} pending`}
+                >
+                  <span className="location-cardinal-cell-label">{cell.label}</span>
+                  {available ? (
+                    <OverflowMediaImage
+                      src={cell.imageUrl}
+                      alt={`${entity.name} · ${cell.label}`}
+                      eager={index * 9 + cellIndex < CARD_PRELOAD_LIMIT}
+                    />
+                  ) : (
+                    <MapPin size={18} />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          // No cells authored yet. The hero used to carry this pending
+          // state; keep an affordance so the card is not an empty shell.
+          <div className="location-cardinal-cell-pending" data-testid={`location-sublocation-pending-${entity.id}`}>
+            <MapPin size={18} />
+            <span>Grid pending</span>
+          </div>
+        )}
+      </section>
     );
   };
 
@@ -1163,60 +1644,283 @@ export function DetailPanel() {
       }
 
       case 'cast': {
-        // Expand each cast member into one card per (member, state) pair.
-        // The base composite is always card #1 for the member; declared
-        // state variants follow in their own cards. This replaces the
-        // older nested-chip-strip layout so each variant gets full
-        // thumbnail real estate and an independent regenerate / upload
-        // affordance via the existing card chrome.
-        const castStateCards: Array<{
-          member: typeof cast[number];
-          variant: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null;
-        }> = [];
-        cast.forEach((member) => {
-          castStateCards.push({ member, variant: null });
-          if (referenceUploadWindow) return;
-          (member.stateVariants || []).forEach((variant) => {
-            if (!variant.tag || variant.tag === 'base') return;
-            castStateCards.push({
-              member,
-              variant: {
-                tag: variant.tag,
-                status: variant.status,
+        // One card per cast member: full-size base portrait + a narrow
+        // scrollable column of state thumbnails beside it. Clicking a state
+        // swaps that image into the large in-tab viewer; the lightbox remains
+        // available from the main portrait when explicitly opened.
+        const renderCastMemberCard = (member: Entity, index: number) => {
+          const baseUrl = member.thumbnailUrl || member.imageUrl || null;
+          // The state rail stays visible during the reference-upload window:
+          // each state thumb is a drop target, so the user can supply their
+          // own image per state (base, wardrobe, age...) before the pipeline
+          // auto-generates the ones they skipped.
+          const states = (member.stateVariants || []).filter(
+            (variant) => variant.tag && variant.tag !== 'base',
+          );
+          const lightboxItems: LightboxItem[] = [
+            {
+              id: member.id,
+              name: member.name,
+              imageUrl: baseUrl,
+              subtitle: 'Cast',
+            },
+            ...states.map((variant) => {
+              const label = variant.tag.replace(/_/g, ' ');
+              return {
+                id: `${member.id}:${variant.tag}`,
+                name: `${member.name} — ${label}`,
                 imageUrl: variant.imageUrl,
-                description: variant.description,
-              },
-            });
-          });
-        });
-        // Build the lightbox item list for the cast tab — one entry
-        // per (member, variant). Click-card → openLightbox at this
-        // index. Skipped/pending variants without an image still
-        // appear in the list so the user can step over them and
-        // see the "no image yet" placeholder rather than silently
-        // re-indexing around them.
-        const castLightboxItems: LightboxItem[] = castStateCards.map(({ member, variant }) => {
-          const variantTag = variant ? variant.tag.replace(/_/g, ' ') : null;
-          return {
-            id: variant ? `${member.id}:${variant.tag}` : member.id,
-            name: variant ? `${member.name} — ${variantTag}` : member.name,
-            imageUrl: variant ? variant.imageUrl : member.thumbnailUrl || member.imageUrl,
-            subtitle: variant ? `Cast variant · ${variantTag}` : 'Cast',
+                subtitle: `Cast state · ${label}`,
+              };
+            }),
+          ];
+          const isSelected = isItemSelected(member.id);
+          const isDragOver = dragState.isDragging && dragState.entityId === member.id;
+          const summaryText = entityCardDescription(member);
+          const hasStatesRail = states.length > 0;
+          const activeStateTag = activeCastStateByMember[member.id] || 'base';
+          const activeState = states.find((variant) => variant.tag === activeStateTag) || null;
+          const activeImageUrl = activeState?.imageUrl || baseUrl;
+          const activeStateLabel = activeState
+            ? activeState.tag.replace(/_/g, ' ')
+            : 'base';
+          const activeDisplayName = activeState
+            ? `${member.name} — ${activeStateLabel}`
+            : member.name;
+
+          const openAt = (lightboxIndex: number) => {
+            if (lightboxItems.length === 0) return;
+            openLightbox(lightboxItems, lightboxIndex);
           };
-        });
+
+          return (
+            <div
+              key={member.id}
+              className={`entity-card entity-card-cast entity-card-cast-with-states ${baseUrl ? 'has-image' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''}`}
+              data-testid={`entity-card-${member.id}`}
+              style={{
+                border: isSelected
+                  ? '2px solid var(--success)'
+                  : isDragOver
+                    ? '2px dashed var(--accent)'
+                    : '1px solid var(--border-subtle)',
+                boxShadow: isSelected ? '0 0 12px rgba(16, 185, 129, 0.4)' : undefined,
+              }}
+              onDragOver={(e) => handleDragOver(e, member.id)}
+              onDragLeave={(e) => handleDragLeave(e, member.id)}
+              onDrop={(e) => handleDrop(e, member.id)}
+            >
+              <div className="cast-card-layout">
+                <div
+                  className="cast-card-base"
+                  role="button"
+                  tabIndex={0}
+                  data-testid={`cast-card-base-${member.id}`}
+                  aria-label={`Preview ${member.name}`}
+                  onClick={(e) => {
+                    const item: SelectedItem = {
+                      type: 'cast',
+                      id: member.id,
+                      name: member.name,
+                    };
+                    if (e.shiftKey) {
+                      handleHighlightClick(item, e);
+                      return;
+                    }
+                    openAt(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      openAt(0);
+                    }
+                  }}
+                >
+                  {!isObserver && (
+                    <button
+                      type="button"
+                      className="entity-card-upload-btn"
+                      data-testid={`entity-dropzone-${member.id}`}
+                      aria-label={`Upload reference image for ${member.name}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleFileSelect(member.id);
+                      }}
+                    >
+                      <Upload size={15} />
+                    </button>
+                  )}
+                  {activeImageUrl ? (
+                    <OverflowMediaImage
+                      src={activeImageUrl}
+                      alt={activeDisplayName}
+                      className="entity-card-img-cast"
+                      eager={index < CARD_PRELOAD_LIMIT}
+                    />
+                  ) : (
+                    <div
+                      className={`entity-card-empty-state ${isDragOver ? 'is-active' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isObserver) return;
+                        handleFileSelect(member.id);
+                      }}
+                    >
+                      <Users size={30} style={{ color: 'var(--text-muted)' }} />
+                      <p className="entity-card-empty-copy">
+                        Drag and drop reference image or let the system decide in the next step
+                      </p>
+                    </div>
+                  )}
+                  {isDragOver ? (
+                    <div
+                      data-testid={`entity-drop-overlay-${member.id}`}
+                      className="cast-card-drop-overlay"
+                    >
+                      Drop reference image
+                    </div>
+                  ) : null}
+                  {isSelected && (
+                    <div className="cast-card-selected-mark">
+                      <Check size={12} style={{ color: 'var(--bg-primary)' }} />
+                    </div>
+                  )}
+                  {activeImageUrl ? (
+                    <>
+                      <div className="entity-card-name-pill">
+                        <span>{activeDisplayName}</span>
+                      </div>
+                      <div className="entity-card-overlay">
+                        <div className="entity-card-overlay-header">
+                          <span className="entity-card-name entity-card-name-overlay">
+                            {activeDisplayName}
+                          </span>
+                          {getStatusIcon(activeState?.status || member.status)}
+                        </div>
+                        <span className="entity-card-type entity-card-type-overlay">
+                          {activeState ? `Cast state · ${activeStateLabel}` : 'Cast'}
+                        </span>
+                        <p className="entity-card-story-summary entity-card-story-summary-overlay">
+                          {summaryText}
+                        </p>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="entity-card-info">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '2px' }}>
+                        <span className="entity-card-name">{member.name}</span>
+                        {getStatusIcon(member.status)}
+                      </div>
+                      <span className="entity-card-type">Cast</span>
+                      <p className="entity-card-story-summary">{summaryText}</p>
+                    </div>
+                  )}
+                </div>
+
+                {hasStatesRail ? (
+                  <div
+                    className="cast-card-states"
+                    role="list"
+                    aria-label={`${member.name} state references`}
+                    data-testid={`cast-card-states-${member.id}`}
+                  >
+                    {states.map((variant, stateIndex) => {
+                      const shortLabel = (variant.stateTag || variant.tag)
+                        .replace(/_/g, ' ')
+                        .replace(/\bage\s+\w+\s+\w+\s+state\s+/i, '')
+                        .trim();
+                      const statusLabel =
+                        variant.status === 'ready'
+                          ? 'Ready'
+                          : variant.status === 'skipped'
+                            ? 'Skipped'
+                            : 'Pending';
+                      // Drops on a state thumb upload against that state's
+                      // canonical variant slot ("{castId}::{tag}") instead of
+                      // the member's base reference.
+                      const stateUploadRef = `${member.id}::${variant.tag}`;
+                      const isStateDragOver =
+                        dragState.isDragging && dragState.entityId === stateUploadRef;
+                      return (
+                        <button
+                          key={variant.tag}
+                          type="button"
+                          role="listitem"
+                          className={`cast-card-state-thumb ${variant.imageUrl ? 'has-image' : ''} is-${variant.status} ${isStateDragOver ? 'is-drag-over' : ''}`}
+                          data-testid={`entity-card-${member.id}-${variant.tag}`}
+                          data-variant-tag={variant.tag}
+                          data-variant-status={variant.status}
+                          title={
+                            isObserver
+                              ? `${member.name} — ${variant.tag.replace(/_/g, ' ')} (${statusLabel})`
+                              : `${member.name} — ${variant.tag.replace(/_/g, ' ')} (${statusLabel}). Drop an image here to use your own reference for this state.`
+                          }
+                          aria-label={`Preview ${member.name} state ${shortLabel || variant.tag}`}
+                          aria-pressed={activeStateTag === variant.tag}
+                          style={
+                            isStateDragOver
+                              ? { outline: '2px dashed var(--accent)', outlineOffset: '-2px', background: 'var(--accent-dim)' }
+                              : undefined
+                          }
+                          onDragOver={(e) => handleDragOver(e, stateUploadRef)}
+                          onDragLeave={(e) => handleDragLeave(e, stateUploadRef)}
+                          onDrop={(e) => handleDrop(e, stateUploadRef)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            // During the reference-upload window an empty
+                            // state thumb doubles as a file-picker target.
+                            if (referenceUploadWindow && !variant.imageUrl && !isObserver) {
+                              handleFileSelect(stateUploadRef);
+                              return;
+                            }
+                            setActiveCastStateByMember((previous) => ({
+                              ...previous,
+                              [member.id]: variant.tag,
+                            }));
+                          }}
+                        >
+                          {variant.imageUrl ? (
+                            <OverflowMediaImage
+                              src={variant.imageUrl}
+                              alt={`${member.name} ${shortLabel}`}
+                              className="cast-card-state-thumb-img"
+                              eager={index < 2 && stateIndex < 4}
+                            />
+                          ) : (
+                            <span className="cast-card-state-thumb-empty" aria-hidden>
+                              {referenceUploadWindow && !isObserver ? <Upload size={14} /> : <Users size={14} />}
+                            </span>
+                          )}
+                          <span className="cast-card-state-thumb-label">
+                            {shortLabel || variant.tag}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          );
+        };
+
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid entity-grid-cast">
-              {castStateCards.map(({ member, variant }, index) =>
-                renderEntityCard(member, 'Cast', index, variant, castLightboxItems, index),
-              )}
+              {cast.map((member, index) => renderCastMemberCard(member, index))}
             </div>
           </div>
         );
       }
 
       case 'locations': {
-        if (!isReferenceGenerationComplete(currentProject?.status)) {
+        // Entity-review upload checkpoint: base location cards only so the
+        // operator can drop their own reference. Once reference generation is
+        // running (or done), show base + dual photo grids (and optional
+        // spatial-previs sub-view when spatial is enabled for the project).
+        const showLocationGrid =
+          !referenceUploadWindow || isReferenceGenerationComplete(currentProject?.status);
+        if (!showLocationGrid) {
           const locationLightboxItems: LightboxItem[] = locations.map((location) => ({
             id: location.id,
             name: location.name,
@@ -1231,11 +1935,13 @@ export function DetailPanel() {
             </div>
           );
         }
+
+        const spatialEnabled = locations.some((loc) => locationHasSpatialPrevis(loc));
+        const effectiveLocationView =
+          spatialEnabled && locationViewMode === 'spatial' ? 'spatial' : 'photo';
+
         // Split roots from sub-locations. Sub-locations are emitted as
-        // type:'location' rows carrying parentId / metadata.is_sublocation,
-        // so they're already in `locations`. Group each root with its subs
-        // (matched by parentId) and surface both the root and every sub with
-        // their own labeled 2x2 cardinal-cell grid.
+        // type:'location' rows carrying parentId / metadata.is_sublocation.
         const rootLocations = locations.filter((loc) => !isSublocationEntity(loc));
         const sublocationsByParent = new Map<string, Location[]>();
         const orphanSublocations: Location[] = [];
@@ -1247,66 +1953,68 @@ export function DetailPanel() {
             bucket.push(loc);
             sublocationsByParent.set(parentId, bucket);
           } else {
-            // Sub-location whose parent isn't present — render it standalone
-            // rather than dropping it.
             orphanSublocations.push(loc);
           }
         });
 
-        // Render the DISSECTED cardinal cells ALONE — no composite 2x2 grid card.
-        // Each (sub)location surfaces only its four mechanically-dissected
-        // direction cells (the artifacts the frame pipeline actually consumes);
-        // the cells carry their own per-(sub)location click-to-lightbox list.
-        const groupedRoots: Location[] = [...rootLocations];
-
-        const renderSublocationBlock = (sub: Location) => (
-          <div
-            key={sub.id}
-            className="location-sublocation-block"
-            data-testid={`location-sublocation-${sub.id}`}
-          >
-            <div className="location-sublocation-header">
-              <MapPin size={13} />
-              <span className="location-sublocation-name">{sub.name}</span>
-              <span className="location-sublocation-tag">Sub-location</span>
-              {getStatusIcon(sub.status)}
-            </div>
-            {renderLocationGrid(sub)}
-          </div>
-        );
-
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-            {groupedRoots.map((location) => {
-              const subs = sublocationsByParent.get(location.id) ?? [];
-              return (
-                <div
-                  key={location.id}
-                  className="location-group"
-                  data-testid={`location-group-${location.id}`}
+          <div
+            className="location-tab-panel"
+            style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}
+            data-testid="location-tab-panel"
+            data-location-view={effectiveLocationView}
+          >
+            {spatialEnabled ? (
+              <div
+                className="location-view-toggle"
+                role="tablist"
+                aria-label="Location presentation"
+                data-testid="location-view-toggle"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveLocationView === 'photo'}
+                  className={`location-view-toggle-btn ${effectiveLocationView === 'photo' ? 'is-active' : ''}`}
+                  data-testid="location-view-photo"
+                  onClick={() => setLocationViewMode('photo')}
                 >
-                  <div className="location-sublocation-header location-root-header">
-                    <MapPin size={14} />
-                    <span className="location-sublocation-name">{location.name}</span>
-                    <span className="location-sublocation-tag">Location</span>
-                    {getStatusIcon(location.status)}
-                  </div>
-                  {renderLocationGrid(location)}
-                  {subs.length > 0 ? (
-                    <div className="location-sublocation-list">
-                      {subs.map((sub) => renderSublocationBlock(sub))}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-            {orphanSublocations.length > 0 ? (
-              <div className="location-group" data-testid="location-group-orphan-sublocations">
-                <div className="location-sublocation-list">
-                  {orphanSublocations.map((sub) => renderSublocationBlock(sub))}
-                </div>
+                  Photo
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveLocationView === 'spatial'}
+                  className={`location-view-toggle-btn ${effectiveLocationView === 'spatial' ? 'is-active' : ''}`}
+                  data-testid="location-view-spatial"
+                  onClick={() => setLocationViewMode('spatial')}
+                >
+                  Spatial previs
+                </button>
               </div>
             ) : null}
+
+            {effectiveLocationView === 'spatial' ? (
+              <div
+                className="location-spatial-grid"
+                data-testid="location-spatial-grid"
+              >
+                {[...rootLocations, ...orphanSublocations].map((location, index) => renderLocationSpatialCard(location, index))}
+              </div>
+            ) : (
+              <div className="location-photo-list" data-testid="location-photo-list">
+                {[...rootLocations, ...orphanSublocations].map((location, index) => (
+                  <section className="location-group" key={location.id} data-testid={`location-group-${location.id}`}>
+                    {renderLocationMainCard(location, index)}
+                    {(sublocationsByParent.get(location.id) ?? []).length > 0 ? (
+                      <div className="location-sublocation-list" data-testid={`location-sublocations-${location.id}`}>
+                        {(sublocationsByParent.get(location.id) ?? []).map((sublocation, subIndex) => renderSublocationGrid(sublocation, index + subIndex))}
+                      </div>
+                    ) : null}
+                  </section>
+                ))}
+              </div>
+            )}
           </div>
         );
       }
@@ -1318,7 +2026,9 @@ export function DetailPanel() {
         }> = [];
         props.forEach((prop) => {
           propStateCards.push({ prop, variant: null });
-          if (referenceUploadWindow) return;
+          // State cards stay visible during the reference-upload window so
+          // the user can drop a reference per prop state; anything left
+          // empty is auto-generated after the entity gate is approved.
           (prop.stateVariants || []).forEach((variant) => {
             if (!variant.tag || variant.tag === 'base') return;
             propStateCards.push({
@@ -1409,6 +2119,21 @@ export function DetailPanel() {
                 {storyboardFrames.length} frame{storyboardFrames.length === 1 ? '' : 's'}
                 {beatFrameSets.length > 0 ? ` · ${readyBeatCount}/${beatFrameSets.length} beats ready` : ''}
               </span>
+              <div className="storyboard-review-toggle" role="tablist" aria-label="Frame review view">
+                {(['prompt', 'image'] as const).map((view) => (
+                  <button
+                    key={view}
+                    type="button"
+                    role="tab"
+                    aria-selected={mediaView === view}
+                    className={mediaView === view ? 'is-active' : ''}
+                    onClick={() => setMediaView(view)}
+                  >
+                    {view === 'prompt' ? <FileText size={13} /> : <ImageIcon size={13} />}
+                    {view}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 className={`storyboard-download-link${storyboardDownloadDisabled ? ' is-disabled' : ''}`.trim()}
@@ -1427,6 +2152,8 @@ export function DetailPanel() {
                 const isHero = heroStoryboardIds.has(frame.id);
                 const frameImageUrl = frame.thumbnailUrl || frame.imageUrl;
                 const shotLabel = frame.shotType.replace(/_/g, ' ');
+                const promptText = frame.prompt || frame.shotDescription || frame.description || 'Frame prompt pending.';
+                const promptView = mediaView === 'prompt';
                 return (
                   <div
                     key={frame.id}
@@ -1445,7 +2172,7 @@ export function DetailPanel() {
                     }}
                     style={{ cursor: 'pointer', position: 'relative' }}
                   >
-                    {frameImageUrl ? (
+                    {frameImageUrl && !promptView ? (
                       <OverflowMediaImage
                         src={frameImageUrl}
                         alt={frame.description}
@@ -1457,10 +2184,11 @@ export function DetailPanel() {
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>
                           <span className="storyboard-panel-shot">{shotLabel}</span>
                         </div>
-                        <p className="storyboard-panel-copy">{frame.description}</p>
+                        <p className="storyboard-panel-copy">{promptView ? promptText : frame.description}</p>
+                        {promptView && frame.locationId ? <span className="storyboard-panel-context">{frame.locationId}</span> : null}
                       </div>
                     )}
-                    {frameImageUrl && (
+                    {frameImageUrl && !promptView && (
                       <div className="storyboard-panel-overlay">
                         <div className="storyboard-panel-overlay-meta">
                           <span className="storyboard-panel-sequence">#{frame.sequence}</span>
@@ -1606,6 +2334,9 @@ export function DetailPanel() {
           </div>
         );
 
+      case 'output':
+        return <OutputTab />;
+
       default:
         return null;
     }
@@ -1638,6 +2369,7 @@ export function DetailPanel() {
           // navigated into stays bright even if its data momentarily
           // de-populates (e.g. mid-resync).
           const populated = isTabPopulated(tab.id, {
+            projectStatus: currentProject?.status,
             skeletonPlan,
             scriptText,
             cast: entities.filter(
@@ -1690,10 +2422,12 @@ export function DetailPanel() {
             <Upload size={16} />
           </div>
           <div className="reference-upload-nudge-copy">
-            <span className="reference-upload-nudge-title">Upload base references (optional)</span>
+            <span className="reference-upload-nudge-title">Upload references (optional)</span>
             <p>
-              Blank cards are ready for your cast, location, and prop images. Each committed upload
-              fills its card in place; anything you skip is generated after approval.
+              Drag and drop your own images onto cast, location, and prop cards — drop onto the
+              base portrait or onto any state thumbnail to assign the image to that state. You can
+              drop multiple images for different states; anything you skip is auto-generated when
+              you continue.
             </p>
             <div className="reference-upload-nudge-actions">
               {populatedReferenceUploadTargets.map(({ tab, label, count, Icon }) => (

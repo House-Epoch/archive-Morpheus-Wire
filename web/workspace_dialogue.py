@@ -8,6 +8,69 @@ from web.workspace_state import load_json, load_timeline_overrides
 from web.workspace_utils import _graph_registry, _safe_float, _safe_int
 
 
+def _dialogue_text_of(record: dict[str, Any]) -> str:
+    return str(
+        record.get("text")
+        or record.get("line")
+        or record.get("dialogue")
+        or record.get("rawLine")
+        or record.get("raw_line")
+        or ""
+    ).strip()
+
+
+def _dialogue_speaker_of(record: dict[str, Any]) -> str:
+    return str(
+        record.get("speaker")
+        or record.get("speaker_tag")
+        or record.get("character")
+        or record.get("castId")
+        or record.get("cast_id")
+        or record.get("speaker_id")
+        or ""
+    ).strip()
+
+
+def _dialogue_id_of(record: dict[str, Any]) -> str:
+    return str(
+        record.get("dialogueId")
+        or record.get("dialogue_id")
+        or record.get("id")
+        or ""
+    ).strip()
+
+
+def dedupe_dialogue_records(records: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Collapse duplicate dialogue for Outline/Script rendering.
+
+    Prefer unique dialogue ids, then fall back to normalized speaker+text so
+    re-linked beat/scene copies of the same line do not paint twice.
+    """
+    if not records:
+        return []
+    out: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    seen_bodies: set[str] = set()
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        text = _dialogue_text_of(record)
+        if not text or text.lower() in {"none", "false", "0", "no", "silent"}:
+            continue
+        dialogue_id = _dialogue_id_of(record)
+        if dialogue_id:
+            if dialogue_id in seen_ids:
+                continue
+            seen_ids.add(dialogue_id)
+        speaker = _dialogue_speaker_of(record)
+        body_key = f"{speaker.casefold()}|{text.casefold()}"
+        if body_key in seen_bodies:
+            continue
+        seen_bodies.add(body_key)
+        out.append(record)
+    return out
+
+
 def _graph_data(project_dir: Path) -> dict[str, Any]:
     graph_path = project_dir / "graph" / "narrative_graph.json"
     return load_json(graph_path, {})
@@ -61,7 +124,7 @@ def _frame_dialogue_records_from_graph(frame: dict[str, Any], graph: dict[str, A
         if record:
             records.append(record)
     if records:
-        return records
+        return dedupe_dialogue_records(records)
 
     graph_lines = {
         str(item.get("dialogueId") or ""): item
@@ -80,16 +143,17 @@ def _frame_dialogue_records_from_graph(frame: dict[str, Any], graph: dict[str, A
             "castId": str(item.get("castId") or "").strip(),
             "line": line,
             "performanceNote": str(item.get("performanceDirection") or item.get("performanceNote") or "").strip(),
+            "dialogueId": str(dialogue_id),
         })
     if records:
-        return records
+        return dedupe_dialogue_records(records)
 
     dialogue_nodes = graph.get("dialogue") if isinstance(graph.get("dialogue"), dict) else {}
     for dialogue_id in frame.get("dialogue_ids") or []:
         node = dialogue_nodes.get(str(dialogue_id)) if isinstance(dialogue_nodes, dict) else None
         if not isinstance(node, dict):
             continue
-        line = str(node.get("raw_line") or node.get("line") or "").strip()
+        line = str(node.get("raw_line") or node.get("line") or node.get("text") or "").strip()
         if not line:
             continue
         records.append({
@@ -97,8 +161,9 @@ def _frame_dialogue_records_from_graph(frame: dict[str, Any], graph: dict[str, A
             "castId": str(node.get("cast_id") or "").strip(),
             "line": line,
             "performanceNote": str(node.get("performance_direction") or "").strip(),
+            "dialogueId": str(dialogue_id),
         })
-    return records
+    return dedupe_dialogue_records(records)
 
 
 def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:

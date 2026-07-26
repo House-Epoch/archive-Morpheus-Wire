@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -14,6 +15,20 @@ def queue_job_stop_phase_and_approvals(job: dict[str, Any]) -> tuple[int, tuple[
         target_phase,
         str(job.get("job_key") or ""),
     )
+
+
+def queue_job_is_unclaimed(job: dict[str, Any]) -> bool:
+    """Return whether a row is still parked in the queue with no owning worker.
+
+    The claim RPC flips `status` to `running` and stamps `claimed_by` /
+    `worker_name` in the same statement, so `status='queued'` alone is proof
+    that no subprocess is live for the row. `worker_name` / `claimed_by` are
+    NOT cleared on every path back to `queued` (a requeue can leave the prior
+    claimant stamped), so gating on them would send those rows down the
+    `cancel_requested` path with no worker to drain them — the exact wedge
+    this helper exists to avoid.
+    """
+    return str(job.get("status") or "").strip().lower() == "queued"
 
 
 async def active_queue_jobs(
@@ -173,16 +188,39 @@ async def cancel_queue_job(
             clear_approvals=clear_approvals,
         )
 
+    # `cancel_requested` is a request addressed to a worker, not a terminal
+    # state. A claimed/running row is fine there: the worker polls the flag,
+    # kills its subprocess and finalizes to status='error' +
+    # cancel_requested=True. An *unclaimed* queued row has no such reader —
+    # the claim RPC filters `cancel_requested = false`, so no worker ever
+    # picks it up, `repair_stale_running_jobs` only looks at `running`, and
+    # /retry and /cancel both 409 on the limbo status. The row wedges forever
+    # and, because the primary key is (project_id, job_key), it also blocks
+    # that job key from being re-enqueued for the project. Write the terminal
+    # shape directly instead — the same one the worker's pre-spawn cancel path
+    # uses, which the workspace renders as "Paused by user" with a retry CTA.
+    unclaimed = queue_job_is_unclaimed(job)
+    payload = dict(job.get("payload") or {})
+    if unclaimed:
+        payload.update(
+            {
+                "cancelRequested": True,
+                "cancelled_at": datetime.now(timezone.utc).isoformat(),
+                "cancelled_by": requester.get("email") or None,
+                "cancel_finalized_reason": "unclaimed_queued_cancel",
+            }
+        )
+
     await persistence.update_pipeline_job(
         project_id=project_id,
         job_key=str(job.get("job_key") or ""),
-        status="cancel_requested",
+        status="error" if unclaimed else "cancel_requested",
         progress=int(job.get("progress") or 0),
         message=reason,
         active_phase=int(job.get("active_phase") or 0) or None,
         target_phase=int(job.get("target_phase") or 0) or None,
         cancel_requested=True,
-        payload=dict(job.get("payload") or {}),
+        payload=payload,
         result=dict(job.get("result") or {}),
         worker_name=str(job.get("worker_name") or job.get("claimed_by") or ""),
         owner_user_id=requester.get("id") or None,
@@ -190,7 +228,11 @@ async def cancel_queue_job(
     )
     log(
         "Queue",
-        "Cancellation requested for pipeline job",
+        (
+            "Cancelled unclaimed queued pipeline job"
+            if unclaimed
+            else "Cancellation requested for pipeline job"
+        ),
         project_id=project_id,
         job_key=str(job.get("job_key") or ""),
         reason=reason,

@@ -9,15 +9,19 @@ I/O. Consumed by:
 Pricing model (confirmed with the Economy Install plan, PR #94):
 
   * A **credit** is the billing unit. PAYG users buy credits at
-    ``USD_PER_CREDIT_PAYG`` ($0.50). Credits embed the markup.
+    ``USD_PER_CREDIT_PAYG`` ($0.06). Credits embed the markup.
   * Every job consumes a **uniform** number of credits regardless of tier —
     the markup is baked into the credit COUNT via the PAYG basis:
         job_credits = raw_api_cost * (1 + BASE_MARKUP) / USD_PER_CREDIT_PAYG
     (1-credit floor — the cheapest action, a p-image generation, = 1 credit.)
   * The **subscription discount** lives in the $/credit, not the credit count:
-    higher tiers buy credits cheaper (Pro $0.36 vs PAYG $0.50), so the same
+    higher tiers buy credits cheaper (Pro ~$0.0457 vs PAYG $0.06), so the same
     job costs them fewer dollars. Realized gross margin per tier therefore
-    equals that tier's markup: PAYG 75% -> Starter 50% -> Creator 35% -> Pro 25%.
+    equals that tier's markup ladder: PAYG 75% -> Starter 50% -> Creator 29% ->
+    Pro 25% gross margin.
+  * The runtime engine (core/economy.py, core/economy_settlement.py) charges
+    wallets using THESE conversions — this module is the single source of
+    truth for the credit<->USD ratio.
   * Subscriptions also get a monthly **bundle** of included credits
     (= monthly price / tier credit price) and may buy more at the same reduced
     rate. Bundles are priced at the tier rate, so margin never inverts; unused
@@ -77,19 +81,23 @@ TIER_NAMES: dict[str, str] = {
 
 # ---------------------------------------------------------------------------
 # Model unit costs (USD) — what WE pay providers per generation.
-# nano-banana-2 corrected to $0.07/gen (confirmed). Others are researched
-# defaults (Replicate image/video + xAI tokens, 2026-05); all tunable.
+# Kept in sync with the billing rate card (core/usage_tracking.py
+# FALLBACK_PRICING + morpheuswire_model_pricing, 2026-07-24); all tunable.
 # ---------------------------------------------------------------------------
 
 MODEL_COSTS: dict[str, dict[str, Any]] = {
     "prunaai/p-image":            {"unit": "image",  "usd": 0.005,  "use": "Cast reference image (= 1 credit floor)"},
-    "prunaai/p-image-upscale":    {"unit": "image",  "usd": 0.0075, "use": "Live-action upscale (1-8MP)"},
-    "google/nano-banana-2":       {"unit": "image",  "usd": 0.07,   "use": "Frame composition (1K)"},
+    "prunaai/p-image-upscale":    {"unit": "image",  "usd": 0.005,  "use": "Live-action upscale (1-8MP)"},
+    "google/nano-banana-2":       {"unit": "image",  "usd": 0.039,  "use": "Frame composition (1K)"},
+    "google/nano-banana-2-lite":  {"unit": "image",  "usd": 0.039,  "use": "Primary image lane (cast/frame/grid, 1K)"},
     "google/nano-banana-pro":     {"unit": "image",  "usd": 0.15,   "use": "Location grid / frame (1K-2K)"},
-    "google/nano-banana-pro-4k":  {"unit": "image",  "usd": 0.30,   "use": "Frame fallback (4K)"},
-    "grok-imagine-image-pro":     {"unit": "image",  "usd": 0.07,   "use": "xAI image rescue"},
+    "google/nano-banana-pro-4k":  {"unit": "image",  "usd": 0.30,   "use": "Frame fallback (4K = pro x2 multiplier)"},
+    "grok-imagine-image-pro":     {"unit": "image",  "usd": 0.05,   "use": "xAI image rescue"},
     "bytedance/seedream-4.5":     {"unit": "image",  "usd": 0.04,   "use": "Image (alt SKU)"},
     "xai/grok-imagine-r2v":       {"unit": "second", "usd": 0.05,   "use": "Reference-to-video"},
+    "xai/grok-imagine-video-extension": {"unit": "second", "usd": 0.05, "use": "Dialogue extension loop"},
+    "bytedance/seedance-2.0-fast": {"unit": "second", "usd": 0.022, "use": "Transition clips"},
+    "vaibhavs10/incredibly-fast-whisper": {"unit": "call", "usd": 0.0062, "use": "Dialogue transcription"},
 }
 
 # grok-4.3 / grok-latest token pricing (USD per 1,000,000 tokens).
@@ -140,6 +148,73 @@ def job_credits_billed(raw_usd: float, payg_price: float = USD_PER_CREDIT_PAYG,
     """Billed credit count: ceil of the exact count, with a 1-credit floor."""
     exact = job_credits_exact(raw_usd, payg_price, base_markup)
     return max(1, math.ceil(exact - 1e-9))
+
+
+# A single MEDIA generation costing less than this bills as exactly one credit.
+# Set at the primary image lane's rate (google/nano-banana-2-lite, $0.039) so
+# every ordinary image is one whole credit. At 1 CR = $0.06 retail that still
+# clears ~35% margin on the dearest image inside the band, and it keeps wallet
+# arithmetic whole-numbered instead of accumulating fractional credits nobody
+# can reason about.
+SINGLE_CREDIT_COST_CEILING_USD = 0.04
+
+# request_kind values that represent one user-visible artifact. The floor
+# applies to these ONLY.
+#
+# It must not reach LLM text. A user asks for one outline and gets one
+# artifact, but that outline is 10-14 internal Grok calls, each between
+# $0.0002 and $0.017 -- every one under the ceiling. Charging them per call
+# billed a measured $0.0397 outline at 12 credits ($0.72, an 18x markup)
+# instead of 2 ($0.12, the intended 1.75x). Text aggregates and converts once.
+MEDIA_REQUEST_KINDS = frozenset({"image", "video", "second", "frame", "upscale"})
+
+
+def is_media_unit(request_kind: str) -> bool:
+    """True when a usage row is one user-visible artifact worth a credit floor."""
+    return str(request_kind or "").strip().lower() in MEDIA_REQUEST_KINDS
+
+
+def unit_credits_billed(raw_usd: float, payg_price: float = USD_PER_CREDIT_PAYG,
+                        base_markup: float = BASE_MARKUP) -> int:
+    """Billed credits for ONE media generation. Always a whole number.
+
+    Media is charged per generation, not per job total: summing dollars first
+    and converting once would let ten $0.005 images settle as two credits while
+    each is independently worth one. Bill each unit, then add the integers.
+
+    Anything at or above the ceiling falls back to the markup ratio, so a
+    $0.15 nano-banana-pro image is still 5 credits rather than 1.
+
+    Do NOT call this for token/text rows -- see MEDIA_REQUEST_KINDS.
+    """
+    if raw_usd <= 0:
+        return 0
+    if raw_usd < SINGLE_CREDIT_COST_CEILING_USD:
+        return 1
+    return job_credits_billed(raw_usd, payg_price, base_markup)
+
+
+def settle_credits_for_units(units: list[dict[str, Any]]) -> int:
+    """Total credits for one job's billable rows.
+
+    Media rows bill per generation with the one-credit floor; text rows are
+    summed and converted once at the markup ratio. Always a whole number.
+    """
+    media_total = 0
+    text_usd = 0.0
+    for unit in units or []:
+        try:
+            cost = float(unit.get("cost_usd") or 0)
+        except (TypeError, ValueError):
+            continue
+        if cost <= 0:
+            continue
+        if is_media_unit(unit.get("request_kind", "")):
+            media_total += unit_credits_billed(cost)
+        else:
+            text_usd += cost
+    text_total = job_credits_billed(text_usd) if text_usd > 0 else 0
+    return media_total + text_total
 
 
 def bundle_credits(tier_id: str, payg_price: float = USD_PER_CREDIT_PAYG,

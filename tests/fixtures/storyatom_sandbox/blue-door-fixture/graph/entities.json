@@ -1,0 +1,96 @@
+{
+  "cast": {
+    "cast_1": {
+      "cast_id": "cast_1",
+      "ages": [
+        {
+          "age_id": "age_1",
+          "states": [
+            {
+              "id": "state_1",
+              "label": "everyday cartographer",
+              "wardrobe": {
+                "custom": {
+                  "headware": "none",
+                  "top": "olive green rain jacket over a cream sweater",
+                  "bottoms": "dark denim jeans",
+                  "footware": "waterproof leather boots"
+                },
+                "faction_attire": false
+              },
+              "physiological": {
+                "hair": {"style": "loose waves", "length": "shoulder-length"},
+                "stature": {"height": "5'6\"", "build": "lean and athletic"},
+                "facial": {"head_shape": "oval", "jaw": "soft but defined", "eyes": "dark brown, observant"},
+                "voice": {"timbre": "warm alto", "pitch": "moderate", "delivery": "measured"}
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "cast_2": {
+      "cast_id": "cast_2",
+      "ages": [
+        {
+          "age_id": "age_2",
+          "states": [
+            {
+              "id": "state_1",
+              "label": "on duty",
+              "wardrobe": {
+                "custom": {
+                  "headware": "police cap with badge",
+                  "top": "navy blue uniform shirt with patches",
+                  "bottoms": "dark blue trousers",
+                  "footware": "black duty boots"
+                },
+                "faction_attire": true
+              },
+              "physiological": {
+                "hair": {"style": "short, neat", "length": "short"},
+                "stature": {"height": "5'10\"", "build": "athletic"},
+                "facial": {"head_shape": "oval", "jaw": "square", "eyes": "brown, alert"},
+                "voice": {"timbre": "warm", "pitch": "medium", "delivery": "calm, authoritative"}
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "locations": {
+    "loc_1": {
+      "location_id": "loc_1",
+      "interior": "",
+      "exterior": "A fog-shrouded pier extending into dark waters. Wooden pilings are slick with moisture, and the failed lights hang like dead bulbs on rusted poles. Beneath the third piling a blue door glows faintly, half-submerged.",
+      "scale": {
+        "enum": "city",
+        "custom": {"name": "", "description": ""}
+      },
+      "notes": "The pier is the threshold between the mundane town and the fantastical underworld."
+    }
+  },
+  "props": {
+    "prop_1": {
+      "prop_id": "prop_1",
+      "states": [
+        {
+          "id": "state_1",
+          "label": "normal",
+          "appearance": "A tarnished brass compass with a cracked glass face, its needle pointing toward secrets rather than north.",
+          "operation": "The compass spins idly, never settling on a cardinal direction.",
+          "function": "Guides the holder to hidden locations or truths."
+        },
+        {
+          "id": "state_2",
+          "label": "active",
+          "appearance": "The brass casing warms noticeably, the needle glows faintly, and the glass fogs from within.",
+          "operation": "Near an anomaly the compass warms and the needle points toward the source.",
+          "function": "Alerts the holder to nearby anomalies and indicates their direction."
+        }
+      ],
+      "notes": "Lila's primary tool for navigating hidden places; reacts to the blue door."
+    }
+  }
+}

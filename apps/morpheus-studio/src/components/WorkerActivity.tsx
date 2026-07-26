@@ -14,12 +14,16 @@ import {
   Square,
 } from 'lucide-react';
 import { useMorpheusStore } from '../store';
-import { getWorkerDisplayState, workerStatusUnavailable } from './workerActivityState';
+import {
+  getWorkerDisplayState,
+  isStatusUnavailableWorker,
+  workerStatusUnavailable,
+} from './workerActivityState';
 import type { WorkerStatus } from '../types';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
-import { pipelineOperationCopy } from '../lib/pipelineDisplay';
+import { pipelineOperationCopy, subProgressKindLabel } from '../lib/pipelineDisplay';
 
 function getWorkerIcon(worker: WorkerStatus, size = 14) {
   // Running → always show a spinner so the nav strip reads as "work in
@@ -212,8 +216,12 @@ export function WorkerNavStrip() {
     subProgress?.kind === 'paused' ||
     primaryWorker?.status === 'paused' ||
     /paus|cancel|stopp|user[- ]?stop/i.test(primaryWorker?.message || '');
+  // The `/workers` poll failing is a connectivity problem — no pipeline job
+  // failed, so it gets its own quiet notice instead of the red Failed state.
+  const isStatusUnavailable = isStatusUnavailableWorker(primaryWorker);
   const isFailureSentinel =
     !isPausedSentinel &&
+    !isStatusUnavailable &&
     (subProgress?.kind === 'failure' || primaryWorker?.status === 'error');
   const isStalledSentinel = subProgress?.kind === 'stalled';
   const failureMessage = isFailureSentinel
@@ -230,11 +238,19 @@ export function WorkerNavStrip() {
       : null;
   const etaSeconds = primaryWorker?.etaSeconds ?? null;
   const subCounterText =
-    subProgress && !isFailureSentinel && !isPausedSentinel && !isStalledSentinel
-      ? `${subProgress.done ?? 0}/${subProgress.expected ?? 0} ${formatSubProgressKind(subProgress.kind)}`
+    subProgress &&
+    !isFailureSentinel &&
+    !isPausedSentinel &&
+    !isStalledSentinel &&
+    !isStatusUnavailable
+      ? `${subProgress.done ?? 0}/${subProgress.expected ?? 0} ${subProgressKindLabel(subProgress.kind)}`
       : null;
   const etaText =
-    etaSeconds != null && !isFailureSentinel && !isPausedSentinel && !isStalledSentinel
+    etaSeconds != null &&
+    !isFailureSentinel &&
+    !isPausedSentinel &&
+    !isStalledSentinel &&
+    !isStatusUnavailable
       ? formatEtaRelative(etaSeconds)
       : null;
 
@@ -287,6 +303,41 @@ export function WorkerNavStrip() {
             workerId={primaryWorker?.id ?? null}
             pausedMessage={pausedMessage || null}
           />
+        </div>
+      </div>
+    );
+  }
+
+  // Queue status unavailable — the `/workers` poll itself failed (the sidecar
+  // answers 503 when the queue lookup errors). Nothing is known to have
+  // failed, and the placeholder row has no queueable job id, so this state
+  // gets a neutral "reconnecting" notice and deliberately offers no Retry.
+  if (isStatusUnavailable) {
+    return (
+      <div className="nav-worker-strip" data-testid="nav-worker-strip">
+        <div className="nav-worker-strip-main">
+          <div className="worker-icon-wrap">
+            <Clock3 size={12} />
+          </div>
+          <div className="nav-worker-strip-copy">
+            <span className="nav-worker-strip-message">
+              Reconnecting to the pipeline queue...
+            </span>
+            {subProgress?.lastFailureMessage ? (
+              <span className="nav-worker-strip-meta" data-testid="nav-worker-strip-meta">
+                {subProgress.lastFailureMessage}
+              </span>
+            ) : null}
+          </div>
+        </div>
+        <div className="nav-worker-strip-side">
+          <span
+            className="nav-worker-stale-banner"
+            data-testid="nav-worker-status-unavailable"
+            title={subProgress?.lastFailureMessage || 'Pipeline queue status unavailable'}
+          >
+            Status unavailable
+          </span>
         </div>
       </div>
     );
@@ -584,18 +635,6 @@ function staleBanner(
     return `updated ${Math.round(ageSec / 60)}m ago`;
   }
   return 'feed stalled';
-}
-
-/** F3 — human label for each known subProgress kind. */
-function formatSubProgressKind(kind: string): string {
-  switch (kind) {
-    case 'scenes_written': return 'scenes';
-    case 'frame_contracts': return 'frame contracts';
-    case 'reference_entities': return 'references';
-    case 'frames_composed': return 'frames';
-    case 'clips_rendered': return 'clips';
-    default: return kind.replace(/_/g, ' ');
-  }
 }
 
 /** F6 — format a seconds-remaining count as "~2m 30s" / "~15s" / "~1h 5m".

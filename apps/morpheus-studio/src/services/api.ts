@@ -11,10 +11,10 @@ import type {
   BeatFrameSet,
   DialogueBlock,
   WorkerStatus,
-  VideoExport,
   AgentMessage,
   CreativityLevel,
   WorkspaceSnapshot,
+  WorkspaceOutput,
   FrameContext,
   VisualReferenceSeed,
 } from '../types';
@@ -864,6 +864,19 @@ async function fetchApi<T>(
           if (typeof nested === 'string' && nested.trim()) {
             errorMessage = nested;
           }
+        } else if (parsed.detail && typeof parsed.detail === 'object' && 'error' in parsed.detail) {
+          // Economy gate errors: {detail: {error, reason, economy}} (402
+          // insufficient_credits / team_quota_exceeded from the sidecar).
+          const detail = parsed.detail as { error?: unknown; reason?: unknown; economy?: unknown };
+          if (typeof detail.error === 'string' && detail.error.trim()) {
+            errorMessage = detail.error;
+            if (response.status === 402 && detail.error === 'insufficient_credits') {
+              errorMessage = 'Not enough credits to run this step.';
+              window.dispatchEvent(
+                new CustomEvent('morpheus:insufficient-credits', { detail: detail.economy ?? null }),
+              );
+            }
+          }
         }
       } catch {
         errorMessage = raw.trim();
@@ -992,6 +1005,9 @@ function normalizeProject(project: Project): Project {
     ...project,
     creativityLevel,
     projectScope: project.projectScope ?? 'film',
+    projectScopes: project.projectScopes?.length
+      ? project.projectScopes
+      : [project.projectScope ?? 'film'],
     beatBudget: project.beatBudget ?? 'auto',
     createdAt: new Date(project.createdAt),
     updatedAt: new Date(project.updatedAt),
@@ -1223,6 +1239,14 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
             normalized.locationGrid.buildUp?.imageUrl,
             MEDIA_ENTITY_PREVIEW_TRANSFORM,
           ),
+          resolveProjectMediaUrl(
+            normalized.locationGrid.grids?.exterior?.imageUrl,
+            MEDIA_ENTITY_PREVIEW_TRANSFORM,
+          ),
+          resolveProjectMediaUrl(
+            normalized.locationGrid.grids?.interior?.imageUrl,
+            MEDIA_ENTITY_PREVIEW_TRANSFORM,
+          ),
           Promise.all(
             (normalized.locationGrid.cells || []).map(async (cell) => ({
               ...cell,
@@ -1232,10 +1256,18 @@ async function normalizeEntityAsync(entity: Entity): Promise<Entity> {
               ),
             })),
           ),
-        ]).then(([primaryUrl, buildUpUrl, cells]) => ({
+        ]).then(([primaryUrl, buildUpUrl, exteriorUrl, interiorUrl, cells]) => ({
           ...normalized.locationGrid!,
           primary: { ...normalized.locationGrid!.primary, imageUrl: primaryUrl },
           buildUp: { ...normalized.locationGrid!.buildUp, imageUrl: buildUpUrl },
+          grids: {
+            exterior: normalized.locationGrid!.grids?.exterior
+              ? { ...normalized.locationGrid!.grids.exterior, imageUrl: exteriorUrl }
+              : undefined,
+            interior: normalized.locationGrid!.grids?.interior
+              ? { ...normalized.locationGrid!.grids.interior, imageUrl: interiorUrl }
+              : undefined,
+          },
           cells,
         }))
       : undefined,
@@ -1301,7 +1333,7 @@ async function normalizeWorkspace(snapshot: WorkspaceSnapshot): Promise<Workspac
   const frameById = new Map(timelineFrames.map((frame) => [frame.id, frame]));
   const beatFrameSets: BeatFrameSet[] = (snapshot.beatFrameSets || []).map((beatSet) => ({
     ...beatSet,
-    expectedFrameCount: 6,
+    expectedFrameCount: beatSet.frameIds.length,
     frames: beatSet.frameIds
       .map((frameId) => frameById.get(frameId))
       .filter((frame): frame is TimelineFrame => Boolean(frame)),
@@ -1404,7 +1436,10 @@ export const CreativeConceptAPI = {
   set: (projectId: string, data: {
     sourceText: string;
     mediaStyle: string;
+    // projectScope mirrors the primary (first) scope for legacy readers;
+    // projectScopes carries the full ordered multi-select.
     projectScope: Project['projectScope'];
+    projectScopes?: Project['projectScope'][];
     beatCount: number | string;
     creativityLevel: CreativityLevel;
     visualReferences?: VisualReferenceSeed[];
@@ -1473,45 +1508,7 @@ export const SkeletonAPI = {
     }),
 };
 
-export const WorkflowAPI = {
-  approve: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> => {
-    const paidStage = ({
-      entity_review: 'references',
-      script: 'frames',
-      timeline: 'clips',
-    } as const)[gate as 'entity_review' | 'script' | 'timeline'];
-    if (paidStage) {
-      const { plan } = await MediaSpendAPI.getPlan(projectId, paidStage);
-      const confirmed = typeof window === 'undefined' || window.confirm(
-        `Authorize ${paidStage} generation?\n\n`
-        + `${plan.expectedItems.length} provider item(s) via ${plan.provider}/${plan.model}.\n`
-        + `Worst-case authorized maximum: $${plan.estimatedMaxUsd.toFixed(2)} USD.\n\n`
-        + 'No provider request will start until you authorize this exact plan.',
-      );
-      if (!confirmed) {
-        throw new Error('Media spend authorization was cancelled.');
-      }
-      await MediaSpendAPI.authorize(projectId, plan);
-    }
-    return fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
-      method: 'POST',
-      body: JSON.stringify({ gate }),
-    }).then(normalizeWorkspace);
-  },
-
-  // I2 fix: /request-changes now returns the full workspace snapshot
-  // (parity with /approve). Callers can drop the follow-up
-  // `API.workspace.get()` round-trip and hydrateWorkspace() with the
-  // returned snapshot directly. The legacy `changeRequests` list lives
-  // at `snapshot.workflow?.changeRequests`.
-  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> =>
-    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
-      method: 'POST',
-      body: JSON.stringify({ gate, feedback }),
-    }).then(normalizeWorkspace),
-};
-
-export type MediaSpendStage = 'references' | 'frames' | 'clips';
+export type MediaSpendStage = 'references' | 'frames' | 'clips' | 'pages';
 
 export interface MediaSpendPlan {
   schemaVersion: number;
@@ -1527,8 +1524,39 @@ export interface MediaSpendPlan {
   currency: 'USD';
 }
 
+/** Paid media stages started by a human gate click. */
+export const PAID_STAGES_BY_GATE: Readonly<
+  Partial<Record<'skeleton' | 'entity_review' | 'script' | 'timeline', readonly MediaSpendStage[]>>
+> = {
+  // The entity gate (reference-upload window) is the click that starts
+  // reference rendering for whatever the user did not upload; outline
+  // approval only runs the LLM spatial build.
+  entity_review: ['references'],
+  script: ['frames'],
+  // Timeline spawns clips and/or pages; inactive scopes return plan:null.
+  timeline: ['clips', 'pages'],
+};
+
+/** Worker job keys that spend provider budget when retried. */
+export const PAID_STAGE_BY_WORKER: Readonly<Partial<Record<string, MediaSpendStage>>> = {
+  reference_build: 'references',
+  frame_generation: 'frames',
+  video_generation: 'clips',
+};
+
+function dispatchEconomyRefresh(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event('morpheus:economy-refresh'));
+  window.dispatchEvent(new Event('morpheus:pipeline-refresh'));
+}
+
 export const MediaSpendAPI = {
-  getPlan: (projectId: string, stage: MediaSpendStage): Promise<{ plan: MediaSpendPlan }> =>
+  // plan is null (spendRequired false) when the stage has nothing payable,
+  // e.g. the clips stage on a comic-only project that renders no video.
+  getPlan: (
+    projectId: string,
+    stage: MediaSpendStage,
+  ): Promise<{ plan: MediaSpendPlan | null; spendRequired?: boolean }> =>
     fetchApi(`/api/projects/${projectId}/media-spend-plans/${stage}`),
 
   authorize: (projectId: string, plan: MediaSpendPlan): Promise<unknown> =>
@@ -1537,9 +1565,62 @@ export const MediaSpendAPI = {
       body: JSON.stringify({
         stage: plan.stage,
         planHash: plan.planHash,
+        // Ceiling matches the step-approval model: authorize the plan max.
+        // Server gate vouchers may raise a Stage-2 buffer on /approve.
         maxUsd: plan.estimatedMaxUsd,
       }),
     }),
+
+  /** Authorize the current plan for a stage if payable (no-op when plan is null). */
+  authorizeStage: async (projectId: string, stage: MediaSpendStage): Promise<boolean> => {
+    const { plan } = await MediaSpendAPI.getPlan(projectId, stage);
+    if (!plan) return false;
+    await MediaSpendAPI.authorize(projectId, plan);
+    dispatchEconomyRefresh();
+    return true;
+  },
+};
+
+export const WorkflowAPI = {
+  /**
+   * Approve a human gate. That click *is* the spend approval for the paid
+   * media the step starts: the server writes a gate voucher + plan auth,
+   * places wallet holds when the job is spawned, and ProjectSpendTracker
+   * stacks settled/held charges on the "cr used" control.
+   *
+   * Client no longer shows a separate window.confirm media dialog.
+   */
+  approve: async (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'): Promise<WorkspaceSnapshot> => {
+    // Best-effort client authorize so local disk + audit row exist even if a
+    // proxy strips something from the approve body; the sidecar also authorizes
+    // server-side on the same click (idempotent).
+    const paidStages = PAID_STAGES_BY_GATE[gate as keyof typeof PAID_STAGES_BY_GATE] ?? [];
+    for (const paidStage of paidStages) {
+      try {
+        await MediaSpendAPI.authorizeStage(projectId, paidStage);
+      } catch (err) {
+        // Server approve will still authorize / 409 with a clear detail.
+        console.warn(`Client media spend pre-auth for ${paidStage} failed:`, err);
+      }
+    }
+    const snapshot = await fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/approve`, {
+      method: 'POST',
+      body: JSON.stringify({ gate }),
+    }).then(normalizeWorkspace);
+    dispatchEconomyRefresh();
+    return snapshot;
+  },
+
+  // I2 fix: /request-changes now returns the full workspace snapshot
+  // (parity with /approve). Callers can drop the follow-up
+  // `API.workspace.get()` round-trip and hydrateWorkspace() with the
+  // returned snapshot directly. The legacy `changeRequests` list lives
+  // at `snapshot.workflow?.changeRequests`.
+  requestChanges: (projectId: string, gate: 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video', feedback: string): Promise<WorkspaceSnapshot> =>
+    fetchApi<WorkspaceSnapshot>(`/api/projects/${projectId}/request-changes`, {
+      method: 'POST',
+      body: JSON.stringify({ gate, feedback }),
+    }).then(normalizeWorkspace),
 };
 
 // ============================================================================
@@ -1579,12 +1660,18 @@ export const EntitiesAPI = {
   delete: (projectId: string, entityId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/entities/${entityId}`, { method: 'DELETE' }),
 
-  // POST /api/projects/:id/entities/:entityId/upload - Upload entity image
-  uploadImage: (projectId: string, entityId: string, file: File, label?: string): Promise<{ imageUrl: string }> => {
+  // POST /api/projects/:id/entities/:entityId/upload - Upload entity image.
+  // Pass stateTag ("state_id" or "age_id:state_id") to target one specific
+  // entity state instead of the base reference — the server writes the file
+  // to that state's canonical variant path so reference generation skips it.
+  uploadImage: (projectId: string, entityId: string, file: File, label?: string, stateTag?: string): Promise<{ imageUrl: string }> => {
     const formData = new FormData();
     formData.append('image', file);
     if (label?.trim()) {
       formData.append('label', label.trim());
+    }
+    if (stateTag?.trim()) {
+      formData.append('state_tag', stateTag.trim());
     }
     return fetchApi<{ imageUrl: string }>(`/api/projects/${projectId}/entities/${entityId}/upload`, {
       method: 'POST',
@@ -1778,10 +1865,6 @@ export const VideoAPI = {
       body: JSON.stringify(options),
     }),
 
-  // GET /api/projects/:id/video/exports - Get video exports
-  getExports: (projectId: string): Promise<VideoExport[]> =>
-    fetchApi(`/api/projects/${projectId}/video/exports`),
-
   downloadClipsZipUrl: (projectId: string): string =>
     normalizeAssetUrl(`/api/projects/${projectId}/video/clips.zip`) || `/api/projects/${projectId}/video/clips.zip`,
   downloadClipsZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
@@ -1795,10 +1878,26 @@ export const VideoAPI = {
     error?: string;
   }> =>
     fetchApi(`/api/video/jobs/${jobId}/status`),
+};
 
-  // DELETE /api/projects/:id/video/exports/:exportId - Delete export
-  deleteExport: (projectId: string, exportId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/video/exports/${exportId}`, { method: 'DELETE' }),
+// ============================================================================
+// Output API — Stage 6 deliverables per active scope
+// ============================================================================
+
+export const OutputAPI = {
+  // GET /api/projects/:id/output - List available deliverables per scope
+  // (final video, clips/images zips, comic pages zip + PDF). Item URLs are
+  // normalized so file-backed deliverables resolve like other project media.
+  get: async (projectId: string): Promise<WorkspaceOutput> => {
+    const payload = await fetchApi<WorkspaceOutput>(`/api/projects/${projectId}/output`);
+    return {
+      ...payload,
+      outputs: (payload.outputs || []).map((item) => ({
+        ...item,
+        url: item.url ? normalizeAssetUrl(item.url) || item.url : item.url,
+      })),
+    };
+  },
 };
 
 // ============================================================================
@@ -2058,8 +2157,22 @@ export const WorkersAPI = {
     fetchApi(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
 
   // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
-  retry: (projectId: string, workerId: string): Promise<void> =>
-    fetchApi(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' }),
+  // Approving/retrying a paid worker is also the spend yes for that stage.
+  retry: async (projectId: string, workerId: string): Promise<void> => {
+    const paidStage = PAID_STAGE_BY_WORKER[String(workerId || '').trim()];
+    if (paidStage) {
+      try {
+        await MediaSpendAPI.authorizeStage(projectId, paidStage);
+      } catch (err) {
+        console.warn(`Spend authorize before retry of ${workerId} failed:`, err);
+        throw err instanceof Error
+          ? err
+          : new Error(`Could not authorize ${paidStage} spend before retry`);
+      }
+    }
+    await fetchApi(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' });
+    dispatchEconomyRefresh();
+  },
 
   // POST /api/workers/:workerId/cancel - Cancel specific worker
   cancel: (workerId: string): Promise<void> =>
@@ -2380,6 +2493,7 @@ export const API = {
   storyboard: StoryboardAPI,
   timeline: TimelineAPI,
   video: VideoAPI,
+  output: OutputAPI,
   chat: AgentChatAPI,
   feedback: AlphaFeedbackAPI,
   workflow: WorkflowAPI,

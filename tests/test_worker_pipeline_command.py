@@ -6,34 +6,39 @@ from pathlib import Path
 from workers import supabase_pipeline_worker as worker
 
 
-def test_worker_skeleton_command_runs_phase_1_directly() -> None:
+# Every job now runs through the ensemble worker bridge. The legacy
+# `python orchestrator.py --resume --through-phase N` routing is gone, along
+# with worker.ORCHESTRATOR_PATH -- these three used to assert that shape and
+# died on AttributeError before checking anything.
+BRIDGE_PREFIX = ["-m", "pipeline.ensemble.worker_bridge"]
+
+
+def test_worker_skeleton_command_targets_phase_1_with_skeleton_only() -> None:
     command = worker._build_pipeline_command("project-test", 1, skeleton_only=True)
 
-    assert command[1] == str(worker.ORCHESTRATOR_PATH)
-    assert "--phase" in command
-    assert command[command.index("--phase") + 1] == "1"
+    assert command[1:3] == BRIDGE_PREFIX
+    assert command[command.index("--target-phase") + 1] == "1"
+    assert command[command.index("--project-id") + 1] == "project-test"
     assert "--skeleton-only" in command
-    assert "--resume" not in command
 
 
-def test_worker_preproduction_command_runs_resume_through_phase_3() -> None:
+def test_worker_preproduction_command_targets_phase_3() -> None:
     command = worker._build_pipeline_command("project-test", 3)
 
-    assert command[1] == str(worker.ORCHESTRATOR_PATH)
-    assert "--resume" in command
-    assert "--through-phase" in command
-    assert command[command.index("--through-phase") + 1] == "3"
-    assert "--phase" not in command
+    assert command[1:3] == BRIDGE_PREFIX
+    assert command[command.index("--target-phase") + 1] == "3"
+    assert "--skeleton-only" not in command
 
 
-def test_worker_reference_command_runs_resume_through_phase_4() -> None:
+def test_worker_reference_command_targets_phase_4() -> None:
     command = worker._build_pipeline_command("project-test", 4)
 
-    assert command[1] == str(worker.ORCHESTRATOR_PATH)
-    assert "--resume" in command
-    assert "--through-phase" in command
-    assert command[command.index("--through-phase") + 1] == "4"
-    assert "--phase" not in command
+    assert command[1:3] == BRIDGE_PREFIX
+    assert command[command.index("--target-phase") + 1] == "4"
+    assert "--skeleton-only" not in command
+    # Phase-6 deliverable flags belong only to phase 6.
+    assert "--comic-pages" not in command
+    assert "--compat-through-export" not in command
 
 
 def test_worker_routes_v021_operation_through_ensemble_bridge(tmp_path: Path) -> None:
@@ -86,7 +91,47 @@ def test_worker_video_command_requests_export_compatibility(tmp_path: Path) -> N
 
     command = worker._build_pipeline_command("project-test", 6, project_dir=project)
 
+    # Missing graph defaults the primary scope to film: export kept, no comic lane.
     assert "--compat-through-export" in command
+    assert "--comic-pages" not in command
+
+
+def test_worker_video_command_schedules_comic_pages_for_comic_scopes(tmp_path: Path) -> None:
+    def _project(name: str, scope: str, project_scopes: list[str] | None = None) -> Path:
+        project = tmp_path / name
+        source_dir = project / "source_files"
+        source_dir.mkdir(parents=True)
+        config: dict[str, object] = {"pipelineEngine": "ensemble_v0_2_1"}
+        if project_scopes is not None:
+            config["projectScopes"] = project_scopes
+        (source_dir / "onboarding_config.json").write_text(json.dumps(config), encoding="utf-8")
+        graph_dir = project / "graph"
+        graph_dir.mkdir(parents=True)
+        (graph_dir / "narrative_graph.v5.json").write_text(
+            json.dumps({"schema_version": 5, "project": {"scope": scope}}),
+            encoding="utf-8",
+        )
+        return project
+
+    comic_only = worker._build_pipeline_command(
+        "project-test", 6, project_dir=_project("comic", "comic")
+    )
+    assert "--comic-pages" in comic_only
+    assert "--compat-through-export" not in comic_only
+
+    film_comic = worker._build_pipeline_command(
+        "project-test",
+        6,
+        project_dir=_project("mix", "film", project_scopes=["film", "comic"]),
+    )
+    assert "--comic-pages" in film_comic
+    assert "--compat-through-export" in film_comic
+
+    film = worker._build_pipeline_command(
+        "project-test", 6, project_dir=_project("film", "film")
+    )
+    assert "--comic-pages" not in film
+    assert "--compat-through-export" in film
 
 
 def test_worker_frame_checkpoint_requests_sync_without_timeout_state() -> None:
@@ -309,8 +354,17 @@ def test_phase1_contract_accepts_ensemble_graph_v5_skeleton(tmp_path: Path) -> N
     _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
     graph_dir = project / "graph"
     graph_dir.mkdir(parents=True)
+    # Story Atom's enrich stage lands cast + locations alongside scenes; the
+    # contract now checks all three, so a scenes-only graph is incomplete.
     (graph_dir / "narrative_graph.v5.json").write_text(
-        json.dumps({"schema_version": 5, "scenes": [{"title": "Dawn"}]}),
+        json.dumps(
+            {
+                "schema_version": 5,
+                "scenes": [{"title": "Dawn"}],
+                "cast": [{"cast_id": "cast_nova"}],
+                "locations": [{"location_id": "loc_atrium"}],
+            }
+        ),
         encoding="utf-8",
     )
     assert worker._phase1_skeleton_success_contract_issues(project) == []
@@ -320,7 +374,7 @@ def test_phase1_contract_flags_missing_graph_for_ensemble(tmp_path: Path) -> Non
     project = tmp_path / "project"
     _write_onboarding(project, {"pipelineEngine": "ensemble_v0_2_1"})
     issues = worker._phase1_skeleton_success_contract_issues(project)
-    assert issues == ["narrative_graph.v5.json missing or invalid after Stage 1 success"]
+    assert issues == ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]
 
 
 def test_phase1_contract_flags_sceneless_graph_for_ensemble(tmp_path: Path) -> None:
@@ -333,7 +387,10 @@ def test_phase1_contract_flags_sceneless_graph_for_ensemble(tmp_path: Path) -> N
         encoding="utf-8",
     )
     issues = worker._phase1_skeleton_success_contract_issues(project)
-    assert issues == ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
+    assert issues == [
+        "narrative_graph.v5.json has 0 scenes after atom_outline "
+        "(Story Atom stages world/story/enrich/scenes incomplete)"
+    ]
 
 
 def test_phase1_contract_rejects_non_list_scenes_for_ensemble(tmp_path: Path) -> None:
@@ -347,11 +404,20 @@ def test_phase1_contract_rejects_non_list_scenes_for_ensemble(tmp_path: Path) ->
         encoding="utf-8",
     )
     issues = worker._phase1_skeleton_success_contract_issues(project)
-    assert issues == ["narrative_graph.v5.json has 0 scenes after Stage 1 success"]
+    assert issues == [
+        "narrative_graph.v5.json has 0 scenes after atom_outline "
+        "(Story Atom stages world/story/enrich/scenes incomplete)"
+    ]
 
 
-def test_phase1_contract_keeps_legacy_outline_check_for_legacy_projects(tmp_path: Path) -> None:
+def test_phase1_contract_uses_the_graph_check_for_every_project(tmp_path: Path) -> None:
+    """The retired REP outline_skeleton.md branch is gone.
+
+    _phase1_skeleton_success_contract_issues checks graph-v5 unconditionally
+    now, so a project with no pipelineEngine set is held to the same contract
+    rather than falling back to an outline file that is never written.
+    """
     project = tmp_path / "project"
     _write_onboarding(project, {})
     issues = worker._phase1_skeleton_success_contract_issues(project)
-    assert issues == ["outline_skeleton.md missing after Stage 1 success"]
+    assert issues == ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]

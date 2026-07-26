@@ -4,8 +4,8 @@ import API from '../services/api';
 import { bridgeService } from '../services';
 import { errorMessageFromUnknown, showFullErrorToast } from '../lib/errorToast';
 import {
-  Activity,
   ChevronLeft,
+  Activity,
   HelpCircle,
   Loader2,
   LogOut,
@@ -16,18 +16,17 @@ import {
   UserCircle,
   Wallet,
 } from 'lucide-react';
-import { WorkerNavStrip } from './WorkerActivity';
-import { WorkflowDiagnosticsButton } from './WorkflowDiagnostics';
 import { Wordmark } from './MorpheusLogo';
 import { HelpMenu } from './HelpMenu';
 import { CreditsBadge } from './CreditsBadge';
+import { ProjectSpendTracker } from './ProjectSpendTracker';
+import { ProgressButton } from './ProgressButton';
+import { GateCostEstimate } from './GateCostEstimate';
+import { isStatusUnavailableWorker, workerStatusUnavailable } from './workerActivityState';
 import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
-  GENERATING_PROJECT_STATUSES,
-  PROJECT_STATUS_LABELS,
   checkpointLabelForGate,
-  continueButtonLabelForGate,
   continueTitleForGate,
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
@@ -36,6 +35,9 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
+  // Reference-upload park: after the spatial build the pipeline waits so the
+  // user can drop their own reference images onto entity/state cards.
+  // Approving the entity gate renders whatever references are still missing.
   if (status === 'entity_review') {
     return 'entity_review';
   }
@@ -111,23 +113,66 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     reports,
     pipelineBlocked,
     workers,
+    setWorkers,
     openBilling,
+    entities,
+    skeletonPlan,
   } = useMorpheusStore();
-  // Suppress the "blocked" banner while a worker is actively running.
-  // Reasoning: when the pipeline auto-heals (Phase 2 schema coerce,
-  // Phase 3 video-direction --fix), the prior failure briefly leaves
-  // a stale block in the manifest until the next phase completes and
-  // overwrites it. During that window, the worker strip shows
-  // progress moving forward AND the blocked banner shows red — two
-  // messages contradicting each other. The user's reading is "it's
-  // failed", which scares them off a healthy auto-recovery. Only
-  // surface the banner when nothing is in flight, so a fresh "needs
-  // your input" surfaces unambiguously.
+  const castCount = entities.filter(
+    (e) => e.type === 'cast' || e.type === 'cast_variant',
+  ).length;
+  const locationCount = entities.filter((e) => e.type === 'location').length;
+  const propCount = entities.filter((e) => e.type === 'prop').length;
+  const sceneCount =
+    skeletonPlan?.summary?.sceneCount ||
+    skeletonPlan?.outlineSections?.find((s) => s.kind === 'beats' || s.kind === 'scenes')
+      ?.items?.length ||
+    skeletonPlan?.scenes?.length ||
+    0;
   const hasInflightWorker = (workers || []).some((w) => {
     const status = String(w?.status || '').toLowerCase();
     return status === 'running' || status === 'queued' || status === 'idle';
   });
+  // A failed `/workers` poll is a connectivity blip, not a failed pipeline
+  // job: its synthetic id is not queueable, so RETRY could never succeed.
+  // Skip it here so a transient 503 cannot turn the button red.
+  const failedWorker =
+    (workers || []).find(
+      (w) => String(w?.status || '').toLowerCase() === 'error' && !isStatusUnavailableWorker(w),
+    ) || null;
+  // Prefer recovery UI only when nothing is in flight (avoid flashing RETRY
+  // during healthy auto-heal). Pipeline should rarely land here.
+  const hasFailed =
+    !hasInflightWorker &&
+    (Boolean(failedWorker) || Boolean(pipelineBlocked));
+  const failureMessage =
+    failedWorker?.message ||
+    failedWorker?.subProgress?.lastFailureMessage ||
+    (pipelineBlocked
+      ? `${pipelineBlocked.phaseLabel}: ${formatBlockedReason(pipelineBlocked.reason)}`
+      : null);
+  const retryWorkerId = failedWorker?.id || null;
+  // Frame stills + film render: ProgressButton play/pause transport.
+  const projectStatus = String(currentProject?.status || '').toLowerCase();
+  const isFrameOrVideoStage =
+    projectStatus === 'generating_frames' || projectStatus === 'generating_video';
+  const pausedWorker =
+    (workers || []).find((w) => {
+      const st = String(w?.status || '').toLowerCase();
+      const kind = String(w?.subProgress?.kind || '').toLowerCase();
+      return st === 'paused' || kind === 'paused';
+    }) || null;
+  const isStagePaused = isFrameOrVideoStage && Boolean(pausedWorker);
+  const transportWorker =
+    pausedWorker ||
+    (workers || []).find((w) => {
+      const st = String(w?.status || '').toLowerCase();
+      return st === 'running' || st === 'queued' || st === 'idle';
+    }) ||
+    null;
   const [isContinuing, setIsContinuing] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [isTransportBusy, setIsTransportBusy] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   // Wallet snapshot shown at the top of the profile menu. null means the
   // economy endpoint is unavailable; the menu displays the empty balance state.
@@ -157,18 +202,10 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
   const continueDisabled = showExportAction
     ? !exportUrl
     : !showProjectChrome || !currentProject || !continueGate || isContinuing || !finalFramesReady;
-  // Hide the Continue button entirely while the pipeline is generating.
-  // It's non-actionable during that window —
-  // the worker strip already communicates "work in flight", and showing
-  // a disabled-but-visible Continue confused users who thought it was
-  // the thing to click to proceed. We keep it visible (disabled) only
-  // for onboarding / draft transitional states where a short no-gate
-  // pause is normal.
-  const showContinueAction =
-    showExportAction ||
-    (showProjectChrome && continueGate !== null) ||
-    (showProjectChrome &&
-      !GENERATING_PROJECT_STATUSES.includes(currentProject?.status ?? 'draft'));
+  // ProgressButton always shows in project chrome: solid white wave text fills
+  // while generating, then flips to APPROVE at stage gates (and produce/export
+  // at complete). No more hiding the primary control mid-run.
+  const showProgressButton = showProjectChrome && Boolean(currentProject);
   const showCreateAction = currentView === 'home' && !showProjectChrome;
   const continueErrorLabel =
     continueError && continueError.length > 96 ? `${continueError.slice(0, 93)}...` : continueError;
@@ -275,6 +312,111 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
     }
   };
 
+  const handleRetry = async () => {
+    if (!currentProject || !retryWorkerId) {
+      return;
+    }
+    setContinueError(null);
+    setIsRetrying(true);
+    const projectId = currentProject.id;
+    try {
+      await API.workers.retry(projectId, retryWorkerId);
+    } catch (error) {
+      console.error('Worker retry failed:', error);
+      const message = errorMessageFromUnknown(error, 'The failed project could not be re-queued.');
+      setContinueError(message);
+      showFullErrorToast('Could not retry project', message, {
+        id: `worker-retry:${projectId}:${retryWorkerId}`,
+      });
+    } finally {
+      try {
+        const [snapshot, workerState] = await Promise.all([
+          API.workspace.get(projectId),
+          API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
+        ]);
+        hydrateWorkspace({ ...snapshot, workers: workerState });
+        setWorkers(workerState);
+      } catch (refreshError) {
+        console.error('Post-retry workspace refresh failed:', refreshError);
+      } finally {
+        setIsRetrying(false);
+      }
+    }
+  };
+
+  const handleTransportToggle = async () => {
+    if (!currentProject || !isFrameOrVideoStage) {
+      return;
+    }
+    const projectId = currentProject.id;
+    setIsTransportBusy(true);
+    setContinueError(null);
+    try {
+      if (isStagePaused) {
+        const workerId = pausedWorker?.id || transportWorker?.id;
+        if (!workerId) {
+          throw new Error('No paused frame/video job to resume.');
+        }
+        await API.workers.retry(projectId, workerId);
+      } else {
+        // Pause = cancel_requested on the active job (same path as WorkerStopButton).
+        try {
+          await API.workers.cancelAll(projectId);
+        } catch (primaryError) {
+          console.warn('Runtime pause failed, falling back to bridge:', primaryError);
+          await bridgeService.cancelProjectJobsViaBridge(projectId);
+        }
+      }
+    } catch (error) {
+      console.error('ProgressButton transport toggle failed:', error);
+      const action = isStagePaused ? 'resume' : 'pause';
+      showFullErrorToast(`Could not ${action} ${projectStatus === 'generating_video' ? 'video' : 'frame'} stage`, error, {
+        fallback: `The ${action} request failed.`,
+        id: `progress-transport:${projectId}:${action}`,
+      });
+      setContinueError(errorMessageFromUnknown(error, `Failed to ${action} generation.`));
+    } finally {
+      try {
+        const [snapshot, workerState] = await Promise.all([
+          API.workspace.get(projectId),
+          API.workers.getStatus(projectId).catch((error) => workerStatusUnavailable(error)),
+        ]);
+        hydrateWorkspace({ ...snapshot, workers: workerState });
+        setWorkers(workerState);
+      } catch (refreshError) {
+        console.error('Post-transport workspace refresh failed:', refreshError);
+      } finally {
+        setIsTransportBusy(false);
+      }
+    }
+  };
+
+  // One definition of "the gate is open", used by the label, the click handler
+  // and the disabled state alike. Splitting it across those three is how the
+  // approve dead-end survived two fixes: progressButtonState said approve,
+  // canApprove said interactive, and the click handler still retried.
+  const gateOpen =
+    Boolean(continueGate) && finalFramesReady && !showExportAction && !isStagePaused;
+
+  const handleProgressButtonClick = () => {
+    // A non-blocking failure must not hijack an open gate. Retry still wins
+    // when the gate is shut -- that is the genuine recovery path.
+    if (hasFailed && !gateOpen) {
+      void handleRetry();
+      return;
+    }
+    if (showExportAction) {
+      handleExport();
+      return;
+    }
+    // Frame/video progress: play head ↔ pause transport (not gate approve).
+    if (isFrameOrVideoStage && (isStagePaused || hasInflightWorker)) {
+      void handleTransportToggle();
+      return;
+    }
+    void handleContinue();
+  };
+
   const handleExport = () => {
     if (!exportUrl) {
       return;
@@ -315,24 +457,33 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
               <ChevronLeft size={18} />
               <span className="nav-back-text">Back</span>
             </button>
-            <div className="nav-project-meta">
-              <span className="nav-project-name">{currentProject.name}</span>
-            </div>
+            <ProjectSpendTracker
+              projectId={currentProject.id}
+              projectName={currentProject.name}
+              onClick={() => openBilling('usage')}
+            />
           </div>
         ) : null}
       </div>
 
       <div className="nav-center">
+        {/* Center pill: project name in studio; runtime label on home. Stage
+            progress lives on ProgressButton (outlining / approve / …). */}
         {!showProjectChrome || !currentProject ? (
-          <div className="nav-runtime-pill" data-tour="project-status">{runtimeLabel}</div>
-        ) : (
           <div className="nav-runtime-pill" data-tour="project-status">
-            {PROJECT_STATUS_LABELS[currentProject.status] ?? currentProject.status}
+            {runtimeLabel}
+          </div>
+        ) : (
+          <div
+            className="nav-runtime-pill nav-project-name-pill"
+            data-tour="project-status"
+            data-testid="nav-project-name-pill"
+            title={currentProject.name}
+          >
+            {currentProject.name}
           </div>
         )}
-        {/* Help menu sits next to the project-status pill at the top —
-            available everywhere the studio chrome is visible. The Tour
-            entry-point boots the joyride overlay mounted in App.tsx. */}
+        {/* Help menu sits next to the center pill. Tour boots joyride in App.tsx. */}
         <HelpMenu onStartTour={onStartTour} />
       </div>
 
@@ -352,45 +503,78 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
             </button>
           ) : showProjectChrome && currentProject ? (
             <>
-              <WorkflowDiagnosticsButton projectId={currentProject.id} />
-              <WorkerNavStrip />
-              {showContinueAction ? (
-                <button
-                  className={`btn-accent nav-continue-btn ${showExportAction ? 'nav-export-btn' : ''}`.trim()}
-                  type="button"
-                  data-testid="workflow-continue-button"
-                  disabled={continueDisabled}
-                  aria-busy={isContinuing}
-                  aria-label={showExportAction ? 'Export film' : 'Continue project'}
-                  title={
-                    showExportAction
-                      ? exportUrl
-                        ? 'Export the current film output'
-                        : 'Export becomes available once the render is ready'
-                      : continueGate
-                        ? finalFramesReady
-                          ? continueTitleForGate(continueGate)
-                          : `${beatFrameSets.filter((beatSet) => beatSet.ready).length}/${beatFrameSets.length} beats have six committed frames and a timeline hero`
-                        : 'Continue becomes available when the next review gate is ready'
+              {showProgressButton ? (
+                <GateCostEstimate
+                  projectId={currentProject.id}
+                  gate={continueGate}
+                  visible={gateOpen}
+                />
+              ) : null}
+              {showProgressButton ? (
+                <ProgressButton
+                  className="nav-progress-button"
+                  status={currentProject.status}
+                  projectProgress={currentProject.progress}
+                  workers={workers}
+                  // `!hasFailed` used to be part of this. It made the control
+                  // inert whenever any job row was in error -- including when
+                  // the gate had legitimately opened and only a non-blocking
+                  // item had failed, so the button read "Approve ... and
+                  // continue" and then did nothing on click. `continueGate` is
+                  // the real precondition (it is derived from a *_review
+                  // status), and `continueDisabled` above already guards the
+                  // click handler without consulting hasFailed.
+                  canApprove={gateOpen}
+                  continueGate={continueGate}
+                  hasFailed={hasFailed && !isStagePaused}
+                  failureMessage={failureMessage}
+                  isBusy={isContinuing || isRetrying || isTransportBusy}
+                  isPaused={isStagePaused}
+                  disabled={
+                    hasFailed && !gateOpen && !isStagePaused
+                      ? !retryWorkerId || isRetrying
+                      : isFrameOrVideoStage && (isStagePaused || hasInflightWorker)
+                        ? isTransportBusy
+                        : continueDisabled
                   }
-                  onClick={showExportAction ? handleExport : () => void handleContinue()}
-                >
-                  {showExportAction ? (
-                    'Export'
-                  ) : isContinuing ? (
-                    <>
-                      <Loader2 size={14} className="btn-spinner" />
-                      <span>Continuing...</span>
-                    </>
-                  ) : (
-                    continueGate ? continueButtonLabelForGate(continueGate) : 'Continue'
-                  )}
-                </button>
+                  isExport={showExportAction || currentProject.status === 'complete'}
+                  exportReady={Boolean(exportUrl)}
+                  castCount={castCount}
+                  locationCount={locationCount}
+                  propCount={propCount}
+                  sceneCount={sceneCount}
+                  beatBudget={currentProject.beatBudget}
+                  title={
+                    hasFailed && !isStagePaused
+                      ? failureMessage || 'Retry failed project'
+                      : isStagePaused
+                        ? 'Paused — click to resume frame/video generation'
+                        : isFrameOrVideoStage && hasInflightWorker
+                          ? 'Click to pause frame/video generation'
+                          : showExportAction
+                            ? exportUrl
+                              ? 'Export the current film output'
+                              : 'Export becomes available once the render is ready'
+                            : continueGate
+                              ? finalFramesReady
+                                ? continueTitleForGate(continueGate)
+                                : `${beatFrameSets.filter((beatSet) => beatSet.ready).length}/${beatFrameSets.length} beats have all authored frame images and a timeline hero`
+                              : undefined
+                  }
+                  onClick={handleProgressButtonClick}
+                  data-testid="workflow-continue-button"
+                />
               ) : null}
             </>
           ) : null}
           {viewer?.email ? (
             <>
+              <CreditsBadge
+                onClick={() => {
+                  setProfileOpen(false);
+                  openBilling('wallet');
+                }}
+              />
               <div className="nav-profile-menu" ref={profileRef}>
                 <button
                   className={`nav-profile-trigger ${profile?.avatar_url ? 'has-avatar' : ''}`.trim()}
@@ -407,12 +591,6 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
                     <UserCircle size={20} />
                   )}
                 </button>
-                <CreditsBadge
-                  onClick={() => {
-                    setProfileOpen(false);
-                    openBilling('wallet');
-                  }}
-                />
                 {profileOpen ? (
                 <div className="nav-profile-dropdown" role="menu" data-testid="nav-profile-dropdown">
                   <div className="nav-profile-card">
@@ -562,20 +740,6 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
             aria-live="polite"
           >
             {continueErrorLabel}
-          </div>
-        ) : null}
-        {showProjectChrome && pipelineBlocked && !hasInflightWorker ? (
-          <div
-            className="nav-inline-error nav-pipeline-blocked"
-            data-testid="pipeline-blocked-banner"
-            data-pipeline-blocked-phase={pipelineBlocked.phase}
-            data-pipeline-blocked-source={pipelineBlocked.source ?? 'manifest'}
-            title={`${pipelineBlocked.phaseLabel} blocked: ${pipelineBlocked.reason}${
-              pipelineBlocked.blockedAt ? ` (at ${pipelineBlocked.blockedAt})` : ''
-            }`}
-            aria-live="polite"
-          >
-            {pipelineBlocked.phaseLabel} blocked — {formatBlockedReason(pipelineBlocked.reason)}
           </div>
         ) : null}
       </div>

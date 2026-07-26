@@ -45,7 +45,7 @@ def test_model_input_adapter_strips_unsupported_fields() -> None:
         "output_format": "png",
     }
 
-    nano2 = adapt_input_for_model("google/nano-banana-2", base)
+    nano2 = adapt_input_for_model("google/nano-banana-2-lite", base)
     pro = adapt_input_for_model("google/nano-banana-pro", base)
     base_model = adapt_input_for_model("google/nano-banana", base)
 
@@ -165,13 +165,13 @@ def test_generate_with_fallback_returns_first_success(tmp_path: Path) -> None:
             "16:9",
             time.monotonic(),
             deps=deps,
-            model_chain=[" google/nano-banana-2 ", " "],
+        model_chain=[" google/nano-banana-2-lite ", " "],
         )
     )
 
     assert result["success"] is True
     assert result["seed"] == 7
-    assert calls == [("google/nano-banana-2", {"prompt": "p", "resolution": "1K"})]
+    assert calls == [("google/nano-banana-2-lite", {"prompt": "p", "resolution": "1K"})]
     assert downloads == [("https://example.test/out.png", tmp_path / "out.png")]
     assert compositions[0]["success"] is True
 
@@ -235,7 +235,7 @@ def test_generate_with_fallback_retries_safety_flagged_success(tmp_path: Path, m
             "16:9",
             time.monotonic(),
             deps=deps,
-            model_chain=["google/nano-banana-2"],
+            model_chain=["google/nano-banana-2-lite"],
         )
     )
 

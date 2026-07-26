@@ -19,6 +19,19 @@ from pipeline.spatial.spatiallang.compiler import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _enable_spatial_for_ensemble_contract_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ensemble FakeClient lane still exercises SpatialLang six-camera previz.
+
+    Product default is spatial off (single SA frames). These retained ensemble
+    tests intentionally enable preferred spatial so BUILD/ACTS + six cameras
+    remain covered.
+    """
+    monkeypatch.setenv("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_NATIVE3D_REQUIRED", "0")
+    monkeypatch.setenv("MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE", "0")
+
+
 SOURCE = (
     "Mara enters the observatory carrying a lantern. "
     "She lights it beside the brass telescope."
@@ -400,6 +413,9 @@ def _project(tmp_path: Path) -> tuple[Path, str]:
                 "frameBudget": "auto",
                 "mediaStyle": "live_clear",
                 "mediaStylePrefix": "cinematic live action",
+                # FakeClient exercises the retained in-process ensemble author.
+                # Production/new projects default to storyatom (Morpheuswire.io).
+                "storyEngine": "ensemble",
                 "aspectRatio": "16:9",
                 "sourceFiles": ["source_files/pitch.md"],
             }
@@ -768,6 +784,8 @@ def test_cli_can_approve_an_existing_gate(tmp_path: Path, capsys):
         (project / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
     )
     assert response["approvedGate"] == "outline"
+    # After outline the ladder advances to the entity rung — the
+    # reference-upload park where the operator can drop their own references.
     assert graph.project.current_gate == "entity"
 
 

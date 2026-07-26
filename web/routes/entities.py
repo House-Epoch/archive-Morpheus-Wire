@@ -32,7 +32,10 @@ class EntityRouteDependencies:
     patch_graph_node: Callable[..., Any]
     delete_graph_node: Callable[..., Any]
     save_entity_upload_as_png: Callable[[Path, str, str, bytes], tuple[Path, list[str]]]
+    save_entity_state_upload_as_png: Callable[[Path, str, bytes], Path]
+    resolve_entity_state_upload: Callable[[Path, str, str, str], tuple[str, str] | None]
     attach_entity_image: Callable[..., Any]
+    attach_entity_state_image: Callable[..., Any]
     sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
     delete_stale_project_assets_if_needed: Callable[[Path, list[str]], Awaitable[None]]
     queue_execution_enabled: Callable[[], bool]
@@ -268,26 +271,78 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
         request: Request,
         image: UploadFile = File(...),
         label: str | None = Form(None),
+        state_tag: str | None = Form(None),
     ) -> dict[str, Any]:
         project_dir = deps.assert_project(project_id)
         entity = deps.project_entity_by_id(project_id, entity_id)
 
-        raw_bytes = await image.read()
-        target, stale_rel_paths = deps.save_entity_upload_as_png(
-            project_dir,
-            entity_id,
-            entity["type"],
-            raw_bytes,
-        )
-        deps.attach_entity_image(
-            project_dir,
-            entity["type"],
-            entity_id,
-            target,
-            modified_by="ui_upload",
-        )
+        entity_type = str(entity["type"])
+        target_state_tag = str(state_tag or "").strip()
+        # A drop on a top-level cast_variant row is a per-state upload against
+        # its parent cast member (row id shape: "{cast_id}:{tag}").
+        if entity_type == "cast_variant":
+            metadata = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
+            parent_id = str(
+                entity.get("parentId") or metadata.get("parent_cast_id") or ""
+            ).strip()
+            variant_tag = str(entity.get("tag") or "").strip()
+            if not parent_id or not variant_tag:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Cast state card '{entity_id}' is missing its parent cast reference",
+                )
+            entity_id = parent_id
+            entity_type = "cast"
+            target_state_tag = target_state_tag or variant_tag
+            entity = deps.project_entity_by_id(project_id, parent_id)
 
-        card_label = (str(label or "").strip() or entity.get("name") or entity_id).strip() or entity_id
+        raw_bytes = await image.read()
+        is_state_upload = target_state_tag not in {"", "base", "default"}
+        if is_state_upload:
+            resolved = deps.resolve_entity_state_upload(
+                project_dir, entity_type, entity_id, target_state_tag
+            )
+            if resolved is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"State '{target_state_tag}' not found for {entity_type} '{entity_id}'",
+                )
+            rel_path, state_label = resolved
+            target = deps.save_entity_state_upload_as_png(project_dir, rel_path, raw_bytes)
+            stale_rel_paths: list[str] = []
+            try:
+                deps.attach_entity_state_image(
+                    project_dir,
+                    entity_type,
+                    entity_id,
+                    target_state_tag,
+                    target,
+                    modified_by="ui_upload",
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            except KeyError as exc:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"State '{target_state_tag}' not found for {entity_type} '{entity_id}'",
+                ) from exc
+            card_label = (str(label or "").strip() or state_label).strip() or state_label
+        else:
+            target, stale_rel_paths = deps.save_entity_upload_as_png(
+                project_dir,
+                entity_id,
+                entity_type,
+                raw_bytes,
+            )
+            deps.attach_entity_image(
+                project_dir,
+                entity_type,
+                entity_id,
+                target,
+                modified_by="ui_upload",
+            )
+            card_label = (str(label or "").strip() or entity.get("name") or entity_id).strip() or entity_id
+
         try:
             from media.image_tagger import tag_image
 
@@ -297,15 +352,16 @@ def create_entity_router(deps: EntityRouteDependencies) -> APIRouter:
 
         asset_row = await deps.sync_project_asset_if_needed(project_dir, target.relative_to(project_dir))
         await deps.delete_stale_project_assets_if_needed(project_dir, stale_rel_paths)
-        deps.attach_entity_image(
-            project_dir,
-            entity["type"],
-            entity_id,
-            target,
-            modified_by="ui_upload",
-            storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
-            storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
-        )
+        if not is_state_upload:
+            deps.attach_entity_image(
+                project_dir,
+                entity_type,
+                entity_id,
+                target,
+                modified_by="ui_upload",
+                storage_object_path=str((asset_row or {}).get("storage_object_path") or "") or None,
+                storage_bucket=str((asset_row or {}).get("storage_bucket") or "") or None,
+            )
         cancelled_jobs = await _cancel_downstream_jobs_for_reference_upload(deps, project_id, request)
         if cancelled_jobs:
             deps.log_event(

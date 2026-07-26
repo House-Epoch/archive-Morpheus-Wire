@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, UploadFile
 
 from core.visual_references import (
     IMAGE_SUFFIXES,
@@ -177,18 +177,31 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
                 onboarding["frameBudget"] = normalized_frames
                 onboarding["beatBudget"] = (normalized_frames + 5) // 6
             onboarding["framesPerBeat"] = 6
-        if payload.get("projectScope") is not None:
-            requested_scope = str(payload.get("projectScope") or "film").strip().lower()
-            if requested_scope == "comic":
-                raise HTTPException(status_code=400, detail="Comic projects are coming soon.")
-            onboarding["projectScope"] = (
-                requested_scope
-                if requested_scope in {"film", "trailer"}
-                else "film"
+        if payload.get("projectScopes") is not None or payload.get("projectScope") is not None:
+            raw_scopes = payload.get("projectScopes")
+            requested = (
+                [str(item or "").strip().lower() for item in raw_scopes]
+                if isinstance(raw_scopes, (list, tuple))
+                else []
             )
+            if not any(requested):
+                requested = [str(payload.get("projectScope") or "film").strip().lower()]
+            scopes = [
+                item
+                for item in dict.fromkeys(requested)
+                if item in {"film", "comic", "trailer"}
+            ] or ["film"]
+            onboarding["projectScopes"] = scopes
+            # Legacy single-scope readers keep seeing the primary scope.
+            onboarding["projectScope"] = scopes[0]
         from pipeline.ensemble.spec import PIPELINE_ENGINE
+        from pipeline.project_runtime_config import STORY_ENGINE_STORYATOM
 
-        onboarding.setdefault("pipelineEngine", PIPELINE_ENGINE)
+        onboarding["pipelineEngine"] = PIPELINE_ENGINE
+        # Morpheuswire.io stages 1/3 default: Story Atom. Respect an explicit
+        # client/opt-in value when already present on the onboarding payload.
+        if not str(onboarding.get("storyEngine") or onboarding.get("story_engine") or "").strip():
+            onboarding["storyEngine"] = STORY_ENGINE_STORYATOM
         if payload.get("creativityLevel"):
             creativity = str(payload["creativityLevel"]).strip().lower()
             if creativity == "unbounded":

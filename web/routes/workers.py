@@ -3,15 +3,17 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 
+from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE, positive_int_env
+
 
 _BLOCKED_PHASE_RETRY_TARGETS: dict[int, tuple[str, int]] = {
-    1: ("skeleton_generation", 1),
+    1: ("atom_outline", 1),
     2: ("preproduction_build", 3),
     3: ("preproduction_build", 3),
     4: ("reference_build", 4),
@@ -60,6 +62,51 @@ class WorkerRouteDependencies:
     failed_queue_job: Callable[[str, str], Awaitable[dict[str, Any] | None]]
     spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
     pipeline_spawn_kwargs: Callable[[str, int], dict[str, Any]]
+
+
+def _cancel_row_owner(row: dict[str, Any], payload: dict[str, Any]) -> str:
+    """Worker name recorded on a cancel_requested row, if any."""
+    return (
+        str(row.get("worker_name") or "").strip()
+        or str(row.get("claimed_by") or "").strip()
+        or str(payload.get("last_worker_host") or "").strip()
+        or str(payload.get("workerName") or "").strip()
+    )
+
+
+async def _worker_is_heartbeating(persistence: Any, worker_name: str) -> bool:
+    """Mirror the worker sweeper's `worker_health_signals` freshness check.
+
+    `repair_wedged_cancel_requested_jobs` leaves a cancel alone while the
+    worker that owns it is still publishing heartbeats, because that worker is
+    mid-drain and will write the terminal shape itself. The operator escape
+    hatch below has to honour the same rule or it races a healthy worker and
+    both sides write the row.
+
+    Fail-open: a health lookup that errors must not block the escape hatch that
+    exists precisely for when the queue is misbehaving.
+    """
+    if not worker_name:
+        return False
+    select_rows = getattr(persistence, "select_rows", None)
+    if select_rows is None:
+        return False
+    stale_seconds = positive_int_env("MORPHEUSWIRE_WORKER_HEALTH_STALE_SECONDS", default=90)
+    threshold = (datetime.now(timezone.utc) - timedelta(seconds=stale_seconds)).isoformat()
+    try:
+        rows = await select_rows(
+            WORKER_HEALTH_TABLE,
+            columns="worker_name,updated_at",
+            filters={
+                "service_name": "eq.worker",
+                "worker_name": f"eq.{worker_name}",
+                "updated_at": f"gte.{threshold}",
+                "limit": "1",
+            },
+        )
+    except Exception:  # noqa: BLE001 - fail open, see docstring
+        return False
+    return bool(rows)
 
 
 def _promote_event_trace_fields(row: dict[str, Any]) -> dict[str, Any]:
@@ -249,8 +296,34 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         status = str(row.get("status") or "").strip().lower()
         is_dead_lettered = bool(payload.get("dead_lettered"))
         is_error = status == "error"
+        # Operator escape hatch for a wedged cancel. `cancel_requested` is a
+        # request addressed to a worker; if the row was cancelled before any
+        # claim (or its worker died mid-cancel) nothing transitions it out and
+        # the job key stays unusable for the project. The worker-side sweeper
+        # (repair_wedged_cancel_requested_jobs) finalizes these on its own
+        # cadence, but an operator should not have to wait for it.
+        is_wedged_cancel = status == "cancel_requested"
+        if is_wedged_cancel:
+            # Same liveness gate the sweeper applies: a cancel a healthy worker
+            # is still draining is not wedged, and clearing it here would race
+            # the worker's own terminal write.
+            owner = _cancel_row_owner(row, payload)
+            if await _worker_is_heartbeating(persistence, owner):
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "error": "cancel_in_progress",
+                        "job_key": worker_id,
+                        "status": status,
+                        "worker_name": owner,
+                        "message": (
+                            f"Worker '{owner}' is still heartbeating and draining the "
+                            f"cancel for '{worker_id}' - wait for it to finalize."
+                        ),
+                    },
+                )
 
-        if not is_dead_lettered and not is_error:
+        if not is_dead_lettered and not is_error and not is_wedged_cancel:
             raise HTTPException(
                 status_code=409,
                 detail={
@@ -259,7 +332,8 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     "status": status,
                     "message": (
                         f"Worker '{worker_id}' has status '{status}' - "
-                        "clear-failure only applies to failed / dead-lettered rows."
+                        "clear-failure only applies to failed / dead-lettered / "
+                        "stuck-cancel rows."
                     ),
                 },
             )
@@ -286,6 +360,18 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 "required_worker_revision",
                 "stale_worker_revision",
                 "stale_revision_released_at",
+                # Cancel bookkeeping. Left in place, a cleared row keeps
+                # rendering as "Paused by user" and the next run inherits a
+                # cancel marker it never asked for.
+                "cancelRequested",
+                "cancelled_at",
+                "cancelled_by",
+                "cancel_finalized_at",
+                "cancel_finalized_by",
+                "cancel_finalized_reason",
+                "cancel_prior_worker_name",
+                "cancel_prior_updated_at",
+                "cancel_wedged_age_seconds",
             }
         }
         if prior_failure_cause:
@@ -352,6 +438,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             "jobKey": worker_id,
             "projectId": project_id,
             "status": str(updated.get("status") or "error"),
+            "priorStatus": status,
             "priorAttemptCount": prior_attempt_count,
             "priorFailureCause": prior_failure_cause,
             "deadLetteredCleared": is_dead_lettered,

@@ -1,7 +1,7 @@
 """
 Frame Handler — Generate composed frame images at 4K.
 
-Model chain: google/nano-banana-2 -> fallback google/nano-banana-pro.
+Model chain: google/nano-banana-2-lite -> fallback google/nano-banana-pro.
 Aspect: 16:9 | Resolution: 4K.
 Reference images: ALL cast/prop/location reference images relevant to the
 frame.
@@ -37,7 +37,12 @@ from .models import (
     FrameInput,
     FrameOutput,
 )
-from .reference_pack import build_reference_pack, input_asset_manifest, prompt_image_retry_threshold
+from .reference_pack import (
+    LOCATION_MAX_SLOTS,
+    build_reference_pack,
+    input_asset_manifest,
+    prompt_image_retry_threshold,
+)
 
 try:
     from observability.api_call_logger import generation_ledger
@@ -174,11 +179,16 @@ def _record_ref_provenance(inp: FrameInput, pack, *, stage: str) -> None:
 
 def _assert_location_ref_strict(inp: FrameInput, pack) -> None:
     """Harness assertion at the API boundary (MORPHEUSWIRE_DIRECTIONAL_STRICT):
-    exactly ONE location reference must ship, and it must not be the raw grid
-    composite/primary from ``locations/primary/``. Mirrors the resolver-side
-    strict raise — this is the second net at the point of send."""
+    at least one and at most LOCATION_MAX_SLOTS location references must ship
+    (the pack already caps at the upper bound; checking it is defensive), and
+    NONE may be the raw grid composite/primary from ``locations/primary/``.
+    Mirrors the resolver-side strict raise — this is the second net at the
+    point of send. Page-composition packs are exempt: a composed comic page
+    has no location plate contract (panel frames carry the sets)."""
     import os
 
+    if getattr(inp, "reference_mode", "frame") == "page_panels":
+        return
     if os.getenv("MORPHEUSWIRE_DIRECTIONAL_STRICT", "").strip().lower() not in {
         "1", "true", "yes", "on",
     }:
@@ -187,18 +197,20 @@ def _assert_location_ref_strict(inp: FrameInput, pack) -> None:
     location_entries = [
         e for e in prov if e.get("bucket") == "location" and e.get("packed")
     ]
-    if len(location_entries) != 1:
+    if not 1 <= len(location_entries) <= LOCATION_MAX_SLOTS:
         raise RuntimeError(
-            f"frame {inp.frame_id}: strict directional check — expected exactly 1 "
-            f"location reference in the request, got {len(location_entries)}"
+            f"frame {inp.frame_id}: strict directional check — expected 1 to "
+            f"{LOCATION_MAX_SLOTS} location references in the request, got "
+            f"{len(location_entries)}"
         )
-    src = str((location_entries[0].get("sources") or [""])[0]).replace("\\", "/")
-    if "/locations/primary/" in src:
-        raise RuntimeError(
-            f"frame {inp.frame_id}: strict directional check — location reference "
-            f"resolves to the raw primary/grid composite ({src}), not a cardinal "
-            "variant cell"
-        )
+    for entry in location_entries:
+        src = str((entry.get("sources") or [""])[0]).replace("\\", "/")
+        if "/locations/primary/" in src:
+            raise RuntimeError(
+                f"frame {inp.frame_id}: strict directional check — location reference "
+                f"resolves to the raw primary/grid composite ({src}), not a cardinal "
+                "variant cell"
+            )
 
 
 class FrameHandler(BaseHandler):
@@ -207,7 +219,7 @@ class FrameHandler(BaseHandler):
 
     Pipeline:
     1. Upload all reference images (cast + prop + location)
-    2. Generate at 16:9 4K via nano-banana-2 (fallback: pro)
+    2. Generate at 16:9 1K via nano-banana-2-lite (fallback: pro)
     3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
     """
 
@@ -262,6 +274,7 @@ class FrameHandler(BaseHandler):
             prompt_text=inp.prompt,
             reference_images=[p for p in inp.reference_images if p.exists()],
             prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
+            reference_mode=inp.reference_mode,
         )
         upload_paths: list[Path] = list(packed_refs.reference_images)
         _assert_location_ref_strict(inp, packed_refs)
@@ -296,7 +309,7 @@ class FrameHandler(BaseHandler):
             frame_id=inp.frame_id,
         )
 
-        # Run model chain: nano-banana-2 -> nano-banana-pro
+        # Run model chain: nano-banana-2-lite -> nano-banana-pro
         downshifted = False
         rescue_resolution: str | None = None
         model_used = ""
@@ -352,6 +365,7 @@ class FrameHandler(BaseHandler):
                     reference_images=[p for p in inp.reference_images if p.exists()],
                     prompt_sheet_nodes_text=inp.prompt_sheet_nodes_text,
                     include_prompt_image=True,
+                    reference_mode=inp.reference_mode,
                 )
                 retry_upload_paths: list[Path] = list(retry_pack.reference_images)
                 _record_ref_provenance(inp, retry_pack, stage="prompt_sheet_overflow_retry")

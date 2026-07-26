@@ -28,3 +28,6 @@ opentelemetry-instrumentation-fastapi>=0.46b0,<1.0
 # Directional engine SVG-raster fallback (renders the top-down/blocking SVG to
 # PNG when the 3D Chromium capture is unavailable). Needs libcairo2 (apt).
 cairosvg>=2.7
+
+# StoryAtom wiki/package PDF export (phase pipeline imports reportlab).
+reportlab>=4.0

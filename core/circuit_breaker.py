@@ -259,4 +259,29 @@ def get_breaker(
         open_seconds=open_seconds,
     )
     _registry[name] = breaker
+    # Wire webhook alerts at creation so breakers born in ANY process (the
+    # worker owns the real Replicate/xAI breakers; the gateway registry is
+    # usually empty) alert on open/close. Fail-open and idempotent — the
+    # gateway's startup sweep may attach again harmlessly.
+    try:
+        import os
+
+        from core.alerts import register_circuit_breaker_alerts
+
+        register_circuit_breaker_alerts(
+            breaker,
+            service_origin=os.getenv("MORPHEUSWIRE_SERVICE_ROLE") or "worker",
+        )
+    except Exception:  # pragma: no cover - alerting must never block creation
+        pass
     return breaker
+
+
+def snapshot_breaker_states() -> dict[str, str]:
+    """Read-only {name: state} view of every breaker in this process.
+
+    Health/observability endpoints use this to report the calling
+    process's own breakers (e.g. the gateway's "xai.chat") without
+    reaching into the private registry.
+    """
+    return {name: breaker.state for name, breaker in _registry.items()}

@@ -91,10 +91,42 @@ const CANONICAL_MODELS: CanonicalModel[] = [
     matchers: [/grok-latest/],
   },
   {
+    label: 'Grok 4.3 (specialists)',
+    family: 'grok',
+    unit: 'tokens',
+    matchers: [/grok-4[._-]3/],
+  },
+  {
     label: 'Grok 4.1 Fast (reasoning)',
     family: 'grok',
     unit: 'tokens',
     matchers: [/grok-4[._-]1[._-]fast/, /grok-4-1-fast-reasoning/],
+  },
+  {
+    label: 'Grok Imagine Image (xAI)',
+    family: 'grok',
+    unit: 'requests',
+    matchers: [/grok-imagine-image/],
+  },
+  // Order matters: extension/transition matchers must precede the R2V
+  // catch-all (/xai\/grok-imagine/) or they fold into the R2V card.
+  {
+    label: 'Video Extension (Replicate)',
+    family: 'replicate',
+    unit: 'requests',
+    matchers: [/grok-imagine-video-extension/],
+  },
+  {
+    label: 'Seedance Transitions (Replicate)',
+    family: 'replicate',
+    unit: 'requests',
+    matchers: [/seedance/],
+  },
+  {
+    label: 'Whisper Transcription',
+    family: 'replicate',
+    unit: 'requests',
+    matchers: [/whisper/],
   },
   {
     label: 'Grok R2V (Replicate)',

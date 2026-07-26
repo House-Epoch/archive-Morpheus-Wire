@@ -4,7 +4,8 @@ Every pipeline operation runs the direct graph-v5 engine end to end:
 authoring phases execute through ``pipeline.ensemble.cli`` and media renders
 execute through the native ``--render`` executor (``media_runtime``). The
 retired REP/legacy orchestrator is never invoked — scenes tell beats what to
-do, beats are separate per-scene agent calls, and frames are mechanical.
+do, beats are separate per-scene agent calls, and Story Atom authors frame
+descriptions after the script approval gate.
 """
 
 from __future__ import annotations
@@ -20,31 +21,50 @@ from pipeline.ensemble.spec import GATE_CONTRACTS_BY_NAME, PIPELINE_ENGINE
 from pipeline.runtime.processes import isolated_process_kwargs, terminate_process_tree
 
 # Authoring phase (ensemble 0-5) per operation; None = render-only operation.
+# atom_outline runs ensemble phases 0→1 which execute Story Atom 1–4
+# (world/story/enrich/scenes) under the storyatom story engine.
 DIRECT_PHASE_BY_OPERATION = {
-    "skeleton_generation": 1,
+    "atom_outline": 1,
+    "skeleton_generation": 1,  # deprecated alias for in-flight jobs
+    # Stage 2 auto-chain: spatial job then reference render. reference_build
+    # is no longer a human-gate continue_operation (entity park removed).
+    "preproduction_build": 2,
+    "reference_build": None,
     **{
         contract.continue_operation: contract.resume_phase
         for contract in GATE_CONTRACTS_BY_NAME.values()
-        if contract.continue_operation != "export"
     },
 }
 # Native media render executed after (or instead of) the authoring phase.
 RENDER_BY_OPERATION = {
-    "skeleton_generation": None,
+    "atom_outline": None,
+    "skeleton_generation": None,  # deprecated alias
     "preproduction_build": None,
     "reference_build": "references",
     "script_generation": None,
     "frame_generation": "frames",
     "video_generation": "clips",
+    "export": "export",
 }
 # UI target-phase fallback (jobs enqueued without an explicit operation).
 OPERATION_BY_UI_TARGET = {
-    1: "skeleton_generation",
+    1: "atom_outline",
     3: "preproduction_build",
     4: "reference_build",
     5: "frame_generation",
     6: "video_generation",
+    7: "export",
 }
+
+
+def normalize_pipeline_operation(operation: str | None) -> str | None:
+    """Map legacy job keys onto the canonical product operation names."""
+    raw = str(operation or "").strip()
+    if not raw:
+        return None
+    if raw == "skeleton_generation":
+        return "atom_outline"
+    return raw
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -55,17 +75,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--project-id", required=True)
     parser.add_argument("--target-phase", required=True, type=int)
     parser.add_argument("--operation", choices=tuple(DIRECT_PHASE_BY_OPERATION))
-    # Accepted for worker command compatibility; the legacy orchestrator is
-    # retired and never launched.
-    parser.add_argument("--orchestrator-path", type=Path, default=None)
     parser.add_argument("--skeleton-only", action="store_true")
     parser.add_argument("--compat-through-export", action="store_true")
+    # Comic scope active: schedule the pages render (and the export that
+    # assembles the pages zip + PDF) inside the phase-6 job.
+    parser.add_argument("--comic-pages", action="store_true")
+    # Opt-in: scope media renders to graph-v5 DirtyRecords instead of the
+    # full operation (full renders remain the default everywhere).
+    parser.add_argument("--dirty-only", action="store_true")
     return parser.parse_args(argv)
 
 
 def _operation(args: argparse.Namespace) -> str | None:
     if args.operation:
-        return args.operation
+        return normalize_pipeline_operation(args.operation)
     return OPERATION_BY_UI_TARGET.get(args.target_phase)
 
 
@@ -93,7 +116,10 @@ def _phase_command(args: argparse.Namespace, phase: int) -> list[str]:
 
 
 def _render_command(args: argparse.Namespace, render: str) -> list[str]:
-    return [*_base_command(args), "--render", render]
+    command = [*_base_command(args), "--render", render]
+    if getattr(args, "dirty_only", False) and render != "export":
+        command.append("--dirty-only")
+    return command
 
 
 def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
@@ -106,10 +132,25 @@ def build_command_plan(args: argparse.Namespace) -> list[tuple[str, list[str]]]:
     if phase is not None:
         plan.append((f"Graph-v5_authoring_phase_{phase}", _phase_command(args, phase)))
     render = RENDER_BY_OPERATION[operation]
-    if render is not None:
+    if render is None:
+        return plan
+    if render != "clips":
         plan.append((f"Native_media_render_{render}", _render_command(args, render)))
-        if render == "clips" and args.compat_through_export:
-            plan.append(("Graph-v5_final_export", _render_command(args, "export")))
+        return plan
+    # Phase-6 render ladder per active scope mix: video scopes render clips,
+    # the comic scope renders pages, and the export assembles every active
+    # deliverable (render_export handles comic-only). Comic-only mixes skip
+    # the clip render entirely — the scoped plan has no payable clips.
+    if not (args.comic_pages and not args.compat_through_export):
+        plan.append(("Native_media_render_clips", _render_command(args, "clips")))
+    if args.comic_pages:
+        plan.append(("Native_media_render_pages", _render_command(args, "pages")))
+    # Export is NOT chained here. Northstar stage 5 ends at GATE video
+    # (video_review / videoApprovedAt) and stage 6 export is that gate's
+    # continuation, so assembling the MP4 / comic zip / PDF inside the clip job
+    # shipped deliverables with no human approval boundary. Export now runs as
+    # its own operation, routed by ensemble_next_operation once video is
+    # approved.
     return plan
 
 
@@ -155,7 +196,10 @@ async def _main_async(args: argparse.Namespace) -> int:
             flush=True,
         )
         return 0
+    operation = _operation(args) or ""
     for stage_label, command in plan:
+        if operation == "atom_outline":
+            stage_label = f"{stage_label}_atom_outline_story_atom_1_4"
         print(
             f"SUBSTAGE phase={args.target_phase} stage={PIPELINE_ENGINE} label={stage_label}",
             flush=True,
@@ -181,6 +225,7 @@ __all__ = [
     "OPERATION_BY_UI_TARGET",
     "RENDER_BY_OPERATION",
     "build_command_plan",
+    "normalize_pipeline_operation",
     "main",
     "parse_args",
 ]
