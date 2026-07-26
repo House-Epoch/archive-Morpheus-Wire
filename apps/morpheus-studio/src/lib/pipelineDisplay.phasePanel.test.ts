@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  OUTLINE_JOB_KEYS,
+  humanizeWorkerFailure,
+  phasePanelState,
+} from './pipelineDisplay';
+
+const failedOutlineWorker = {
+  id: 'atom_outline',
+  status: 'error',
+  message:
+    "Pipeline job failed (exit 1): UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in position 0",
+};
+
+const outline = (
+  input: Omit<Parameters<typeof phasePanelState>[0], 'jobKeys'>,
+) => phasePanelState({ ...input, jobKeys: OUTLINE_JOB_KEYS });
+
+describe('humanizeWorkerFailure', () => {
+  it('never leaks a raw decode error to a member', () => {
+    const copy = humanizeWorkerFailure(failedOutlineWorker.message);
+    expect(copy).not.toMatch(/UnicodeDecodeError|0x89|utf-8/i);
+    expect(copy).toMatch(/source file could not be read as text/i);
+  });
+
+  it('maps the new phase-0 guard message', () => {
+    expect(
+      humanizeWorkerFailure('ValueError: onboarding sourceFiles declares no readable narrative source (1 entry)'),
+    ).toMatch(/No readable story document/i);
+  });
+
+  it('collapses unknown tracebacks instead of showing them', () => {
+    const copy = humanizeWorkerFailure('Traceback (most recent call last): ... RuntimeError: boom');
+    expect(copy).toBe('The job stopped with an unexpected error.');
+  });
+
+  it('falls back to a plain sentence when there is no message', () => {
+    expect(humanizeWorkerFailure(null)).toBe('The job stopped before it finished.');
+  });
+});
+
+describe('phasePanelState', () => {
+  it('reports failed when the outline job errored — the Interknotted case', () => {
+    // Project status stays `generating_assets` after the job dies, which is
+    // exactly why deriving from status alone said "generating" forever.
+    const state = outline({
+      status: 'generating_assets',
+      workers: [failedOutlineWorker],
+      hasContent: false,
+    });
+    expect(state.kind).toBe('failed');
+    expect(state.reason).toMatch(/source file could not be read as text/i);
+  });
+
+  it('still reports pending while the job is actually running', () => {
+    const state = outline({
+      status: 'generating_assets',
+      workers: [{ id: 'atom_outline', status: 'running', message: 'Running Story Atom outline' }],
+      hasContent: false,
+    });
+    expect(state.kind).toBe('pending');
+    expect(state.reason).toBeNull();
+  });
+
+  it('does not flash failure while a retry of the same job is in flight', () => {
+    const state = outline({
+      status: 'generating_assets',
+      workers: [failedOutlineWorker, { id: 'atom_outline', status: 'queued', message: 'Requeued' }],
+      hasContent: false,
+    });
+    expect(state.kind).toBe('pending');
+  });
+
+  it('ignores a failed /workers poll (connectivity, not a failed job)', () => {
+    const state = outline({
+      status: 'generating_assets',
+      workers: [
+        {
+          id: 'pipeline-queue-status',
+          status: 'error',
+          message: 'Pipeline queue status unavailable',
+          subProgress: { kind: 'status_unavailable', retryable: false },
+        },
+      ],
+      hasContent: false,
+    });
+    expect(state.kind).toBe('pending');
+  });
+
+  it('keeps committed content visible when a LATER phase fails', () => {
+    const state = outline({
+      status: 'generating_references',
+      workers: [{ id: 'reference_build', status: 'error', message: 'reference render failed' }],
+      hasContent: true,
+    });
+    expect(state.kind).toBe('ready');
+    expect(state.reason).toBeNull();
+  });
+
+  it('honours the retired skeleton_generation alias', () => {
+    // Queue rows outlive deploys and the backend still treats this key as an
+    // outline job. Missing it would fall through to the status-derived
+    // fallback and recreate the "Outline is generating" hang.
+    const state = outline({
+      status: 'generating_assets',
+      workers: [{ ...failedOutlineWorker, id: 'skeleton_generation' }],
+      hasContent: false,
+    });
+    expect(state.kind).toBe('failed');
+  });
+
+  it('does not blame the outline for another phase failing', () => {
+    // Without job-key scoping, any project-wide error became "Outline failed".
+    const state = outline({
+      status: 'generating_assets',
+      workers: [{ id: 'video_generation', status: 'error', message: 'clip render failed' }],
+      hasContent: false,
+    });
+    expect(state.kind).toBe('pending');
+  });
+
+  it('does not let an unrelated running job mask the outline failure', () => {
+    // Without job-key scoping, any in-flight worker suppressed the failure.
+    const state = outline({
+      status: 'generating_assets',
+      workers: [failedOutlineWorker, { id: 'project_cover', status: 'running', message: 'cover art' }],
+      hasContent: false,
+    });
+    expect(state.kind).toBe('failed');
+  });
+
+  it('falls back to project status when there are no job rows at all', () => {
+    expect(outline({ status: 'generating_assets', workers: [] }).kind).toBe('pending');
+    expect(outline({ status: 'skeleton_review', workers: [] }).kind).toBe('empty');
+    expect(outline({ status: 'skeleton_review', workers: null }).kind).toBe('empty');
+  });
+});
