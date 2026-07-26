@@ -4888,7 +4888,7 @@ def make_project_tool_executor(
                     {
                         "step": "refresh_location_cells",
                         "ok": True,
-                        **_refresh_location_direction_cells(target),
+                        **_refresh_location_view_cells(target),
                     }
                 )
         elif regenerate_reference:

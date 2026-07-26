@@ -693,7 +693,12 @@ def generate_pdf(
     phase2: dict,
     graph: NarrativeGraph,
     output_path: Path,
+    project_dir: Path,
 ) -> None:
+    # `project_dir` reaches the prompt-sample section (5) below. It used to be
+    # read as a free variable that no scope bound, so every sample raised
+    # NameError into the section's own `except Exception` and the report
+    # shipped with "ERROR assembling prompts" in place of the samples.
     pdf = AuditPDF()
     pdf.add_page()
     pdf.set_auto_page_break(auto=True, margin=15)
@@ -1194,7 +1199,7 @@ def main() -> int:
              sum(1 for f in findings if f["severity"] == "WARN"),
              sum(1 for f in findings if f["severity"] == "INFO"))
 
-    generate_pdf(findings, phase1, phase2, graph, output_path)
+    generate_pdf(findings, phase1, phase2, graph, output_path, project_dir)
     return 0
 
 

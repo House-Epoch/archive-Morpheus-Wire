@@ -3551,6 +3551,10 @@ async def agent_query(
         except HTTPException:
             rows = []
 
+        # Expiry comparison stamp. `now` was never bound in this scope, so any
+        # access_grant carrying an `expires_at` (every trial grant does) raised
+        # NameError and took the whole agent-query response down with it.
+        now_iso = datetime.now(timezone.utc).isoformat()
         for row in rows:
             results.append({
                 "table": "members",
@@ -3559,7 +3563,7 @@ async def agent_query(
                 "project_name": None,
                 "timestamp": row.get("updated_at") or row.get("created_at"),
                 "title": row.get("email"),
-                "status": "revoked" if row.get("revoked_at") else ("expired" if row.get("expires_at") and row.get("expires_at") < now.isoformat() else "active"),
+                "status": "revoked" if row.get("revoked_at") else ("expired" if row.get("expires_at") and row.get("expires_at") < now_iso else "active"),
                 "summary": f"role={row.get('role')} granted_by={row.get('granted_by_email')}",
                 "data": row,
             })

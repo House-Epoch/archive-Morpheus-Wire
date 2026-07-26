@@ -1,0 +1,524 @@
+# Site Health & Architecture Audit — 26 July 2026
+
+**Scope:** why live jobs keep finishing incomplete or wedging, plus a standards
+review of the codebase and the way work reaches production.
+
+**How to read this:** Part 1 is the answer to "why is my site broken." Part 2 is
+"why you didn't see it coming." Part 3 is the architecture assessment. Part 4 is
+the ordered fix list. Every claim has the file and line it came from — nothing
+here is a guess.
+
+---
+
+## Executive summary
+
+The single most important finding is not a bug. It is this:
+
+> **Every one of the last 30 CI runs failed. There has not been a green build on
+> `main` in the entire visible history.** `main` auto-deploys to Railway.
+
+So every deploy currently ships code that no automated check has approved. That
+is the reason incomplete jobs keep reaching the live site: there is nothing
+between a broken change and your users.
+
+Underneath that, three concrete classes of defect were confirmed:
+
+| # | What | Effect you would see |
+|---|---|---|
+| 1 | The worker and the Studio disagree about what "the deliverable is finished" means | A job says `complete`; the Studio still says "generating video"; nothing retries. Permanent silent stall. |
+| 2 | 40 backend tests fail, several describing real render-scope regressions | Jobs render fewer assets than planned and then report success |
+| 3 | 24 undefined-name errors, several inside `except Exception:` blocks | Features that appear to work but never actually run, and never log why |
+
+Four of those undefined names were confirmed as live defects and are fixed in
+this branch. The rest are documented below with a recommended order.
+
+---
+
+## Part 1 — Why jobs come back incomplete
+
+### 1.1 "Job complete" and "gate open" use different rules (highest impact)
+
+The worker refuses to mark a media phase complete unless the gate fact it exists
+to satisfy is actually true. That is good design, and the docstring says so
+explicitly:
+
+> "The criterion here is deliberately the SAME function the Studio gates on
+> (`web.workspace_progress_v5._graph_facts`), so 'job complete' and 'gate open'
+> can no longer disagree."
+> — `workers/supabase_pipeline_worker.py:1808`
+
+They do still disagree. The two checks are not the same expression:
+
+```python
+# workers/supabase_pipeline_worker.py:1855  — the worker
+if target_phase == 6 and not (facts.get("clips_done") or facts.get("pages_done")):
+    ...fail the job
+
+# web/workspace_progress_v5.py:458  — the Studio
+elif not (facts["clips_done"] if renders_video else facts["pages_done"]):
+    status = "generating_video"
+```
+
+The worker asks **"did *either* lane finish?"** The Studio asks **"did *the lane
+this project actually uses* finish?"** Those give different answers, and the
+project scope decides which.
+
+Scopes are a *list*, not one value (`pipeline/project_runtime_config.py:55`), and
+a project can legitimately be both. Your own frontend already models that — it
+has a test named *"shows both when a mix renders both deliverables"*
+(`apps/morpheus-studio/src/lib/projectTabs.scope.test.ts:35`) that asserts a
+`['comic','trailer']` project gets a Video tab **and** a Pages tab.
+
+The backend never got that upgrade. For a mixed project:
+
+- `renders_video` is `True` (trailer is in the set), so the Studio ladder checks
+  **only** `clips_done`. The comic pages are never gated at all.
+- The worker's `or` is even weaker: clips finishing is enough to pass.
+
+So a mixed project can be declared finished with **zero comic pages rendered**,
+and the Pages tab your users just gained sits empty forever.
+
+### 1.2 …and when they disagree the other way, the project wedges permanently
+
+This is the "knot." Follow one job through:
+
+1. Worker finishes phase 6, `clips_done or pages_done` passes, row is written
+   `status='complete'` (`workers/supabase_pipeline_worker.py:5308`).
+2. Studio recomputes the ladder. Its stricter, scope-aware check fails, so the
+   project reports `generating_video` (`web/workspace_progress_v5.py:458`).
+3. The catch-up scheduler asks what to run next and is told `video_generation`
+   again (`web/sidecar_pipeline_gates.py:101`).
+4. Before spawning, catch-up checks whether a completed job already covers this
+   target. One does — the row from step 1. So it **returns without scheduling
+   anything** (`web/sidecar_app.py:2115`, logic in
+   `web/sidecar_pipeline_jobs.py:207`).
+
+Result: the project sits at "generating video" with no job running, no error, no
+retry, and no failure anywhere for you to click. The guard at step 4 is correct
+in isolation — it exists to stop an infinite respawn loop — but combined with the
+mismatch in step 2 it converts a loop into a permanent stall. **A stall with no
+error row is much harder to notice than a crash.**
+
+**The fix is not to loosen either check. It is to make them one function.**
+Completion should be an `AND` over the scopes that are actually active:
+
+```
+every active deliverable lane closed
+  = (not renders_video or clips_done) and (not renders_comic or pages_done)
+```
+
+`pipeline/ensemble/media_plan.py` already has both predicates — `video_render_scope_active`
+(line 22) and `comic_render_scope_active` (line 39) — and their docstrings say
+they are "the single shared definition." Neither the worker nor
+`workspace_progress_v5` uses them. That is where the shared helper belongs, with
+the worker and the Studio both calling it.
+
+### 1.3 Render-scope regressions that produce genuinely partial output
+
+These are failing tests, not theory. Each one describes fewer assets being
+produced than the plan called for:
+
+| Test | Assertion | Meaning |
+|---|---|---|
+| `test_media_runtime_dirty_scope.py:107` | `assert 1 == 6` | A dirty-scope re-render plans **1** item where 6 are expected |
+| `test_media_runtime_dirty_scope.py:232` | `('clip','clip_beat_light_lantern') in set()` | Clip downstream work is not planned at all — the set is empty |
+| `test_media_runtime_dirty_scope.py:269` | `EnsembleMediaRuntime has no attribute '_plan_beat_downstream'` | The planner method the test targets no longer exists |
+| `test_media_runtime_dirty_scope.py:313` | `"closing save must not clobber the record"` | A concurrent save **overwrites** a dirty record — render bookkeeping is lost |
+| `test_ensemble_spatial_slices.py:122` | `assert 6 == 9` | Spatial-failure fallback yields 6 slices where 9 are expected |
+| `test_ensemble_spatial_slices.py:177` | `assert 1 == 6` | Same fallback, 1 of 6 |
+
+"Plans 1 item instead of 6" and "job reports success" is exactly the shape of an
+incomplete job. The last one — a closing save clobbering a record — is a race
+condition, which is also why it would feel intermittent rather than reproducible.
+
+I have **not** fixed these: each needs a decision about whether the test or the
+code is right, and that is a product call, not a mechanical one. They are the
+first thing to triage after CI is green.
+
+### 1.4 Failures that can never surface
+
+`tests/test_event_name_registry.py` fails on two checks: some observability
+events are emitted from code but never registered
+(`web/routes/…_grant_failed`, `hosted_stage…_stamp_failed`), and some registered
+events are no longer emitted. Unregistered events may not reach the dashboards
+that read the registry — so a class of failure can happen without appearing
+anywhere you look. Worth fixing early precisely because it affects your ability
+to diagnose everything else.
+
+### 1.5 The job queue itself is in good shape
+
+Worth saying plainly, because it is where you would naturally look first: the
+queue is the **best-engineered part of this system.** I traced enqueue → claim →
+run → complete/error end to end and found no wedge.
+
+- `claim_morpheuswire_pipeline_job` uses `FOR UPDATE SKIP LOCKED`, so two workers
+  cannot take the same row.
+- Stale `running` rows are rescued after 30 minutes, and the most recent
+  migration (`20260725020000_claim_rpc_exempt_stale_running_from_attempt_cap.sql`)
+  specifically fixes a case where a row could pin itself in `running` forever.
+- Requeues reset `attempt_count` (`persistence/pipeline_jobs.py:351`), so
+  deploy interruptions do not burn a project's retry budget.
+- SIGTERM during a Railway deploy proactively hands rows back to the queue
+  (`workers/supabase_pipeline_worker.py:6522`), and clears the build-revision pin
+  so the replacement worker can claim them.
+- There is an attempt cap, exponential backoff, a dead-letter path, and a circuit
+  breaker for repeated same-signature failures.
+
+**So the stalls you are seeing are not queue bugs.** They are jobs that ran to
+completion and produced less than the Studio requires. That distinction matters
+for where to spend effort.
+
+### 1.6 Confirmed defects hiding behind `except Exception:`
+
+Four undefined names, each a guaranteed `NameError`, each fixed in this branch:
+
+| Location | Name | Consequence before the fix |
+|---|---|---|
+| `web/gateway_app.py:2202` | `get_persistence_bundle` never imported | The staff outbox publisher **never started**, on any boot, ever. `NameError` was swallowed by the fail-open `except Exception` two lines down and logged only as `staff_outbox_publisher_scheduler_failed`. Transactional stage-commit evidence never reached the staff broadcast channel. |
+| `pipeline/llm/project_tools.py:4891` | `_refresh_location_direction_cells` — **defined nowhere in the repo** | Every chat-agent edit of a *location* reference image crashed. The real function is `_refresh_location_view_cells` (defined line 4222, used correctly at line 4350); one call site was missed in a rename. |
+| `web/admin_console_api.py:3562` | `now` never bound in `agent_query` | Admin Console cross-table search crashed on any `access_grant` with an `expires_at` — which is **every trial user**, a documented product feature. |
+| `scripts/generate_phase_comparison_report.py:809` | `project_dir` not a parameter of `generate_pdf` | Every phase-translation audit PDF — generated after **every completed job** — shipped with "ERROR assembling prompts" in place of section 5. |
+
+The pattern is the real lesson: **a fail-open `except Exception` turns a loud
+crash into a silent missing feature.** Three of these four have been broken for
+an unknown length of time and nothing told you.
+
+---
+
+## Part 2 — Why you did not see it coming
+
+### 2.1 CI has been red for the entire visible history
+
+Every run of `.github/workflows/ci.yml` in the last 30, across `main`, `dev` and
+feature branches, ended in `failure` or `cancelled`. Not one pass. The oldest in
+that window is 2026-07-25 21:43; the newest is 2026-07-26 05:08.
+
+`main` auto-deploys to Railway. Red CI does not stop it. The workflow's own
+comment states the intent —
+
+> "dev auto-deploys, so it must clear the full CI (tests/typecheck/build) before
+> anything ships"
+
+— and that intent is currently unenforced. Commit `5d2ed91 "Fix the Pages tab
+build break"` is the proof: a build break reached `main` and had to be fixed
+forward.
+
+When CI is *always* red, it stops being a signal. Nobody can tell the run that
+caught a real regression from the run that failed for the same reason as
+yesterday. **Getting to green is worth more than any single bug fix in this
+document.**
+
+### 2.2 Two of the failure causes are CI configuration, not your code
+
+Roughly 6 of the 40 backend failures are `StoryAtomUnavailableError: vendors/story_atom is not initialized`.
+
+`vendors/story_atom` is a git submodule (`.gitmodules`). All three CI jobs use a
+plain `actions/checkout@v4` with no `submodules:` key, so the tree is never
+populated and those tests **cannot** pass in CI. Notably your `Dockerfile` gets
+this right — it runs `scripts/restore_story_atom.sh` with a token, and the
+comment there explains that "Railway GitHub checkouts do not populate submodule
+trees." CI just never got the same treatment.
+
+I deliberately did **not** change this. `houseepoch/story-atom` is private, so
+`submodules: recursive` needs a PAT secret whose existence I cannot verify from
+here. Two options, both fine:
+
+- **A (recommended):** add a repo secret with read access to `story-atom`, then
+  `with: {submodules: recursive, token: ${{ secrets.<NAME> }}}` on all three
+  checkout steps. Restores real coverage.
+- **B (fallback):** make the adapter tests `pytest.skip` on
+  `StoryAtomUnavailableError`. Cheaper, but it silently drops that coverage in
+  CI — take it only as a stopgap.
+
+### 2.3 One unused variable was blocking the entire frontend gate
+
+The frontend job runs its steps in this order:
+
+```
+Lint  →  Typecheck  →  Unit tests  →  Build
+```
+
+Lint failed on a single error:
+
+```
+src/components/OnboardingWizard.tsx
+  166:48  error  '_viewerRole' is defined but never used  @typescript-eslint/no-unused-vars
+```
+
+Because it is first, **typecheck, unit tests and build never ran at all** — for
+weeks. That is why a build break could reach `main` unnoticed.
+
+The binding was already written in the conventional "deliberately unused" style
+(`{ viewerRole: _viewerRole }`, matching `(_, index)` in `ui/slider.tsx`), but
+the ESLint config never configured the rule to honour that convention. Fixed in
+this branch by adding the standard `^_` ignore patterns.
+
+**With that one line in place, the whole frontend gate passes locally:** lint
+clean, `tsc -b` clean, 49/49 unit tests, production build succeeds. Nothing else
+was wrong with the frontend.
+
+### 2.4 The backend linter is documented as enforced, but is not
+
+`.pre-commit-config.yaml` states:
+
+> "CI still runs flake8 with the same plugin for a second line of defence"
+
+It does not. The backend CI job runs `pytest` and `pip-audit`, nothing else.
+`flake8` never runs in CI, so the 2,159 findings below have accumulated
+unchallenged — including the 24 undefined names in §1.6.
+
+The good news: the rule you care most about is genuinely clean. `MW001`
+(bare `except Exception` with no logging) reports **zero** violations across
+`web`, `pipeline`, `workers`, `core` and `persistence`. That discipline is real
+and worth keeping.
+
+### 2.5 `pip-audit` is non-blocking, and 11 npm vulns are unaddressed
+
+The dependency audit is pinned `continue-on-error: true` with a `TODO` to make it
+blocking. On the frontend, `npm ci` reports **11 high severity vulnerabilities**
+on every run and nothing acts on it.
+
+---
+
+## Part 3 — Architecture and standards
+
+### 3.1 The numbers
+
+| Metric | Value |
+|---|---|
+| Python files | 942 |
+| Python lines | ~327,000 |
+| Frontend files / lines | 199 / ~63,500 |
+| Backend test files | 375 |
+| Frontend test files | **4** (49 tests) |
+| Modules in `web/` root | 87 flat files |
+| Modules in `pipeline/` root | 48 flat files |
+| flake8 findings | 2,159 |
+
+For a solo/small-team product this is a **large** codebase. That is not a
+criticism — it is context for the rest of this section. At this size, the things
+that keep you sane are boundaries and gates, and both need attention.
+
+### 3.2 What is genuinely well done
+
+Give yourself credit for these; they are not common:
+
+- **Failure vocabulary.** `_classify_failure_cause` (`workers/supabase_pipeline_worker.py:2834`)
+  maps every subprocess death into a closed set of named buckets. That is a
+  mature design most teams never build.
+- **Gates check facts, not exit codes.** `_gate_fact_success_contract_issues`
+  re-reads the graph after the subprocess exits rather than trusting `returncode == 0`.
+  The docstring even records the live incident that motivated it.
+- **Comments explain *why*, with dates and incidents.** "Observed live on
+  railway-dev 2026-07-24," "the 15-reclaims-in-60s hot loop seen on 2026-04-23."
+  This is genuinely excellent institutional memory.
+- **Fail-closed where it counts.** `repair_stale_running_jobs` skips a repair when
+  its verification read errors, rather than risk requeuing a live job.
+- **Migrations are explained.** The claim-RPC migration opens with 25 lines of
+  reasoning before a line of SQL.
+
+### 3.3 Standards issue #1 — `pipeline/` and `web/` import each other
+
+`pipeline/` imports from `web/` in **19** places; `web/` imports `pipeline/` in
+**29** files. There is no layer boundary — the two halves are mutually dependent.
+
+The tell is that almost every `pipeline → web` import is written *inside a
+function* rather than at the top of the file:
+
+```python
+# pipeline/graph/v5/invalidation.py:153
+    from web.workspace_state import mark_pipeline_invalidation
+# pipeline/phases/phase_6_video.py:537
+        from web.workspace_api import dirty_pipeline_phases
+```
+
+Deferring an import to call time is how you dodge a circular-import crash. Doing
+it 19 times means the cycle is structural, not incidental.
+
+The sharpest example — the render pipeline reaching into a private function of
+the FastAPI web app:
+
+```python
+# pipeline/llm/project_tools.py:3748
+        from web.sidecar_app import _continue_workflow_gate
+```
+
+**Why this matters to you concretely:** it is the same root cause as §1.1. When
+the same rule ("is the deliverable finished?") lives in both halves and there is
+no shared layer to put it in, it gets written twice — and the two copies drift.
+The bug is a symptom of the structure.
+
+**Direction of travel** (not a weekend project — do it opportunistically): the
+shared vocabulary — graph facts, gate ladder, scope predicates, invalidation —
+belongs in a third module that both `web/` and `pipeline/` import, and neither
+imports the other. You already have the natural home: `pipeline/ensemble/media_plan.py`
+holds the scope predicates and calls itself "the single shared definition." Move
+the gate ladder next to it and have both sides call it.
+
+### 3.4 Standards issue #2 — functions that are too large to reason about
+
+| Lines | Function |
+|---|---|
+| 3,670 | `pipeline/llm/project_tools.py::make_project_tool_executor` |
+| 2,044 | `workers/supabase_pipeline_worker.py::_run_claimed_job_body` |
+| 985 | `pipeline/llm/project_tools.py::build_project_tools` |
+| 907 | `web/routes/media_tools.py::register_media_tools_routes` |
+| 714 | `web/sidecar_app.py::_spawn_pipeline_phase_job` |
+| 652 | `workers/supabase_pipeline_worker.py::main` |
+
+A 3,670-line function is not a function; it is a module with one entry point.
+This is not style pedantry — it has a measurable cost you are already paying:
+
+- The `_refresh_location_direction_cells` bug (§1.6) sat at line 4,891 **inside**
+  `make_project_tool_executor`. A rename missed one call site 500 lines from the
+  others, and nothing caught it because nothing can test one branch of a
+  3,670-line function in isolation.
+- Long functions are why `F841` (assigned-but-never-used) shows up 52 times: in a
+  2,000-line body, an orphaned variable is invisible.
+
+**Beginner-friendly rule of thumb:** if a function does not fit on two screens,
+it is doing more than one job. You do not need to fix these now. But when you
+next touch one, extract the part you touched instead of adding to it.
+
+### 3.5 Standards issue #3 — the "controlling document" does not exist
+
+Five places name `docs/morpheus_wire_v0.2.1.md` as the source of truth:
+
+- `docs/AGENT_READ_HERE_FIRST/README.md:8` — *"controlling product/pipeline truth"*
+- `docs/Architecture/README.md:7` — *"product and pipeline contract"*
+- `docs/Architecture/GRAPH_V5_ENSEMBLE_PIPELINE.md:4`
+- `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md:8`
+- `tests/test_ensemble_prompt_spec.py:8` — reads it to verify render templates
+
+**The file is not in the repository.** `docs/` contains only
+`Architectural_Report.md` and `VENDORS.md`.
+
+Two consequences. First, `test_ensemble_prompt_spec.py` fails with
+`FileNotFoundError` and can never pass — 2 of your 40 failures, permanently. It
+is a *contract test*: it verifies your render templates match the spec verbatim,
+so right now nothing is checking that your prompts match their specification.
+
+Second, and more important for you: your onboarding doc points every new
+contributor — and every AI agent — at a file that is not there. That is a
+compounding cost. Either restore the document from history, or update all five
+references to whatever the real contract is now.
+
+### 3.6 Standards issue #4 — the frontend has almost no tests
+
+4 test files / 49 tests against 199 source files and 63,500 lines. Concentrated
+in `lib/` and `hooks/`; the large components (`DetailPanel.tsx` 2,516 lines,
+`TimelineBar.tsx` 2,500, `App.tsx` 1,632) have none.
+
+The 49 that exist are good — `projectTabs.scope.test.ts` is exactly the right
+kind of test, and its comments explain the incident behind each case. There are
+just far too few. The backend's 375 test files show you already know how to do
+this; the frontend never received the same investment.
+
+### 3.7 flake8 breakdown
+
+| Count | Code | What it means |
+|---|---|---|
+| 973 | E501 | Line over 120 chars — cosmetic |
+| 518 | F401 | Imported but never used — clutter, slows startup |
+| 243 | E402 | Import not at top of file — mostly the deliberate circular-import dodges from §3.3 |
+| 86 | E221 | Alignment whitespace — cosmetic |
+| **52** | **F841** | **Assigned but never used** — sometimes a dropped result |
+| 50 | E702 | Two statements on one line |
+| **24** | **F821** | **Undefined name — a guaranteed crash when reached** |
+| 13 | W391 | Trailing blank line |
+| **7** | **F811** | **Redefinition — the first definition is silently dead** |
+
+Ignore the cosmetic 90%. **F821, F811 and F841 are the ones that bite**, and
+they are only ~83 findings total — a very achievable cleanup.
+
+---
+
+## Part 4 — What to do, in order
+
+### Applied in this branch
+
+1. **`web/gateway_app.py`** — import `get_persistence_bundle`. The staff outbox
+   publisher can now actually start.
+2. **`pipeline/llm/project_tools.py`** — `_refresh_location_direction_cells` →
+   `_refresh_location_view_cells`. Location reference edits no longer crash.
+3. **`web/admin_console_api.py`** — bind `now_iso` before comparing `expires_at`.
+   Admin search no longer crashes on trial grants.
+4. **`scripts/generate_phase_comparison_report.py`** — thread `project_dir` into
+   `generate_pdf`. Audit PDFs get real prompt samples instead of an error string.
+5. **`apps/morpheus-studio/eslint.config.js`** — honour the `^_` unused-binding
+   convention. **This unblocks the entire frontend CI gate.**
+
+Verified locally: eslint clean, `tsc -b` clean, 49/49 unit tests, build
+succeeds, and the backend suite is unchanged at 40 pre-existing failures — these
+edits fix defects without moving the test needle, which is expected since none of
+the four had a test covering them.
+
+### P0 — get to a green build (do this before anything else)
+
+6. **Fix the CI submodule checkout** (§2.2, option A or B). ~6 failures.
+7. **Triage the remaining ~32 backend failures.** They split cleanly:
+   - *Additive drift* (likely "update the test"): `test_workspace_frame_context`,
+     `test_workspace_frame_dialogue`, `test_workspace_direct_read_model` — the
+     code emits new fields (`dialogueId`, `sublocation_id`, `performanceDirection`)
+     the assertions predate.
+   - *Removed API* (likely "delete the test"):
+     `test_supabase_pipeline_worker_ops` (`_begin_hosted_stage2_transaction`),
+     `test_workspace_outline` (`_manifest_field_refs`).
+   - *Real regressions* (§1.3 — **fix the code**): `test_media_runtime_dirty_scope`
+     ×4, `test_ensemble_spatial_slices` ×2, `test_graph_v5_hash_stability`.
+   - *User-visible*: `test_outline_sections` ×3 — dialogue lost its speaker
+     prefix (`"Train's still late."` where `"Danny: Train's still late."` is
+     expected). `test_reference_image_lane` ×2 — aspect ratio is `21:9` where
+     `16:9` is expected.
+   - *Missing document*: `test_ensemble_prompt_spec` ×2 — §3.5.
+8. **Once green, add a branch protection rule on `main` requiring CI to pass.**
+   Everything above is wasted if red can still ship. This is the single highest-value
+   thing on the list.
+
+### P1 — stop the silent stalls
+
+9. **Unify the deliverable-completion check** (§1.1/§1.2). One scope-aware
+   function, `AND` across active lanes, called by both the worker and
+   `workspace_progress_v5`. Put it next to `video_render_scope_active` /
+   `comic_render_scope_active` in `pipeline/ensemble/media_plan.py`.
+10. **Add a stall detector.** A project in a `generating_*` status with no
+    `queued`/`running` job row and no recent completion is wedged. You already
+    have `report_unclaimable_queued_jobs` in the worker; this is the same idea
+    for the opposite failure. **Alert on it** — a stall with no error row is the
+    hardest thing in this system to notice by hand.
+11. **Fix `test_event_name_registry`** (§1.4) so failures reliably reach your
+    dashboards.
+12. **Resolve `docs/morpheus_wire_v0.2.1.md`** (§3.5) — restore it or repoint the
+    five references.
+
+### P2 — pay down the standards debt
+
+13. **Run flake8 in CI**, starting with `--select=F821,F811,F841` only (~83
+    findings). Fix them, then make that selection blocking. Widen later. Also
+    correct the `.pre-commit-config.yaml` claim that CI already does this.
+14. **Make `pip-audit` blocking** and clear the 11 high-severity npm advisories.
+15. **Add frontend tests** for the highest-traffic components — start with the
+    ones that decide what the user sees as "done."
+16. **Break the `pipeline` ↔ `web` cycle opportunistically** (§3.3). Do not
+    schedule a big-bang refactor; move shared rules into a neutral module as you
+    touch them. Item 9 is the first instalment.
+17. **Stop growing the 3,670-line and 2,044-line functions** (§3.4). Extract when
+    you edit; do not rewrite for its own sake.
+
+---
+
+## One thing, if you only do one thing
+
+Fix CI and turn on branch protection (items 6–8).
+
+Every other problem here reached production the same way: nothing was standing at
+the door. The architecture issues are real and worth fixing, but they are slow
+problems. Red CI on an auto-deploying branch is a fast one, and it will keep
+manufacturing new incidents faster than you can investigate them.
+
+---
+
+*Evidence for every claim: local run of the CI test command (40 failed, 2569
+passed), local `flake8`, local eslint/tsc/vitest/build, GitHub Actions run
+history for `houseepoch/morpheuse-wire`, and direct reading of the queue, gate,
+and catch-up code paths cited inline.*

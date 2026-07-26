@@ -19,6 +19,23 @@ export default defineConfig([
       ecmaVersion: 2020,
       globals: globals.browser,
     },
+    rules: {
+      // The codebase already writes deliberately-unused bindings with a
+      // leading underscore (`{ viewerRole: _viewerRole }`, `(_, index)`).
+      // Without this the recommended preset flags them as errors, and since
+      // Lint runs before Typecheck / Unit tests / Build in CI, one such
+      // binding blocks every downstream frontend check from running at all.
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          args: 'after-used',
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+          destructuredArrayIgnorePattern: '^_',
+        },
+      ],
+    },
   },
   {
     files: ['src/components/ui/**/*.tsx'],
