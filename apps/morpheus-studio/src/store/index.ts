@@ -430,7 +430,6 @@ export const useMorpheusStore = create<MorpheusState>()(
                   scriptText: '',
                   entities: [],
                   storyboardFrames: [],
-            comicPages: [],
                   timelineFrames: [],
                   comicPages: [],
                   beatFrameSets: [],

@@ -14,6 +14,7 @@ import {
   MapPin,
   Package,
   Play,
+  BookOpen,
   Video,
   ArrowRight,
   Download,
@@ -33,7 +34,6 @@ import type {
   TabType,
 } from '../types';
 import {
-  PROJECT_TABS,
   projectTabsForScopes,
   isTabPopulated,
   isTabUnlocked,
@@ -2228,12 +2228,22 @@ export function DetailPanel() {
         }
         return (
           <div className="storyboard-grid" data-testid="comic-pages-grid">
-            {rendered.map((page) => (
+            {rendered.map((page, pageIndex) => (
               <button
                 key={page.id}
                 type="button"
                 className="storyboard-card"
-                onClick={() => page.imageUrl && setViewerMedia({ url: page.imageUrl, kind: 'image' })}
+                onClick={() =>
+                  openLightbox(
+                    rendered.map((item) => ({
+                      id: item.id,
+                      name: `Page ${item.number}`,
+                      imageUrl: item.imageUrl,
+                      subtitle: `${item.frameIds.length} panels`,
+                    })),
+                    pageIndex,
+                  )
+                }
                 title={`Page ${page.number}`}
               >
                 <img
