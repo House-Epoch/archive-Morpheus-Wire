@@ -20,7 +20,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from pipeline.ensemble.media_plan import narrative_beat_order
+from pipeline.ensemble.media_plan import (
+    narrative_beat_order,
+    timeline_selected_frame_ids,
+)
 from pipeline.graph.v5.models import NarrativeGraphV5, PageNode
 
 
@@ -205,8 +208,11 @@ def frame_image_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
     entries: list[ArchiveEntry] = []
     index = 0
     for beat in narrative_beat_order(graph):
-        for selection in beat.timeline_slot.frames:
-            frame = frames.get(selection.frame_id)
+        # Read BOTH slot representations: curation may write `frame_ids`
+        # rather than `frames`, and reading only `frames` silently exported an
+        # empty frames/ directory (see media_plan.timeline_selected_frame_ids).
+        for frame_id in timeline_selected_frame_ids(beat):
+            frame = frames.get(frame_id)
             if frame is None:
                 continue
             index += 1

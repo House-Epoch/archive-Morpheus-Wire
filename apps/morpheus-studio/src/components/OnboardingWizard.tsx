@@ -163,10 +163,7 @@ const MEDIA_STYLE_PREVIEWS: Record<MediaStyle, { gradient: string }> = {
   western_comic: { gradient: 'linear-gradient(135deg, #14276b 0%, #c62828 55%, #f4c81f 100%)' },
 };
 
-const TRIAL_BEAT_CAP = 5;
-
-export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
-  const isTrialUser = viewerRole === 'trial';
+export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: string }) {
   const { width, isMobile } = useWindowSize();
   const { 
     currentProject, 
@@ -196,8 +193,6 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
       : [currentProject?.projectScope ?? 'film'],
   );
   const [showMediaStylePicker, setShowMediaStylePicker] = useState(false);
-  const [useAutoBeatBudget, setUseAutoBeatBudget] = useState(true);
-  const [beatCount, setBeatCount] = useState('10');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   // Project-open fee (credits) charged at creation — shown next to the
@@ -425,9 +420,8 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
           // Legacy single-scope mirror = primary (first selected) scope.
           projectScope: projectScopes[0],
           projectScopes,
-          beatCount: useAutoBeatBudget
-            ? 'auto'
-            : Math.max(1, Math.floor(Number(beatCount) || 1)),
+          // Always 'auto': Story Atom derives the beat count from the brief.
+          beatCount: 'auto',
           creativityLevel,
           visualReferences,
         });
@@ -791,53 +785,11 @@ export function OnboardingWizard({ viewerRole }: { viewerRole?: string }) {
                   )}
                 </div>
 
-                <div className="wizard-field">
-                  <label className="wizard-field-label">
-                     Beat target
-                  </label>
-                  <div className="frame-target-control">
-                    <button
-                      type="button"
-                     className={`frame-auto-toggle ${useAutoBeatBudget ? 'is-active' : ''}`}
-                       data-testid="onboarding-beat-auto-toggle"
-                      role="switch"
-                       aria-checked={useAutoBeatBudget}
-                      disabled={isTrialUser}
-                       title={isTrialUser ? 'Auto beat budget is not available for trial accounts' : undefined}
-                       onClick={() => { if (!isTrialUser) setUseAutoBeatBudget((value) => !value); }}
-                    >
-                      <span className="frame-auto-toggle-track" aria-hidden="true">
-                        <span className="frame-auto-toggle-thumb" />
-                      </span>
-                      <span className="frame-auto-toggle-copy">
-                        <span>Auto</span>
-                        <span>Recommended</span>
-                      </span>
-                    </button>
-                    <label className="frame-count-stepper">
-                       <span>Beats{isTrialUser ? ` (max ${TRIAL_BEAT_CAP})` : ''}</span>
-                      <input
-                        type="number"
-                        className="input-field frame-count-input"
-                         data-testid="onboarding-beat-budget"
-                        min={1}
-                         max={isTrialUser ? TRIAL_BEAT_CAP : 999}
-                        step={1}
-                        inputMode="numeric"
-                         value={beatCount}
-                         disabled={useAutoBeatBudget}
-                         onChange={(e) => setBeatCount(e.target.value.replace(/[^\d]/g, ''))}
-                        onBlur={() => {
-                           const maxBeats = isTrialUser ? TRIAL_BEAT_CAP : 999;
-                           setBeatCount((value) => String(Math.min(maxBeats, Math.max(1, Math.floor(Number(value) || 1)))));
-                        }}
-                      />
-                    </label>
-                  </div>
-                  <p className="wizard-note">
-                     Story Atom supplies the authored beat count and frame prompts. Auto lets the story choose the beat count.
-                  </p>
-                </div>
+                {/* Beat target removed: the control was collected but never
+                    honoured. Story Atom derives the beat and frame count from
+                    the brief itself -- a run created with beatBudget 4
+                    authored 60 beats / 64 frames -- so the field only ever
+                    misled people about what their project would cost. */}
               </div>
             </div>
           </div>

@@ -90,10 +90,36 @@ class Phase5Plan:
     trailer_clips: tuple[ClipRenderPlan, ...] = ()
 
 
+def timeline_selected_frame_ids(beat: BeatNode) -> tuple[str, ...]:
+    """The frames a beat contributes to a deliverable.
+
+    The two TimelineSlot fields are NOT interchangeable:
+
+    * ``frames`` is the curated selection -- what the timeline actually uses.
+    * ``frame_ids`` is the beat's authored candidate pool, which is normally
+      larger (six camera roles per beat in the story-order fixture).
+
+    So this falls back, it does not union: a curated selection always wins,
+    and the pool is only consulted when nothing was curated. Same idiom as
+    pipeline/testbed/evidence.py.
+
+    The fallback exists because an uncurated beat is not the same as a beat
+    with no frames. A live comic reached the timeline gate with all 60 beats
+    holding a populated ``frame_ids`` and an empty ``frames``: every
+    mechanical page came out with zero panels, comic_page_render_set filtered
+    them all away, and the gate failed with "pages plan has no payable
+    items" -- 64 frames rendered and stamped to the graph with no reachable
+    deliverable.
+    """
+    curated = [item.frame_id for item in beat.timeline_slot.frames if item.frame_id]
+    if curated:
+        return tuple(dict.fromkeys(curated))
+    return tuple(dict.fromkeys(value for value in beat.timeline_slot.frame_ids if value))
+
+
 def _frame_ids(graph: NarrativeGraphV5, beat_id: str) -> list[str]:
     beat = next(item for item in graph.beats if item.beat_id == beat_id)
-    selected = [item.frame_id for item in beat.timeline_slot.frames]
-    return selected
+    return list(timeline_selected_frame_ids(beat))
 
 
 def _refs(graph: NarrativeGraphV5, beat_id: str, frame_ids: list[str]) -> list[str]:
@@ -253,9 +279,9 @@ def _comic_pages(graph: NarrativeGraphV5) -> tuple[PageNode, ...]:
                     number=number,
                     beat_ids=[item.beat_id for item in bucket],
                     frame_ids=[
-                        selection.frame_id
+                        frame_id
                         for item in bucket
-                        for selection in item.timeline_slot.frames
+                        for frame_id in timeline_selected_frame_ids(item)
                     ],
                 )
             )
@@ -270,10 +296,10 @@ def page_panel_frame_ids(graph: NarrativeGraphV5, page: PageNode) -> tuple[str, 
     beats = {beat.beat_id: beat for beat in graph.beats}
     return tuple(
         dict.fromkeys(
-            selection.frame_id
+            frame_id
             for beat_id in page.beat_ids
             if beat_id in beats
-            for selection in beats[beat_id].timeline_slot.frames
+            for frame_id in timeline_selected_frame_ids(beats[beat_id])
         )
     )
 
