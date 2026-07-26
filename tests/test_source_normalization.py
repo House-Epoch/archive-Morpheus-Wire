@@ -45,3 +45,35 @@ def test_persisted_source_index_is_content_addressed_and_repeatable(tmp_path) ->
     normalized = project / first["normalized_path"]
     assert normalized.read_text(encoding="utf-8") == "One\n    Two"
     assert (project / "source_files" / "source_index.json").is_file()
+
+
+def test_image_sources_normalize_to_empty_text_not_a_decode_error():
+    """A declared image source must not be decoded as UTF-8.
+
+    SUPPORTED_SOURCE_SUFFIXES accepts .png/.jpg/.jpeg/.webp as story-atom intake
+    (visual reference), and pipeline/ensemble/runner.py calls
+    read_source_document_text on every declared source with no image guard. A
+    real project died at stage 1 on 2026-07-26 with
+    "UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in position 0" --
+    0x89 being the leading byte of the PNG magic number.
+    """
+    import tempfile
+    from pathlib import Path as _Path
+
+    from pipeline.source_normalization import read_source_document_text
+
+    png_magic = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, payload in (
+            ("cover.png", png_magic),
+            ("still.JPG", b"\xff\xd8\xff\xe0" + b"\x00" * 16),
+            ("art.webp", b"RIFF\x00\x00\x00\x00WEBP"),
+        ):
+            path = _Path(tmp) / name
+            path.write_bytes(payload)
+            assert read_source_document_text(path) == "", name
+
+        # Text sources still read normally.
+        text_path = _Path(tmp) / "story.txt"
+        text_path.write_text("A pitch.", encoding="utf-8")
+        assert read_source_document_text(text_path) == "A pitch."

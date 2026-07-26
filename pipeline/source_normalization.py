@@ -27,6 +27,24 @@ def read_source_document_text(path: Path) -> str:
     """
     source = Path(path)
     suffix = source.suffix.lower()
+    # Images are legitimate declared sources -- SUPPORTED_SOURCE_SUFFIXES in
+    # pipeline/storyatom/adapter.py accepts .png/.jpg/.jpeg/.webp, and story-atom
+    # intake ingests them as visual reference. They carry no extractable text, so
+    # they normalize to empty rather than being decoded.
+    #
+    # Live failure this fixes (2026-07-26): a project whose sourceFiles[] named a
+    # PNG died at stage 1 with
+    #     UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in position 0
+    # -- 0x89 is the first byte of the PNG magic number. The rule was already
+    # right in two other places and missing here: web/workspace_sources.py
+    # filters to a text-only extension allowlist, and web/routes/concept.py:79
+    # guards with `"" if is_image else ...`. pipeline/ensemble/runner.py:449
+    # and :539 call this function on every declared source with no such guard,
+    # so the crash landed in the pipeline rather than at upload time.
+    from core.visual_references import IMAGE_SUFFIXES
+
+    if suffix in IMAGE_SUFFIXES:
+        return ""
     if suffix == ".pdf":
         try:
             from pypdf import PdfReader
