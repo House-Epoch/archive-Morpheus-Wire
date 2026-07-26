@@ -74,18 +74,30 @@ def _charge(monkeypatch, persistence, *, enabled="true", audit="false"):
     return asyncio.run(economy.charge_project_open_fee("user-1", "proj-1"))
 
 
-def test_open_fee_is_3_dollars_at_payg_rate():
-    # $3 / $0.06 = 50 credits.
-    assert economy.project_open_fee_credits() == pytest.approx(3.0 / USD_PER_CREDIT_PAYG)
-    assert economy.project_open_fee_credits() == pytest.approx(50.0)
+def test_startup_reserve_is_five_credits():
+    """A reserve is a solvency check, not a price.
+
+    It was $3.00 / $0.06 = 50 credits, which reserved more than a whole
+    4-beat outline+graph run consumes and locked users out of their own
+    wallet. Now expressed directly in credits.
+    """
+    assert economy.project_open_fee_credits() == 5.0
+    assert economy.project_open_fee_usd() == pytest.approx(5 * USD_PER_CREDIT_PAYG)
 
 
-def test_open_fee_is_always_whole_credits(monkeypatch):
-    """Wallets move in whole credits — a non-round fee env ceils to an int."""
-    monkeypatch.setenv("MORPHEUSWIRE_PROJECT_OPEN_FEE_USD", "2.99")
+def test_startup_reserve_is_always_whole_credits(monkeypatch):
+    """Wallets move in whole credits — a fractional override ceils."""
+    monkeypatch.setenv("MORPHEUSWIRE_PROJECT_OPEN_FEE_CREDITS", "4.2")
     fee = economy.project_open_fee_credits()
     assert fee == float(int(fee))
-    assert fee == 50.0  # ceil(2.99 / 0.06) = ceil(49.83)
+    assert fee == 5.0
+
+
+def test_startup_reserve_override_and_disable(monkeypatch):
+    monkeypatch.setenv("MORPHEUSWIRE_PROJECT_OPEN_FEE_CREDITS", "12")
+    assert economy.project_open_fee_credits() == 12.0
+    monkeypatch.setenv("MORPHEUSWIRE_PROJECT_OPEN_FEE_CREDITS", "0")
+    assert economy.project_open_fee_credits() == 0.0
 
 
 def test_open_fee_charges_wallet(monkeypatch):
@@ -93,12 +105,12 @@ def test_open_fee_charges_wallet(monkeypatch):
     result = _charge(monkeypatch, persistence)
     assert result["allowed"] is True
     assert result["charged"] is True
-    assert result["balance_credits"] == pytest.approx(50.0)
-    assert persistence.debits == [(pytest.approx(50.0), "project_open", "proj-1")]
+    assert result["balance_credits"] == pytest.approx(95.0)
+    assert persistence.debits == [(pytest.approx(5.0), "project_open", "proj-1")]
 
 
 def test_open_fee_blocks_when_insufficient(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=10.0)
+    persistence = FakeOpenFeePersistence(balance=2.0)
     result = _charge(monkeypatch, persistence)
     assert result["allowed"] is False
     assert result["reason"] == "insufficient_credits"
@@ -106,7 +118,7 @@ def test_open_fee_blocks_when_insufficient(monkeypatch):
 
 
 def test_open_fee_audit_mode_allows_without_charge(monkeypatch):
-    persistence = FakeOpenFeePersistence(balance=10.0)
+    persistence = FakeOpenFeePersistence(balance=2.0)
     result = _charge(monkeypatch, persistence, audit="true")
     assert result["allowed"] is True
     assert result["charged"] is False
@@ -131,8 +143,8 @@ def test_open_fee_debit_failure_blocks_when_enforcing(monkeypatch):
 def test_open_fee_refund(monkeypatch):
     persistence = FakeOpenFeePersistence(balance=100.0)
     monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
-    asyncio.run(economy.refund_project_open_fee("user-1", "proj-1", 50.0))
-    assert persistence.credits == [(pytest.approx(50.0), "refund", "proj-1")]
+    asyncio.run(economy.refund_project_open_fee("user-1", "proj-1", 5.0))
+    assert persistence.credits == [(pytest.approx(5.0), "refund", "proj-1")]
 
 
 def test_stage_labels_humanize_job_refs():
@@ -181,8 +193,8 @@ def test_open_reserve_is_returned_when_usage_starts_billing(monkeypatch):
     monkeypatch.setattr(economy, "get_economy_persistence", lambda: persistence)
     released = asyncio.run(economy.release_project_open_reserve("proj-1"))
 
-    assert released == {"project_id": "proj-1", "user_id": "user-1", "credits": 50}
-    assert persistence.credits == [(50, "hold_release", "proj-1")]
+    assert released == {"project_id": "proj-1", "user_id": "user-1", "credits": 5}
+    assert persistence.credits == [(5, "hold_release", "proj-1")]
     assert persistence.holds[0]["status"] == "released"
 
 
@@ -224,18 +236,14 @@ def test_open_reserve_release_is_whole_credits(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_outline_phase_floors_the_hold_at_five_credits():
-    assert economy.min_hold_credits_for_phases([1]) == 5
-    # Jobs spanning several phases take the highest floor among them.
-    assert economy.min_hold_credits_for_phases([1, 3]) == 5
-    # Phases without a floor fall through to the estimate.
-    assert economy.min_hold_credits_for_phases([3, 4]) == 0
-    assert economy.min_hold_credits_for_phases([]) == 0
-    assert economy.min_hold_credits_for_phases(None) == 0
+def test_no_phase_carries_a_hold_floor():
+    """The 5-credit reserve is a project-startup concept, not a per-phase one.
 
-
-def test_min_hold_ignores_unparseable_phases():
-    assert economy.min_hold_credits_for_phases(["x", None, 1]) == 5
+    Phase holds come from the cost estimate plus buffer and settle back down.
+    """
+    assert economy.PHASE_MIN_HOLD_CREDITS == {}
+    for phases in ([1], [1, 3], [3, 4], [], None, ["x", None, 1]):
+        assert economy.min_hold_credits_for_phases(phases) == 0
 
 
 def test_cost_estimates_stay_honest():

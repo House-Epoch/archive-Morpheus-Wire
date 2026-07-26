@@ -35,28 +35,34 @@ PAYG_OPEN_FEES: dict[str, float] = {
     "heavy": 29.99,
 }
 
-# Flat fee charged to EVERY tier when a project is created (retail USD,
-# converted to credits at the PAYG rate — $3 = 50 credits). Distinct from
-# the per-profile PAYG_OPEN_FEES above, which only size PAYG estimates.
-PROJECT_OPEN_FEE_USD_ENV = "MORPHEUSWIRE_PROJECT_OPEN_FEE_USD"
-DEFAULT_PROJECT_OPEN_FEE_USD = 3.00
-
-
-def project_open_fee_usd() -> float:
-    try:
-        return max(0.0, float(os.getenv(PROJECT_OPEN_FEE_USD_ENV) or DEFAULT_PROJECT_OPEN_FEE_USD))
-    except (TypeError, ValueError):
-        return DEFAULT_PROJECT_OPEN_FEE_USD
+# Credits RESERVED (not charged) when a project is created, every tier. This
+# is a startup hold: it proves the wallet can fund a start, and
+# release_project_open_reserve gives it back as soon as real usage begins
+# billing, so an abandoned project costs nothing.
+#
+# Deliberately expressed in credits, not derived from a retail USD figure.
+# It used to be $3.00 / $0.06 = 50 credits, which reserved more than a whole
+# 4-beat outline+graph run consumes and locked users out of their own wallet
+# (live: a 32-credit balance could not open a project OR clear a 44-credit
+# reference build). A reserve is a solvency check, not a price.
+PROJECT_OPEN_FEE_CREDITS_ENV = "MORPHEUSWIRE_PROJECT_OPEN_FEE_CREDITS"
+DEFAULT_PROJECT_OPEN_FEE_CREDITS = 5
 
 
 def project_open_fee_credits() -> float:
-    """Project-open fee in WHOLE credits at the PAYG rate ($3 -> 50 credits)."""
-    if USD_PER_CREDIT_PAYG <= 0:
-        return 0.0
-    usd = project_open_fee_usd()
-    if usd <= 0:
-        return 0.0
-    return float(math.ceil(usd / USD_PER_CREDIT_PAYG - 1e-9))
+    """Project-startup reserve in WHOLE credits."""
+    raw = os.getenv(PROJECT_OPEN_FEE_CREDITS_ENV)
+    if raw is None or not str(raw).strip():
+        return float(DEFAULT_PROJECT_OPEN_FEE_CREDITS)
+    try:
+        return float(max(0, math.ceil(float(raw) - 1e-9)))
+    except (TypeError, ValueError):
+        return float(DEFAULT_PROJECT_OPEN_FEE_CREDITS)
+
+
+def project_open_fee_usd() -> float:
+    """Retail value of the startup reserve, for ledger/estimate display."""
+    return project_open_fee_credits() * USD_PER_CREDIT_PAYG
 
 # Per-tier markup used when the DB tier row is unavailable. Mirrors the
 # financial model's ladder (core/financials.py TIER_MARKUPS) so runtime
@@ -79,16 +85,10 @@ PHASE_BASE_COST_ESTIMATES_USD: dict[int, float] = {
     6: 2.50,
 }
 
-# Minimum credits to reserve for a phase, regardless of what the cost estimate
-# converts to. Expressed in credits rather than by inflating the USD estimate
-# above, so the cost figures stay honest -- a 4-beat outline really does cost
-# ~$0.038 in Grok (measured across four live runs: 10-14 calls, 65-88k tokens).
-#
-# Phase 1 floors at 5: the estimate-derived hold was 2, which left no headroom
-# for a longer brief, and the settle path refunds anything unused anyway.
-PHASE_MIN_HOLD_CREDITS: dict[int, int] = {
-    1: 5,
-}
+# Per-phase credit floors. Empty: phase holds come from the cost estimate plus
+# the buffer, and settlement refunds the remainder. The 5-credit reserve is a
+# PROJECT-STARTUP concept (project_open_fee_credits), not a per-phase one.
+PHASE_MIN_HOLD_CREDITS: dict[int, int] = {}
 
 
 def min_hold_credits_for_phases(phases: Any) -> int:
