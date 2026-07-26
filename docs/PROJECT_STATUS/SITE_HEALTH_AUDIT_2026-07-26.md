@@ -14,12 +14,16 @@ here is a guess.
 
 The single most important finding is not a bug. It is this:
 
-> **Every one of the last 30 CI runs failed. There has not been a green build on
-> `main` in the entire visible history.** `main` auto-deploys to Railway.
+> **Not one of the last 30 CI workflow runs went green. There has been no
+> passing build on `main` in the entire visible history.** `main` auto-deploys
+> to Railway.
 
-So every deploy currently ships code that no automated check has approved. That
-is the reason incomplete jobs keep reaching the live site: there is nothing
-between a broken change and your users.
+Individual jobs inside those runs did pass — the E2E smoke job, and the frontend
+job once its lint blocker is removed. The point is the *run* conclusion: that is
+what a branch-protection rule gates on, and it has never been green. So every
+deploy currently ships a commit whose CI never passed as a whole. That is the
+reason incomplete jobs keep reaching the live site: there is nothing between a
+broken change and your users.
 
 Underneath that, three concrete classes of defect were confirmed:
 
@@ -102,7 +106,7 @@ error row is much harder to notice than a crash.**
 **The fix is not to loosen either check. It is to make them one function.**
 Completion should be an `AND` over the scopes that are actually active:
 
-```
+```text
 every active deliverable lane closed
   = (not renders_video or clips_done) and (not renders_comic or pages_done)
 ```
@@ -190,8 +194,10 @@ an unknown length of time and nothing told you.
 ### 2.1 CI has been red for the entire visible history
 
 Every run of `.github/workflows/ci.yml` in the last 30, across `main`, `dev` and
-feature branches, ended in `failure` or `cancelled`. Not one pass. The oldest in
-that window is 2026-07-25 21:43; the newest is 2026-07-26 05:08.
+feature branches, ended in `failure` or `cancelled` — no run reached a `success`
+conclusion. (Individual jobs within them did succeed; it is the overall run that
+never went green.) The oldest in that window is 2026-07-25 21:43; the newest is
+2026-07-26 05:08.
 
 `main` auto-deploys to Railway. Red CI does not stop it. The workflow's own
 comment states the intent —
@@ -234,13 +240,13 @@ here. Two options, both fine:
 
 The frontend job runs its steps in this order:
 
-```
+```text
 Lint  →  Typecheck  →  Unit tests  →  Build
 ```
 
 Lint failed on a single error:
 
-```
+```text
 src/components/OnboardingWizard.tsx
   166:48  error  '_viewerRole' is defined but never used  @typescript-eslint/no-unused-vars
 ```
@@ -253,9 +259,11 @@ The binding was already written in the conventional "deliberately unused" style
 the ESLint config never configured the rule to honour that convention. Fixed in
 this branch by adding the standard `^_` ignore patterns.
 
-**With that one line in place, the whole frontend gate passes locally:** lint
-clean, `tsc -b` clean, 49/49 unit tests, production build succeeds. Nothing else
-was wrong with the frontend.
+**With that one line in place, every step the frontend gate configures passes
+locally:** lint clean, `tsc -b` clean, 49/49 unit tests, production build
+succeeds. Nothing further was blocking the configured gate — which is a narrower
+claim than the frontend being problem-free. Those four checks are all CI runs,
+and §3.6 covers how little of the app the 49 tests actually reach.
 
 ### 2.4 The backend linter is documented as enforced, but is not
 
@@ -390,8 +398,12 @@ Five places name `docs/morpheus_wire_v0.2.1.md` as the source of truth:
 - `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md:8`
 - `tests/test_ensemble_prompt_spec.py:8` — reads it to verify render templates
 
-**The file is not in the repository.** `docs/` contains only
-`Architectural_Report.md` and `VENDORS.md`.
+**`docs/morpheus_wire_v0.2.1.md` is not in the repository.** At audit time the
+top level of `docs/` held exactly two Markdown files — `Architectural_Report.md`
+and `VENDORS.md` — and no copy of the contract document exists anywhere in the
+tree or under any other name. (This report itself now sits under
+`docs/PROJECT_STATUS/`, so that top-level count is a snapshot, not a standing
+fact.)
 
 Two consequences. First, `test_ensemble_prompt_spec.py` fails with
 `FileNotFoundError` and can never pass — 2 of your 40 failures, permanently. It
