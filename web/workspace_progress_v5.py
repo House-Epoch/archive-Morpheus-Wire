@@ -93,6 +93,22 @@ def _gate_approved(graph: dict[str, Any], approvals: dict[str, Any], gate: str) 
     return False
 
 
+def spatial_bypassed() -> bool:
+    """True when the SpatialLang world path is switched off for this deployment.
+
+    Imported lazily and fail-safe: a missing/broken spatial package must not
+    make the whole progress ladder unreadable. Defaults to bypassed, matching
+    pipeline.spatial.preferred_path (spatial is opt-in via
+    MORPHEUSWIRE_PREFERRED_SPATIAL=1).
+    """
+    try:
+        from pipeline.spatial.preferred_path import preferred_spatial_enabled
+
+        return not preferred_spatial_enabled()
+    except Exception:  # noqa: BLE001 - readiness must never depend on the import
+        return True
+
+
 def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
     scenes = graph.get("scenes") or []
     beats = graph.get("beats") or []
@@ -104,7 +120,20 @@ def _graph_facts(graph: dict[str, Any]) -> dict[str, bool]:
 
     spatial_status = str((graph.get("spatial_world") or {}).get("status") or "")
     spatial_built = spatial_status == "built"
-    spatial_ready = spatial_status in {"built", "failed"}
+    # Spatial is optional and bypassed by default (northstar; see
+    # pipeline.spatial.preferred_path.preferred_spatial_enabled). When it is
+    # off, a graph legitimately carries the constructed default
+    # SpatialWorldNode -- status "pending", empty hashes -- because nothing
+    # ever builds a world to stamp.
+    #
+    # Requiring built|failed regardless meant spatial_ready could never become
+    # true on a bypassed deployment, so ensemble_phase_status pinned every
+    # project at generating_assets/30% permanently: no job, no gate, no error,
+    # while graph.project.current_gate already read "references" and the
+    # reference art was rendered. Observed live on verify_comic_v2 and
+    # verify_trailer_v2, both wedged with reports/spatial_degraded.json
+    # present. A bypassed subsystem must not be a readiness gate.
+    spatial_ready = spatial_status in {"built", "failed"} or spatial_bypassed()
 
     beats_compiled = bool(beats) and all(
         str((item.get("act") or {}).get("status") or "") == "compiled"

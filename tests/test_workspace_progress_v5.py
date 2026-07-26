@@ -143,7 +143,43 @@ def test_references_gate_requires_sublocation_stamps_when_present() -> None:
     assert ensemble_references_rendered(graph) is True
 
 
-def test_status_ladder_walks_the_six_gates() -> None:
+import pytest
+
+import web.workspace_progress_v5 as progress_v5
+
+
+@pytest.fixture
+def spatial_enabled(monkeypatch):
+    """Pin the SpatialLang path ON.
+
+    The ladder below has a "generating_assets while the spatial world builds"
+    rung that only exists when spatial is enabled. Spatial is optional and
+    bypassed by default (MORPHEUSWIRE_PREFERRED_SPATIAL=1 opts in), and a
+    bypassed subsystem is not a readiness gate -- see
+    test_bypassed_spatial_skips_the_world_build_rung.
+    """
+    monkeypatch.setattr(progress_v5, "spatial_bypassed", lambda: False)
+
+
+def test_bypassed_spatial_skips_the_world_build_rung(monkeypatch) -> None:
+    """With spatial off, an approved outline goes straight to the entity gate.
+
+    Requiring spatial_world.status in {built, failed} regardless of whether
+    spatial ever runs pinned every project on a bypassed deployment at
+    generating_assets/30% forever -- no job, no gate, no error. Observed live
+    on two projects whose graphs already read current_gate="references".
+    """
+    monkeypatch.setattr(progress_v5, "spatial_bypassed", lambda: True)
+
+    graph = _graph(gates={"outline": "approved"})
+    assert ensemble_phase_status(graph, {})[0] == "entity_review"
+
+    # And a stamped world still works when spatial IS on.
+    monkeypatch.setattr(progress_v5, "spatial_bypassed", lambda: False)
+    assert ensemble_phase_status(graph, {})[0] == "generating_assets"
+
+
+def test_status_ladder_walks_the_six_gates(spatial_enabled) -> None:
     expectations = [
         (_graph(scenes=False), "onboarding"),
         (_graph(), "skeleton_review"),
@@ -259,7 +295,7 @@ def test_status_ladder_walks_the_six_gates() -> None:
         assert progress == STATUS_PROGRESS[expected]
 
 
-def test_studio_approval_timestamps_satisfy_gates_before_graph_sync() -> None:
+def test_studio_approval_timestamps_satisfy_gates_before_graph_sync(spatial_enabled) -> None:
     graph = _graph()  # outline gate still pending in the graph ledger
     status, progress = ensemble_phase_status(graph, {"skeletonApprovedAt": "2026-07-16T00:00:00Z"})
     assert status == "generating_assets"
@@ -404,7 +440,7 @@ def test_ensemble_renders_video_derives_from_graph_scope_and_config() -> None:
     assert ensemble_renders_video({}, {}) is True
 
 
-def test_next_operation_follows_gate_ladder() -> None:
+def test_next_operation_follows_gate_ladder(spatial_enabled) -> None:
     assert ensemble_next_operation(_graph(scenes=False), {}) == ("atom_outline", 1)
     assert ensemble_next_operation(_graph(), {}) is None  # parked at outline review
     assert ensemble_next_operation(_graph(gates={"outline": "approved"}), {}) == (
