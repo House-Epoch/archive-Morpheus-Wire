@@ -8,6 +8,7 @@ from pipeline.graph.v5.models import (
     FrameNode,
     FramePropBlocking,
 )
+from pipeline.frame_prompt_preset import frame_still_hidden_instruction
 from pipeline.storyatom.frame_prompt import (
     assemble_frame_packet_sheet,
     assemble_storyatom_shot_prompt,
@@ -53,7 +54,14 @@ def test_assemble_storyatom_shot_prompt_includes_blocking_and_camera() -> None:
         cast_names={"cast_1": "Lila Chen"},
         prop_names={"prop_1": "Brass compass"},
     )
-    assert "cinematic still" in text.lower()
+    # The prompt leads with the active hidden instruction, then the media style
+    # prefix, then the frame slice -- the "[hidden instruction]{media_style}
+    # {frame slice}" shape assemble_storyatom_shot_prompt documents. This used
+    # to assert the literal "cinematic still" from the retired N1F instruction;
+    # 321b2ae swapped that for the frame_handler lead and updated the classic
+    # assembler's tests but not this one.
+    assert text.startswith(frame_still_hidden_instruction())
+    assert "live action cinematic" in text
     assert "Lila turns from the desk" in text
     assert "eye-level" in text
     assert "Lila Chen" in text
