@@ -61,8 +61,15 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
             pipeline_job_id, since=settle_since
         )
     except TypeError:
-        # Older persistence build without the `since` parameter.
-        platform_loss_usd = await persistence.sum_job_loss_cost(pipeline_job_id)
+        # Older persistence build without the `since` parameter. The retry gets
+        # its own guard: it sits in a sibling except-branch, so an error raised
+        # here would NOT be caught by the `except Exception` below and would
+        # propagate out of a block whose whole contract is to be best-effort.
+        try:
+            platform_loss_usd = await persistence.sum_job_loss_cost(pipeline_job_id)
+        except Exception as exc:  # pragma: no cover - best-effort loss accounting
+            logger.debug("settle_job_loss_sum_failed hold=%s err=%s", hold_id, exc)
+            platform_loss_usd = 0.0
     except Exception as exc:  # pragma: no cover - best-effort loss accounting
         logger.debug("settle_job_loss_sum_failed hold=%s err=%s", hold_id, exc)
         platform_loss_usd = 0.0
@@ -79,7 +86,13 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
                 pipeline_job_id, since=settle_since
             )
         except TypeError:
-            unit_costs = await persistence.list_job_unit_costs(pipeline_job_id)
+            # Same reasoning as the loss-sum retry above: guard the fallback so
+            # it degrades to the summed-cost path instead of escaping.
+            try:
+                unit_costs = await persistence.list_job_unit_costs(pipeline_job_id)
+            except Exception as exc:  # pragma: no cover - defensive
+                logger.warning("settle_job_unit_costs_failed hold=%s err=%s", hold_id, exc)
+                unit_costs = None
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning("settle_job_unit_costs_failed hold=%s err=%s", hold_id, exc)
             unit_costs = None

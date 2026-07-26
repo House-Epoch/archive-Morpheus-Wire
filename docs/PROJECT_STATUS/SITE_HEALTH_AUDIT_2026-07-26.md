@@ -398,12 +398,19 @@ Five places name `docs/morpheus_wire_v0.2.1.md` as the source of truth:
 - `docs/PROJECT_STATUS/ACTIVE_OBJECTS.md:8`
 - `tests/test_ensemble_prompt_spec.py:8` — reads it to verify render templates
 
-**`docs/morpheus_wire_v0.2.1.md` is not in the repository.** At audit time the
-top level of `docs/` held exactly two Markdown files — `Architectural_Report.md`
-and `VENDORS.md` — and no copy of the contract document exists anywhere in the
-tree or under any other name. (This report itself now sits under
-`docs/PROJECT_STATUS/`, so that top-level count is a snapshot, not a standing
-fact.)
+**`docs/morpheus_wire_v0.2.1.md` was never committed.** Not moved, not deleted —
+`git log --all -- docs/morpheus_wire_v0.2.1.md` returns nothing, so no version of
+this file has ever existed in the repository's history. At audit time the top
+level of `docs/` held exactly two Markdown files, `Architectural_Report.md` and
+`VENDORS.md`. (This report now sits under `docs/PROJECT_STATUS/`, so that
+top-level count is a snapshot, not a standing fact.)
+
+The document the code actually implements is `Morpheuswire.io.md` at the repo
+root, cited by filename from `pipeline/ensemble/media_runtime.py:1044`,
+`pipeline/handlers/location_grid.py:172` and `pipeline/spatial/runtime_defaults.py:3`.
+That changes the fix: there is nothing to restore. Either repoint the five
+references at the document that is real, or write the contract that was only
+ever assumed — but stop citing a file that never existed.
 
 Two consequences. First, `test_ensemble_prompt_spec.py` fails with
 `FileNotFoundError` and can never pass — 2 of your 40 failures, permanently. It
