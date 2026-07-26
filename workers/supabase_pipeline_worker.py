@@ -1796,6 +1796,38 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
     return []
 
 
+def _project_deliverable_lanes(project_dir: Path, graph: dict) -> tuple[bool, bool]:
+    """(renders_video, renders_comic) for this project's active scope mix.
+
+    Derived exactly as the Studio derives it -- the graph's scalar primary scope
+    plus the onboarding ``projectScopes`` list -- so the phase-6 postcondition
+    and ``ensemble_phase_status`` cannot disagree about which lanes are owed.
+
+    Fails OPEN to (True, False) if the scopes cannot be read, which reproduces
+    the historical single-lane clips check rather than inventing a comic
+    requirement for a project that may not ship one; a contract that guesses
+    wrong here would fail healthy jobs.
+    """
+    try:
+        from pipeline.project_runtime_config import read_onboarding_config
+        from web.workspace_progress_v5 import ensemble_renders_comic, ensemble_renders_video
+
+        config = read_onboarding_config(project_dir)
+        return (
+            ensemble_renders_video(graph, config),
+            ensemble_renders_comic(graph, config),
+        )
+    except Exception as exc:  # noqa: BLE001 - contract must never crash the job
+        log_exception(
+            LOGGER,
+            "worker_gate_contract_scope_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=Path(project_dir).name,
+        )
+        return (True, False)
+
+
 def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> list[str]:
     """Assert the gate fact this phase exists to satisfy is actually true.
 
@@ -1812,7 +1844,7 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
     """
     try:
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
-        from web.workspace_progress_v5 import _graph_facts
+        from web.workspace_progress_v5 import _deliverable_done, _graph_facts
     except Exception as exc:  # noqa: BLE001 - contract must never crash the job
         log_exception(
             LOGGER,
@@ -1852,11 +1884,30 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
             "authored frames carry no image_artifact_id, so the timeline gate can "
             "never open"
         ]
-    if target_phase == 6 and not (facts.get("clips_done") or facts.get("pages_done")):
-        return [
-            "neither clips_done nor pages_done is true after video_generation -- "
-            "the deliverable lane never closed"
-        ]
+    if target_phase == 6:
+        # Every lane the active scopes ship must have closed, not just one of
+        # them. The old `clips_done or pages_done` disagreed with the Studio's
+        # _deliverable_done for a comic+trailer mix: the worker bridge renders
+        # clips and pages as separate children, so a successful clip render plus
+        # a failed page stamp left clips_done=True / pages_done=False, the OR
+        # passed, the job went `complete` -- and the ladder stayed at
+        # generating_video forever. That is precisely the successful-job /
+        # closed-gate wedge this contract exists to prevent, so it reuses the
+        # Studio's own predicate rather than approximating it.
+        renders_video, renders_comic = _project_deliverable_lanes(project_dir, graph)
+        if not _deliverable_done(
+            facts, renders_video=renders_video, renders_comic=renders_comic
+        ):
+            owed = []
+            if renders_video and not facts.get("clips_done"):
+                owed.append("clips_done")
+            if renders_comic and not facts.get("pages_done"):
+                owed.append("pages_done")
+            return [
+                f"{' and '.join(owed) or 'the deliverable lane'} still false after "
+                "video_generation -- a deliverable lane this project ships never "
+                "closed, so the video gate can never open"
+            ]
     return []
 
 

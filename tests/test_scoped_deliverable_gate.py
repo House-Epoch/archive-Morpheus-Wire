@@ -320,6 +320,77 @@ def test_comic_only_lane_counts_pages_not_clips_that_never_render(
     assert sub == {"kind": "pages", "done": 1, "expected": 2}
 
 
+def _on_disk(root: Path, graph: dict[str, Any]) -> Path:
+    """Persist the graph where load_graph_v5 reads it."""
+    graph = {**graph, "schema_version": 5}
+    (root / "graph").mkdir(parents=True, exist_ok=True)
+    (root / "graph" / "narrative_graph.v5.json").write_text(
+        json.dumps(graph), encoding="utf-8"
+    )
+    return root
+
+
+def test_worker_phase6_contract_requires_every_lane_the_project_ships(
+    tmp_path: Path,
+) -> None:
+    """The worker postcondition must match the Studio's gate, not approximate it.
+
+    It read `clips_done or pages_done`. The worker bridge renders clips and
+    pages as separate children, so a comic+trailer job whose clips succeeded and
+    whose page stamp failed satisfied the OR, went `complete`, and left the
+    ladder at generating_video forever -- the exact successful-job/closed-gate
+    wedge this contract exists to catch.
+    """
+    from workers.supabase_pipeline_worker import _gate_fact_success_contract_issues
+
+    root = _workspace(tmp_path, scopes=["trailer", "comic"])
+    graph = _rendered_graph("trailer", complete_clips=TRAILER_CUT)
+    # Clips closed, pages authored but never stamped.
+    graph["pages"] = [
+        {"page_id": "page_scene_1_01", "number": 1, "beat_ids": list(BEAT_IDS)}
+    ]
+    _on_disk(root, graph)
+
+    issues = _gate_fact_success_contract_issues(root, 6)
+    assert issues, "a comic+trailer job owing pages must not be allowed to complete"
+    assert "pages_done" in issues[0]
+    # The Studio agrees the lane is still open -- that is the point.
+    assert _status(root, graph)[0] == "generating_video"
+
+    # Both lanes closed: the contract passes and the ladder opens the gate.
+    graph["pages"] = [dict(RENDERED_PAGE)]
+    _on_disk(root, graph)
+    assert _gate_fact_success_contract_issues(root, 6) == []
+    assert _status(root, graph)[0] == "video_review"
+
+
+def test_worker_phase6_contract_does_not_demand_pages_from_a_trailer(
+    tmp_path: Path,
+) -> None:
+    # Guard the other direction: tightening the contract must not start failing
+    # single-lane projects, which never author pages at all.
+    from workers.supabase_pipeline_worker import _gate_fact_success_contract_issues
+
+    root = _workspace(tmp_path, scopes=["trailer"])
+    graph = _rendered_graph("trailer", complete_clips=TRAILER_CUT)
+    _on_disk(root, graph)
+
+    assert _gate_fact_success_contract_issues(root, 6) == []
+
+    # And an unrendered beat inside the cut is still caught.
+    short = _workspace(tmp_path / "short", scopes=["trailer"])
+    _on_disk(short, _rendered_graph("trailer", complete_clips=TRAILER_CUT[:2]))
+    issues = _gate_fact_success_contract_issues(short, 6)
+    assert issues and "clips_done" in issues[0]
+
+
+def test_worker_phase6_contract_ignores_non_graph_v5_projects(tmp_path: Path) -> None:
+    from workers.supabase_pipeline_worker import _gate_fact_success_contract_issues
+
+    root = _workspace(tmp_path, scopes=["trailer", "comic"])
+    assert _gate_fact_success_contract_issues(root, 6) == []
+
+
 def test_ensemble_renders_comic_derives_from_graph_scope_and_config() -> None:
     assert ensemble_renders_comic({"project": {"scope": "comic"}}, {}) is True
     assert ensemble_renders_comic({"project": {"scope": "film"}}, {}) is False
