@@ -84,12 +84,19 @@ _STAGE_ROUTE_KEYS: dict[str, str] = {
     "clips": "video_clip",
 }
 
-# The ceiling prices ONE pass of the lane's primary model at its rate-card
-# price -- no retry multiplier. Retries are not precharged: the ceiling is soft
-# by default (spend_ceiling_is_hard) and post-approval drift re-authorizes
-# against the real spend, so a retry is funded when it happens rather than
-# held against every project that never needs one. Pre-funding retries doubled
-# every quote and blocked gates on balances that covered the actual work.
+# One retry of the primary model, for IMAGE lanes only. Derived from the
+# primary rather than the fallback: a unit is cents, a re-render is ordinary,
+# and pre-funding one keeps a normal run from tripping drift re-authorization
+# mid-stage. Pricing off the fallback quoted 64 frames at $19.20 / 560 credits
+# for a $2.50 job.
+#
+# Video deliberately does NOT carry this. A clip is ~13x an image, so charging
+# every project for a retry most never make is what quoted a 40-beat trailer at
+# 1167 credits against a 641 balance and blocked its own video gate. Clips
+# price the duration actually requested (see _clip_seconds); the ceiling is
+# soft and post-approval drift re-authorizes against real spend, so a clip
+# retry is funded when it happens instead of held up front.
+_IMAGE_RETRY_HEADROOM = 2.0
 
 # Upper clamp on the seconds a single clip may request, mirroring the render
 # clamp in pipeline/ensemble/media_plan. Used as the per-clip fallback when a
@@ -118,10 +125,11 @@ def _rate_card_unit_max(stage: MediaStage) -> float | None:
     row = _rate_card_row(stage)
     if row is None:
         return None
-    unit = row.per_call_usd
     if row.unit == "second":
-        unit *= _WORST_CASE_CLIP_SECONDS
-    return round(unit, 6)
+        # Flat per-clip fallback for callers without a graph to measure. The
+        # real plan prices each clip's own duration and adds no retry headroom.
+        return round(row.per_call_usd * _WORST_CASE_CLIP_SECONDS, 6)
+    return round(row.per_call_usd * _IMAGE_RETRY_HEADROOM, 6)
 
 
 def _rate_card_row(stage: MediaStage) -> Any | None:
