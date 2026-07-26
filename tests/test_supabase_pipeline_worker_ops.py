@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import builtins
+import json
+import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -47,6 +50,98 @@ async def test_completed_project_listing_sync_uses_canonical_workspace_status(
 
     assert fields == {"status": "entity_review", "progress": 42}
     assert persistence.calls == [("project-a", fields)]
+
+
+def _write_direct_graph(project_dir: Path, *, scenes: int = 1) -> None:
+    """Minimal graph-v5 tree for a direct (Story Atom) project."""
+    graph_dir = project_dir / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "project": {"pipeline_engine": "ensemble_v0_2_1"},
+                "scenes": [
+                    {"scene_id": f"scene_{idx:03d}", "ordinal": idx}
+                    for idx in range(1, scenes + 1)
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.asyncio
+async def test_completed_listing_syncs_for_direct_project_without_manifest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A graph-v5 project has no project_manifest.json, and must still sync.
+
+    The manifest is a legacy REP-engine input. Requiring it here meant
+    _completed_project_listing_fields returned {} for every Story Atom project,
+    and since this is the only refresh of `user_projects` after a job
+    completes, atom_outline finished with a full graph while the listing row
+    stayed pinned at generating_assets/30% -- no scenes, no gate, no error, no
+    retry. Reproduced live on two fresh projects 2026-07-26.
+    """
+    _write_direct_graph(tmp_path)
+    assert not (tmp_path / "project_manifest.json").exists()
+
+    class FakePersistence:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict]] = []
+
+        async def update_user_project_listing_fields(self, project_id: str, fields: dict) -> None:
+            self.calls.append((project_id, fields))
+
+    monkeypatch.setattr(
+        worker,
+        "_status_from_phase_files",
+        lambda _project_dir, _manifest: ("skeleton_review", 20),
+    )
+    persistence = FakePersistence()
+
+    fields = await worker._sync_completed_project_listing(
+        persistence,
+        "project-direct",
+        tmp_path,
+    )
+
+    assert fields == {"status": "skeleton_review", "progress": 20}
+    assert persistence.calls == [("project-direct", fields)]
+
+
+def test_completed_listing_still_skips_an_empty_project_dir(tmp_path: Path) -> None:
+    """No manifest and no direct graph is genuinely nothing to report."""
+    assert worker._completed_project_listing_fields(tmp_path) == {}
+
+
+def test_direct_graph_detection_is_fail_safe(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A broken graph import must not take the completion path down with it."""
+    _write_direct_graph(tmp_path)
+    monkeypatch.delitem(sys.modules, "web.workspace_graph_v5", raising=False)
+    monkeypatch.setattr(
+        builtins,
+        "__import__",
+        _raising_import("web.workspace_graph_v5"),
+    )
+
+    assert worker._is_direct_graph_project(tmp_path) is False
+
+
+def _raising_import(target: str):
+    real_import = builtins.__import__
+
+    def _fake(name, *args, **kwargs):
+        if name == target:
+            raise ImportError(f"simulated broken import of {target}")
+        return real_import(name, *args, **kwargs)
+
+    return _fake
 
 
 def test_stderr_signature_normalizes_model_values_but_preserves_error_shape() -> None:

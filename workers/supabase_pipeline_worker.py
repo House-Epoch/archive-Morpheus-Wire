@@ -1533,10 +1533,39 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
     )
 
 
+def _is_direct_graph_project(project_dir: Path) -> bool:
+    """True for graph-v5 / Story Atom projects (the direct ensemble engine).
+
+    Lazy-imported and fail-safe: this only widens the listing-sync precondition,
+    so a broken import must fall back to the legacy manifest rule rather than
+    take the completion path down with it.
+    """
+    try:
+        from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
+
+        return bool(is_direct_graph(load_graph_v5(project_dir)))
+    except Exception:  # noqa: BLE001 - completion must never depend on the import
+        return False
+
+
 def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
     """Derive the Studio listing checkpoint from the completed project state."""
     manifest = _read_json_file(project_dir / "project_manifest.json")
-    if not manifest:
+    # The manifest is a LEGACY (REP-artifact engine) input. Direct graph-v5
+    # projects never write project_manifest.json, so this precondition silently
+    # returned {} for every Story Atom project -- and this function is the only
+    # thing that refreshes `user_projects` after a job completes. atom_outline
+    # went `complete` with a full 10-scene graph while the listing row stayed
+    # pinned at the concept-submit checkpoint (generating_assets / 30%)
+    # forever: no scenes on the Outline tab, no skeleton gate to approve, no
+    # error, and no retry affordance because the Studio still believed the job
+    # was running. Reproduced live on two fresh projects 2026-07-26, and it is
+    # the same shape as the four wedged `Interknotted` attempts.
+    #
+    # _status_from_phase_files already resolves graph-v5 through the gate
+    # ladder and only consults `manifest` on the legacy branch, so passing an
+    # empty dict for a direct project is correct rather than merely tolerated.
+    if not manifest and not _is_direct_graph_project(project_dir):
         return {}
     try:
         status, progress = _status_from_phase_files(project_dir, manifest)
