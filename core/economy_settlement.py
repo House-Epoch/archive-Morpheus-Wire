@@ -4,6 +4,7 @@ Called by the worker on job terminal status (success, failure, cancel).
 """
 from __future__ import annotations
 
+import inspect
 import logging
 from typing import Any
 
@@ -16,6 +17,24 @@ from core.economy import (
 from core.financials import job_credits_billed, settle_credits_for_units
 
 logger = logging.getLogger("core.economy_settlement")
+
+
+def _accepts_since(method: Any) -> bool:
+    """Whether *method* takes the settlement window's ``since`` parameter.
+
+    Asked up front instead of catching ``TypeError`` from the call itself. A
+    ``TypeError`` raised *inside* one of these cost readers is indistinguishable
+    from a missing-parameter signature error at the call site, and the recovery
+    for the latter -- retry without ``since`` -- reintroduces the unbounded read
+    that re-bills every prior run of the same stage. That is precisely the
+    overbilling this window exists to prevent, so it must never be reachable by
+    accident. Inspecting the signature keeps genuine internal errors on the
+    error path where they belong.
+    """
+    try:
+        return "since" in inspect.signature(method).parameters
+    except (TypeError, ValueError):  # builtins / C-implemented callables
+        return False
 
 
 async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | None:
@@ -48,10 +67,24 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
     # defensively so a legacy fractional row can't reintroduce float drift into
     # the refund/overage arithmetic below.
     held_credits = int(hold.get("hold_credits") or 0)
+    # Only usage recorded from this hold onward belongs to this run. Holds are
+    # keyed "{project_id}:{job_key}" and job_key is a stable per-phase string,
+    # so an unbounded read matched every previous run of the same stage and
+    # re-billed all of them -- "regenerate frames" charged for run 1 again on
+    # run 2, and again on run 3, compounding. Missing created_at falls back to
+    # the old unbounded behaviour rather than silently billing nothing.
+    settle_since = str(hold.get("created_at") or "").strip() or None
 
+    _loss_kwargs = (
+        {"since": settle_since}
+        if _accepts_since(persistence.sum_job_loss_cost)
+        else {}
+    )
     try:
-        platform_loss_usd = await persistence.sum_job_loss_cost(pipeline_job_id)
-    except Exception as exc:  # pragma: no cover - best-effort loss accounting
+        platform_loss_usd = await persistence.sum_job_loss_cost(
+            pipeline_job_id, **_loss_kwargs
+        )
+    except Exception as exc:  # noqa: BLE001 - best-effort loss accounting
         logger.debug("settle_job_loss_sum_failed hold=%s err=%s", hold_id, exc)
         platform_loss_usd = 0.0
 
@@ -62,14 +95,28 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
     # cost if an older persistence build is in play.
     unit_costs: list[float] | None = None
     if hasattr(persistence, "list_job_unit_costs"):
+        _unit_kwargs = (
+            {"since": settle_since}
+            if _accepts_since(persistence.list_job_unit_costs)
+            else {}
+        )
         try:
-            unit_costs = await persistence.list_job_unit_costs(pipeline_job_id)
-        except Exception as exc:  # pragma: no cover - defensive
+            unit_costs = await persistence.list_job_unit_costs(
+                pipeline_job_id, **_unit_kwargs
+            )
+        except Exception as exc:  # noqa: BLE001 - defensive
             logger.warning("settle_job_unit_costs_failed hold=%s err=%s", hold_id, exc)
             unit_costs = None
 
     if unit_costs is None:
-        actual_base_cost = await persistence.sum_job_cost(pipeline_job_id)
+        _sum_kwargs = (
+            {"since": settle_since}
+            if _accepts_since(persistence.sum_job_cost)
+            else {}
+        )
+        # Deliberately NOT wrapped: this is the figure the wallet is charged
+        # against. A failure here must abort settlement, not silently bill zero.
+        actual_base_cost = await persistence.sum_job_cost(pipeline_job_id, **_sum_kwargs)
         actual_credits = job_credits_billed(actual_base_cost) if actual_base_cost > 0 else 0
     else:
         actual_base_cost = float(

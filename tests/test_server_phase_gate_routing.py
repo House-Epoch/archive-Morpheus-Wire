@@ -59,7 +59,8 @@ def test_routing_delegates_to_the_graph_v5_ladder(tmp_path, monkeypatch) -> None
     monkeypatch.setattr(gates, "load_graph_v5", lambda _dir: {"schema_version": 5})
     monkeypatch.setattr(
         "web.workspace_progress_v5.ensemble_next_operation",
-        lambda _graph, _approvals, renders_video=True: ("reference_build", 4),
+        lambda _graph, _approvals, renders_video=True, renders_comic=False,
+        project_dir=None: ("reference_build", 4),
     )
 
     assert server._next_pipeline_target(_manifest("pending"), {}) == ("reference_build", 4)

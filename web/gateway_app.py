@@ -2197,6 +2197,7 @@ async def startup_event() -> None:
     # Supabase Broadcast channel. The RPC locks and marks each row atomically;
     # this loop only selects IDs and retries dependency outages.
     try:
+        from persistence import get_persistence_bundle
         from persistence.outbox_publisher import outbox_publisher_loop
 
         bundle = get_persistence_bundle(http_client)

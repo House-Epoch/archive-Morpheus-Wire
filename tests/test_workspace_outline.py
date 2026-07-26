@@ -13,10 +13,11 @@ def test_workspace_api_reexports_outline_helpers_for_compatibility():
         "_graph_outline_frames_by_beat",
         "_legacy_outline_beat_lines",
         "_location_name_map_from_bible",
-        "_manifest_field_refs",
-        "_manifest_field_value",
-        "_manifest_outline_frames",
-        "_manifest_outline_items",
+        # The four _manifest_* helpers that used to sit here were deleted along
+        # with the manifest-only outline path in acac615 ("Align creation
+        # pipeline to Morpheuswire.io northstar"), which dropped them from
+        # workspace_api's re-export block. They exist nowhere in the tree now,
+        # so asserting a re-export of them only tested this list against itself.
         "_merge_outline_main_fields",
         "_outline_block_after_tag",
         "_outline_bool",

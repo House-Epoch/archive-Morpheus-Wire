@@ -1022,14 +1022,76 @@ async def bridge_delete_project(
     try:
         project_dir: Path | None = await deps.resolve_authorized_project_dir(owner_user_id, project_id)
     except HTTPException as exc:
-        if exc.status_code == 404:
-            project_dir = None
-        else:
+        if exc.status_code != 404:
             raise
+        # resolve_authorized_project_dir raises 404 for BOTH "no user_projects
+        # row exists at all" (a ghost this caller may clean up) and "the row
+        # belongs to somebody else". Treating them alike let any authenticated
+        # caller run the cascade against another tenant's project: every table
+        # below is filtered on project_id only, the storage prefixes include a
+        # bare `{project_id}/`, and the writes go out under the service-role
+        # key, so RLS never sees them. The victim kept their user_projects row
+        # and so kept seeing the project -- with every artifact gone.
+        #
+        # Prove the project is genuinely unowned before cascading.
+        if not await _project_is_unowned_by_others(owner_user_id, project_id, deps=deps):
+            raise HTTPException(status_code=404, detail="Project not found.")
+        project_dir = None
     return {
         "deleted": project_id,
         **await cascade_delete_project_state(owner_user_id, project_id, project_dir, deps=deps),
     }
+
+
+async def _project_is_unowned_by_others(
+    owner_user_id: str,
+    project_id: str,
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> bool:
+    """True only when no other account owns ``project_id``.
+
+    Fails CLOSED: any lookup error returns False, because the cost of a wrong
+    "yes" is another tenant's project being destroyed irreversibly, while the
+    cost of a wrong "no" is a ghost row surviving until the super-admin sweep.
+    """
+    if not project_id:
+        return False
+    for table, owner_column in (
+        ("user_projects", "owner_user_id"),
+        ("morpheuswire_projects", "owner_user_id"),
+    ):
+        try:
+            rows = await deps.supabase_rest_select(
+                table,
+                {
+                    "select": f"id,{owner_column}",
+                    "id": f"eq.{project_id}",
+                    "limit": "50",
+                },
+            )
+        except Exception as exc:
+            deps.gateway_log(
+                logging.WARNING,
+                "delete_project_ownership_probe_failed",
+                owner_user_id=owner_user_id,
+                project_id=project_id,
+                table=table,
+                error=str(exc)[:200],
+            )
+            return False
+        for row in rows or []:
+            row_owner = str((row or {}).get(owner_column) or "").strip()
+            if row_owner and row_owner != owner_user_id:
+                deps.gateway_log(
+                    logging.WARNING,
+                    "delete_project_cross_tenant_blocked",
+                    owner_user_id=owner_user_id,
+                    project_id=project_id,
+                    table=table,
+                )
+                return False
+    return True
 
 
 async def bridge_cleanup_orphan_projects(

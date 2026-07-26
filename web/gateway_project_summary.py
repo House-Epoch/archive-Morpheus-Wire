@@ -175,7 +175,11 @@ def derive_workflow_status(
 
     # Direct v0.2.1 ensemble projects derive workflow status from the
     # graph-v5 gate ladder + native artifact fields.
-    from web.workspace_progress_v5 import ensemble_phase_status, ensemble_renders_video
+    from web.workspace_progress_v5 import (
+        ensemble_phase_status,
+        ensemble_renders_comic,
+        ensemble_renders_video,
+    )
 
     graph_v5 = load_graph_v5(project_dir)
     v5_status = ensemble_phase_status(
@@ -183,6 +187,8 @@ def derive_workflow_status(
         approvals,
         concept_submitted=has_submitted_concept,
         renders_video=ensemble_renders_video(graph_v5, onboarding_cfg),
+        renders_comic=ensemble_renders_comic(graph_v5, onboarding_cfg),
+        project_dir=project_dir,
     )
     if v5_status is not None:
         return {"status": v5_status[0], "progress": v5_status[1]}
