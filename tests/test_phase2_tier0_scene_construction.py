@@ -195,12 +195,18 @@ def test_tier0_registry_maps_cast_to_distinct_colors(tmp_path: Path) -> None:
 
 
 def test_tier0_required_native_rejects_garbage_instead_of_inventing_room(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch
 ) -> None:
     class _GarbageLLM:
         async def generate_json(self, **kwargs):
             return {"unexpected": "shape"}
 
+    # The refusal only exists when native3d is required, which is NOT the
+    # shipped default (Dockerfile sets MORPHEUSWIRE_NATIVE3D_REQUIRED=0). This
+    # used to read the ambient env and so only passed because CI pinned it to
+    # 1 -- the mirror image of test_tier0_explicit_degraded_mode below, which
+    # has always set it to 0 explicitly.
+    monkeypatch.setenv("MORPHEUSWIRE_NATIVE3D_REQUIRED", "1")
     with pytest.raises(RuntimeError, match="will not substitute a heuristic room"):
         _run(_spawn(), tmp_path, _GarbageLLM())
     # Stubs kicked in for both agents — the run stays alive.

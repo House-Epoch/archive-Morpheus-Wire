@@ -281,6 +281,11 @@ def test_persisted_native_act_precedes_and_survives_prompt_materialization(
 
     monkeypatch.setenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", "full")
     monkeypatch.setenv("MORPHEUSWIRE_NATIVE3D_REQUIRED", "1")
+    # The native handoff also needs the spatial path itself switched on. These
+    # two were the half of the declaration that was missing, so the test only
+    # passed under CI's spatial-on job -- never in the shipped configuration.
+    monkeypatch.setenv("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
+    monkeypatch.setenv("MORPHEUSWIRE_SPATIAL_BACKEND", "native3d")
     project_dir = tmp_path / "persisted_native_handoff"
     project_dir.mkdir(parents=True)
     _write_tagged_variants(project_dir)
