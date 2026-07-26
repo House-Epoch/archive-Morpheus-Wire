@@ -84,15 +84,18 @@ _STAGE_ROUTE_KEYS: dict[str, str] = {
     "clips": "video_clip",
 }
 
-# One full retry of the lane's normal model. Deliberately derived from the
-# PRIMARY model, not the fallback: the ceiling is soft by default
-# (spend_ceiling_is_hard) and post-approval drift re-authorizes rather than
-# stranding the project, so it does not need to pre-fund the pathological
-# case of every unit falling back AND retrying. Pricing off the fallback
-# quoted 64 frames at $19.20 / 560 credits for a $2.50 job.
-_WORST_CASE_RETRY_HEADROOM = 2.0
+# The ceiling prices ONE pass of the lane's primary model at its rate-card
+# price -- no retry multiplier. Retries are not precharged: the ceiling is soft
+# by default (spend_ceiling_is_hard) and post-approval drift re-authorizes
+# against the real spend, so a retry is funded when it happens rather than
+# held against every project that never needs one. Pre-funding retries doubled
+# every quote and blocked gates on balances that covered the actual work.
 
-# Seconds of video a single clip may bill at the per-second rate.
+# Upper clamp on the seconds a single clip may request, mirroring the render
+# clamp in pipeline/ensemble/media_plan. Used as the per-clip fallback when a
+# beat carries no usable duration_target -- NOT as a flat assumption for every
+# clip, which is what quoted a 40-beat trailer of 5s clips at twice its real
+# ceiling (see _clip_seconds).
 _WORST_CASE_CLIP_SECONDS = 10.0
 
 
@@ -112,6 +115,17 @@ def _rate_card_unit_max(stage: MediaStage) -> float | None:
     the preflight hold, so when settlement had no recorded cost to settle
     against, the inflated hold is what stuck.
     """
+    row = _rate_card_row(stage)
+    if row is None:
+        return None
+    unit = row.per_call_usd
+    if row.unit == "second":
+        unit *= _WORST_CASE_CLIP_SECONDS
+    return round(unit, 6)
+
+
+def _rate_card_row(stage: MediaStage) -> Any | None:
+    """Rate-card row for the primary model the stage's route renders through."""
     try:
         from core.usage_tracking import FALLBACK_PRICING, normalize_pricing_model
         from pipeline.handlers.models import MODEL_ROUTES
@@ -119,19 +133,41 @@ def _rate_card_unit_max(stage: MediaStage) -> float | None:
         return None
 
     route = MODEL_ROUTES.get(_STAGE_ROUTE_KEYS.get(stage, ""))
-    if route is None:
-        return None
-
-    if not route.primary:
+    if route is None or not route.primary:
         return None
     normalized = normalize_pricing_model("replicate", route.primary)
     row = FALLBACK_PRICING.get(("replicate", normalized))
     if row is None or row.per_call_usd <= 0:
         return None
-    unit = row.per_call_usd
-    if row.unit == "second":
-        unit *= _WORST_CASE_CLIP_SECONDS
-    return round(unit * _WORST_CASE_RETRY_HEADROOM, 6)
+    return row
+
+
+def _clip_second_price() -> float | None:
+    """Rate-card USD per second of rendered clip.
+
+    ``None`` when the clip route is not billed per second, which sends the
+    caller back to the flat per-clip ceiling.
+    """
+    row = _rate_card_row("clips")
+    if row is None or row.unit != "second":
+        return None
+    return row.per_call_usd
+
+
+def _clip_seconds(beat: Any) -> float:
+    """Seconds this beat's clip will actually request.
+
+    Mirrors the render clamp in ``pipeline.ensemble.media_plan`` so the ceiling
+    prices the duration the runtime asks for. A beat with no usable target
+    falls back to the full clamp.
+    """
+    try:
+        target = float(getattr(beat, "duration_target", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return _WORST_CASE_CLIP_SECONDS
+    if target <= 0:
+        return _WORST_CASE_CLIP_SECONDS
+    return max(1.0, min(_WORST_CASE_CLIP_SECONDS, target))
 
 
 def _price(stage: MediaStage) -> float:
@@ -429,6 +465,21 @@ def build_spend_plan(
     if not items:
         raise SpendAuthorizationError(f"{stage} plan has no payable items")
     unit = _price(stage)
+    estimated = round(unit * len(items), 6)
+    if stage == "clips" and not os.getenv("MORPHEUSWIRE_CLIPS_WORST_CASE_USD"):
+        # Price each clip at the duration it will actually request instead of
+        # assuming every one runs the full 1-10s clamp. Live 2026-07-25: a
+        # 40-beat trailer whose clips are all 5s quoted 40 x 10s = 1167 credits
+        # against a 641 balance and blocked its own video gate.
+        per_second = _clip_second_price()
+        if per_second is not None:
+            seconds_by_beat = {beat.beat_id: _clip_seconds(beat) for beat in graph.beats}
+            durations = [
+                seconds_by_beat.get(item.split(":", 1)[-1], _WORST_CASE_CLIP_SECONDS)
+                for item in items
+            ]
+            unit = round(per_second * max(durations), 6)
+            estimated = round(per_second * sum(durations), 6)
     # Pages ride the frame handler chain, so they share the image bucket.
     image_stage = stage in {"references", "frames", "pages"}
     env_model = str(
@@ -452,7 +503,7 @@ def build_spend_plan(
         "provider": provider,
         "model": model,
         "unitMaxUsd": unit,
-        "estimatedMaxUsd": round(unit * len(items), 6),
+        "estimatedMaxUsd": estimated,
     }
     plan_hash = hashlib.sha256(
         json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode("utf-8")
