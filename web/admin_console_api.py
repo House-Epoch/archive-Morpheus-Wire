@@ -3563,6 +3563,12 @@ async def agent_query(
         grant_now = datetime.now(timezone.utc)
 
         def _grant_expired(raw: Any) -> bool:
+            """Whether an access_grant's ``expires_at`` is in the past.
+
+            Empty or unparseable stamps read as non-expiring: a formatting
+            quirk must not silently revoke someone's access. Naive stamps are
+            assumed UTC, matching how the column is written.
+            """
             text = str(raw or "").strip()
             if not text:
                 return False
