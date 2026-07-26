@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi import HTTPException
 
 from web.routes import gateway_bridge_projects
@@ -546,6 +547,81 @@ def test_bridge_delete_project_cascades_when_project_row_missing(tmp_path: Path)
     assert result["user_projects_deleted"] is True
     assert calls["runtime_stops"] == ["project_1"]
     assert calls["deleted_user_rows"] == [("owner_1", "project_1")]
+
+
+def test_bridge_delete_project_refuses_another_owners_project(tmp_path: Path) -> None:
+    """A 404 from the authorization probe must not be read as 'safe to wipe'.
+
+    resolve_authorized_project_dir raises 404 both for a ghost row and for a
+    project owned by somebody else. The cascade filters every table on
+    project_id alone and writes with the service-role key, so treating the two
+    alike let any authenticated caller destroy another tenant's project while
+    that tenant kept their user_projects row -- and so kept seeing the project,
+    emptied.
+    """
+    calls: dict[str, Any] = {}
+
+    async def resolve_authorized_project_dir(_owner_user_id: str, _project_id: str):
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    async def supabase_rest_select(table: str, params: dict[str, Any], *_args, **_kwargs):
+        calls.setdefault("selects", []).append((table, params))
+        if table == "user_projects":
+            return [{"id": "victim_project", "owner_user_id": "someone_else"}]
+        return []
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        supabase_rest_select=supabase_rest_select,
+    )
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(
+            gateway_bridge_projects.bridge_delete_project(
+                "victim_project",
+                object(),
+                deps=deps,
+            )
+        )
+
+    # 404, not 403: the caller must not learn the project exists.
+    assert excinfo.value.status_code == 404
+    # Nothing destructive may have run.
+    assert calls.get("runtime_stops") is None
+    assert calls.get("deleted_user_rows") is None
+    assert calls.get("writes") is None
+
+
+def test_bridge_delete_project_refuses_when_ownership_probe_errors(tmp_path: Path) -> None:
+    """The probe fails closed -- a Supabase blip must not authorize a wipe."""
+    calls: dict[str, Any] = {}
+
+    async def resolve_authorized_project_dir(_owner_user_id: str, _project_id: str):
+        raise HTTPException(status_code=404, detail="Project not found.")
+
+    async def supabase_rest_select(*_args, **_kwargs):
+        raise RuntimeError("supabase unavailable")
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        resolve_authorized_project_dir=resolve_authorized_project_dir,
+        supabase_rest_select=supabase_rest_select,
+    )
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(
+            gateway_bridge_projects.bridge_delete_project(
+                "project_1",
+                object(),
+                deps=deps,
+            )
+        )
+
+    assert excinfo.value.status_code == 404
+    assert calls.get("deleted_user_rows") is None
 
 
 def test_cascade_delete_project_state_recursively_deletes_storage_objects(tmp_path: Path) -> None:

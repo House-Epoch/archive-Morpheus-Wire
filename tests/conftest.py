@@ -36,6 +36,38 @@ if not _ALLOW_NETWORK:
     ):
         os.environ.pop(_credential_key, None)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+else:
+    # MORPHEUSWIRE_ALLOW_NETWORK_TESTS=1 hands the suite whatever credentials
+    # are in the environment -- and in a deploy shell or CI runner those are
+    # the PRODUCTION service-role keys, which bypass RLS entirely. Several
+    # tests upsert fixture rows keyed on stable ids (`project`, `blue_door_001`)
+    # with on_conflict=id, so an opted-in run silently writes fixture data into
+    # the live database and storage, and would overwrite a real project whose
+    # id ever collided.
+    #
+    # Opting in to network access must not also mean opting in to production.
+    # Require a second, deliberate acknowledgement naming the target, so
+    # reaching live data is always an explicit act rather than a side effect of
+    # enabling integration tests.
+    _SUPABASE_TARGET = (os.getenv("SUPABASE_URL") or "").strip()
+    _TEST_TARGET_OK = (os.getenv("MORPHEUSWIRE_TEST_SUPABASE_URL") or "").strip()
+    if _SUPABASE_TARGET and _SUPABASE_TARGET != _TEST_TARGET_OK:
+        raise pytest.UsageError(
+            "Refusing to run the suite against "
+            f"{_SUPABASE_TARGET!r} with MORPHEUSWIRE_ALLOW_NETWORK_TESTS enabled.\n"
+            "\n"
+            "Tests upsert fixture rows (on_conflict=id) and write storage "
+            "objects. With a service-role key these bypass RLS and land in "
+            "whatever project SUPABASE_URL names -- production included.\n"
+            "\n"
+            "To run live tests, point SUPABASE_URL at a throwaway project and "
+            "echo it back to confirm the target is not production:\n"
+            "    export MORPHEUSWIRE_TEST_SUPABASE_URL=\"$SUPABASE_URL\"\n"
+            "\n"
+            "To run the offline suite instead, unset "
+            "MORPHEUSWIRE_ALLOW_NETWORK_TESTS (credentials are then stripped "
+            "automatically)."
+        )
 
 
 @pytest.fixture(autouse=True)
