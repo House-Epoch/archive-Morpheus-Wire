@@ -12,14 +12,15 @@ settled at 64 credits. The inflated ceiling also sets the preflight hold, so
 where settlement had no recorded cost to settle against, the inflated hold is
 what stuck.
 
-Two further corrections, both from live gates that blocked themselves:
+Retry headroom is asymmetric on purpose. Image lanes carry one retry: a unit
+is cents and a re-render is ordinary, so pre-funding one keeps a normal run
+from tripping drift re-authorization mid-stage. Video does not: a clip is ~13x
+an image, and charging every project for a retry most never make is what
+quoted a 40-beat trailer at 1167 credits against a 641 balance and blocked its
+own video gate.
 
-* Retries are NOT precharged. The ceiling prices one pass of the primary
-  model. The ceiling is soft and post-approval drift re-authorizes against
-  real spend, so a retry is funded when it happens instead of held against
-  every project that never needs one.
-* Per-second lanes price the duration the runtime will actually request, not
-  the top of the 1-10s render clamp.
+Per-second lanes also price the duration the runtime will actually request
+rather than the top of the 1-10s render clamp.
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ import pytest
 from core.financials import BASE_MARKUP, USD_PER_CREDIT_PAYG
 from core.usage_tracking import FALLBACK_PRICING
 from pipeline.ensemble.spend import (
+    _IMAGE_RETRY_HEADROOM,
     _STAGE_ROUTE_KEYS,
     _WORST_CASE_CLIP_SECONDS,
     SpendAuthorizationError,
@@ -53,7 +55,7 @@ def test_ceiling_is_derived_from_the_stage_model(stage):
     row = FALLBACK_PRICING[("replicate", route.primary)]
     if row.unit == "second":
         pytest.skip("per-second lanes scale by clip duration, covered separately")
-    assert _price(stage) == pytest.approx(row.per_call_usd)
+    assert _price(stage) == pytest.approx(row.per_call_usd * _IMAGE_RETRY_HEADROOM)
 
 
 @pytest.mark.parametrize("stage", sorted(_STAGE_ROUTE_KEYS))
@@ -62,30 +64,28 @@ def test_ceiling_is_no_longer_the_retired_constant(stage):
 
 
 def test_image_stages_price_off_nano_banana_2_lite():
-    """One pass of the $0.039 primary, no retry multiplier."""
+    """$0.039 primary x one retry = $0.078/unit."""
     for stage in ("references", "frames", "pages"):
-        assert _price(stage) == pytest.approx(0.039)
+        assert _price(stage) == pytest.approx(0.078)
 
 
-def test_retries_are_not_precharged():
-    """The ceiling is one pass of the primary model, full stop.
+def test_the_sixty_four_frame_comic_holds_one_retry_per_frame():
+    """The comic frame pass sits at $4.99, deliberately.
 
-    It briefly carried a 2x retry multiplier. That doubled every quote and
-    charged every project for a retry most never make; drift re-authorization
-    already funds the ones that do.
+    Twice the $2.496 the run actually costs: one re-render per frame is
+    ordinary, and funding it up front keeps a normal run from tripping drift
+    re-authorization partway through the stage.
     """
-    for stage in ("references", "frames", "pages"):
-        row = FALLBACK_PRICING[("replicate", MODEL_ROUTES[_STAGE_ROUTE_KEYS[stage]].primary)]
-        assert _price(stage) == pytest.approx(row.per_call_usd)
-
-
-def test_the_sixty_four_frame_comic_no_longer_quotes_1400_credits():
-    """The exact run that surfaced this."""
     frames = 64
-    credits = _credits(frames * _price("frames"))
+    quote_usd = frames * _price("frames")
+    assert quote_usd == pytest.approx(4.992)
 
+    measured_actual = 2.496
+    assert quote_usd == pytest.approx(measured_actual * 2)
+
+    # Still a fraction of the retired flat constant that started this.
     assert _credits(frames * 0.75) == 1400
-    assert credits < 100
+    assert _credits(quote_usd) < 200
 
 
 def test_clip_seconds_track_the_beat_not_the_clamp():
@@ -105,12 +105,20 @@ def test_clip_seconds_track_the_beat_not_the_clamp():
     assert _clip_seconds(_Beat("nonsense")) == _WORST_CASE_CLIP_SECONDS
 
 
+def test_clips_do_not_precharge_a_retry():
+    """Unlike image lanes, the clip ceiling is one pass at the requested length."""
+    per_second = _clip_second_price()
+    row = FALLBACK_PRICING[("replicate", MODEL_ROUTES[_STAGE_ROUTE_KEYS["clips"]].primary)]
+    assert per_second == pytest.approx(row.per_call_usd)
+    assert per_second == pytest.approx(_price("clips") / _WORST_CASE_CLIP_SECONDS)
+
+
 def test_the_forty_beat_trailer_no_longer_blocks_its_own_video_gate():
     """Live 2026-07-25: 40 clips, all 5s, quoted 1167 CR against a 641 balance.
 
     That quote assumed every clip ran the full 10s clamp AND retried once.
-    Both assumptions were wrong; the clips are 5s and retries are not
-    precharged.
+    Both were wrong: the clips are 5s, and a clip retry is funded by drift
+    re-authorization when it happens rather than held against every project.
     """
     per_second = _clip_second_price()
     assert per_second is not None, "the clip lane is billed per second"
