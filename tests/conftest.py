@@ -49,9 +49,38 @@ else:
     # Require a second, deliberate acknowledgement naming the target, so
     # reaching live data is always an explicit act rather than a side effect of
     # enabling integration tests.
+    #
+    # Resolve dotenv HERE, before validating, and claim the loaded flag. Both
+    # halves matter:
+    #
+    #   * web/gateway_app.py:30-33 (and sidecar_app.py, pipeline/ensemble/cli.py)
+    #     run `load_dotenv(".env")` then `load_dotenv(".env.local", override=True)`
+    #     guarded only on MORPHEUSWIRE_DOTENV_LOADED. The offline branch above
+    #     claims that flag; this branch did not. So importing any of those
+    #     modules mid-run could rewrite SUPABASE_URL *after* the check and land
+    #     the suite on an unacknowledged target -- exactly the writes this guard
+    #     exists to stop.
+    #   * With SUPABASE_URL absent from the shell, the old condition's leading
+    #     `_SUPABASE_TARGET and ...` short-circuited to False and allowed the
+    #     run, so dotenv could then supply a production URL unchallenged.
+    #
+    # Validating the post-dotenv environment and then claiming the flag makes
+    # the checked value the final one for the whole session.
+    from dotenv import load_dotenv as _load_dotenv
+
+    _REPO_ROOT_FOR_ENV = Path(__file__).resolve().parents[1]
+    if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+        _load_dotenv(_REPO_ROOT_FOR_ENV / ".env")
+        _load_dotenv(_REPO_ROOT_FOR_ENV / ".env.local", override=True)
+        os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
     _SUPABASE_TARGET = (os.getenv("SUPABASE_URL") or "").strip()
     _TEST_TARGET_OK = (os.getenv("MORPHEUSWIRE_TEST_SUPABASE_URL") or "").strip()
-    if _SUPABASE_TARGET and _SUPABASE_TARGET != _TEST_TARGET_OK:
+    # Both empty is genuinely safe now: the flag is claimed, so no later import
+    # can introduce a target, and with no SUPABASE_URL there is nothing to write
+    # to. Anything else -- a target with no acknowledgement, an acknowledgement
+    # with no target, or a mismatch -- refuses.
+    if (_SUPABASE_TARGET or _TEST_TARGET_OK) and _SUPABASE_TARGET != _TEST_TARGET_OK:
         raise pytest.UsageError(
             "Refusing to run the suite against "
             f"{_SUPABASE_TARGET!r} with MORPHEUSWIRE_ALLOW_NETWORK_TESTS enabled.\n"

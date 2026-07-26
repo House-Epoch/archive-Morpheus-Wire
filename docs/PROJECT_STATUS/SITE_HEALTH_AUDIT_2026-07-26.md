@@ -14,9 +14,9 @@ here is a guess.
 
 The single most important finding is not a bug. It is this:
 
-> **Not one of the last 30 CI workflow runs went green. There has been no
-> passing build on `main` in the entire visible history.** `main` auto-deploys
-> to Railway.
+> **Not one of the last 30 CI workflow runs went green** — the whole window
+> queried, across `main`, `dev` and feature branches. `main` auto-deploys to
+> Railway.
 
 Individual jobs inside those runs did pass — the E2E smoke job, and the frontend
 job once its lint blocker is removed. The point is the *run* conclusion: that is
@@ -262,8 +262,10 @@ this branch by adding the standard `^_` ignore patterns.
 **With that one line in place, every step the frontend gate configures passes
 locally:** lint clean, `tsc -b` clean, 49/49 unit tests, production build
 succeeds. Nothing further was blocking the configured gate — which is a narrower
-claim than the frontend being problem-free. Those four checks are all CI runs,
-and §3.6 covers how little of the app the 49 tests actually reach.
+claim than the frontend being problem-free. Those were local runs of the four
+steps the gate configures, not hosted CI results, and §3.6 covers how little of
+the app the 49 tests actually reach. (Hosted CI has since confirmed the frontend
+and E2E jobs green on this branch.)
 
 ### 2.4 The backend linter is documented as enforced, but is not
 
@@ -413,7 +415,8 @@ references at the document that is real, or write the contract that was only
 ever assumed — but stop citing a file that never existed.
 
 Two consequences. First, `test_ensemble_prompt_spec.py` fails with
-`FileNotFoundError` and can never pass — 2 of your 40 failures, permanently. It
+`FileNotFoundError` and can never pass — 2 of the 40 baseline failures,
+permanently. It
 is a *contract test*: it verifies your render templates match the spec verbatim,
 so right now nothing is checking that your prompts match their specification.
 
@@ -454,7 +457,11 @@ they are only ~83 findings total — a very achievable cleanup.
 
 ## Part 4 — What to do, in order
 
-### Applied in this branch
+### Applied in this branch — the audit's own findings
+
+These are the fixes that came out of the audit above. The branch also carries
+work that came out of *reviewing* the audit, which outranks all of it and is
+listed separately below.
 
 1. **`web/gateway_app.py`** — import `get_persistence_bundle`. The staff outbox
    publisher can now actually start.
@@ -468,14 +475,53 @@ they are only ~83 findings total — a very achievable cleanup.
    convention. **This unblocks the entire frontend CI gate.**
 
 Verified locally: eslint clean, `tsc -b` clean, 49/49 unit tests, build
-succeeds, and the backend suite is unchanged at 40 pre-existing failures — these
-edits fix defects without moving the test needle, which is expected since none of
-the four had a test covering them.
+succeeds. The backend suite did not move for these five edits — expected, since
+none of the four defects had a test covering it. At that point the branch still
+stood at the 40-failure `main` baseline.
+
+### Also applied in this branch — found by reviewing the audit
+
+Independent review of the work above surfaced defects that outrank everything in
+Parts 1–3. They are described in the pull request rather than repeated here:
+
+- **Cross-tenant project deletion.** Any authenticated user could destroy any
+  other user's project; the ownership 404 was being read as "safe to wipe".
+  Now fails closed, with two regression tests.
+- **`project-assets` readable across tenants.** A 2026-04-14 policy granted the
+  whole bucket to every access role and was OR-ed with the scoped one added in
+  May, so the scoped policy never took effect. Dropped in migration
+  `20260726080000`.
+- **Stranded credit holds.** `economy_hold_id` was not preserved across payload
+  replacement, so every rolling deploy that interrupted a job left the hold
+  `held` and the re-run's spend unsettled.
+- **Re-runs re-billing prior runs.** Settlement resolved usage by
+  `(project_id, run_id)` with no time bound, so settling run N summed runs
+  1..N — "regenerate frames" overcharged, compounding. Now bounded to the
+  settling hold's `created_at`, with regression tests on both sides of the
+  cutoff.
+- **The test suite could write to production.** The offline path already
+  stripped credentials; the network opt-in did not, and validated a target that
+  a later `load_dotenv(override=True)` could still change. A stray fixture
+  project was found in live Supabase and removed.
+
+**Current state: 25 backend failures, down from the 40-failure `main` baseline,
+zero regressions** — verified by running the full suite against a pristine
+`origin/main` worktree and diffing the failure lists, and since confirmed by
+hosted CI. Frontend and E2E green.
 
 ### P0 — get to a green build (do this before anything else)
 
-6. **Fix the CI submodule checkout** (§2.2, option A or B). ~6 failures.
-7. **Triage the remaining ~32 backend failures.** They split cleanly:
+6. ~~**Fix the CI submodule checkout**~~ — **done**, and neither option in §2.2
+   turned out to be needed. Those six tests stub `subprocess.run`, so they only
+   ever needed the vendor *probe* to pass, not vendor code to run. A stand-in
+   vendor tree restores the coverage in CI with no PAT secret. The one test that
+   genuinely reads a vendor schema skips with a reason.
+7. **Triage the backend failures.** 15 of the original 40 are resolved; the
+   remaining 25 split as below. Note that roughly a third sit in
+   spatial/location-grid code production bypasses entirely — `Dockerfile` ships
+   `MORPHEUSWIRE_PREFERRED_SPATIAL=0` while `ci.yml` sets `'1'`, so CI is
+   currently testing a configuration you do not deploy. Fix that env mismatch
+   before sizing this backlog; it is smaller in practice than 25 suggests.
    - *Additive drift* (likely "update the test"): `test_workspace_frame_context`,
      `test_workspace_frame_dialogue`, `test_workspace_direct_read_model` — the
      code emits new fields (`dialogueId`, `sublocation_id`, `performanceDirection`)
