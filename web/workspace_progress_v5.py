@@ -134,17 +134,23 @@ def _clip_selection_beat_ids(
     """
     if project_dir is None:
         return None
+    root = Path(project_dir)
+    # Cheapest discriminator first. This runs on every _graph_facts call, which
+    # is every status poll, and only a trailer project past phase 5 has a
+    # selection file at all -- so film, comic and every pre-phase-5 project skip
+    # the scope lookup below entirely instead of re-parsing onboarding_config on
+    # each poll (the callers have already read it once to derive their lane
+    # flags).
+    selection_path = root / "reports" / "scope_authoring.json"
+    if not selection_path.is_file():
+        return None
     from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
-    root = Path(project_dir)
     project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
     scopes = set(
         active_project_scopes(read_onboarding_config(root), str(project.get("scope") or ""))
     )
     if "trailer" not in scopes or "film" in scopes:
-        return None
-    selection_path = root / "reports" / "scope_authoring.json"
-    if not selection_path.is_file():
         return None
     try:
         authoring = json.loads(selection_path.read_text(encoding="utf-8"))

@@ -576,8 +576,15 @@ hosted CI. Frontend and E2E green.
 
 ## Part 5 — Production triage, second pass (26 July)
 
-Part 1 reasoned from the code. This part queried the live database directly, so
-every count below is a real row, not an inference.
+Part 1 reasoned from the code. This part queried the live database directly.
+
+Read the two kinds of statement below differently. **Every count, status and
+error message is a real row** — those are observations, and you can re-run the
+queries to confirm them. **The groupings are my analysis**: which projects count
+as "test fixtures", which failures are "stale" versus live, and the causes
+attributed in §5.3 are judgements drawn from those rows, and a few of them turn
+on knowing which projects you actually care about. Where a claim is a judgement
+rather than a row, it is worth your own sanity check.
 
 ### 5.1 The stall population, exactly
 

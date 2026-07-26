@@ -66,7 +66,10 @@ def test_image_sources_normalize_to_empty_text_not_a_decode_error():
     with tempfile.TemporaryDirectory() as tmp:
         for name, payload in (
             ("cover.png", png_magic),
+            # Both JPEG spellings, and one uppercased, since the guard compares
+            # against a lowercased suffix.
             ("still.JPG", b"\xff\xd8\xff\xe0" + b"\x00" * 16),
+            ("plate.jpeg", b"\xff\xd8\xff\xe0" + b"\x00" * 16),
             ("art.webp", b"RIFF\x00\x00\x00\x00WEBP"),
         ):
             path = _Path(tmp) / name
