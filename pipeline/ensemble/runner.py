@@ -120,6 +120,7 @@ from pipeline.storyatom.translate import (
 )
 from pipeline.source_normalization import (
     NormalizedSource,
+    is_text_source_document,
     persist_normalized_source,
     read_source_document_text,
 )
@@ -257,6 +258,34 @@ def _read_json(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"expected JSON object: {path}")
     return value
+
+
+def _declared_text_sources(config: dict[str, Any]) -> list[str]:
+    """Declared ``sourceFiles`` narrowed to readable narrative documents.
+
+    ``onboarding_config.json:sourceFiles`` is not a pure text-document list.
+    ``core.visual_references.apply_visual_references_to_onboarding`` appends
+    every operator-supplied visual-reference image to it (plus the generated
+    ``visual_references.md`` index), so a project onboarded with reference
+    images declares ``.png`` entries alongside its story documents.
+
+    Phase 0 used to hand each declaration straight to
+    :func:`read_source_document_text`, which fell through to a UTF-8 text read
+    and died on the PNG header with ``UnicodeDecodeError: ... byte 0x89 in
+    position 0`` -- before phase 1 ever ran.  The job exited 1, the project
+    stayed at ``generating_assets``, and every later phase stayed locked.
+
+    Both the freeze and the resume path narrow through here so the frozen set
+    and the declaration stay comparable.
+    """
+    declared = config.get("sourceFiles") or []
+    if not isinstance(declared, list):
+        return []
+    return [
+        Path(str(item)).as_posix()
+        for item in declared
+        if str(item).strip() and is_text_source_document(str(item))
+    ]
 
 
 def _migrate_checkpoint_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -440,8 +469,8 @@ class EnsemblePipeline:
             if isinstance(item, dict)
         }
         source_context: list[dict[str, str]] = []
-        for relative in self.config.get("sourceFiles") or []:
-            rel = Path(str(relative)).as_posix()
+        declared_text = _declared_text_sources(self.config)
+        for rel in declared_text:
             record = freeze_by_path.get(rel)
             if record is None:
                 raise RuntimeError(f"source is not in the frozen set: {rel}")
@@ -459,7 +488,7 @@ class EnsemblePipeline:
             source_context.append(
                 {"document_id": normalized.document_id, "name": normalized.name, "text": normalized.text}
             )
-        if set(freeze_by_path) != {Path(str(item)).as_posix() for item in self.config.get("sourceFiles") or []}:
+        if set(freeze_by_path) != set(declared_text):
             raise RuntimeError("frozen source set differs from onboarding declaration")
         self._source_context = source_context
         checkpoint = _migrate_checkpoint_payload(_read_json(self.graph_path))
@@ -514,9 +543,17 @@ class EnsemblePipeline:
         if not config_path.is_file():
             raise FileNotFoundError(f"missing onboarding config: {config_path}")
         self.config = _read_json(config_path)
-        declared = self.config.get("sourceFiles") or []
-        if not isinstance(declared, list) or not declared:
+        raw_declared = self.config.get("sourceFiles") or []
+        if not isinstance(raw_declared, list) or not raw_declared:
             raise ValueError("onboarding sourceFiles must declare at least one source")
+        declared = _declared_text_sources(self.config)
+        if not declared:
+            raise ValueError(
+                "onboarding sourceFiles declares no readable narrative source "
+                f"({len(raw_declared)} entry/entries are all binary media). "
+                "Add a story document (.md/.txt/.pdf/.docx) -- visual reference "
+                "images alone cannot seed the outline."
+            )
         prior_freeze = (
             _read_json(self.source_freeze_path) if self.source_freeze_path.is_file() else {}
         )

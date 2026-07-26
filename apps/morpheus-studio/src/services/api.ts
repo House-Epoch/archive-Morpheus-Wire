@@ -2125,6 +2125,19 @@ export interface PipelineEventsResponse {
   error?: string;
 }
 
+/**
+ * True for the 409 the spawn guard raises when a job is dead-lettered.
+ *
+ * `fetchApi` flattens FastAPI's `detail` object down to its `message`, so the
+ * error code is only recoverable from the text. Both the code and the human
+ * sentence are matched so a copy edit on either side cannot silently disable
+ * the recovery path.
+ */
+export function isDeadLetteredJobError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  return /job_dead_lettered|is dead-lettered|clear-failure/i.test(message);
+}
+
 export const WorkersAPI = {
   // GET /api/projects/:id/workers - Get worker statuses
   getStatus: (projectId: string): Promise<WorkerStatus[]> =>
@@ -2156,6 +2169,12 @@ export const WorkersAPI = {
   cancelAll: (projectId: string): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/workers/cancel`, { method: 'POST' }),
 
+  // POST /api/projects/:id/workers/:workerId/clear-failure - Reset a failed /
+  // dead-lettered row (clears attempt_count + the dead_lettered payload flag)
+  // so it can be queued again. The row stays in `error` until a retry.
+  clearFailure: (projectId: string, workerId: string): Promise<void> =>
+    fetchApi(`/api/projects/${projectId}/workers/${workerId}/clear-failure`, { method: 'POST' }),
+
   // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
   // Approving/retrying a paid worker is also the spend yes for that stage.
   retry: async (projectId: string, workerId: string): Promise<void> => {
@@ -2170,7 +2189,20 @@ export const WorkersAPI = {
           : new Error(`Could not authorize ${paidStage} spend before retry`);
       }
     }
-    await fetchApi(`/api/projects/${projectId}/workers/${workerId}/retry`, { method: 'POST' });
+    const retryEndpoint = `/api/projects/${projectId}/workers/${workerId}/retry`;
+    try {
+      await fetchApi(retryEndpoint, { method: 'POST' });
+    } catch (err) {
+      // A job that exhausted its attempts is dead-lettered, and the spawn guard
+      // rejects it with 409 until the failure is cleared. Retry was the ONLY
+      // recovery affordance in the UI, so a dead-lettered job (the terminal
+      // state of a repeatedly-failing phase) was unrecoverable from the app --
+      // the 409 body itself tells you to POST clear-failure first. Do that once,
+      // then re-issue the retry, so the red retry button actually recovers.
+      if (!isDeadLetteredJobError(err)) throw err;
+      await WorkersAPI.clearFailure(projectId, workerId);
+      await fetchApi(retryEndpoint, { method: 'POST' });
+    }
     dispatchEconomyRefresh();
   },
 
