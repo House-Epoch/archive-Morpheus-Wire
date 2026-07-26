@@ -141,16 +141,16 @@ def _drive_sync(monkeypatch, tmp_path: Path, payload: dict, **kwargs) -> bool:
 def test_public_sync_heals_v5_even_when_legacy_checksum_matches(
     tmp_path: Path, monkeypatch
 ) -> None:
-    import hashlib as _hashlib
-
     snapshot = _v5(10)
     graph_dir = tmp_path / "graph"
     graph_dir.mkdir(parents=True, exist_ok=True)
-    # Legacy already carries the snapshot byte-for-byte, so the wrapper's
-    # checksum guard short-circuits...
+    # Legacy already carries the snapshot byte-for-byte. The wrapper derives
+    # its checksum as sha256 of exactly this serialization when the row has no
+    # graph_checksum column, so writing `raw` is what puts us in the
+    # short-circuit state -- the precondition this regression test needs.
     raw = json.dumps(snapshot, indent=2) + "\n"
-    (graph_dir / "narrative_graph.json").write_text(raw, encoding="utf-8")
-    assert _hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    legacy = graph_dir / "narrative_graph.json"
+    legacy.write_text(raw, encoding="utf-8")
     # ...while v5 is still the zero-scene scaffold.
     (graph_dir / "narrative_graph.v5.json").write_text(
         json.dumps(_v5(0)), encoding="utf-8"
@@ -160,6 +160,10 @@ def test_public_sync_heals_v5_even_when_legacy_checksum_matches(
 
     v5 = json.loads((graph_dir / "narrative_graph.v5.json").read_text(encoding="utf-8"))
     assert len(v5["scenes"]) == 10
+    # Legacy untouched proves the checksum short-circuit really was taken --
+    # otherwise this test would pass through the ordinary write path and would
+    # not pin the defect it exists for.
+    assert legacy.read_text(encoding="utf-8") == raw
 
 
 def test_public_sync_reports_no_change_when_both_paths_are_current(

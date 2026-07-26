@@ -411,6 +411,23 @@ def sync_graph_snapshot_to_local(project_dir: Path, *, force: bool = False) -> b
     return True
 
 
+def _write_v5_only(v5_path: Path, graph_payload: dict) -> None:
+    """Atomically write the canonical v5 graph, leaving the legacy mirror alone.
+
+    Same temp-then-replace discipline as
+    persistence.graph_snapshots.write_local_graph_files, minus that helper's
+    legacy dual-write: the caller owns graph/narrative_graph.json and compares
+    its checksum immediately after we return, so rewriting those bytes here
+    would make the comparison read what we just wrote and cost a redundant
+    write on every sync.
+    """
+    v5_path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(graph_payload, indent=2, ensure_ascii=False) + "\n"
+    tmp = v5_path.with_suffix(v5_path.suffix + ".tmp")
+    tmp.write_text(raw, encoding="utf-8")
+    tmp.replace(v5_path)
+
+
 def _sync_snapshot_to_local_v5(project_dir: Path, graph_payload: dict) -> bool:
     """Land the remote snapshot on the CANONICAL graph-v5 path too.
 
@@ -435,7 +452,7 @@ def _sync_snapshot_to_local_v5(project_dir: Path, graph_payload: dict) -> bool:
     snapshot.
     """
     try:
-        from persistence.graph_snapshots import graph_content_score, write_local_graph_files
+        from persistence.graph_snapshots import graph_content_score
     except Exception:  # noqa: BLE001 - never break the legacy sync
         return False
 
@@ -449,12 +466,12 @@ def _sync_snapshot_to_local_v5(project_dir: Path, graph_payload: dict) -> bool:
         # Studio as "not a direct project" -- leaving that in place would
         # preserve a broken workspace we can repair for free.
         if not v5_path.is_file():
-            write_local_graph_files(project_dir, graph_payload)
+            _write_v5_only(v5_path, graph_payload)
             return True
         try:
             local = json.loads(v5_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            write_local_graph_files(project_dir, graph_payload)
+            _write_v5_only(v5_path, graph_payload)
             return True
         if local == graph_payload:
             return False
@@ -467,7 +484,7 @@ def _sync_snapshot_to_local_v5(project_dir: Path, graph_payload: dict) -> bool:
         # persist task would then upload the rolled-back graph.
         if graph_content_score(graph_payload) <= graph_content_score(local):
             return False
-        write_local_graph_files(project_dir, graph_payload)
+        _write_v5_only(v5_path, graph_payload)
         return True
     except Exception as exc:  # noqa: BLE001
         log_exception(
