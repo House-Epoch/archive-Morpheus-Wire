@@ -217,3 +217,31 @@ def test_open_reserve_release_is_whole_credits(monkeypatch):
     released = asyncio.run(economy.release_project_open_reserve("proj-1"))
 
     assert isinstance(released["credits"], int)
+
+
+# ---------------------------------------------------------------------------
+# Per-phase reserve floors (PHASE_MIN_HOLD_CREDITS).
+# ---------------------------------------------------------------------------
+
+
+def test_outline_phase_floors_the_hold_at_five_credits():
+    assert economy.min_hold_credits_for_phases([1]) == 5
+    # Jobs spanning several phases take the highest floor among them.
+    assert economy.min_hold_credits_for_phases([1, 3]) == 5
+    # Phases without a floor fall through to the estimate.
+    assert economy.min_hold_credits_for_phases([3, 4]) == 0
+    assert economy.min_hold_credits_for_phases([]) == 0
+    assert economy.min_hold_credits_for_phases(None) == 0
+
+
+def test_min_hold_ignores_unparseable_phases():
+    assert economy.min_hold_credits_for_phases(["x", None, 1]) == 5
+
+
+def test_cost_estimates_stay_honest():
+    """The floor is expressed in credits, not by inflating the USD estimate.
+
+    A 4-beat outline really costs ~$0.038 in Grok (measured over four live
+    runs); the phase-1 estimate must keep reflecting that.
+    """
+    assert economy.PHASE_BASE_COST_ESTIMATES_USD[1] == 0.05

@@ -13,7 +13,7 @@ from core.economy import (
     release_project_open_reserve,
     stage_label_from_job_ref,
 )
-from core.financials import job_credits_billed, unit_credits_billed
+from core.financials import job_credits_billed, settle_credits_for_units
 
 logger = logging.getLogger("core.economy_settlement")
 
@@ -72,8 +72,10 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
         actual_base_cost = await persistence.sum_job_cost(pipeline_job_id)
         actual_credits = job_credits_billed(actual_base_cost) if actual_base_cost > 0 else 0
     else:
-        actual_base_cost = float(sum(unit_costs))
-        actual_credits = sum(unit_credits_billed(cost) for cost in unit_costs)
+        actual_base_cost = float(
+            sum(float(unit.get("cost_usd") or 0) for unit in unit_costs)
+        )
+        actual_credits = settle_credits_for_units(unit_costs)
 
     if actual_credits < held_credits:
         refund = held_credits - actual_credits

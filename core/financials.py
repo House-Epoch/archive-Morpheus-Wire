@@ -150,7 +150,7 @@ def job_credits_billed(raw_usd: float, payg_price: float = USD_PER_CREDIT_PAYG,
     return max(1, math.ceil(exact - 1e-9))
 
 
-# A single generation costing less than this bills as exactly one credit.
+# A single MEDIA generation costing less than this bills as exactly one credit.
 # Set at the primary image lane's rate (google/nano-banana-2-lite, $0.039) so
 # every ordinary image is one whole credit. At 1 CR = $0.06 retail that still
 # clears ~35% margin on the dearest image inside the band, and it keeps wallet
@@ -158,23 +158,63 @@ def job_credits_billed(raw_usd: float, payg_price: float = USD_PER_CREDIT_PAYG,
 # can reason about.
 SINGLE_CREDIT_COST_CEILING_USD = 0.04
 
+# request_kind values that represent one user-visible artifact. The floor
+# applies to these ONLY.
+#
+# It must not reach LLM text. A user asks for one outline and gets one
+# artifact, but that outline is 10-14 internal Grok calls, each between
+# $0.0002 and $0.017 -- every one under the ceiling. Charging them per call
+# billed a measured $0.0397 outline at 12 credits ($0.72, an 18x markup)
+# instead of 2 ($0.12, the intended 1.75x). Text aggregates and converts once.
+MEDIA_REQUEST_KINDS = frozenset({"image", "video", "second", "frame", "upscale"})
+
+
+def is_media_unit(request_kind: str) -> bool:
+    """True when a usage row is one user-visible artifact worth a credit floor."""
+    return str(request_kind or "").strip().lower() in MEDIA_REQUEST_KINDS
+
 
 def unit_credits_billed(raw_usd: float, payg_price: float = USD_PER_CREDIT_PAYG,
                         base_markup: float = BASE_MARKUP) -> int:
-    """Billed credits for ONE generation. Always a whole number.
+    """Billed credits for ONE media generation. Always a whole number.
 
-    Charging is per generation, not per job total: summing dollars first and
-    converting once would let ten $0.005 images settle as two credits while
+    Media is charged per generation, not per job total: summing dollars first
+    and converting once would let ten $0.005 images settle as two credits while
     each is independently worth one. Bill each unit, then add the integers.
 
     Anything at or above the ceiling falls back to the markup ratio, so a
     $0.15 nano-banana-pro image is still 5 credits rather than 1.
+
+    Do NOT call this for token/text rows -- see MEDIA_REQUEST_KINDS.
     """
     if raw_usd <= 0:
         return 0
     if raw_usd < SINGLE_CREDIT_COST_CEILING_USD:
         return 1
     return job_credits_billed(raw_usd, payg_price, base_markup)
+
+
+def settle_credits_for_units(units: list[dict[str, Any]]) -> int:
+    """Total credits for one job's billable rows.
+
+    Media rows bill per generation with the one-credit floor; text rows are
+    summed and converted once at the markup ratio. Always a whole number.
+    """
+    media_total = 0
+    text_usd = 0.0
+    for unit in units or []:
+        try:
+            cost = float(unit.get("cost_usd") or 0)
+        except (TypeError, ValueError):
+            continue
+        if cost <= 0:
+            continue
+        if is_media_unit(unit.get("request_kind", "")):
+            media_total += unit_credits_billed(cost)
+        else:
+            text_usd += cost
+    text_total = job_credits_billed(text_usd) if text_usd > 0 else 0
+    return media_total + text_total
 
 
 def bundle_credits(tier_id: str, payg_price: float = USD_PER_CREDIT_PAYG,

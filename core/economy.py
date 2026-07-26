@@ -79,6 +79,28 @@ PHASE_BASE_COST_ESTIMATES_USD: dict[int, float] = {
     6: 2.50,
 }
 
+# Minimum credits to reserve for a phase, regardless of what the cost estimate
+# converts to. Expressed in credits rather than by inflating the USD estimate
+# above, so the cost figures stay honest -- a 4-beat outline really does cost
+# ~$0.038 in Grok (measured across four live runs: 10-14 calls, 65-88k tokens).
+#
+# Phase 1 floors at 5: the estimate-derived hold was 2, which left no headroom
+# for a longer brief, and the settle path refunds anything unused anyway.
+PHASE_MIN_HOLD_CREDITS: dict[int, int] = {
+    1: 5,
+}
+
+
+def min_hold_credits_for_phases(phases: Any) -> int:
+    """Highest per-phase credit floor across the phases in this job."""
+    floor = 0
+    for phase in phases or ():
+        try:
+            floor = max(floor, PHASE_MIN_HOLD_CREDITS.get(int(phase), 0))
+        except (TypeError, ValueError):
+            continue
+    return floor
+
 
 # Human labels for the worker job keys that appear in hold/settle ledger
 # rows (reference_id = "{project_id}:{job_key}"). Used for write-time
@@ -250,6 +272,7 @@ async def economy_preflight_gate(
     *,
     estimated_base_cost_usd: float = 0.0,
     project_profile: str | None = None,
+    min_hold_credits: int = 0,
 ) -> EconomyPreflightResult:
     """Pre-flight credit gate: estimate cost, check balance, place hold.
 
@@ -300,6 +323,11 @@ async def economy_preflight_gate(
     # upscales bills more credits than converting its dollar total once would
     # suggest; at observed live model mixes that gap sits inside the 20%.
     hold_amount = math.ceil(estimated_credits * (1.0 + buffer) - 1e-9) if estimated_credits > 0 else 0
+    # Per-phase reserve floor (PHASE_MIN_HOLD_CREDITS). Only ever raises the
+    # hold; settlement still refunds down to what the job actually used, so a
+    # floor costs the user nothing on a cheap run.
+    if min_hold_credits > 0:
+        hold_amount = max(hold_amount, int(min_hold_credits))
 
     wallet = await persistence.get_wallet(user_id)
     balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0

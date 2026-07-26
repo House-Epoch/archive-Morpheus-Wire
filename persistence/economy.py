@@ -430,12 +430,12 @@ class Economy(Usage):
                 pass
         return total
 
-    async def _token_costs_for_usage_jobs(self, usage_job_ids: list[str]) -> list[float]:
-        """Per-generation billable costs (one entry per token_usage row).
+    async def _token_costs_for_usage_jobs(self, usage_job_ids: list[str]) -> list[dict[str, Any]]:
+        """Per-generation billable rows: {"cost_usd", "request_kind"}.
 
-        Credits are billed per generation, so settlement needs the individual
-        row costs -- summing to a single float first loses the per-unit
-        round-up (see core.financials.unit_credits_billed).
+        Settlement bills media units per generation but text by aggregate, so
+        it needs the request_kind alongside the cost -- see
+        core.financials.unit_credits_billed.
         """
         ids = [str(j).strip() for j in usage_job_ids if str(j or "").strip()]
         if not ids:
@@ -445,18 +445,24 @@ class Economy(Usage):
             filters={
                 "usage_job_id": f"in.({','.join(ids)})",
             },
-            columns="estimated_cost_usd",
+            columns="estimated_cost_usd,request_kind",
         )
-        costs: list[float] = []
+        units: list[dict[str, Any]] = []
         for row in rows:
             try:
-                costs.append(float(row.get("estimated_cost_usd") or 0))
+                cost = float(row.get("estimated_cost_usd") or 0)
             except (TypeError, ValueError):
                 continue
-        return costs
+            units.append(
+                {
+                    "cost_usd": cost,
+                    "request_kind": str(row.get("request_kind") or "").strip().lower(),
+                }
+            )
+        return units
 
-    async def list_job_unit_costs(self, pipeline_job_id: str) -> list[float]:
-        """Billable per-generation costs for a pipeline job.
+    async def list_job_unit_costs(self, pipeline_job_id: str) -> list[dict[str, Any]]:
+        """Billable per-generation rows for a pipeline job.
 
         Same resolution rules as :meth:`sum_job_cost` -- only succeeded
         usage_jobs count; error-recovery redos are platform loss.
