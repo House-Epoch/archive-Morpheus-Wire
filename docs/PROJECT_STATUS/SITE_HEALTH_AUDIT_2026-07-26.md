@@ -542,10 +542,12 @@ hosted CI. Frontend and E2E green.
 
 ### P1 — stop the silent stalls
 
-9. **Unify the deliverable-completion check** (§1.1/§1.2). One scope-aware
-   function, `AND` across active lanes, called by both the worker and
-   `workspace_progress_v5`. Put it next to `video_render_scope_active` /
-   `comic_render_scope_active` in `pipeline/ensemble/media_plan.py`.
+9. ~~**Unify the deliverable-completion check**~~ (§1.1/§1.2) — **done**
+   (`3942401`). `_deliverable_done` in `web/workspace_progress_v5.py` now `AND`s
+   across active lanes, and `_clip_selection_beat_ids` mirrors
+   `scoped_render_plan`'s narrowing so the gate and the render plan agree on what
+   the deliverable is. The worker reads the same facts, so "job complete" and
+   "gate open" can no longer disagree. Confirmed against the live wedge in §5.4.
 10. **Add a stall detector.** A project in a `generating_*` status with no
     `queued`/`running` job row and no recent completion is wedged. You already
     have `report_unclaimable_queued_jobs` in the worker; this is the same idea
@@ -569,6 +571,114 @@ hosted CI. Frontend and E2E green.
     touch them. Item 9 is the first instalment.
 17. **Stop growing the 3,670-line and 2,044-line functions** (§3.4). Extract when
     you edit; do not rewrite for its own sake.
+
+---
+
+## Part 5 — Production triage, second pass (26 July)
+
+Part 1 reasoned from the code. This part queried the live database directly, so
+every count below is a real row, not an inference.
+
+### 5.1 The stall population, exactly
+
+`user_projects` — which is what the dashboard renders — holds **54** projects in
+a `generating_*` status. **52 of them have no live job row.** Note that
+`morpheuswire_projects.status` (the Admin Console mirror) never carries
+`generating_*` at all; only the user-facing table does, which is why the two
+tables disagree about the same project.
+
+Of those 54:
+
+| Group | Count | State |
+|---|---|---|
+| Carry a user stop ("Stopped by user") | 15 | 13 terminal `error`+`cancel_requested`; 2 wedged at non-terminal `cancel_requested` |
+| Failed upstream, not a cancel | 23 error rows | 15 distinct causes — see §5.3 |
+| Remainder | — | test fixtures and projects abandoned mid-onboarding |
+
+### 5.2 The Stop button, precisely
+
+Two separate problems wear the same symptom, and only one of them is a bug in
+this branch's reach.
+
+**The queue half is already fixed on `main`.** A cancel writes
+`status='cancel_requested'`, and the owning worker is expected to observe the
+flag and write the terminal shape. When the claiming worker dies first — which a
+rolling Railway deploy causes by design — nothing finishes the transition: the
+claim RPC filters `cancel_requested = false`, `repair_stale_running_jobs` selects
+`status = 'running'` only *and* explicitly skips the flag
+(`workers/supabase_pipeline_worker.py:687` and `:718`), and `/retry` and
+`/cancel` both 409 on a non-terminal status. Because the primary key is
+`(project_id, job_key)`, that job key can then never be re-enqueued for the
+project. `repair_wedged_cancel_requested_jobs` (added in `da2ab67`, 24 July)
+sweeps exactly this. Verified by replaying both real wedged rows —
+`lighthouse_signal_e2e/video_generation` (stuck since 2 July) and
+`test_30/frame_generation` (since 11 June) — through the sweeper against a fake
+persistence: it finalizes both to `error` + `cancel_finalized_reason=
+cancel_requested_without_worker_heartbeat`. They are still wedged in production,
+so **check that `da2ab67` has actually deployed** before treating this as closed.
+
+**The dashboard half is still open, and needs a read-model change.** For the 13
+projects whose job row *is* terminal, the workspace does offer RETRY —
+`Navigation.tsx:145` sets `hasFailed` from the error worker row. The dashboard
+card does not, and cannot: it renders `status` + `progress` only, and that status
+is *computed live* from graph facts (`gateway_project_summary.py:181` →
+`ensemble_phase_status`). A stopped project's frames genuinely are unrendered, so
+the ladder correctly and permanently answers `generating_frames`. Nothing in the
+listing payload distinguishes "generating, work in flight" from "generating, work
+stopped weeks ago", so the card shows a spinner forever.
+
+This is why **a status rollback cannot fix it**: any value written to
+`user_projects.status` is overwritten by the next computed read. The fix is to
+carry the last job's terminal state into the project-listing payload and let the
+card offer resume. That is a backend payload addition plus a card change, and it
+is *not* done in this branch.
+
+### 5.3 The upstream failures are 15 causes, not five
+
+Grouping the 23 non-cancel error rows by message:
+
+| When | Cause | Where | Status |
+|---|---|---|---|
+| 26 Jul | `UnicodeDecodeError: 0x89 in position 0` — a declared PNG source read as UTF-8 | phase 1 | **fixed** (`607cf78`) |
+| 26 Jul | Phase 6 gate contract: "neither clips_done nor pages_done is true after video_generation" | phase 6 | **fixed** (`3942401`) |
+| 24 Jul | `SpendAuthorizationError: frames media plan $87.00 exceeds the $80.25 maximum authorized` | phase 5 | open — the plan outgrew its hold |
+| 12 Jul | `Native 3D prompt handoff failed: spatial_grounding=9/12; lineage_errors=6` | phase 3 | open |
+| 11 Jul | `Reference Image Populate failed before phase 4 completed` | phase 4 | open |
+| 10 Jul | "Phase 4 checkpointed as blocked: 28/31 references complete. Operator must heal" | phase 4 | **by design** — awaiting an operator, not a bug |
+| 6 Jul | `Phase 3 prompt consistency validation failed` (contradictory subject counts) | phase 3 | open |
+| 3 Jul | `Phase 5 final frame generation failed for 1 frame(s)` | phase 5 | open |
+| 29–30 May | `ValueError: "FrameNode" object has no field "background_visual_description"` (×4) | phases 3–4 | stale schema drift |
+| 29 May | "Hermetic Manifest output failed the manifest syntax gate" (×3) | phases 1, 3 | stale |
+| 30 May | `Phase 3 simplified graph contract failed: non-carried prop(s)` (×2) | phases 3–4 | stale |
+| 29 May, 20 May | "Phase 1 skeleton contract failed: manifest.md missing ///Prop(s) block" (×2) | phase 1 | stale |
+| 4 May | "Phase 2 integrated creative/schema REP did not converge" (×2) | phases 3–4 | stale |
+| 4 May | "Two frames in one scene are using the exact same camera pose" | phase 3 | stale |
+
+The shape matters more than the list. Two of the three failures from the last
+week are fixed here, one of them being the trailer gate this branch's §5.4 change
+addresses. The May cluster is a single era of schema drift on abandoned test
+projects — worth a bulk decision (delete or migrate), not fourteen
+investigations. The genuinely open recent defects are four, all in phases 3–5,
+each needing its own root-cause pass.
+
+**The spend one deserves separate attention.** A media plan priced at $87.00
+against an $80.25 authorization means the phase-5 plan grew after the hold was
+taken. That is a preflight/estimate mismatch, not a render bug, and it fails the
+job *after* the user has already committed.
+
+### 5.4 The trailer gate, confirmed live
+
+`verify_trailer_v2` (schema 5, scope `trailer`): 40 authored beats, 40 frames
+with **0** missing images, and **37** beats without a complete clip. Its
+comic sibling `verify_comic_v2` (64 frames, 0 missing; 36 pages, 0 unrendered)
+completes fine, because comics close through `pages_done`.
+
+That asymmetry is the whole bug. A trailer's render plan is a *selection* —
+phase 5 writes the chosen beats to `reports/scope_authoring.json` and
+`media_plan.scoped_render_plan` narrows `clips` to them — so the 37 unselected
+beats keep `clip.status = "pending"` forever while `clips_done` demanded all 40.
+Fixed in `3942401`, which also closes the comic+trailer case where
+`renders_video` being true meant the page set was never checked at all.
 
 ---
 
