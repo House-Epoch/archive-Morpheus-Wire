@@ -8,9 +8,14 @@ and label chips into the render.
 
 _frame_reference_images used to append every ``spatial.grid_artifact_ids`` entry
 unconditionally -- its comment read "Full grid plate after (or instead of) the
-facing cell" -- so even a correctly-cut location sent both. Confirmed live
-2026-07-26 on a project whose only location assets were ``<id>_grid.png``
-plates.
+facing cell" -- so even a correctly-cut location sent both.
+
+Verified live 2026-07-26: the producer WAS already cutting cells correctly (24
+of them, six per location, ``locations/variants/<id>_{northwest,north,northeast,
+southwest,south,southeast}.png``). So the real pre-change behaviour was cell
+PLUS plate -- the correct view was always found, and the contact sheet was
+stapled on top. The plate remains the fallback for a frame that resolves no
+single view, and for a view that cannot classify as a location reference.
 """
 
 from __future__ import annotations
@@ -115,11 +120,11 @@ def test_each_facing_selects_its_own_cell(tmp_path: Path) -> None:
 
 
 def test_role_tagged_camera_view_also_suppresses_the_plate(tmp_path: Path) -> None:
-    """A camera_view resolves the facing just as well as a cut cell.
+    """A camera_view under locations/ resolves the facing like a cut cell.
 
-    It does not necessarily live under locations/variants, so inferring
-    "did we resolve a view?" from a path substring missed this case and
-    re-appended the plate next to the correct single view.
+    Inferring "did we resolve a view?" from a path substring over the
+    accumulated refs missed this route and re-appended the plate next to the
+    correct single view.
     """
     graph, frame = _graph_and_frame(facing="north")
     grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
@@ -141,6 +146,67 @@ def test_role_tagged_camera_view_also_suppresses_the_plate(tmp_path: Path) -> No
     )
 
 
+def test_view_outside_a_location_dir_keeps_the_plate_for_the_bucket(
+    tmp_path: Path,
+) -> None:
+    """A view that cannot classify as a location must NOT suppress the plate.
+
+    build_reference_pack buckets by path, so a view stored outside a location
+    directory packs as `misc`. Suppressing the plate on the strength of it
+    would leave the frame with zero location references -- which
+    _assert_location_ref_strict rejects under MORPHEUSWIRE_DIRECTIONAL_STRICT=1,
+    and which mislabels the view as generic context even when strict is off.
+
+    The plate stays so the location bucket is populated; it then satisfies the
+    substring guards, so the tail still cannot pile on identity and primary.
+    """
+    graph, frame = _graph_and_frame(facing="north")
+    grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
+    primary = _img(tmp_path / "locations" / "primary" / "subloc_001.png")
+    identity = _img(tmp_path / "uploads" / "base.png")
+    view = _img(tmp_path / "references" / "subloc_001_north_view.png")
+    graph.sublocations[0].uploaded_base_identity = "uploads/base.png"
+    graph.sublocations[0].camera_views = [
+        SimpleNamespace(
+            role="north",
+            asset_path="references/subloc_001_north_view.png",
+            view_id="v1",
+        )
+    ]
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert view in refs
+    assert grid in refs, "the location bucket would otherwise be empty"
+    assert primary not in refs and identity not in refs, (
+        "the plate already satisfies the location bucket; the tail must not "
+        "also add primary and identity"
+    )
+
+
+def test_selected_views_beat_the_plate_when_no_facing_is_authored(tmp_path: Path) -> None:
+    """An explicit authorial selection must win over the contact sheet.
+
+    The plate used to be appended first, and the 'locations' guard then skipped
+    the selected-view block entirely, so a frame carrying an explicit
+    selected_location_view_ids never received the views its author picked.
+    """
+    graph, frame = _graph_and_frame(facing="")
+    grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
+    chosen = _img(tmp_path / "locations" / "views" / "subloc_001_chosen.png")
+    graph.sublocations[0].camera_views = [
+        SimpleNamespace(
+            role="", asset_path="locations/views/subloc_001_chosen.png", view_id="v_sel"
+        )
+    ]
+    frame.selected_location_view_ids = ["v_sel"]
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert chosen in refs, "the explicitly selected view was not used"
+    assert grid not in refs, "the contact sheet outranked an explicit selection"
+
+
 def test_grid_plate_is_still_the_fallback_when_no_cell_exists(tmp_path: Path) -> None:
     """Uncut location: the plate is better than no environment reference at all.
 
@@ -153,3 +219,33 @@ def test_grid_plate_is_still_the_fallback_when_no_cell_exists(tmp_path: Path) ->
     refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
 
     assert grid in refs
+
+
+def test_exact_facing_outranks_the_45_degree_alias(tmp_path: Path) -> None:
+    """An exact cell must beat the alias substitution.
+
+    west/east alias onto northwest/northeast because a 2x3 tour has no
+    due-west or due-east cell. That substitution is 45 degrees off, so it must
+    never outrank a cell that genuinely faces the way the shot does -- and a
+    cardinal 2x2 location does publish <id>_east.png.
+    """
+    graph, frame = _graph_and_frame(facing="east")
+    exact = _img(tmp_path / "locations" / "variants" / "subloc_001_east.png")
+    alias = _img(tmp_path / "locations" / "variants" / "subloc_001_northeast.png")
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert exact in refs, "the exact east cell exists and must win"
+    assert alias not in refs, "the 45-degree alias outranked an exact facing"
+
+
+def test_alias_still_covers_a_tour_without_an_exact_cell(tmp_path: Path) -> None:
+    """With no due-east cell (the 2x3 case), the adjacent cell is still used."""
+    graph, frame = _graph_and_frame(facing="east")
+    grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
+    alias = _img(tmp_path / "locations" / "variants" / "subloc_001_northeast.png")
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert alias in refs
+    assert grid not in refs

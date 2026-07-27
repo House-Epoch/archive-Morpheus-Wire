@@ -441,7 +441,17 @@ def _write_grid_provenance(
     out: dict[str, dict[str, str]],
     grid_mode: str,
     grid_role: str = "",
+    cut_geometry: str = "",
 ) -> None:
+    """Record which cutter produced these cells.
+
+    ``grid_mode`` alone is ambiguous: BOTH the separator-based tour cutter and
+    the even-cell product cutter stamp ``spatial_tour_2x3``, but their cell
+    boxes differ. A lazy repair that trusts grid_mode can therefore cut an
+    older separator-layout plate with even-cell geometry and produce six
+    subtly-wrong crops. ``cut_geometry`` names the actual geometry so a
+    repair path can refuse when it cannot prove a match.
+    """
     try:
         from .reference_pack import _sha256
 
@@ -453,6 +463,7 @@ def _write_grid_provenance(
                 "grid_primary": grid_path.name,
                 "grid_sha256": digest,
                 "grid_mode": grid_mode,
+                "cut_geometry": str(cut_geometry or "").strip() or None,
                 "grid_role": role or None,
                 "cut_at": datetime.now(timezone.utc).isoformat(),
                 "cells": sorted(info["tag"] for info in out.values()),
@@ -631,6 +642,14 @@ def _tag_location_variant_pngs(
 
     Soft-fails: tagging must never break grid extraction. Frames resolve these
     tagged cells via camera_facing_direction (Story Atom northstar).
+
+    force=True because a cutter always writes FRESH crop bytes over whatever
+    was at that path. With force=False the tag manifest short-circuits on the
+    path it already lists, so a re-cut (the lazy repair path, or a regenerated
+    grid) left the new crop untagged while the manifest still claimed it was
+    tagged -- an unlabelled cell that nothing would ever re-label. The manifest
+    exists to stop double-tagging the SAME bytes, and these are not the same
+    bytes.
     """
     if not out:
         return
@@ -650,7 +669,7 @@ def _tag_location_variant_pngs(
         facing = _facing_label_for_cell_key(cell_key)
         label = f"{name} — {facing}" if facing else name
         try:
-            tag_image(path, label, project_dir, force=False)
+            tag_image(path, label, project_dir, force=True)
         except Exception:  # noqa: BLE001
             logger.warning("location variant tag failed for %s", path.name, exc_info=True)
 
@@ -807,6 +826,7 @@ def extract_spatial_tour_location_variants(
         variants_dir=variants_dir,
         out=out,
         grid_mode=SPATIAL_TOUR_2X3,
+        cut_geometry="spatial_tour_separators",
     )
     # Spatial tour already uses cardinal keys; still glass-tag each cell.
     return _finalize_location_variant_cuts(grid_path, location_id, out, publish_six_dir=False)
@@ -2525,6 +2545,7 @@ def extract_equal_2x3_location_variants(
         variants_dir=variants_dir,
         out=out,
         grid_mode=SPATIAL_TOUR_2X3,
+        cut_geometry="equal_2x3",
         grid_role=role,
     )
     # Cells are already six-dir keys; still glass-tag, no spectrum aliasing.
