@@ -141,6 +141,33 @@ def test_role_tagged_camera_view_also_suppresses_the_plate(tmp_path: Path) -> No
     )
 
 
+def test_plate_cannot_return_via_the_tail_fallback(tmp_path: Path) -> None:
+    """The tail fallback appends the same contact sheet by a different route.
+
+    Its guards test the ACCUMULATED refs for a 'locations' path, not whether a
+    facing view resolved. A camera_view stored outside a locations/ directory
+    satisfies the facing but leaves those guards open, so the plate came back
+    in at the tail -- undoing the suppression above.
+    """
+    graph, frame = _graph_and_frame(facing="north")
+    grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
+    view = _img(tmp_path / "references" / "subloc_001_north_view.png")
+    graph.sublocations[0].camera_views = [
+        SimpleNamespace(
+            role="north",
+            asset_path="references/subloc_001_north_view.png",
+            view_id="v1",
+        )
+    ]
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert view in refs
+    assert grid not in refs, (
+        "the plate returned through the tail fallback despite a resolved facing"
+    )
+
+
 def test_grid_plate_is_still_the_fallback_when_no_cell_exists(tmp_path: Path) -> None:
     """Uncut location: the plate is better than no environment reference at all.
 

@@ -2369,8 +2369,16 @@ class EnsembleMediaRuntime:
                 primary = self.project_dir / "locations" / "primary" / f"{location.location_id}.png"
                 if primary.exists():
                     refs.append(primary)
+                # Same contact sheet as grid_artifact_ids above, reached by a
+                # different route -- so it needs the same guard. The two
+                # `not any("locations" in ...)` gates above test the ACCUMULATED
+                # refs, not whether a facing view resolved: a camera_view whose
+                # asset_path happens to sit outside a locations/ directory
+                # satisfies resolved_facing_view while leaving those gates open,
+                # and the plate would come back in here next to the correct
+                # single view -- exactly what suppressing it above prevents.
                 grid_fallback = self.project_dir / "locations" / f"{location.location_id}_grid.png"
-                if grid_fallback.exists():
+                if grid_fallback.exists() and not resolved_facing_view:
                     refs.append(grid_fallback)
 
         cast_ids = {item.cast_id for item in graph.cast}
