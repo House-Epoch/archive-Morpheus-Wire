@@ -24,6 +24,7 @@ from web.workspace_graph_v5 import (
     is_direct_graph,
     load_graph_v5,
     patch_direct_graph_node,
+    project_is_direct_graph,
 )
 
 
@@ -98,6 +99,10 @@ def patch_graph_node(
     if not isinstance(updates, dict):
         raise ValueError("Graph updates must be an object")
 
+    # Reject an unsupported node type before anything mutates, so both the
+    # direct and legacy branches below fail the same way (routes map this to 400).
+    collection_name = graph_collection_name(node_type)
+
     # The direct-graph choke point plans DirtyRecords AND emits the legacy
     # workspace phase-row projection; the local mark_pipeline_invalidation
     # calls below then only run for legacy manifest projects (no double rows).
@@ -112,7 +117,38 @@ def patch_graph_node(
     )
     direct_projection_emitted = direct_updated is not None and not suppress_invalidation
 
-    collection_name = graph_collection_name(node_type)
+    if project_is_direct_graph(project_dir):
+        # Everything below is the LEGACY graph path, and on a direct project it
+        # cannot run: `graph/narrative_graph.json` is a byte-for-byte mirror of
+        # the v5 graph, so `GraphStore.load()` raises GraphSchemaDriftError.
+        #
+        # That made every Studio entity edit a half-commit: patch_direct_graph_node
+        # had already written v5 and emitted the phase-4 `entity_graph_updated`
+        # projection, then the request 500'd. The change was live, the user saw an
+        # error -- and the stranded invalidation is exactly what later drove the
+        # frame-generation prelaunch into the same drift (live 2026-07-27).
+        #
+        # The remote persist is NOT part of the legacy path and must still run:
+        # patch_direct_graph_node only writes locally, and this is what pushes
+        # the snapshot (upsert_graph_snapshot) to Supabase.
+        if direct_updated is None:
+            # patch_direct_graph_node collapses "no such node" and "nothing
+            # writable in this patch" into None. Tell them apart so the route
+            # still answers 404 rather than silently accepting the edit.
+            existing = get_graph_node(project_dir, node_type, node_id)
+            if existing is None:
+                raise KeyError(node_id)
+            return existing
+        schedule_graph_persistence(
+            project_dir,
+            operation="patch",
+            node_type=node_type,
+            node_id=node_id,
+            actor=modified_by,
+            payload={"updates": updates},
+        )
+        return direct_updated
+
     from pipeline.graph.runtime_state import save_graph_projection
     from pipeline.graph.store import GraphStore
 
@@ -214,6 +250,59 @@ def _next_entity_id(collection: Any, node_type: str, preferred_name: str) -> str
     return candidate
 
 
+def _direct_entity_ids(project_dir: Path, collection_name: str, id_field: str) -> set[str]:
+    """Ids already taken in one graph-v5 registry.
+
+    The v5 registries are lists, not the legacy id-keyed dicts, so this is what
+    stands in for the legacy `registry` when allocating a new entity id on a
+    direct project.
+    """
+    graph = load_graph_v5(project_dir)
+    collection = graph.get(collection_name)
+    if not isinstance(collection, list):
+        return set()
+    return {
+        str(item.get(id_field) or "")
+        for item in collection
+        if isinstance(item, dict) and item.get(id_field)
+    }
+
+
+def _direct_entity_reference_conflict(
+    project_dir: Path,
+    normalized_type: str,
+    node_id: str,
+) -> str | None:
+    """Port of the legacy delete refusals onto the v5 graph.
+
+    `delete_direct_entity` is a CASCADING delete: for a location it drops every
+    beat and frame set there. The legacy path this replaces refused instead, and
+    that refusal has been the live contract because the legacy load raised before
+    ever reaching the cascade. Enabling the cascade silently would turn a 409
+    into unrecoverable data loss, so the refusal is enforced here first.
+    """
+    graph = load_graph_v5(project_dir)
+
+    def _rows(key: str) -> list[dict[str, Any]]:
+        value = graph.get(key)
+        return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+    if normalized_type == "cast":
+        for beat in _rows("beats"):
+            for record in beat.get("performance") or []:
+                if isinstance(record, dict) and str(record.get("cast_id") or "") == node_id:
+                    return f"Cannot delete cast '{node_id}' while dialogue still references it"
+    elif normalized_type == "location":
+        for key in ("beats", "frames"):
+            for row in _rows(key):
+                if str(row.get("location_id") or "") == node_id:
+                    return (
+                        f"Cannot delete location '{node_id}' while beats or frames "
+                        "still reference it"
+                    )
+    return None
+
+
 def _load_or_initialize_graph(store: Any, project_dir: Path) -> Any:
     if store.exists():
         return store.load()
@@ -243,25 +332,34 @@ def create_graph_node(
     *,
     modified_by: str = "ui",
 ) -> dict[str, Any]:
-    from pipeline.graph.api import upsert_node
-    from pipeline.graph.runtime_state import save_graph_projection
-    from pipeline.graph.store import GraphStore
-
     if not isinstance(data, dict):
         raise ValueError("Graph node payload must be an object")
 
     normalized_type = str(node_type or "").strip().lower().rstrip("s")
     collection_name, id_field = _entity_collection_and_id_field(normalized_type)
-    sync_graph_snapshot_to_local(project_dir, force=True)
-    store = GraphStore(project_dir)
-    graph = _load_or_initialize_graph(store, project_dir)
-    registry = getattr(graph, collection_name)
 
     name = str(data.get("name") or "").strip()
     if not name:
         raise ValueError("Entity name is required")
 
-    node_id = str(data.get(id_field) or "").strip() or _next_entity_id(registry, normalized_type, name)
+    # On a direct graph-v5 project the legacy store cannot be opened at all:
+    # graph/narrative_graph.json is a mirror of the v5 graph, so GraphStore
+    # raises GraphSchemaDriftError. Allocate the id from the v5 registry and
+    # let create_direct_entity below be the only writer.
+    direct = project_is_direct_graph(project_dir)
+    graph: Any = None
+    store: Any = None
+    if direct:
+        taken_ids: Any = _direct_entity_ids(project_dir, collection_name, id_field)
+    else:
+        from pipeline.graph.store import GraphStore
+
+        sync_graph_snapshot_to_local(project_dir, force=True)
+        store = GraphStore(project_dir)
+        graph = _load_or_initialize_graph(store, project_dir)
+        taken_ids = getattr(graph, collection_name)
+
+    node_id = str(data.get(id_field) or "").strip() or _next_entity_id(taken_ids, normalized_type, name)
     description = str(data.get("description") or "").strip()
     metadata = data.get("metadata") if isinstance(data.get("metadata"), dict) else {}
     metadata_identity = metadata.get("identity") if isinstance(metadata.get("identity"), dict) else {}
@@ -318,18 +416,22 @@ def create_graph_node(
             "state_variants": metadata.get("state_variants") if isinstance(metadata.get("state_variants"), dict) else {},
         }
 
-    upsert_node(
-        graph,
-        normalized_type,
-        payload,
-        {
-            "source_prose_chunk": f"UI entity creation: {name}",
-            "generated_by": modified_by,
-            "confidence": 1.0,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        },
-    )
-    save_graph_projection(graph, project_dir, store=store)
+    if not direct:
+        from pipeline.graph.api import upsert_node
+        from pipeline.graph.runtime_state import save_graph_projection
+
+        upsert_node(
+            graph,
+            normalized_type,
+            payload,
+            {
+                "source_prose_chunk": f"UI entity creation: {name}",
+                "generated_by": modified_by,
+                "confidence": 1.0,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        save_graph_projection(graph, project_dir, store=store)
     direct_payload: dict[str, Any] = {"id": node_id, "name": name}
     if normalized_type == "cast":
         direct_payload.update(
@@ -358,13 +460,16 @@ def create_graph_node(
             }
         )
     direct_created = create_direct_entity(project_dir, normalized_type, direct_payload)
+    if direct and direct_created is None:
+        raise ValueError(f"Graph node type '{node_type}' is not creatable on this project")
+    created_node = direct_created or getattr(graph, collection_name)[node_id].model_dump()
     schedule_graph_persistence(
         project_dir,
         operation="create",
         node_type=normalized_type,
         node_id=node_id,
         actor=modified_by,
-        payload={"node": getattr(graph, collection_name)[node_id].model_dump()},
+        payload={"node": created_node},
     )
     record_review_entity_change(project_dir, normalized_type, node_id, action="created")
     mark_pipeline_invalidation(
@@ -376,7 +481,7 @@ def create_graph_node(
         subject_id=node_id,
         clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
     )
-    return direct_created or getattr(graph, collection_name)[node_id].model_dump()
+    return created_node
 
 
 def delete_graph_node(
@@ -386,12 +491,44 @@ def delete_graph_node(
     *,
     modified_by: str = "ui",
 ) -> None:
+    normalized_type = str(node_type or "").strip().lower().rstrip("s")
+    collection_name, id_field = _entity_collection_and_id_field(normalized_type)
+
+    if project_is_direct_graph(project_dir):
+        # Legacy GraphStore is unopenable here (v5 mirror -> schema drift), so
+        # the v5 cascade in delete_direct_entity is the only implementation. It
+        # does NOT carry the legacy refusals, so they are enforced first --
+        # otherwise deleting a location would silently drop its beats and frames.
+        if node_id not in _direct_entity_ids(project_dir, collection_name, id_field):
+            raise KeyError(node_id)
+        conflict = _direct_entity_reference_conflict(project_dir, normalized_type, node_id)
+        if conflict:
+            raise ValueError(conflict)
+        if not delete_direct_entity(project_dir, normalized_type, node_id):
+            raise KeyError(node_id)
+        schedule_graph_persistence(
+            project_dir,
+            operation="delete",
+            node_type=normalized_type,
+            node_id=node_id,
+            actor=modified_by,
+            payload={},
+        )
+        mark_pipeline_invalidation(
+            project_dir,
+            4,
+            "entity_deleted",
+            source=modified_by,
+            subject_type=normalized_type,
+            subject_id=node_id,
+            clear_approvals=("preAssetsApprovedAt", "referencesApprovedAt", "scriptApprovedAt", "timelineApprovedAt", "videoApprovedAt"),
+        )
+        return
+
     from pipeline.graph.frame_dialogue import iter_frame_dialogue_records
     from pipeline.graph.runtime_state import save_graph_projection
     from pipeline.graph.store import GraphStore
 
-    normalized_type = str(node_type or "").strip().lower().rstrip("s")
-    collection_name, _id_field = _entity_collection_and_id_field(normalized_type)
     sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
     graph = store.load()
