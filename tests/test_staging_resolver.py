@@ -284,6 +284,77 @@ class TestStagingNormalize(unittest.TestCase):
         self.assertIsNone(normalize_beat_staging({}, events=[]))
 
 
+class TestReviewRegressions(unittest.TestCase):
+    """Findings from automated review on PR #13."""
+
+    def events(self):
+        return [{"id": "evt_1"}, {"id": "evt_2"}, {"id": "evt_3"}]
+
+    def test_transition_anchors_survive_event_id_rewriting(self):
+        """normalize rewrites event ids; a transition naming the authored id must still bind."""
+        remarks = []
+        out = normalize_beat_staging(
+            {
+                "placements": [{"cast_id": "cast_1", "sector": "north"}],
+                "transitions": [
+                    {"cast_id": "cast_1", "after_event_id": "beat1_evt_a", "to_sector": "south"}
+                ],
+            },
+            events=self.events(),
+            remarks=remarks,
+            id_map={"beat1_evt_a": "evt_2"},
+        )
+        self.assertEqual(len(out["transitions"]), 1)
+        self.assertEqual(out["transitions"][0]["after_event_id"], "evt_2")
+        self.assertNotIn("staging_transition_unanchored", [r["code"] for r in remarks])
+
+    def test_in_room_false_as_a_string_is_not_true(self):
+        out = normalize_beat_staging(
+            {"placements": [{"cast_id": "cast_1", "sector": "north", "in_room": "false"}]},
+            events=self.events(),
+        )
+        self.assertFalse(out["placements"][0]["in_room"])
+
+    def test_position_blob_does_not_become_a_bogus_sector(self):
+        """normalize_facing_direction substring-matches, so a dict must not reach it."""
+        remarks = []
+        out = normalize_beat_staging(
+            {"placements": [{"cast_id": "cast_1", "position": {"note": "by the north wall"}}]},
+            events=self.events(),
+            remarks=remarks,
+        )
+        self.assertNotIn("sector", out["placements"][0])
+        self.assertIn("staging_sector_missing", [r["code"] for r in remarks])
+
+    def test_transitions_apply_in_anchor_order_not_authored_order(self):
+        staging = {
+            "placements": [{"cast_id": "cast_1", "sector": "north", "depth_ring": "mid"}],
+            "transitions": [
+                {"cast_id": "cast_1", "after_event_id": "evt_2", "to_sector": "south"},
+                {"cast_id": "cast_1", "after_event_id": "evt_1", "to_sector": "northeast"},
+            ],
+        }
+        order = ["evt_1", "evt_2", "evt_3"]
+        # Written out of order; the evt_2 move must still be the one that lands last.
+        final = placement_at_event(staging, "cast_1", "evt_3", event_order=order)
+        self.assertEqual(final["sector"], "south")
+        mid = placement_at_event(staging, "cast_1", "evt_2", event_order=order)
+        self.assertEqual(mid["sector"], "northeast")
+
+    def test_non_dict_position_does_not_raise(self):
+        frame = {"visible": {"cast_age_state": [{"cast_id": "cast_1", "position": "mid-ground, facing away"}]}}
+        resolved = {
+            "placements": [
+                {"cast_id": "cast_1", "sector": "north", "facing": "south", "depth_ring": "mid",
+                 "screen_position": "centre", "in_shot": True}
+            ]
+        }
+        out = apply_staging_to_visible(frame, resolved)
+        pos = out["visible"]["cast_age_state"][0]["position"]
+        self.assertEqual(pos["facing"], "south")
+        self.assertIn("mid-ground", pos["authored_note"])
+
+
 class TestPlacementPersistence(unittest.TestCase):
     ORDER = ["evt_1", "evt_2", "evt_3"]
 

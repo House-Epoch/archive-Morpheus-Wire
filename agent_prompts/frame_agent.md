@@ -44,9 +44,10 @@ on both sides of the room. Set it only when the shot needs the camera somewhere 
 
 Stage context supplies the resolved placements. Write prose that **describes** that geometry.
 If it says a character is at screen left with their back to the lens, do not write them facing camera
-on the right. When no staging is supplied, author position as a fallback and the pipeline keeps it.
+on the right. When no beat staging is supplied, the pipeline says so in the call and you author
+`position: {depth, facing, pose}` on each visible cast as a fallback — it is kept as-is.
 
-Do not invent dialogue — focus on what the camera sees. Stage blocking consistently with the event’s assigned sub_location and its six directional views supplied in context.
+Do not invent dialogue — focus on what the camera sees. Describe the shot consistently with the event’s assigned sub_location and the six directional views supplied in context.
 
 ## Fullness mandate
 - `shot_description` is a **full previz paragraph** (or more): what is seen, actions, blocking, light/atmosphere, camera move/angle/focal length, focus, and which way the camera faces in the sub_location.

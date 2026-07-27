@@ -363,7 +363,14 @@ def apply_staging_to_visible(
         if not placement:
             return entry
         merged = dict(entry)
-        position = dict(merged.get("position") or {})
+        # A model may emit position as prose; keep it under a note rather than crash.
+        raw_position = merged.get("position")
+        if isinstance(raw_position, dict):
+            position = dict(raw_position)
+        else:
+            position = {}
+            if raw_position:
+                position["authored_note"] = str(raw_position)
         if placement.get("depth_ring"):
             prose = _DEPTH_PROSE.get(placement["depth_ring"], placement["depth_ring"])
             position["depth"] = prose

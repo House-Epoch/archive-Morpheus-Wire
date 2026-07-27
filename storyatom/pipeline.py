@@ -1124,9 +1124,16 @@ class PipelineOrchestrator:
                             f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
                             "visible uses cast_age_state + prop_state pointers "
                             "(entities_visible cast-only; props_visible as prop_state). "
-                            "position.depth (ground depth), position.facing one of "
-                            "northwest|north|northeast|southeast|south|southwest, position.pose. "
-                            "camera.facing_direction MUST be one of those six — the pipeline edges it "
+                            + (
+                                "Do NOT author position — cast blocking is inherited from the beat "
+                                "staging placement supplied under BEAT STAGING. "
+                                if staging_options
+                                else
+                                "No beat staging was supplied, so author position.depth (ground depth), "
+                                "position.facing one of northwest|north|northeast|southeast|south|southwest, "
+                                "and position.pose as a fallback. "
+                            )
+                            + "camera.facing_direction MUST be one of the six — the pipeline edges it "
                             "to camera_facing_direction selecting the assigned sub_location's matching "
                             "*_view field (description from location enrich). "
                             "shot_description is DeepSeek plain-text previz prose (full multi-sentence). "
@@ -1193,6 +1200,29 @@ class PipelineOrchestrator:
                 frames.append(r)
             elif isinstance(r, Exception):
                 log.warning("Frame gather error: %s", r)
+
+        # 180-degree axis is only checkable once a beat's frames exist in order,
+        # so it runs here rather than inside the per-event resolve.
+        from storyatom.graph.staging import axis_flags
+
+        frames.sort(key=lambda f: (str(f.get("parent_scene_id")), str(f.get("parent_beat_id")), str(f.get("event_id"))))
+        axis_by_event: dict[str, list[dict[str, Any]]] = {}
+        by_beat: dict[str, list[dict[str, Any]]] = {}
+        for frame in frames:
+            by_beat.setdefault(str(frame.get("parent_beat_id")), []).append(frame)
+        for beat_frames in by_beat.values():
+            for flag in axis_flags(beat_frames):
+                if flag.get("path"):
+                    axis_by_event.setdefault(str(flag["path"]), []).append(flag)
+        for frame in frames:
+            flags = axis_by_event.get(str(frame.get("event_id")))
+            if flags:
+                frame["continuity_flags"] = list(frame.get("continuity_flags") or []) + flags
+                safe = str(frame.get("event_id") or "").replace("/", "_").replace("\\", "_")
+                self.project.write_json(f"{P.PHASE_DIRS['frames']}/by_event/{safe}.json", frame)
+        axis_total = sum(len(v) for v in axis_by_event.values())
+        if axis_total:
+            log.info("FRAMES axis continuity flags: %s across %s frames", axis_total, len(axis_by_event))
 
         out = {"frames": frames}
         self.project.write_json(P.GRAPH_FRAMES, out)

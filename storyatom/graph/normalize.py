@@ -917,12 +917,30 @@ def normalize_depth_ring(raw: Any) -> str | None:
     return None
 
 
+def _coerce_bool(raw: Any, default: bool = True) -> bool:
+    """Strict-ish bool: the string 'false' must not read as True."""
+    if isinstance(raw, bool):
+        return raw
+    if raw is None:
+        return default
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    if isinstance(raw, str):
+        text = raw.strip().lower()
+        if text in ("false", "no", "0", "off", "none", ""):
+            return False
+        if text in ("true", "yes", "1", "on"):
+            return True
+    return default
+
+
 def normalize_beat_staging(
     raw: Any,
     *,
     events: list[dict[str, Any]],
     remarks: list[dict[str, Any]] | None = None,
     path: str = "staging",
+    id_map: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """Beat-level blocking: placements persist across the beat's events.
 
@@ -964,7 +982,10 @@ def normalize_beat_staging(
         for key in ("age_id", "state_id", "pose"):
             if item.get(key):
                 out[key] = item.get(key)
-        sector = normalize_facing_direction(item.get("sector") or item.get("position"))
+        raw_sector = item.get("sector")
+        if raw_sector is None and isinstance(item.get("position"), str):
+            raw_sector = item.get("position")
+        sector = normalize_facing_direction(raw_sector if isinstance(raw_sector, str) else None)
         facing = normalize_facing_direction(item.get("facing"))
         depth = normalize_depth_ring(item.get("depth_ring") or item.get("depth"))
         if sector:
@@ -981,10 +1002,20 @@ def normalize_beat_staging(
         if facing:
             out["facing"] = facing
         out["depth_ring"] = depth or "mid"
-        out["in_room"] = bool(item.get("in_room", True))
+        out["in_room"] = _coerce_bool(item.get("in_room"), True)
         placements.append(out)
 
     event_ids = [str(e.get("id")) for e in events if e.get("id")]
+    remap = id_map or {}
+
+    def resolve_anchor(value: Any) -> str | None:
+        """Accept an authored event id even after normalize rewrote it."""
+        if not isinstance(value, str) or not value:
+            return None
+        if value in event_ids:
+            return value
+        mapped = remap.get(value)
+        return mapped if mapped in event_ids else None
     transitions: list[dict[str, Any]] = []
     for idx, item in enumerate(blob.get("transitions") or []):
         if not isinstance(item, dict):
@@ -992,10 +1023,8 @@ def normalize_beat_staging(
         cast_id = item.get("cast_id")
         if not isinstance(cast_id, str) or not cast_id.startswith("cast_"):
             continue
-        during = item.get("during_event_id")
-        after = item.get("after_event_id")
-        during = during if isinstance(during, str) and during in event_ids else None
-        after = after if isinstance(after, str) and after in event_ids else None
+        during = resolve_anchor(item.get("during_event_id"))
+        after = resolve_anchor(item.get("after_event_id"))
         if not during and not after:
             remarks.append(
                 {
@@ -1109,13 +1138,20 @@ def placement_at_event(
     except ValueError:
         target_index = len(order) - 1 if order else 0
 
-    for tr in staging.get("transitions") or []:
-        if tr.get("cast_id") != cast_id:
-            continue
+    def anchor_index_of(tr: dict[str, Any]) -> int | None:
         anchor = tr.get("during_event_id") or tr.get("after_event_id")
-        if not anchor or anchor not in order:
-            continue
-        anchor_index = order.index(anchor)
+        return order.index(anchor) if anchor in order else None
+
+    ordered_transitions = sorted(
+        (
+            tr
+            for tr in (staging.get("transitions") or [])
+            if tr.get("cast_id") == cast_id and anchor_index_of(tr) is not None
+        ),
+        key=lambda tr: (anchor_index_of(tr), 0 if tr.get("during_event_id") else 1),
+    )
+    for tr in ordered_transitions:
+        anchor_index = anchor_index_of(tr)
         applies = (
             anchor_index <= target_index
             if tr.get("during_event_id")
@@ -1285,6 +1321,7 @@ def normalize_beats_for_scene(
             events=events_out,
             remarks=remarks,
             path=f"beats[{i-1}].staging",
+            id_map=id_map,
         )
         if staging is not None:
             b["staging"] = staging
