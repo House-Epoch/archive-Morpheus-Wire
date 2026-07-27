@@ -208,6 +208,19 @@ DERIVED_SPEC = [
             "facing_to_lens: cast facing against the line back to the lens → front | three-quarter | profile | back",
             "in_shot: that bearing inside the lens angle; distance_from_lens gives depth order",
             (
+                "resolver ops (order, per frame)",
+                [
+                    "1. take the beat placement for this cast, apply any transition up to this event",
+                    "2. placement (sector, depth_ring) → x/y from the sub_location centre",
+                    "3. lens → x/y from camera.position_sector, else opposite camera facing outside the far ring",
+                    "4. bearing lens→subject by atan2, then relative to where the lens points",
+                    "5. screen_position + in_shot from the lens angle (focal_length); distance_from_lens for depth order",
+                    "6. facing_to_lens = cast facing against the line back to the lens",
+                    "7. overwrite visible.cast_age_state position; mirror into entities_visible",
+                    "8. eyeline check across the cast that are in shot",
+                ],
+            ),
+            (
                 "continuity flags",
                 [
                     "180° axis: consecutive frames keep the camera on one side of the two-subject axis unless cross_axis is set",
@@ -226,6 +239,18 @@ BEAT_INPUT_SPEC = [
             "the six directional views for every sub_location this scene touches — Phase 3 output, sliced by the scene's location edges",
             "Phase 1 gives sub_location id + name only; without the enrich slice the Beat Agent assigns space blind",
             "slice to the sub_locations the scene edges — not every sub_location of every edged location",
+        ],
+    ),
+]
+
+FRAME_INPUT_SPEC = [
+    (
+        "beat staging preview (if_camera_faces)",
+        [
+            "camera facing is the frame's own choice, so screen position cannot be resolved before the call",
+            "the pipeline resolves the placements against ALL SIX facings up front and ships the table",
+            "the model picks camera.facing_direction, then describes that row — no mod-6 arithmetic in prose",
+            "rows carry screen_position + facing_to_lens + in_shot per cast; the assumed focal length is declared",
         ],
     ),
 ]
@@ -353,6 +378,12 @@ def process(doc: Path) -> None:
             if not has_note(topic, "enriched location views"):
                 add_tree(topic, BEAT_INPUT_SPEC, template=template)
                 touched.append("Phase 5 input enriched views")
+
+        # 7b. Phase 6 Frame Agent input gains the precomputed facing table
+        if last == "input" and "Phase 6" in path and "Frame Agent" in path:
+            if not has_note(topic, "if_camera_faces"):
+                add_tree(topic, FRAME_INPUT_SPEC, template=template)
+                touched.append("Phase 6 input staging preview")
 
         # 8. Frames inherit position from the beat staging placement
         if last == "inherits parent" and "frames" in path:
