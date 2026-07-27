@@ -881,6 +881,257 @@ def format_dialogue_block_text(block: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+DEPTH_RINGS = ("near", "mid", "far")
+
+_DEPTH_RING_ALIASES: dict[str, str] = {
+    "near": "near",
+    "close": "near",
+    "foreground": "near",
+    "fore": "near",
+    "front": "near",
+    "mid": "mid",
+    "middle": "mid",
+    "mid-ground": "mid",
+    "midground": "mid",
+    "medium": "mid",
+    "far": "far",
+    "back": "far",
+    "background": "far",
+    "distant": "far",
+    "rear": "far",
+}
+
+
+def normalize_depth_ring(raw: Any) -> str | None:
+    """Map free text to near | mid | far, or None when unmapped."""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip().lower().replace("_", "-")
+    if not text:
+        return None
+    if text in _DEPTH_RING_ALIASES:
+        return _DEPTH_RING_ALIASES[text]
+    for key, canon in _DEPTH_RING_ALIASES.items():
+        if key in text:
+            return canon
+    return None
+
+
+def normalize_beat_staging(
+    raw: Any,
+    *,
+    events: list[dict[str, Any]],
+    remarks: list[dict[str, Any]] | None = None,
+    path: str = "staging",
+) -> dict[str, Any] | None:
+    """Beat-level blocking: placements persist across the beat's events.
+
+    Placement sector/facing use the six-direction enum shared with sub_location
+    views and camera facing. A position change is legal only via a transition.
+    Returns None when the beat carries no usable staging.
+    """
+    remarks = remarks if remarks is not None else []
+    blob = raw if isinstance(raw, dict) else {}
+
+    placements: list[dict[str, Any]] = []
+    seen_cast: set[str] = set()
+    for idx, item in enumerate(blob.get("placements") or []):
+        if not isinstance(item, dict):
+            continue
+        cast_id = item.get("cast_id") or item.get("id")
+        if not isinstance(cast_id, str) or not cast_id.startswith("cast_"):
+            remarks.append(
+                {
+                    "code": "staging_placement_dropped",
+                    "path": f"{path}.placements[{idx}]",
+                    "message": f"Placement without a cast_* id dropped: {cast_id!r}",
+                    "severity": "warning",
+                }
+            )
+            continue
+        if cast_id in seen_cast:
+            remarks.append(
+                {
+                    "code": "staging_placement_duplicate",
+                    "path": f"{path}.placements[{idx}]",
+                    "message": f"Duplicate placement for {cast_id}; keeping the first",
+                    "severity": "warning",
+                }
+            )
+            continue
+        seen_cast.add(cast_id)
+        out: dict[str, Any] = {"cast_id": cast_id}
+        for key in ("age_id", "state_id", "pose"):
+            if item.get(key):
+                out[key] = item.get(key)
+        sector = normalize_facing_direction(item.get("sector") or item.get("position"))
+        facing = normalize_facing_direction(item.get("facing"))
+        depth = normalize_depth_ring(item.get("depth_ring") or item.get("depth"))
+        if sector:
+            out["sector"] = sector
+        else:
+            remarks.append(
+                {
+                    "code": "staging_sector_missing",
+                    "path": f"{path}.placements[{idx}].sector",
+                    "message": f"{cast_id} has no resolvable sector; screen position cannot be derived",
+                    "severity": "warning",
+                }
+            )
+        if facing:
+            out["facing"] = facing
+        out["depth_ring"] = depth or "mid"
+        out["in_room"] = bool(item.get("in_room", True))
+        placements.append(out)
+
+    event_ids = [str(e.get("id")) for e in events if e.get("id")]
+    transitions: list[dict[str, Any]] = []
+    for idx, item in enumerate(blob.get("transitions") or []):
+        if not isinstance(item, dict):
+            continue
+        cast_id = item.get("cast_id")
+        if not isinstance(cast_id, str) or not cast_id.startswith("cast_"):
+            continue
+        during = item.get("during_event_id")
+        after = item.get("after_event_id")
+        during = during if isinstance(during, str) and during in event_ids else None
+        after = after if isinstance(after, str) and after in event_ids else None
+        if not during and not after:
+            remarks.append(
+                {
+                    "code": "staging_transition_unanchored",
+                    "path": f"{path}.transitions[{idx}]",
+                    "message": (
+                        f"Transition for {cast_id} names no event in this beat; dropped"
+                    ),
+                    "severity": "warning",
+                }
+            )
+            continue
+        entry: dict[str, Any] = {"cast_id": cast_id, "during_event_id": during, "after_event_id": after}
+        to_sector = normalize_facing_direction(item.get("to_sector"))
+        to_depth = normalize_depth_ring(item.get("to_depth_ring"))
+        to_facing = normalize_facing_direction(item.get("to_facing"))
+        if to_sector:
+            entry["to_sector"] = to_sector
+        if to_depth:
+            entry["to_depth_ring"] = to_depth
+        if to_facing:
+            entry["to_facing"] = to_facing
+        if not (to_sector or to_depth or to_facing):
+            remarks.append(
+                {
+                    "code": "staging_transition_empty",
+                    "path": f"{path}.transitions[{idx}]",
+                    "message": f"Transition for {cast_id} changes nothing; dropped",
+                    "severity": "info",
+                }
+            )
+            continue
+        if item.get("reason"):
+            entry["reason"] = item.get("reason")
+        if cast_id not in seen_cast:
+            remarks.append(
+                {
+                    "code": "staging_transition_unplaced",
+                    "path": f"{path}.transitions[{idx}]",
+                    "message": f"Transition moves {cast_id}, which has no placement on this beat",
+                    "severity": "warning",
+                }
+            )
+        transitions.append(entry)
+
+    # Every cast present in any event needs somewhere to stand.
+    present_ids: list[str] = []
+    for e in events:
+        for row in ((e.get("entities") or {}).get("cast_age_state") or []):
+            cid = row.get("cast_id") if isinstance(row, dict) else row
+            if isinstance(cid, str) and cid.startswith("cast_") and cid not in present_ids:
+                present_ids.append(cid)
+    unplaced = [c for c in present_ids if c not in seen_cast]
+    if unplaced and placements:
+        remarks.append(
+            {
+                "code": "staging_cast_unplaced",
+                "path": f"{path}.placements",
+                "message": "Cast present in events but not placed: " + ", ".join(unplaced),
+                "severity": "warning",
+            }
+        )
+
+    sub_id = blob.get("sub_location_id")
+    if not isinstance(sub_id, str) or not sub_id:
+        sub_id = None
+        for e in events:
+            for zone in ("interior", "exterior"):
+                z = e.get(zone)
+                if isinstance(z, dict):
+                    sl = z.get("sub_location") if isinstance(z.get("sub_location"), dict) else z
+                    if isinstance(sl, dict) and sl.get("id"):
+                        sub_id = str(sl.get("id"))
+                        break
+            if sub_id:
+                break
+
+    if not placements and not transitions and not sub_id:
+        return None
+    return {
+        "sub_location_id": sub_id,
+        "placements": placements,
+        "transitions": transitions,
+    }
+
+
+def placement_at_event(
+    staging: dict[str, Any] | None,
+    cast_id: str,
+    event_id_str: str,
+    *,
+    event_order: list[str] | None = None,
+) -> dict[str, Any] | None:
+    """Resolve a cast placement as of one event, applying transitions in order.
+
+    This is the persistence rule: a placement holds for every event in the beat
+    until a transition moves it. `during_event_id` takes effect on that event;
+    `after_event_id` takes effect on the events following it.
+    """
+    if not isinstance(staging, dict):
+        return None
+    base = next(
+        (dict(p) for p in (staging.get("placements") or []) if p.get("cast_id") == cast_id),
+        None,
+    )
+    if base is None:
+        return None
+    order = event_order or []
+    try:
+        target_index = order.index(event_id_str)
+    except ValueError:
+        target_index = len(order) - 1 if order else 0
+
+    for tr in staging.get("transitions") or []:
+        if tr.get("cast_id") != cast_id:
+            continue
+        anchor = tr.get("during_event_id") or tr.get("after_event_id")
+        if not anchor or anchor not in order:
+            continue
+        anchor_index = order.index(anchor)
+        applies = (
+            anchor_index <= target_index
+            if tr.get("during_event_id")
+            else anchor_index < target_index
+        )
+        if not applies:
+            continue
+        if tr.get("to_sector"):
+            base["sector"] = tr["to_sector"]
+        if tr.get("to_depth_ring"):
+            base["depth_ring"] = tr["to_depth_ring"]
+        if tr.get("to_facing"):
+            base["facing"] = tr["to_facing"]
+    return base
+
+
 def normalize_beats_for_scene(
     parent_scene_id: str,
     beats_doc: dict[str, Any],
@@ -1027,6 +1278,18 @@ def normalize_beats_for_scene(
             e["edges"] = edges
             event_dg_accum.extend(ev_dg)
             events_out.append(e)
+
+        # Beat-level blocking — frames inherit these placements rather than re-authoring them
+        staging = normalize_beat_staging(
+            b.get("staging"),
+            events=events_out,
+            remarks=remarks,
+            path=f"beats[{i-1}].staging",
+        )
+        if staging is not None:
+            b["staging"] = staging
+        else:
+            b.pop("staging", None)
 
         # If beat-level block empty but events have lines, roll up for PDF coverage
         if not beat_dg and event_dg_accum:

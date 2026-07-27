@@ -43,6 +43,49 @@ For **every beat** that contains any spoken language (source or authored under f
 6. Speech present: `"dialogue_present": true` and never leave `dialogue_block` empty.
 7. Cover **all** speakers in the beat.
 
+## STAGING (mandatory — authored once per beat)
+Cast position belongs to the **beat**, not to the frame. Frames downstream inherit it and never
+re-author it: the camera moving is not the cast moving.
+
+Emit `staging` on every beat:
+
+```json
+"staging": {
+  "sub_location_id": "subloc_*",
+  "placements": [{
+    "cast_id": "cast_*",
+    "age_id": "age_*",
+    "state_id": "state_*",
+    "sector": "northwest|north|northeast|southeast|south|southwest",
+    "depth_ring": "near|mid|far",
+    "facing": "northwest|north|northeast|southeast|south|southwest",
+    "pose": "string",
+    "in_room": true
+  }],
+  "transitions": [{
+    "cast_id": "cast_*",
+    "during_event_id": "evt_*",
+    "after_event_id": null,
+    "to_sector": "north",
+    "to_depth_ring": "mid",
+    "reason": "string"
+  }]
+}
+```
+
+Rules:
+- `sector` = **where they stand**, as one of the six directions from the sub_location centre.
+  `facing` = **which way they look**. Both use the same six-direction enum as the sub_location views
+  and the camera facing direction — one directional vocabulary across the whole graph.
+- `depth_ring` is distance from the sub_location **centre**, not from any camera.
+- A placement **holds for every event in the beat** unless a transition moves it.
+- A position change without a matching transition is an error. Movement that **is** the event uses
+  `during_event_id` (so its frames can sit at either end); movement between events uses `after_event_id`.
+- `in_room` is not "in shot" — whether a placement is visible is derived per frame from the camera.
+- Place cast against fixtures the sub_location's six views actually describe. Do not stage someone at a
+  counter in a sub_location whose views contain no counter.
+- Every cast in `entities.present` for any event of the beat needs a placement.
+
 ## ID RULES (mandatory)
 - `parent_scene_id` MUST equal the target scene id exactly.
 - Beat ids: `beat_<scene_id>_<order padded 3>` e.g. `beat_scene_001_001`
@@ -76,6 +119,31 @@ OUTPUT JSON shape:
     "tension": {"emotional": "string", "pace": "string"},
     "time_of_day": "string",
     "main_location_id": "loc_*",
+    "staging": {
+      "sub_location_id": "subloc_*",
+      "placements": [
+        {
+          "cast_id": "cast_*",
+          "age_id": "age_*",
+          "state_id": "state_*",
+          "sector": "north",
+          "depth_ring": "mid",
+          "facing": "south",
+          "pose": "string",
+          "in_room": true
+        }
+      ],
+      "transitions": [
+        {
+          "cast_id": "cast_*",
+          "during_event_id": "evt_*",
+          "after_event_id": null,
+          "to_sector": "southeast",
+          "to_depth_ring": "near",
+          "reason": "string"
+        }
+      ]
+    },
     "dialogue_present": true,
     "dialogue_block": [
       {
