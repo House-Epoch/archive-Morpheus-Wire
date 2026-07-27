@@ -214,6 +214,11 @@ def test_real_runtime_never_constructs_provider_without_authorization(
     assert called is False
 
 
+async def _stub_upload(_project_dir: Path, rel: str | Path) -> dict[str, object]:
+    """Stands in for a successful publish; the route requires a publisher."""
+    return {"storage_object_path": str(rel)}
+
+
 def _spend_route_client(project_dir: Path) -> TestClient:
     app = FastAPI()
     app.include_router(
@@ -223,6 +228,7 @@ def _spend_route_client(project_dir: Path) -> TestClient:
                 current_actor_id=lambda: "00000000-0000-0000-0000-000000000001",
                 get_persistence_bundle=lambda _client: None,
                 get_http_client=lambda: None,
+                sync_project_asset_if_needed=_stub_upload,
             )
         )
     )
@@ -408,13 +414,19 @@ def test_timeline_gate_conflicts_for_empty_film_clip_plan_without_recording_appr
 # and nothing published either record to Storage.
 
 
-def _recording_route_client(project_dir: Path, *, fail_on: str = "") -> tuple[TestClient, list[str]]:
+def _recording_route_client(
+    project_dir: Path, *, fail_on: str = "", none_on: str = "", uploader: object = ...
+) -> tuple[TestClient, list[str]]:
     uploaded: list[str] = []
 
     async def _upload(_project_dir: Path, rel: str | Path) -> dict[str, object] | None:
         rel_text = str(rel)
         if fail_on and fail_on in rel_text:
             raise RuntimeError("storage unavailable")
+        if none_on and none_on in rel_text:
+            # Exactly what the production helper does on ANY upload error:
+            # it logs and returns None rather than raising.
+            return None
         uploaded.append(rel_text)
         return {"storage_object_path": rel_text}
 
@@ -426,7 +438,7 @@ def _recording_route_client(project_dir: Path, *, fail_on: str = "") -> tuple[Te
                 current_actor_id=lambda: "00000000-0000-0000-0000-000000000001",
                 get_persistence_bundle=lambda _client: None,
                 get_http_client=lambda: None,
-                sync_project_asset_if_needed=_upload,
+                sync_project_asset_if_needed=(_upload if uploader is ... else uploader),
             )
         )
     )
@@ -511,3 +523,19 @@ def test_spend_records_are_essential_uploads() -> None:
     )
     # The rest of reports/ keeps its non-essential treatment.
     assert is_nonessential_sync_rel("reports/agent_outputs/whatever.json")
+
+
+def test_authorize_route_503s_when_the_upload_returns_none(built_pipeline) -> None:
+    """The production uploader NEVER raises -- it logs and returns None.
+
+    Guarding only on an exception made the durability check dead code, so the
+    endpoint answered 200 while the voucher never reached Storage. That is the
+    precise state this PR exists to prevent.
+    """
+    project_dir = built_pipeline.project_dir
+    client, _ = _recording_route_client(project_dir, none_on="media_spend_gate_approvals")
+
+    response = _authorize_current_frames_plan(client, project_dir, "k4")
+
+    assert response.status_code == 503
+    assert "no provider call was started" in response.json()["detail"]

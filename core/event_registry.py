@@ -124,6 +124,10 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     # Studio has nothing to show -- and on the automatic catch-up path there is
     # no HTTP caller to receive the 402 at all, so the project simply stops.
     "pipeline_job_blocked_insufficient_credits",
+    # Same contract for the team-quota refusal, which is also a 402 and is also
+    # absorbed by catch-up. Without its own event a quota stall was reported as
+    # an insufficient-credits pause, or as nothing at all.
+    "pipeline_job_blocked_team_quota",
     "graph_snapshot_sync_failed",
     "handler_model_http_retry_exhausted",
     "handler_model_retries_exhausted",

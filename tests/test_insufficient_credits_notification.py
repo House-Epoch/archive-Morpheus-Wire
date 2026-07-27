@@ -19,11 +19,13 @@ from core.event_registry import KNOWN_EVENT_NAMES
 
 
 BLOCKED_EVENT = "pipeline_job_blocked_insufficient_credits"
+QUOTA_EVENT = "pipeline_job_blocked_team_quota"
 
 
-def test_blocked_event_is_registered() -> None:
-    """core.logging drops unregistered event names, so this must be declared."""
+def test_blocked_events_are_registered() -> None:
+    """core.logging drops unregistered event names, so these must be declared."""
     assert BLOCKED_EVENT in KNOWN_EVENT_NAMES
+    assert QUOTA_EVENT in KNOWN_EVENT_NAMES
 
 
 class _DeniedPreflight:
@@ -36,6 +38,8 @@ class _DeniedPreflight:
             "allowed": False,
             "reason": "insufficient_credits",
             "estimated_cost_credits": 40,
+            # What the gate actually compares against: estimate + 20% buffer.
+            "required_hold_credits": 48,
             "balance_credits": 12,
         }
 
@@ -80,8 +84,10 @@ def test_insufficient_credits_is_evented_with_the_shortfall(
     assert excinfo.value.status_code == 402
     detail = excinfo.value.detail
     assert detail["error"] == "insufficient_credits"
-    # The shortfall is what the user actually needs to act on.
-    assert detail["shortCredits"] == 28
+    # The shortfall must be measured against the buffered hold the gate
+    # enforces (48), not the raw estimate (40). Quoting 28 here sent a blocked
+    # user to top up an amount that still would not clear the gate.
+    assert detail["shortCredits"] == 36
 
     blocked = _blocked_events(_denied_economy)
     assert blocked, "the block must be persisted, not only raised"
@@ -89,22 +95,30 @@ def test_insufficient_credits_is_evented_with_the_shortfall(
     # ERROR so core.logging persists it to morpheuswire_pipeline_events, which
     # the Studio reads via /api/projects/{id}/events.
     assert row["level"] == logging.ERROR
-    assert row["short_credits"] == 28
+    assert row["short_credits"] == 36
     assert row["balance_credits"] == 12
     assert row["estimated_cost_credits"] == 40
     assert row["job_key"] == "frame_generation"
-    assert "Top up 28 more" in row["message"]
+    assert row["required_hold_credits"] == 48
+    assert "Top up 36 more" in row["message"]
 
 
-def test_only_a_payment_block_is_absorbed_by_catchup() -> None:
-    """Catch-up runs inside ordinary reads (/workers, /workspace, entity PATCH).
+def test_catchup_absorbs_only_recognised_spend_blocks() -> None:
+    """Status code alone is not enough to classify a 402.
 
-    Letting the spend block escape answered those with 402 -- so an unaffordable
-    auto-chain broke the very panel that would have explained the stall. Only
-    payment-required is absorbed; a queue outage or a bug must still propagate
-    rather than masquerading as a quiet pause.
+    `_spawn_pipeline_phase_job` raises 402 for the wallet refusal AND for
+    `team_quota_exceeded`. Treating every 402 as insufficient credits logged the
+    wrong cause for a quota stall. Anything unrecognised must keep propagating.
     """
-    assert server._is_spend_block(HTTPException(status_code=402, detail="nope"))
-    assert not server._is_spend_block(HTTPException(status_code=503, detail="queue down"))
-    assert not server._is_spend_block(HTTPException(status_code=500, detail="bug"))
-    assert not server._is_spend_block(HTTPException(status_code=409, detail="conflict"))
+    wallet = HTTPException(status_code=402, detail={"error": "insufficient_credits"})
+    quota = HTTPException(status_code=402, detail={"error": "team_quota_exceeded"})
+
+    assert server._spend_block_reason(wallet) == "insufficient_credits"
+    assert server._spend_block_reason(quota) == "team_quota_exceeded"
+
+    # A 402 we do not recognise is NOT absorbed -- it could be anything.
+    assert server._spend_block_reason(HTTPException(status_code=402, detail={"error": "wat"})) is None
+    assert server._spend_block_reason(HTTPException(status_code=402, detail="opaque")) is None
+    # And non-payment failures always propagate.
+    assert server._spend_block_reason(HTTPException(status_code=503, detail="queue down")) is None
+    assert server._spend_block_reason(HTTPException(status_code=500, detail="bug")) is None

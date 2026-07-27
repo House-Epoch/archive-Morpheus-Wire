@@ -1782,20 +1782,34 @@ def _catchup_signature_from_disk() -> str:
     )
 
 
-def _is_spend_block(exc: HTTPException) -> bool:
-    """True for the wallet-balance refusal raised by the economy preflight.
+# 402 reasons the catch-up path may absorb. Each one is separately evented
+# before it is raised, so swallowing it still leaves the user an explanation.
+_ABSORBABLE_SPEND_BLOCKS = {"insufficient_credits", "team_quota_exceeded"}
 
-    Catch-up is a background continuation invoked from ordinary reads --
-    /workers, /workspace and entity PATCH all await it. Letting a spend block
-    escape answered those requests with 402, so an unaffordable auto-chain broke
-    the very panel the user needed in order to see why nothing was progressing.
-    The block is already durable as `pipeline_job_blocked_insufficient_credits`,
-    so the caller can render and the user still gets told.
 
-    Deliberately narrow: only payment-required is absorbed. A queue outage or a
-    bug must keep propagating rather than masquerading as a quiet pause.
+def _spend_block_reason(exc: HTTPException) -> str | None:
+    """The structured spend-block error behind a 402, or None.
+
+    Status code alone is NOT enough: `_spawn_pipeline_phase_job` raises 402 for
+    BOTH the wallet refusal and `team_quota_exceeded`. Treating every 402 as
+    "insufficient credits" logged the wrong cause for a quota stall, and --
+    because the two are raised from different guards -- could absorb a block
+    that had emitted no event at all, leaving the events feed blank.
+
+    Catch-up is a background continuation invoked from ordinary reads
+    (/workers, /workspace, entity PATCH), so an unaffordable auto-chain used to
+    answer those requests with 402 and break the very panel the user needed to
+    see why nothing was progressing. Absorbing is right; absorbing blindly is
+    not.
+
+    Anything else -- a queue outage, a bug, an unrecognised 402 -- returns None
+    and keeps propagating.
     """
-    return exc.status_code == 402
+    if exc.status_code != 402:
+        return None
+    detail = exc.detail if isinstance(exc.detail, dict) else {}
+    reason = str(detail.get("error") or "").strip()
+    return reason if reason in _ABSORBABLE_SPEND_BLOCKS else None
 
 
 async def _ensure_pipeline_catchup(project_id: str) -> None:
@@ -2152,11 +2166,12 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
     try:
         await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
     except HTTPException as exc:
-        if not _is_spend_block(exc):
+        _blocked_reason = _spend_block_reason(exc)
+        if _blocked_reason is None:
             raise
         log(
             "PipelineCatchup",
-            "Catch-up paused: insufficient credits",
+            f"Catch-up paused: {_blocked_reason}",
             project_id=project_id,
             job_name=job_name,
             target_phase=target_phase,
@@ -2340,15 +2355,24 @@ async def _authorize_paid_stage_spend(
         spend_authorization_rel_path(stage, plan.plan_hash),
     ):
         try:
-            await _sync_project_asset_if_needed(project_dir, rel)
+            published = await _sync_project_asset_if_needed(project_dir, rel)
         except Exception as exc:  # noqa: BLE001 - surfaced as a retryable 503
+            published = None
+            _upload_error: Exception | None = exc
+        else:
+            _upload_error = None
+        # Check the RESULT, not just for a raised exception:
+        # sync_project_asset_if_needed logs and returns None on ANY upload
+        # failure (and when persistence is unavailable), so an exception-only
+        # guard never fired and this durability promise was not real.
+        if not published:
             raise HTTPException(
                 status_code=503,
                 detail=(
                     f"Could not persist the spend authorization ({rel}); "
                     "no provider call was started. Retry the approval."
                 ),
-            ) from exc
+            ) from _upload_error
 
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
@@ -2710,6 +2734,22 @@ async def _spawn_pipeline_phase_job(
             expected_additional_jobs=1,
         )
         if not decision.allowed:
+            # Evented for the same reason as the wallet block below: catch-up
+            # absorbs this 402 so it cannot break /workers, which leaves the
+            # events feed as the only place the stall is explained.
+            log_event(
+                logging.getLogger("TierGuard"),
+                logging.ERROR,
+                "pipeline_job_blocked_team_quota",
+                project_id=project_id,
+                job_key=job_name,
+                target_phase=target_phase,
+                reason=decision.reason,
+                message=(
+                    f"{display_name or _default_job_name(job_name, target_phase)} is blocked: "
+                    f"the team quota is exhausted ({decision.reason})."
+                ),
+            )
             raise HTTPException(
                 status_code=402,
                 detail={
@@ -2742,10 +2782,17 @@ async def _spawn_pipeline_phase_job(
             )
             if not _econ_result.allowed:
                 _econ_detail = _econ_result.as_dict()
+                # Shortfall against what the gate ACTUALLY requires -- the
+                # buffered, floored hold -- not the raw estimate. Quoting the
+                # estimate told a blocked user to top up less than the gate
+                # demands, so their next attempt blocked again at the same step.
+                _required = int(
+                    _econ_detail.get("required_hold_credits")
+                    or _econ_detail.get("estimated_cost_credits")
+                    or 0
+                )
                 _short_credits = max(
-                    0,
-                    int(_econ_detail.get("estimated_cost_credits") or 0)
-                    - int(_econ_detail.get("balance_credits") or 0),
+                    0, _required - int(_econ_detail.get("balance_credits") or 0)
                 )
                 # Persist the block BEFORE raising. The 402 below only reaches a
                 # user when a request is waiting on it; the automatic catch-up
@@ -2765,10 +2812,11 @@ async def _spawn_pipeline_phase_job(
                     balance_credits=int(_econ_detail.get("balance_credits") or 0),
                     estimated_cost_credits=int(_econ_detail.get("estimated_cost_credits") or 0),
                     short_credits=_short_credits,
+                    required_hold_credits=_required,
                     message=(
                         f"{display_name or _default_job_name(job_name, target_phase)} needs "
-                        f"{_econ_detail.get('estimated_cost_credits')} credits but the wallet "
-                        f"holds {_econ_detail.get('balance_credits')}. "
+                        f"{_required} credits but the wallet holds "
+                        f"{_econ_detail.get('balance_credits')}. "
                         f"Top up {_short_credits} more to continue."
                     ),
                 )

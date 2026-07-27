@@ -48,7 +48,11 @@ class MediaSpendRouteDependencies:
     # the pod's local disk, and on a cloud-first deployment the worker only ever
     # sees what reached Storage, so they must be uploaded here rather than left
     # for an incidental tree sync.
-    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]] | None = None
+    #
+    # Required, not optional: this route cannot honour its durability contract
+    # without a publisher, so a missing one is a wiring bug that should surface
+    # at construction rather than as a runtime 503 on someone's approval.
+    sync_project_asset_if_needed: Callable[[Path, str | Path], Awaitable[dict[str, Any] | None]]
 
 
 async def _publish_spend_records(
@@ -72,22 +76,31 @@ async def _publish_spend_records(
     authoring frames and then die on SpendAuthorizationError.
     """
     upload = deps.sync_project_asset_if_needed
-    if upload is None:
-        return
     for rel in (
         gate_approval_rel_path(stage),
         spend_authorization_rel_path(stage, plan_hash),
     ):
         try:
-            await upload(project_dir, rel)
+            published = await upload(project_dir, rel)
         except Exception as exc:  # noqa: BLE001 - surfaced as a retryable 503
+            published = None
+            _upload_error: Exception | None = exc
+        else:
+            _upload_error = None
+        # A falsy result is the failure case that matters. The production
+        # helper (`web.sidecar_upload_helpers.sync_project_asset_if_needed`)
+        # logs and returns None on ANY upload error, and also returns None when
+        # persistence is unavailable or the file is missing -- so checking only
+        # for a raised exception made this guard dead code and the durability
+        # promise of this endpoint untrue.
+        if not published:
             raise HTTPException(
                 status_code=503,
                 detail=(
                     f"Could not persist the spend authorization ({rel}); "
                     "no provider call was started. Retry the approval."
                 ),
-            ) from exc
+            ) from _upload_error
 
 
 def _graph(project_dir: Path) -> NarrativeGraphV5:
@@ -238,7 +251,7 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
             # designed answer, and without one the retry loop cannot converge --
             # observed live 2026-07-27, four attempts, three distinct plan
             # hashes, zero frames rendered.
-            voucher = record_gate_spend_approval(
+            record_gate_spend_approval(
                 project_dir,
                 stage=req.stage,
                 actor_id=actor_id,
