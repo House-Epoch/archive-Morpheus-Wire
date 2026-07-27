@@ -1548,8 +1548,14 @@ def _is_direct_graph_project(project_dir: Path) -> bool:
         return False
 
 
-def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
-    """Derive the Studio listing checkpoint from the completed project state."""
+def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | None:
+    """Derive the Studio listing checkpoint from the completed project state.
+
+    Returns the fields, ``{}`` when nothing was derivable, or ``None`` when the
+    derivation itself raised. The caller distinguishes those last two: an empty
+    result is the silent-wedge condition and earns its own error, while a raised
+    derivation has already been reported here and must not be signalled twice.
+    """
     manifest = _read_json_file(project_dir / "project_manifest.json")
     # The manifest is a LEGACY (REP-artifact engine) input. Direct graph-v5
     # projects never write project_manifest.json, so this precondition silently
@@ -1576,7 +1582,10 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
             exc,
             project_id=project_dir.name,
         )
-        return {}
+        # None, not {} -- the caller must not raise a SECOND error signal for a
+        # cause already reported here. {} means "nothing was derivable", which
+        # is a different (and silent-wedge) condition.
+        return None
     return {
         "status": str(status or "").strip(),
         "progress": max(0, min(100, int(progress))),
@@ -1594,9 +1603,41 @@ async def _sync_completed_project_listing(
     ``user_projects``. Keep the listing in sync after terminal success while
     allowing a transient listing write failure to leave the already-complete
     pipeline job terminal and diagnosable.
+
+    Two different failures used to share one silent ``return {}``:
+
+    * the derivation produced no status at all -- a LOGIC failure. This is the
+      only writer of ``user_projects`` after a job completes, so the row stays
+      frozen on whatever checkpoint preceded the job and the Studio shows
+      "in progress" forever with no error and no retry. That is exactly how the
+      legacy-``project_manifest.json`` precondition wedged every graph-v5
+      project (fixed in #238) and it took a live production audit to find.
+    * the write failed -- an INFRA failure, usually transient, and the next
+      completion catches up.
+
+    Only the second is soft. A derivation that yields nothing is now a loud,
+    queryable error so the next occurrence of this bug class announces itself.
     """
     fields = _completed_project_listing_fields(project_dir)
+    if fields is None:
+        # Derivation raised; worker_project_listing_status_derivation_failed
+        # already carries it. Emitting the contract error too would put two
+        # ERROR signals on one cause and blur alerting.
+        return {}
     if not fields.get("status"):
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_project_listing_contract_failed",
+            project_id=project_id,
+            reason=(
+                "completed job derived no Studio listing status; user_projects "
+                "will stay on its previous checkpoint and the project will read "
+                "as still running"
+            ),
+            has_manifest=(project_dir / "project_manifest.json").is_file(),
+            is_direct_graph=_is_direct_graph_project(project_dir),
+        )
         return {}
     updater = getattr(persistence, "update_user_project_listing_fields", None)
     if not callable(updater):

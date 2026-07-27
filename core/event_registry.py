@@ -251,6 +251,10 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "supabase_bootstrap_failed",
     "supabase_graph_snapshot_sync_failed",
     "supabase_graph_snapshot_v5_sync_failed",
+    # A completed job derived no Studio listing status. user_projects is only
+    # written here after a job completes, so this is a silent-wedge signature:
+    # the Studio keeps showing "in progress" with no error and no retry.
+    "worker_project_listing_contract_failed",
     "supabase_readiness_probe_unreachable",
     "supabase_request",
     "supabase_request_failed",
