@@ -1420,9 +1420,27 @@ class ReferenceImageCollector:
         # solves from the geometry-bearing root (fp_loc) above — only the cardinal
         # CELL lookup re-keys to the sub.
         root_grid_primary = self.project_dir / "locations" / "primary" / f"{grid_pointer}.png"
-        sub_grid_primary = self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
+        # A sublocation's grid lands in one of TWO layouts: the legacy primary
+        # path, or the shallow ensemble path the LocationGrid handler actually
+        # writes today (locations/<id>_grid.png -- this is where the live 2x3
+        # tour plates are). Checking only the legacy path left sub_has_grid
+        # false for every real sublocation, so variant_key and
+        # variant_grid_primary both re-keyed to the ROOT and the sub's own tour
+        # grid was never the thing being resolved or cut.
+        sub_grid_primary_legacy = (
+            self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
+        )
+        sub_grid_primary_ensemble = (
+            self.project_dir / "locations" / f"{pointer_id}_grid.png"
+        )
+        sub_grid_primary = (
+            sub_grid_primary_legacy
+            if sub_grid_primary_legacy.exists()
+            else sub_grid_primary_ensemble
+        )
         sub_has_grid = pointer_id != grid_pointer and (
-            sub_grid_primary.exists()
+            sub_grid_primary_legacy.exists()
+            or sub_grid_primary_ensemble.exists()
             or self._existing_default_cardinal(pointer_id) is not None
         )
         variant_key = pointer_id if sub_has_grid else grid_pointer
@@ -1620,10 +1638,25 @@ class ReferenceImageCollector:
                         )
                 except Exception:
                     logger.exception(
-                        "Failed to extract directional location variants for %s from %s",
+                        "Failed to extract %s location variants for %s from %s",
+                        cuttable_mode,
                         variant_key,
                         variant_grid_primary,
                     )
+            if cuttable_mode == "spatial_tour_2x3" and not variant.exists():
+                # A tour plate only ever yields the six Story Atom keys, so a
+                # legacy frame authored with camera_facing 'east'/'west' looks
+                # for <id>_east.png / <id>_west.png, finds nothing, and degrades
+                # to the resolver's north-first default even though the right
+                # cell was just cut. Same alias table the per-frame reader uses
+                # (pipeline/ensemble/media_runtime.py).
+                alias = {"east": "northeast", "west": "northwest"}.get(facing)
+                if alias:
+                    aliased = self.project_dir / location_variant_path(
+                        variant_key, alias
+                    )
+                    if aliased.exists():
+                        variant = aliased
             if variant.exists() and not cells_stale:
                 # (c) record the resolved cardinal pointer; source reflects
                 # whether camera_facing was engine- or LLM-derived, grid_source

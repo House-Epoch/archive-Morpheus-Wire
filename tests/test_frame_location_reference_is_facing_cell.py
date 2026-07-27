@@ -114,6 +114,33 @@ def test_each_facing_selects_its_own_cell(tmp_path: Path) -> None:
         assert grid not in refs, f"{facing} still sent the full grid plate"
 
 
+def test_role_tagged_camera_view_also_suppresses_the_plate(tmp_path: Path) -> None:
+    """A camera_view resolves the facing just as well as a cut cell.
+
+    It does not necessarily live under locations/variants, so inferring
+    "did we resolve a view?" from a path substring missed this case and
+    re-appended the plate next to the correct single view.
+    """
+    graph, frame = _graph_and_frame(facing="north")
+    grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
+    view = _img(tmp_path / "locations" / "views" / "subloc_001_north_view.png")
+    graph.sublocations[0].camera_views = [
+        SimpleNamespace(
+            role="north",
+            asset_path="locations/views/subloc_001_north_view.png",
+            view_id="v1",
+        )
+    ]
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert view in refs
+    assert grid not in refs, (
+        "a role-tagged camera_view resolved the facing, so the contact sheet "
+        "must not be sent alongside it"
+    )
+
+
 def test_grid_plate_is_still_the_fallback_when_no_cell_exists(tmp_path: Path) -> None:
     """Uncut location: the plate is better than no environment reference at all.
 
