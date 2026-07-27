@@ -219,3 +219,33 @@ def test_grid_plate_is_still_the_fallback_when_no_cell_exists(tmp_path: Path) ->
     refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
 
     assert grid in refs
+
+
+def test_exact_facing_outranks_the_45_degree_alias(tmp_path: Path) -> None:
+    """An exact cell must beat the alias substitution.
+
+    west/east alias onto northwest/northeast because a 2x3 tour has no
+    due-west or due-east cell. That substitution is 45 degrees off, so it must
+    never outrank a cell that genuinely faces the way the shot does -- and a
+    cardinal 2x2 location does publish <id>_east.png.
+    """
+    graph, frame = _graph_and_frame(facing="east")
+    exact = _img(tmp_path / "locations" / "variants" / "subloc_001_east.png")
+    alias = _img(tmp_path / "locations" / "variants" / "subloc_001_northeast.png")
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert exact in refs, "the exact east cell exists and must win"
+    assert alias not in refs, "the 45-degree alias outranked an exact facing"
+
+
+def test_alias_still_covers_a_tour_without_an_exact_cell(tmp_path: Path) -> None:
+    """With no due-east cell (the 2x3 case), the adjacent cell is still used."""
+    graph, frame = _graph_and_frame(facing="east")
+    grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
+    alias = _img(tmp_path / "locations" / "variants" / "subloc_001_northeast.png")
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert alias in refs
+    assert grid not in refs

@@ -2306,6 +2306,16 @@ class EnsembleMediaRuntime:
                 }
                 facing_key = facing_aliases.get(facing, facing)
                 candidate_keys: list[str] = []
+                # The EXACT requested facing first, always. west/east alias onto
+                # northwest/northeast because a 2x3 tour has no due-west or
+                # due-east cell -- but that substitution is 45 degrees off, so
+                # it must never outrank a cell that genuinely faces the way the
+                # shot does. A cardinal 2x2 location does publish <id>_east.png,
+                # and resolving the alias before building this list meant
+                # northeast was tried first and the exact cell was only reached
+                # if northeast happened to be missing.
+                if facing != facing_key:
+                    candidate_keys.append(facing)
                 if facing_key in SIX_DIR_KEYS:
                     candidate_keys.append(facing_key)
                 spectrum = SIX_DIR_FROM_SPECTRUM.get(facing_key)

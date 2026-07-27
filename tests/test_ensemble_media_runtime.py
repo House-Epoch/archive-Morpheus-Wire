@@ -316,7 +316,21 @@ def test_sublocation_grid_is_graph_owned_and_the_frame_uses_its_facing_cell(
         update={
             "sublocations": [sub],
             "beats": [graph.beats[0].model_copy(update={"sublocation_id": sub.location_id}), *graph.beats[1:]],
-            "frames": [graph.frames[0].model_copy(update={"sublocation_id": sub.location_id}), *graph.frames[1:]],
+            # Author an explicit facing so this exercises facing resolution --
+            # without one the reader skips that block entirely and the cell
+            # arrives via the generic camera_views route, which would let the
+            # assertion below pass while proving nothing about direction.
+            "frames": [
+                graph.frames[0].model_copy(
+                    update={
+                        "sublocation_id": sub.location_id,
+                        "authored_camera": graph.frames[0].authored_camera.model_copy(
+                            update={"facing_direction": "north"}
+                        ),
+                    }
+                ),
+                *graph.frames[1:],
+            ],
         }
     )
     pipeline.graph = graph
@@ -360,7 +374,16 @@ def test_sublocation_grid_is_graph_owned_and_the_frame_uses_its_facing_cell(
         if "locations/variants" in path.as_posix().replace("\\", "/")
     ]
     assert cells, f"no facing cell reached the frame; refs={[p.name for p in refs]}"
-    assert all(path.name.startswith(f"{saved_sub.location_id}_") for path in cells)
+    # Assert the EXACT cell for this frame's authored facing, not merely "some
+    # variant of this sublocation" -- the latter would still pass if the
+    # resolver handed back the wrong direction.
+    facing = str(
+        getattr(getattr(saved.frames[0], "authored_camera", None), "facing_direction", "")
+        or ""
+    ).strip().lower()
+    assert facing, "fixture frame carries no authored facing to assert against"
+    expected = f"{saved_sub.location_id}_{facing}.png"
+    assert [path.name for path in cells] == [expected]
     assert plate not in refs
 
 
