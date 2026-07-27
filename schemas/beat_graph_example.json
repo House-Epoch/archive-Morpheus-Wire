@@ -10,6 +10,41 @@
       },
       "time_of_day": "dusk, fog thickening",
       "main_location_id": "loc_3",
+      "staging": {
+        "sub_location_id": "subloc_pier_face",
+        "placements": [
+          {
+            "cast_id": "cast_1",
+            "age_id": "age_1",
+            "state_id": "state_on_duty",
+            "sector": "north",
+            "depth_ring": "mid",
+            "facing": "south",
+            "pose": "crouched over the open compass",
+            "in_room": true
+          },
+          {
+            "cast_id": "cast_2",
+            "age_id": "age_2",
+            "state_id": "state_on_duty",
+            "sector": "south",
+            "depth_ring": "near",
+            "facing": "north",
+            "pose": "standing at the rail, weight on one hip",
+            "in_room": true
+          }
+        ],
+        "transitions": [
+          {
+            "cast_id": "cast_2",
+            "during_event_id": "evt_beat_scene_001_001_001",
+            "after_event_id": null,
+            "to_sector": "northeast",
+            "to_depth_ring": "mid",
+            "reason": "crosses to the third piling to look where the needle points"
+          }
+        ]
+      },
       "dialogue_present": true,
       "dialogue_block": [
         {
