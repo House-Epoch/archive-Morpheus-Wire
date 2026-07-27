@@ -82,6 +82,44 @@ def default_job_complete_message(job_name: str, target_phase: int) -> str:
     return "Pipeline phases completed"
 
 
+# The ONLY diagnostics that may be appended to a persisted job row, and only
+# off GraphSchemaDriftError. Each is structural, never project content:
+# `schema_class` is a model name, `field_path` a dotted graph field path
+# ("project.frame_budget"), `error_msg` pydantic's own static message. The
+# offending *input value* is deliberately not among them -- graph/store.py
+# never captures it, and it is the one field that could hold user data.
+_DRIFT_DIAGNOSTIC_FIELDS = ("schema_class", "field_path", "error_msg")
+
+
+def prelaunch_failure_detail(exc: BaseException) -> str:
+    """Render a prelaunch exception, adding the drift diagnostics it carries.
+
+    ``GraphSchemaDriftError`` knows the exact field that drifted, but ``str(exc)``
+    is only the summary line -- so the job row read "NarrativeGraph schema drift
+    during GraphStore.load" and nothing else, and root-causing it took a live
+    database session (2026-07-27).
+
+    Deliberately an allowlist against one exception type rather than duck-typing
+    on ``to_dict``: the result is persisted to both the job message and
+    ``payload.prelaunchError``, so an unrelated exception that happened to expose
+    a ``to_dict`` -- an HTTP or storage client carrying a token, endpoint, or
+    email -- would have had it copied into the row and shown to the user.
+    """
+    text = str(exc) or exc.__class__.__name__
+    try:
+        from pipeline.graph.errors import GraphSchemaDriftError
+    except Exception:  # noqa: BLE001 - diagnostics must never mask the real failure
+        return text
+    if not isinstance(exc, GraphSchemaDriftError):
+        return text
+    parts = [
+        f"{field}={value}"
+        for field in _DRIFT_DIAGNOSTIC_FIELDS
+        if isinstance(value := getattr(exc, field, None), str) and value.strip()
+    ]
+    return f"{text} ({', '.join(parts)})" if parts else text
+
+
 def stop_phase_and_approvals_for_target_phase(
     target_phase: int,
     operation: str = "",

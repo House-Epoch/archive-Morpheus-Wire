@@ -1898,8 +1898,64 @@ def _project_deliverable_lanes(project_dir: Path, graph: dict) -> tuple[bool, bo
         return (True, False)
 
 
-def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> list[str]:
-    """Assert the gate fact this phase exists to satisfy is actually true.
+# The gate fact each OPERATION exists to make true.
+#
+# Keyed on the operation, not the target phase, because the two disagree: the
+# references gate spawns `script_generation` with target_phase=5
+# (web/sidecar_app.py) even though that job authors beats and renders nothing
+# by design -- `RENDER_BY_OPERATION["script_generation"] is None` and its gate
+# contract is `resume_phase=3` (pipeline/ensemble/spec.py). Grading it against
+# the phase-5 frames contract therefore failed EVERY first script-authoring
+# run: subprocess exits 0, beats land, job goes `error`. Seen on both the
+# broken 2026-07-27 project and the working 2026-07-26 one, which failed here
+# and then completed frame_generation normally.
+_GATE_FACT_BY_OPERATION = {
+    "reference_build": "references_rendered",
+    "script_generation": "beats_compiled",
+    "frame_generation": "frames_rendered",
+    "video_generation": "deliverable_lanes",
+}
+_GATE_FACT_BY_TARGET_PHASE = {
+    4: "references_rendered",
+    5: "frames_rendered",
+    6: "deliverable_lanes",
+}
+_GATE_FACT_FAILURE_TEXT = {
+    "references_rendered": (
+        "references_rendered is still false after reference_build -- rendered "
+        "media did not reach the graph (cast/prop/location reference stamps "
+        "missing), so the references gate can never open"
+    ),
+    "beats_compiled": (
+        "beats_compiled is still false after script_generation -- no beat "
+        "carries a compiled act, so the script gate can never open"
+    ),
+    "frames_rendered": (
+        "frames_rendered is still false after frame_generation -- one or more "
+        "authored frames carry no image_artifact_id, so the timeline gate can "
+        "never open"
+    ),
+}
+
+
+def _required_gate_fact(operation: str, target_phase: int) -> str | None:
+    """Which fact to assert for this job, preferring the operation over the phase.
+
+    An unrecognised or absent operation keeps the old target-phase behaviour, so
+    legacy queue rows enqueued without one are graded exactly as before.
+    """
+    required = _GATE_FACT_BY_OPERATION.get(str(operation or "").strip())
+    if required is not None:
+        return required
+    return _GATE_FACT_BY_TARGET_PHASE.get(target_phase)
+
+
+def _gate_fact_success_contract_issues(
+    project_dir: Path,
+    target_phase: int,
+    operation: str = "",
+) -> list[str]:
+    """Assert the gate fact this JOB exists to satisfy is actually true.
 
     A media phase used to be declared complete purely because the subprocess
     exited 0 -- nothing re-read the graph it had just written. When a stamp was
@@ -1911,6 +1967,12 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
     The criterion here is deliberately the SAME function the Studio gates on
     (web.workspace_progress_v5._graph_facts), so "job complete" and "gate open"
     can no longer disagree.
+
+    ``operation`` is the queue row's job_key -- the same string
+    ``_build_pipeline_command`` passes as ``--operation``. It selects the fact,
+    because target_phase alone does not identify the work (see
+    _GATE_FACT_BY_OPERATION). Omitted or unrecognised, the target-phase
+    contract applies unchanged.
     """
     try:
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
@@ -1942,19 +2004,14 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
         )
         return []
 
-    if target_phase == 4 and not facts.get("references_rendered"):
-        return [
-            "references_rendered is still false after reference_build -- rendered "
-            "media did not reach the graph (cast/prop/location reference stamps "
-            "missing), so the references gate can never open"
-        ]
-    if target_phase == 5 and not facts.get("frames_rendered"):
-        return [
-            "frames_rendered is still false after frame_generation -- one or more "
-            "authored frames carry no image_artifact_id, so the timeline gate can "
-            "never open"
-        ]
-    if target_phase == 6:
+    required = _required_gate_fact(operation, target_phase)
+    if required is None:
+        return []
+
+    if required in _GATE_FACT_FAILURE_TEXT:
+        if not facts.get(required):
+            return [_GATE_FACT_FAILURE_TEXT[required]]
+    elif required == "deliverable_lanes":
         # Every lane the active scopes ship must have closed, not just one of
         # them. The old `clips_done or pages_done` disagreed with the Studio's
         # _deliverable_done for a comic+trailer mix: the worker bridge renders
@@ -5349,7 +5406,9 @@ async def _run_claimed_job_body(
         # sync_project_tree(unlink_uploaded=True) below, so a failed contract
         # does not first delete the local media the heal path would need.
         if effective_returncode == 0 and target_phase in {4, 5, 6}:
-            gate_issues = _gate_fact_success_contract_issues(project_dir, target_phase)
+            gate_issues = _gate_fact_success_contract_issues(
+                project_dir, target_phase, operation=job_key
+            )
             if gate_issues:
                 effective_returncode = 1
                 gate_summary = (

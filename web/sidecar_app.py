@@ -2928,12 +2928,13 @@ async def _spawn_pipeline_phase_job(
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:  # noqa: bare-except-ok
+                    prelaunch_detail = _sidecar_pipeline_jobs.prelaunch_failure_detail(exc)
                     await persistence.update_pipeline_job(
                         project_id=project_id,
                         job_key=job_name,
                         status="error",
                         progress=100,
-                        message=f"Prelaunch failed for {job['name']}: {exc}",
+                        message=f"Prelaunch failed for {job['name']}: {prelaunch_detail}",
                         active_phase=int(job.get("activePhase") or active_phase),
                         target_phase=target_phase,
                         cancel_requested=False,
@@ -2945,7 +2946,7 @@ async def _spawn_pipeline_phase_job(
                             "forcePhase6Regeneration": force_phase6_regeneration,
                             "prelaunchPending": False,
                             "prelaunch_pending": False,
-                            "prelaunchError": str(exc),
+                            "prelaunchError": prelaunch_detail,
                             "worker_origin": _resolve_worker_origin(),
                             "dispatch_revision": _service_build_revision(),
                             "economy_hold_id": _economy_hold_id,

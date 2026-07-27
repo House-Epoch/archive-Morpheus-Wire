@@ -14,6 +14,7 @@ from web.sidecar_pipeline_jobs import (
     parse_utc_datetime,
     pipeline_job_status_from_row,
     pipeline_status_for_phase,
+    prelaunch_failure_detail,
     queue_completion_covers_dirty_state,
     stop_phase_and_approvals_for_target_phase,
 )
@@ -285,3 +286,67 @@ def test_queue_completion_covers_dirty_state() -> None:
         target_phase=6,
         invalidations={},
     )
+
+
+def test_prelaunch_failure_detail_carries_the_drifted_field() -> None:
+    """The job row must name the field, not just "schema drift"."""
+    from pipeline.graph.errors import GraphSchemaDriftError
+
+    exc = GraphSchemaDriftError(
+        "NarrativeGraph schema drift during GraphStore.load",
+        schema_class="NarrativeGraph",
+        field_path="project.frame_budget",
+        error_msg="Input should be a valid integer, unable to parse string as an integer",
+    )
+
+    text = prelaunch_failure_detail(exc)
+
+    assert text.startswith("NarrativeGraph schema drift during GraphStore.load (")
+    assert "field_path=project.frame_budget" in text
+    assert "schema_class=NarrativeGraph" in text
+
+
+def test_prelaunch_failure_detail_leaves_plain_exceptions_alone() -> None:
+    assert prelaunch_failure_detail(RuntimeError("boom")) == "boom"
+    assert prelaunch_failure_detail(RuntimeError()) == "RuntimeError"
+
+
+def test_prelaunch_failure_detail_never_persists_foreign_diagnostics() -> None:
+    """The result is written to the job message AND payload.prelaunchError.
+
+    Duck-typing on to_dict() meant any unrelated exception exposing one -- an
+    HTTP or storage client carrying a token, endpoint, or email -- would have
+    had it copied into the row and shown to the user.
+    """
+
+    class LeakyClientError(Exception):
+        def to_dict(self) -> dict[str, str]:
+            return {
+                "authorization": "Bearer sk-live-SECRET",
+                "endpoint": "https://internal.example/admin",
+                "user_email": "someone@example.com",
+            }
+
+    text = prelaunch_failure_detail(LeakyClientError("upstream refused"))
+
+    assert text == "upstream refused"
+    for leaked in ("sk-live-SECRET", "internal.example", "someone@example.com", "Bearer"):
+        assert leaked not in text
+
+
+def test_prelaunch_failure_detail_omits_the_offending_input_value() -> None:
+    """Only the allowlisted structural fields are appended, never graph content."""
+    from pipeline.graph.errors import GraphSchemaDriftError
+
+    exc = GraphSchemaDriftError(
+        "NarrativeGraph schema drift during GraphStore.load",
+        schema_class="NarrativeGraph",
+        field_path="project.title",
+        error_msg="Input should be a valid integer",
+    )
+    exc.input_value = "a private working title"  # type: ignore[attr-defined]
+
+    text = prelaunch_failure_detail(exc)
+
+    assert "field_path=project.title" in text
+    assert "a private working title" not in text

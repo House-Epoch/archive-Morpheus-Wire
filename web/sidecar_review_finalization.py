@@ -20,6 +20,9 @@ class ReviewFinalizationDependencies:
     current_run_id: Callable[[], Any]
     clear_review_entity_changes: Callable[[Path], Any]
     run_project_script: Callable[..., Awaitable[None]]
+    # Injected for tests; resolved lazily against workspace_graph_v5 otherwise,
+    # matching the sidecar_video_preflight dependency idiom.
+    is_direct_v5_project: Callable[[Path], bool] | None = None
 
 
 _PHASE4_PROMPT_REFRESH_REASONS = {
@@ -61,6 +64,49 @@ def review_change_impacted_frames(graph: Any, changes: list[dict[str, Any]]) -> 
     return sorted(frame_ids)
 
 
+def _is_direct_v5_project(deps: ReviewFinalizationDependencies) -> bool:
+    resolve = deps.is_direct_v5_project
+    if resolve is None:
+        from web.workspace_graph_v5 import project_is_direct_graph
+
+        resolve = project_is_direct_graph
+    return bool(resolve(deps.project_dir))
+
+
+def _skip_legacy_finalization_for_direct_v5(
+    deps: ReviewFinalizationDependencies,
+    *,
+    changes: list[dict[str, Any]],
+) -> bool:
+    """Take the no-op branch on a direct graph-v5 project, and say so.
+
+    Everything below this point is the LEGACY graph pipeline: it loads
+    `graph/narrative_graph.json` through `GraphStore` and then runs the
+    legacy graph skills (`graph_assemble_prompts`, `graph_validate_dialogue`,
+    `prompt_pair_validator`, `graph_materialize`) against what it loaded. On a
+    direct project that first load always raises `GraphSchemaDriftError` --
+    the legacy file is a mirror of the v5 graph -- which killed the phase-5
+    prelaunch and, with it, frame generation (observed live 2026-07-27).
+
+    Swallowing the load error and continuing would be worse than the crash:
+    those skills are legacy-graph tools and re-authoring an ensemble project's
+    prompts through them is not a recovery path. Direct projects already carry
+    the same intent as graph-v5 DirtyRecords, planned by
+    `patch_direct_graph_node` / `attach_direct_entity_image`, and the ensemble
+    runner re-authors from those on the phase it resumes into. So there is
+    nothing for this hook to do.
+
+    The review-change ledger is a compatibility surface for exactly these two
+    finalizers and has no other reader, so it is cleared rather than left to
+    re-trigger this branch on every later prelaunch.
+    """
+    if not _is_direct_v5_project(deps):
+        return False
+    if changes:
+        deps.clear_review_entity_changes(deps.project_dir)
+    return True
+
+
 def _set_job_progress(job: dict[str, Any] | None, progress: int, message: str) -> None:
     if job is None:
         return
@@ -78,6 +124,9 @@ async def finalize_review_and_resume_phase4(
     phase4_reason = str((invalidations.get("phase_4") or {}).get("reason") or "").strip()
     needs_prompt_refresh = phase4_reason in _PHASE4_PROMPT_REFRESH_REASONS
     if not changes and not needs_prompt_refresh:
+        return
+
+    if _skip_legacy_finalization_for_direct_v5(deps, changes=changes):
         return
 
     store = deps.graph_store_factory(deps.project_dir)
@@ -136,6 +185,9 @@ async def finalize_entity_edits_before_phase5(
 ) -> None:
     changes = deps.load_review_entity_changes(deps.project_dir)
     if not changes:
+        return
+
+    if _skip_legacy_finalization_for_direct_v5(deps, changes=changes):
         return
 
     store = deps.graph_store_factory(deps.project_dir)
