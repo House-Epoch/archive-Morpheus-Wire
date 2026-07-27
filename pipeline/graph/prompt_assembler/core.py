@@ -156,13 +156,32 @@ ENV_MEDIUM_AUDIO = {
     "distant":   "distant — reduced volume, environmental reverb",
 }
 
-# Screen-space → world-space cardinal direction mapping
+# Screen-space -> world-space direction mapping.
 # Key: camera_facing direction. Value: {screen_side: world_direction}
+#
+# TWO vocabularies, deliberately kept apart. 'north' and 'south' are members of
+# BOTH, so a shared table cannot be right for both: at 90 degrees north-right is
+# 'east', at 60 degrees it is 'northeast'. Sharing the rows silently gave Story
+# Atom frames the legacy answer for the two most common facings.
+#
+# Legacy 4-cardinal model, unchanged.
 SPATIAL_WORLD_MAP = {
     'north': {'left': 'west',  'right': 'east',  'center': None, 'behind': 'north'},
     'south': {'left': 'east',  'right': 'west',  'center': None, 'behind': 'south'},
     'east':  {'left': 'north', 'right': 'south', 'center': None, 'behind': 'east'},
     'west':  {'left': 'south', 'right': 'north', 'center': None, 'behind': 'west'},
+}
+
+# Story Atom six-direction model (SIX_DIR_VIEW_KEYS) at 60-degree spacing:
+# 'right' is the next sector clockwise, 'left' the next counter-clockwise, and
+# 'behind' is depth into frame -- the facing itself, as in the legacy rows.
+SIX_DIR_WORLD_MAP = {
+    'northwest': {'left': 'southwest', 'right': 'north',     'center': None, 'behind': 'northwest'},
+    'north':     {'left': 'northwest', 'right': 'northeast', 'center': None, 'behind': 'north'},
+    'northeast': {'left': 'north',     'right': 'southeast', 'center': None, 'behind': 'northeast'},
+    'southeast': {'left': 'northeast', 'right': 'south',     'center': None, 'behind': 'southeast'},
+    'south':     {'left': 'southeast', 'right': 'southwest', 'center': None, 'behind': 'south'},
+    'southwest': {'left': 'south',     'right': 'northwest', 'center': None, 'behind': 'southwest'},
 }
 
 # Emotion label → (facial_descriptors, body_descriptors)
@@ -436,15 +455,53 @@ def _infer_location_template_type(prompt_text: str) -> str:
     return "exterior"
 
 
-def _resolve_world_position(camera_facing: str, screen_position: str) -> Optional[str]:
+def _frame_uses_six_dir_facing(frame: Any) -> bool:
+    """Whether this frame's camera_facing came from the Story Atom six-dir edge.
+
+    The edge sets camera.facing_direction / facing_view; a legacy frame has
+    neither, and its camera_facing is a 90-degree cardinal.
+    """
+    camera = getattr(frame, "camera", None)
+    if camera is None:
+        return False
+    for attr in ("facing_view", "facing_direction"):
+        if str(getattr(camera, attr, "") or "").strip():
+            return True
+    return False
+
+
+def _directional_engine_on() -> bool:
+    """Whether 3D geometry work may run (see graph.directional)."""
+    try:
+        from pipeline.graph.directional import directional_engine_enabled
+
+        return bool(directional_engine_enabled())
+    except Exception:  # noqa: BLE001 - gate must never break assembly
+        return False
+
+
+def _resolve_world_position(
+    camera_facing: str,
+    screen_position: str,
+    *,
+    six_dir: bool = False,
+) -> Optional[str]:
     """Derive world-space cardinal direction from camera facing + screen position.
 
     Args:
-        camera_facing: e.g. 'east', 'camera_facing_north', 'West'
+        camera_facing: e.g. 'east', 'camera_facing_north', 'West', or any of
+            the six-direction keys ('northeast', 'southwest', ...).
         screen_position: e.g. 'frame_left', 'foreground_right', 'background_center'
+        six_dir: read the facing in the Story Atom 60-degree vocabulary rather
+            than the legacy 90-degree one. Matters for 'north'/'south', which
+            belong to both: north-right is 'east' at 90 degrees but 'northeast'
+            at 60.
 
     Returns:
-        World-space direction string ('north'/'south'/'east'/'west') or None.
+        World-space direction string, or None when the facing or the screen side
+        is unknown. The result is six-dir aware: a diagonal facing yields a
+        diagonal world direction ('northeast'/'southeast'/'southwest'/
+        'northwest'), so callers must not assume a strictly cardinal answer.
     """
     if not camera_facing or not screen_position:
         return None
@@ -463,7 +520,11 @@ def _resolve_world_position(camera_facing: str, screen_position: str) -> Optiona
     else:
         side = "center"
 
-    mapping = SPATIAL_WORLD_MAP.get(facing)
+    # Six-dir frames use the 60-degree table; anything only the other table
+    # knows still resolves, so an unusual facing never silently drops to None.
+    primary = SIX_DIR_WORLD_MAP if six_dir else SPATIAL_WORLD_MAP
+    fallback = SPATIAL_WORLD_MAP if six_dir else SIX_DIR_WORLD_MAP
+    mapping = primary.get(facing) or fallback.get(facing)
     if not mapping:
         return None
     return mapping.get(side)
@@ -2452,6 +2513,9 @@ def _frame_visible_cast_lines(
         if str(getattr(item, "cast_id", "") or "")
     }
     camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+    # A frame carrying the Story Atom camera edge speaks the six-direction
+    # vocabulary; without it, camera_facing is a legacy 90-degree cardinal.
+    camera_six_dir = _frame_uses_six_dir_facing(frame)
     lines: list[str] = []
     for cast_id in visible_cast_ids:
         cast_node = graph.cast.get(cast_id)
@@ -2540,7 +2604,7 @@ def _frame_visible_cast_lines(
             # which cardinal wall/vista they stand against, keeping subjects
             # consistent across angle changes within the same location.
             world_position = _resolve_world_position(
-                camera_facing, getattr(item, "position", "")
+                camera_facing, getattr(item, "position", ""), six_dir=camera_six_dir
             )
             if world_position:
                 details.append(f"world_position: {world_position} side")
@@ -2604,9 +2668,9 @@ def _frame_blocking_reference_enabled() -> bool:
     model). Set ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=1`` to turn the 3D
     blocking guide back on.
     """
-    return os.getenv(
-        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
+    from pipeline.graph.directional import frame_blocking_reference_enabled
+
+    return frame_blocking_reference_enabled()
 
 
 def _frame_spatial_reference_enabled() -> bool:
@@ -2720,7 +2784,10 @@ def _frame_reference_images(
             # never sees placement/camera — regenerate one frame of native
             # grounding then re-attach. Phase 5's native gate determines whether
             # a failure is blocking; assembly itself remains side-effect safe.
-            if not pov_refs and spatial_reference_enabled:
+            # The native grounding plate is a 3D solve. On a default
+            # (spatial-off) run the frame is grounded by the Story Atom
+            # sub_location view instead, so do not spin the engine up on demand.
+            if not pov_refs and spatial_reference_enabled and _directional_engine_on():
                 try:
                     from pipeline.spatial.grounding_pipeline import run_native_grounding
 

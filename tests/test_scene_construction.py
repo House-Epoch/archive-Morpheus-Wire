@@ -342,7 +342,7 @@ def test_camera_and_cast_positions_differ_across_frames() -> None:
 
 # ── engine acceptance: intent -> camera_facing + per-entity blocking ───────────
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
-def test_intent_drives_engine_solve() -> None:
+def test_intent_drives_engine_solve(directional_engine) -> None:
     intent = cold_place_items(
         _skeleton("frame_001", camera_facing="north"),
         _teahouse_floorplan(), SPATIAL, SET_DESIGN,
@@ -369,7 +369,7 @@ def test_intent_drives_engine_solve() -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
-def test_registry_stamps_color_and_label_onto_solve() -> None:
+def test_registry_stamps_color_and_label_onto_solve(directional_engine) -> None:
     from pipeline.graph.color_index import build_identity_registry
 
     registry = build_identity_registry(["cast_nova", "cast_kenji"], ["prop_cup"], ["obj_table"])

@@ -50,6 +50,44 @@ def scene_construction_bypassed() -> bool:
     return scene_construction_mode() == "bypass"
 
 
+def directional_engine_enabled() -> bool:
+    """Whether the 3D geometry solver may overwrite authored frame values.
+
+    The engine is the forward-looking 3D spatial build. It is NOT the default
+    path: on an ordinary run the Story Atom graph already carries
+    ``camera_facing_direction`` (six-dir, edged to the sub_location view) and
+    per-cast blocking resolved from beat staging, and the solver would replace
+    both with its own answer — two sources of truth for the same fact.
+
+    Gated on the same switch as the rest of the spatial layer
+    (``MORPHEUSWIRE_PREFERRED_SPATIAL``, default off), so a default run routes
+    straight through to the Story Atom values.
+    """
+    if scene_construction_bypassed():
+        return False
+    try:
+        from pipeline.spatial.preferred_path import preferred_spatial_enabled
+    except Exception:  # noqa: BLE001 - never let the gate break a run
+        return False
+    try:
+        return bool(preferred_spatial_enabled())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def frame_blocking_reference_enabled() -> bool:
+    """Whether the engine's camera-POV blocking render may be attached to frames.
+
+    A standalone opt-in, independent of the spatial layer: it turns the 3D
+    blocking guide back on without enabling the geometry solver's projection
+    onto the graph. Kept here as the single reader so the render gate and the
+    prompt assembler cannot drift apart.
+    """
+    return os.getenv(
+        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+
+
 # Horizontal cam_direction tokens map to an authored directional view
 # field. "above" (overhead establishing) borrows the exterior vista; "low"
 # is a vertical angle with no cardinal wall, so it resolves to no override

@@ -176,7 +176,11 @@ def _build_graph() -> NarrativeGraph:
     )
 
 
-def test_room_intent_drives_camera_swap_pointer_and_blocking_e2e(tmp_path: Path, monkeypatch) -> None:
+def test_room_intent_drives_camera_swap_pointer_and_blocking_e2e(
+    tmp_path: Path, monkeypatch, directional_engine
+) -> None:
+    # The geometry solver is the 3D spatial path and is opt-in; the shared
+    # fixture enables it and clears any inherited scene-construction bypass.
     report_dir = tmp_path / "continuity"
     monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
 

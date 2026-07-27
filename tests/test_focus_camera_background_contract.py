@@ -78,7 +78,7 @@ def test_bridge_focus_camera_without_facing_stays_empty() -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
-def test_focus_facings_solve_to_distinct_cardinal_cells() -> None:
+def test_focus_facings_solve_to_distinct_cardinal_cells(directional_engine) -> None:
     # The reproduction: the seed story stages south/north/west/east facings.
     # Each authored focus facing must solve to its own cardinal (it selects the
     # loc_*_{facing}.png cell), not collapse to north.
@@ -91,7 +91,7 @@ def test_focus_facings_solve_to_distinct_cardinal_cells() -> None:
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not available")
-def test_focus_facing_keeps_subject_framed() -> None:
+def test_focus_facing_keeps_subject_framed(directional_engine) -> None:
     solve = solve_frame_geometry(_location(), _focus_frame("west"))
     assert solve is not None
     mara = next(e for e in solve["entities"] if e["id"] == "cast_mara")
