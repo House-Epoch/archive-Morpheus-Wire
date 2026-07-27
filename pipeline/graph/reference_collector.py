@@ -1420,9 +1420,27 @@ class ReferenceImageCollector:
         # solves from the geometry-bearing root (fp_loc) above — only the cardinal
         # CELL lookup re-keys to the sub.
         root_grid_primary = self.project_dir / "locations" / "primary" / f"{grid_pointer}.png"
-        sub_grid_primary = self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
+        # A sublocation's grid lands in one of TWO layouts: the legacy primary
+        # path, or the shallow ensemble path the LocationGrid handler actually
+        # writes today (locations/<id>_grid.png -- this is where the live 2x3
+        # tour plates are). Checking only the legacy path left sub_has_grid
+        # false for every real sublocation, so variant_key and
+        # variant_grid_primary both re-keyed to the ROOT and the sub's own tour
+        # grid was never the thing being resolved or cut.
+        sub_grid_primary_legacy = (
+            self.project_dir / "locations" / "primary" / f"{pointer_id}.png"
+        )
+        sub_grid_primary_ensemble = (
+            self.project_dir / "locations" / f"{pointer_id}_grid.png"
+        )
+        sub_grid_primary = (
+            sub_grid_primary_legacy
+            if sub_grid_primary_legacy.exists()
+            else sub_grid_primary_ensemble
+        )
         sub_has_grid = pointer_id != grid_pointer and (
-            sub_grid_primary.exists()
+            sub_grid_primary_legacy.exists()
+            or sub_grid_primary_ensemble.exists()
             or self._existing_default_cardinal(pointer_id) is not None
         )
         variant_key = pointer_id if sub_has_grid else grid_pointer
@@ -1557,22 +1575,88 @@ class ReferenceImageCollector:
                 "cardinal",
                 "2x2",
             }
+            # Sublocations render a 2x3 spatial-tour plate, and its six panels
+            # ARE the six-dir keys this resolver asks for (northwest / north /
+            # northeast on the top row, southwest / south / southeast on the
+            # bottom). A cutter for it already exists, but this call site went
+            # straight to the cardinal one and gated on a cardinal-only
+            # provenance, so a tour plate was never cut: locations/variants/*
+            # stayed empty, the per-frame reader found no facing cell and no
+            # role-tagged camera_view, and fell through to appending the WHOLE
+            # plate. Every frame in a sublocation was therefore conditioned on
+            # a six-panel contact sheet -- separator bands and five wrong
+            # viewpoints included -- instead of the direction it faces.
+            # Confirmed live 2026-07-26: the only location assets present were
+            # locations/<id>_grid.png at ~2.34:1 (the 2100x900 tour canvas),
+            # with no variants directory at all.
+            #
+            # The guard's intent is preserved exactly: cut ONLY when the
+            # sidecar states a mode we have a cutter for, never inferred from a
+            # filename. Dispatch by that stated mode instead of assuming 2x2 --
+            # quartering a 2x3 plate with cardinal geometry would manufacture
+            # four invalid references, which is what the guard existed to stop.
+            cuttable_mode = ""
+            if provenance_confirms_cardinal_grid:
+                cuttable_mode = "cardinal_2x2"
+            elif mode_side == "spatial_tour_2x3":
+                cuttable_mode = mode_side
             if (
-                provenance_confirms_cardinal_grid
+                cuttable_mode
                 and not cells_stale
                 and not variant.exists()
                 and variant_grid_primary.exists()
             ):
                 try:
-                    from pipeline.handlers.location_grid import extract_directional_location_variants
+                    if cuttable_mode == "spatial_tour_2x3":
+                        # MUST mirror the producer's branch in
+                        # pipeline/handlers/location_grid.py (the LocationGrid
+                        # handler cuts cells right after download). Two cutters
+                        # stamp grid_mode="spatial_tour_2x3" but their geometry
+                        # differs: the product plate is EVEN cells with
+                        # grid_guide gutters, while extract_spatial_tour_location
+                        # _variants cuts the rough pre-model tour canvas with
+                        # _SPATIAL_TOUR_SEP separators. Routing through the
+                        # generic dispatcher would pick the latter and mis-cut
+                        # every product plate. The producer uses the even cutter
+                        # for this mode regardless of location_previs_enabled(),
+                        # because spatial-on reuses the same even 2x3 layout
+                        # once the model returns.
+                        from pipeline.handlers.location_grid import (
+                            extract_equal_2x3_location_variants,
+                        )
 
-                    extract_directional_location_variants(variant_grid_primary, variant_key)
+                        extract_equal_2x3_location_variants(
+                            variant_grid_primary, variant_key
+                        )
+                    else:
+                        from pipeline.handlers.location_grid import (
+                            extract_directional_location_variants,
+                        )
+
+                        extract_directional_location_variants(
+                            variant_grid_primary, variant_key
+                        )
                 except Exception:
                     logger.exception(
-                        "Failed to extract directional location variants for %s from %s",
+                        "Failed to extract %s location variants for %s from %s",
+                        cuttable_mode,
                         variant_key,
                         variant_grid_primary,
                     )
+            if cuttable_mode == "spatial_tour_2x3" and not variant.exists():
+                # A tour plate only ever yields the six Story Atom keys, so a
+                # legacy frame authored with camera_facing 'east'/'west' looks
+                # for <id>_east.png / <id>_west.png, finds nothing, and degrades
+                # to the resolver's north-first default even though the right
+                # cell was just cut. Same alias table the per-frame reader uses
+                # (pipeline/ensemble/media_runtime.py).
+                alias = {"east": "northeast", "west": "northwest"}.get(facing)
+                if alias:
+                    aliased = self.project_dir / location_variant_path(
+                        variant_key, alias
+                    )
+                    if aliased.exists():
+                        variant = aliased
             if variant.exists() and not cells_stale:
                 # (c) record the resolved cardinal pointer; source reflects
                 # whether camera_facing was engine- or LLM-derived, grid_source

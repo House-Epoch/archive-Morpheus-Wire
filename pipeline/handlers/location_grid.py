@@ -1594,17 +1594,21 @@ def render_rough_spatial_tour_grid(
         cell_w = usable_w // 3
         cell_h = usable_h // 2
         spectrum = _render_spectrum_panels(env, cell_w, cell_h)
-        source_by_tour = {
-            "north_wide": "wide_high",
-            "south": "mid_low",
-            "west": "wide_eye",
-            "east": "close_eye",
-            "birds_eye": "close_high",
-            "establishing_wide": "wide_low",
-        }
+        # SIX_DIR_FROM_SPECTRUM is the module's canonical six-dir -> spectrum
+        # cell map, so writer and reader cannot drift again. The local table
+        # this replaced still carried the pre-rename panel vocabulary
+        # (north_wide / birds_eye / establishing_wide / west / east) while the
+        # loop below iterates _SPATIAL_TOUR_PANEL_ORDER, which was renamed to
+        # the six-dir keys (northwest / north / northeast / southwest / south /
+        # southeast). Every call therefore raised KeyError on the first panel,
+        # taking the whole spatial-tour writer down -- the same failure
+        # test_location_grid_tagger reproduces.
+        #
+        # .get() on the outer lookup too: an unknown key must degrade to the
+        # placeholder cell, never crash the grid render.
         grid = Image.new("RGB", (_SPATIAL_TOUR_CANVAS_W, _SPATIAL_TOUR_CANVAS_H), _GRID_SEP_COLOR)
         for key, (col, row) in _SPATIAL_TOUR_PANEL_ORDER.items():
-            source = spectrum.get(source_by_tour[key])
+            source = spectrum.get(SIX_DIR_FROM_SPECTRUM.get(key, ""))
             if source is None:
                 source = Image.new("RGB", (cell_w, cell_h), (27, 34, 48))
             left = _SPATIAL_TOUR_SEP + col * (cell_w + _SPATIAL_TOUR_SEP)
@@ -2236,11 +2240,15 @@ def extract_directional_location_variants(
     still surfaced in the returned ``tag`` regardless of whether the report dir
     is configured (the tag is the canonical variant filename).
     """
-    variants_dir = grid_path.parent.parent / "variants"
+    # Shared layout resolver, like every other cutter in this module. The
+    # hand-rolled parent.parent this replaced only held for the LEGACY primary
+    # path (locations/primary/<id>.png). Ensemble writes grids one level
+    # shallower, at locations/<id>_grid.png, where parent.parent resolved to
+    # the project root -- so cells landed in <project>/variants while the
+    # reader looks in locations/variants (media.paths.location_variant_path)
+    # and therefore never found them.
+    variants_dir, contact_dir = _location_grid_project_layout(grid_path)
     variants_dir.mkdir(parents=True, exist_ok=True)
-    # Project logs dir for default-on contact logging: the grid lives at
-    # <project>/locations/primary/<id>.png, so logs is two levels up + /logs.
-    contact_dir = grid_path.parent.parent.parent / "logs"
 
     out: dict[str, dict[str, str]] = {}
     with Image.open(grid_path) as grid:

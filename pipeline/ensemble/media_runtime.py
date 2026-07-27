@@ -2258,6 +2258,12 @@ class EnsembleMediaRuntime:
             authored = getattr(frame, "authored_camera", None)
             facing = str(getattr(authored, "facing_direction", "") or "").strip().lower()
             loc_id = str(getattr(location, "location_id", "") or "")
+            # Tracked explicitly rather than inferred from a path substring: a
+            # role-tagged camera_view resolves the facing just as well as a cut
+            # cell but does not necessarily live under locations/variants, so a
+            # substring test would miss it and re-append the grid plate next to
+            # the correct single view.
+            resolved_facing_view = False
             if facing and loc_id:
                 from media.paths import location_variant_path
                 from pipeline.handlers.location_grid import (
@@ -2291,26 +2297,35 @@ class EnsembleMediaRuntime:
                     cell = self.project_dir / location_variant_path(loc_id, key)
                     if cell.is_file():
                         refs.append(cell)
+                        resolved_facing_view = True
                         break
                 # Role-tagged camera_views (role == six-dir or spectrum key).
-                if not any(
-                    "locations/variants" in path.as_posix().replace("\\", "/")
-                    for path in refs
-                ):
+                if not resolved_facing_view:
                     for view in location.camera_views:
                         role = str(getattr(view, "role", "") or "").strip().lower()
                         if role in candidate_keys and view.asset_path:
                             path = self.project_dir / view.asset_path
                             if path.exists():
                                 refs.append(path)
+                                resolved_facing_view = True
                                 break
             spatial = getattr(location, "spatial", None)
             grid_ids = list(getattr(spatial, "grid_artifact_ids", []) or [])
-            # Full grid plate after (or instead of) the facing cell.
-            for artifact_id in grid_ids:
-                path = self.project_dir / str(artifact_id)
-                if path.exists() and path not in refs:
-                    refs.append(path)
+            # Full grid plate ONLY as a fallback, never alongside the cell.
+            #
+            # This used to append the plate unconditionally ("after (or instead
+            # of) the facing cell"). A grid plate is a contact sheet: six (or
+            # four) viewpoints, separator bands and baked corner labels. Handing
+            # it to the frame model next to the single correct facing cell asks
+            # it to reconcile the shot's direction against five wrong ones, and
+            # invites grid seams and label chips into the render. When we have
+            # resolved the cell for the direction the shot actually faces, that
+            # cell IS the environment reference.
+            if not resolved_facing_view:
+                for artifact_id in grid_ids:
+                    path = self.project_dir / str(artifact_id)
+                    if path.exists() and path not in refs:
+                        refs.append(path)
             if not any(
                 "locations" in path.as_posix().replace("\\", "/") for path in refs
             ):
