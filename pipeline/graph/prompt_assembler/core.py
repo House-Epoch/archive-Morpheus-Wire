@@ -448,6 +448,16 @@ def _infer_location_template_type(prompt_text: str) -> str:
     return "exterior"
 
 
+def _directional_engine_on() -> bool:
+    """Whether 3D geometry work may run (see graph.directional)."""
+    try:
+        from pipeline.graph.directional import directional_engine_enabled
+
+        return bool(directional_engine_enabled())
+    except Exception:  # noqa: BLE001 - gate must never break assembly
+        return False
+
+
 def _resolve_world_position(camera_facing: str, screen_position: str) -> Optional[str]:
     """Derive world-space cardinal direction from camera facing + screen position.
 
@@ -2736,7 +2746,10 @@ def _frame_reference_images(
             # never sees placement/camera — regenerate one frame of native
             # grounding then re-attach. Phase 5's native gate determines whether
             # a failure is blocking; assembly itself remains side-effect safe.
-            if not pov_refs and spatial_reference_enabled:
+            # The native grounding plate is a 3D solve. On a default
+            # (spatial-off) run the frame is grounded by the Story Atom
+            # sub_location view instead, so do not spin the engine up on demand.
+            if not pov_refs and spatial_reference_enabled and _directional_engine_on():
                 try:
                     from pipeline.spatial.grounding_pipeline import run_native_grounding
 

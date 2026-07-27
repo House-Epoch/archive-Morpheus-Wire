@@ -171,3 +171,27 @@ class TestBlockingReferenceOptIn:
         assert _frame_blocking_reference_enabled() is True
         monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0")
         assert _frame_blocking_reference_enabled() is False
+
+
+class TestNoSolverOnDefaultRuns:
+    """Every 3D solve path stays off when spatial is off (grok review finding)."""
+
+    def test_on_demand_native_grounding_is_gated(self, monkeypatch):
+        from pipeline.graph.prompt_assembler.core import _directional_engine_on
+
+        monkeypatch.delenv("MORPHEUSWIRE_PREFERRED_SPATIAL", raising=False)
+        monkeypatch.delenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", raising=False)
+        assert _directional_engine_on() is False
+        monkeypatch.setenv("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
+        assert _directional_engine_on() is True
+
+    def test_spatial_reference_flag_alone_does_not_start_the_engine(self, monkeypatch):
+        """FRAME_SPATIAL_REFERENCE defaults ON, so it must not imply a solve."""
+        from pipeline.graph.directional import directional_engine_enabled
+        from pipeline.graph.prompt_assembler.core import _frame_spatial_reference_enabled
+
+        monkeypatch.delenv("MORPHEUSWIRE_PREFERRED_SPATIAL", raising=False)
+        monkeypatch.delenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", raising=False)
+        monkeypatch.delenv("MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE", raising=False)
+        assert _frame_spatial_reference_enabled() is True
+        assert directional_engine_enabled() is False

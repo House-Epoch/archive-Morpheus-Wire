@@ -8278,6 +8278,12 @@ def _render_frame_authoring_grounding(
         if not isinstance(intent, dict):
             continue
         floorplan = _frame_authoring_floorplan_for(scene, t0_result)
+        # Storyboard grounding compiles a construct and solves the frame; that is
+        # 3D spatial work and stays off on a default run.
+        from pipeline.graph.directional import directional_engine_enabled
+
+        if not directional_engine_enabled():
+            continue
         try:
             renders = frame_storyboard.render_frame_grounding(
                 floorplan, intent, out_dir=out_dir, frame_id=frame_id, provider=provider,
