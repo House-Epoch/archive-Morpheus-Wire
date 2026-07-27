@@ -812,6 +812,9 @@ class PipelineOrchestrator:
         story = self.project.read_json(P.GRAPH_STORY)
         scenes_doc = self.project.read_json(P.GRAPH_SCENES)
         scenes = scenes_doc.get("scenes") or []
+        # Phase 3 geography: without this the Beat Agent sees only Phase 1
+        # sub_location id/name scaffolds and assigns events to spaces blind.
+        enrichments = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         by_scene: dict[str, Any] = {}
         from storyatom.graph.normalize import normalize_beats_for_scene
 
@@ -841,12 +844,18 @@ class PipelineOrchestrator:
             )
             if isinstance(loc_ids, str):
                 loc_ids = [loc_ids]
+            from storyatom.graph.slice import thin_location_enrichments
+
+            edged_locations = [x for x in loc_ids if isinstance(x, str)]
             participants = self._world_participants(
                 world,
                 cast_ids=cast_ids,
-                location_ids=[x for x in loc_ids if isinstance(x, str)],
+                location_ids=edged_locations,
                 prop_ids=prop_ids,
             )
+            # Six directional views for the edged locations — the geography the
+            # beat must stage in. Trimmed to identity + views to bound tokens.
+            geography = thin_location_enrichments(enrichments, edged_locations)
             narrative_slice = [
                 n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids
             ]
@@ -876,7 +885,14 @@ class PipelineOrchestrator:
                         f"## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
                         f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice}, ensure_ascii=False)}\n\n"
                         f"## PARTICIPATING ENTITIES\n{json.dumps(participants, ensure_ascii=False)}\n\n"
-                        f"## ADJACENT CONTINUITY\n{json.dumps(self._adjacent_scenes(scenes, scene_index), ensure_ascii=False)}\n"
+                        + (
+                            f"## SUB_LOCATION GEOGRAPHY (Phase 3 — binding)\n{json.dumps(geography, ensure_ascii=False)}\n"
+                            "Assign each event to a sub_location whose views actually support the action. "
+                            "Stage placements in the same six directions these views are named for.\n\n"
+                            if geography
+                            else ""
+                        )
+                        + f"## ADJACENT CONTINUITY\n{json.dumps(self._adjacent_scenes(scenes, scene_index), ensure_ascii=False)}\n"
                         + (f"\n## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n" if committed else "")
                     )
                     data = await self.agents.run_json(
