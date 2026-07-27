@@ -132,13 +132,22 @@ def patch_graph_node(
         # patch_direct_graph_node only writes locally, and this is what pushes
         # the snapshot (upsert_graph_snapshot) to Supabase.
         if direct_updated is None:
-            # patch_direct_graph_node collapses "no such node" and "nothing
-            # writable in this patch" into None. Tell them apart so the route
-            # still answers 404 rather than silently accepting the edit.
+            # patch_direct_graph_node collapses "no such node" and "nothing in
+            # this patch is writable on the v5 model" into None. Tell them apart.
             existing = get_graph_node(project_dir, node_type, node_id)
             if existing is None:
                 raise KeyError(node_id)
-            return existing
+            # Returning `existing` here would answer 200 with the node
+            # unchanged: the Studio shows the edit as saved and the graph never
+            # sees it. That is worse than the pre-fix 500, which at least did
+            # not claim success. `_normalize_v5_updates` aliases only part of
+            # the legacy workspace write model, so this fires for real edits --
+            # a cast `personality` / `identity` change carries no v5 field
+            # today. Fail loudly and name the keys until those aliases exist.
+            raise ValueError(
+                f"No field in this update is writable on the graph-v5 "
+                f"{node_type} model: {', '.join(sorted(str(k) for k in updates)) or '(empty)'}"
+            )
         schedule_graph_persistence(
             project_dir,
             operation="patch",
@@ -373,6 +382,12 @@ def create_graph_node(
     # graph/narrative_graph.json is a mirror of the v5 graph, so GraphStore
     # raises GraphSchemaDriftError. Allocate the id from the v5 registry and
     # let create_direct_entity below be the only writer.
+    # Force-sync BEFORE reading ids on either branch. The legacy path always did
+    # this; the direct branch originally skipped it, so a pod with a stale local
+    # v5 could hand out an id the remote graph had already taken and overwrite
+    # that entity on the next push.
+    sync_graph_snapshot_to_local(project_dir, force=True)
+
     direct = project_is_direct_graph(project_dir)
     graph: Any = None
     store: Any = None
@@ -381,7 +396,6 @@ def create_graph_node(
     else:
         from pipeline.graph.store import GraphStore
 
-        sync_graph_snapshot_to_local(project_dir, force=True)
         store = GraphStore(project_dir)
         graph = _load_or_initialize_graph(store, project_dir)
         taken_ids = getattr(graph, collection_name)
@@ -521,6 +535,11 @@ def delete_graph_node(
     normalized_type = str(node_type or "").strip().lower().rstrip("s")
     collection_name, id_field = _entity_collection_and_id_field(normalized_type)
 
+    # Same reason as create: the legacy branch below force-syncs, so the direct
+    # branch must too or an entity that exists only on the hydrated remote graph
+    # 404s here.
+    sync_graph_snapshot_to_local(project_dir, force=True)
+
     if project_is_direct_graph(project_dir):
         # Legacy GraphStore is unopenable here (v5 mirror -> schema drift), so
         # the v5 cascade in delete_direct_entity is the only implementation. It
@@ -556,7 +575,6 @@ def delete_graph_node(
     from pipeline.graph.runtime_state import save_graph_projection
     from pipeline.graph.store import GraphStore
 
-    sync_graph_snapshot_to_local(project_dir, force=True)
     store = GraphStore(project_dir)
     graph = store.load()
     registry = getattr(graph, collection_name)

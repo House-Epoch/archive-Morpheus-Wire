@@ -275,3 +275,48 @@ def test_deleting_a_location_is_refused_while_it_has_sublocations(tmp_path: Path
         delete_graph_node(tmp_path, "location", "loc_vault")
 
     assert _v5(tmp_path) == before
+
+
+def test_patch_that_lands_no_v5_field_fails_instead_of_reporting_success(tmp_path: Path) -> None:
+    """Returning the unchanged node here would be a silent data-loss 200.
+
+    `_normalize_v5_updates` aliases only part of the legacy workspace write
+    model, so a real Studio edit -- cast `personality` / `identity` -- reaches
+    the writer with nothing it can apply. Answering 200 with the node unchanged
+    shows the user a saved edit the graph never received, which is worse than
+    the pre-fix 500. Route maps ValueError to 400.
+    """
+    _direct_project(tmp_path)
+    before = _v5(tmp_path)
+
+    with pytest.raises(ValueError, match="writable on the graph-v5"):
+        patch_graph_node(tmp_path, "cast", "cast_nova", {"personality": "wry, guarded"})
+
+    assert _v5(tmp_path) == before
+
+
+def test_direct_create_and_delete_force_sync_before_reading_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The legacy branch always force-synced; the direct branch must too.
+
+    Without it a pod with a stale local v5 hands out an id the remote already
+    used, or 404s an entity that exists only on the hydrated remote graph.
+    """
+    _direct_project(tmp_path)
+    calls: list[tuple[Path, bool]] = []
+
+    import web.workspace_graph as workspace_graph
+
+    monkeypatch.setattr(
+        workspace_graph,
+        "sync_graph_snapshot_to_local",
+        lambda project_dir, force=False: calls.append((project_dir, force)),
+    )
+
+    create_graph_node(tmp_path, "location", {"name": "Signal Tower"})
+    assert (tmp_path, True) in calls, "create must force-sync on the direct branch"
+
+    calls.clear()
+    delete_graph_node(tmp_path, "location", "loc_vault")
+    assert (tmp_path, True) in calls, "delete must force-sync on the direct branch"
