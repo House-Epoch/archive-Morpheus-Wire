@@ -1782,6 +1782,22 @@ def _catchup_signature_from_disk() -> str:
     )
 
 
+def _is_spend_block(exc: HTTPException) -> bool:
+    """True for the wallet-balance refusal raised by the economy preflight.
+
+    Catch-up is a background continuation invoked from ordinary reads --
+    /workers, /workspace and entity PATCH all await it. Letting a spend block
+    escape answered those requests with 402, so an unaffordable auto-chain broke
+    the very panel the user needed in order to see why nothing was progressing.
+    The block is already durable as `pipeline_job_blocked_insufficient_credits`,
+    so the caller can render and the user still gets told.
+
+    Deliberately narrow: only payment-required is absorbed. A queue outage or a
+    bug must keep propagating rather than masquerading as a quiet pause.
+    """
+    return exc.status_code == 402
+
+
 async def _ensure_pipeline_catchup(project_id: str) -> None:
     _assert_project(project_id)
     # Debounce FIRST. This gate used to sit ~100 lines lower, after
@@ -2133,7 +2149,18 @@ async def _ensure_pipeline_catchup(project_id: str) -> None:
             )
             return
     log("PipelineCatchup", "Scheduling pipeline catch-up", project_id=project_id, job_name=job_name, target_phase=target_phase)
-    await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
+    try:
+        await _spawn_pipeline_phase_job(job_name, target_phase, **_pipeline_spawn_kwargs(job_name, target_phase))
+    except HTTPException as exc:
+        if not _is_spend_block(exc):
+            raise
+        log(
+            "PipelineCatchup",
+            "Catch-up paused: insufficient credits",
+            project_id=project_id,
+            job_name=job_name,
+            target_phase=target_phase,
+        )
 
 
 async def _mark_timeline_video_dirty(reason: str, *, source: str, subject_id: str | None = None) -> None:
@@ -2237,73 +2264,105 @@ def _record_checkpoint_approval_revocations(
     )
 
 
+async def _authorize_paid_stage_spend(
+    project_dir: Path, stage: str, *, gate_name: str
+) -> None:
+    """Step approval *is* the spend approval for the next paid media stage.
+
+    Writes a gate voucher + plan-bound authorization so auto-chained
+    workers (Stage 2 reference_build after preproduction) can re-bind
+    when the graph mutates within the approved ceiling. Wallet holds are
+    placed later when the job is spawned (economy preflight).
+
+    Both records are uploaded before this returns. They were previously
+    left for a later `sync_project_tree`, which for `frame_generation` only
+    runs after a successful prelaunch -- so a prelaunch failure stranded the
+    voucher on a pod disk that cloud-first hydration can never restore.
+    """
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+    if not graph_path.is_file():
+        return
+    from pipeline.ensemble.spend import (
+        SpendAuthorizationError,
+        authorize_spend_for_gate_approval,
+        build_spend_plan,
+        gate_approval_rel_path,
+        spend_authorization_rel_path,
+        spend_authorization_required,
+    )
+    from pipeline.graph.v5.models import NarrativeGraphV5
+
+    if not spend_authorization_required():
+        return
+    # The timeline gate only requests clips spend when a video-render
+    # scope is active (_video_render_scope_active) and pages spend when
+    # the comic scope is active, so an empty selection here is a real
+    # conflict (no curated timeline frames / no pageable content), never
+    # the inactive-scope skip — build_spend_plan raises and we 409.
+    try:
+        # Tolerate transient cloud-first pointer fields stamped for UI
+        # readiness (storage_object_path, etc.) so gate spend checks do not
+        # hard-fail the approval ladder.
+        import json as _json
+
+        payload = _json.loads(graph_path.read_text(encoding="utf-8"))
+        for frame in payload.get("frames") or []:
+            if isinstance(frame, dict):
+                frame.pop("storage_object_path", None)
+                frame.pop("storage_bucket", None)
+                frame.pop("video_storage_object_path", None)
+                frame.pop("video_storage_bucket", None)
+        graph = NarrativeGraphV5.model_validate(payload)
+        scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
+        plan = build_spend_plan(graph, stage, **scoped)
+        actor_id = str(current_request_user_ctx().get("id") or "").strip()
+        if not actor_id:
+            raise HTTPException(
+                status_code=401,
+                detail="Authentication is required to authorize media spend",
+            )
+        authorize_spend_for_gate_approval(
+            project_dir,
+            plan,
+            actor_id=actor_id,
+            gate=gate_name,
+        )
+    except SpendAuthorizationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # Fatal on failure: approving the gate and then spawning a job whose
+    # spend record never reached Storage is the exact state that burned
+    # minutes of authoring before dying on SpendAuthorizationError.
+    for rel in (
+        gate_approval_rel_path(stage),
+        spend_authorization_rel_path(stage, plan.plan_hash),
+    ):
+        try:
+            await _sync_project_asset_if_needed(project_dir, rel)
+        except Exception as exc:  # noqa: BLE001 - surfaced as a retryable 503
+            raise HTTPException(
+                status_code=503,
+                detail=(
+                    f"Could not persist the spend authorization ({rel}); "
+                    "no provider call was started. Retry the approval."
+                ),
+            ) from exc
+
+
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     project_dir = _assert_project(project_id)
     state = _workspace_state()
 
-    def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
-        """Step approval *is* the spend approval for the next paid media stage.
+    async def authorize_media_spend_for_gate(stage: str, *, gate_name: str) -> None:
+        await _authorize_paid_stage_spend(project_dir, stage, gate_name=gate_name)
 
-        Writes a gate voucher + plan-bound authorization so auto-chained
-        workers (Stage 2 reference_build after preproduction) can re-bind
-        when the graph mutates within the approved ceiling. Wallet holds are
-        placed later when the job is spawned (economy preflight).
-        """
-        graph_path = project_dir / "graph" / "narrative_graph.v5.json"
-        if not graph_path.is_file():
-            return
-        from pipeline.ensemble.spend import (
-            SpendAuthorizationError,
-            authorize_spend_for_gate_approval,
-            build_spend_plan,
-            spend_authorization_required,
-        )
-        from pipeline.graph.v5.models import NarrativeGraphV5
-
-        if not spend_authorization_required():
-            return
-        # The timeline gate only requests clips spend when a video-render
-        # scope is active (_video_render_scope_active) and pages spend when
-        # the comic scope is active, so an empty selection here is a real
-        # conflict (no curated timeline frames / no pageable content), never
-        # the inactive-scope skip — build_spend_plan raises and we 409.
-        try:
-            # Tolerate transient cloud-first pointer fields stamped for UI
-            # readiness (storage_object_path, etc.) so gate spend checks do not
-            # hard-fail the approval ladder.
-            import json as _json
-
-            payload = _json.loads(graph_path.read_text(encoding="utf-8"))
-            for frame in payload.get("frames") or []:
-                if isinstance(frame, dict):
-                    frame.pop("storage_object_path", None)
-                    frame.pop("storage_bucket", None)
-                    frame.pop("video_storage_object_path", None)
-                    frame.pop("video_storage_bucket", None)
-            graph = NarrativeGraphV5.model_validate(payload)
-            scoped = {"project_dir": project_dir} if stage in {"clips", "pages"} else {}
-            plan = build_spend_plan(graph, stage, **scoped)
-            actor_id = str(current_request_user_ctx().get("id") or "").strip()
-            if not actor_id:
-                raise HTTPException(
-                    status_code=401,
-                    detail="Authentication is required to authorize media spend",
-                )
-            authorize_spend_for_gate_approval(
-                project_dir,
-                plan,
-                actor_id=actor_id,
-                gate=gate_name,
-            )
-        except SpendAuthorizationError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except (OSError, ValueError, RuntimeError) as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     # Back-compat alias used by older call sites / tests that still check for
     # a pre-existing plan-bound authorization rather than gate-step approve.
-    def require_media_spend(stage: str) -> None:
-        authorize_media_spend_for_gate(stage, gate_name=str(gate or "gate"))
+    async def require_media_spend(stage: str) -> None:
+        await authorize_media_spend_for_gate(stage, gate_name=str(gate or "gate"))
 
     def _video_render_scope_active() -> bool:
         """Legacy projects (no v5 graph) always render video via phase 6."""
@@ -2337,12 +2396,12 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
     if normalized_gate == "timeline":
         renders_video = _video_render_scope_active()
         if renders_video:
-            require_media_spend("clips")
+            await require_media_spend("clips")
         # Comic-active mixes render pages inside the same phase-6 job
         # (worker_bridge --comic-pages), so the spend must be authorized
         # before the job spawns or the render 409s on missing authorization.
         if _comic_render_scope_active():
-            require_media_spend("pages")
+            await require_media_spend("pages")
         # Validate gate name explicitly (raises HTTPException on unknown gates).
         _approval_key(gate)
         approvals = _apply_gate_approval(state, gate)
@@ -2375,7 +2434,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             display_name="Spatial Scene Plan",
         )
     elif normalized_gate in {"script", "script_review"}:
-        require_media_spend("frames")
+        await require_media_spend("frames")
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
         await _spawn_pipeline_phase_job(
@@ -2459,7 +2518,7 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 ),
             )
         elif pre_asset_gate or not phase4_manifest_complete:
-            require_media_spend("references")
+            await require_media_spend("references")
             approvals = dict(existing_approvals)
             timestamp = datetime.now(timezone.utc).isoformat()
             for implied_key in _implied_approval_keys("pre_assets"):
@@ -2682,12 +2741,44 @@ async def _spawn_pipeline_phase_job(
                 min_hold_credits=min_hold_credits_for_phases(phases),
             )
             if not _econ_result.allowed:
+                _econ_detail = _econ_result.as_dict()
+                _short_credits = max(
+                    0,
+                    int(_econ_detail.get("estimated_cost_credits") or 0)
+                    - int(_econ_detail.get("balance_credits") or 0),
+                )
+                # Persist the block BEFORE raising. The 402 below only reaches a
+                # user when a request is waiting on it; the automatic catch-up
+                # path (`_ensure_pipeline_catchup`) has no caller, and no job row
+                # is created either way -- so without this the project just stops
+                # advancing with nothing in the workers panel to explain why.
+                # ERROR so core.logging persists it to morpheuswire_pipeline_events,
+                # which the Studio already reads through /api/projects/{id}/events.
+                log_event(
+                    logging.getLogger("EconomyGate"),
+                    logging.ERROR,
+                    "pipeline_job_blocked_insufficient_credits",
+                    project_id=project_id,
+                    job_key=job_name,
+                    target_phase=target_phase,
+                    reason=_econ_result.reason,
+                    balance_credits=int(_econ_detail.get("balance_credits") or 0),
+                    estimated_cost_credits=int(_econ_detail.get("estimated_cost_credits") or 0),
+                    short_credits=_short_credits,
+                    message=(
+                        f"{display_name or _default_job_name(job_name, target_phase)} needs "
+                        f"{_econ_detail.get('estimated_cost_credits')} credits but the wallet "
+                        f"holds {_econ_detail.get('balance_credits')}. "
+                        f"Top up {_short_credits} more to continue."
+                    ),
+                )
                 raise HTTPException(
                     status_code=402,
                     detail={
                         "error": "insufficient_credits",
                         "reason": _econ_result.reason,
-                        "economy": _econ_result.as_dict(),
+                        "shortCredits": _short_credits,
+                        "economy": _econ_detail,
                     },
                 )
             _economy_hold_id = _econ_result.hold_id
@@ -3306,6 +3397,7 @@ app.include_router(
             current_actor_id=lambda: str(current_request_user_ctx().get("id") or ""),
             get_persistence_bundle=get_persistence_bundle,
             get_http_client=lambda: http_client,
+            sync_project_asset_if_needed=_sync_project_asset_if_needed,
         )
     )
 )
@@ -3582,6 +3674,9 @@ app.include_router(
             failed_queue_job=_failed_queue_job,
             spawn_pipeline_phase_job=_spawn_pipeline_phase_job,
             pipeline_spawn_kwargs=_pipeline_spawn_kwargs,
+            authorize_paid_stage_spend=lambda project_dir, stage: _authorize_paid_stage_spend(
+                project_dir, stage, gate_name="retry"
+            ),
         )
     )
 )

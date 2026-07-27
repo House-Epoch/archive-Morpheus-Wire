@@ -119,6 +119,11 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "gateway_startup",
     "gateway_unhandled_exception",
     "graph_persistence_failed",
+    # A paid job could not be queued because the wallet balance is short. The
+    # preflight raises 402 and creates NO job row, so without this event the
+    # Studio has nothing to show -- and on the automatic catch-up path there is
+    # no HTTP caller to receive the 402 at all, so the project simply stops.
+    "pipeline_job_blocked_insufficient_credits",
     "graph_snapshot_sync_failed",
     "handler_model_http_retry_exhausted",
     "handler_model_retries_exhausted",

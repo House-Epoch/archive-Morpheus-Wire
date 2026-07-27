@@ -670,6 +670,23 @@ def _gate_approval_path(project_dir: Path | str, stage: MediaStage | str) -> Pat
     return Path(project_dir) / "reports" / "media_spend_gate_approvals" / f"{stage}.json"
 
 
+def gate_approval_rel_path(stage: MediaStage | str) -> str:
+    """Project-relative path of the gate voucher, for callers that publish it.
+
+    The voucher is written to the pod's local disk and is the only input
+    `bind_spend_authorization_from_gate_approval` can rebind a drifted plan
+    against. Web callers must upload it themselves: cloud-first scaffold
+    hydration excludes `reports/`, so a voucher that never reaches Storage is
+    invisible to the worker forever.
+    """
+    return f"reports/media_spend_gate_approvals/{stage}.json"
+
+
+def spend_authorization_rel_path(stage: MediaStage | str, plan_hash: str) -> str:
+    """Project-relative path of the plan-bound authorization."""
+    return f"reports/media_spend_authorizations/{stage}_{plan_hash}.json"
+
+
 def gate_spend_buffer_multiplier(stage: MediaStage | str) -> float:
     """Allow Stage-2 spatial enrichment to grow the references bill slightly.
 
@@ -893,11 +910,13 @@ __all__ = [
     "bind_spend_authorization_from_gate_approval",
     "build_spend_plan",
     "dirty_only_scope",
+    "gate_approval_rel_path",
     "gate_spend_buffer_multiplier",
     "load_gate_spend_approval",
     "persist_spend_plan",
     "record_gate_spend_approval",
     "require_spend_authorization",
+    "spend_authorization_rel_path",
     "spend_authorization_required",
     "stage_spend_required",
 ]
