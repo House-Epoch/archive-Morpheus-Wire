@@ -1,0 +1,123 @@
+"""The worker success contract must grade a job by what it was asked to do.
+
+`script_generation` is spawned with target_phase=5 (web/sidecar_app.py) but
+authors beats and renders nothing -- `RENDER_BY_OPERATION["script_generation"]
+is None`, gate contract `resume_phase=3`. Grading it against the phase-5
+`frames_rendered` contract failed every first script-authoring run: subprocess
+exits 0, 105 beats land, job goes `error`. Seen on both the broken 2026-07-27
+project and the working 2026-07-26 one.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from pipeline.ensemble.spec import PIPELINE_ENGINE
+from pipeline.graph.v5.models import (
+    BeatNode,
+    CastNode,
+    LocationNode,
+    NarrativeGraphV5,
+    ProjectNode,
+    SceneNode,
+    stamp_content_hash,
+)
+from workers.supabase_pipeline_worker import _gate_fact_success_contract_issues
+
+
+def _project(tmp_path: Path, *, act_status: str = "compiled") -> Path:
+    project_dir = tmp_path / "project_1"
+    source_dir = project_dir / "source_files"
+    source_dir.mkdir(parents=True, exist_ok=True)
+    (source_dir / "onboarding_config.json").write_text(
+        json.dumps({"pipelineEngine": PIPELINE_ENGINE}),
+        encoding="utf-8",
+    )
+    graph = stamp_content_hash(
+        NarrativeGraphV5(
+            project=ProjectNode(
+                project_id="project_1",
+                title="Signal",
+                pipeline_engine=PIPELINE_ENGINE,
+                pipeline_spec_version="0.2.1",
+            ),
+            cast=[CastNode(cast_id="cast_nova", name="Nova")],
+            locations=[LocationNode(location_id="loc_atrium", name="Atrium")],
+            scenes=[
+                SceneNode(
+                    scene_id="scene_1",
+                    ordinal=1,
+                    title="Arrival",
+                    cast_ids=["cast_nova"],
+                    location_ids=["loc_atrium"],
+                )
+            ],
+            beats=[
+                BeatNode(
+                    beat_id="beat_1",
+                    scene_id="scene_1",
+                    ordinal=1,
+                    location_id="loc_atrium",
+                    initial_action="Nova enters the atrium.",
+                    resolving_action="She finds the source.",
+                    act={"status": act_status, "lines": ["W: wait 1"]},
+                )
+            ],
+            # No frames: exactly the state a successful script_generation run
+            # leaves behind, and what made the phase-5 contract unsatisfiable.
+            frames=[],
+        )
+    )
+    graph_dir = project_dir / "graph"
+    graph_dir.mkdir(parents=True, exist_ok=True)
+    (graph_dir / "narrative_graph.v5.json").write_text(
+        graph.model_dump_json(indent=2), encoding="utf-8"
+    )
+    return project_dir
+
+
+def _issues(project_dir: Path, **kwargs: Any) -> list[str]:
+    return _gate_fact_success_contract_issues(project_dir, 5, **kwargs)
+
+
+def test_script_generation_at_target5_is_graded_on_beats_not_frames(tmp_path: Path) -> None:
+    project_dir = _project(tmp_path)
+
+    assert _issues(project_dir, operation="script_generation") == []
+
+
+def test_frame_generation_at_target5_still_requires_frames_rendered(tmp_path: Path) -> None:
+    """The stamp-loss wedge this contract was written to catch must stay caught."""
+    project_dir = _project(tmp_path)
+
+    issues = _issues(project_dir, operation="frame_generation")
+
+    assert issues and "frames_rendered" in issues[0]
+
+
+def test_script_generation_still_fails_when_no_act_compiled(tmp_path: Path) -> None:
+    """Operation-aware does not mean unguarded -- a script job that authored
+    nothing usable must still fail, just against the right fact."""
+    project_dir = _project(tmp_path, act_status="pending")
+
+    issues = _issues(project_dir, operation="script_generation")
+
+    assert issues and "beats_compiled" in issues[0]
+
+
+def test_a_row_with_no_operation_keeps_the_target_phase_contract(tmp_path: Path) -> None:
+    """Legacy queue rows enqueued without an operation are graded as before."""
+    project_dir = _project(tmp_path)
+
+    issues = _issues(project_dir)
+
+    assert issues and "frames_rendered" in issues[0]
+
+
+def test_an_unrecognised_operation_falls_back_to_the_target_phase(tmp_path: Path) -> None:
+    project_dir = _project(tmp_path)
+
+    issues = _issues(project_dir, operation="some_future_job")
+
+    assert issues and "frames_rendered" in issues[0]
