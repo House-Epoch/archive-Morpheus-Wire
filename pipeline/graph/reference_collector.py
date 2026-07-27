@@ -1557,16 +1557,43 @@ class ReferenceImageCollector:
                 "cardinal",
                 "2x2",
             }
+            # Sublocations render a 2x3 spatial-tour plate, and its six panels
+            # ARE the six-dir keys this resolver asks for (northwest / north /
+            # northeast on the top row, southwest / south / southeast on the
+            # bottom). A cutter for it already exists, but this call site went
+            # straight to the cardinal one and gated on a cardinal-only
+            # provenance, so a tour plate was never cut: locations/variants/*
+            # stayed empty, the per-frame reader found no facing cell and no
+            # role-tagged camera_view, and fell through to appending the WHOLE
+            # plate. Every frame in a sublocation was therefore conditioned on
+            # a six-panel contact sheet -- separator bands and five wrong
+            # viewpoints included -- instead of the direction it faces.
+            # Confirmed live 2026-07-26: the only location assets present were
+            # locations/<id>_grid.png at ~2.34:1 (the 2100x900 tour canvas),
+            # with no variants directory at all.
+            #
+            # The guard's intent is preserved exactly: cut ONLY when the
+            # sidecar states a mode we have a cutter for, never inferred from a
+            # filename. Dispatch by that stated mode instead of assuming 2x2 --
+            # quartering a 2x3 plate with cardinal geometry would manufacture
+            # four invalid references, which is what the guard existed to stop.
+            cuttable_mode = ""
+            if provenance_confirms_cardinal_grid:
+                cuttable_mode = "cardinal_2x2"
+            elif mode_side == "spatial_tour_2x3":
+                cuttable_mode = mode_side
             if (
-                provenance_confirms_cardinal_grid
+                cuttable_mode
                 and not cells_stale
                 and not variant.exists()
                 and variant_grid_primary.exists()
             ):
                 try:
-                    from pipeline.handlers.location_grid import extract_directional_location_variants
+                    from pipeline.handlers.location_grid import extract_location_variants
 
-                    extract_directional_location_variants(variant_grid_primary, variant_key)
+                    extract_location_variants(
+                        variant_grid_primary, variant_key, grid_mode=cuttable_mode
+                    )
                 except Exception:
                     logger.exception(
                         "Failed to extract directional location variants for %s from %s",

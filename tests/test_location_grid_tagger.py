@@ -179,13 +179,18 @@ def test_tagger_failsafe_when_observability_unset(tmp_path: Path, monkeypatch) -
 
 
 def test_spatial_tour_tagger_splits_northstar_2x3(tmp_path: Path) -> None:
+    # Six-dir panel vocabulary, matching _SPATIAL_TOUR_PANEL_ORDER: the top row
+    # is northwest / north / northeast and the bottom southwest / south /
+    # southeast. This test carried the pre-rename names (north_wide, birds_eye,
+    # establishing_wide, west, east) and so KeyError'd before asserting
+    # anything -- which is why the writer's matching drift went unnoticed.
     colors = {
-        "north_wide": (220, 40, 40),
-        "south": (220, 140, 40),
-        "west": (220, 220, 40),
-        "east": (40, 220, 40),
-        "birds_eye": (40, 180, 220),
-        "establishing_wide": (80, 40, 220),
+        "northwest": (220, 40, 40),
+        "north": (220, 140, 40),
+        "northeast": (220, 220, 40),
+        "southwest": (40, 220, 40),
+        "south": (40, 180, 220),
+        "southeast": (80, 40, 220),
     }
     grid_path = tmp_path / "locations" / "loc_tour_grid.png"
     grid_path.parent.mkdir(parents=True, exist_ok=True)
@@ -204,7 +209,13 @@ def test_spatial_tour_tagger_splits_northstar_2x3(tmp_path: Path) -> None:
     assert set(result) == set(colors)
     for key, record in result.items():
         with Image.open(Path(record["path"])) as crop:
-            assert crop.getpixel((crop.width // 2, crop.height // 2)) == colors[key]
+            # Cells are glass-tagged after cutting, so they come back RGBA.
+            # Compare in RGB like the cardinal geometry test does.
+            rgb = crop.convert("RGB")
+            assert rgb.getpixel((rgb.width // 2, rgb.height // 2)) == colors[key], (
+                f"{key} centre pixel is not its panel colour -- the 2x3 cut "
+                "landed on the wrong cell"
+            )
 
 
 def test_dissection_is_deterministic_on_cell_box_geometry(tmp_path: Path) -> None:

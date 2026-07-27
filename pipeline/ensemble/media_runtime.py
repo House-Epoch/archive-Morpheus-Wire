@@ -2306,11 +2306,25 @@ class EnsembleMediaRuntime:
                                 break
             spatial = getattr(location, "spatial", None)
             grid_ids = list(getattr(spatial, "grid_artifact_ids", []) or [])
-            # Full grid plate after (or instead of) the facing cell.
-            for artifact_id in grid_ids:
-                path = self.project_dir / str(artifact_id)
-                if path.exists() and path not in refs:
-                    refs.append(path)
+            # Full grid plate ONLY as a fallback, never alongside the cell.
+            #
+            # This used to append the plate unconditionally ("after (or instead
+            # of) the facing cell"). A grid plate is a contact sheet: six (or
+            # four) viewpoints, separator bands and baked corner labels. Handing
+            # it to the frame model next to the single correct facing cell asks
+            # it to reconcile the shot's direction against five wrong ones, and
+            # invites grid seams and label chips into the render. When we have
+            # resolved the cell for the direction the shot actually faces, that
+            # cell IS the environment reference.
+            resolved_facing_cell = any(
+                "locations/variants" in path.as_posix().replace("\\", "/")
+                for path in refs
+            )
+            if not resolved_facing_cell:
+                for artifact_id in grid_ids:
+                    path = self.project_dir / str(artifact_id)
+                    if path.exists() and path not in refs:
+                        refs.append(path)
             if not any(
                 "locations" in path.as_posix().replace("\\", "/") for path in refs
             ):
