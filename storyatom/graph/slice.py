@@ -372,4 +372,25 @@ def map_frame_from_parents(
         out,
         location_enrichment=location_enrichment,
     )
+
+    # Beat staging → derived frame geometry (script-only, no LLM)
+    from storyatom.graph.staging import eyeline_flags, resolve_frame_staging
+
+    staging = beat.get("staging") if isinstance(beat.get("staging"), dict) else None
+    if staging:
+        event_order = [
+            str(e.get("id")) for e in (beat.get("events") or []) if isinstance(e, dict) and e.get("id")
+        ]
+        resolved = resolve_frame_staging(
+            staging=staging,
+            event_id=event_id,
+            event_order=event_order,
+            camera_facing=(out.get("camera") or {}).get("facing_direction"),
+            focal_length=(out.get("camera") or {}).get("focal_length"),
+        )
+        if resolved:
+            out["staging_resolved"] = resolved
+            flags = eyeline_flags(resolved)
+            if flags:
+                out["continuity_flags"] = flags
     return out
