@@ -75,6 +75,19 @@ def directional_engine_enabled() -> bool:
         return False
 
 
+def frame_blocking_reference_enabled() -> bool:
+    """Whether the engine's camera-POV blocking render may be attached to frames.
+
+    A standalone opt-in, independent of the spatial layer: it turns the 3D
+    blocking guide back on without enabling the geometry solver's projection
+    onto the graph. Kept here as the single reader so the render gate and the
+    prompt assembler cannot drift apart.
+    """
+    return os.getenv(
+        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+
+
 # Horizontal cam_direction tokens map to an authored directional view
 # field. "above" (overhead establishing) borrows the exterior vista; "low"
 # is a vertical angle with no cardinal wall, so it resolves to no override

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from pipeline.graph.directional import directional_engine_enabled
@@ -101,3 +103,71 @@ class TestDirectionalEngineGate:
 
         monkeypatch.delenv("MORPHEUSWIRE_PREFERRED_SPATIAL", raising=False)
         assert apply_frame_geometry(object(), "f_001") is None
+
+
+class TestBlockingReferenceOptIn:
+    """MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE is standalone, not a second flag."""
+
+    def test_blocking_reference_flag_is_independent_of_the_spatial_flag(self, monkeypatch):
+        from pipeline.graph.directional import (
+            directional_engine_enabled,
+            frame_blocking_reference_enabled,
+        )
+
+        monkeypatch.delenv("MORPHEUSWIRE_PREFERRED_SPATIAL", raising=False)
+        monkeypatch.delenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", raising=False)
+        monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1")
+        assert frame_blocking_reference_enabled() is True
+        # The solver stays off — only the POV render is re-enabled.
+        assert directional_engine_enabled() is False
+
+    def test_render_still_runs_on_the_standalone_opt_in(self, monkeypatch, tmp_path):
+        """Gating the render on the spatial flag alone broke this documented path."""
+        import pipeline.graph.directional_bridge as bridge
+
+        monkeypatch.delenv("MORPHEUSWIRE_PREFERRED_SPATIAL", raising=False)
+        monkeypatch.delenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", raising=False)
+        monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1")
+
+        frame = SimpleNamespace(scene_intent=object(), location_id="loc_1")
+        location = SimpleNamespace(floorplan=object())
+        graph = SimpleNamespace(frames={"f_001": frame})
+        monkeypatch.setattr(bridge, "resolve_floorplan_location", lambda *_a: location)
+
+        reached = {"inputs": False}
+
+        def _mark(*_a, **_k):
+            reached["inputs"] = True
+            return None
+
+        monkeypatch.setattr(bridge, "build_engine_inputs", _mark)
+        bridge.render_frame_blocking(graph, "f_001", str(tmp_path))
+        assert reached["inputs"] is True
+
+    def test_render_is_gated_when_neither_flag_is_set(self, monkeypatch, tmp_path):
+        import pipeline.graph.directional_bridge as bridge
+
+        monkeypatch.delenv("MORPHEUSWIRE_PREFERRED_SPATIAL", raising=False)
+        monkeypatch.delenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", raising=False)
+        monkeypatch.delenv("MORPHEUSWIRE_SCENE_CONSTRUCTION_MODE", raising=False)
+
+        frame = SimpleNamespace(scene_intent=object(), location_id="loc_1")
+        graph = SimpleNamespace(frames={"f_001": frame})
+        monkeypatch.setattr(
+            bridge, "resolve_floorplan_location", lambda *_a: SimpleNamespace(floorplan=object())
+        )
+
+        def _fail(*_a, **_k):
+            raise AssertionError("engine inputs must not be built when gated off")
+
+        monkeypatch.setattr(bridge, "build_engine_inputs", _fail)
+        assert bridge.render_frame_blocking(graph, "f_001", str(tmp_path)) == {}
+
+    def test_prompt_assembler_delegates_to_the_single_reader(self, monkeypatch):
+        """One env reader, so the render gate and the assembler cannot drift."""
+        from pipeline.graph.prompt_assembler.core import _frame_blocking_reference_enabled
+
+        monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "1")
+        assert _frame_blocking_reference_enabled() is True
+        monkeypatch.setenv("MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0")
+        assert _frame_blocking_reference_enabled() is False

@@ -452,11 +452,15 @@ def _resolve_world_position(camera_facing: str, screen_position: str) -> Optiona
     """Derive world-space cardinal direction from camera facing + screen position.
 
     Args:
-        camera_facing: e.g. 'east', 'camera_facing_north', 'West'
+        camera_facing: e.g. 'east', 'camera_facing_north', 'West', or any of
+            the six-direction keys ('northeast', 'southwest', ...).
         screen_position: e.g. 'frame_left', 'foreground_right', 'background_center'
 
     Returns:
-        World-space direction string ('north'/'south'/'east'/'west') or None.
+        World-space direction string, or None when the facing or the screen side
+        is unknown. The result is six-dir aware: a diagonal facing yields a
+        diagonal world direction ('northeast'/'southeast'/'southwest'/
+        'northwest'), so callers must not assume a strictly cardinal answer.
     """
     if not camera_facing or not screen_position:
         return None
@@ -2616,9 +2620,9 @@ def _frame_blocking_reference_enabled() -> bool:
     model). Set ``MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=1`` to turn the 3D
     blocking guide back on.
     """
-    return os.getenv(
-        "MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE", "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
+    from pipeline.graph.directional import frame_blocking_reference_enabled
+
+    return frame_blocking_reference_enabled()
 
 
 def _frame_spatial_reference_enabled() -> bool:

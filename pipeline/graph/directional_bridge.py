@@ -1082,6 +1082,19 @@ def render_frame_blocking(
     """
     from pathlib import Path as _Path
 
+    # The blocking diagrams are engine artifacts; on a default (spatial-off) run
+    # there is no solve to render and the frame prompt uses the Story Atom
+    # sub_location view reference instead. MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE
+    # is a documented standalone opt-in for the POV guide, so it re-enables the
+    # render on its own without turning the graph projection back on.
+    from pipeline.graph.directional import (
+        directional_engine_enabled,
+        frame_blocking_reference_enabled,
+    )
+
+    if not (directional_engine_enabled() or frame_blocking_reference_enabled()):
+        return {}
+
     frame = getattr(graph, "frames", {}).get(frame_id) if graph is not None else None
     if frame is None or getattr(frame, "scene_intent", None) is None:
         return {}
@@ -1095,14 +1108,6 @@ def render_frame_blocking(
     # different call-sites, and each headless-Chromium capture is expensive + the
     # main source of the phase-5 memory churn. If this frame's views already exist
     # on disk from earlier in THIS run, reuse them. (The phase-5 driver clears
-    # The blocking diagrams are engine artifacts; on a default (spatial-off) run
-    # there is no solve to render and the frame prompt uses the Story Atom
-    # sub_location view reference instead.
-    from pipeline.graph.directional import directional_engine_enabled
-
-    if not directional_engine_enabled():
-        return {}
-
     # frames/blocking before a fresh run, so this never serves stale renders.)
     _bdir = _Path(project_dir) / "frames" / "blocking"
     _cam_p, _td_p = _bdir / f"{frame_id}_cam.png", _bdir / f"{frame_id}_topdown.png"
@@ -1356,9 +1361,12 @@ def apply_frame_geometry(
 
     Additive + fail-safe by contract:
 
-      * Returns ``None`` (mutating nothing) when the frame carries no
-        ``scene_intent``/``camera`` or the location has no ``floorplan`` — the
-        legacy LLM screen-space path then applies unchanged.
+      * Returns ``None`` (mutating nothing) when the directional engine is not
+        enabled (default; see ``directional_engine_enabled``), when the frame
+        carries no ``scene_intent``/``camera``, or when the location has no
+        ``floorplan``. A ``None`` therefore does NOT imply missing intent — on a
+        default run it means the Story Atom camera facing and staging blocking
+        were left standing on purpose.
       * The directional engine and the observability ledger are each wrapped so
         a failure in either NEVER breaks a pipeline run.
 
