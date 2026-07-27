@@ -20,12 +20,14 @@ from core.event_registry import KNOWN_EVENT_NAMES
 
 BLOCKED_EVENT = "pipeline_job_blocked_insufficient_credits"
 QUOTA_EVENT = "pipeline_job_blocked_team_quota"
+PREFLIGHT_EVENT = "pipeline_job_blocked_economy_preflight"
 
 
 def test_blocked_events_are_registered() -> None:
     """core.logging drops unregistered event names, so these must be declared."""
     assert BLOCKED_EVENT in KNOWN_EVENT_NAMES
     assert QUOTA_EVENT in KNOWN_EVENT_NAMES
+    assert PREFLIGHT_EVENT in KNOWN_EVENT_NAMES
 
 
 class _DeniedPreflight:
@@ -117,8 +119,53 @@ def test_catchup_absorbs_only_recognised_spend_blocks() -> None:
     assert server._spend_block_reason(quota) == "team_quota_exceeded"
 
     # A 402 we do not recognise is NOT absorbed -- it could be anything.
+    preflight = HTTPException(status_code=402, detail={"error": "economy_preflight_blocked"})
+    assert server._spend_block_reason(preflight) == "economy_preflight_blocked"
+
     assert server._spend_block_reason(HTTPException(status_code=402, detail={"error": "wat"})) is None
     assert server._spend_block_reason(HTTPException(status_code=402, detail="opaque")) is None
     # And non-payment failures always propagate.
     assert server._spend_block_reason(HTTPException(status_code=503, detail="queue down")) is None
     assert server._spend_block_reason(HTTPException(status_code=500, detail="bug")) is None
+
+
+def test_a_hold_failure_is_not_reported_as_a_credit_shortfall(
+    monkeypatch: pytest.MonkeyPatch, _denied_economy: list[dict[str, Any]]
+) -> None:
+    """`economy_preflight_gate` also denies with `hold_failed` -- a persistence
+    fault, not a balance problem. Reporting that as "insufficient credits" sends
+    a user with a healthy wallet off to buy credits they already have."""
+
+    class _HoldFailed(_DeniedPreflight):
+        reason = "hold_failed"
+
+        def as_dict(self) -> dict[str, Any]:
+            return {
+                "allowed": False,
+                "reason": "hold_failed",
+                "estimated_cost_credits": 40,
+                "required_hold_credits": 48,
+                "balance_credits": 9000,
+            }
+
+    import core.economy as economy
+
+    async def _deny(*_args: Any, **_kwargs: Any) -> _HoldFailed:
+        return _HoldFailed()
+
+    monkeypatch.setattr(economy, "economy_preflight_gate", _deny)
+    monkeypatch.setattr(
+        server, "current_request_user_ctx", lambda: {"id": "user-1", "email": "u@example.com"}
+    )
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(server._spawn_pipeline_phase_job("frame_generation", 5))
+
+    assert excinfo.value.status_code == 402
+    assert excinfo.value.detail["error"] == "economy_preflight_blocked"
+    # No shortfall is quoted, because there is no shortfall.
+    assert excinfo.value.detail["shortCredits"] == 0
+
+    assert not _blocked_events(_denied_economy), "must not claim a credit shortfall"
+    preflight = [r for r in _denied_economy if r.get("event") == PREFLIGHT_EVENT]
+    assert preflight and "not a balance problem" in preflight[0]["message"]

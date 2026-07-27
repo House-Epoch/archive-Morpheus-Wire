@@ -128,6 +128,10 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     # absorbed by catch-up. Without its own event a quota stall was reported as
     # an insufficient-credits pause, or as nothing at all.
     "pipeline_job_blocked_team_quota",
+    # The economy preflight can also refuse for reasons that are NOT about the
+    # balance -- `hold_failed` is a persistence fault. Reporting that as
+    # "insufficient credits" sends a user with a healthy wallet to top it up.
+    "pipeline_job_blocked_economy_preflight",
     "graph_snapshot_sync_failed",
     "handler_model_http_retry_exhausted",
     "handler_model_retries_exhausted",

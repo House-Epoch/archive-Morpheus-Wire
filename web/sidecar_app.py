@@ -1784,7 +1784,11 @@ def _catchup_signature_from_disk() -> str:
 
 # 402 reasons the catch-up path may absorb. Each one is separately evented
 # before it is raised, so swallowing it still leaves the user an explanation.
-_ABSORBABLE_SPEND_BLOCKS = {"insufficient_credits", "team_quota_exceeded"}
+_ABSORBABLE_SPEND_BLOCKS = {
+    "insufficient_credits",
+    "team_quota_exceeded",
+    "economy_preflight_blocked",
+}
 
 
 def _spend_block_reason(exc: HTTPException) -> str | None:
@@ -2782,18 +2786,42 @@ async def _spawn_pipeline_phase_job(
             )
             if not _econ_result.allowed:
                 _econ_detail = _econ_result.as_dict()
-                # Shortfall against what the gate ACTUALLY requires -- the
-                # buffered, floored hold -- not the raw estimate. Quoting the
-                # estimate told a blocked user to top up less than the gate
-                # demands, so their next attempt blocked again at the same step.
-                _required = int(
-                    _econ_detail.get("required_hold_credits")
-                    or _econ_detail.get("estimated_cost_credits")
-                    or 0
-                )
-                _short_credits = max(
-                    0, _required - int(_econ_detail.get("balance_credits") or 0)
-                )
+                _econ_reason = str(_econ_result.reason or "").strip()
+                # Only a balance refusal is a credits problem. The preflight also
+                # denies with `hold_failed`, a persistence fault -- telling that
+                # user to top up sends them to buy credits they already have.
+                _is_credits = _econ_reason == "insufficient_credits"
+                if _is_credits:
+                    # Shortfall against what the gate ACTUALLY requires -- the
+                    # buffered, floored hold -- not the raw estimate. Quoting the
+                    # estimate told a blocked user to top up less than the gate
+                    # demands, so their next attempt blocked again at the step.
+                    _required = int(
+                        _econ_detail.get("required_hold_credits")
+                        or _econ_detail.get("estimated_cost_credits")
+                        or 0
+                    )
+                    _short_credits = max(
+                        0, _required - int(_econ_detail.get("balance_credits") or 0)
+                    )
+                    _error_key = "insufficient_credits"
+                    _event_name = "pipeline_job_blocked_insufficient_credits"
+                    _message = (
+                        f"{display_name or _default_job_name(job_name, target_phase)} needs "
+                        f"{_required} credits but the wallet holds "
+                        f"{_econ_detail.get('balance_credits')}. "
+                        f"Top up {_short_credits} more to continue."
+                    )
+                else:
+                    _required = 0
+                    _short_credits = 0
+                    _error_key = "economy_preflight_blocked"
+                    _event_name = "pipeline_job_blocked_economy_preflight"
+                    _message = (
+                        f"{display_name or _default_job_name(job_name, target_phase)} could not "
+                        f"start: the credit preflight failed ({_econ_reason or 'unknown'}). "
+                        "This is not a balance problem; retry shortly."
+                    )
                 # Persist the block BEFORE raising. The 402 below only reaches a
                 # user when a request is waiting on it; the automatic catch-up
                 # path (`_ensure_pipeline_catchup`) has no caller, and no job row
@@ -2804,26 +2832,21 @@ async def _spawn_pipeline_phase_job(
                 log_event(
                     logging.getLogger("EconomyGate"),
                     logging.ERROR,
-                    "pipeline_job_blocked_insufficient_credits",
+                    _event_name,
                     project_id=project_id,
                     job_key=job_name,
                     target_phase=target_phase,
-                    reason=_econ_result.reason,
+                    reason=_econ_reason,
                     balance_credits=int(_econ_detail.get("balance_credits") or 0),
                     estimated_cost_credits=int(_econ_detail.get("estimated_cost_credits") or 0),
-                    short_credits=_short_credits,
                     required_hold_credits=_required,
-                    message=(
-                        f"{display_name or _default_job_name(job_name, target_phase)} needs "
-                        f"{_required} credits but the wallet holds "
-                        f"{_econ_detail.get('balance_credits')}. "
-                        f"Top up {_short_credits} more to continue."
-                    ),
+                    short_credits=_short_credits,
+                    message=_message,
                 )
                 raise HTTPException(
                     status_code=402,
                     detail={
-                        "error": "insufficient_credits",
+                        "error": _error_key,
                         "reason": _econ_result.reason,
                         "shortCredits": _short_credits,
                         "economy": _econ_detail,
