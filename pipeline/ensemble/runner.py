@@ -120,6 +120,7 @@ from pipeline.storyatom.translate import (
 )
 from pipeline.source_normalization import (
     NormalizedSource,
+    is_text_source_document,
     persist_normalized_source,
     read_source_document_text,
 )
@@ -257,6 +258,35 @@ def _read_json(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"expected JSON object: {path}")
     return value
+
+
+def _declared_text_sources(config: dict[str, Any]) -> list[str]:
+    """Declared ``sourceFiles`` narrowed to readable narrative documents.
+
+    ``onboarding_config.json:sourceFiles`` is not a pure text-document list.
+    ``core.visual_references.apply_visual_references_to_onboarding`` appends
+    every operator-supplied visual-reference image to it, and
+    ``web/routes/concept.py`` appends every upload before it checks whether the
+    file is an image.  So a project onboarded with reference images declares
+    ``.png`` (or ``.heic``, ``.mp4``, ...) entries alongside its story documents.
+
+    Binary declarations normalize to empty text rather than being dropped, so
+    they stay in the frozen set exactly as before -- this is only used to answer
+    "is there any actual story text here?".
+    """
+    declared = config.get("sourceFiles") or []
+    if not isinstance(declared, list):
+        return []
+    return [
+        # `Path(...).as_posix()` alone does NOT rewrite backslashes on POSIX --
+        # there a backslash is an ordinary filename character, so a Windows-style
+        # declaration would survive verbatim and never match the pipeline's
+        # posix-style source names. Normalize the separator explicitly first,
+        # the same way core.visual_references._project_relative_path does.
+        Path(str(item).replace("\\", "/")).as_posix()
+        for item in declared
+        if str(item).strip() and is_text_source_document(str(item).replace("\\", "/"))
+    ]
 
 
 def _migrate_checkpoint_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -514,9 +544,20 @@ class EnsemblePipeline:
         if not config_path.is_file():
             raise FileNotFoundError(f"missing onboarding config: {config_path}")
         self.config = _read_json(config_path)
-        declared = self.config.get("sourceFiles") or []
-        if not isinstance(declared, list) or not declared:
+        raw_declared = self.config.get("sourceFiles") or []
+        if not isinstance(raw_declared, list) or not raw_declared:
             raise ValueError("onboarding sourceFiles must declare at least one source")
+        declared = raw_declared
+        # Binary declarations normalize to empty text, so an image-only project
+        # would freeze successfully with nothing to write about and then fail
+        # deeper in phase 1 with no hint of why. Say it here instead.
+        if not _declared_text_sources(self.config):
+            raise ValueError(
+                "onboarding sourceFiles declares no readable narrative source "
+                f"({len(raw_declared)} entry/entries are all binary media). "
+                "Add a story document (.md/.txt/.pdf/.docx) -- visual reference "
+                "images alone cannot seed the outline."
+            )
         prior_freeze = (
             _read_json(self.source_freeze_path) if self.source_freeze_path.is_file() else {}
         )

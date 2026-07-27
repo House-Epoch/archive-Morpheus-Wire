@@ -76,10 +76,22 @@ class FakeEconomy(Economy):
                 return [row for row in self.usage_jobs if row["id"] == wanted]
             project = str(filters.get("project_id", "")).removeprefix("eq.")
             run_id = str(filters.get("run_id", "")).removeprefix("eq.")
-            return [
+            rows = [
                 row for row in self.usage_jobs
                 if row["project_id"] == project and row["run_id"] == run_id
             ]
+            # Honour the settlement window the same way PostgREST does. Without
+            # this the fixture silently ignored `created_at`, so the `since`
+            # cutoff was untestable and a regression that dropped the bound
+            # would still have passed every test in this file.
+            created_filter = str(filters.get("created_at", ""))
+            if created_filter.startswith("gte."):
+                cutoff = created_filter.removeprefix("gte.")
+                rows = [
+                    row for row in rows
+                    if str(row.get("created_at") or "") >= cutoff
+                ]
+            return rows
         if table == "morpheuswire_token_usage":
             id_filter = str(filters.get("usage_job_id", ""))
             if id_filter.startswith("in.("):
@@ -88,6 +100,92 @@ class FakeEconomy(Economy):
                 wanted = {id_filter.removeprefix("eq.")}
             return [row for row in self.token_usage if row["usage_job_id"] in wanted]
         return []
+
+
+PRIOR_RUN_UUID = "66666666-6666-6666-6666-666666666666"
+_RUN_2_HOLD_CREATED_AT = "2026-07-26T12:00:00+00:00"
+
+
+class FakeEconomyWithPriorRun(FakeEconomy):
+    """Two runs of the same stage, as a re-render produces.
+
+    `run_id` is the job_key -- a stable per-phase string -- so both runs share
+    it. Run 1 predates the second hold; run 2 follows it.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        for row in self.usage_jobs:
+            row["created_at"] = "2026-07-26T13:00:00+00:00"  # after the hold
+        self.usage_jobs.append(
+            {
+                "id": PRIOR_RUN_UUID,
+                "project_id": PROJECT,
+                "run_id": JOB_KEY,
+                "status": "succeeded",
+                "created_at": "2026-07-26T09:00:00+00:00",  # before the hold
+            }
+        )
+        self.token_usage.append(
+            {"usage_job_id": PRIOR_RUN_UUID, "estimated_cost_usd": 5.00}
+        )
+
+
+def test_settlement_window_excludes_a_prior_run_of_the_same_stage():
+    """A re-render must not re-bill the run before it.
+
+    Holds are keyed "{project_id}:{job_key}" and job_key is reused across
+    re-runs by design, so an unbounded read matched every previous run of the
+    stage and settled run N against runs 1..N. "Regenerate frames" is a core
+    product action, so this overcharged paying customers, compounding with each
+    regenerate.
+    """
+    persistence = FakeEconomyWithPriorRun()
+    job_ref = f"{PROJECT}:{JOB_KEY}"
+
+    # Bounded to this run's hold: only the two succeeded rows after the cutoff.
+    bounded = asyncio.run(
+        persistence.sum_job_cost(job_ref, since=_RUN_2_HOLD_CREATED_AT)
+    )
+    assert bounded == pytest.approx(0.65)
+
+    # Unbounded is the old behaviour, and it drags in the prior run's $5.00.
+    unbounded = asyncio.run(persistence.sum_job_cost(job_ref))
+    assert unbounded == pytest.approx(5.65)
+    assert unbounded > bounded, "the window must actually exclude something"
+
+
+def test_settlement_window_applies_to_loss_and_unit_cost_reads_too():
+    """The bound has to cover every read settlement uses, not just the sum."""
+    persistence = FakeEconomyWithPriorRun()
+    job_ref = f"{PROJECT}:{JOB_KEY}"
+
+    # Loss accounting: failed + interrupted, both stamped after the cutoff.
+    loss = asyncio.run(
+        persistence.sum_job_loss_cost(job_ref, since=_RUN_2_HOLD_CREATED_AT)
+    )
+    assert loss == pytest.approx(1.65)
+
+    # Per-unit rows drive the credit arithmetic, so they must be bounded too.
+    units = asyncio.run(
+        persistence.list_job_unit_costs(job_ref, since=_RUN_2_HOLD_CREATED_AT)
+    )
+    assert len(units) == 2
+    assert PRIOR_RUN_UUID not in {str(u.get("usage_job_id")) for u in units}
+
+
+def test_settlement_window_is_inclusive_of_the_hold_instant():
+    """`gte`, not `gt`: usage stamped at the hold's own instant belongs to it."""
+    persistence = FakeEconomyWithPriorRun()
+    for row in persistence.usage_jobs:
+        if row["id"] == USAGE_JOB_UUID:
+            row["created_at"] = _RUN_2_HOLD_CREATED_AT
+    total = asyncio.run(
+        persistence.sum_job_cost(
+            f"{PROJECT}:{JOB_KEY}", since=_RUN_2_HOLD_CREATED_AT
+        )
+    )
+    assert total == pytest.approx(0.65)
 
 
 def test_sum_job_cost_resolves_composite_key_to_usage_job_uuids():

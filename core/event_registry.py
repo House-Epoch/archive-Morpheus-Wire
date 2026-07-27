@@ -90,7 +90,16 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "concept_project_ensure_failed",
     "concept_update_catchup_failed",
     "contact_request_persist_failed",
+    # Emitted by web/routes/gateway_auth.py for the combined signup-bonus +
+    # trial-credit grant. The code was renamed from trial_credit_grant_failed
+    # (still listed below) without the registry following, so a failed credit
+    # grant at sign-in reached no dashboard.
+    "credit_grant_failed",
     "delete_project_backend_stop_failed",
+    # Cross-tenant delete guard: the probe failing is why a delete was refused,
+    # and the blocked case is a security event worth alerting on.
+    "delete_project_cross_tenant_blocked",
+    "delete_project_ownership_probe_failed",
     "delete_project_storage_chunk_failed",
     "delete_project_storage_list_failed",
     "delete_project_table_failed",
@@ -241,6 +250,11 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "supabase_auth_transient",
     "supabase_bootstrap_failed",
     "supabase_graph_snapshot_sync_failed",
+    "supabase_graph_snapshot_v5_sync_failed",
+    # A completed job derived no Studio listing status. user_projects is only
+    # written here after a job completes, so this is a silent-wedge signature:
+    # the Studio keeps showing "in progress" with no error and no retry.
+    "worker_project_listing_contract_failed",
     "supabase_readiness_probe_unreachable",
     "supabase_request",
     "supabase_request_failed",
@@ -303,6 +317,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "worker_gate_contract_failed",
     "worker_gate_contract_import_failed",
     "worker_gate_contract_eval_failed",
+    "worker_gate_contract_scope_lookup_failed",
     "worker_job_cancel_finalized",
     "ws_feed_poll_failed",
     "worker_job_cancelled",

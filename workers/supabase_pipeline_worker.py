@@ -1533,10 +1533,45 @@ def _project_manifest_progress(project_dir: Path, target_phase: int) -> tuple[in
     )
 
 
-def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
-    """Derive the Studio listing checkpoint from the completed project state."""
+def _is_direct_graph_project(project_dir: Path) -> bool:
+    """True for graph-v5 / Story Atom projects (the direct ensemble engine).
+
+    Lazy-imported and fail-safe: this only widens the listing-sync precondition,
+    so a broken import must fall back to the legacy manifest rule rather than
+    take the completion path down with it.
+    """
+    try:
+        from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
+
+        return bool(is_direct_graph(load_graph_v5(project_dir)))
+    except Exception:  # noqa: BLE001 - completion must never depend on the import
+        return False
+
+
+def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | None:
+    """Derive the Studio listing checkpoint from the completed project state.
+
+    Returns the fields, ``{}`` when nothing was derivable, or ``None`` when the
+    derivation itself raised. The caller distinguishes those last two: an empty
+    result is the silent-wedge condition and earns its own error, while a raised
+    derivation has already been reported here and must not be signalled twice.
+    """
     manifest = _read_json_file(project_dir / "project_manifest.json")
-    if not manifest:
+    # The manifest is a LEGACY (REP-artifact engine) input. Direct graph-v5
+    # projects never write project_manifest.json, so this precondition silently
+    # returned {} for every Story Atom project -- and this function is the only
+    # thing that refreshes `user_projects` after a job completes. atom_outline
+    # went `complete` with a full 10-scene graph while the listing row stayed
+    # pinned at the concept-submit checkpoint (generating_assets / 30%)
+    # forever: no scenes on the Outline tab, no skeleton gate to approve, no
+    # error, and no retry affordance because the Studio still believed the job
+    # was running. Reproduced live on two fresh projects 2026-07-26, and it is
+    # the same shape as the four wedged `Interknotted` attempts.
+    #
+    # _status_from_phase_files already resolves graph-v5 through the gate
+    # ladder and only consults `manifest` on the legacy branch, so passing an
+    # empty dict for a direct project is correct rather than merely tolerated.
+    if not manifest and not _is_direct_graph_project(project_dir):
         return {}
     try:
         status, progress = _status_from_phase_files(project_dir, manifest)
@@ -1547,7 +1582,10 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
             exc,
             project_id=project_dir.name,
         )
-        return {}
+        # None, not {} -- the caller must not raise a SECOND error signal for a
+        # cause already reported here. {} means "nothing was derivable", which
+        # is a different (and silent-wedge) condition.
+        return None
     return {
         "status": str(status or "").strip(),
         "progress": max(0, min(100, int(progress))),
@@ -1565,9 +1603,41 @@ async def _sync_completed_project_listing(
     ``user_projects``. Keep the listing in sync after terminal success while
     allowing a transient listing write failure to leave the already-complete
     pipeline job terminal and diagnosable.
+
+    Two different failures used to share one silent ``return {}``:
+
+    * the derivation produced no status at all -- a LOGIC failure. This is the
+      only writer of ``user_projects`` after a job completes, so the row stays
+      frozen on whatever checkpoint preceded the job and the Studio shows
+      "in progress" forever with no error and no retry. That is exactly how the
+      legacy-``project_manifest.json`` precondition wedged every graph-v5
+      project (fixed in #238) and it took a live production audit to find.
+    * the write failed -- an INFRA failure, usually transient, and the next
+      completion catches up.
+
+    Only the second is soft. A derivation that yields nothing is now a loud,
+    queryable error so the next occurrence of this bug class announces itself.
     """
     fields = _completed_project_listing_fields(project_dir)
+    if fields is None:
+        # Derivation raised; worker_project_listing_status_derivation_failed
+        # already carries it. Emitting the contract error too would put two
+        # ERROR signals on one cause and blur alerting.
+        return {}
     if not fields.get("status"):
+        log_event(
+            LOGGER,
+            logging.ERROR,
+            "worker_project_listing_contract_failed",
+            project_id=project_id,
+            reason=(
+                "completed job derived no Studio listing status; user_projects "
+                "will stay on its previous checkpoint and the project will read "
+                "as still running"
+            ),
+            has_manifest=(project_dir / "project_manifest.json").is_file(),
+            is_direct_graph=_is_direct_graph_project(project_dir),
+        )
         return {}
     updater = getattr(persistence, "update_user_project_listing_fields", None)
     if not callable(updater):
@@ -1796,6 +1866,38 @@ def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
     return []
 
 
+def _project_deliverable_lanes(project_dir: Path, graph: dict) -> tuple[bool, bool]:
+    """(renders_video, renders_comic) for this project's active scope mix.
+
+    Derived exactly as the Studio derives it -- the graph's scalar primary scope
+    plus the onboarding ``projectScopes`` list -- so the phase-6 postcondition
+    and ``ensemble_phase_status`` cannot disagree about which lanes are owed.
+
+    Fails OPEN to (True, False) if the scopes cannot be read, which reproduces
+    the historical single-lane clips check rather than inventing a comic
+    requirement for a project that may not ship one; a contract that guesses
+    wrong here would fail healthy jobs.
+    """
+    try:
+        from pipeline.project_runtime_config import read_onboarding_config
+        from web.workspace_progress_v5 import ensemble_renders_comic, ensemble_renders_video
+
+        config = read_onboarding_config(project_dir)
+        return (
+            ensemble_renders_video(graph, config),
+            ensemble_renders_comic(graph, config),
+        )
+    except Exception as exc:  # noqa: BLE001 - contract must never crash the job
+        log_exception(
+            LOGGER,
+            "worker_gate_contract_scope_lookup_failed",
+            exc,
+            level=logging.WARNING,
+            project_id=Path(project_dir).name,
+        )
+        return (True, False)
+
+
 def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> list[str]:
     """Assert the gate fact this phase exists to satisfy is actually true.
 
@@ -1812,7 +1914,7 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
     """
     try:
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
-        from web.workspace_progress_v5 import _graph_facts
+        from web.workspace_progress_v5 import _deliverable_done, _graph_facts
     except Exception as exc:  # noqa: BLE001 - contract must never crash the job
         log_exception(
             LOGGER,
@@ -1829,7 +1931,7 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
         return []
 
     try:
-        facts = _graph_facts(graph)
+        facts = _graph_facts(graph, project_dir=project_dir)
     except Exception as exc:  # noqa: BLE001
         log_exception(
             LOGGER,
@@ -1852,11 +1954,30 @@ def _gate_fact_success_contract_issues(project_dir: Path, target_phase: int) -> 
             "authored frames carry no image_artifact_id, so the timeline gate can "
             "never open"
         ]
-    if target_phase == 6 and not (facts.get("clips_done") or facts.get("pages_done")):
-        return [
-            "neither clips_done nor pages_done is true after video_generation -- "
-            "the deliverable lane never closed"
-        ]
+    if target_phase == 6:
+        # Every lane the active scopes ship must have closed, not just one of
+        # them. The old `clips_done or pages_done` disagreed with the Studio's
+        # _deliverable_done for a comic+trailer mix: the worker bridge renders
+        # clips and pages as separate children, so a successful clip render plus
+        # a failed page stamp left clips_done=True / pages_done=False, the OR
+        # passed, the job went `complete` -- and the ladder stayed at
+        # generating_video forever. That is precisely the successful-job /
+        # closed-gate wedge this contract exists to prevent, so it reuses the
+        # Studio's own predicate rather than approximating it.
+        renders_video, renders_comic = _project_deliverable_lanes(project_dir, graph)
+        if not _deliverable_done(
+            facts, renders_video=renders_video, renders_comic=renders_comic
+        ):
+            owed = []
+            if renders_video and not facts.get("clips_done"):
+                owed.append("clips_done")
+            if renders_comic and not facts.get("pages_done"):
+                owed.append("pages_done")
+            return [
+                f"{' and '.join(owed) or 'the deliverable lane'} still false after "
+                "video_generation -- a deliverable lane this project ships never "
+                "closed, so the video gate can never open"
+            ]
     return []
 
 

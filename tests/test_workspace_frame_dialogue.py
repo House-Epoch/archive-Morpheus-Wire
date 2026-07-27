@@ -98,12 +98,16 @@ def test_workspace_reaction_frame_context_resolves_frame_owned_dialogue() -> Non
 
     records = _frame_dialogue_records_from_graph(graph["frames"]["f_002"], graph)
 
+    # dialogueId rides along on every record resolved through frame.dialogue_ids
+    # (174f0b2) so the Outline and Script surfaces can collapse re-linked copies
+    # of the same line by id instead of by speaker+text.
     assert records == [
         {
             "speaker": "Nova",
             "castId": "cast_nova",
             "line": "They're early.",
             "performanceNote": "hushed",
+            "dialogueId": "dlg_f_001_01",
         }
     ]
 

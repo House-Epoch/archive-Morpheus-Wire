@@ -217,6 +217,124 @@ export function isOutlineJobPending(status?: string | null): boolean {
 }
 
 /**
+ * Operator-safe copy for a worker failure message.
+ *
+ * The queue persists the pipeline's last stderr line, which is a raw Python
+ * exception (`UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in
+ * position 0`). That string is meaningless to a member and reads as a broken
+ * product, so panels render this instead. The raw text stays available for the
+ * worker strip and the admin console.
+ */
+export function humanizeWorkerFailure(message?: string | null): string {
+  const raw = String(message || '').trim();
+  if (!raw) return 'The job stopped before it finished.';
+  if (/UnicodeDecodeError|codec can't decode/i.test(raw)) {
+    return 'A source file could not be read as text. Check the uploaded source documents.';
+  }
+  if (/no readable narrative source/i.test(raw)) {
+    return 'No readable story document was found. Add a .md, .txt, .pdf, or .docx source.';
+  }
+  if (/timed out|timeout/i.test(raw)) return 'The job timed out before it finished.';
+  if (/quota|rate limit|429/i.test(raw)) return 'A provider rate limit stopped the job. Retry shortly.';
+  if (/insufficient credit|balance/i.test(raw)) return 'The job stopped for insufficient credits.';
+  // Unknown failure: keep it short and non-technical rather than leaking a
+  // traceback line. `exit 1` style text tells a member nothing actionable.
+  if (/Traceback|Error:|exit \d+/i.test(raw)) return 'The job stopped with an unexpected error.';
+  return raw;
+}
+
+/** What a phase content panel should render, derived from real job rows. */
+export type PhasePanelStateKind = 'ready' | 'pending' | 'failed' | 'empty';
+
+export interface PhasePanelState {
+  kind: PhasePanelStateKind;
+  /** Humanized failure copy. Null unless `kind === 'failed'`. */
+  reason: string | null;
+}
+
+/**
+ * The slice of `WorkerStatus` this selector needs. Kept structural so callers
+ * can pass queue rows, WS job events, or test fixtures without adapting them.
+ */
+export interface PhaseJobRow {
+  /** Queue job key (`atom_outline`, `video_generation`, ...). */
+  id?: string | null;
+  status?: string | null;
+  message?: string | null;
+  subProgress?: WorkerSubProgress | null;
+}
+
+/**
+ * Queue job keys behind each content panel, for `phasePanelState`.
+ *
+ * `skeleton_generation` is the retired alias for the same job. Queue rows
+ * outlive deploys, and the backend still accepts it for in-flight jobs
+ * (`pipeline/ensemble/worker_bridge.py` `DIRECT_PHASE_BY_OPERATION`) and treats
+ * it as an outline job (`web/sidecar_pipeline_jobs.py` `_is_atom_outline_job`).
+ * Omitting it would let a failed legacy row fall through to the status-derived
+ * fallback -- recreating the exact "Outline is generating" hang this fixes.
+ */
+export const OUTLINE_JOB_KEYS = ['atom_outline', 'skeleton_generation'] as const;
+
+/**
+ * Real job state for a phase content panel.
+ *
+ * Panels used to derive "generating" from `project.status` alone, so a failed
+ * atom-outline job (project stuck at `generating_assets`) rendered "Outline is
+ * generating -- typical wait is about 5 minutes" forever while the header
+ * simultaneously showed a red retry button. Job rows are the source of truth;
+ * project status is only the fallback when no job row contradicts it.
+ *
+ * A failed `/workers` poll is a connectivity blip, not a failed pipeline job --
+ * its synthetic row carries `subProgress.kind === 'status_unavailable'` and is
+ * ignored here for the same reason `Navigation` ignores it.
+ */
+export function phasePanelState(input: {
+  status?: string | null;
+  workers?: ReadonlyArray<PhaseJobRow | null> | null;
+  /**
+   * Queue job keys this panel owns (e.g. `OUTLINE_JOB_KEYS`). Required for a
+   * correct answer: `workers` is the whole project's queue, so without it an
+   * unrelated running job would mask this phase's failure and an unrelated
+   * error would be reported as this phase failing.
+   */
+  jobKeys: readonly string[];
+  /** True when the panel already has committed content to show. */
+  hasContent?: boolean;
+}): PhasePanelState {
+  // Committed content wins over every job signal. A failure in a LATER phase
+  // must not relabel a phase whose output already landed ("Outline failed"
+  // over a populated scene pack).
+  if (input.hasContent) return { kind: 'ready', reason: null };
+
+  const owned = new Set(input.jobKeys.map((key) => key.toLowerCase()));
+  const rows = (input.workers ?? []).filter(
+    (worker): worker is PhaseJobRow =>
+      Boolean(worker) &&
+      String(worker?.subProgress?.kind || '') !== 'status_unavailable' &&
+      owned.has(String(worker?.id || '').toLowerCase()),
+  );
+  const inFlight = rows.some((worker) => {
+    const s = String(worker.status || '').toLowerCase();
+    return s === 'running' || s === 'queued' || s === 'idle';
+  });
+  const failed = rows.find((worker) => String(worker.status || '').toLowerCase() === 'error');
+
+  // Prefer recovery copy only once nothing is in flight, so an auto-healing
+  // retry does not flash a failure at the user mid-run.
+  if (failed && !inFlight) {
+    return {
+      kind: 'failed',
+      reason: humanizeWorkerFailure(
+        failed.message || failed.subProgress?.lastFailureMessage || null,
+      ),
+    };
+  }
+  if (inFlight || isOutlineJobPending(input.status)) return { kind: 'pending', reason: null };
+  return { kind: 'empty', reason: null };
+}
+
+/**
  * Map project status → creative wave for the ProgressButton.
  *
  * outlining  → atom outline / skeleton gate

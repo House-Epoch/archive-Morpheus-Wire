@@ -36,6 +36,67 @@ if not _ALLOW_NETWORK:
     ):
         os.environ.pop(_credential_key, None)
     os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+else:
+    # MORPHEUSWIRE_ALLOW_NETWORK_TESTS=1 hands the suite whatever credentials
+    # are in the environment -- and in a deploy shell or CI runner those are
+    # the PRODUCTION service-role keys, which bypass RLS entirely. Several
+    # tests upsert fixture rows keyed on stable ids (`project`, `blue_door_001`)
+    # with on_conflict=id, so an opted-in run silently writes fixture data into
+    # the live database and storage, and would overwrite a real project whose
+    # id ever collided.
+    #
+    # Opting in to network access must not also mean opting in to production.
+    # Require a second, deliberate acknowledgement naming the target, so
+    # reaching live data is always an explicit act rather than a side effect of
+    # enabling integration tests.
+    #
+    # Resolve dotenv HERE, before validating, and claim the loaded flag. Both
+    # halves matter:
+    #
+    #   * web/gateway_app.py:30-33 (and sidecar_app.py, pipeline/ensemble/cli.py)
+    #     run `load_dotenv(".env")` then `load_dotenv(".env.local", override=True)`
+    #     guarded only on MORPHEUSWIRE_DOTENV_LOADED. The offline branch above
+    #     claims that flag; this branch did not. So importing any of those
+    #     modules mid-run could rewrite SUPABASE_URL *after* the check and land
+    #     the suite on an unacknowledged target -- exactly the writes this guard
+    #     exists to stop.
+    #   * With SUPABASE_URL absent from the shell, the old condition's leading
+    #     `_SUPABASE_TARGET and ...` short-circuited to False and allowed the
+    #     run, so dotenv could then supply a production URL unchallenged.
+    #
+    # Validating the post-dotenv environment and then claiming the flag makes
+    # the checked value the final one for the whole session.
+    from dotenv import load_dotenv as _load_dotenv
+
+    _REPO_ROOT_FOR_ENV = Path(__file__).resolve().parents[1]
+    if not os.getenv("MORPHEUSWIRE_DOTENV_LOADED"):
+        _load_dotenv(_REPO_ROOT_FOR_ENV / ".env")
+        _load_dotenv(_REPO_ROOT_FOR_ENV / ".env.local", override=True)
+        os.environ["MORPHEUSWIRE_DOTENV_LOADED"] = "1"
+
+    _SUPABASE_TARGET = (os.getenv("SUPABASE_URL") or "").strip()
+    _TEST_TARGET_OK = (os.getenv("MORPHEUSWIRE_TEST_SUPABASE_URL") or "").strip()
+    # Both empty is genuinely safe now: the flag is claimed, so no later import
+    # can introduce a target, and with no SUPABASE_URL there is nothing to write
+    # to. Anything else -- a target with no acknowledgement, an acknowledgement
+    # with no target, or a mismatch -- refuses.
+    if (_SUPABASE_TARGET or _TEST_TARGET_OK) and _SUPABASE_TARGET != _TEST_TARGET_OK:
+        raise pytest.UsageError(
+            "Refusing to run the suite against "
+            f"{_SUPABASE_TARGET!r} with MORPHEUSWIRE_ALLOW_NETWORK_TESTS enabled.\n"
+            "\n"
+            "Tests upsert fixture rows (on_conflict=id) and write storage "
+            "objects. With a service-role key these bypass RLS and land in "
+            "whatever project SUPABASE_URL names -- production included.\n"
+            "\n"
+            "To run live tests, point SUPABASE_URL at a throwaway project and "
+            "echo it back to confirm the target is not production:\n"
+            "    export MORPHEUSWIRE_TEST_SUPABASE_URL=\"$SUPABASE_URL\"\n"
+            "\n"
+            "To run the offline suite instead, unset "
+            "MORPHEUSWIRE_ALLOW_NETWORK_TESTS (credentials are then stripped "
+            "automatically)."
+        )
 
 
 @pytest.fixture(autouse=True)

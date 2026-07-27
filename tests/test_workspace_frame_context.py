@@ -38,6 +38,7 @@ def test_build_frame_context_sorts_entity_states_and_includes_dialogue(monkeypat
     assert context["locationStates"] == [
         {
             "location_id": "loc_rooftop",
+            "sublocation_id": "",
             "frame_id": "f_001",
             "condition_modifiers": ["rain"],
             "atmosphere_override": "charged",

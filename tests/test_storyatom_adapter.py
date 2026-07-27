@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.vendor_pins import vendors_root
+from core.vendor_pins import STORY_SUBMODULE, vendors_root
 from pipeline.storyatom.adapter import (
     STAGE1_PHASES,
     STAGE3_PHASES,
@@ -30,8 +30,32 @@ from pipeline.storyatom.testing import FixtureStoryAtomEngine
 
 
 @pytest.fixture(autouse=True)
-def _no_vendor_root_override(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MORPHEUSWIRE_VENDORS_ROOT", raising=False)
+def _hermetic_vendor_root(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point the adapter at a stand-in vendor tree instead of the real checkout.
+
+    Every subprocess-contract test below stubs ``subprocess.run``, so none of
+    them executes a line of story-atom code -- they assert the *adapter's*
+    behaviour (argv construction, tail capping, timeout forwarding, wiki
+    harvest). The only thing they needed the real tree for was to get past
+    ``SubprocessStoryAtomEngine.vendor_dir``, which requires
+    ``vendors/story_atom/storyatom/__init__.py`` to exist.
+
+    Depending on the real checkout made these tests environment-dependent:
+    ``vendors/story_atom`` is a private git submodule, and CI's plain
+    ``actions/checkout@v4`` never populates it, so all six failed on every run
+    with ``StoryAtomUnavailableError`` regardless of the code under test. A
+    stand-in package satisfies the probe and keeps the assertions hermetic.
+
+    Tests that genuinely exercise the *unavailable* path
+    (``test_unavailable_when_vendors_root_is_empty``) set their own
+    ``MORPHEUSWIRE_VENDORS_ROOT`` in the test body, which runs after this
+    fixture and therefore still wins.
+    """
+    vendor_root = tmp_path_factory.mktemp("vendors")
+    package = vendor_root / STORY_SUBMODULE / "storyatom"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    monkeypatch.setenv("MORPHEUSWIRE_VENDORS_ROOT", str(vendor_root))
 
 
 def _make_project(

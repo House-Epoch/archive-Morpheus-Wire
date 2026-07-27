@@ -112,6 +112,19 @@ _PIPELINE_PAYLOAD_PRESERVED_KEYS = (
     "stuck_idle_seconds",
     "stuck_threshold_seconds",
     "stuck_signature",
+    # Credit hold binding. The hold is debited when the job is enqueued
+    # (web/sidecar_app.py:2693) and released or settled against this id when
+    # the job reaches a terminal state. Every write that replaces the payload
+    # wholesale -- the 2-second running heartbeat, the SIGTERM requeue at
+    # workers/supabase_pipeline_worker.py:5749, the transient-5xx requeue, the
+    # stale-running repair -- dropped it, so the id never reached the row the
+    # settlement path later reads. The held credits then stayed `held`
+    # forever and the re-run's real spend never settled: the user paid for
+    # work they did not get, and the work they did get was never billed.
+    # Railway SIGTERMs the worker on every rolling deploy, so this fired on
+    # any deploy that interrupted a job.
+    "economy_hold_id",
+    "economyHoldId",
 )
 
 _PIPELINE_DISPATCH_REVISION_KEYS = {

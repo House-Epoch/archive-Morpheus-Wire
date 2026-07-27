@@ -14,6 +14,66 @@ from pipeline.graph.v5.models import SourceDocumentRef, SourcePoint, SourceSpan
 
 DEFAULT_TAB_WIDTH = 4
 
+#: Declared-source suffixes that are known binary formats.  These are
+#: legitimate ``sourceFiles`` entries -- ``apply_visual_references_to_onboarding``
+#: appends every operator-supplied visual reference image to the declaration,
+#: and ``web/routes/concept.py`` appends every upload -- so they are skipped by
+#: the narrative-source readers rather than treated as an error.
+#:
+#: This is deliberately a denylist rather than a text allowlist: an
+#: extension-less or unusually-suffixed story document is still a valid
+#: narrative source, and :func:`read_source_document_text` reports a clear,
+#: named error if such a file turns out not to be decodable.
+NON_TEXT_SOURCE_SUFFIXES = frozenset(
+    {
+        # Images (visual references)
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".gif",
+        ".bmp",
+        ".tif",
+        ".tiff",
+        ".avif",
+        ".heic",
+        ".heif",
+        ".svg",
+        ".ico",
+        # Audio/video
+        ".mp4",
+        ".mov",
+        ".webm",
+        ".mkv",
+        ".avi",
+        ".mp3",
+        ".wav",
+        ".m4a",
+        # Archives and opaque blobs
+        ".zip",
+        ".gz",
+        ".tar",
+        ".7z",
+        ".rar",
+        ".bin",
+        ".pyc",
+        ".psd",
+        ".sketch",
+        ".fig",
+    }
+)
+
+
+def is_text_source_document(path: Path | str) -> bool:
+    """True when a declared source can be read as narrative text.
+
+    Visual-reference images ride in the same ``sourceFiles`` list as the story
+    documents (see ``core.visual_references.apply_visual_references_to_onboarding``),
+    so every consumer that reads declared sources as text must filter with this
+    first.
+    """
+    return Path(path).suffix.lower() not in NON_TEXT_SOURCE_SUFFIXES
+
 
 def read_source_document_text(path: Path) -> str:
     """Read one authored source document as deterministic text.
@@ -24,9 +84,35 @@ def read_source_document_text(path: Path) -> str:
     ``UnicodeDecodeError`` before graph construction).  Keep document
     extraction at the normalization boundary so phase 0 and resume use the
     same source representation and hashes.
+
+    Known binary suffixes normalize to empty text.  Anything else that fails to
+    decode raises a named ``ValueError`` instead of a bare ``UnicodeDecodeError``
+    so the operator-facing failure payload says *which* declared source broke.
     """
     source = Path(path)
     suffix = source.suffix.lower()
+    # Binary declarations are legitimate -- SUPPORTED_SOURCE_SUFFIXES in
+    # pipeline/storyatom/adapter.py accepts .png/.jpg/.jpeg/.webp, and story-atom
+    # intake ingests them as visual reference. They carry no extractable text, so
+    # they normalize to empty rather than being decoded.
+    #
+    # Live failure this fixes (2026-07-26): a project whose sourceFiles[] named a
+    # PNG died at stage 1 with
+    #     UnicodeDecodeError: 'utf-8' codec can't decode byte 0x89 in position 0
+    # -- 0x89 is the first byte of the PNG magic number. The rule was already
+    # right in two other places and missing here: web/workspace_sources.py
+    # filters to a text-only extension allowlist, and web/routes/concept.py:79
+    # guards with `"" if is_image else ...`. pipeline/ensemble/runner.py:449
+    # and :539 call this function on every declared source with no such guard,
+    # so the crash landed in the pipeline rather than at upload time.
+    #
+    # Widened from core.visual_references.IMAGE_SUFFIXES to
+    # NON_TEXT_SOURCE_SUFFIXES: web/routes/concept.py appends EVERY upload to
+    # sourceFiles before it checks whether the file is an image, so a .heic
+    # straight off an iPhone, an .avif, an .mp4 or a .zip reached this decode
+    # by exactly the same route as the .png did.
+    if suffix in NON_TEXT_SOURCE_SUFFIXES:
+        return ""
     if suffix == ".pdf":
         try:
             from pypdf import PdfReader
@@ -53,7 +139,16 @@ def read_source_document_text(path: Path) -> str:
             raise ValueError(
                 f"unable to extract text from DOCX source: {source.name}"
             ) from exc
-    return source.read_text(encoding="utf-8")
+    try:
+        return source.read_text(encoding="utf-8")
+    except UnicodeDecodeError as exc:
+        # The bare decode error names only a byte offset, so the operator-facing
+        # failure payload used to read "can't decode byte 0x89 in position 0"
+        # with no indication of which declared source was at fault.
+        raise ValueError(
+            f"unable to read source as UTF-8 text: {source.name} "
+            f"(byte 0x{exc.object[exc.start]:02x} at position {exc.start})"
+        ) from exc
 
 
 def _sha256(value: str) -> str:

@@ -3551,6 +3551,39 @@ async def agent_query(
         except HTTPException:
             rows = []
 
+        # Expiry comparison stamp. `now` was never bound in this scope, so any
+        # access_grant carrying an `expires_at` (every trial grant does) raised
+        # NameError and took the whole agent-query response down with it.
+        #
+        # Compare parsed instants, not raw strings: a lexical compare is only
+        # correct while every stored value uses one identical UTC spelling.
+        # "2026-07-26T14:00:00+02:00" sorts above "2026-07-26T12:30:00+00:00"
+        # yet is the earlier instant, so a grant that expired half an hour ago
+        # would render as active.
+        grant_now = datetime.now(timezone.utc)
+
+        def _grant_expired(raw: Any) -> bool:
+            """Whether an access_grant's ``expires_at`` is in the past.
+
+            Empty or unparseable stamps read as non-expiring: a formatting
+            quirk must not silently revoke someone's access. Naive stamps are
+            assumed UTC, matching how the column is written.
+            """
+            text = str(raw or "").strip()
+            if not text:
+                return False
+            if text.endswith(("Z", "z")):
+                text = f"{text[:-1]}+00:00"
+            try:
+                parsed = datetime.fromisoformat(text)
+            except ValueError:
+                # Unparseable stamp: treat as non-expiring rather than
+                # silently revoking a grant on a formatting quirk.
+                return False
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed < grant_now
+
         for row in rows:
             results.append({
                 "table": "members",
@@ -3559,7 +3592,7 @@ async def agent_query(
                 "project_name": None,
                 "timestamp": row.get("updated_at") or row.get("created_at"),
                 "title": row.get("email"),
-                "status": "revoked" if row.get("revoked_at") else ("expired" if row.get("expires_at") and row.get("expires_at") < now.isoformat() else "active"),
+                "status": "revoked" if row.get("revoked_at") else ("expired" if _grant_expired(row.get("expires_at")) else "active"),
                 "summary": f"role={row.get('role')} granted_by={row.get('granted_by_email')}",
                 "data": row,
             })

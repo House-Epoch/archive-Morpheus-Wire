@@ -210,8 +210,18 @@ def test_direct_outline_scenes_are_scene_cards_not_beats() -> None:
         f"frame_beat_wait_{index:02d}" for index in range(1, 7)
     ]
     assert first["frames"][0]["frameCount"] == 6
+    # Same record shape the dialogueExcerpt assertions above already expect --
+    # dedupe_dialogue_records keys on dialogueId, so it rides on every line
+    # (174f0b2). `line` and `text` are both emitted: the Script surface reads
+    # one, the Outline the other.
     assert first["frames"][0]["dialogueLines"] == [
-        {"speaker": "Juno", "line": "You brought the storm jars,"}
+        {
+            "dialogueId": "dlg_001",
+            "speaker": "Juno",
+            "line": "You brought the storm jars,",
+            "text": "You brought the storm jars,",
+            "performanceDirection": "",
+        }
     ]
     assert first["frames"][0]["blocking"] == "A @t=0 Juno pose=idle"
 

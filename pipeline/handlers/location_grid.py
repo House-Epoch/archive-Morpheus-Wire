@@ -441,7 +441,17 @@ def _write_grid_provenance(
     out: dict[str, dict[str, str]],
     grid_mode: str,
     grid_role: str = "",
+    cut_geometry: str = "",
 ) -> None:
+    """Record which cutter produced these cells.
+
+    ``grid_mode`` alone is ambiguous: BOTH the separator-based tour cutter and
+    the even-cell product cutter stamp ``spatial_tour_2x3``, but their cell
+    boxes differ. A lazy repair that trusts grid_mode can therefore cut an
+    older separator-layout plate with even-cell geometry and produce six
+    subtly-wrong crops. ``cut_geometry`` names the actual geometry so a
+    repair path can refuse when it cannot prove a match.
+    """
     try:
         from .reference_pack import _sha256
 
@@ -453,6 +463,7 @@ def _write_grid_provenance(
                 "grid_primary": grid_path.name,
                 "grid_sha256": digest,
                 "grid_mode": grid_mode,
+                "cut_geometry": str(cut_geometry or "").strip() or None,
                 "grid_role": role or None,
                 "cut_at": datetime.now(timezone.utc).isoformat(),
                 "cells": sorted(info["tag"] for info in out.values()),
@@ -631,6 +642,14 @@ def _tag_location_variant_pngs(
 
     Soft-fails: tagging must never break grid extraction. Frames resolve these
     tagged cells via camera_facing_direction (Story Atom northstar).
+
+    force=True because a cutter always writes FRESH crop bytes over whatever
+    was at that path. With force=False the tag manifest short-circuits on the
+    path it already lists, so a re-cut (the lazy repair path, or a regenerated
+    grid) left the new crop untagged while the manifest still claimed it was
+    tagged -- an unlabelled cell that nothing would ever re-label. The manifest
+    exists to stop double-tagging the SAME bytes, and these are not the same
+    bytes.
     """
     if not out:
         return
@@ -650,7 +669,7 @@ def _tag_location_variant_pngs(
         facing = _facing_label_for_cell_key(cell_key)
         label = f"{name} — {facing}" if facing else name
         try:
-            tag_image(path, label, project_dir, force=False)
+            tag_image(path, label, project_dir, force=True)
         except Exception:  # noqa: BLE001
             logger.warning("location variant tag failed for %s", path.name, exc_info=True)
 
@@ -807,6 +826,7 @@ def extract_spatial_tour_location_variants(
         variants_dir=variants_dir,
         out=out,
         grid_mode=SPATIAL_TOUR_2X3,
+        cut_geometry="spatial_tour_separators",
     )
     # Spatial tour already uses cardinal keys; still glass-tag each cell.
     return _finalize_location_variant_cuts(grid_path, location_id, out, publish_six_dir=False)
@@ -1594,17 +1614,21 @@ def render_rough_spatial_tour_grid(
         cell_w = usable_w // 3
         cell_h = usable_h // 2
         spectrum = _render_spectrum_panels(env, cell_w, cell_h)
-        source_by_tour = {
-            "north_wide": "wide_high",
-            "south": "mid_low",
-            "west": "wide_eye",
-            "east": "close_eye",
-            "birds_eye": "close_high",
-            "establishing_wide": "wide_low",
-        }
+        # SIX_DIR_FROM_SPECTRUM is the module's canonical six-dir -> spectrum
+        # cell map, so writer and reader cannot drift again. The local table
+        # this replaced still carried the pre-rename panel vocabulary
+        # (north_wide / birds_eye / establishing_wide / west / east) while the
+        # loop below iterates _SPATIAL_TOUR_PANEL_ORDER, which was renamed to
+        # the six-dir keys (northwest / north / northeast / southwest / south /
+        # southeast). Every call therefore raised KeyError on the first panel,
+        # taking the whole spatial-tour writer down -- the same failure
+        # test_location_grid_tagger reproduces.
+        #
+        # .get() on the outer lookup too: an unknown key must degrade to the
+        # placeholder cell, never crash the grid render.
         grid = Image.new("RGB", (_SPATIAL_TOUR_CANVAS_W, _SPATIAL_TOUR_CANVAS_H), _GRID_SEP_COLOR)
         for key, (col, row) in _SPATIAL_TOUR_PANEL_ORDER.items():
-            source = spectrum.get(source_by_tour[key])
+            source = spectrum.get(SIX_DIR_FROM_SPECTRUM.get(key, ""))
             if source is None:
                 source = Image.new("RGB", (cell_w, cell_h), (27, 34, 48))
             left = _SPATIAL_TOUR_SEP + col * (cell_w + _SPATIAL_TOUR_SEP)
@@ -2236,11 +2260,15 @@ def extract_directional_location_variants(
     still surfaced in the returned ``tag`` regardless of whether the report dir
     is configured (the tag is the canonical variant filename).
     """
-    variants_dir = grid_path.parent.parent / "variants"
+    # Shared layout resolver, like every other cutter in this module. The
+    # hand-rolled parent.parent this replaced only held for the LEGACY primary
+    # path (locations/primary/<id>.png). Ensemble writes grids one level
+    # shallower, at locations/<id>_grid.png, where parent.parent resolved to
+    # the project root -- so cells landed in <project>/variants while the
+    # reader looks in locations/variants (media.paths.location_variant_path)
+    # and therefore never found them.
+    variants_dir, contact_dir = _location_grid_project_layout(grid_path)
     variants_dir.mkdir(parents=True, exist_ok=True)
-    # Project logs dir for default-on contact logging: the grid lives at
-    # <project>/locations/primary/<id>.png, so logs is two levels up + /logs.
-    contact_dir = grid_path.parent.parent.parent / "logs"
 
     out: dict[str, dict[str, str]] = {}
     with Image.open(grid_path) as grid:
@@ -2517,6 +2545,7 @@ def extract_equal_2x3_location_variants(
         variants_dir=variants_dir,
         out=out,
         grid_mode=SPATIAL_TOUR_2X3,
+        cut_geometry="equal_2x3",
         grid_role=role,
     )
     # Cells are already six-dir keys; still glass-tag, no spectrum aliasing.
