@@ -1180,12 +1180,23 @@ class ReferenceImageCollector:
 
     def _location_grid_mode_sidecar(self, variant_key: str) -> str:
         """Read grid_mode from provenance sidecar when present."""
+        return self._location_grid_provenance_field(variant_key, "grid_mode")
+
+    def _location_grid_cut_geometry(self, variant_key: str) -> str:
+        """Read cut_geometry from the provenance sidecar when present.
+
+        Empty for sidecars written before cut_geometry existed. Callers must
+        decide what an unproven geometry means for them.
+        """
+        return self._location_grid_provenance_field(variant_key, "cut_geometry")
+
+    def _location_grid_provenance_field(self, variant_key: str, field: str) -> str:
         sidecar = self.project_dir / location_grid_provenance_path(variant_key)
         if not sidecar.exists():
             return ""
         try:
             data = json.loads(sidecar.read_text(encoding="utf-8")) or {}
-            return str(data.get("grid_mode") or "").strip().lower()
+            return str(data.get(field) or "").strip().lower()
         except Exception:  # noqa: BLE001
             return ""
 
@@ -1599,7 +1610,34 @@ class ReferenceImageCollector:
             if provenance_confirms_cardinal_grid:
                 cuttable_mode = "cardinal_2x2"
             elif mode_side == "spatial_tour_2x3":
-                cuttable_mode = mode_side
+                # grid_mode alone is ambiguous: the separator-based tour cutter
+                # and the even-cell product cutter BOTH stamp spatial_tour_2x3
+                # while their cell boxes differ, so repairing on grid_mode alone
+                # can cut a separator-layout plate with even-cell geometry and
+                # emit six subtly-wrong crops. Refuse the case we can prove is
+                # wrong; a sidecar predating cut_geometry is treated as the
+                # product plate, which is what location_grid_mode() produces by
+                # default and what the handler cuts with the even cutter.
+                geometry = self._location_grid_cut_geometry(variant_key)
+                if geometry and geometry != "equal_2x3":
+                    cuttable_mode = ""
+                else:
+                    cuttable_mode = mode_side
+            # Resolve the legacy east/west alias BEFORE testing variant.exists(),
+            # not after the cut. A tour plate only yields the six Story Atom
+            # keys, so `<id>_east.png` never exists: testing it first meant the
+            # re-cut fired for EVERY east/west frame, re-writing all six cells
+            # and the provenance sidecar every time, forever, because the file
+            # it was waiting for could never appear. Pointing the lookup at the
+            # cell that does exist makes the repair idempotent.
+            if cuttable_mode == "spatial_tour_2x3" and not variant.exists():
+                alias = {"east": "northeast", "west": "northwest"}.get(facing)
+                if alias:
+                    aliased = self.project_dir / location_variant_path(
+                        variant_key, alias
+                    )
+                    if aliased.exists():
+                        variant = aliased
             if (
                 cuttable_mode
                 and not cells_stale
@@ -1643,13 +1681,10 @@ class ReferenceImageCollector:
                         variant_key,
                         variant_grid_primary,
                     )
+            # Second alias pass: the cells may only have appeared just now, if
+            # the re-cut above ran. Same table as the pre-cut pass and as the
+            # per-frame reader in pipeline/ensemble/media_runtime.py.
             if cuttable_mode == "spatial_tour_2x3" and not variant.exists():
-                # A tour plate only ever yields the six Story Atom keys, so a
-                # legacy frame authored with camera_facing 'east'/'west' looks
-                # for <id>_east.png / <id>_west.png, finds nothing, and degrades
-                # to the resolver's north-first default even though the right
-                # cell was just cut. Same alias table the per-frame reader uses
-                # (pipeline/ensemble/media_runtime.py).
                 alias = {"east": "northeast", "west": "northwest"}.get(facing)
                 if alias:
                     aliased = self.project_dir / location_variant_path(

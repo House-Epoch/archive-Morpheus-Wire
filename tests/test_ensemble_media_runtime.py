@@ -297,7 +297,7 @@ def test_cast_prompt_uses_story_atom_custom_species_anatomy(tmp_path: Path) -> N
     assert "Species: Dragonkin (Winged shoulders and heatproof scales.). Honor" in prompt
 
 
-def test_reference_render_generates_graph_owned_sublocation_grid_and_frame_uses_it(
+def test_sublocation_grid_is_graph_owned_and_the_frame_uses_its_facing_cell(
     tmp_path: Path,
 ) -> None:
     pipeline = _built_pipeline(tmp_path)
@@ -343,8 +343,25 @@ def test_reference_render_generates_graph_owned_sublocation_grid_and_frame_uses_
         "locations/subloc_observatory_dome_grid.png"
     ]
     assert (pipeline.project_dir / saved_sub.spatial.grid_artifact_ids[0]).exists()
+
+    # ...and the FRAME gets the single cell for its camera facing, not the
+    # plate. The tour grid is a production artifact and the source the cells
+    # are cut from; it is not itself a frame reference. Handing the model a
+    # six-panel contact sheet asks it to reconcile the shot's direction
+    # against five wrong ones, and the frame prompt describes "image1 is the
+    # location" -- singular. The plate remains the fallback for a frame that
+    # resolves no single view (covered in
+    # tests/test_frame_location_reference_is_facing_cell.py).
     refs = _runtime(pipeline)._frame_reference_images(saved, saved.frames[0])
-    assert pipeline.project_dir / saved_sub.spatial.grid_artifact_ids[0] in refs
+    plate = pipeline.project_dir / saved_sub.spatial.grid_artifact_ids[0]
+    cells = [
+        path
+        for path in refs
+        if "locations/variants" in path.as_posix().replace("\\", "/")
+    ]
+    assert cells, f"no facing cell reached the frame; refs={[p.name for p in refs]}"
+    assert all(path.name.startswith(f"{saved_sub.location_id}_") for path in cells)
+    assert plate not in refs
 
 
 def test_frame_render_writes_one_composed_image_per_authored_frame(tmp_path: Path) -> None:

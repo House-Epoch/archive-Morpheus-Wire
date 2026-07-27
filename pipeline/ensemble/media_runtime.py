@@ -2321,14 +2321,13 @@ class EnsembleMediaRuntime:
             # invites grid seams and label chips into the render. When we have
             # resolved the cell for the direction the shot actually faces, that
             # cell IS the environment reference.
+            # Explicitly SELECTED views, and any rendered camera_view, are both
+            # single views and both beat the contact sheet -- so they are tried
+            # BEFORE it, not after. The plate used to be appended first, and the
+            # "locations" substring guard below then saw it and skipped this
+            # block entirely, so a frame carrying an explicit
+            # selected_location_view_ids never got the views its author picked.
             if not resolved_facing_view:
-                for artifact_id in grid_ids:
-                    path = self.project_dir / str(artifact_id)
-                    if path.exists() and path not in refs:
-                        refs.append(path)
-            if not any(
-                "locations" in path.as_posix().replace("\\", "/") for path in refs
-            ):
                 views = {view.view_id: view for view in location.camera_views}
                 for view_id in frame.selected_location_view_ids:
                     view = views.get(view_id)
@@ -2336,15 +2335,26 @@ class EnsembleMediaRuntime:
                         path = self.project_dir / view.asset_path
                         if path.exists():
                             refs.append(path)
+                            resolved_facing_view = True
                 # Prefer any rendered camera_view assets when selection empty.
-                if not frame.selected_location_view_ids:
+                if not resolved_facing_view and not frame.selected_location_view_ids:
                     for view in location.camera_views:
                         if view.asset_path:
                             path = self.project_dir / view.asset_path
                             if path.exists():
                                 refs.append(path)
+                                resolved_facing_view = True
                                 break
-            if not any(
+            if not resolved_facing_view:
+                for artifact_id in grid_ids:
+                    path = self.project_dir / str(artifact_id)
+                    if path.exists() and path not in refs:
+                        refs.append(path)
+            # The substring test alone is not enough: a resolved view whose
+            # asset_path sits outside a locations/ directory leaves it open, and
+            # this block would then add parent identity, the primary plate AND
+            # the same contact sheet beside the correct single view.
+            if not resolved_facing_view and not any(
                 "locations" in path.as_posix().replace("\\", "/") for path in refs
             ):
                 identity = str(
@@ -2370,15 +2380,11 @@ class EnsembleMediaRuntime:
                 if primary.exists():
                     refs.append(primary)
                 # Same contact sheet as grid_artifact_ids above, reached by a
-                # different route -- so it needs the same guard. The two
-                # `not any("locations" in ...)` gates above test the ACCUMULATED
-                # refs, not whether a facing view resolved: a camera_view whose
-                # asset_path happens to sit outside a locations/ directory
-                # satisfies resolved_facing_view while leaving those gates open,
-                # and the plate would come back in here next to the correct
-                # single view -- exactly what suppressing it above prevents.
+                # different route. The whole block is now gated on
+                # resolved_facing_view, so this is the last-resort environment
+                # reference for a frame that resolved no single view at all.
                 grid_fallback = self.project_dir / "locations" / f"{location.location_id}_grid.png"
-                if grid_fallback.exists() and not resolved_facing_view:
+                if grid_fallback.exists():
                     refs.append(grid_fallback)
 
         cast_ids = {item.cast_id for item in graph.cast}

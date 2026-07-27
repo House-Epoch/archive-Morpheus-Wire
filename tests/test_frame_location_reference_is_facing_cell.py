@@ -168,6 +168,57 @@ def test_plate_cannot_return_via_the_tail_fallback(tmp_path: Path) -> None:
     )
 
 
+def test_external_view_suppresses_identity_and_primary_too(tmp_path: Path) -> None:
+    """A resolved view outside locations/ must not drag in the whole tail block.
+
+    The tail's own guard tests the ACCUMULATED refs for a 'locations' path, so
+    an externally-stored view left it open and the block appended parent
+    identity, the primary plate AND the contact sheet beside the correct view.
+    """
+    graph, frame = _graph_and_frame(facing="north")
+    grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
+    primary = _img(tmp_path / "locations" / "primary" / "subloc_001.png")
+    identity = _img(tmp_path / "uploads" / "base.png")
+    view = _img(tmp_path / "references" / "subloc_001_north_view.png")
+    graph.sublocations[0].uploaded_base_identity = "uploads/base.png"
+    graph.sublocations[0].camera_views = [
+        SimpleNamespace(
+            role="north",
+            asset_path="references/subloc_001_north_view.png",
+            view_id="v1",
+        )
+    ]
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert view in refs
+    for unwanted, why in ((grid, "contact sheet"), (primary, "primary plate"), (identity, "identity")):
+        assert unwanted not in refs, f"{why} added despite a resolved facing view"
+
+
+def test_selected_views_beat_the_plate_when_no_facing_is_authored(tmp_path: Path) -> None:
+    """An explicit authorial selection must win over the contact sheet.
+
+    The plate used to be appended first, and the 'locations' guard then skipped
+    the selected-view block entirely, so a frame carrying an explicit
+    selected_location_view_ids never received the views its author picked.
+    """
+    graph, frame = _graph_and_frame(facing="")
+    grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
+    chosen = _img(tmp_path / "locations" / "views" / "subloc_001_chosen.png")
+    graph.sublocations[0].camera_views = [
+        SimpleNamespace(
+            role="", asset_path="locations/views/subloc_001_chosen.png", view_id="v_sel"
+        )
+    ]
+    frame.selected_location_view_ids = ["v_sel"]
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert chosen in refs, "the explicitly selected view was not used"
+    assert grid not in refs, "the contact sheet outranked an explicit selection"
+
+
 def test_grid_plate_is_still_the_fallback_when_no_cell_exists(tmp_path: Path) -> None:
     """Uncut location: the plate is better than no environment reference at all.
 
