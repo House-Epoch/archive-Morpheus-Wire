@@ -201,10 +201,12 @@ DERIVED_SPEC = [
     (
         "derived by staging resolver (script-only, no LLM)",
         [
-            "screen_position: (placement sector − camera facing direction) mod 6 → screen left | centre | right | behind camera",
-            "facing_to_lens: (placement facing − camera facing direction) mod 6 → 0 back · 1 and 5 three-quarter back · 2 and 4 three-quarter front · 3 front to lens",
-            "true profile is not representable at 60° sectors — nearest resolution is three-quarter",
-            "in_shot: sector inside the camera field of view; cast in_room but out of view drop out of visible",
+            "placement (sector, depth_ring) is a polar coordinate — resolve subject and lens to x/y, bearings by atan2",
+            "camera.position_sector optional; unset = lens stands opposite its facing outside the far ring, looking back across the space",
+            "a lens at the sub_location CENTRE can never frame two subjects in opposite sectors — that is why position is separate from facing",
+            "screen_position: bearing from lens to subject, against where the lens points → centre | screen left/right | off frame | behind camera",
+            "facing_to_lens: cast facing against the line back to the lens → front | three-quarter | profile | back",
+            "in_shot: that bearing inside the lens angle; distance_from_lens gives depth order",
             (
                 "continuity flags",
                 [
