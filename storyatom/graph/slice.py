@@ -391,6 +391,8 @@ def map_frame_from_parents(
             event_order=event_order,
             camera_facing=(out.get("camera") or {}).get("facing_direction"),
             focal_length=(out.get("camera") or {}).get("focal_length"),
+            camera_position_sector=(out.get("camera") or {}).get("position_sector"),
+            camera_position_ring=(out.get("camera") or {}).get("position_depth_ring"),
         )
         if resolved:
             out["staging_resolved"] = resolved

@@ -1,12 +1,16 @@
 """Deterministic frame geometry derived from beat staging + camera facing.
 
 No LLM. Given where a cast member stands (beat staging placement) and where the
-camera points (frame camera_facing_direction), every relational fact between the
-two is arithmetic on the six-direction enum.
+camera stands and points (frame camera_facing_direction), every relational fact
+between the two is plane geometry.
 
-DIRECTION_ENUM is already in clockwise angular order — northwest(300), north(0),
-northeast(60), southeast(120), south(180), southwest(240) — so consecutive
-indices are exactly 60 degrees apart and index subtraction is the whole model.
+DIRECTION_ENUM is in clockwise angular order — northwest(300), north(0),
+northeast(60), southeast(120), south(180), southwest(240) — so a direction maps
+to a bearing directly. Placements carry (sector, depth_ring), which is a coarse
+polar coordinate; converting both subject and lens to x/y and taking atan2 gives
+true bearings. Sector subtraction alone is not enough: it implicitly puts the
+camera at the sub_location centre, where two subjects in opposite sectors can
+never share a frame — the ordinary shot-reverse-shot setup.
 """
 
 from __future__ import annotations
@@ -22,28 +26,6 @@ from storyatom.graph.normalize import (
 SECTORS = len(DIRECTION_ENUM)
 DEGREES_PER_SECTOR = 360 // SECTORS
 
-# Sector offset (camera → subject) mapped to where the subject sits in frame.
-# 0 is dead ahead; 3 is directly behind the lens.
-_SCREEN_BY_OFFSET = {
-    0: "centre",
-    1: "screen right",
-    2: "hard screen right",
-    3: "behind camera",
-    4: "hard screen left",
-    5: "screen left",
-}
-
-# Sector offset (camera facing → subject facing) mapped to how much face we see.
-# Offset 0 means they look the same way the lens does: we see their back.
-_FACING_BY_OFFSET = {
-    0: "back to lens",
-    1: "three-quarter back",
-    2: "three-quarter front",
-    3: "front to lens",
-    4: "three-quarter front",
-    5: "three-quarter back",
-}
-
 # Focal length (35mm equivalent) → horizontal field of view in degrees.
 _FOV_BY_FOCAL = (
     (18, 90),
@@ -56,6 +38,73 @@ _FOV_BY_FOCAL = (
     (200, 10),
 )
 DEFAULT_FOV_DEGREES = 40
+
+
+# Ring index → radius from the sub_location centre. Coarse on purpose: staging is
+# authored in buckets, so precision here would be false.
+_RING_RADIUS = {"near": 1.0, "mid": 2.0, "far": 3.0}
+DEFAULT_RING = "mid"
+# Where an unpositioned camera stands: opposite its facing, just outside the far
+# ring, looking back across the space. This is the ordinary coverage setup — a
+# camera at the centre can never frame two subjects standing on opposite sides.
+DEFAULT_CAMERA_RADIUS = 3.5
+
+
+def direction_degrees(direction: Any) -> float | None:
+    """Compass bearing of a direction, north = 0, clockwise."""
+    index = direction_index(direction)
+    if index is None:
+        return None
+    # DIRECTION_ENUM starts at northwest, so north sits at index 1.
+    return ((index - 1) * DEGREES_PER_SECTOR) % 360
+
+
+def polar_to_xy(direction: Any, ring: Any = None) -> tuple[float, float] | None:
+    """(sector, depth_ring) → x/y with north as +y, east as +x."""
+    import math
+
+    degrees = direction_degrees(direction)
+    if degrees is None:
+        return None
+    radius = _RING_RADIUS.get(str(ring or DEFAULT_RING), _RING_RADIUS[DEFAULT_RING])
+    theta = math.radians(degrees)
+    return (radius * math.sin(theta), radius * math.cos(theta))
+
+
+def camera_xy(
+    facing: Any,
+    position_sector: Any = None,
+    position_ring: Any = None,
+) -> tuple[float, float] | None:
+    """Where the lens stands. Defaults to opposite its facing, outside the far ring."""
+    import math
+
+    if position_sector is not None:
+        placed = polar_to_xy(position_sector, position_ring or "far")
+        if placed is not None:
+            return placed
+    degrees = direction_degrees(facing)
+    if degrees is None:
+        return None
+    theta = math.radians((degrees + 180) % 360)
+    return (
+        DEFAULT_CAMERA_RADIUS * math.sin(theta),
+        DEFAULT_CAMERA_RADIUS * math.cos(theta),
+    )
+
+
+def bearing_between(origin: tuple[float, float], target: tuple[float, float]) -> float:
+    """Compass bearing from one point to another, north = 0, clockwise."""
+    import math
+
+    dx = target[0] - origin[0]
+    dy = target[1] - origin[1]
+    return math.degrees(math.atan2(dx, dy)) % 360
+
+
+def signed_delta(a: float, b: float) -> float:
+    """Smallest signed angle from a to b, -180..180."""
+    return ((b - a + 180) % 360) - 180
 
 
 def direction_index(direction: Any) -> int | None:
@@ -108,13 +157,33 @@ def field_of_view(focal_length: Any) -> int:
     return _FOV_BY_FOCAL[-1][1]
 
 
+def _screen_band(relative_degrees: float, half_fov: float) -> str:
+    """Where inside (or outside) the frame a bearing lands."""
+    centre_band = half_fov / 3
+    if abs(relative_degrees) <= centre_band:
+        return "centre"
+    side = "right" if relative_degrees > 0 else "left"
+    if abs(relative_degrees) <= half_fov:
+        return f"screen {side}"
+    if abs(relative_degrees) <= 90:
+        return f"off frame {side}"
+    return "behind camera"
+
+
 def resolve_placement_in_frame(
     placement: dict[str, Any],
     camera_facing: Any,
     *,
     focal_length: Any = None,
+    camera_position_sector: Any = None,
+    camera_position_ring: Any = None,
 ) -> dict[str, Any]:
-    """Screen position, facing-to-lens and in_shot for one placement."""
+    """Screen position, facing-to-lens and in_shot for one placement.
+
+    Bearings are taken from where the camera actually stands, not from the
+    sub_location centre. A centre-placed camera can never frame two subjects in
+    opposite sectors, which is the ordinary shot-reverse-shot setup.
+    """
     out: dict[str, Any] = {
         "cast_id": placement.get("cast_id"),
         "sector": placement.get("sector"),
@@ -124,29 +193,40 @@ def resolve_placement_in_frame(
     if placement.get("pose"):
         out["pose"] = placement.get("pose")
 
-    pos_offset = sector_offset(camera_facing, placement.get("sector"))
-    if pos_offset is None:
+    subject = polar_to_xy(placement.get("sector"), placement.get("depth_ring"))
+    lens = camera_xy(camera_facing, camera_position_sector, camera_position_ring)
+    facing_degrees = direction_degrees(camera_facing)
+    if subject is None or lens is None or facing_degrees is None:
         out["in_shot"] = False
         out["undetermined"] = "camera facing or placement sector unresolved"
         return out
 
-    out["screen_position"] = _SCREEN_BY_OFFSET[pos_offset]
-    out["sector_offset"] = pos_offset
-    out["offset_degrees"] = offset_degrees(pos_offset)
+    bearing = bearing_between(lens, subject)
+    relative = signed_delta(facing_degrees, bearing)
+    distance = ((subject[0] - lens[0]) ** 2 + (subject[1] - lens[1]) ** 2) ** 0.5
 
-    # A sector is a 60-degree bucket, so the true bearing is offset_degrees plus or
-    # minus half a sector. in_shot therefore means "can be in frame", not "is centred":
-    # true only when some part of the sector falls inside the lens angle.
     half_fov = field_of_view(focal_length) / 2
-    in_view = abs(out["offset_degrees"]) <= half_fov + (DEGREES_PER_SECTOR / 2)
-    out["in_shot"] = bool(in_view and placement.get("in_room", True))
+    out["screen_position"] = _screen_band(relative, half_fov)
+    out["offset_degrees"] = round(relative, 1)
+    out["distance_from_lens"] = round(distance, 2)
+    out["in_shot"] = bool(abs(relative) <= half_fov and placement.get("in_room", True))
 
-    face_offset = sector_offset(camera_facing, placement.get("facing"))
-    if face_offset is not None:
-        out["facing_to_lens"] = _FACING_BY_OFFSET[face_offset]
-        if face_offset in (1, 2, 4, 5):
-            # True profile is 90 degrees, which 60-degree sectors cannot express.
-            out["facing_note"] = "nearest resolution at 60 degree sectors; true profile not representable"
+    # Face-to-lens compares where they look against the line back to the camera.
+    cast_facing = direction_degrees(placement.get("facing"))
+    if cast_facing is not None:
+        to_lens = (bearing + 180) % 360
+        away = abs(signed_delta(cast_facing, to_lens))
+        if away <= 30:
+            out["facing_to_lens"] = "front to lens"
+        elif away <= 75:
+            out["facing_to_lens"] = "three-quarter front"
+        elif away <= 105:
+            out["facing_to_lens"] = "profile"
+        elif away <= 150:
+            out["facing_to_lens"] = "three-quarter back"
+        else:
+            out["facing_to_lens"] = "back to lens"
+        out["facing_off_lens_degrees"] = round(signed_delta(to_lens, cast_facing), 1)
     return out
 
 
@@ -158,6 +238,8 @@ def resolve_frame_staging(
     camera_facing: Any,
     focal_length: Any = None,
     cast_ids: list[str] | None = None,
+    camera_position_sector: Any = None,
+    camera_position_ring: Any = None,
 ) -> dict[str, Any] | None:
     """Derive every visible relation for one frame from its beat staging."""
     if not isinstance(staging, dict):
@@ -176,7 +258,11 @@ def resolve_frame_staging(
             continue
         resolved.append(
             resolve_placement_in_frame(
-                placement, camera_facing, focal_length=focal_length
+                placement,
+                camera_facing,
+                focal_length=focal_length,
+                camera_position_sector=camera_position_sector,
+                camera_position_ring=camera_position_ring,
             )
         )
     if not resolved:
@@ -184,6 +270,7 @@ def resolve_frame_staging(
     return {
         "sub_location_id": staging.get("sub_location_id"),
         "camera_facing": normalize_facing_direction(camera_facing),
+        "camera_position_sector": normalize_facing_direction(camera_position_sector),
         "field_of_view_degrees": field_of_view(focal_length),
         "placements": resolved,
     }
@@ -196,6 +283,7 @@ def staging_preview(
     event_order: list[str],
     focal_length: Any = None,
     cast_ids: list[str] | None = None,
+    camera_position_sector: Any = None,
 ) -> dict[str, Any] | None:
     """Resolve this event's staging against every possible camera facing.
 
@@ -215,6 +303,7 @@ def staging_preview(
             camera_facing=direction,
             focal_length=focal_length,
             cast_ids=cast_ids,
+            camera_position_sector=camera_position_sector,
         )
         if not resolved:
             continue

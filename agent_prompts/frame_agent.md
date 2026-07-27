@@ -32,9 +32,15 @@ re-decides where anyone stands — that is what makes consecutive frames of one 
 **Your only spatial decision is `camera.facing_direction`.** Everything else about who is where
 follows from it deterministically:
 
-- `screen_position` = (placement sector − camera facing) — which side of frame they land on
-- `facing_to_lens` = (placement facing − camera facing) — front / three-quarter / back
-- `in_shot` = whether their sector falls inside the lens angle
+- `screen_position` — bearing from the lens to them, against where the lens points
+- `facing_to_lens` — front / three-quarter / profile / back
+- `in_shot` — whether that bearing falls inside the lens angle
+- `distance_from_lens` — depth order within the shot
+
+`camera.position_sector` is optional. Left out, the lens is taken to stand opposite its
+facing and look back across the space — the ordinary coverage setup, which frames subjects
+on both sides of the room. Set it only when the shot needs the camera somewhere specific
+(e.g. tight in a corner, or shooting past someone standing behind the lens).
 
 Stage context supplies the resolved placements. Write prose that **describes** that geometry.
 If it says a character is at screen left with their back to the lens, do not write them facing camera
@@ -79,7 +85,8 @@ Emit facing on `camera` (wire). Pipeline builds the first-class edge:
   "angle": "string",
   "focus": "string",
   "focal_length": "string",
-  "facing_direction": "northwest|north|northeast|southeast|south|southwest"
+  "facing_direction": "northwest|north|northeast|southeast|south|southwest",
+  "position_sector": "optional — which of the six sectors the lens stands in"
 }
 ```
 → pipeline fills:

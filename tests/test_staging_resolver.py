@@ -87,8 +87,33 @@ class TestPlacementInFrame(unittest.TestCase):
         self.assertEqual(out["facing_to_lens"], "front to lens")
         self.assertTrue(out["in_shot"])
 
-    def test_camera_turned_away_puts_subject_behind_lens(self):
-        out = resolve_placement_in_frame(self.placement(), "south", focal_length="50mm")
+    def test_opposite_sectors_share_a_frame(self):
+        """The two-shot: a lens facing south sees subjects on both sides of centre.
+
+        Regression for the centre-camera model, which put anyone in the opposite
+        sector behind the lens and made shot-reverse-shot impossible.
+        """
+        near = resolve_placement_in_frame(
+            self.placement(sector="north"), "south", focal_length="50mm"
+        )
+        far = resolve_placement_in_frame(
+            self.placement(sector="south"), "south", focal_length="50mm"
+        )
+        self.assertTrue(near["in_shot"])
+        self.assertTrue(far["in_shot"])
+        self.assertEqual(near["screen_position"], "centre")
+        self.assertEqual(far["screen_position"], "centre")
+        # Same bearing, different depth — that is what makes it a two-shot.
+        self.assertLess(near["distance_from_lens"], far["distance_from_lens"])
+
+    def test_subject_behind_the_lens_is_out_of_frame(self):
+        """Standing behind a placed camera still resolves as behind it."""
+        out = resolve_placement_in_frame(
+            self.placement(sector="north", ring="near"),
+            "south",
+            focal_length="50mm",
+            camera_position_sector="south",
+        )
         self.assertEqual(out["screen_position"], "behind camera")
         self.assertFalse(out["in_shot"])
 
@@ -108,16 +133,17 @@ class TestPlacementInFrame(unittest.TestCase):
         self.assertEqual(right["screen_position"], "screen right")
         self.assertEqual(left["screen_position"], "screen left")
 
-    def test_wide_lens_keeps_adjacent_sector_in_shot(self):
-        """Adjacent sector sits 60 degrees off axis: out on a 35mm, in on a 24mm."""
-        narrow = resolve_placement_in_frame(
+    def test_long_lens_crops_out_what_a_normal_lens_keeps(self):
+        """Same placement, same camera — only the lens angle decides framing."""
+        normal = resolve_placement_in_frame(
             self.placement(sector="northeast"), "north", focal_length="35mm"
         )
-        wide = resolve_placement_in_frame(
-            self.placement(sector="northeast"), "north", focal_length="24mm"
+        long_lens = resolve_placement_in_frame(
+            self.placement(sector="northeast"), "north", focal_length="135mm"
         )
-        self.assertFalse(narrow["in_shot"])
-        self.assertTrue(wide["in_shot"])
+        self.assertTrue(normal["in_shot"])
+        self.assertFalse(long_lens["in_shot"])
+        self.assertEqual(normal["offset_degrees"], long_lens["offset_degrees"])
 
     def test_out_of_room_is_never_in_shot(self):
         out = resolve_placement_in_frame(
@@ -125,12 +151,21 @@ class TestPlacementInFrame(unittest.TestCase):
         )
         self.assertFalse(out["in_shot"])
 
-    def test_true_profile_is_flagged_as_unrepresentable(self):
+    def test_profile_is_representable_once_bearings_are_continuous(self):
+        """Sector arithmetic could only ever give 60-degree steps; bearings can hit 90."""
         out = resolve_placement_in_frame(
-            self.placement(facing="northeast"), "north", focal_length="50mm"
+            self.placement(sector="northeast", facing="southeast"),
+            "north",
+            focal_length="50mm",
         )
-        self.assertIn("three-quarter", out["facing_to_lens"])
-        self.assertIn("profile", out["facing_note"])
+        self.assertEqual(out["facing_to_lens"], "profile")
+
+    def test_facing_is_measured_against_the_line_back_to_the_lens(self):
+        out = resolve_placement_in_frame(
+            self.placement(sector="north", facing="south"), "north", focal_length="50mm"
+        )
+        self.assertEqual(out["facing_to_lens"], "front to lens")
+        self.assertEqual(out["facing_off_lens_degrees"], 0.0)
 
     def test_unresolved_sector_degrades_without_raising(self):
         out = resolve_placement_in_frame(
@@ -313,8 +348,12 @@ class TestFrameResolution(unittest.TestCase):
         self.assertEqual(out["camera_facing"], "north")
         self.assertEqual(len(out["placements"]), 2)
         by_id = {p["cast_id"]: p for p in out["placements"]}
+        # Both are on the camera axis, so both are framed — at different depths.
         self.assertTrue(by_id["cast_1"]["in_shot"])
-        self.assertFalse(by_id["cast_2"]["in_shot"])
+        self.assertTrue(by_id["cast_2"]["in_shot"])
+        self.assertNotEqual(
+            by_id["cast_1"]["distance_from_lens"], by_id["cast_2"]["distance_from_lens"]
+        )
 
     def test_no_staging_yields_none(self):
         self.assertIsNone(
@@ -345,8 +384,12 @@ class TestStagingPreview(unittest.TestCase):
     def test_rows_change_with_camera_facing(self):
         rows = self.preview()["if_camera_faces"]
         self.assertEqual(rows["north"][0]["screen_position"], "centre")
-        self.assertEqual(rows["south"][0]["screen_position"], "behind camera")
         self.assertEqual(rows["north"][0]["facing_to_lens"], "front to lens")
+        # Facing away down the same axis still frames them, from behind.
+        self.assertEqual(rows["south"][0]["screen_position"], "centre")
+        self.assertEqual(rows["south"][0]["facing_to_lens"], "back to lens")
+        # Crossing the axis puts them out to the side.
+        self.assertIn("left", rows["northeast"][0]["screen_position"])
 
     def test_declares_the_lens_it_assumed(self):
         """in_shot depends on focal length, which the model has not chosen yet."""
