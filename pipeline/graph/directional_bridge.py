@@ -1015,7 +1015,15 @@ def solve_frame_geometry(
 
     An optional identity ``registry`` is threaded through so the solved entities
     carry ``color``/``label`` for the renderer. Fail-safe when ``registry`` is None.
+
+    Returns ``None`` outright when the directional engine is not enabled, so a
+    default (spatial-off) run keeps the Story Atom camera facing and staging
+    blocking instead of having them re-solved.
     """
+    from pipeline.graph.directional import directional_engine_enabled
+
+    if not directional_engine_enabled():
+        return None
     inputs = build_engine_inputs(location, frame, registry=registry)
     if inputs is None:
         return None
@@ -1087,6 +1095,14 @@ def render_frame_blocking(
     # different call-sites, and each headless-Chromium capture is expensive + the
     # main source of the phase-5 memory churn. If this frame's views already exist
     # on disk from earlier in THIS run, reuse them. (The phase-5 driver clears
+    # The blocking diagrams are engine artifacts; on a default (spatial-off) run
+    # there is no solve to render and the frame prompt uses the Story Atom
+    # sub_location view reference instead.
+    from pipeline.graph.directional import directional_engine_enabled
+
+    if not directional_engine_enabled():
+        return {}
+
     # frames/blocking before a fresh run, so this never serves stale renders.)
     _bdir = _Path(project_dir) / "frames" / "blocking"
     _cam_p, _td_p = _bdir / f"{frame_id}_cam.png", _bdir / f"{frame_id}_topdown.png"
@@ -1348,9 +1364,9 @@ def apply_frame_geometry(
 
     Returns the engine solve dict (so callers can reuse it), or ``None``.
     """
-    from pipeline.graph.directional import scene_construction_bypassed
+    from pipeline.graph.directional import directional_engine_enabled
 
-    if scene_construction_bypassed():
+    if not directional_engine_enabled():
         return None
     frame = getattr(graph, "frames", {}).get(frame_id) if graph is not None else None
     # The prompt assembler builds from prompt_node.frame — a STAGE-2 SNAPSHOT

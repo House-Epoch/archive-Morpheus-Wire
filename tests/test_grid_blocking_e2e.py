@@ -182,7 +182,7 @@ def _build_graph(frame: FrameNode) -> NarrativeGraph:
     )
 
 
-def test_grid_blocking_chain_end_to_end(tmp_path: Path, monkeypatch) -> None:
+def test_grid_blocking_chain_end_to_end(tmp_path: Path, monkeypatch, directional_engine) -> None:
     report_dir = tmp_path / "continuity"
     monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
 

@@ -156,13 +156,25 @@ ENV_MEDIUM_AUDIO = {
     "distant":   "distant — reduced volume, environmental reverb",
 }
 
-# Screen-space → world-space cardinal direction mapping
+# Screen-space → world-space direction mapping
 # Key: camera_facing direction. Value: {screen_side: world_direction}
+#
+# The four cardinals are the legacy 90-degree model and are unchanged. Story Atom
+# frames carry the six-direction enum (SIX_DIR_VIEW_KEYS), whose diagonals used to
+# miss this table entirely and drop to None — 22% of frames on a live sample. The
+# diagonal rows use the same rule at 60-degree spacing: 'right' is the next sector
+# clockwise, 'left' the next counter-clockwise, and 'behind' is depth into frame,
+# i.e. the facing itself.
 SPATIAL_WORLD_MAP = {
     'north': {'left': 'west',  'right': 'east',  'center': None, 'behind': 'north'},
     'south': {'left': 'east',  'right': 'west',  'center': None, 'behind': 'south'},
     'east':  {'left': 'north', 'right': 'south', 'center': None, 'behind': 'east'},
     'west':  {'left': 'south', 'right': 'north', 'center': None, 'behind': 'west'},
+    # Six-direction diagonals (Story Atom camera_facing_direction).
+    'northeast': {'left': 'north',     'right': 'southeast', 'center': None, 'behind': 'northeast'},
+    'southeast': {'left': 'northeast', 'right': 'south',     'center': None, 'behind': 'southeast'},
+    'southwest': {'left': 'south',     'right': 'northwest', 'center': None, 'behind': 'southwest'},
+    'northwest': {'left': 'southwest', 'right': 'north',     'center': None, 'behind': 'northwest'},
 }
 
 # Emotion label → (facial_descriptors, body_descriptors)

@@ -177,6 +177,10 @@ def _build_graph() -> NarrativeGraph:
 
 
 def test_room_intent_drives_camera_swap_pointer_and_blocking_e2e(tmp_path: Path, monkeypatch) -> None:
+    # The geometry solver is the 3D spatial path and is opt-in. A default run
+    # keeps the Story Atom camera facing and staging blocking untouched, so a
+    # test asserting engine-projected values must enable it explicitly.
+    monkeypatch.setenv("MORPHEUSWIRE_PREFERRED_SPATIAL", "1")
     report_dir = tmp_path / "continuity"
     monkeypatch.setenv("MORPHEUSWIRE_CONTINUITY_REPORT_DIR", str(report_dir))
 
