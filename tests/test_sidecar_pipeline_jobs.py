@@ -311,11 +311,42 @@ def test_prelaunch_failure_detail_leaves_plain_exceptions_alone() -> None:
     assert prelaunch_failure_detail(RuntimeError()) == "RuntimeError"
 
 
-def test_prelaunch_failure_detail_survives_a_broken_to_dict() -> None:
-    """Diagnostics must never mask the real failure."""
+def test_prelaunch_failure_detail_never_persists_foreign_diagnostics() -> None:
+    """The result is written to the job message AND payload.prelaunchError.
 
-    class Hostile(Exception):
+    Duck-typing on to_dict() meant any unrelated exception exposing one -- an
+    HTTP or storage client carrying a token, endpoint, or email -- would have
+    had it copied into the row and shown to the user.
+    """
+
+    class LeakyClientError(Exception):
         def to_dict(self) -> dict[str, str]:
-            raise ValueError("nope")
+            return {
+                "authorization": "Bearer sk-live-SECRET",
+                "endpoint": "https://internal.example/admin",
+                "user_email": "someone@example.com",
+            }
 
-    assert prelaunch_failure_detail(Hostile("real cause")) == "real cause"
+    text = prelaunch_failure_detail(LeakyClientError("upstream refused"))
+
+    assert text == "upstream refused"
+    for leaked in ("sk-live-SECRET", "internal.example", "someone@example.com", "Bearer"):
+        assert leaked not in text
+
+
+def test_prelaunch_failure_detail_omits_the_offending_input_value() -> None:
+    """Only the allowlisted structural fields are appended, never graph content."""
+    from pipeline.graph.errors import GraphSchemaDriftError
+
+    exc = GraphSchemaDriftError(
+        "NarrativeGraph schema drift during GraphStore.load",
+        schema_class="NarrativeGraph",
+        field_path="project.title",
+        error_msg="Input should be a valid integer",
+    )
+    exc.input_value = "a private working title"  # type: ignore[attr-defined]
+
+    text = prelaunch_failure_detail(exc)
+
+    assert "field_path=project.title" in text
+    assert "a private working title" not in text
