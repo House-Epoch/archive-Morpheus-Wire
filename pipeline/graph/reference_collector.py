@@ -1589,11 +1589,35 @@ class ReferenceImageCollector:
                 and variant_grid_primary.exists()
             ):
                 try:
-                    from pipeline.handlers.location_grid import extract_location_variants
+                    if cuttable_mode == "spatial_tour_2x3":
+                        # MUST mirror the producer's branch in
+                        # pipeline/handlers/location_grid.py (the LocationGrid
+                        # handler cuts cells right after download). Two cutters
+                        # stamp grid_mode="spatial_tour_2x3" but their geometry
+                        # differs: the product plate is EVEN cells with
+                        # grid_guide gutters, while extract_spatial_tour_location
+                        # _variants cuts the rough pre-model tour canvas with
+                        # _SPATIAL_TOUR_SEP separators. Routing through the
+                        # generic dispatcher would pick the latter and mis-cut
+                        # every product plate. The producer uses the even cutter
+                        # for this mode regardless of location_previs_enabled(),
+                        # because spatial-on reuses the same even 2x3 layout
+                        # once the model returns.
+                        from pipeline.handlers.location_grid import (
+                            extract_equal_2x3_location_variants,
+                        )
 
-                    extract_location_variants(
-                        variant_grid_primary, variant_key, grid_mode=cuttable_mode
-                    )
+                        extract_equal_2x3_location_variants(
+                            variant_grid_primary, variant_key
+                        )
+                    else:
+                        from pipeline.handlers.location_grid import (
+                            extract_directional_location_variants,
+                        )
+
+                        extract_directional_location_variants(
+                            variant_grid_primary, variant_key
+                        )
                 except Exception:
                     logger.exception(
                         "Failed to extract directional location variants for %s from %s",
