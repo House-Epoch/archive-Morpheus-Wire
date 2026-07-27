@@ -1466,9 +1466,48 @@ def delete_direct_entity(project_dir: Path, node_type: str, node_id: str) -> boo
         for frame in graph.frames
         if normalized_type != "location" or frame.location_id != node_id
     ]
-    updated = graph.model_copy(
-        update={collection_name: collection, "scenes": scenes, "beats": beats, "frames": frames}
-    )
+    # Rows the deleted entity OWNS or is merely referenced from, which the
+    # rewrite above does not reach. `_validate_graph` cross-checks both
+    # (models.py:705 for ages, :727 for critical_prop_ids), so leaving them
+    # made the model_validate below raise and turned a legitimate delete into
+    # an opaque 409. Ages belong to their cast, so they go with it; a critical
+    # prop reference is a pointer, so it is stripped the same way the scene and
+    # frame pointers above are.
+    ages = [item for item in graph.ages if normalized_type != "cast" or item.cast_id != node_id]
+    locations = collection if collection_name == "locations" else list(graph.locations)
+    if normalized_type == "prop":
+        locations = [
+            location.model_copy(
+                update={
+                    "critical_prop_ids": [
+                        value for value in location.critical_prop_ids if value != node_id
+                    ]
+                }
+            )
+            for location in locations
+        ]
+    update_fields: dict[str, Any] = {
+        collection_name: collection,
+        "scenes": scenes,
+        "beats": beats,
+        "frames": frames,
+        "ages": ages,
+    }
+    if collection_name != "locations":
+        update_fields["locations"] = locations
+    if normalized_type == "cast":
+        # cast.age_ids is subset-validated against the surviving ages
+        # (models.py:711), so a sibling cast holding an id we just dropped
+        # would fail the write. Only this cast's ages are removed, so trim the
+        # pointer lists to match rather than assume they cannot overlap.
+        surviving_age_ids = {item.age_id for item in ages}
+        update_fields[collection_name] = [
+            item.model_copy(
+                update={"age_ids": [value for value in item.age_ids if value in surviving_age_ids]}
+            )
+            for item in collection
+        ]
+    updated = graph.model_copy(update=update_fields)
     _write_graph_v5(project_dir, NarrativeGraphV5.model_validate(updated))
     return True
 

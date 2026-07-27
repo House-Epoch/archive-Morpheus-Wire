@@ -273,13 +273,29 @@ def _direct_entity_reference_conflict(
     normalized_type: str,
     node_id: str,
 ) -> str | None:
-    """Port of the legacy delete refusals onto the v5 graph.
+    """Port of the legacy delete refusals onto the v5 graph, plus the v5-only ones.
 
-    `delete_direct_entity` is a CASCADING delete: for a location it drops every
-    beat and frame set there. The legacy path this replaces refused instead, and
-    that refusal has been the live contract because the legacy load raised before
-    ever reaching the cascade. Enabling the cascade silently would turn a 409
-    into unrecoverable data loss, so the refusal is enforced here first.
+    Two separate reasons a direct delete has to be screened before it runs:
+
+    1. `delete_direct_entity` is a CASCADING delete -- for a location it drops
+       every beat and frame set there. The legacy path this replaces refused
+       instead, and that refusal has been the live contract because the legacy
+       load raised before ever reaching the cascade. Enabling the cascade
+       silently would turn a 409 into unrecoverable data loss.
+
+    2. Rows the writer does not reach. `ages` and `location.critical_prop_ids`
+       are handled in `delete_direct_entity` itself -- ages are OWNED by their
+       cast so they go with it, and a critical-prop pointer is stripped like
+       any other pointer. Refusing on those would have made cast deletion
+       impossible in practice, since pipeline-authored cast always carry ages.
+
+       What is left here is what genuinely belongs to someone else: top-level
+       `dialogue.speaker_id`, which carries NO validator (so the delete would
+       silently succeed and strand the speaker -- the dangling reference the
+       legacy path refused via `iter_frame_dialogue_records`), and
+       `sublocation.parent_location_id`, which IS validated (models.py:731) and
+       whose children would otherwise have to be cascade-deleted with the
+       parent.
     """
     graph = load_graph_v5(project_dir)
 
@@ -292,6 +308,11 @@ def _direct_entity_reference_conflict(
             for record in beat.get("performance") or []:
                 if isinstance(record, dict) and str(record.get("cast_id") or "") == node_id:
                     return f"Cannot delete cast '{node_id}' while dialogue still references it"
+        # Top-level dialogue carries no validator, so nothing downstream would
+        # catch this for us.
+        for line in _rows("dialogue"):
+            if str(line.get("speaker_id") or "") == node_id:
+                return f"Cannot delete cast '{node_id}' while dialogue still references it"
     elif normalized_type == "location":
         for key in ("beats", "frames"):
             for row in _rows(key):
@@ -300,6 +321,12 @@ def _direct_entity_reference_conflict(
                         f"Cannot delete location '{node_id}' while beats or frames "
                         "still reference it"
                     )
+        for sublocation in _rows("sublocations"):
+            if str(sublocation.get("parent_location_id") or "") == node_id:
+                return (
+                    f"Cannot delete location '{node_id}' while sublocations still "
+                    "reference it"
+                )
     return None
 
 

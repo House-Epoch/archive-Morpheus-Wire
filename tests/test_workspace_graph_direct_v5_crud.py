@@ -22,12 +22,15 @@ import persistence.runtime as persistence_runtime
 from pipeline.ensemble.spec import PIPELINE_ENGINE
 from pipeline.graph.v5.models import (
     BeatNode,
+    CastAgeNode,
     CastNode,
+    DialogueLine,
     LocationNode,
     NarrativeGraphV5,
     ProjectNode,
     PropNode,
     SceneNode,
+    SubLocationNode,
     stamp_content_hash,
 )
 from web.workspace_graph import (
@@ -44,7 +47,14 @@ def _no_remote(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(persistence_runtime, "prefer_remote_graph_source", lambda: False)
 
 
-def _direct_project(project_dir: Path) -> NarrativeGraphV5:
+def _direct_project(
+    project_dir: Path,
+    *,
+    with_cast_age: bool = False,
+    critical_prop: str = "",
+    dialogue_speaker: str = "",
+    sublocation_of: str = "",
+) -> NarrativeGraphV5:
     source_dir = project_dir / "source_files"
     source_dir.mkdir(parents=True, exist_ok=True)
     (source_dir / "onboarding_config.json").write_text(
@@ -59,11 +69,48 @@ def _direct_project(project_dir: Path) -> NarrativeGraphV5:
                 pipeline_engine=PIPELINE_ENGINE,
                 pipeline_spec_version="0.2.1",
             ),
-            cast=[CastNode(cast_id="cast_nova", name="Nova")],
+            cast=[
+                CastNode(
+                    cast_id="cast_nova",
+                    name="Nova",
+                    age_ids=["age_nova_adult"] if with_cast_age else [],
+                )
+            ],
+            ages=(
+                [CastAgeNode(age_id="age_nova_adult", cast_id="cast_nova", label="adult")]
+                if with_cast_age
+                else []
+            ),
             locations=[
                 LocationNode(location_id="loc_atrium", name="Atrium"),
-                LocationNode(location_id="loc_vault", name="Vault"),
+                LocationNode(
+                    location_id="loc_vault",
+                    name="Vault",
+                    critical_prop_ids=[critical_prop] if critical_prop else [],
+                ),
             ],
+            sublocations=(
+                [
+                    SubLocationNode(
+                        location_id="subloc_vault_safe",
+                        parent_location_id=sublocation_of,
+                        name="Safe",
+                    )
+                ]
+                if sublocation_of
+                else []
+            ),
+            dialogue=(
+                [
+                    DialogueLine(
+                        dialogue_id="dlg_1",
+                        speaker_id=dialogue_speaker,
+                        text="The signal is here.",
+                    )
+                ]
+                if dialogue_speaker
+                else []
+            ),
             props=[PropNode(prop_id="prop_key", name="Key")],
             scenes=[
                 SceneNode(
@@ -169,3 +216,62 @@ def test_delete_graph_node_on_direct_v5_404s_a_missing_entity(tmp_path: Path) ->
 
     with pytest.raises(KeyError):
         delete_graph_node(tmp_path, "prop", "prop_missing")
+
+
+# --- reviewer findings on the delete path (PR #248) -------------------------
+#
+# `delete_direct_entity` rewrites only the collection, scenes, beats and frames.
+# Rows it never reached are either cross-checked by NarrativeGraphV5._validate_graph
+# -- so a legitimate delete came back as an opaque 409 -- or not validated at all,
+# which is worse: the delete succeeds and strands a reference.
+
+
+def test_deleting_cast_takes_its_age_rows_with_it(tmp_path: Path) -> None:
+    """Ages are OWNED by their cast (`age.cast_id`), validated at models.py:705.
+
+    Refusing here instead would make cast deletion impossible in practice --
+    pipeline-authored cast always carry ages.
+    """
+    _direct_project(tmp_path, with_cast_age=True)
+
+    delete_graph_node(tmp_path, "cast", "cast_nova")
+
+    graph = _v5(tmp_path)
+    assert [item["cast_id"] for item in graph["cast"]] == []
+    assert graph["ages"] == []
+
+
+def test_deleting_a_prop_strips_it_from_location_critical_props(tmp_path: Path) -> None:
+    """A critical-prop pointer is a reference, so it is stripped like scene/frame
+    pointers -- not a reason to refuse. Validated at models.py:727."""
+    _direct_project(tmp_path, critical_prop="prop_key")
+
+    delete_graph_node(tmp_path, "prop", "prop_key")
+
+    graph = _v5(tmp_path)
+    assert [item["prop_id"] for item in graph["props"]] == []
+    for location in graph["locations"]:
+        assert "prop_key" not in (location.get("critical_prop_ids") or [])
+
+
+def test_deleting_cast_is_refused_while_top_level_dialogue_names_it(tmp_path: Path) -> None:
+    """`dialogue.speaker_id` carries NO validator, so nothing downstream would
+    catch this -- the delete would silently strand the speaker."""
+    _direct_project(tmp_path, dialogue_speaker="cast_nova")
+    before = _v5(tmp_path)
+
+    with pytest.raises(ValueError, match="dialogue still references it"):
+        delete_graph_node(tmp_path, "cast", "cast_nova")
+
+    assert _v5(tmp_path) == before
+
+
+def test_deleting_a_location_is_refused_while_it_has_sublocations(tmp_path: Path) -> None:
+    """Validated at models.py:731; the alternative is cascade-deleting children."""
+    _direct_project(tmp_path, sublocation_of="loc_vault")
+    before = _v5(tmp_path)
+
+    with pytest.raises(ValueError, match="sublocations still reference it"):
+        delete_graph_node(tmp_path, "location", "loc_vault")
+
+    assert _v5(tmp_path) == before
