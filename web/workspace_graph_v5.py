@@ -78,6 +78,20 @@ def is_direct_graph(graph: dict[str, Any]) -> bool:
     return str(project.get("pipeline_engine") or "").strip() in PIPELINE_ENGINE_ALIASES
 
 
+def project_is_direct_graph(project_dir: Path) -> bool:
+    """True for direct v0.2.1 ensemble projects, read straight off disk.
+
+    The one-liner every legacy-graph caller needs before it reaches for
+    `pipeline.graph.store.GraphStore`. On a direct project the canonical graph
+    is `graph/narrative_graph.v5.json`, and `graph/narrative_graph.json` is a
+    byte-for-byte mirror of it written by the snapshot dual-write
+    (`persistence/runtime.py`, `persistence/graph_snapshots.py`) — so the legacy
+    loader validates v5 lists against legacy dict registries and always raises
+    `GraphSchemaDriftError`. Callers use this to take the v5 branch instead.
+    """
+    return is_direct_graph(load_graph_v5(project_dir))
+
+
 def _project_state_row(item: dict[str, Any]) -> dict[str, Any]:
     """Project one EntityState onto the legacy Studio state-variant card shape."""
     row = dict(item)
@@ -1469,5 +1483,6 @@ __all__ = [
     "load_graph_v5",
     "patch_direct_graph_node",
     "project_graph_v5_for_workspace",
+    "project_is_direct_graph",
     "render_script_markdown",
 ]

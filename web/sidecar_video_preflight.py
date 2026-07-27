@@ -25,9 +25,9 @@ class VideoPreflightRepairJobDependencies:
 
 def _is_direct_v5_project(project_dir: Path) -> bool:
     """True for direct v0.2.1 ensemble projects (graph-v5 is canonical)."""
-    from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
+    from web.workspace_graph_v5 import project_is_direct_graph
 
-    return is_direct_graph(load_graph_v5(project_dir))
+    return project_is_direct_graph(project_dir)
 
 
 def video_generation_preflight_error(

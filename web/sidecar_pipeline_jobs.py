@@ -82,6 +82,33 @@ def default_job_complete_message(job_name: str, target_phase: int) -> str:
     return "Pipeline phases completed"
 
 
+def prelaunch_failure_detail(exc: BaseException) -> str:
+    """Render a prelaunch exception with whatever structured diagnostics it carries.
+
+    ``GraphSchemaDriftError`` knows the exact field that drifted, but ``str(exc)``
+    is only the summary line -- so the job row read "NarrativeGraph schema drift
+    during GraphStore.load" and nothing else, and root-causing it took a live
+    database session (2026-07-27). Anything with a ``to_dict`` of scalar
+    diagnostics gets them appended; every other exception is unchanged.
+    """
+    text = str(exc) or exc.__class__.__name__
+    to_dict = getattr(exc, "to_dict", None)
+    if not callable(to_dict):
+        return text
+    try:
+        detail = to_dict()
+    except Exception:  # noqa: BLE001 - diagnostics must never mask the real failure
+        return text
+    if not isinstance(detail, dict):
+        return text
+    parts = [
+        f"{key}={value}"
+        for key, value in detail.items()
+        if isinstance(value, (str, int, float)) and str(value).strip()
+    ]
+    return f"{text} ({', '.join(parts)})" if parts else text
+
+
 def stop_phase_and_approvals_for_target_phase(
     target_phase: int,
     operation: str = "",
