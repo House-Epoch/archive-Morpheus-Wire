@@ -1955,7 +1955,7 @@ def _gate_fact_success_contract_issues(
     target_phase: int,
     operation: str = "",
 ) -> list[str]:
-    """Assert the gate fact this phase exists to satisfy is actually true.
+    """Assert the gate fact this JOB exists to satisfy is actually true.
 
     A media phase used to be declared complete purely because the subprocess
     exited 0 -- nothing re-read the graph it had just written. When a stamp was
@@ -1967,6 +1967,12 @@ def _gate_fact_success_contract_issues(
     The criterion here is deliberately the SAME function the Studio gates on
     (web.workspace_progress_v5._graph_facts), so "job complete" and "gate open"
     can no longer disagree.
+
+    ``operation`` is the queue row's job_key -- the same string
+    ``_build_pipeline_command`` passes as ``--operation``. It selects the fact,
+    because target_phase alone does not identify the work (see
+    _GATE_FACT_BY_OPERATION). Omitted or unrecognised, the target-phase
+    contract applies unchanged.
     """
     try:
         from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
