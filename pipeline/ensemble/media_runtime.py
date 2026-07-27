@@ -23,6 +23,7 @@ from media.paths import (
     cast_composite_path,
     cast_state_variant_rel,
     location_primary_path,
+    reference_category_for_path,
 )
 from pipeline.ensemble.media_plan import (
     Phase5Plan,
@@ -2258,12 +2259,32 @@ class EnsembleMediaRuntime:
             authored = getattr(frame, "authored_camera", None)
             facing = str(getattr(authored, "facing_direction", "") or "").strip().lower()
             loc_id = str(getattr(location, "location_id", "") or "")
-            # Tracked explicitly rather than inferred from a path substring: a
-            # role-tagged camera_view resolves the facing just as well as a cut
-            # cell but does not necessarily live under locations/variants, so a
-            # substring test would miss it and re-append the grid plate next to
-            # the correct single view.
+            # "Did we resolve a single view that COUNTS as this frame's
+            # location reference?" Both halves matter.
+            #
+            # Tracked explicitly rather than inferred from a path substring
+            # over the accumulated refs, because a role-tagged camera_view
+            # resolves the facing just as well as a cut cell.
+            #
+            # But it must also be classifiable as a location by
+            # reference_category_for_path: build_reference_pack buckets by
+            # path, so a view stored outside a location directory packs as
+            # `misc`. Suppressing the plate on the strength of it would leave
+            # the frame with ZERO location references -- which
+            # _assert_location_ref_strict rejects outright under
+            # MORPHEUSWIRE_DIRECTIONAL_STRICT=1, and which mislabels the view
+            # as generic context even when strict mode is off. For such a view
+            # we keep the plate so the location bucket stays populated; the
+            # plate then satisfies the substring guards below, so the tail
+            # still cannot pile on identity and primary as well.
             resolved_facing_view = False
+
+            def _counts_as_location(path: Path) -> bool:
+                try:
+                    rel = path.relative_to(self.project_dir)
+                except ValueError:
+                    rel = path
+                return reference_category_for_path(rel) in {"location", "directional"}
             if facing and loc_id:
                 from media.paths import location_variant_path
                 from pipeline.handlers.location_grid import (
@@ -2297,7 +2318,7 @@ class EnsembleMediaRuntime:
                     cell = self.project_dir / location_variant_path(loc_id, key)
                     if cell.is_file():
                         refs.append(cell)
-                        resolved_facing_view = True
+                        resolved_facing_view = _counts_as_location(cell)
                         break
                 # Role-tagged camera_views (role == six-dir or spectrum key).
                 if not resolved_facing_view:
@@ -2307,7 +2328,7 @@ class EnsembleMediaRuntime:
                             path = self.project_dir / view.asset_path
                             if path.exists():
                                 refs.append(path)
-                                resolved_facing_view = True
+                                resolved_facing_view = _counts_as_location(path)
                                 break
             spatial = getattr(location, "spatial", None)
             grid_ids = list(getattr(spatial, "grid_artifact_ids", []) or [])
@@ -2335,7 +2356,10 @@ class EnsembleMediaRuntime:
                         path = self.project_dir / view.asset_path
                         if path.exists():
                             refs.append(path)
-                            resolved_facing_view = True
+                            # ANY selected view that classifies as a location
+                            # satisfies the bucket; this loop does not break, so
+                            # a later non-location view must not clear it.
+                            resolved_facing_view = resolved_facing_view or _counts_as_location(path)
                 # Prefer any rendered camera_view assets when selection empty.
                 if not resolved_facing_view and not frame.selected_location_view_ids:
                     for view in location.camera_views:
@@ -2343,7 +2367,7 @@ class EnsembleMediaRuntime:
                             path = self.project_dir / view.asset_path
                             if path.exists():
                                 refs.append(path)
-                                resolved_facing_view = True
+                                resolved_facing_view = _counts_as_location(path)
                                 break
             if not resolved_facing_view:
                 for artifact_id in grid_ids:

@@ -8,9 +8,14 @@ and label chips into the render.
 
 _frame_reference_images used to append every ``spatial.grid_artifact_ids`` entry
 unconditionally -- its comment read "Full grid plate after (or instead of) the
-facing cell" -- so even a correctly-cut location sent both. Confirmed live
-2026-07-26 on a project whose only location assets were ``<id>_grid.png``
-plates.
+facing cell" -- so even a correctly-cut location sent both.
+
+Verified live 2026-07-26: the producer WAS already cutting cells correctly (24
+of them, six per location, ``locations/variants/<id>_{northwest,north,northeast,
+southwest,south,southeast}.png``). So the real pre-change behaviour was cell
+PLUS plate -- the correct view was always found, and the contact sheet was
+stapled on top. The plate remains the fallback for a frame that resolves no
+single view, and for a view that cannot classify as a location reference.
 """
 
 from __future__ import annotations
@@ -115,11 +120,11 @@ def test_each_facing_selects_its_own_cell(tmp_path: Path) -> None:
 
 
 def test_role_tagged_camera_view_also_suppresses_the_plate(tmp_path: Path) -> None:
-    """A camera_view resolves the facing just as well as a cut cell.
+    """A camera_view under locations/ resolves the facing like a cut cell.
 
-    It does not necessarily live under locations/variants, so inferring
-    "did we resolve a view?" from a path substring missed this case and
-    re-appended the plate next to the correct single view.
+    Inferring "did we resolve a view?" from a path substring over the
+    accumulated refs missed this route and re-appended the plate next to the
+    correct single view.
     """
     graph, frame = _graph_and_frame(facing="north")
     grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
@@ -141,39 +146,19 @@ def test_role_tagged_camera_view_also_suppresses_the_plate(tmp_path: Path) -> No
     )
 
 
-def test_plate_cannot_return_via_the_tail_fallback(tmp_path: Path) -> None:
-    """The tail fallback appends the same contact sheet by a different route.
+def test_view_outside_a_location_dir_keeps_the_plate_for_the_bucket(
+    tmp_path: Path,
+) -> None:
+    """A view that cannot classify as a location must NOT suppress the plate.
 
-    Its guards test the ACCUMULATED refs for a 'locations' path, not whether a
-    facing view resolved. A camera_view stored outside a locations/ directory
-    satisfies the facing but leaves those guards open, so the plate came back
-    in at the tail -- undoing the suppression above.
-    """
-    graph, frame = _graph_and_frame(facing="north")
-    grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
-    view = _img(tmp_path / "references" / "subloc_001_north_view.png")
-    graph.sublocations[0].camera_views = [
-        SimpleNamespace(
-            role="north",
-            asset_path="references/subloc_001_north_view.png",
-            view_id="v1",
-        )
-    ]
+    build_reference_pack buckets by path, so a view stored outside a location
+    directory packs as `misc`. Suppressing the plate on the strength of it
+    would leave the frame with zero location references -- which
+    _assert_location_ref_strict rejects under MORPHEUSWIRE_DIRECTIONAL_STRICT=1,
+    and which mislabels the view as generic context even when strict is off.
 
-    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
-
-    assert view in refs
-    assert grid not in refs, (
-        "the plate returned through the tail fallback despite a resolved facing"
-    )
-
-
-def test_external_view_suppresses_identity_and_primary_too(tmp_path: Path) -> None:
-    """A resolved view outside locations/ must not drag in the whole tail block.
-
-    The tail's own guard tests the ACCUMULATED refs for a 'locations' path, so
-    an externally-stored view left it open and the block appended parent
-    identity, the primary plate AND the contact sheet beside the correct view.
+    The plate stays so the location bucket is populated; it then satisfies the
+    substring guards, so the tail still cannot pile on identity and primary.
     """
     graph, frame = _graph_and_frame(facing="north")
     grid = _img(tmp_path / "locations" / "subloc_001_grid.png")
@@ -192,8 +177,11 @@ def test_external_view_suppresses_identity_and_primary_too(tmp_path: Path) -> No
     refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
 
     assert view in refs
-    for unwanted, why in ((grid, "contact sheet"), (primary, "primary plate"), (identity, "identity")):
-        assert unwanted not in refs, f"{why} added despite a resolved facing view"
+    assert grid in refs, "the location bucket would otherwise be empty"
+    assert primary not in refs and identity not in refs, (
+        "the plate already satisfies the location bucket; the tail must not "
+        "also add primary and identity"
+    )
 
 
 def test_selected_views_beat_the_plate_when_no_facing_is_authored(tmp_path: Path) -> None:

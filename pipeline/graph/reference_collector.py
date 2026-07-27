@@ -1614,12 +1614,18 @@ class ReferenceImageCollector:
                 # and the even-cell product cutter BOTH stamp spatial_tour_2x3
                 # while their cell boxes differ, so repairing on grid_mode alone
                 # can cut a separator-layout plate with even-cell geometry and
-                # emit six subtly-wrong crops. Refuse the case we can prove is
-                # wrong; a sidecar predating cut_geometry is treated as the
-                # product plate, which is what location_grid_mode() produces by
-                # default and what the handler cuts with the even cutter.
-                geometry = self._location_grid_cut_geometry(variant_key)
-                if geometry and geometry != "equal_2x3":
+                # emit six subtly-wrong crops.
+                #
+                # Requires cut_geometry to say equal_2x3 EXPLICITLY. A sidecar
+                # predating that field is not evidence of either layout, and
+                # legacy separator-layout sidecars carry exactly the same
+                # grid_mode -- so treating "absent" as the product plate would
+                # mis-cut precisely the projects the field was added to
+                # disambiguate. Refusing costs little: the LocationGrid handler
+                # already cuts cells at generation time, so this lazy path is a
+                # repair, and an un-repaired cell falls through to the plate
+                # rather than to a wrong crop.
+                if self._location_grid_cut_geometry(variant_key) != "equal_2x3":
                     cuttable_mode = ""
                 else:
                     cuttable_mode = mode_side
