@@ -1075,13 +1075,34 @@ class PipelineOrchestrator:
                 narrative_ids = set(((ev.get("edges") or {}).get("narratives") or scene.get("narrative_edges") or []))
                 narratives = [n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids]
                 beat_parent = {key: value for key, value in beat.items() if key != "events"}
+                # Every camera facing resolved up front so the model reads geometry
+                # off a row instead of inventing blocking that contradicts the graph.
+                from storyatom.graph.staging import staging_preview
+
+                staging_options = staging_preview(
+                    staging=beat.get("staging"),
+                    event_id=eid,
+                    event_order=[
+                        str(e.get("id"))
+                        for e in (beat.get("events") or [])
+                        if isinstance(e, dict) and e.get("id")
+                    ],
+                    focal_length=None,
+                    cast_ids=cast_ids or None,
+                )
                 ctx = (
                     f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
                     f"## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n\n"
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
                     f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
                     f"## ASSIGNED SUBLOCATION / STAGE SPACE\n{json.dumps(stage_space, ensure_ascii=False)}\n\n"
-                    f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
+                    + (
+                        f"## BEAT STAGING (binding — cast position is already decided)\n"
+                        f"{json.dumps(staging_options, ensure_ascii=False)}\n\n"
+                        if staging_options
+                        else ""
+                    )
+                    + f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
                 )
                 source_excerpt = self._source_excerpt_grid(ev)
                 if source_excerpt.startswith("(no coordinate excerpt"):

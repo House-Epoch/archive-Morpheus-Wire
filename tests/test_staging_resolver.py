@@ -11,6 +11,7 @@ from storyatom.graph.normalize import (
     placement_at_event,
 )
 from storyatom.graph.staging import (
+    apply_staging_to_visible,
     DEGREES_PER_SECTOR,
     axis_flags,
     direction_index,
@@ -21,6 +22,7 @@ from storyatom.graph.staging import (
     resolve_frame_staging,
     resolve_placement_in_frame,
     sector_offset,
+    staging_preview,
 )
 
 
@@ -320,6 +322,107 @@ class TestFrameResolution(unittest.TestCase):
                 staging=None, event_id="evt_1", event_order=[], camera_facing="north"
             )
         )
+
+
+class TestStagingPreview(unittest.TestCase):
+    STAGING = {
+        "sub_location_id": "subloc_1",
+        "placements": [
+            {"cast_id": "cast_1", "sector": "north", "facing": "south", "depth_ring": "mid"}
+        ],
+        "transitions": [],
+    }
+
+    def preview(self):
+        return staging_preview(
+            staging=self.STAGING, event_id="evt_1", event_order=["evt_1"]
+        )
+
+    def test_covers_every_camera_facing(self):
+        out = self.preview()
+        self.assertEqual(set(out["if_camera_faces"]), set(DIRECTION_ENUM))
+
+    def test_rows_change_with_camera_facing(self):
+        rows = self.preview()["if_camera_faces"]
+        self.assertEqual(rows["north"][0]["screen_position"], "centre")
+        self.assertEqual(rows["south"][0]["screen_position"], "behind camera")
+        self.assertEqual(rows["north"][0]["facing_to_lens"], "front to lens")
+
+    def test_declares_the_lens_it_assumed(self):
+        """in_shot depends on focal length, which the model has not chosen yet."""
+        out = self.preview()
+        self.assertEqual(out["in_shot_assumes_focal_length"], "50mm")
+        self.assertIn("wider lens", out["in_shot_caveat"])
+
+    def test_no_staging_yields_none(self):
+        self.assertIsNone(
+            staging_preview(staging=None, event_id="evt_1", event_order=["evt_1"])
+        )
+
+
+class TestApplyToVisible(unittest.TestCase):
+    RESOLVED = {
+        "placements": [
+            {
+                "cast_id": "cast_1",
+                "sector": "north",
+                "facing": "south",
+                "depth_ring": "near",
+                "pose": "crouched",
+                "screen_position": "centre",
+                "facing_to_lens": "front to lens",
+                "offset_degrees": 0,
+                "in_shot": True,
+            }
+        ]
+    }
+
+    def test_overwrites_authored_position(self):
+        frame = {
+            "visible": {
+                "cast_age_state": [
+                    {"cast_id": "cast_1", "position": {"depth": "background", "facing": "north"}}
+                ]
+            }
+        }
+        out = apply_staging_to_visible(frame, self.RESOLVED)
+        pos = out["visible"]["cast_age_state"][0]["position"]
+        self.assertEqual(pos["facing"], "south")
+        self.assertEqual(pos["depth"], "foreground")
+        self.assertEqual(pos["screen_position"], "centre")
+        self.assertTrue(pos["inherited_from_beat_staging"])
+
+    def test_mirrors_into_entities_visible(self):
+        frame = {"visible": {"cast_age_state": [{"cast_id": "cast_1"}]}}
+        out = apply_staging_to_visible(frame, self.RESOLVED)
+        self.assertEqual(out["entities_visible"], out["visible"]["cast_age_state"])
+
+    def test_cast_without_a_placement_is_left_alone(self):
+        frame = {
+            "visible": {
+                "cast_age_state": [{"cast_id": "cast_9", "position": {"depth": "background"}}]
+            }
+        }
+        out = apply_staging_to_visible(frame, self.RESOLVED)
+        self.assertEqual(
+            out["visible"]["cast_age_state"][0]["position"], {"depth": "background"}
+        )
+
+    def test_out_of_shot_cast_is_annotated_not_deleted(self):
+        """A defaulted camera facing must not silently empty a frame's cast list."""
+        resolved = {
+            "placements": [
+                {"cast_id": "cast_1", "sector": "south", "in_shot": False, "screen_position": "behind camera"}
+            ]
+        }
+        frame = {"visible": {"cast_age_state": [{"cast_id": "cast_1"}]}}
+        out = apply_staging_to_visible(frame, resolved)
+        self.assertEqual(len(out["visible"]["cast_age_state"]), 1)
+        self.assertFalse(out["visible"]["cast_age_state"][0]["in_shot"])
+
+    def test_no_resolution_is_a_passthrough(self):
+        frame = {"visible": {"cast_age_state": [{"cast_id": "cast_1"}]}}
+        self.assertEqual(apply_staging_to_visible(frame, None), frame)
 
 
 class TestContinuityFlags(unittest.TestCase):

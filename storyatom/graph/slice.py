@@ -374,7 +374,11 @@ def map_frame_from_parents(
     )
 
     # Beat staging → derived frame geometry (script-only, no LLM)
-    from storyatom.graph.staging import eyeline_flags, resolve_frame_staging
+    from storyatom.graph.staging import (
+        apply_staging_to_visible,
+        eyeline_flags,
+        resolve_frame_staging,
+    )
 
     staging = beat.get("staging") if isinstance(beat.get("staging"), dict) else None
     if staging:
@@ -390,6 +394,7 @@ def map_frame_from_parents(
         )
         if resolved:
             out["staging_resolved"] = resolved
+            out = apply_staging_to_visible(out, resolved)
             flags = eyeline_flags(resolved)
             if flags:
                 out["continuity_flags"] = flags

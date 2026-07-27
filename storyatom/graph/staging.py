@@ -189,6 +189,126 @@ def resolve_frame_staging(
     }
 
 
+def staging_preview(
+    *,
+    staging: dict[str, Any] | None,
+    event_id: str,
+    event_order: list[str],
+    focal_length: Any = None,
+    cast_ids: list[str] | None = None,
+) -> dict[str, Any] | None:
+    """Resolve this event's staging against every possible camera facing.
+
+    Camera facing is the frame model's own decision, so screen position cannot be
+    derived before the call. Precomputing all six outcomes lets the model read off
+    the row for whichever facing it picks instead of doing the arithmetic in prose
+    — which is where frame descriptions contradict the graph.
+    """
+    if not isinstance(staging, dict):
+        return None
+    options: dict[str, Any] = {}
+    for direction in DIRECTION_ENUM:
+        resolved = resolve_frame_staging(
+            staging=staging,
+            event_id=event_id,
+            event_order=event_order,
+            camera_facing=direction,
+            focal_length=focal_length,
+            cast_ids=cast_ids,
+        )
+        if not resolved:
+            continue
+        options[direction] = [
+            {
+                "cast_id": p.get("cast_id"),
+                "screen_position": p.get("screen_position"),
+                "facing_to_lens": p.get("facing_to_lens"),
+                "in_shot": p.get("in_shot"),
+            }
+            for p in resolved.get("placements") or []
+        ]
+    if not options:
+        return None
+    return {
+        "sub_location_id": staging.get("sub_location_id"),
+        "note": (
+            "Cast position is fixed by the beat. Pick camera.facing_direction, then describe "
+            "the row below for that facing — do not restate or contradict these placements."
+        ),
+        "in_shot_assumes_focal_length": f"{parse_focal_length(focal_length) or 50}mm",
+        "in_shot_caveat": "a wider lens keeps more of the room in shot than these rows show",
+        "if_camera_faces": options,
+    }
+
+
+# Beat staging speaks in rings from the sub_location centre; frame prose speaks in
+# distance from the lens. Map one to the other so downstream prose stays familiar.
+_DEPTH_PROSE = {"near": "foreground", "mid": "mid-ground", "far": "background"}
+
+
+def apply_staging_to_visible(
+    frame: dict[str, Any],
+    resolved: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Overwrite authored cast position with the beat staging placement.
+
+    Staging wins wherever it has an answer; anything it cannot resolve keeps the
+    authored value, so a beat with no staging degrades to the previous behaviour
+    instead of losing position entirely.
+
+    in_shot is annotated rather than used to delete entries: camera facing falls
+    back to a default when a model omits it, and a wrong default must not silently
+    empty a frame's cast list.
+    """
+    out = dict(frame or {})
+    if not isinstance(resolved, dict):
+        return out
+    by_cast = {
+        p.get("cast_id"): p for p in (resolved.get("placements") or []) if p.get("cast_id")
+    }
+    if not by_cast:
+        return out
+
+    def merge(entry: dict[str, Any]) -> dict[str, Any]:
+        placement = by_cast.get(entry.get("cast_id"))
+        if not placement:
+            return entry
+        merged = dict(entry)
+        position = dict(merged.get("position") or {})
+        if placement.get("depth_ring"):
+            prose = _DEPTH_PROSE.get(placement["depth_ring"], placement["depth_ring"])
+            position["depth"] = prose
+            position["ground_depth"] = prose
+            position["depth_ring"] = placement["depth_ring"]
+        if placement.get("facing"):
+            position["facing"] = placement["facing"]
+        if placement.get("pose"):
+            position["pose"] = placement["pose"]
+        if placement.get("sector"):
+            position["sector"] = placement["sector"]
+        for key in ("screen_position", "facing_to_lens", "offset_degrees"):
+            if placement.get(key) is not None:
+                position[key] = placement[key]
+        position["inherited_from_beat_staging"] = True
+        merged["position"] = position
+        merged["in_shot"] = placement.get("in_shot", True)
+        return merged
+
+    visible = out.get("visible")
+    if isinstance(visible, dict) and isinstance(visible.get("cast_age_state"), list):
+        visible = dict(visible)
+        visible["cast_age_state"] = [
+            merge(e) if isinstance(e, dict) else e for e in visible["cast_age_state"]
+        ]
+        out["visible"] = visible
+        out["entities_visible"] = visible["cast_age_state"]
+    elif isinstance(out.get("entities_visible"), list):
+        out["entities_visible"] = [
+            merge(e) if isinstance(e, dict) else e for e in out["entities_visible"]
+        ]
+    return out
+
+
 def eyeline_flags(resolved: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Two cast facing each other must land on opposing screen sides."""
     flags: list[dict[str, Any]] = []
