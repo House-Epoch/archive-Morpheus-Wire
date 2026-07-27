@@ -1548,8 +1548,14 @@ def _is_direct_graph_project(project_dir: Path) -> bool:
         return False
 
 
-def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
-    """Derive the Studio listing checkpoint from the completed project state."""
+def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any] | None:
+    """Derive the Studio listing checkpoint from the completed project state.
+
+    Returns the fields, ``{}`` when nothing was derivable, or ``None`` when the
+    derivation itself raised. The caller distinguishes those last two: an empty
+    result is the silent-wedge condition and earns its own error, while a raised
+    derivation has already been reported here and must not be signalled twice.
+    """
     manifest = _read_json_file(project_dir / "project_manifest.json")
     # The manifest is a LEGACY (REP-artifact engine) input. Direct graph-v5
     # projects never write project_manifest.json, so this precondition silently
@@ -1576,7 +1582,10 @@ def _completed_project_listing_fields(project_dir: Path) -> dict[str, Any]:
             exc,
             project_id=project_dir.name,
         )
-        return {}
+        # None, not {} -- the caller must not raise a SECOND error signal for a
+        # cause already reported here. {} means "nothing was derivable", which
+        # is a different (and silent-wedge) condition.
+        return None
     return {
         "status": str(status or "").strip(),
         "progress": max(0, min(100, int(progress))),
@@ -1610,6 +1619,11 @@ async def _sync_completed_project_listing(
     queryable error so the next occurrence of this bug class announces itself.
     """
     fields = _completed_project_listing_fields(project_dir)
+    if fields is None:
+        # Derivation raised; worker_project_listing_status_derivation_failed
+        # already carries it. Emitting the contract error too would put two
+        # ERROR signals on one cause and blur alerting.
+        return {}
     if not fields.get("status"):
         log_event(
             LOGGER,

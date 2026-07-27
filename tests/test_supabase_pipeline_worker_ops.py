@@ -588,3 +588,45 @@ async def test_listing_write_failure_stays_soft(
 
     assert fields == {}
     assert "worker_project_listing_contract_failed" not in [n for n, _ in events]
+
+
+@pytest.mark.asyncio
+async def test_derivation_exception_does_not_double_signal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A raised derivation already logs its own error; don't add a second.
+
+    Two ERROR-class signals for one cause blur alerting and metrics. The
+    contract event is reserved for "nothing was derivable" -- the silent-wedge
+    condition -- which is a different thing from "the derivation crashed".
+    """
+    _write_direct_graph(tmp_path)
+    events: list[str] = []
+    monkeypatch.setattr(
+        worker,
+        "log_event",
+        lambda _logger, _level, event, **fields: events.append(event),
+    )
+    monkeypatch.setattr(
+        worker,
+        "log_exception",
+        lambda _logger, event, _exc, **fields: events.append(event),
+    )
+
+    def _boom(_project_dir, _manifest):
+        raise RuntimeError("derivation exploded")
+
+    monkeypatch.setattr(worker, "_status_from_phase_files", _boom)
+
+    class FakePersistence:
+        async def update_user_project_listing_fields(self, project_id, fields):
+            raise AssertionError("must not write when derivation raised")
+
+    fields = await worker._sync_completed_project_listing(
+        FakePersistence(), "project-boom", tmp_path
+    )
+
+    assert fields == {}
+    assert "worker_project_listing_status_derivation_failed" in events
+    assert "worker_project_listing_contract_failed" not in events
