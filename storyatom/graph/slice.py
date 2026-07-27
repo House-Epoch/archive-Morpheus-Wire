@@ -49,6 +49,74 @@ def world_participants(
     return sliced
 
 
+def thin_sub_location(sub: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Keep only what a downstream stager needs: identity + the six directional views."""
+    from storyatom.graph.normalize import DIRECTIONAL_VIEWS
+
+    if not isinstance(sub, dict):
+        return None
+    out: dict[str, Any] = {}
+    for key in ("id", "name"):
+        if sub.get(key):
+            out[key] = sub.get(key)
+    for view in DIRECTIONAL_VIEWS:
+        if sub.get(view):
+            out[view] = sub.get(view)
+    return out or None
+
+
+def thin_location_enrichment(enrichment: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Phase 3 location unit → identity + per-zone sub_location views only.
+
+    Drops scale/notes/zone prose so a beat call carries the geography it must
+    stage in without the rest of the enrich payload.
+    """
+    if not isinstance(enrichment, dict):
+        return None
+    out: dict[str, Any] = {}
+    if enrichment.get("location_id"):
+        out["location_id"] = enrichment.get("location_id")
+    for zone in ("interior", "exterior"):
+        block = enrichment.get(zone)
+        if not isinstance(block, dict):
+            continue
+        subs = block.get("sub_locations")
+        if isinstance(subs, dict):
+            subs = [subs]
+        if not isinstance(subs, list):
+            continue
+        thinned = [t for t in (thin_sub_location(s) for s in subs) if t]
+        if thinned:
+            out[zone] = {"sub_locations": thinned}
+    return out or None
+
+
+def thin_location_enrichments(
+    enrichments: dict[str, Any] | None,
+    location_ids: list[str] | None,
+) -> dict[str, Any]:
+    """Slice entities.json → {locations: {loc_id: thinned}} for the edged locations.
+
+    Every sub_location of an edged location is kept — a beat may legitimately move
+    to a sub_location the parent scene did not name — but each is trimmed to
+    identity plus its six views.
+    """
+    if not isinstance(enrichments, dict):
+        return {}
+    wanted = {x for x in (location_ids or []) if isinstance(x, str)}
+    if not wanted:
+        return {}
+    locations = enrichments.get("locations")
+    if not isinstance(locations, dict):
+        return {}
+    sliced = {
+        loc_id: thinned
+        for loc_id, value in locations.items()
+        if loc_id in wanted and (thinned := thin_location_enrichment(value))
+    }
+    return {"locations": sliced} if sliced else {}
+
+
 def adjacent_scenes(scenes: list[dict[str, Any]], index: int) -> dict[str, Any]:
     def compact(scene: dict[str, Any] | None) -> dict[str, Any] | None:
         if not scene:
@@ -304,4 +372,32 @@ def map_frame_from_parents(
         out,
         location_enrichment=location_enrichment,
     )
+
+    # Beat staging → derived frame geometry (script-only, no LLM)
+    from storyatom.graph.staging import (
+        apply_staging_to_visible,
+        eyeline_flags,
+        resolve_frame_staging,
+    )
+
+    staging = beat.get("staging") if isinstance(beat.get("staging"), dict) else None
+    if staging:
+        event_order = [
+            str(e.get("id")) for e in (beat.get("events") or []) if isinstance(e, dict) and e.get("id")
+        ]
+        resolved = resolve_frame_staging(
+            staging=staging,
+            event_id=event_id,
+            event_order=event_order,
+            camera_facing=(out.get("camera") or {}).get("facing_direction"),
+            focal_length=(out.get("camera") or {}).get("focal_length"),
+            camera_position_sector=(out.get("camera") or {}).get("position_sector"),
+            camera_position_ring=(out.get("camera") or {}).get("position_depth_ring"),
+        )
+        if resolved:
+            out["staging_resolved"] = resolved
+            out = apply_staging_to_visible(out, resolved)
+            flags = eyeline_flags(resolved)
+            if flags:
+                out["continuity_flags"] = flags
     return out

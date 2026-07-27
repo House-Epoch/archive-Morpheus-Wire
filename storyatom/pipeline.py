@@ -812,6 +812,9 @@ class PipelineOrchestrator:
         story = self.project.read_json(P.GRAPH_STORY)
         scenes_doc = self.project.read_json(P.GRAPH_SCENES)
         scenes = scenes_doc.get("scenes") or []
+        # Phase 3 geography: without this the Beat Agent sees only Phase 1
+        # sub_location id/name scaffolds and assigns events to spaces blind.
+        enrichments = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         by_scene: dict[str, Any] = {}
         from storyatom.graph.normalize import normalize_beats_for_scene
 
@@ -841,12 +844,18 @@ class PipelineOrchestrator:
             )
             if isinstance(loc_ids, str):
                 loc_ids = [loc_ids]
+            from storyatom.graph.slice import thin_location_enrichments
+
+            edged_locations = [x for x in loc_ids if isinstance(x, str)]
             participants = self._world_participants(
                 world,
                 cast_ids=cast_ids,
-                location_ids=[x for x in loc_ids if isinstance(x, str)],
+                location_ids=edged_locations,
                 prop_ids=prop_ids,
             )
+            # Six directional views for the edged locations — the geography the
+            # beat must stage in. Trimmed to identity + views to bound tokens.
+            geography = thin_location_enrichments(enrichments, edged_locations)
             narrative_slice = [
                 n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids
             ]
@@ -876,7 +885,14 @@ class PipelineOrchestrator:
                         f"## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
                         f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice}, ensure_ascii=False)}\n\n"
                         f"## PARTICIPATING ENTITIES\n{json.dumps(participants, ensure_ascii=False)}\n\n"
-                        f"## ADJACENT CONTINUITY\n{json.dumps(self._adjacent_scenes(scenes, scene_index), ensure_ascii=False)}\n"
+                        + (
+                            f"## SUB_LOCATION GEOGRAPHY (Phase 3 — binding)\n{json.dumps(geography, ensure_ascii=False)}\n"
+                            "Assign each event to a sub_location whose views actually support the action. "
+                            "Stage placements in the same six directions these views are named for.\n\n"
+                            if geography
+                            else ""
+                        )
+                        + f"## ADJACENT CONTINUITY\n{json.dumps(self._adjacent_scenes(scenes, scene_index), ensure_ascii=False)}\n"
                         + (f"\n## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n" if committed else "")
                     )
                     data = await self.agents.run_json(
@@ -1059,13 +1075,34 @@ class PipelineOrchestrator:
                 narrative_ids = set(((ev.get("edges") or {}).get("narratives") or scene.get("narrative_edges") or []))
                 narratives = [n for n in (story.get("narratives") or []) if n.get("id") in narrative_ids]
                 beat_parent = {key: value for key, value in beat.items() if key != "events"}
+                # Every camera facing resolved up front so the model reads geometry
+                # off a row instead of inventing blocking that contradicts the graph.
+                from storyatom.graph.staging import staging_preview
+
+                staging_options = staging_preview(
+                    staging=beat.get("staging"),
+                    event_id=eid,
+                    event_order=[
+                        str(e.get("id"))
+                        for e in (beat.get("events") or [])
+                        if isinstance(e, dict) and e.get("id")
+                    ],
+                    focal_length=None,
+                    cast_ids=cast_ids or None,
+                )
                 ctx = (
                     f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
                     f"## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n\n"
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
                     f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
                     f"## ASSIGNED SUBLOCATION / STAGE SPACE\n{json.dumps(stage_space, ensure_ascii=False)}\n\n"
-                    f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
+                    + (
+                        f"## BEAT STAGING (binding — cast position is already decided)\n"
+                        f"{json.dumps(staging_options, ensure_ascii=False)}\n\n"
+                        if staging_options
+                        else ""
+                    )
+                    + f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
                 )
                 source_excerpt = self._source_excerpt_grid(ev)
                 if source_excerpt.startswith("(no coordinate excerpt"):
@@ -1087,9 +1124,16 @@ class PipelineOrchestrator:
                             f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
                             "visible uses cast_age_state + prop_state pointers "
                             "(entities_visible cast-only; props_visible as prop_state). "
-                            "position.depth (ground depth), position.facing one of "
-                            "northwest|north|northeast|southeast|south|southwest, position.pose. "
-                            "camera.facing_direction MUST be one of those six — the pipeline edges it "
+                            + (
+                                "Do NOT author position — cast blocking is inherited from the beat "
+                                "staging placement supplied under BEAT STAGING. "
+                                if staging_options
+                                else
+                                "No beat staging was supplied, so author position.depth (ground depth), "
+                                "position.facing one of northwest|north|northeast|southeast|south|southwest, "
+                                "and position.pose as a fallback. "
+                            )
+                            + "camera.facing_direction MUST be one of the six — the pipeline edges it "
                             "to camera_facing_direction selecting the assigned sub_location's matching "
                             "*_view field (description from location enrich). "
                             "shot_description is DeepSeek plain-text previz prose (full multi-sentence). "
@@ -1156,6 +1200,29 @@ class PipelineOrchestrator:
                 frames.append(r)
             elif isinstance(r, Exception):
                 log.warning("Frame gather error: %s", r)
+
+        # 180-degree axis is only checkable once a beat's frames exist in order,
+        # so it runs here rather than inside the per-event resolve.
+        from storyatom.graph.staging import axis_flags
+
+        frames.sort(key=lambda f: (str(f.get("parent_scene_id")), str(f.get("parent_beat_id")), str(f.get("event_id"))))
+        axis_by_event: dict[str, list[dict[str, Any]]] = {}
+        by_beat: dict[str, list[dict[str, Any]]] = {}
+        for frame in frames:
+            by_beat.setdefault(str(frame.get("parent_beat_id")), []).append(frame)
+        for beat_frames in by_beat.values():
+            for flag in axis_flags(beat_frames):
+                if flag.get("path"):
+                    axis_by_event.setdefault(str(flag["path"]), []).append(flag)
+        for frame in frames:
+            flags = axis_by_event.get(str(frame.get("event_id")))
+            if flags:
+                frame["continuity_flags"] = list(frame.get("continuity_flags") or []) + flags
+                safe = str(frame.get("event_id") or "").replace("/", "_").replace("\\", "_")
+                self.project.write_json(f"{P.PHASE_DIRS['frames']}/by_event/{safe}.json", frame)
+        axis_total = sum(len(v) for v in axis_by_event.values())
+        if axis_total:
+            log.info("FRAMES axis continuity flags: %s across %s frames", axis_total, len(axis_by_event))
 
         out = {"frames": frames}
         self.project.write_json(P.GRAPH_FRAMES, out)
