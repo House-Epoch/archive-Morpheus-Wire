@@ -8,6 +8,7 @@ import pytest
 
 from pipeline.graph.directional import directional_engine_enabled
 from pipeline.graph.prompt_assembler.core import (
+    SIX_DIR_WORLD_MAP,
     SPATIAL_WORLD_MAP,
     _resolve_world_position,
 )
@@ -18,9 +19,26 @@ class TestSixDirectionWorldMap:
     def test_every_story_atom_direction_resolves(self):
         """The diagonals used to miss the table and silently return None."""
         for direction in SIX_DIR_VIEW_KEYS:
-            assert direction in SPATIAL_WORLD_MAP, direction
-            assert _resolve_world_position(direction, "frame_left_third") is not None
-            assert _resolve_world_position(direction, "frame_right_third") is not None
+            assert direction in SIX_DIR_WORLD_MAP, direction
+            assert _resolve_world_position(direction, "frame_left_third", six_dir=True)
+            assert _resolve_world_position(direction, "frame_right_third", six_dir=True)
+
+    def test_north_and_south_differ_between_the_two_vocabularies(self):
+        """They belong to both, so one shared table cannot serve both."""
+        assert _resolve_world_position("north", "frame_right_third") == "east"
+        assert _resolve_world_position("north", "frame_right_third", six_dir=True) == "northeast"
+        assert _resolve_world_position("south", "frame_right_third") == "west"
+        assert _resolve_world_position("south", "frame_right_third", six_dir=True) == "southwest"
+
+    def test_six_dir_table_is_a_closed_clockwise_ring(self):
+        order = ("north", "northeast", "southeast", "south", "southwest", "northwest")
+        for index, facing in enumerate(order):
+            assert SIX_DIR_WORLD_MAP[facing]["right"] == order[(index + 1) % 6]
+            assert SIX_DIR_WORLD_MAP[facing]["left"] == order[(index - 1) % 6]
+
+    def test_diagonals_resolve_even_without_the_six_dir_flag(self):
+        """A caller that forgets the flag still gets an answer, not None."""
+        assert _resolve_world_position("northeast", "frame_right_third") == "southeast"
 
     def test_legacy_cardinals_are_unchanged(self):
         """Purely additive: the 90-degree rows must keep their existing answers."""
@@ -40,18 +58,32 @@ class TestSixDirectionWorldMap:
     )
     def test_diagonals_follow_the_clockwise_rule(self, facing, left, right):
         """'right' is the next sector clockwise, 'left' the next counter-clockwise."""
-        assert _resolve_world_position(facing, "frame_left_third") == left
-        assert _resolve_world_position(facing, "frame_right_third") == right
+        assert _resolve_world_position(facing, "frame_left_third", six_dir=True) == left
+        assert _resolve_world_position(facing, "frame_right_third", six_dir=True) == right
 
     def test_behind_is_depth_into_frame_not_behind_camera(self):
         for direction in SIX_DIR_VIEW_KEYS:
+            assert SIX_DIR_WORLD_MAP[direction]["behind"] == direction
+        for direction in SPATIAL_WORLD_MAP:
             assert SPATIAL_WORLD_MAP[direction]["behind"] == direction
 
     def test_centre_has_no_world_side(self):
-        assert _resolve_world_position("northeast", "frame_center") is None
+        assert _resolve_world_position("northeast", "frame_center", six_dir=True) is None
 
     def test_camera_facing_prefix_is_still_stripped(self):
-        assert _resolve_world_position("camera_facing_northeast", "frame_left_third") == "north"
+        assert (
+            _resolve_world_position("camera_facing_northeast", "frame_left_third", six_dir=True)
+            == "north"
+        )
+
+    def test_frame_vocabulary_is_detected_from_the_camera_edge(self):
+        from pipeline.graph.prompt_assembler.core import _frame_uses_six_dir_facing
+
+        legacy = SimpleNamespace(camera=SimpleNamespace(facing_view="", facing_direction=""))
+        story_atom = SimpleNamespace(camera=SimpleNamespace(facing_view="north_view", facing_direction="north"))
+        assert _frame_uses_six_dir_facing(legacy) is False
+        assert _frame_uses_six_dir_facing(story_atom) is True
+        assert _frame_uses_six_dir_facing(SimpleNamespace()) is False
 
     def test_unknown_direction_still_returns_none(self):
         assert _resolve_world_position("sideways", "frame_left_third") is None

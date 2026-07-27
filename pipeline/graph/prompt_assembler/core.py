@@ -156,25 +156,32 @@ ENV_MEDIUM_AUDIO = {
     "distant":   "distant — reduced volume, environmental reverb",
 }
 
-# Screen-space → world-space direction mapping
+# Screen-space -> world-space direction mapping.
 # Key: camera_facing direction. Value: {screen_side: world_direction}
 #
-# The four cardinals are the legacy 90-degree model and are unchanged. Story Atom
-# frames carry the six-direction enum (SIX_DIR_VIEW_KEYS), whose diagonals used to
-# miss this table entirely and drop to None — 22% of frames on a live sample. The
-# diagonal rows use the same rule at 60-degree spacing: 'right' is the next sector
-# clockwise, 'left' the next counter-clockwise, and 'behind' is depth into frame,
-# i.e. the facing itself.
+# TWO vocabularies, deliberately kept apart. 'north' and 'south' are members of
+# BOTH, so a shared table cannot be right for both: at 90 degrees north-right is
+# 'east', at 60 degrees it is 'northeast'. Sharing the rows silently gave Story
+# Atom frames the legacy answer for the two most common facings.
+#
+# Legacy 4-cardinal model, unchanged.
 SPATIAL_WORLD_MAP = {
     'north': {'left': 'west',  'right': 'east',  'center': None, 'behind': 'north'},
     'south': {'left': 'east',  'right': 'west',  'center': None, 'behind': 'south'},
     'east':  {'left': 'north', 'right': 'south', 'center': None, 'behind': 'east'},
     'west':  {'left': 'south', 'right': 'north', 'center': None, 'behind': 'west'},
-    # Six-direction diagonals (Story Atom camera_facing_direction).
+}
+
+# Story Atom six-direction model (SIX_DIR_VIEW_KEYS) at 60-degree spacing:
+# 'right' is the next sector clockwise, 'left' the next counter-clockwise, and
+# 'behind' is depth into frame -- the facing itself, as in the legacy rows.
+SIX_DIR_WORLD_MAP = {
+    'northwest': {'left': 'southwest', 'right': 'north',     'center': None, 'behind': 'northwest'},
+    'north':     {'left': 'northwest', 'right': 'northeast', 'center': None, 'behind': 'north'},
     'northeast': {'left': 'north',     'right': 'southeast', 'center': None, 'behind': 'northeast'},
     'southeast': {'left': 'northeast', 'right': 'south',     'center': None, 'behind': 'southeast'},
+    'south':     {'left': 'southeast', 'right': 'southwest', 'center': None, 'behind': 'south'},
     'southwest': {'left': 'south',     'right': 'northwest', 'center': None, 'behind': 'southwest'},
-    'northwest': {'left': 'southwest', 'right': 'north',     'center': None, 'behind': 'northwest'},
 }
 
 # Emotion label → (facial_descriptors, body_descriptors)
@@ -448,6 +455,21 @@ def _infer_location_template_type(prompt_text: str) -> str:
     return "exterior"
 
 
+def _frame_uses_six_dir_facing(frame: Any) -> bool:
+    """Whether this frame's camera_facing came from the Story Atom six-dir edge.
+
+    The edge sets camera.facing_direction / facing_view; a legacy frame has
+    neither, and its camera_facing is a 90-degree cardinal.
+    """
+    camera = getattr(frame, "camera", None)
+    if camera is None:
+        return False
+    for attr in ("facing_view", "facing_direction"):
+        if str(getattr(camera, attr, "") or "").strip():
+            return True
+    return False
+
+
 def _directional_engine_on() -> bool:
     """Whether 3D geometry work may run (see graph.directional)."""
     try:
@@ -458,13 +480,22 @@ def _directional_engine_on() -> bool:
         return False
 
 
-def _resolve_world_position(camera_facing: str, screen_position: str) -> Optional[str]:
+def _resolve_world_position(
+    camera_facing: str,
+    screen_position: str,
+    *,
+    six_dir: bool = False,
+) -> Optional[str]:
     """Derive world-space cardinal direction from camera facing + screen position.
 
     Args:
         camera_facing: e.g. 'east', 'camera_facing_north', 'West', or any of
             the six-direction keys ('northeast', 'southwest', ...).
         screen_position: e.g. 'frame_left', 'foreground_right', 'background_center'
+        six_dir: read the facing in the Story Atom 60-degree vocabulary rather
+            than the legacy 90-degree one. Matters for 'north'/'south', which
+            belong to both: north-right is 'east' at 90 degrees but 'northeast'
+            at 60.
 
     Returns:
         World-space direction string, or None when the facing or the screen side
@@ -489,7 +520,11 @@ def _resolve_world_position(camera_facing: str, screen_position: str) -> Optiona
     else:
         side = "center"
 
-    mapping = SPATIAL_WORLD_MAP.get(facing)
+    # Six-dir frames use the 60-degree table; anything only the other table
+    # knows still resolves, so an unusual facing never silently drops to None.
+    primary = SIX_DIR_WORLD_MAP if six_dir else SPATIAL_WORLD_MAP
+    fallback = SPATIAL_WORLD_MAP if six_dir else SIX_DIR_WORLD_MAP
+    mapping = primary.get(facing) or fallback.get(facing)
     if not mapping:
         return None
     return mapping.get(side)
@@ -2478,6 +2513,9 @@ def _frame_visible_cast_lines(
         if str(getattr(item, "cast_id", "") or "")
     }
     camera_facing = str(getattr(frame, "camera_facing", "") or "").strip()
+    # A frame carrying the Story Atom camera edge speaks the six-direction
+    # vocabulary; without it, camera_facing is a legacy 90-degree cardinal.
+    camera_six_dir = _frame_uses_six_dir_facing(frame)
     lines: list[str] = []
     for cast_id in visible_cast_ids:
         cast_node = graph.cast.get(cast_id)
@@ -2566,7 +2604,7 @@ def _frame_visible_cast_lines(
             # which cardinal wall/vista they stand against, keeping subjects
             # consistent across angle changes within the same location.
             world_position = _resolve_world_position(
-                camera_facing, getattr(item, "position", "")
+                camera_facing, getattr(item, "position", ""), six_dir=camera_six_dir
             )
             if world_position:
                 details.append(f"world_position: {world_position} side")
