@@ -380,6 +380,21 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 "failure_cause",
                 "attempt_count",
                 "last_claim_at",
+                # The circuit breaker, or a quarantined job can never be
+                # recovered. The worker refuses to spawn while the breaker is
+                # over any of its thresholds (supabase_pipeline_worker.py), and
+                # the ONLY other thing that resets it is a SUCCESSFUL run -- so
+                # a quarantined row deadlocks: it cannot run, so it cannot
+                # succeed, so the breaker never clears. Its own message says
+                # "Fix the underlying error and re-queue", and clearing the
+                # failure IS the operator asserting exactly that.
+                #
+                # Live 2026-07-28: interknotted frame_generation accumulated 5
+                # distinct signatures from a bug that has since been fixed and
+                # deployed, then rejected every retry in ~450ms without ever
+                # reaching the pipeline. Topping up credits could not help --
+                # the job was never getting far enough to spend anything.
+                "circuit_breaker",
                 # Drop build-revision pins so a web-service retry after a
                 # worker redeploy is claimable. Web stamps RAILWAY_DEPLOYMENT_ID
                 # (or git sha); worker may have a different concrete revision

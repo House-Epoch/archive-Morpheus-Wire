@@ -449,3 +449,47 @@ def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     assert [name for name, _ in calls if name == "authorize_spend"] == []
+
+
+def test_clear_failure_resets_the_circuit_breaker(tmp_path: Path) -> None:
+    """A quarantined job is otherwise unrecoverable.
+
+    The worker refuses to spawn while the breaker is over any threshold, and the
+    ONLY other thing that resets it is a SUCCESSFUL run — so a quarantined row
+    deadlocks: it cannot run, so it cannot succeed, so the breaker never clears.
+    Its own message tells the operator to "fix the underlying error and
+    re-queue", and clearing the failure is that assertion.
+
+    Live 2026-07-28: interknotted frame_generation carried 5 distinct signatures
+    from an already-fixed bug and rejected every retry in ~450ms.
+    """
+    events = FakeEventsPersistence(
+        job_row={
+            "job_key": "frame_generation",
+            "status": "error",
+            "target_phase": 5,
+            "attempt_count": 1,
+            "payload": {
+                "failure_cause": "unknown",
+                "circuit_breaker": {
+                    "same_count": 1,
+                    "total_count": 5,
+                    "distinct_signatures": 5,
+                    "quarantine_reason": "5 distinct failure signatures",
+                    "quarantined_at": "2026-07-28T01:01:56Z",
+                },
+            },
+        }
+    )
+    client = _client_for(tmp_path / "project-a", events_persistence=events)
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/clear-failure")
+
+    assert response.status_code == 200
+    payload = events.updated_payload["payload"]
+    assert "circuit_breaker" not in payload, (
+        "a surviving breaker re-quarantines the job on the very next claim"
+    )
+    # The rest of the clear is unchanged.
+    assert "dead_lettered" not in payload
+    assert payload["prior_failure_cause"] == "unknown"
