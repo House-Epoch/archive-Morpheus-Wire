@@ -529,6 +529,28 @@ def ensemble_references_rendered(graph: dict[str, Any]) -> bool:
     return _graph_facts(graph)["references_rendered"]
 
 
+def ensemble_deliverable_rendered(graph: dict[str, Any], config: dict[str, Any]) -> bool:
+    """Readiness signal for the VIDEO gate on direct projects.
+
+    Counterpart to :func:`ensemble_references_rendered`. Direct v0.2.1 projects
+    never write legacy manifest phase rows, so the video approval gate could
+    not use ``manifest_phase_complete(manifest, 6)`` -- it is false forever on
+    a direct project, which made the fifth human rung unapprovable and stranded
+    finished runs at ``video_review`` with no route to export.
+
+    Uses the same ``_deliverable_done`` predicate the status ladder uses to
+    decide the project has left ``generating_video``, so the gate that opens
+    and the status that reports it can never disagree.
+    """
+    if not is_direct_graph(graph):
+        return False
+    return _deliverable_done(
+        _graph_facts(graph),
+        renders_video=ensemble_renders_video(graph, config),
+        renders_comic=ensemble_renders_comic(graph, config),
+    )
+
+
 def ensemble_renders_video(graph: dict[str, Any], config: dict[str, Any]) -> bool:
     """Whether the active scope mix renders video clips (film/trailer/etc).
 

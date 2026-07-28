@@ -2576,13 +2576,36 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
             )
     elif normalized_gate == "video":
         manifest = load_json(PROJECT_DIR / "project_manifest.json", {})
-        readiness_error = _sidecar_pipeline_gates.video_approval_readiness_error(
-            manifest,
-            dict(state.get("approvals") or {}),
-            phase_complete=_phase_complete,
-        )
-        if readiness_error:
-            raise HTTPException(status_code=409, detail=readiness_error)
+        onboarding = load_json(PROJECT_DIR / "source_files" / "onboarding_config.json", {})
+        if uses_ensemble_engine(onboarding):
+            # Direct v0.2.1 projects never write legacy manifest phase rows, so
+            # the manifest-based readiness check below is false forever and this
+            # gate 409'd every time -- the status ladder would park the project
+            # at `video_review` (derived from graph-v5 facts) while approval was
+            # structurally impossible. Grade the gate on the same graph facts the
+            # ladder used to open it. Mirrors the phase-4 branch above.
+            from web.workspace_graph_v5 import load_graph_v5 as _load_graph_v5
+            from web.workspace_progress_v5 import ensemble_deliverable_rendered
+
+            approvals_now = dict(state.get("approvals") or {})
+            if not approvals_now.get("timelineApprovedAt"):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Timeline approval is required before video approval",
+                )
+            if not ensemble_deliverable_rendered(_load_graph_v5(PROJECT_DIR), onboarding):
+                raise HTTPException(
+                    status_code=409,
+                    detail="Video approval is not ready because rendered clip evidence is incomplete",
+                )
+        else:
+            readiness_error = _sidecar_pipeline_gates.video_approval_readiness_error(
+                manifest,
+                dict(state.get("approvals") or {}),
+                phase_complete=_phase_complete,
+            )
+            if readiness_error:
+                raise HTTPException(status_code=409, detail=readiness_error)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
     else:

@@ -279,6 +279,49 @@ def test_clear_failure_unwedges_a_stuck_cancel_requested_row(tmp_path: Path) -> 
     assert events.updated_payload["payload"]["worker_origin"] == "deploy"
 
 
+def test_clear_failure_strips_the_circuit_breaker_quarantine(tmp_path: Path) -> None:
+    # A quarantined row was permanently unrecoverable through the UI. The
+    # breaker survived clear-failure, persistence preserved it across the
+    # requeue, and the worker re-read it at claim time and re-quarantined
+    # before spawning the subprocess -- so clear-failure + retry appeared to
+    # work and the job died again in under a second. Live on 2026-07-28:
+    # interknotted frame_generation, "5 distinct failure signatures".
+    events = FakeEventsPersistence(
+        job_row={
+            "status": "error",
+            "payload": {
+                "circuit_breaker": {
+                    "signature": "52fee8ce711d1161",
+                    "total_count": 5,
+                    "distinct_signatures": 5,
+                    "quarantine_reason": "5 distinct failure signatures",
+                },
+                "failure_cause": "unknown",
+                "worker_origin": "railway-prod",
+            },
+            "progress": 100,
+            "active_phase": 5,
+            "target_phase": 5,
+            "result": {},
+            "worker_name": "",
+        }
+    )
+    client = _client_for(tmp_path / "project-a", events_persistence=events)
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/clear-failure")
+
+    assert response.status_code == 200
+    payload = events.updated_payload["payload"]
+    # The gate the worker reads at claim time must be gone...
+    assert "circuit_breaker" not in payload
+    # ...but the forensics are kept so the quarantine is still explainable.
+    assert payload["prior_circuit_breaker"]["quarantine_reason"] == (
+        "5 distinct failure signatures"
+    )
+    assert payload["prior_failure_cause"] == "unknown"
+    assert payload["worker_origin"] == "railway-prod"
+
+
 def test_clear_failure_refuses_while_the_owning_worker_is_heartbeating(tmp_path: Path) -> None:
     # The escape hatch is for cancels nobody is draining. A worker that is
     # still publishing heartbeats will write the terminal shape itself, so

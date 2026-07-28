@@ -95,6 +95,14 @@ export interface TabPopulationContext {
   finalExport: string | null | undefined;
 }
 
+// `video_review` and `generating_export` are the two tail statuses a project
+// passes through AFTER media generation, on the way to `complete`. Both were
+// missing from every set below, so a project that finished rendering locked
+// every tab -- Cast through Output -- and dropped the user back to an
+// Outline-only view with no way to approve the video it had just paid for.
+// Live on 2026-07-28: pipeline_stability_e2e_0726_c and verify_comic_v2 both
+// sat at `video_review` with 59 rendered frames and 50 clips, all unreachable.
+// Any set that admits `generating_video` must admit these two as well.
 const REFERENCE_UPLOAD_READY_STATUSES = new Set<ProjectStatus>([
   'entity_review',
   'generating_references',
@@ -104,6 +112,8 @@ const REFERENCE_UPLOAD_READY_STATUSES = new Set<ProjectStatus>([
   'generating_frames',
   'timeline_review',
   'generating_video',
+  'video_review',
+  'generating_export',
   'complete',
 ]);
 
@@ -117,6 +127,8 @@ const OUTLINE_APPROVED_STATUSES = new Set<ProjectStatus>([
   'generating_frames',
   'timeline_review',
   'generating_video',
+  'video_review',
+  'generating_export',
   'complete',
 ]);
 
@@ -126,6 +138,8 @@ const SCRIPT_UNLOCKED_STATUSES = new Set<ProjectStatus>([
   'generating_frames',
   'timeline_review',
   'generating_video',
+  'video_review',
+  'generating_export',
   'complete',
 ]);
 
@@ -133,11 +147,15 @@ const STORYBOARD_UNLOCKED_STATUSES = new Set<ProjectStatus>([
   'generating_frames',
   'timeline_review',
   'generating_video',
+  'video_review',
+  'generating_export',
   'complete',
 ]);
 
 const VIDEO_UNLOCKED_STATUSES = new Set<ProjectStatus>([
   'generating_video',
+  'video_review',
+  'generating_export',
   'complete',
 ]);
 
@@ -148,6 +166,8 @@ const REFERENCE_GENERATION_COMPLETE_STATUSES = new Set<ProjectStatus>([
   'generating_frames',
   'timeline_review',
   'generating_video',
+  'video_review',
+  'generating_export',
   'complete',
 ]);
 

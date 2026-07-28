@@ -93,6 +93,41 @@ def test_references_rendered_readiness_signal() -> None:
     assert ensemble_references_rendered(_graph(references_rendered=True)) is True
 
 
+def test_video_gate_readiness_matches_the_status_ladder() -> None:
+    """The video gate must open on the same facts that park the run at video_review.
+
+    Direct v0.2.1 projects never write legacy manifest phase rows, so the
+    approval route's `manifest_phase_complete(manifest, 6)` check was false
+    forever: the ladder parked finished runs at `video_review` while approval
+    was structurally impossible, and export was unreachable. Live on
+    2026-07-28: pipeline_stability_e2e_0726_c and verify_comic_v2, both with
+    rendered frames and clips.
+    """
+    from web.workspace_progress_v5 import ensemble_deliverable_rendered
+
+    config: dict[str, Any] = {}
+
+    # Legacy / non-direct graphs keep the manifest path.
+    assert ensemble_deliverable_rendered({}, config) is False
+
+    approved = {"outline": "approved", "entity": "approved", "references": "approved",
+                "script": "approved", "timeline": "approved"}
+    not_done = _graph(
+        gates=approved, beats_compiled=True, references_rendered=True,
+        frames_rendered=True, clips_done=False,
+    )
+    assert ensemble_deliverable_rendered(not_done, config) is False
+    assert ensemble_phase_status(not_done, {})[0] == "generating_video"
+
+    done = _graph(
+        gates=approved, beats_compiled=True, references_rendered=True,
+        frames_rendered=True, clips_done=True,
+    )
+    # The gate opens exactly when the ladder stops saying "generating_video".
+    assert ensemble_deliverable_rendered(done, config) is True
+    assert ensemble_phase_status(done, {})[0] == "video_review"
+
+
 def test_references_gate_requires_prop_references() -> None:
     from web.workspace_progress_v5 import ensemble_references_rendered
 
