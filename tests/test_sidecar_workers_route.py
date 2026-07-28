@@ -322,6 +322,57 @@ def test_clear_failure_strips_the_circuit_breaker_quarantine(tmp_path: Path) -> 
     assert payload["worker_origin"] == "railway-prod"
 
 
+def test_retry_clears_the_circuit_breaker_before_authorizing_spend(tmp_path: Path) -> None:
+    """/retry is an operator reset too, so it must clear the quarantine gate.
+
+    The /clear-failure fix did not help in production because the Studio's
+    button calls /retry. On 2026-07-28 interknotted frame_generation was retried
+    on the deploy carrying that fix and still died 0.6s after being claimed --
+    the worker re-read `circuit_breaker` from the preserved payload and
+    re-quarantined before spawning the subprocess. Each such retry also placed a
+    fresh 9-credit hold (16 holds / 226 credits on that project), so the clear
+    has to happen BEFORE spend authorization.
+    """
+    updates: list[dict[str, Any]] = []
+
+    class RecordingJobsPersistence(FakeJobsPersistence):
+        async def update_pipeline_job(self, **kwargs: Any) -> dict[str, Any]:
+            updates.append(kwargs)
+            return {"status": kwargs.get("status")}
+
+    calls: list[tuple[str, Any]] = []
+    breaker = {
+        "signature": "52fee8ce711d1161",
+        "total_count": 5,
+        "distinct_signatures": 5,
+        "quarantine_reason": "5 distinct failure signatures",
+    }
+    client = _client_for(
+        tmp_path / "project-a",
+        jobs_persistence=RecordingJobsPersistence({"job_key": "frame_generation"}),
+        failed_job={
+            "job_key": "frame_generation",
+            "target_phase": 5,
+            "status": "error",
+            "payload": {"circuit_breaker": breaker, "worker_origin": "railway-prod"},
+        },
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/retry")
+
+    assert response.status_code == 200
+    assert len(updates) == 1, "retry must persist the cleared payload"
+    payload = updates[0]["payload"]
+    assert "circuit_breaker" not in payload
+    assert payload["prior_circuit_breaker"]["quarantine_reason"] == (
+        "5 distinct failure signatures"
+    )
+    assert payload["worker_origin"] == "railway-prod"
+    # The job still has to be spawned after the clear.
+    assert any(name == "spawn" for name, _ in calls)
+
+
 def test_clear_failure_refuses_while_the_owning_worker_is_heartbeating(tmp_path: Path) -> None:
     # The escape hatch is for cancels nobody is draining. A worker that is
     # still publishing heartbeats will write the terminal shape itself, so

@@ -155,6 +155,53 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             return
         await deps.authorize_paid_stage_spend(project_dir, stage)
 
+    async def _clear_circuit_breaker_for_retry(
+        project_id: str, worker_id: str, row: dict[str, Any]
+    ) -> bool:
+        """Drop the circuit-breaker gate so an operator retry can actually run.
+
+        Retry IS an explicit operator reset, exactly like /clear-failure, and it
+        has to clear the same gate. It did not: the breaker stayed in the
+        payload, persistence preserved it across the requeue
+        (_PIPELINE_PAYLOAD_PRESERVE_KEYS), and the worker re-read it at claim
+        time and re-quarantined *before spawning the subprocess*.
+
+        Live on 2026-07-28: interknotted frame_generation was retried on the
+        deploy that shipped the /clear-failure fix (f4fcfc806b49) and still died
+        0.6s after being claimed -- because the Studio's button calls /retry,
+        not /clear-failure, so the fix never applied. Each of those retries also
+        placed a fresh 9-credit hold for a job that never ran (16 holds / 226
+        credits on that project alone).
+
+        Forensics are preserved as `prior_circuit_breaker`, matching
+        /clear-failure.
+        """
+        payload_raw = row.get("payload")
+        payload = dict(payload_raw) if isinstance(payload_raw, dict) else {}
+        breaker = payload.get("circuit_breaker")
+        if not isinstance(breaker, dict) or not breaker:
+            return False
+        persistence = deps.get_pipeline_jobs_persistence()
+        if persistence is None:
+            return False
+        update_pipeline_job = getattr(persistence, "update_pipeline_job", None)
+        if update_pipeline_job is None:
+            return False
+        payload.pop("circuit_breaker", None)
+        payload["prior_circuit_breaker"] = breaker
+        payload["circuit_breaker_cleared_at"] = datetime.now(timezone.utc).isoformat()
+        await update_pipeline_job(
+            project_id=project_id,
+            job_key=worker_id,
+            status=str(row.get("status") or "error"),
+            progress=int(row.get("progress") or 0),
+            message=str(row.get("message") or ""),
+            active_phase=int(row.get("active_phase") or 0) or None,
+            target_phase=int(row.get("target_phase") or 0) or None,
+            payload=payload,
+        )
+        return True
+
     def _retry_spawn_kwargs(worker_id: str, target_phase: int) -> dict[str, Any]:
         kwargs = deps.pipeline_spawn_kwargs(worker_id, target_phase)
         if target_phase == 6:
@@ -512,6 +559,11 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     status_code=409,
                     detail=f"Worker '{worker_id}' does not have a retryable target phase",
                 )
+            # Clear the quarantine BEFORE authorizing spend. Authorizing first
+            # would place a credit hold for a job the worker was still going to
+            # refuse at claim time -- which is exactly how 16 holds / 226
+            # credits accumulated on interknotted.
+            await _clear_circuit_breaker_for_retry(project_id, worker_id, failed_job)
             await _authorize_retry_spend(project_dir, worker_id)
             return await deps.spawn_pipeline_phase_job(
                 worker_id,
