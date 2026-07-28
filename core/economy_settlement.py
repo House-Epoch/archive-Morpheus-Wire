@@ -124,6 +124,35 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
         )
         actual_credits = settle_credits_for_units(unit_costs)
 
+    # Flip the hold FIRST, then move the wallet. The filtered PATCH only
+    # matches while status='held', so exactly one caller wins the transition
+    # and the wallet mutation below runs at most once per hold. The old order
+    # (refund, then flip) combined with a flip that could never succeed (see
+    # persistence/economy.py settle_hold) meant refunds landed while the hold
+    # stayed 'held' -- a repeat settlement would have refunded again. A failed
+    # or lost flip is now LOUD and skips the wallet entirely: nothing is
+    # charged or refunded for a transition that did not land, and the retry
+    # that does land performs the wallet math itself.
+    try:
+        flipped = await persistence.settle_hold(
+            hold_id,
+            actual_cost_usd=actual_base_cost,
+            settled_credits=actual_credits,
+        )
+    except Exception as exc:
+        logger.error(
+            "settle_hold_update_failed hold=%s job=%s held=%.4f actual=%.4f err=%s "
+            "(wallet untouched; re-run settlement once the write path is healthy)",
+            hold_id, pipeline_job_id, held_credits, actual_credits, exc,
+        )
+        return None
+    if not flipped:
+        logger.info(
+            "settle_hold_already_transitioned hold=%s job=%s (another actor settled or released it)",
+            hold_id, pipeline_job_id,
+        )
+        return None
+
     if actual_credits < held_credits:
         refund = held_credits - actual_credits
         try:
@@ -137,7 +166,11 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
                 description=f"Refund — unused hold returned ({stage_label_from_job_ref(pipeline_job_id)})",
             )
         except Exception as exc:
-            logger.warning("settle_job_refund_failed hold=%s err=%s", hold_id, exc)
+            logger.error(
+                "settle_job_refund_failed hold=%s user=%s credits=%.4f err=%s "
+                "(hold is settled; replay this refund manually)",
+                hold_id, user_id, held_credits - actual_credits, exc,
+            )
     elif actual_credits > held_credits:
         overage = actual_credits - held_credits
         try:
@@ -153,15 +186,6 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
             )
         except Exception as exc:
             logger.warning("settle_job_overage_failed hold=%s err=%s", hold_id, exc)
-
-    try:
-        await persistence.settle_hold(
-            hold_id,
-            actual_cost_usd=actual_base_cost,
-            settled_credits=actual_credits,
-        )
-    except Exception as exc:
-        logger.warning("settle_hold_update_failed hold=%s err=%s", hold_id, exc)
 
     # No separate "marker" ledger row: the job_hold debit plus the
     # hold_release refund (or job_settle overage) already net out to the
@@ -239,6 +263,25 @@ async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | N
         logger.debug("release_hold_loss_sum_failed hold=%s err=%s", hold_id, exc)
         platform_loss_usd = 0.0
 
+    # Flip first, wallet second -- same exactly-once contract as settle_job.
+    # The filtered PATCH matches only while status='held', so a concurrent
+    # release/settle of the same hold refunds it exactly once.
+    try:
+        flipped = await persistence.release_hold(hold_id)
+    except Exception as exc:
+        logger.error(
+            "release_hold_update_failed hold=%s job=%s credits=%.4f err=%s "
+            "(wallet untouched; re-run the release once the write path is healthy)",
+            hold_id, pipeline_job_id, held_credits, exc,
+        )
+        return None
+    if not flipped:
+        logger.info(
+            "release_hold_already_transitioned hold=%s job=%s (another actor settled or released it)",
+            hold_id, pipeline_job_id,
+        )
+        return None
+
     if held_credits > 0:
         try:
             await persistence.credit_credits(
@@ -255,12 +298,11 @@ async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | N
                 },
             )
         except Exception as exc:
-            logger.warning("release_hold_credit_failed hold=%s err=%s", hold_id, exc)
-
-    try:
-        await persistence.release_hold(hold_id)
-    except Exception as exc:
-        logger.warning("release_hold_update_failed hold=%s err=%s", hold_id, exc)
+            logger.error(
+                "release_hold_credit_failed hold=%s user=%s credits=%.4f err=%s "
+                "(hold is released; replay this refund manually)",
+                hold_id, user_id, held_credits, exc,
+            )
 
     if platform_loss_usd > 0:
         logger.warning(

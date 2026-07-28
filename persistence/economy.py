@@ -209,35 +209,51 @@ class Economy(Usage):
         )
         return rows[0] if rows else None
 
+    # Hold status transitions are filtered PATCHes, never upserts. The old
+    # upsert_rows(..., on_conflict="id") could not possibly succeed: a
+    # PostgREST upsert is an INSERT with a conflict clause, and the INSERT half
+    # must satisfy every NOT NULL column -- user_id, pipeline_job_id,
+    # hold_credits, tier_id, api_markup_rate have no defaults and were absent
+    # from the partial payload, so Postgres rejected EVERY settle and release
+    # with a 23502 before the conflict clause was ever considered. The caller
+    # swallowed the error into a warning, which is why the live table held 101
+    # rows / 1318 credits with status='held' and not one settled or released
+    # row ever written (measured 2026-07-28).
+    #
+    # The `status=eq.held` filter doubles as an optimistic lock: only the one
+    # caller that actually flips the row gets it back, so callers can make the
+    # wallet mutation conditional on winning the transition and a concurrent
+    # settle/release cannot refund the same hold twice. Zero rows returned
+    # means the hold was already transitioned (or never existed) -- callers
+    # must treat that as "not mine to refund".
+
     async def settle_hold(
         self,
         hold_id: str,
         actual_cost_usd: float,
         settled_credits: float,
     ) -> list[dict[str, Any]]:
-        return await self.upsert_rows(
+        return await self.update_rows(
             CREDIT_HOLDS_TABLE,
-            {
-                "id": hold_id,
+            payload={
                 "status": "settled",
                 "actual_cost_usd": actual_cost_usd,
                 "settled_credits": settled_credits,
                 "settled_at": _utc_now(),
             },
-            on_conflict="id",
+            filters={"id": f"eq.{hold_id}", "status": "eq.held"},
         )
 
     async def release_hold(self, hold_id: str) -> list[dict[str, Any]]:
-        return await self.upsert_rows(
+        return await self.update_rows(
             CREDIT_HOLDS_TABLE,
-            {
-                "id": hold_id,
+            payload={
                 "status": "released",
                 "actual_cost_usd": 0,
                 "settled_credits": 0,
                 "settled_at": _utc_now(),
             },
-            on_conflict="id",
+            filters={"id": f"eq.{hold_id}", "status": "eq.held"},
         )
 
     # -- Subscriptions ---------------------------------------------------------
