@@ -277,6 +277,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "supabase_request_transport_failed",
     "supabase_rest_select_failed",
     "supabase_rest_write_failed",
+    "sync_project_tree_empty_file_skipped",
     "sync_project_tree_file_vanished",
     "sync_project_tree_heartbeat_failed",
     "sync_project_tree_nonessential_upload_failed",

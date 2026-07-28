@@ -1498,6 +1498,27 @@ class Assets(Economy):
         async def upload_one(path: Path, rel: str) -> None:
             async with semaphore:
                 try:
+                    if path.stat().st_size == 0:
+                        # A 0-byte body can never land: _upload_storage_object
+                        # refuses empty content because Supabase's edge rejects
+                        # it with an opaque 400 anyway. Empty files are
+                        # legitimate on disk — the normalized text artifact for
+                        # a binary source declared in sourceFiles (e.g. an
+                        # image reference from intake) is intentionally empty.
+                        # Reproduced live 2026-07-28: intake reference lyra.jpg
+                        # produced source_files/.normalized/lyra_*.txt (0
+                        # bytes) and the ValueError aborted atom_outline at
+                        # 99%. Skip it; don't kill the phase.
+                        log_event(
+                            LOGGER,
+                            logging.INFO,
+                            "sync_project_tree_empty_file_skipped",
+                            project_id=project_dir.name,
+                            rel=rel,
+                        )
+                        async with stats_lock:
+                            stats["skipped"] += 1
+                        return
                     asset_row = await self.ensure_asset_synced(
                         project_dir,
                         rel,
