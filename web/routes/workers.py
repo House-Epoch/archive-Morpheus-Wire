@@ -62,6 +62,11 @@ class WorkerRouteDependencies:
     failed_queue_job: Callable[[str, str], Awaitable[dict[str, Any] | None]]
     spawn_pipeline_phase_job: Callable[..., Awaitable[dict[str, Any]]]
     pipeline_spawn_kwargs: Callable[[str, int], dict[str, Any]]
+    # Records the operator's spend consent for a paid stage server-side. Retry
+    # previously relied on the Studio calling the media-spend endpoint first,
+    # which is frontend-only: a direct API caller bypassed it entirely, and even
+    # via the UI that endpoint wrote no gate voucher.
+    authorize_paid_stage_spend: Callable[[Path, str], Awaitable[None]] | None = None
 
 
 def _cancel_row_owner(row: dict[str, Any], payload: dict[str, Any]) -> str:
@@ -125,6 +130,30 @@ def _promote_event_trace_fields(row: dict[str, Any]) -> dict[str, Any]:
 
 def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
     router = APIRouter()
+
+    # Worker job keys that spend provider budget when retried. Mirrors
+    # PAID_STAGE_BY_WORKER in the Studio client, which until now was the ONLY
+    # place retry spend consent was recorded.
+    _PAID_STAGE_BY_WORKER = {
+        "reference_build": "references",
+        "frame_generation": "frames",
+        "video_generation": "clips",
+    }
+
+    async def _authorize_retry_spend(project_dir: Path, worker_id: str) -> None:
+        """Record spend consent for a paid retry before the job is spawned.
+
+        Retrying a paid worker IS the spend yes for that stage -- the client
+        already says so. But the retry endpoint spawned the job directly, so the
+        only record came from the Studio calling the media-spend endpoint first,
+        and that endpoint wrote no gate voucher. Every retry therefore produced
+        a plan-bound authorization with nothing to rebind against once the job
+        re-authored its frames and moved the plan hash.
+        """
+        stage = _PAID_STAGE_BY_WORKER.get(str(worker_id or "").strip())
+        if stage is None or deps.authorize_paid_stage_spend is None:
+            return
+        await deps.authorize_paid_stage_spend(project_dir, stage)
 
     def _retry_spawn_kwargs(worker_id: str, target_phase: int) -> dict[str, Any]:
         kwargs = deps.pipeline_spawn_kwargs(worker_id, target_phase)
@@ -470,6 +499,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                     status_code=409,
                     detail=f"Worker '{worker_id}' does not have a retryable target phase",
                 )
+            await _authorize_retry_spend(project_dir, worker_id)
             return await deps.spawn_pipeline_phase_job(
                 worker_id,
                 target_phase,
@@ -518,6 +548,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 status_code=409,
                 detail=f"Worker '{worker_id}' does not have a retryable target phase",
             )
+        await _authorize_retry_spend(project_dir, worker_id)
         return await deps.spawn_pipeline_phase_job(
             worker_id,
             target_phase,

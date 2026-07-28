@@ -214,6 +214,11 @@ def test_real_runtime_never_constructs_provider_without_authorization(
     assert called is False
 
 
+async def _stub_upload(_project_dir: Path, rel: str | Path) -> dict[str, object]:
+    """Stands in for a successful publish; the route requires a publisher."""
+    return {"storage_object_path": str(rel)}
+
+
 def _spend_route_client(project_dir: Path) -> TestClient:
     app = FastAPI()
     app.include_router(
@@ -223,6 +228,7 @@ def _spend_route_client(project_dir: Path) -> TestClient:
                 current_actor_id=lambda: "00000000-0000-0000-0000-000000000001",
                 get_persistence_bundle=lambda _client: None,
                 get_http_client=lambda: None,
+                sync_project_asset_if_needed=_stub_upload,
             )
         )
     )
@@ -396,3 +402,140 @@ def test_timeline_gate_conflicts_for_empty_film_clip_plan_without_recording_appr
     assert excinfo.value.status_code == 409
     assert "no payable items" in str(excinfo.value.detail)
     assert recorded == []
+
+
+# --- durable spend records (live incident 2026-07-27) ------------------------
+#
+# frame_generation failed four times with SpendAuthorizationError on three
+# different plan hashes and rendered zero frames. The stage prices provisional
+# beat slots at approval time and then authors frames inside the same job, so
+# the plan hash always moves and the rebind voucher is the only thing that can
+# authorize the real plan. Every Retry minted an authorization with no voucher,
+# and nothing published either record to Storage.
+
+
+def _recording_route_client(
+    project_dir: Path, *, fail_on: str = "", none_on: str = "", uploader: object = ...
+) -> tuple[TestClient, list[str]]:
+    uploaded: list[str] = []
+
+    async def _upload(_project_dir: Path, rel: str | Path) -> dict[str, object] | None:
+        rel_text = str(rel)
+        if fail_on and fail_on in rel_text:
+            raise RuntimeError("storage unavailable")
+        if none_on and none_on in rel_text:
+            # Exactly what the production helper does on ANY upload error:
+            # it logs and returns None rather than raising.
+            return None
+        uploaded.append(rel_text)
+        return {"storage_object_path": rel_text}
+
+    app = FastAPI()
+    app.include_router(
+        create_media_spend_router(
+            MediaSpendRouteDependencies(
+                assert_project=lambda _project_id: project_dir,
+                current_actor_id=lambda: "00000000-0000-0000-0000-000000000001",
+                get_persistence_bundle=lambda _client: None,
+                get_http_client=lambda: None,
+                sync_project_asset_if_needed=(_upload if uploader is ... else uploader),
+            )
+        )
+    )
+    return TestClient(app), uploaded
+
+
+def _authorize_current_frames_plan(client: TestClient, project_dir: Path, key: str):
+    plan = client.get(
+        f"/api/projects/{project_dir.name}/media-spend-plans/frames"
+    ).json()["plan"]
+    return client.post(
+        f"/api/projects/{project_dir.name}/media-spend-authorizations",
+        headers={"Idempotency-Key": key},
+        json={
+            "stage": "frames",
+            "planHash": plan["planHash"],
+            "maxUsd": plan["estimatedMaxUsd"],
+        },
+    )
+
+
+def test_authorize_route_writes_a_rebindable_voucher(built_pipeline) -> None:
+    """Without this the plan-hash drift after frame authoring is unauthorizable."""
+    from pipeline.ensemble.spend import gate_approval_rel_path, load_gate_spend_approval
+
+    project_dir = built_pipeline.project_dir
+    client, _ = _recording_route_client(project_dir)
+
+    # `built_pipeline` is shared, and the gate-approval tests above may have
+    # left a voucher behind. Clear it so this asserts what THIS route wrote.
+    (project_dir / gate_approval_rel_path("frames")).unlink(missing_ok=True)
+    assert load_gate_spend_approval(project_dir, "frames") is None
+
+    assert _authorize_current_frames_plan(client, project_dir, "k1").status_code == 200
+
+    voucher = load_gate_spend_approval(project_dir, "frames")
+    assert voucher is not None
+    assert voucher["status"] == "authorized"
+    assert voucher["stage"] == "frames"
+    # Provenance says which surface recorded the consent.
+    assert voucher["gate"] == "media_spend_authorization"
+
+
+def test_authorize_route_publishes_both_spend_records(built_pipeline) -> None:
+    """Storage is the worker's only source of truth; local disk is ephemeral."""
+    project_dir = built_pipeline.project_dir
+    client, uploaded = _recording_route_client(project_dir)
+
+    assert _authorize_current_frames_plan(client, project_dir, "k2").status_code == 200
+
+    assert "reports/media_spend_gate_approvals/frames.json" in uploaded
+    assert any(
+        rel.startswith("reports/media_spend_authorizations/frames_") for rel in uploaded
+    )
+
+
+def test_authorize_route_fails_loudly_when_the_voucher_cannot_be_published(
+    built_pipeline,
+) -> None:
+    """A 200 with an unpublished voucher is the exact state that burned four
+    minutes of authoring per attempt before dying at the render."""
+    project_dir = built_pipeline.project_dir
+    client, _ = _recording_route_client(project_dir, fail_on="media_spend_gate_approvals")
+
+    response = _authorize_current_frames_plan(client, project_dir, "k3")
+
+    assert response.status_code == 503
+    assert "no provider call was started" in response.json()["detail"]
+
+
+def test_spend_records_are_essential_uploads() -> None:
+    """`reports/` is non-essential wholesale; spend control state must not be.
+
+    A swallowed voucher upload let sync_project_tree report success while the
+    paid stage was left unrenderable.
+    """
+    from persistence.assets.core import is_nonessential_sync_rel
+
+    assert not is_nonessential_sync_rel("reports/media_spend_gate_approvals/frames.json")
+    assert not is_nonessential_sync_rel(
+        "reports/media_spend_authorizations/frames_" + "a" * 64 + ".json"
+    )
+    # The rest of reports/ keeps its non-essential treatment.
+    assert is_nonessential_sync_rel("reports/agent_outputs/whatever.json")
+
+
+def test_authorize_route_503s_when_the_upload_returns_none(built_pipeline) -> None:
+    """The production uploader NEVER raises -- it logs and returns None.
+
+    Guarding only on an exception made the durability check dead code, so the
+    endpoint answered 200 while the voucher never reached Storage. That is the
+    precise state this PR exists to prevent.
+    """
+    project_dir = built_pipeline.project_dir
+    client, _ = _recording_route_client(project_dir, none_on="media_spend_gate_approvals")
+
+    response = _authorize_current_frames_plan(client, project_dir, "k4")
+
+    assert response.status_code == 503
+    assert "no provider call was started" in response.json()["detail"]

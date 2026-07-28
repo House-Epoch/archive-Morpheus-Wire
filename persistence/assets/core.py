@@ -414,9 +414,23 @@ _NONESSENTIAL_SYNC_REL_PREFIXES = (
     "logs/",
 )
 
+# Carved back OUT of the `reports/` sweep above. These are spend control-plane
+# state, not regenerable reports: the gate voucher is the durable record of the
+# operator's consent to spend money, and it is the ONLY input
+# `bind_spend_authorization_from_gate_approval` can rebind a drifted plan hash
+# against. Swallowing its upload failure let a tree sync report success while
+# the paid stage was left unrenderable -- the worker then burned several minutes
+# of authoring before dying on SpendAuthorizationError (live 2026-07-27).
+_ESSENTIAL_SYNC_REL_PREFIXES = (
+    "reports/media_spend_gate_approvals/",
+    "reports/media_spend_authorizations/",
+)
+
 
 def is_nonessential_sync_rel(rel_path: str | Path) -> bool:
     rel = _normalize_rel_path(rel_path)
+    if rel.startswith(_ESSENTIAL_SYNC_REL_PREFIXES):
+        return False
     return rel.startswith(_NONESSENTIAL_SYNC_REL_PREFIXES)
 
 

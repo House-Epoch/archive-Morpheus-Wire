@@ -123,6 +123,9 @@ def _client_for(
         record("spawn", (job_name, target_phase, kwargs))
         return {"id": job_name, "targetPhase": target_phase, "status": "queued"}
 
+    async def authorize_paid_stage_spend(_project_dir: Path, stage: str) -> None:
+        record("authorize_spend", stage)
+
     state = catchup_last_run if catchup_last_run is not None else {}
     app = FastAPI()
     app.include_router(
@@ -150,6 +153,7 @@ def _client_for(
                 failed_queue_job=failed_queue_job_lookup,
                 spawn_pipeline_phase_job=spawn_pipeline_phase_job,
                 pipeline_spawn_kwargs=lambda job_name, phase: {"display_name": f"{job_name}:{phase}"},
+                authorize_paid_stage_spend=authorize_paid_stage_spend,
             )
         )
     )
@@ -406,3 +410,42 @@ def test_local_retry_recovers_blocked_manifest_without_persistence(tmp_path: Pat
         "spawn",
         ("preproduction_build", 3, {"display_name": "preproduction_build:3"}),
     ) in calls
+
+
+def test_retry_of_a_paid_worker_records_spend_consent_before_spawning(tmp_path: Path) -> None:
+    """Retry IS the spend yes for a paid stage, and it must be recorded server-side.
+
+    It used to depend entirely on the Studio calling the media-spend endpoint
+    first -- frontend-only, so a direct API caller bypassed it, and that endpoint
+    wrote no rebindable voucher either. `frame_generation` then re-authored its
+    frames, moved the plan hash off everything authorized, and died on
+    SpendAuthorizationError. Live 2026-07-27: four attempts, zero frames.
+    """
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={"job_key": "frame_generation", "target_phase": 5},
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/frame_generation/retry")
+
+    assert response.status_code == 200
+    ordered = [name for name, _ in calls if name in {"authorize_spend", "spawn"}]
+    assert ordered == ["authorize_spend", "spawn"], ordered
+    assert ("authorize_spend", "frames") in calls
+
+
+def test_retry_of_an_unpaid_worker_records_no_spend(tmp_path: Path) -> None:
+    """Only the stages that actually buy provider output take a spend record."""
+    calls: list[tuple[str, Any]] = []
+    client = _client_for(
+        tmp_path / "project-a",
+        failed_job={"job_key": "atom_outline", "target_phase": 1},
+        calls=calls,
+    )
+
+    response = client.post("/api/projects/project-a/workers/atom_outline/retry")
+
+    assert response.status_code == 200
+    assert [name for name, _ in calls if name == "authorize_spend"] == []

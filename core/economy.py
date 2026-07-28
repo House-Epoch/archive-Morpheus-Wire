@@ -220,6 +220,9 @@ class EconomyPreflightResult:
     hold_id: str | None
     balance_credits: float
     audit_only: bool
+    # The buffered/floored hold the preflight compares the balance against.
+    # Defaults to 0 so existing constructions stay valid.
+    required_hold_credits: float = 0.0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -235,6 +238,11 @@ class EconomyPreflightResult:
             else 0,
             "hold_id": self.hold_id,
             "balance_credits": int(self.balance_credits),
+            # What the gate ACTUALLY compares the balance against: the estimate
+            # plus the buffer, floored by the per-phase minimum. Quoting the
+            # unbuffered estimate as the shortfall told a blocked user to top up
+            # less than the gate requires, so the next attempt blocked again.
+            "required_hold_credits": int(self.required_hold_credits),
             "audit_only": self.audit_only,
         }
 
@@ -374,7 +382,7 @@ async def economy_preflight_gate(
             hold_id=None,
             balance_credits=balance,
             audit_only=False,
-        )
+            required_hold_credits=hold_amount,)
 
     hold_id: str | None = None
     if hold_amount > 0:
