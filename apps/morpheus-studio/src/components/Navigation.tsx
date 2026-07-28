@@ -31,7 +31,7 @@ import {
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
 
-function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline'> | null {
+function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'> | null {
   if (status === 'skeleton_review') {
     return 'skeleton';
   }
@@ -49,6 +49,15 @@ function getContinueGate(status?: string | null): Extract<WorkflowGate, 'skeleto
   }
   if (status === 'timeline_review') {
     return 'timeline';
+  }
+  // Fifth and final human rung. The backend emits `video_review`
+  // (workspace_progress_v5.ensemble_phase_status) and the display layer has
+  // always handled the 'video' gate -- WorkflowGate includes it and
+  // continueButtonLabelForGate returns 'Approve' for it -- but this mapping
+  // was never added, so the Approve button stayed permanently disabled and a
+  // finished project could not be approved into export.
+  if (status === 'video_review') {
+    return 'video';
   }
   return null;
 }

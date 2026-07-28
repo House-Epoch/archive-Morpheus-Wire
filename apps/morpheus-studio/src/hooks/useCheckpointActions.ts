@@ -32,7 +32,9 @@ export function useCheckpointActions(
             ? 'script'
             : currentProject?.status === 'timeline_review'
               ? 'timeline'
-              : null;
+              : currentProject?.status === 'video_review'
+                ? 'video'
+                : null;
 
   const activeCheckpoint = useMemo(
     () =>

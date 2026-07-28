@@ -401,8 +401,21 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
                 "cancel_prior_worker_name",
                 "cancel_prior_updated_at",
                 "cancel_wedged_age_seconds",
+                # Circuit-breaker quarantine. This is THE operator reset, so it
+                # has to clear the breaker too. Left in place, the breaker rode
+                # through clear-failure -- persistence preserves it across a
+                # requeue via _PIPELINE_PAYLOAD_PRESERVE_KEYS, and the worker
+                # re-reads it at claim time and re-quarantines before spawning
+                # the subprocess. A quarantined job was therefore permanently
+                # unrecoverable through the UI: clear-failure + retry looked
+                # like it worked and the row died again in under a second.
+                "circuit_breaker",
             }
         }
+        prior_breaker = payload.get("circuit_breaker")
+        if isinstance(prior_breaker, dict) and prior_breaker:
+            # Keep the quarantine forensics; just stop them from gating the run.
+            cleared_payload["prior_circuit_breaker"] = prior_breaker
         if prior_failure_cause:
             cleared_payload["prior_failure_cause"] = prior_failure_cause
         cleared_payload["failure_cleared_at"] = datetime.now(timezone.utc).isoformat()
