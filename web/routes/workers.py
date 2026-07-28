@@ -12,6 +12,50 @@ from fastapi import APIRouter, HTTPException, Request
 from web.sidecar_worker_payloads import WORKER_HEALTH_TABLE, positive_int_env
 
 
+# Payload keys /clear-failure deliberately removes. These are ALSO passed to
+# `update_pipeline_job(payload_drop_keys=...)`: most of them live in the
+# persistence preserve list, and that pass re-fills any key merely ABSENT from
+# the written payload. Dropping them from the dict alone was therefore a no-op
+# -- the row came back with `circuit_breaker`, `dead_lettered` and
+# `failure_cause` intact, which is why clear-failure never actually cleared
+# anything and a quarantined job stayed unrecoverable through the UI.
+_CLEAR_FAILURE_DROP_KEYS: frozenset[str] = frozenset(
+    {
+        "dead_lettered",
+        "dead_lettered_at",
+        "dead_lettered_by",
+        "failure_cause",
+        "attempt_count",
+        "last_claim_at",
+        # Drop build-revision pins so a web-service retry after a worker
+        # redeploy is claimable. Web stamps RAILWAY_DEPLOYMENT_ID (or git sha);
+        # worker may have a different concrete revision and would otherwise
+        # claim->release-stale in a loop.
+        "dispatch_revision",
+        "dispatchRevision",
+        "required_worker_revision",
+        "stale_worker_revision",
+        "stale_revision_released_at",
+        # Cancel bookkeeping. Left in place, a cleared row keeps rendering as
+        # "Paused by user" and the next run inherits a cancel marker it never
+        # asked for.
+        "cancelRequested",
+        "cancelled_at",
+        "cancelled_by",
+        "cancel_finalized_at",
+        "cancel_finalized_by",
+        "cancel_finalized_reason",
+        "cancel_prior_worker_name",
+        "cancel_prior_updated_at",
+        "cancel_wedged_age_seconds",
+        # Circuit-breaker quarantine. This is THE operator reset, so it has to
+        # clear the breaker too -- the worker re-reads it at claim time and
+        # re-quarantines before spawning the subprocess.
+        "circuit_breaker",
+    }
+)
+
+
 _BLOCKED_PHASE_RETRY_TARGETS: dict[int, tuple[str, int]] = {
     1: ("atom_outline", 1),
     2: ("preproduction_build", 3),
@@ -199,6 +243,13 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             active_phase=int(row.get("active_phase") or 0) or None,
             target_phase=int(row.get("target_phase") or 0) or None,
             payload=payload,
+            # Declare the removal. `circuit_breaker` is in the persistence
+            # preserve list, and that pass re-fills any key merely ABSENT from
+            # the payload -- so without this the breaker is merged straight
+            # back in and the next claim re-quarantines. Measured live
+            # 2026-07-28: retry on the deploy carrying this fix still died in
+            # 0.46s with the breaker intact and no `prior_circuit_breaker`.
+            payload_drop_keys=frozenset({"circuit_breaker"}),
         )
         return True
 
@@ -417,47 +468,7 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
         prior_failure_cause = str(payload.get("failure_cause") or "").strip() or None
         prior_attempt_count = int(payload.get("attempt_count") or row.get("attempt_count") or 0)
         cleared_payload = {
-            key: value
-            for key, value in payload.items()
-            if key
-            not in {
-                "dead_lettered",
-                "dead_lettered_at",
-                "dead_lettered_by",
-                "failure_cause",
-                "attempt_count",
-                "last_claim_at",
-                # Drop build-revision pins so a web-service retry after a
-                # worker redeploy is claimable. Web stamps RAILWAY_DEPLOYMENT_ID
-                # (or git sha); worker may have a different concrete revision
-                # and would otherwise claim→release-stale in a loop.
-                "dispatch_revision",
-                "dispatchRevision",
-                "required_worker_revision",
-                "stale_worker_revision",
-                "stale_revision_released_at",
-                # Cancel bookkeeping. Left in place, a cleared row keeps
-                # rendering as "Paused by user" and the next run inherits a
-                # cancel marker it never asked for.
-                "cancelRequested",
-                "cancelled_at",
-                "cancelled_by",
-                "cancel_finalized_at",
-                "cancel_finalized_by",
-                "cancel_finalized_reason",
-                "cancel_prior_worker_name",
-                "cancel_prior_updated_at",
-                "cancel_wedged_age_seconds",
-                # Circuit-breaker quarantine. This is THE operator reset, so it
-                # has to clear the breaker too. Left in place, the breaker rode
-                # through clear-failure -- persistence preserves it across a
-                # requeue via _PIPELINE_PAYLOAD_PRESERVE_KEYS, and the worker
-                # re-reads it at claim time and re-quarantines before spawning
-                # the subprocess. A quarantined job was therefore permanently
-                # unrecoverable through the UI: clear-failure + retry looked
-                # like it worked and the row died again in under a second.
-                "circuit_breaker",
-            }
+            key: value for key, value in payload.items() if key not in _CLEAR_FAILURE_DROP_KEYS
         }
         prior_breaker = payload.get("circuit_breaker")
         if isinstance(prior_breaker, dict) and prior_breaker:
@@ -494,6 +505,9 @@ def create_worker_router(deps: WorkerRouteDependencies) -> APIRouter:
             owner_email=clear_owner.get("email") or None,
             attempt_count=0,
             next_eligible_at=None,
+            # Without this the preserve pass re-adds every key the dict
+            # comprehension above just removed, and clear-failure clears nothing.
+            payload_drop_keys=_CLEAR_FAILURE_DROP_KEYS,
         )
 
         try:

@@ -294,8 +294,22 @@ class PipelineJobs(GraphSnapshots):
         owner_email: str | None = None,
         attempt_count: int | None = None,
         next_eligible_at: str | None | _Unset = _UNSET,
+        payload_drop_keys: frozenset[str] | None = None,
     ) -> dict[str, Any]:
+        """Write a job row.
+
+        ``payload_drop_keys`` names payload keys the caller has DELIBERATELY
+        removed. Without it, an operator reset is silently undone: the
+        preserve pass below re-fills any key that is merely *absent* from
+        ``payload`` (see `_preserve_pipeline_payload_metadata`, which skips a
+        key only when it is already present), so /clear-failure and /retry
+        both handed back a payload that still carried `circuit_breaker`,
+        `dead_lettered` and `failure_cause`. Live on 2026-07-28: a retry on
+        the deploy carrying both fixes still re-quarantined in 0.46s because
+        the breaker was merged straight back in.
+        """
         payload_out: dict[str, Any] = dict(payload or {})
+        drop_keys = frozenset(payload_drop_keys or frozenset())
         write_payload = payload is not None or status == "queued"
         if status == "queued":
             for key in _PIPELINE_QUEUED_CLEARED_KEYS:
@@ -317,7 +331,7 @@ class PipelineJobs(GraphSnapshots):
             _preserve_pipeline_payload_metadata(
                 existing_payload,
                 payload_out,
-                skip_keys=_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS,
+                skip_keys=_PIPELINE_QUEUED_PRESERVE_SKIP_KEYS | drop_keys,
             )
             if clear_revision_pin:
                 for key in _PIPELINE_DISPATCH_REVISION_KEYS:
@@ -331,7 +345,9 @@ class PipelineJobs(GraphSnapshots):
         elif payload is not None:
             existing_payload = await self._read_pipeline_job_payload(project_id, job_key)
             if isinstance(existing_payload, dict):
-                _preserve_pipeline_payload_metadata(existing_payload, payload_out)
+                _preserve_pipeline_payload_metadata(
+                    existing_payload, payload_out, skip_keys=drop_keys
+                )
             else:
                 # Same guard as update_pipeline_job_if_owned. The marker is a
                 # control signal for this writer, never row data, and
@@ -341,6 +357,13 @@ class PipelineJobs(GraphSnapshots):
                 # error and returns None -- the marker would otherwise be
                 # written straight into the payload JSONB.
                 payload_out.pop(_CLEAR_DISPATCH_REVISION_METADATA_KEY, None)
+
+        # Final word on a deliberate removal. The skip_keys above stop the
+        # preserve pass re-adding them; this stops any other branch (or a
+        # future one) sneaking them back. An operator clear must be the last
+        # writer of these keys.
+        for key in drop_keys:
+            payload_out.pop(key, None)
 
         row = {
             "project_id": project_id,

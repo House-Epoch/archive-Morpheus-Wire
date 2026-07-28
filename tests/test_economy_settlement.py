@@ -287,6 +287,99 @@ def _run_settle(monkeypatch, persistence):
     return asyncio.run(economy_settlement.settle_job("hold-1", f"{PROJECT}:{JOB_KEY}"))
 
 
+def test_settle_lost_flip_leaves_the_wallet_untouched(monkeypatch):
+    """The status flip is the lock: losing it must skip refund AND overage.
+
+    Production 2026-07-28: every settle/release upsert failed a NOT NULL
+    constraint (partial INSERT half of the upsert), the error was swallowed to
+    a warning, and refunds landed while holds stayed 'held' -- 101 rows /
+    1318 credits stuck, and any repeat settlement would have refunded again.
+    Settlement now flips the hold first via a status='held'-filtered PATCH and
+    only the caller that wins the flip touches the wallet.
+    """
+
+    class LostFlipPersistence(FakeSettlementPersistence):
+        async def settle_hold(self, hold_id, *, actual_cost_usd, settled_credits):
+            return []  # another actor already transitioned the hold
+
+    persistence = LostFlipPersistence(hold_credits=23, actual_cost=0.65, loss_cost=0.0)
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result is None
+    assert persistence.credits == []
+    assert persistence.debits == []
+
+
+def test_settle_failed_flip_leaves_the_wallet_untouched(monkeypatch):
+    """A raising status write must not be treated as settled."""
+
+    class BrokenFlipPersistence(FakeSettlementPersistence):
+        async def settle_hold(self, hold_id, *, actual_cost_usd, settled_credits):
+            raise RuntimeError("constraint violation")
+
+    persistence = BrokenFlipPersistence(hold_credits=23, actual_cost=0.65, loss_cost=0.0)
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result is None
+    assert persistence.credits == []
+    assert persistence.debits == []
+
+
+def test_release_lost_flip_skips_the_refund(monkeypatch):
+    """release_hold: same exactly-once contract as settle_job."""
+    from core import economy_settlement
+
+    class LostFlipPersistence(FakeSettlementPersistence):
+        async def release_hold(self, hold_id):
+            return []
+
+    persistence = LostFlipPersistence(hold_credits=9, actual_cost=0.0, loss_cost=0.0)
+    monkeypatch.setenv("MORPHEUSWIRE_ECONOMY_ENABLED", "true")
+    monkeypatch.setattr(economy_settlement, "get_economy_persistence", lambda: persistence)
+
+    result = asyncio.run(
+        economy_settlement.release_hold("hold-1", f"{PROJECT}:{JOB_KEY}")
+    )
+
+    assert result is None
+    assert persistence.credits == []
+
+
+def test_hold_transitions_are_filtered_patches_not_upserts():
+    """settle_hold/release_hold must PATCH on id+status=held, never upsert.
+
+    An upsert's INSERT half must satisfy every NOT NULL column; the partial
+    payload cannot, so the old writer failed 100% of the time (23502) and no
+    hold ever left 'held'. The held filter is also the optimistic lock the
+    settlement helpers rely on.
+    """
+    from persistence.economy import Economy
+
+    calls: list[dict] = []
+
+    class StubEconomy(Economy):
+        def __init__(self):  # bypass client construction
+            pass
+
+        async def update_rows(self, table, *args, payload=None, filters=None):
+            calls.append({"table": table, "payload": payload, "filters": filters})
+            return [{"id": "hold-1"}]
+
+        async def upsert_rows(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("hold transitions must not use upsert_rows")
+
+    econ = StubEconomy()
+    asyncio.run(econ.settle_hold("hold-1", actual_cost_usd=0.5, settled_credits=9))
+    asyncio.run(econ.release_hold("hold-1"))
+
+    assert len(calls) == 2
+    for call in calls:
+        assert call["filters"]["id"] == "eq.hold-1"
+        assert call["filters"]["status"] == "eq.held"
+    assert calls[0]["payload"]["status"] == "settled"
+    assert calls[1]["payload"]["status"] == "released"
+
+
 def test_settle_refunds_excess_without_marker_debit(monkeypatch):
     # Actual cost $0.65 → 19 credits billed at the financial-model ratio
     # (ceil(0.65 * 1.75 / 0.06), core/financials.job_credits_billed). Credit
