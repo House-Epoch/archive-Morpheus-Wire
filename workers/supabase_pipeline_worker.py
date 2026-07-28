@@ -4381,6 +4381,32 @@ async def _run_claimed_job_body(
                 project_id=project_id,
                 job_key=job_key,
             )
+        # Refund the hold. This `return` sits ABOVE both settlement paths (the
+        # success settle_job and the failure release_hold further down), so a
+        # quarantined job used to leave its hold at 'held' forever. A job
+        # refused at claim time never spawned the subprocess and bought nothing
+        # from any provider, so the whole hold is owed back.
+        #
+        # Live on 2026-07-28: interknotted frame_generation accumulated 16 held
+        # rows / 226 credits this way -- every retry placed a fresh 9-credit
+        # hold and was quarantined 0.6s later without running.
+        _quarantine_hold_id = str(
+            (job.get("payload") or {}).get("economy_hold_id") or ""
+        ).strip() if isinstance(job.get("payload"), dict) else ""
+        if _quarantine_hold_id:
+            try:
+                from core.economy_settlement import release_hold as _economy_release_hold
+
+                await _economy_release_hold(
+                    _quarantine_hold_id, f"{project_id}:{job_key}"
+                )
+            except Exception as _econ_exc:
+                # WARNING, not debug: this is the refund path. A silent failure
+                # here means the user paid for a job that never ran.
+                LOGGER.warning(
+                    "economy_release_hold_failed hold=%s project=%s job=%s err=%s",
+                    _quarantine_hold_id, project_id, job_key, _econ_exc, exc_info=True,
+                )
         return
 
     # Admin Console: open an overarching usage_job for this pipeline run so
