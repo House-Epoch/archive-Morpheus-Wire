@@ -871,12 +871,26 @@ async def cancel_and_drain_project_jobs(
     }
 
 
+PROJECT_AUDIT_TABLE = "morpheuswire_project_audit_log"
+
+
+def _request_audit_meta(request: Any) -> dict[str, str]:
+    """Best-effort actor metadata from a FastAPI Request (tests pass stubs)."""
+    headers = getattr(request, "headers", None)
+    client = getattr(request, "client", None)
+    return {
+        "user_agent": str(headers.get("user-agent") or "")[:300] if headers else "",
+        "client_ip": str(getattr(client, "host", "") or "") if client else "",
+    }
+
+
 async def cascade_delete_project_state(
     owner_user_id: str,
     project_id: str,
     project_dir: Path | None,
     *,
     deps: GatewayBridgeProjectDependencies,
+    audit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Wipe project state across jobs, storage, local disk, and SQL rows."""
     result: dict[str, Any] = {
@@ -889,6 +903,41 @@ async def cascade_delete_project_state(
         "backend_stopped": False,
         "user_projects_deleted": False,
     }
+
+    # Tombstone BEFORE any destruction, and abort if it cannot be written.
+    # A deletion with no durable record is how interknotted_trailer_* and
+    # _v2_* vanished live 2026-07-28/29 with nothing but a rotated log line
+    # to show for it. gateway_log rotates; this row does not. Blocking is
+    # deliberate: an unauditable delete does not run.
+    audit = audit or {}
+    try:
+        await deps.supabase_rest_write(
+            "POST",
+            PROJECT_AUDIT_TABLE,
+            body={
+                "action": "project_deleted",
+                "project_id": project_id,
+                "project_name": str(audit.get("project_name") or ""),
+                "actor_user_id": str(audit.get("actor_user_id") or owner_user_id or ""),
+                "actor_email": str(audit.get("actor_email") or ""),
+                "source": str(audit.get("source") or "unspecified"),
+                "user_agent": str(audit.get("user_agent") or ""),
+                "client_ip": str(audit.get("client_ip") or ""),
+            },
+            prefer="return=minimal",
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.ERROR,
+            "project_delete_audit_failed",
+            owner_user_id=owner_user_id,
+            project_id=project_id,
+            error=str(exc)[:300],
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Deletion aborted: the audit record could not be written.",
+        ) from exc
 
     result["jobs_cancelled"] = await cancel_and_drain_project_jobs(project_id, deps=deps)
 
@@ -1037,9 +1086,31 @@ async def bridge_delete_project(
         if not await _project_is_unowned_by_others(owner_user_id, project_id, deps=deps):
             raise HTTPException(status_code=404, detail="Project not found.")
         project_dir = None
+    project_name = ""
+    try:
+        rows = await deps.supabase_rest_select(
+            "user_projects",
+            {"select": "name", "id": f"eq.{project_id}", "limit": "1"},
+        )
+        if rows:
+            project_name = str(rows[0].get("name") or "")
+    except Exception:
+        pass
     return {
         "deleted": project_id,
-        **await cascade_delete_project_state(owner_user_id, project_id, project_dir, deps=deps),
+        **await cascade_delete_project_state(
+            owner_user_id,
+            project_id,
+            project_dir,
+            deps=deps,
+            audit={
+                "actor_user_id": owner_user_id,
+                "actor_email": str(user.get("email") or ""),
+                "project_name": project_name,
+                "source": "bridge_delete",
+                **_request_audit_meta(request),
+            },
+        ),
     }
 
 
@@ -1142,6 +1213,12 @@ async def bridge_cleanup_orphan_projects(
             project_id=pid,
             project_dir=None,
             deps=deps,
+            audit={
+                "actor_user_id": str(user.get("id") or ""),
+                "actor_email": email,
+                "source": "orphan_sweep",
+                **_request_audit_meta(request),
+            },
         )
         report.append(cleared)
     return {"orphan_count": len(orphan_ids), "cleared": report}

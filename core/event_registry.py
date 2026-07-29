@@ -202,6 +202,7 @@ KNOWN_EVENT_NAMES_LIST: tuple[str, ...] = (
     "prediction_failure",
     "profile_update_returned_no_rows",
     "project_access_cloud_lookup_failed",
+    "project_delete_audit_failed",
     "project_deleted",
     "project_file_sync_then_sign_failed",
     "project_script_failed",

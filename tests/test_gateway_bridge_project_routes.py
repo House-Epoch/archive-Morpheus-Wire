@@ -690,6 +690,70 @@ def test_cascade_delete_project_state_skips_user_row_delete_without_owner(tmp_pa
     assert "deleted_user_rows" not in calls
 
 
+def test_cascade_delete_writes_audit_tombstone_before_destruction(tmp_path: Path) -> None:
+    """Every deletion leaves a durable audit row, written before anything dies.
+
+    Live 2026-07-28/29: two projects were fully cascaded and only a rotated
+    gateway log line recorded it — nobody could answer "who deleted this".
+    """
+    calls: dict[str, Any] = {}
+    deps = _deps(tmp_path, calls)
+
+    asyncio.run(
+        gateway_bridge_projects.cascade_delete_project_state(
+            "owner_1",
+            "project_1",
+            None,
+            deps=deps,
+            audit={
+                "actor_user_id": "owner_1",
+                "actor_email": "owner@example.com",
+                "source": "bridge_delete",
+                "user_agent": "test-agent",
+            },
+        )
+    )
+
+    writes = calls["writes"]
+    first_args, first_kwargs = writes[0]
+    assert first_args[0] == "POST"
+    assert first_args[1] == gateway_bridge_projects.PROJECT_AUDIT_TABLE
+    body = first_kwargs["body"]
+    assert body["action"] == "project_deleted"
+    assert body["project_id"] == "project_1"
+    assert body["actor_email"] == "owner@example.com"
+    assert body["source"] == "bridge_delete"
+    assert body["user_agent"] == "test-agent"
+
+
+def test_cascade_delete_aborts_when_audit_write_fails(tmp_path: Path) -> None:
+    """An unauditable delete must not run: no backend stop, no row deletes."""
+    calls: dict[str, Any] = {}
+
+    async def failing_rest_write(method, table, **kwargs):
+        if table == gateway_bridge_projects.PROJECT_AUDIT_TABLE:
+            raise RuntimeError("audit table unavailable")
+        calls.setdefault("writes", []).append(((method, table), kwargs))
+        return []
+
+    deps = _deps(tmp_path, calls, supabase_rest_write=failing_rest_write)
+
+    with pytest.raises(HTTPException) as excinfo:
+        asyncio.run(
+            gateway_bridge_projects.cascade_delete_project_state(
+                "owner_1",
+                "project_1",
+                None,
+                deps=deps,
+            )
+        )
+
+    assert excinfo.value.status_code == 503
+    assert "runtime_stops" not in calls
+    assert "deleted_user_rows" not in calls
+    assert not calls.get("writes")
+
+
 def test_summary_checkpoint_patch_never_regresses_workflow_checkpoint() -> None:
     """A cold-pod local derivation (multi-pod deploy: worker ran the phases,
     this web pod only holds intake files) must not stomp the reconciled
