@@ -2776,12 +2776,14 @@ async def _cascade_delete_project_state(
     owner_user_id: str,
     project_id: str,
     project_dir: Path | None,
+    audit: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     return await _gateway_bridge_projects.cascade_delete_project_state(
         owner_user_id,
         project_id,
         project_dir,
         deps=_gateway_bridge_project_dependencies(),
+        audit=audit,
     )
 
 
