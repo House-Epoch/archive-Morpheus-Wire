@@ -583,7 +583,6 @@ class EnsembleMediaRuntime:
                 ensure_project_cover_art,
                 generate_project_cover_art,
                 project_cover_generation_status,
-                project_cover_is_valid,
                 run_project_cover_subprocess,
             )
         except Exception:
@@ -637,20 +636,15 @@ class EnsembleMediaRuntime:
         )
         existing = project_cover_generation_status(self.project_dir)
         force_refresh = existing in PROJECT_COVER_REFRESHABLE_STATUSES
-        if project_cover_is_valid(self.project_dir) and not force_refresh:
-            ensure_project_cover_art(
-                self.project_dir,
-                dry_run=False,
-                reason="reference_build_complete",
-                context=context,
-            )
-            return
         try:
             generate_project_cover_art(
                 self.project_dir,
                 dry_run=False,
                 context=context,
-                force_reference_refresh=force_refresh,
+                # The cover may have been generated before the reference
+                # renderer finished. The cover module compares its recorded
+                # inputs with the now-available assets and refreshes once.
+                force_reference_refresh=True,
                 force_regenerate=force_refresh,
             )
         except Exception:
