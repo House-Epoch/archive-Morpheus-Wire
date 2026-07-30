@@ -15,6 +15,7 @@ export type PollingAction =
   | 'generating_script'
   | 'generating_frames'
   | 'generating_video'
+  | 'generating_export'
   | 'review'
   | 'user_action_burst'
   | 'hidden';
@@ -30,6 +31,7 @@ export const DEFAULT_POLLING_STRATEGY: Required<PollingStrategy> = {
   generating_script: 4_000,
   generating_frames: 3_000,
   generating_video: 6_000,
+  generating_export: 6_000,
   review: 30_000,
   user_action_burst: 1_500,
   hidden: 60_000,

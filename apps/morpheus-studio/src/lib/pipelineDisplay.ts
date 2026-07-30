@@ -47,6 +47,7 @@ export const PIPELINE_WORKER_NAMES = {
   scriptAuthoring: 'Script Authoring',
   frameGeneration: 'Story Atom Frame Images',
   videoGeneration: 'Film Render',
+  exportAssembly: 'Deliverable Assembly',
 } as const;
 
 /**

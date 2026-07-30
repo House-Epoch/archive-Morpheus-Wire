@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 import json
 
@@ -140,3 +141,59 @@ def test_phase_4_artifact_heal_promotes_stale_manifest(tmp_path, monkeypatch) ->
     persisted = json.loads((tmp_path / "project_manifest.json").read_text(encoding="utf-8"))
     assert persisted["phases"]["phase_4"]["status"] == "complete"
     assert persisted["phases"]["phase_5"]["status"] == "ready"
+
+
+def test_video_approval_enqueues_export_immediately(tmp_path, monkeypatch) -> None:
+    project_id = "project-test"
+    state = {"approvals": {"timelineApprovedAt": "2026-07-30T00:00:00+00:00"}}
+    spawned: list[tuple[str, int, dict]] = []
+
+    async def sync_checkpoint(*_args, **_kwargs) -> None:
+        return None
+
+    async def spawn(job_name: str, target_phase: int, **kwargs) -> None:
+        spawned.append((job_name, target_phase, kwargs))
+
+    async def snapshot(_project_id: str) -> dict:
+        return {"id": project_id}
+
+    monkeypatch.setattr(server, "PROJECT_DIR", tmp_path)
+    monkeypatch.setattr(server, "_assert_project", lambda _project_id: tmp_path)
+    monkeypatch.setattr(server, "_workspace_state", lambda: state)
+    monkeypatch.setattr(server, "load_json", lambda _path, fallback: {})
+    monkeypatch.setattr(server, "uses_ensemble_engine", lambda _onboarding: True)
+    monkeypatch.setattr(
+        "web.workspace_graph_v5.load_graph_v5",
+        lambda _project_dir: {"schema_version": 5},
+    )
+    monkeypatch.setattr(
+        "web.workspace_progress_v5.ensemble_deliverable_rendered",
+        lambda _graph, _onboarding: True,
+    )
+    monkeypatch.setattr(
+        server,
+        "_apply_gate_approval",
+        lambda _state, _gate: {
+            **_state["approvals"],
+            "videoApprovedAt": "2026-07-30T00:01:00+00:00",
+        },
+    )
+    monkeypatch.setattr(server, "_sync_checkpoint_state_to_supabase", sync_checkpoint)
+    monkeypatch.setattr(server, "_spawn_pipeline_phase_job", spawn)
+    monkeypatch.setattr(
+        server,
+        "_pipeline_spawn_kwargs",
+        lambda _job_name, _target_phase: {},
+    )
+    monkeypatch.setattr(server, "_workspace_snapshot_async", snapshot)
+
+    result = asyncio.run(server._continue_workflow_gate(project_id, "video"))
+
+    assert result == {"id": project_id}
+    assert spawned == [
+        (
+            "export",
+            7,
+            {},
+        )
+    ]

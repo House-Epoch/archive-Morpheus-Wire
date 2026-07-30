@@ -382,6 +382,15 @@ def project_graph_v5_for_workspace(
         for item in graph.get("scenes") or []
         if isinstance(item, dict) and item.get("scene_id")
     }
+    video_clip_by_frame: dict[str, dict[str, Any]] = {}
+    for clip in graph.get("video_clips") or []:
+        if not isinstance(clip, dict):
+            continue
+        hero_frame_id = str(clip.get("hero_frame_id") or "").strip()
+        artifact_id = str(clip.get("video_artifact_id") or "").strip()
+        if not hero_frame_id or not artifact_id or clip.get("status") != "complete":
+            continue
+        video_clip_by_frame.setdefault(hero_frame_id, clip)
 
     def frame_item(item: dict[str, Any]) -> dict[str, Any]:
         beat_id = str(item.get("beat_id") or "")
@@ -464,6 +473,8 @@ def project_graph_v5_for_workspace(
             or camera.get("role")
             or ""
         )
+        rendered_clip = video_clip_by_frame.get(str(item.get("frame_id") or ""), {})
+        video_artifact_id = str(rendered_clip.get("video_artifact_id") or "").strip()
         return {
             **item,
             "parent_beat_id": beat_id,
@@ -497,6 +508,12 @@ def project_graph_v5_for_workspace(
             "storage_object_path": item.get("image_artifact_id")
             or item.get("storage_object_path")
             or "",
+            # Film clips are first-class graph-v5 nodes rather than fields on
+            # FrameNode. Join the completed clip back to its hero frame so the
+            # workspace timeline can render video on a cold web replica using
+            # the durable Storage pointer.
+            "video_path": video_artifact_id,
+            "video_storage_object_path": video_artifact_id,
         }
 
     projected = {

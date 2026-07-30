@@ -7334,6 +7334,18 @@ button.nav-project-spend:hover {
   font-size: 10px;
   color: var(--text-muted);
 }
+.directory-recent-list-meta.is-error,
+.directory-feature-health.is-error {
+  color: #ff8f8f;
+}
+.directory-recent-list-meta.is-paused,
+.directory-feature-health.is-paused {
+  color: #ffc36b;
+}
+.directory-recent-list-meta.is-waiting,
+.directory-feature-health.is-waiting {
+  color: #ffe28a;
+}
 .directory-recent-list-dot {
   width: 9px;
   height: 9px;
@@ -7936,6 +7948,41 @@ button.nav-project-spend:hover {
   box-shadow:
     0 0 0 2px rgba(6, 11, 18, 0.42),
     0 6px 12px rgba(0, 0, 0, 0.34);
+}
+
+.directory-project-card-health {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 3;
+  max-width: calc(100% - 40px);
+  padding: 5px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  background: rgba(6, 11, 18, 0.82);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.directory-project-card-health.is-error {
+  border-color: rgba(255, 105, 105, 0.58);
+  color: #ffb0b0;
+}
+
+.directory-project-card-health.is-paused {
+  border-color: rgba(255, 179, 71, 0.55);
+  color: #ffd18d;
+}
+
+.directory-project-card-health.is-waiting {
+  border-color: rgba(255, 220, 108, 0.48);
+  color: #ffe28a;
 }
 
 .directory-project-card-image,

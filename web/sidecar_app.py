@@ -2608,6 +2608,14 @@ async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
                 raise HTTPException(status_code=409, detail=readiness_error)
         approvals = _apply_gate_approval(state, gate)
         await _sync_checkpoint_state_to_supabase(project_id, approvals, current_gate=None)
+        # The video gate's spec continuation is export. Enqueue it in the
+        # approval request itself so progress does not depend on a later
+        # workspace GET happening to run the catch-up router.
+        await _spawn_pipeline_phase_job(
+            "export",
+            7,
+            **_pipeline_spawn_kwargs("export", 7),
+        )
     else:
         _approval_key(gate)
 

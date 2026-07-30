@@ -43,6 +43,15 @@ export interface ComicPage {
 
 export type GenerationMode = 'guided' | 'assisted' | 'open';
 
+export interface ProjectPipelineJobSummary {
+  key: string;
+  status: string;
+  progress: number;
+  message?: string | null;
+  cancelRequested?: boolean;
+  updatedAt?: Date | null;
+}
+
 export type MediaView = 'prompt' | 'image' | 'video';
 
 export type VisualReferenceType = '' | 'cast' | 'location' | 'prop' | 'aesthetic';
@@ -91,6 +100,7 @@ export interface Project {
   beatBudget: BeatBudget;
   generationMode: GenerationMode;
   progress: number;
+  pipelineJob?: ProjectPipelineJobSummary | null;
   coverImageUrl?: string | null;
   coverSummary?: string | null;
 }

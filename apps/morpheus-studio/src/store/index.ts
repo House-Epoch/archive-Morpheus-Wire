@@ -341,6 +341,8 @@ function checkpointGateForStatus(status?: ProjectStatus | null): CheckpointGate 
       return 'script';
     case 'timeline_review':
       return 'timeline';
+    case 'video_review':
+      return 'video';
     default:
       return null;
   }

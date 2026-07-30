@@ -131,9 +131,13 @@ export function AgentChat() {
     if (!currentProject) {
       return;
     }
-    void API.chat.setFocus(currentProject.id, focusedItem).catch((error) => {
-      console.error('Failed to sync chat focus:', error);
+    const controller = new AbortController();
+    void API.chat.setFocus(currentProject.id, focusedItem, controller.signal).catch((error) => {
+      if (!controller.signal.aborted) {
+        console.error('Failed to sync chat focus:', error);
+      }
     });
+    return () => controller.abort();
   }, [currentProject, focusedItem]);
 
   // Hydrate the conversation list whenever the project changes. The

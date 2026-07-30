@@ -40,6 +40,7 @@ function derivePollingAction(
 
   const REVIEW_SET = new Set<string>([
     'skeleton_review', 'entity_review', 'reference_review', 'script_review', 'timeline_review',
+    'video_review',
   ]);
   if (REVIEW_SET.has(projectStatus)) return 'review';
 
@@ -50,6 +51,7 @@ function derivePollingAction(
       case 'generating_script': return 'generating_script';
       case 'generating_frames': return 'generating_frames';
       case 'generating_video': return 'generating_video';
+      case 'generating_export': return 'generating_export';
     }
   }
 
@@ -69,6 +71,8 @@ const PROJECT_STATUSES: readonly ProjectStatus[] = [
   'generating_frames',
   'timeline_review',
   'generating_video',
+  'video_review',
+  'generating_export',
   'complete',
 ] as const;
 
@@ -78,6 +82,7 @@ const REVIEW_STATUSES = new Set<ProjectStatus>([
   'reference_review',
   'script_review',
   'timeline_review',
+  'video_review',
 ]);
 
 function isProjectNotFoundError(error: unknown): boolean {
@@ -117,7 +122,7 @@ export function ProjectWorkspace() {
       worker.status === 'idle' ||
       worker.status === 'error',
   );
-  const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_script', 'generating_frames', 'generating_video'].includes(
+  const isGeneratingStatus = ['generating_assets', 'generating_references', 'generating_script', 'generating_frames', 'generating_video', 'generating_export'].includes(
     projectStatus ?? '',
   );
   const isActiveGeneration =
@@ -165,7 +170,7 @@ export function ProjectWorkspace() {
       injectedCheckpointKeysRef.current.delete(`${projectId}:${previous}`);
     }
     const checkpointByStatus: Partial<Record<ProjectStatus, {
-      gate: Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline'>;
+      gate: Extract<WorkflowGate, 'skeleton' | 'entity_review' | 'references' | 'script' | 'timeline' | 'video'>;
       content: string;
       actions: Array<'new_seed' | 'edit' | 'accept'>;
     }>> = {
@@ -192,6 +197,11 @@ export function ProjectWorkspace() {
       timeline_review: {
         gate: 'timeline',
         content: 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',
+        actions: ['edit', 'accept'],
+      },
+      video_review: {
+        gate: 'video',
+        content: 'Rendered film clips are ready. Review the Video tab, request changes, or accept the film to assemble final deliverables.',
         actions: ['edit', 'accept'],
       },
     };

@@ -1,5 +1,9 @@
 import type { Project } from '../types';
-import { configureBackendBase, markProjectRuntimeSelectStarted, refreshApiAccessToken } from './api';
+import {
+  configureBackendBaseForProject,
+  markProjectRuntimeSelectStarted,
+  refreshApiAccessToken,
+} from './api';
 import type {
   BridgeBackendState,
   BridgeCreateProjectRequest,
@@ -181,6 +185,14 @@ function toProject(summary: BridgeProjectSummary): Project {
     beatBudget: summary.beatBudget ?? 'auto',
     generationMode: summary.generationMode,
     progress: summary.progress,
+    pipelineJob: summary.pipelineJob
+      ? {
+          ...summary.pipelineJob,
+          updatedAt: summary.pipelineJob.updatedAt
+            ? new Date(summary.pipelineJob.updatedAt)
+            : null,
+        }
+      : null,
     coverImageUrl: withBridgeAccessToken(summary.coverImageUrl) ?? null,
     coverSummary: summary.coverSummary ?? null,
   };
@@ -369,7 +381,7 @@ export const bridgeService = {
       if (!result) {
         return null;
       }
-      configureBackendBase(result.apiBaseUrl);
+      configureBackendBaseForProject(result.projectId, result.apiBaseUrl);
       return { projectId: result.projectId, apiBaseUrl: result.apiBaseUrl };
     })();
     selectProjectInFlight.set(projectId, request);
@@ -382,8 +394,8 @@ export const bridgeService = {
 
   async getBackendState(): Promise<BridgeBackendState | null> {
     const state = await bridgeFetch<BridgeBackendState>('/bridge/backend-state');
-    if (state?.running && state.apiBaseUrl) {
-      configureBackendBase(state.apiBaseUrl);
+    if (state?.running && state.apiBaseUrl && state.currentProjectId) {
+      configureBackendBaseForProject(state.currentProjectId, state.apiBaseUrl);
     }
     return state;
   },
