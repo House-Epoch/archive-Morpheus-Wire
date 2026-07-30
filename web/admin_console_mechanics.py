@@ -240,7 +240,8 @@ def build_mechanical_breakdown(
     for row in token_rows:
         project_id = str(row.get("project_id") or "unknown")
         entry = ensure_entry(project_id)
-        cost = _float(row.get("estimated_cost_usd"))
+        canonical = row.get("canonical_cost_usd")
+        cost = _float(canonical if canonical is not None else row.get("estimated_cost_usd"))
         provider = str(row.get("provider") or "unknown")
         bucket = provider_cost_bucket(provider)
         entry["cost"][bucket] = round(float(entry["cost"].get(bucket, 0.0)) + cost, 6)

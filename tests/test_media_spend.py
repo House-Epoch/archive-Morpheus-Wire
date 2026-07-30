@@ -16,6 +16,7 @@ from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     authorize_spend_plan,
     build_spend_plan,
+    job_spend_ceiling_usd,
 )
 from web.routes.media_spend import MediaSpendRouteDependencies, create_media_spend_router
 
@@ -38,6 +39,13 @@ def test_frame_plan_hash_ignores_generated_media_but_tracks_authored_beats(built
     changed = graph.model_copy(deep=True)
     changed.beats[0].initial_action = changed.beats[0].initial_action + " Authored change."
     assert build_spend_plan(changed, "frames").plan_hash != original.plan_hash
+
+
+def test_job_hold_ceiling_uses_the_full_media_plan(built_pipeline) -> None:
+    graph = built_pipeline._graph()
+    expected = build_spend_plan(graph, "frames").estimated_max_usd
+    assert job_spend_ceiling_usd(graph, "frame_generation") == expected
+    assert job_spend_ceiling_usd(graph, "script_generation") == 0
 
 
 def test_authorization_rejects_underfunding_and_is_plan_idempotent(

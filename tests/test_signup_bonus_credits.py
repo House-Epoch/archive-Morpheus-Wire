@@ -51,9 +51,9 @@ def persistence(monkeypatch):
     return fake
 
 
-def test_the_default_bonus_is_five_hundred(monkeypatch):
+def test_the_default_bonus_is_seventy_five(monkeypatch):
     monkeypatch.delenv(economy.SIGNUP_BONUS_CREDITS_ENV, raising=False)
-    assert economy.signup_bonus_credits() == 500.0
+    assert economy.signup_bonus_credits() == 75.0
 
 
 def test_the_bonus_is_env_overridable(monkeypatch):
@@ -63,7 +63,7 @@ def test_the_bonus_is_env_overridable(monkeypatch):
 
 def test_a_garbage_override_falls_back_to_the_default(monkeypatch):
     monkeypatch.setenv(economy.SIGNUP_BONUS_CREDITS_ENV, "lots")
-    assert economy.signup_bonus_credits() == 500.0
+    assert economy.signup_bonus_credits() == 75.0
 
 
 @pytest.mark.asyncio
@@ -71,7 +71,7 @@ async def test_a_new_account_gets_the_bonus(persistence):
     granted = await economy.grant_signup_bonus("user-1")
 
     assert granted is not None
-    assert granted["credits"] == 500.0
+    assert granted["credits"] == 75.0
     assert granted["kind"] == "signup_bonus"
 
 
@@ -106,13 +106,13 @@ async def test_trial_credits_no_longer_top_up_on_every_sign_in(persistence):
 
 
 @pytest.mark.asyncio
-async def test_a_trial_user_gets_both_grants_but_each_once(persistence):
+async def test_trial_and_signup_grants_are_mutually_exclusive(persistence):
     for _ in range(3):
         await economy.grant_signup_bonus("trial-user")
         await economy.grant_trial_credits("trial-user")
 
     kinds = sorted(t["kind"] for t in persistence.transactions)
-    assert kinds == ["signup_bonus", "trial_grant"]
+    assert kinds == ["signup_bonus"]
 
 
 @pytest.mark.asyncio

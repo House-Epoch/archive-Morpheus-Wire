@@ -96,13 +96,14 @@ def fetch_baseline() -> dict | None:
                 return None
             total, n, lo, hi, off = 0.0, 0, None, None, 0
             while True:
-                rows = c.get(f"{url}/rest/v1/screenwire_token_usage", headers=h,
-                             params={"user_id": f"eq.{uid}", "select": "estimated_cost_usd,created_at",
+                rows = c.get(f"{url}/rest/v1/morpheuswire_token_usage", headers=h,
+                             params={"user_id": f"eq.{uid}", "select": "canonical_cost_usd,estimated_cost_usd,created_at",
                                      "order": "created_at.asc", "offset": str(off), "limit": "1000"}).json()
                 if not rows:
                     break
                 for r in rows:
-                    total += float(r.get("estimated_cost_usd") or 0)
+                    canonical = r.get("canonical_cost_usd")
+                    total += float(canonical if canonical is not None else r.get("estimated_cost_usd") or 0)
                     ts = r.get("created_at")
                     if ts:
                         lo = ts if lo is None else min(lo, ts)
@@ -111,7 +112,7 @@ def fetch_baseline() -> dict | None:
                 off += len(rows)
                 if len(rows) < 1000:
                     break
-            jobs = c.get(f"{url}/rest/v1/screenwire_usage_jobs", headers={**h, "Prefer": "count=exact"},
+            jobs = c.get(f"{url}/rest/v1/morpheuswire_usage_jobs", headers={**h, "Prefer": "count=exact"},
                          params={"user_id": f"eq.{uid}", "select": "id", "limit": "1"}).headers.get("content-range", "*/0")
             job_count = int(jobs.split("/")[-1]) if "/" in jobs else 0
             if not lo or not hi or n == 0:
@@ -180,10 +181,11 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
         f"The subscription discount is a lower $/credit, not fewer credits: Starter ${tprices['starter']:.4f}, "
         f"Creator ${tprices['creator']:.4f}, Pro ${tprices['pro']:.4f} vs PAYG ${tprices['payg']:.4f}.",
         f"Realized gross margin per tier: PAYG {tmargin['payg']*100:.0f}%, Starter {tmargin['starter']*100:.0f}%, "
-        f"Creator {tmargin['creator']*100:.0f}%, Pro {tmargin['pro']*100:.0f}% (the highest sub tier is set to land at 25%).",
+        f"Creator {tmargin['creator']*100:.0f}%, Pro {tmargin['pro']*100:.0f}%.",
         "Subscribers get a monthly bundle (= monthly price / tier $/credit) priced at the tier rate, plus reduced-price top-ups.",
         "Bundles are margin-priced, so utilization only moves margin UP from the markup floor — unused credits are breakage upside.",
-        f"Trials are a 1-week taste of Creator (same rate): ~{trial_bundle:,} credits, ~${trial_cost:.2f} of provider cost.",
+        f"Trials have a fixed risk cap: {trial_bundle:,} credits, ~${trial_cost:.2f} maximum provider cost.",
+        "Contribution margin subtracts modeled Stripe card fees; reconciled reporting uses the actual balance-transaction fee.",
     ]
     for f in findings:
         cell = ws.cell(row=r, column=1, value="•  " + f)
@@ -212,7 +214,7 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
         bill = round(credits_eq * a.usd_per_credit_payg, 2)
         note = ws.cell(row=r, column=1, value=(
             "This real user's provider cost (~${:.0f}/mo) maps to ~{:,} credits => ~${:,.0f} billed at the PAYG rate. "
-            "Credit/usage billing keeps heavy power users profitable (75% margin), where a flat subscription would be underwater."
+            "Credit/usage billing keeps heavy power users inside the 65% provider-margin target, where a flat subscription would be underwater."
         ).format(baseline["monthly_provider_cost_usd"], credits_eq, bill))
         note.alignment = Alignment(wrap_text=True, vertical="top")
         note.fill = SUB_FILL
@@ -237,7 +239,7 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
         ("price_starter", fin.TIER_PRICES["starter"], "USD/mo"),
         ("price_creator", fin.TIER_PRICES["creator"], "USD/mo"),
         ("price_pro", fin.TIER_PRICES["pro"], "USD/mo"),
-        ("trial_week_fraction", fin.TRIAL_WEEK_FRACTION, "fraction of Creator month (1 wk)"),
+        ("trial_credits", fin.TRIAL_CREDITS, "fixed trial credit cap"),
         ("frames_per_job", a.frames_per_job, "images per project"),
         ("images_per_frame", a.images_per_frame, "x"),
         ("frame_image_unit_cost", float(fin.MODEL_COSTS[a.frame_image_model]["usd"]), "USD/image (nano-banana-pro)"),
@@ -304,7 +306,7 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
     mc = wb.create_sheet("Model Costs")
     _title(mc, "AI model unit costs (what we pay) + credit pricing",
            f"Replicate image/video + xAI grok-4.3 tokens. Credits = ROUNDUP(raw x {1 + a.base_markup:.2f} / ${a.usd_per_credit_payg:.2f}).")
-    _header_row(mc, 4, ["Model", "Unit", "USD / unit", "Credits", "PAYG $ (+75%)", "Pro $ (+25%)", "Used for"])
+    _header_row(mc, 4, ["Model", "Unit", "USD / unit", "Credits", "PAYG $ (65% margin)", "Pro $ (59% margin)", "Used for"])
     rr = 5
     mcredits = summary["model_credit_costs"]
     for model, d in fin.MODEL_COSTS.items():

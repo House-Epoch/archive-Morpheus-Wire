@@ -14,7 +14,7 @@ from core.economy import (
     release_project_open_reserve,
     stage_label_from_job_ref,
 )
-from core.financials import job_credits_billed, settle_credits_for_units
+from core.financials import TIER_MARKUPS, job_credits_billed, settle_credits_for_units
 
 logger = logging.getLogger("core.economy_settlement")
 
@@ -62,7 +62,7 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
 
     user_id = str(hold["user_id"])
     tier_id = str(hold.get("tier_id") or "payg")
-    markup_rate = float(hold.get("api_markup_rate") or 0.75)
+    markup_rate = float(hold.get("api_markup_rate") or TIER_MARKUPS["payg"])
     # Credits are whole units end to end. Holds are placed as integers; coerce
     # defensively so a legacy fractional row can't reintroduce float drift into
     # the refund/overage arithmetic below.
@@ -88,11 +88,8 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
         logger.debug("settle_job_loss_sum_failed hold=%s err=%s", hold_id, exc)
         platform_loss_usd = 0.0
 
-    # Bill per generation, not per job total. Credits are whole units, so ten
-    # $0.005 images are ten credits -- converting the $0.05 sum once would
-    # settle them as two and undercharge the wallet by eight.
-    # list_job_unit_costs is the newer per-row read; fall back to the summed
-    # cost if an older persistence build is in play.
+    # Read request rows so settlement can sum their canonical cost. The
+    # conversion happens once at job scope to preserve the modeled margin.
     unit_costs: list[float] | None = None
     if hasattr(persistence, "list_job_unit_costs"):
         _unit_kwargs = (
@@ -124,21 +121,24 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
         )
         actual_credits = settle_credits_for_units(unit_costs)
 
-    # Flip the hold FIRST, then move the wallet. The filtered PATCH only
-    # matches while status='held', so exactly one caller wins the transition
-    # and the wallet mutation below runs at most once per hold. The old order
-    # (refund, then flip) combined with a flip that could never succeed (see
-    # persistence/economy.py settle_hold) meant refunds landed while the hold
-    # stayed 'held' -- a repeat settlement would have refunded again. A failed
-    # or lost flip is now LOUD and skips the wallet entirely: nothing is
-    # charged or refunded for a transition that did not land, and the retry
-    # that does land performs the wallet math itself.
+    # Production commits hold + wallet + ledger in one DB transaction. Keep
+    # the filtered-PATCH path for older schemas and lightweight test doubles.
+    atomic = hasattr(persistence, "settle_hold_atomic")
     try:
-        flipped = await persistence.settle_hold(
-            hold_id,
-            actual_cost_usd=actual_base_cost,
-            settled_credits=actual_credits,
-        )
+        if atomic:
+            transition = await persistence.settle_hold_atomic(
+                hold_id,
+                actual_cost_usd=actual_base_cost,
+                settled_credits=actual_credits,
+                description=f"Final charge for {stage_label_from_job_ref(pipeline_job_id)}",
+            )
+            flipped = bool(transition and transition.get("transitioned"))
+        else:
+            flipped = await persistence.settle_hold(
+                hold_id,
+                actual_cost_usd=actual_base_cost,
+                settled_credits=actual_credits,
+            )
     except Exception as exc:
         logger.error(
             "settle_hold_update_failed hold=%s job=%s held=%.4f actual=%.4f err=%s "
@@ -153,7 +153,7 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
         )
         return None
 
-    if actual_credits < held_credits:
+    if not atomic and actual_credits < held_credits:
         refund = held_credits - actual_credits
         try:
             await persistence.credit_credits(
@@ -171,7 +171,7 @@ async def settle_job(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | Non
                 "(hold is settled; replay this refund manually)",
                 hold_id, user_id, held_credits - actual_credits, exc,
             )
-    elif actual_credits > held_credits:
+    elif not atomic and actual_credits > held_credits:
         overage = actual_credits - held_credits
         try:
             await persistence.debit_credits(
@@ -263,11 +263,19 @@ async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | N
         logger.debug("release_hold_loss_sum_failed hold=%s err=%s", hold_id, exc)
         platform_loss_usd = 0.0
 
-    # Flip first, wallet second -- same exactly-once contract as settle_job.
-    # The filtered PATCH matches only while status='held', so a concurrent
-    # release/settle of the same hold refunds it exactly once.
+    atomic = hasattr(persistence, "settle_hold_atomic")
     try:
-        flipped = await persistence.release_hold(hold_id)
+        if atomic:
+            transition = await persistence.settle_hold_atomic(
+                hold_id,
+                actual_cost_usd=0,
+                settled_credits=0,
+                release=True,
+                description=f"Refund for canceled {stage_label_from_job_ref(pipeline_job_id)}",
+            )
+            flipped = bool(transition and transition.get("transitioned"))
+        else:
+            flipped = await persistence.release_hold(hold_id)
     except Exception as exc:
         logger.error(
             "release_hold_update_failed hold=%s job=%s credits=%.4f err=%s "
@@ -282,7 +290,7 @@ async def release_hold(hold_id: str, pipeline_job_id: str) -> dict[str, Any] | N
         )
         return None
 
-    if held_credits > 0:
+    if not atomic and held_credits > 0:
         try:
             await persistence.credit_credits(
                 user_id,

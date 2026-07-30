@@ -223,7 +223,8 @@ def summarize_agent_budget(rows: list[dict[str, Any]], *, monthly_cap_usd: float
     agents: dict[str, dict[str, Any]] = {}
     unattributed_cost = 0.0
     for row in rows:
-        cost = _float_value(row.get("estimated_cost_usd"))
+        canonical = row.get("canonical_cost_usd")
+        cost = _float_value(canonical if canonical is not None else row.get("estimated_cost_usd"))
         identity = _agent_identity(row)
         if not identity:
             unattributed_cost += cost
@@ -527,7 +528,8 @@ async def build_ops_overview(team_id: str, viewer: dict[str, Any]) -> dict[str, 
             "created_at": f"gte.{month_start.isoformat()}",
             "select": (
                 "id,project_id,team_id,user_id,usage_job_id,provider,model,request_kind,"
-                "estimated_cost_usd,request_id,metadata,created_at"
+                "canonical_cost_usd,canonical_cost_source,estimated_cost_usd,"
+                "request_id,metadata,created_at"
             ),
             "order": "created_at.desc",
             "limit": "5000",

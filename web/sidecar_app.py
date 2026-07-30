@@ -2303,6 +2303,7 @@ async def _authorize_paid_stage_spend(
         return
     from pipeline.ensemble.spend import (
         SpendAuthorizationError,
+        authorization_database_row,
         authorize_spend_for_gate_approval,
         build_spend_plan,
         gate_approval_rel_path,
@@ -2340,7 +2341,7 @@ async def _authorize_paid_stage_spend(
                 status_code=401,
                 detail="Authentication is required to authorize media spend",
             )
-        authorize_spend_for_gate_approval(
+        record = authorize_spend_for_gate_approval(
             project_dir,
             plan,
             actor_id=actor_id,
@@ -2377,6 +2378,32 @@ async def _authorize_paid_stage_spend(
                     "no provider call was started. Retry the approval."
                 ),
             ) from _upload_error
+
+    # The runtime consumes the Storage copy, while finance/audit consumes this
+    # central row. Both must exist before the approval can start provider work.
+    bundle = get_persistence_bundle(supabase_http_client)
+    if bundle is not None:
+        try:
+            await bundle.client.upsert_rows(
+                "morpheuswire_media_spend_authorizations",
+                authorization_database_row(record),
+                on_conflict="project_id,stage,plan_hash",
+            )
+        except Exception as exc:
+            detail = str(exc)
+            missing_table = (
+                "PGRST205" in detail
+                or "morpheuswire_media_spend_authorizations" in detail
+                and ("schema cache" in detail or "Could not find the table" in detail)
+            )
+            if not missing_table:
+                raise HTTPException(
+                    status_code=503,
+                    detail=(
+                        "Spend authorization audit persistence failed; "
+                        "no provider call was started"
+                    ),
+                ) from exc
 
 
 async def _continue_workflow_gate(project_id: str, gate: str) -> dict[str, Any]:
@@ -2698,6 +2725,7 @@ async def _spawn_pipeline_phase_job(
     skeleton_only: bool = False,
     force_phase6_regeneration: bool = False,
 ) -> dict[str, Any]:
+    requested_job_name = job_name
     phases = [int(phase_numbers)] if isinstance(phase_numbers, int) else [int(phase) for phase in phase_numbers]
     target_phase = max(phases)
     started_at = datetime.now(timezone.utc)
@@ -2806,12 +2834,50 @@ async def _spawn_pipeline_phase_job(
             estimate_base_cost_for_phases,
             min_hold_credits_for_phases,
         )
+        from pipeline.ensemble.spend import SpendAuthorizationError, job_spend_ceiling_usd
+        from pipeline.graph.v5.models import NarrativeGraphV5
 
         if _owner_user_id:
+            _phase_estimate = estimate_base_cost_for_phases(phases)
+            _media_estimate = 0.0
+            _graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+            if _graph_path.is_file() and job_name in {
+                "reference_build",
+                "frame_generation",
+                "video_generation",
+            }:
+                try:
+                    _graph_payload = json.loads(_graph_path.read_text(encoding="utf-8"))
+                    for _frame in _graph_payload.get("frames") or []:
+                        if isinstance(_frame, dict):
+                            for _key in (
+                                "storage_object_path",
+                                "storage_bucket",
+                                "video_storage_object_path",
+                                "video_storage_bucket",
+                            ):
+                                _frame.pop(_key, None)
+                    _spend_graph = NarrativeGraphV5.model_validate(_graph_payload)
+                    _media_estimate = job_spend_ceiling_usd(
+                        _spend_graph,
+                        job_name,
+                        project_dir=project_dir,
+                    )
+                except SpendAuthorizationError as exc:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Cannot price the complete {job_name} plan: {exc}",
+                    ) from exc
+                except (OSError, ValueError) as exc:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=f"Cannot read the complete {job_name} spend plan",
+                    ) from exc
+            _job_ceiling = max(_phase_estimate, _media_estimate)
             _econ_result = await economy_preflight_gate(
                 _owner_user_id,
                 f"{project_id}:{job_name}",
-                estimated_base_cost_usd=estimate_base_cost_for_phases(phases),
+                estimated_base_cost_usd=_job_ceiling,
                 project_profile=None,
                 min_hold_credits=min_hold_credits_for_phases(phases),
             )
@@ -2865,7 +2931,8 @@ async def _spawn_pipeline_phase_job(
                     logging.ERROR,
                     _event_name,
                     project_id=project_id,
-                    job_key=job_name,
+                    job_key=requested_job_name,
+                    effective_job_key=job_name,
                     target_phase=target_phase,
                     reason=_econ_reason,
                     balance_credits=int(_econ_detail.get("balance_credits") or 0),

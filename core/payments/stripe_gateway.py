@@ -36,6 +36,36 @@ def _attr(obj: Any, key: str) -> Any:
         return getattr(obj, key, None)
 
 
+def _settlement_truth(session: Any) -> dict[str, Any]:
+    """Extract Stripe's actual balance-transaction fee/net from an expanded session."""
+    mode = str(_attr(session, "mode") or "")
+    invoice = None
+    if mode == "subscription":
+        subscription = _attr(session, "subscription")
+        invoice = _attr(subscription, "latest_invoice")
+        payment_intent = _attr(invoice, "payment_intent")
+        charge = _attr(payment_intent, "latest_charge") or _attr(invoice, "charge")
+    else:
+        payment_intent = _attr(session, "payment_intent")
+        charge = _attr(payment_intent, "latest_charge")
+    balance_txn = _attr(charge, "balance_transaction")
+    if balance_txn is None:
+        return {
+            "provider_fee_usd": None,
+            "net_revenue_usd": None,
+            "balance_transaction_id": None,
+            "invoice_id": str(_attr(invoice, "id") or "") or None,
+        }
+    fee = _attr(balance_txn, "fee")
+    net = _attr(balance_txn, "net")
+    return {
+        "provider_fee_usd": round(float(fee) / 100.0, 6) if fee is not None else None,
+        "net_revenue_usd": round(float(net) / 100.0, 6) if net is not None else None,
+        "balance_transaction_id": str(_attr(balance_txn, "id") or "") or None,
+        "invoice_id": str(_attr(invoice, "id") or "") or None,
+    }
+
+
 class StripePaymentGateway(PaymentGateway):
     name = "stripe"
 
@@ -116,20 +146,45 @@ class StripePaymentGateway(PaymentGateway):
 
     async def retrieve_checkout(self, session_id: str) -> CheckoutStatus:
         try:
-            session = await self._client.checkout.sessions.retrieve_async(session_id)
+            try:
+                session = await self._client.checkout.sessions.retrieve_async(
+                    session_id,
+                    params={
+                        "expand": [
+                            "payment_intent.latest_charge.balance_transaction",
+                            # Stripe caps expansions at four levels. The daily
+                            # reconciler follows the subscription invoice to
+                            # its PaymentIntent separately.
+                            "subscription.latest_invoice",
+                        ]
+                    },
+                )
+            except stripe.StripeError:
+                # API-version differences can reject a deep invoice expansion.
+                # Payment fulfillment must still proceed; the daily
+                # reconciliation job will retrieve the fee separately.
+                logger.info("stripe_checkout_fee_expand_unavailable session=%s", session_id)
+                session = await self._client.checkout.sessions.retrieve_async(session_id)
         except stripe.StripeError as exc:  # pragma: no cover - network/credential errors
             logger.warning("stripe_checkout_retrieve_failed session=%s err=%s", session_id, exc)
             raise PaymentError(f"Stripe checkout retrieval failed: {exc}") from exc
 
         payment_status = str(_attr(session, "payment_status") or "")
         mode = str(_attr(session, "mode") or "")
-        payment_id = _attr(session, "subscription") if mode == "subscription" else _attr(session, "payment_intent")
+        payment_object = (
+            _attr(session, "subscription")
+            if mode == "subscription"
+            else _attr(session, "payment_intent")
+        )
+        payment_id = _attr(payment_object, "id") or payment_object
+        settlement = _settlement_truth(session)
         return CheckoutStatus(
             session_id=session_id,
             paid=payment_status == "paid",
             payment_id=str(payment_id) if payment_id else None,
             customer_id=(str(_attr(session, "customer")) if _attr(session, "customer") else None),
             status=payment_status or _attr(session, "status"),
+            **settlement,
         )
 
     def verify_webhook(self, payload: bytes, signature: str) -> WebhookEvent:

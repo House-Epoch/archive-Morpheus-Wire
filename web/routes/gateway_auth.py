@@ -251,15 +251,15 @@ async def auth_bootstrap(request: Request, *, deps: GatewayAuthDependencies) -> 
     # every role. This used to run only for role == "trial", which is why a
     # member/premium/admin account had no wallet row at all -- nothing else
     # creates one -- and so could not be seen or credited from the admin
-    # console. Both grants are once-per-user (ledger-checked, and signup_bonus
-    # is unique-indexed); they run on every bootstrap so accounts that predate
-    # this get theirs on next sign-in.
+    # console. Trial and general welcome grants are mutually exclusive so a
+    # trial account cannot receive two free allocations.
     if user.get("id"):
         try:
             from core.economy import grant_signup_bonus, grant_trial_credits
-            await grant_signup_bonus(str(user["id"]))
             if viewer.get("role") == "trial":
                 await grant_trial_credits(str(user["id"]))
+            else:
+                await grant_signup_bonus(str(user["id"]))
         except Exception as _econ_exc:
             deps.gateway_log(logging.WARNING, "credit_grant_failed", user_id=str(user.get("id")), error=str(_econ_exc))
 

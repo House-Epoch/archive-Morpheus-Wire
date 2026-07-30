@@ -42,6 +42,9 @@ class FakeGateway:
             payment_id="pi_test_1" if self.paid else None,
             customer_id="cus_test_1" if self.paid else None,
             status="paid" if self.paid else "unpaid",
+            provider_fee_usd=1.02 if self.paid else None,
+            net_revenue_usd=23.97 if self.paid else None,
+            balance_transaction_id="txn_test_1" if self.paid else None,
         )
 
     def verify_webhook(self, payload, signature):
@@ -161,6 +164,8 @@ def test_pack_fulfillment_grants_credits_and_is_idempotent(wired):
     gateway.paid = True
     final = asyncio.run(economy_orders.get_order_status("user-1", order_id))
     assert final["status"] == "succeeded"
+    assert final["provider_fee_usd"] == 1.02
+    assert final["net_revenue_usd"] == 23.97
     assert persistence.wallet["balance_credits"] == 35.0
     assert persistence.credit_calls == 1
 

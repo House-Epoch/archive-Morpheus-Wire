@@ -363,6 +363,20 @@ class XAIImageHandler(BaseHandler):
             "rescue_reason": rescue_reason or None,
         }
         metadata.update({key: value for key, value in trace.items() if value})
+        usage = response.get("usage") if isinstance(response, dict) else None
+        raw_ticks = usage.get("cost_in_usd_ticks") if isinstance(usage, dict) else None
+        try:
+            provider_ticks = max(0, int(raw_ticks)) if raw_ticks is not None else None
+        except (TypeError, ValueError):
+            provider_ticks = None
+        provider_cost = (
+            provider_ticks / 10_000_000_000.0 if provider_ticks is not None else None
+        )
+        metadata["provider_reported_cost_usd"] = provider_cost
+        metadata["provider_cost_ticks"] = provider_ticks
+        metadata["cost_source"] = (
+            "provider_reported" if provider_cost is not None else "rate_card_estimate"
+        )
         try:
             coro = tracker.record_flat_rate_call(
                 provider="xai",
@@ -373,6 +387,8 @@ class XAIImageHandler(BaseHandler):
                 request_kind="image",
                 per_call_multiplier=1.0,
                 metadata=metadata,
+                provider_reported_cost_usd=provider_cost,
+                provider_cost_ticks=provider_ticks,
             )
             try:
                 loop = asyncio.get_running_loop()

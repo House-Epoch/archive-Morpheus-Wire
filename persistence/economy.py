@@ -22,7 +22,8 @@ PAYMENT_ORDER_COLUMNS = (
     "id,user_id,order_type,target_id,provider,provider_session_id,"
     "provider_payment_id,provider_customer_id,idempotency_key,amount_usd,"
     "currency,credits,status,failure_reason,credits_granted,fulfillment_txn_id,"
-    "metadata,created_at,updated_at,completed_at"
+    "provider_fee_usd,net_revenue_usd,provider_balance_transaction_id,"
+    "provider_invoice_id,fee_reconciled_at,metadata,created_at,updated_at,completed_at"
 )
 
 WALLET_COLUMNS = "user_id,balance_credits,lifetime_purchased,lifetime_spent,lifetime_granted,updated_at"
@@ -244,6 +245,27 @@ class Economy(Usage):
             filters={"id": f"eq.{hold_id}", "status": "eq.held"},
         )
 
+    async def settle_hold_atomic(
+        self,
+        hold_id: str,
+        *,
+        actual_cost_usd: float,
+        settled_credits: float,
+        release: bool = False,
+        description: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically transition hold, adjust wallet, and append ledger row."""
+        return await self.rpc(
+            "economy_settle_credit_hold",
+            payload={
+                "p_hold_id": hold_id,
+                "p_actual_cost_usd": actual_cost_usd,
+                "p_settled_credits": settled_credits,
+                "p_release": release,
+                "p_description": description,
+            },
+        )
+
     async def release_hold(self, hold_id: str) -> list[dict[str, Any]]:
         return await self.update_rows(
             CREDIT_HOLDS_TABLE,
@@ -448,12 +470,13 @@ class Economy(Usage):
             filters={
                 "usage_job_id": f"in.({','.join(ids)})",
             },
-            columns="estimated_cost_usd",
+            columns="canonical_cost_usd,estimated_cost_usd",
         )
         total = 0.0
         for row in rows:
             try:
-                total += float(row.get("estimated_cost_usd") or 0)
+                value = row.get("canonical_cost_usd")
+                total += float(value if value is not None else row.get("estimated_cost_usd") or 0)
             except (TypeError, ValueError):
                 pass
         return total
@@ -473,12 +496,13 @@ class Economy(Usage):
             filters={
                 "usage_job_id": f"in.({','.join(ids)})",
             },
-            columns="estimated_cost_usd,request_kind",
+            columns="canonical_cost_usd,estimated_cost_usd,request_kind",
         )
         units: list[dict[str, Any]] = []
         for row in rows:
             try:
-                cost = float(row.get("estimated_cost_usd") or 0)
+                value = row.get("canonical_cost_usd")
+                cost = float(value if value is not None else row.get("estimated_cost_usd") or 0)
             except (TypeError, ValueError):
                 continue
             units.append(
@@ -640,7 +664,7 @@ class Economy(Usage):
         rows = await self.select_rows(
             "morpheuswire_token_usage",
             filters={"usage_job_id": f"in.({','.join(clean_ids)})"},
-            columns="usage_job_id,input_tokens,output_tokens,reasoning_tokens,total_tokens,estimated_cost_usd,request_kind",
+            columns="usage_job_id,input_tokens,output_tokens,reasoning_tokens,total_tokens,canonical_cost_usd,estimated_cost_usd,request_kind",
         )
         for row in rows:
             job_id = str(row.get("usage_job_id") or "")
@@ -664,7 +688,10 @@ class Economy(Usage):
             if str(row.get("request_kind") or "") in ("image", "video", "audio"):
                 bucket["media_calls"] += 1
             try:
-                bucket["cost_usd"] += float(row.get("estimated_cost_usd") or 0)
+                value = row.get("canonical_cost_usd")
+                bucket["cost_usd"] += float(
+                    value if value is not None else row.get("estimated_cost_usd") or 0
+                )
             except (TypeError, ValueError):
                 pass
         return totals

@@ -40,6 +40,26 @@ def test_completed_usage_metadata_prefers_provider_charge_over_estimate() -> Non
     assert usage["estimated_cost_usd"] > 0
 
 
+def test_completed_usage_metadata_prefers_exact_ticks_over_generic_cost() -> None:
+    usage = _completed_usage_metadata(
+        {
+            "id": "call-ticks",
+            "model": "grok-4.5",
+            "usage": {
+                "prompt_tokens": 100,
+                "completion_tokens": 20,
+                "cost": 99,
+                "cost_in_usd_ticks": 123_456_789,
+            },
+        },
+        provider="xai",
+        model="grok-4.5",
+        metadata=None,
+    )
+    assert usage["provider_cost_ticks"] == 123_456_789
+    assert usage["provider_reported_cost_usd"] == pytest.approx(0.0123456789)
+
+
 def _chat_response(content: str):
     return SimpleNamespace(
         id="chatcmpl_test",

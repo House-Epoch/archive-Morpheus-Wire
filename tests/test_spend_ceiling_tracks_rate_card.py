@@ -7,8 +7,8 @@ nano-banana-2 ($0.039) falling back to nano-banana-pro ($0.15), so the ceiling
 was 19x the model normally used.
 
 Live effect once every lane moved to nano-banana-2-lite: a 64-frame comic
-quoted 64 x $0.75 = $48 = 1400 credits for work that actually cost $2.496 and
-settled at 64 credits. The inflated ceiling also sets the preflight hold, so
+quoted 64 x $0.75 = $48 = 1372 credits for work that costs $2.176 at the
+current rate card. The inflated ceiling also sets the preflight hold, so
 where settlement had no recorded cost to settle against, the inflated hold is
 what stuck.
 
@@ -64,27 +64,27 @@ def test_ceiling_is_no_longer_the_retired_constant(stage):
 
 
 def test_image_stages_price_off_nano_banana_2_lite():
-    """$0.039 primary x one retry = $0.078/unit."""
+    """$0.034 primary x one retry = $0.068/unit."""
     for stage in ("references", "frames", "pages"):
-        assert _price(stage) == pytest.approx(0.078)
+        assert _price(stage) == pytest.approx(0.068)
 
 
 def test_the_sixty_four_frame_comic_holds_one_retry_per_frame():
-    """The comic frame pass sits at $4.99, deliberately.
+    """The comic frame pass reserves one full retry, deliberately.
 
-    Twice the $2.496 the run actually costs: one re-render per frame is
+    Twice the $2.176 the run actually costs: one re-render per frame is
     ordinary, and funding it up front keeps a normal run from tripping drift
     re-authorization partway through the stage.
     """
     frames = 64
     quote_usd = frames * _price("frames")
-    assert quote_usd == pytest.approx(4.992)
+    assert quote_usd == pytest.approx(4.352)
 
-    measured_actual = 2.496
+    measured_actual = 2.176
     assert quote_usd == pytest.approx(measured_actual * 2)
 
     # Still a fraction of the retired flat constant that started this.
-    assert _credits(frames * 0.75) == 1400
+    assert _credits(frames * 0.75) == 1372
     assert _credits(quote_usd) < 200
 
 
@@ -127,8 +127,8 @@ def test_the_forty_beat_trailer_no_longer_blocks_its_own_video_gate():
     quoted = _credits(clips * seconds * per_second)
 
     blocked_quote = _credits(clips * _WORST_CASE_CLIP_SECONDS * per_second * 2)
-    assert blocked_quote == 1167
-    assert quoted == 292
+    assert blocked_quote == 1143
+    assert quoted == 286
     # The balance that could not approve the old quote covers the real one.
     assert quoted < 641
 

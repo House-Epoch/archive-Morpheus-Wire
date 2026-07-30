@@ -216,6 +216,13 @@ async def get_order_status(user_id: str, order_id: str, *, sync: bool = True) ->
         {
             "provider_payment_id": status.payment_id,
             "provider_customer_id": status.customer_id,
+            "provider_fee_usd": status.provider_fee_usd,
+            "net_revenue_usd": status.net_revenue_usd,
+            "provider_balance_transaction_id": status.balance_transaction_id,
+            "provider_invoice_id": status.invoice_id,
+            "fee_reconciled_at": (
+                _utc_now() if status.provider_fee_usd is not None else None
+            ),
         },
     )
     return await fulfill_order(order_id)

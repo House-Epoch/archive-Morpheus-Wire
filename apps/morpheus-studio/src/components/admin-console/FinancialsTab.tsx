@@ -67,9 +67,15 @@ function projectYear(s: FinancialsSummary, inp: ProjInputs): ProjRow[] {
   const tierCreditPrice = (markup: number) => (cp * (1 + markup)) / (1 + baseMarkup);
   const bundle = (id: (typeof paid)[number]) =>
     Math.round(s.tiers[id].price / tierCreditPrice(s.tiers[id].markup));
-  const trialGrantUsd = s.tiers.trial.bundle_credits * s.usd_per_credit_payg;
-  const trialBundle = Math.round(trialGrantUsd / cp);
-  const jobCredits = Math.max(1, Math.ceil((base * (1 + baseMarkup)) / cp));
+  const trialBundle = s.tiers.trial.bundle_credits;
+  // Projection economics use exact credits, matching core.financials.job_margin.
+  // Wallet settlement rounds only at charge time; using rounded runtime credits
+  // here made revenue jump discontinuously when the analyst tuned $/credit.
+  const jobCreditsExact = cp > 0 ? (base * (1 + baseMarkup)) / cp : 0;
+  const paymentFee = (amount: number) =>
+    amount > 0
+      ? amount * s.payment_processing.domestic_card_rate + s.payment_processing.fixed_fee
+      : 0;
 
   const users: Record<string, number> = {
     trial: inp.trial, payg: inp.payg, starter: inp.starter, creator: inp.creator, pro: inp.pro,
@@ -82,15 +88,19 @@ function projectYear(s: FinancialsSummary, inp: ProjInputs): ProjRow[] {
     const total = Object.values(users).reduce((a, b) => a + b, 0);
     const mrr = paid.reduce((a, t) => a + users[t] * s.tiers[t].price, 0);
     const paygJobs = users.payg * inp.jobs;
-    const paygRev = paygJobs * jobCredits * cp;
+    const paygRev = paygJobs * jobCreditsExact * cp;
     const revenue = mrr + paygRev;
 
     let provider = 0;
     for (const t of paid) provider += users[t] * bundle(t) * util * costBasis;
     provider += paygJobs * base;
-    provider += users.trial * trialBundle * costBasis;
+    provider += users.trial * trialBundle * util * costBasis;
     const infra = s.infra.railway_compute_monthly + s.infra.fixed_monthly + total * s.infra.variable_per_user;
-    const cogs = provider + infra;
+    const paygBatch = s.payment_processing.payg_modeled_charge_usd;
+    const paygPayment = paygBatch > 0 ? (paygRev / paygBatch) * paymentFee(paygBatch) : 0;
+    const payment = paid.reduce((sum, t) => sum + users[t] * paymentFee(s.tiers[t].price), 0)
+      + paygPayment;
+    const cogs = provider + infra + payment;
 
     rows.push({
       month: m,
@@ -200,8 +210,9 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
               1 credit = <strong>{usd2(s.usd_per_credit_payg)}</strong> to PAYG users; the provider cost behind a
               consumed credit is <strong>{usd4(s.credit_cost_basis)}</strong>. Every job costs a uniform
               {' '}<strong>{s.representative_job_cost.credits} credits</strong> (~{usd2(s.representative_job_cost.total)} raw).
-              The subscription discount is a cheaper $/credit — so realized margin per tier equals the tier markup
-              (PAYG 75% → Pro 25%). No tier loses money per job.
+              The subscription discount is a cheaper $/credit. Provider gross-margin targets run from
+              {' '}<strong>65% PAYG</strong> to <strong>59% Pro</strong>; contribution margin separately
+              includes payment processing and platform costs.
             </p>
             {data.baseline ? (
               <p style={{ marginTop: 6 }}>
@@ -218,8 +229,8 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
               <table className="team-console-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
                 <thead>
                   <tr style={{ textAlign: 'left', color: '#5f6b7a' }}>
-                    <th>Tier</th><th>Monthly</th><th>Markup</th><th>$/credit</th>
-                    <th>Bundle</th><th>Job margin</th><th>Sub margin</th>
+                    <th>Tier</th><th>Monthly</th><th>Cost markup</th><th>$/credit</th>
+                    <th>Bundle</th><th>Provider margin</th><th>Contribution margin</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -242,8 +253,8 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
             <p style={{ color: '#5f6b7a', fontSize: 12, marginTop: 8 }}>
               Representative job provider cost: <strong>{usd2(s.representative_job_cost.total)}</strong>
               {' '}(frames {usd2(s.representative_job_cost.frames)}, video {usd2(s.representative_job_cost.video)},
-              LLM {usd2(s.representative_job_cost.llm)}). Subscription bundles are margin-priced, so unused credits
-              are breakage upside — utilization only raises margin above the markup floor.
+              LLM {usd2(s.representative_job_cost.llm)}). Contribution margin includes modeled card fees and
+              amortized infrastructure; reconciled reporting substitutes actual provider invoices and Stripe fees.
             </p>
           </div>
         </>

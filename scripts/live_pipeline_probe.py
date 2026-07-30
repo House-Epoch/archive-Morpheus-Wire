@@ -634,7 +634,7 @@ def collect_supabase_rows(
             "limit": "500",
         },
         "morpheuswire_token_usage": {
-            "select": "id,project_id,team_id,user_id,usage_job_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,estimated_cost_usd,request_id,metadata,created_at",
+            "select": "id,project_id,team_id,user_id,usage_job_id,provider,model,request_kind,input_tokens,output_tokens,reasoning_tokens,cached_input_tokens,canonical_cost_usd,canonical_cost_source,estimated_cost_usd,request_id,metadata,created_at",
             "project_id": f"eq.{project_id}",
             "order": "created_at.desc",
             "limit": "1000",
@@ -686,7 +686,8 @@ def summarize_costs(rows: dict[str, list[dict[str, Any]]]) -> dict[str, Any]:
         "video_generations": 0,
     }
     for row in token_rows:
-        cost = float(row.get("estimated_cost_usd") or 0)
+        canonical = row.get("canonical_cost_usd")
+        cost = float(canonical if canonical is not None else row.get("estimated_cost_usd") or 0)
         provider = str(row.get("provider") or "unknown")
         kind = str(row.get("request_kind") or "unknown").lower()
         for bucket, key in ((by_provider, provider), (by_kind, kind)):
@@ -1640,7 +1641,7 @@ def render_markdown_summary(report: dict[str, Any]) -> str:
         f"- Target phase: `{report.get('target_phase')}`",
         f"- Redis degradation profile: `{((report.get('degradation_profiles') or {}).get('redis') or {}).get('profile', 'not_recorded')}`",
         f"- Phase results: `{phase_results}`",
-        f"- Estimated API cost: `${float(costs.get('estimated_cost_usd') or 0):.6f}`",
+        f"- Canonical API cost: `${float(costs.get('estimated_cost_usd') or 0):.6f}`",
         f"- LLM calls/token rows: `{costs.get('token_rows', 0)}`",
         f"- Image generations: `{costs.get('image_generations', 0)}`",
         f"- Video generations: `{costs.get('video_generations', 0)}`",
