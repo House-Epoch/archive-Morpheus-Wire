@@ -210,6 +210,57 @@ def _int_value(value: Any) -> int:
         return 0
 
 
+async def _latest_pipeline_jobs_for_projects(
+    project_ids: list[str],
+    *,
+    deps: GatewayBridgeProjectDependencies,
+) -> dict[str, dict[str, Any]]:
+    """Return the newest durable queue row for each listed project.
+
+    Project rows carry the creative checkpoint, not queue health. Surfacing
+    this compact join lets the home directory distinguish active generation
+    from a terminal worker error/cancellation or a completed job whose next
+    continuation never started.
+    """
+    safe_ids = [
+        project_id
+        for project_id in dict.fromkeys(project_ids)
+        if project_id and all(char.isalnum() or char in {"_", "-"} for char in project_id)
+    ]
+    if not safe_ids:
+        return {}
+    try:
+        rows = await deps.supabase_rest_select(
+            "morpheuswire_pipeline_jobs",
+            params={
+                "project_id": "in.(" + ",".join(safe_ids) + ")",
+                "select": (
+                    "project_id,job_key,status,progress,message,cancel_requested,updated_at"
+                ),
+                "order": "updated_at.desc",
+                "limit": str(max(200, len(safe_ids) * 20)),
+            },
+        )
+    except Exception as exc:
+        deps.gateway_log(
+            logging.WARNING,
+            "bridge_list_projects_pipeline_jobs_lookup_failed",
+            project_count=len(safe_ids),
+            error_type=type(exc).__name__,
+            error=str(exc)[:200],
+        )
+        return {}
+
+    latest: dict[str, dict[str, Any]] = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        project_id = str(row.get("project_id") or "")
+        if project_id not in latest:
+            latest[project_id] = row
+    return latest
+
+
 def _summary_checkpoint_patch(row: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
     """Return only checkpoint/listing fields that changed.
 
@@ -471,6 +522,10 @@ async def bridge_list_projects(
 
     total = len(all_rows)
     page_rows = all_rows[offset : offset + limit]
+    latest_pipeline_jobs = await _latest_pipeline_jobs_for_projects(
+        [str(row.get("id") or "") for row in page_rows],
+        deps=deps,
+    )
 
     hydrate_targets = [
         (str(row.get("id") or ""), deps.user_project_dir(owner_user_id, str(row.get("id") or "")))
@@ -564,6 +619,16 @@ async def bridge_list_projects(
             summary["currentGate"] = row.get("current_gate") or deps.current_gate_for_status(
                 str(row.get("status") or "")
             )
+        latest_job = latest_pipeline_jobs.get(project_id)
+        if latest_job:
+            summary["pipelineJob"] = {
+                "key": str(latest_job.get("job_key") or ""),
+                "status": str(latest_job.get("status") or ""),
+                "progress": _int_value(latest_job.get("progress")),
+                "message": _nullable_text(latest_job.get("message")),
+                "cancelRequested": bool(latest_job.get("cancel_requested")),
+                "updatedAt": latest_job.get("updated_at"),
+            }
         summaries.append(summary)
         if project_dir.exists() and project_dir.is_dir():
             # Never persist a checkpoint derived from a tree we know is stale.

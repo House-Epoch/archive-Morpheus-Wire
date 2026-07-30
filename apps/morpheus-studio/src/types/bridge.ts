@@ -12,6 +12,14 @@ export interface BridgeProjectSummary {
   beatBudget?: 'auto' | number;
   generationMode: 'guided' | 'assisted' | 'open';
   progress: number;
+  pipelineJob?: {
+    key: string;
+    status: string;
+    progress: number;
+    message?: string | null;
+    cancelRequested?: boolean;
+    updatedAt?: string | null;
+  } | null;
   coverImageUrl?: string | null;
   coverSummary?: string | null;
 }

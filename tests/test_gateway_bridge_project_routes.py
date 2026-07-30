@@ -491,6 +491,62 @@ def test_bridge_list_projects_skips_hydration_by_default(tmp_path: Path) -> None
     assert "hydrated" not in calls
 
 
+def test_bridge_list_projects_includes_latest_pipeline_job_health(tmp_path: Path) -> None:
+    calls: dict[str, Any] = {}
+
+    async def fetch_user_projects_rows(_owner_user_id: str):
+        return [
+            {
+                "id": "project_1",
+                "name": "Project One",
+                "status": "generating_frames",
+                "progress": 70,
+            }
+        ]
+
+    async def select(table: str, *, params: dict[str, Any]):
+        assert table == "morpheuswire_pipeline_jobs"
+        assert params["project_id"] == "in.(project_1)"
+        return [
+            {
+                "project_id": "project_1",
+                "job_key": "frame_generation:5:new",
+                "status": "error",
+                "progress": 62,
+                "message": "Frame rendering stopped.",
+                "cancel_requested": False,
+                "updated_at": "2026-07-30T12:00:00+00:00",
+            },
+            {
+                "project_id": "project_1",
+                "job_key": "frame_generation:5:old",
+                "status": "complete",
+                "progress": 100,
+                "message": "Older attempt completed.",
+                "cancel_requested": False,
+                "updated_at": "2026-07-29T12:00:00+00:00",
+            },
+        ]
+
+    deps = _deps(
+        tmp_path,
+        calls,
+        fetch_user_projects_rows=fetch_user_projects_rows,
+        supabase_rest_select=select,
+    )
+
+    result = asyncio.run(gateway_bridge_projects.bridge_list_projects(object(), deps=deps))
+
+    assert result["items"][0]["pipelineJob"] == {
+        "key": "frame_generation:5:new",
+        "status": "error",
+        "progress": 62,
+        "message": "Frame rendering stopped.",
+        "cancelRequested": False,
+        "updatedAt": "2026-07-30T12:00:00+00:00",
+    }
+
+
 def test_bridge_select_project_starts_runtime_and_marks_opened(tmp_path: Path) -> None:
     calls: dict[str, Any] = {}
     project_dir = tmp_path / "owner_1" / "project_1"

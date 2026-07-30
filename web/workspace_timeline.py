@@ -248,7 +248,11 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
 
         declared_from_graph = str(frame.get("generatedImagePath") or "").strip() or None
         canonical_image = _canonical_frame_image_path(frame_id)
-        storage_hint = frame.get("storage_object_path") or declared_from_graph
+        # A graph-declared filename is not proof that media exists. Only a
+        # durable Storage pointer (or an actual local file, below) may mark
+        # the frame ready; otherwise the UI renders its intentional pending
+        # placeholder instead of issuing a guaranteed 404.
+        storage_hint = frame.get("storage_object_path")
         image_ready_rel = _resolve_frame_image_rel(
             project_dir,
             frame_id,
@@ -259,7 +263,7 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             project_dir,
             frame_id,
             declared_from_graph or canonical_image,
-            storage_object_path=storage_hint or declared_from_graph or canonical_image,
+            storage_object_path=storage_hint,
         )
         # Local worker cache or freshly hydrated PNG: treat as ready even when
         # the graph stamp has not yet been re-hydrated onto this web pod.
@@ -293,8 +297,8 @@ def _build_timeline_frames(project_dir: Path, manifest: dict[str, Any]) -> list[
             "cameraOrdinal": frame.get("cameraOrdinal") or 0,
             "cameraRole": frame.get("cameraRole") or "",
             "sequence": _sequence_for_frame(frame, len(timeline) + 1),
-            "imageUrl": _project_file_url(project_dir, image_display_rel),
-            "thumbnailUrl": _project_thumbnail_url(project_dir, image_display_rel),
+            "imageUrl": _project_file_url(project_dir, image_ready_rel),
+            "thumbnailUrl": _project_thumbnail_url(project_dir, image_ready_rel),
             "videoUrl": _project_file_url(project_dir, video_rel),
             "imagePath": image_display_rel,
             "videoPath": video_rel,

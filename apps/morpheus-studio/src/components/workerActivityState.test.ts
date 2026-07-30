@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PipelineBlockedRecord, Project, WorkerStatus } from '../types';
 import {
   STATUS_UNAVAILABLE_WORKER_ID,
+  fallbackWorkers,
   getWorkerDisplayState,
   isStatusUnavailableWorker,
   workerStatusUnavailable,
@@ -90,5 +91,18 @@ describe('getWorkerDisplayState with an unavailable status poll', () => {
     expect(state.statusUnavailable).toBe(false);
     expect(state.errorWorkers).toHaveLength(1);
     expect(state.statusLabel).toBe('Issue');
+  });
+});
+
+describe('tail pipeline worker fallback', () => {
+  it('keeps deliverable assembly visible while export is generating', () => {
+    expect(fallbackWorkers('generating_export', 96)).toEqual([
+      expect.objectContaining({
+        id: 'phase-export',
+        name: 'Deliverable Assembly',
+        status: 'running',
+        progress: 96,
+      }),
+    ]);
   });
 });

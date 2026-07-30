@@ -21,6 +21,7 @@ import { withBridgeAccessToken } from '../services/bridge';
 import type { Project } from '../types';
 import { PROJECT_STATUS_LABELS } from '../lib/pipelineDisplay';
 import { projectDisplayName } from '../lib/projectDisplay';
+import { projectPipelineAttention } from '../lib/projectPipelineState';
 
 const HOME_SPLASH_MIN_DURATION_MS = 3500;
 const HOME_SPLASH_SESSION_KEY = 'morpheus-home-splash-seen';
@@ -59,7 +60,7 @@ function consumeSessionValue(key: string): string | null {
 //   4  generating_references / reference_review
 //   5  generating_script / script_review
 //   6  generating_frames / timeline_review
-//   7  generating_video
+//   7  generating_video / video_review / generating_export
 //   8  complete
 function projectPhaseStage(status: string): number {
   switch (status) {
@@ -82,6 +83,8 @@ function projectPhaseStage(status: string): number {
     case 'timeline_review':
       return 6;
     case 'generating_video':
+    case 'video_review':
+    case 'generating_export':
       return 7;
     case 'complete':
       return 8;
@@ -632,6 +635,9 @@ export function HomeScreen() {
         recentOpenedProjects.some((project) => project.id === featuredProject.id)),
   );
   const recentListProjects = recentOpenedProjects.slice(0, RECENT_PROJECT_LIMIT + 2);
+  const featuredPipelineAttention = featuredProject
+    ? projectPipelineAttention(featuredProject)
+    : null;
   const shouldShowHomeLoading = showSplash || isInitialProjectListLoading;
   const shouldFadeHomeLoading = showSplash && isSplashFading && !isInitialProjectListLoading;
   const goToProjectPage = (page: number) => {
@@ -724,6 +730,7 @@ export function HomeScreen() {
     const isDragOver = coverDragOverId === project.id;
     const isRenaming = renamingProjectId === project.id;
     const isSelected = selectedProjectIds.has(project.id);
+    const pipelineAttention = projectPipelineAttention(project);
     return (
       <div
         key={project.id}
@@ -746,19 +753,31 @@ export function HomeScreen() {
           className={`directory-project-card stage-${phaseStage}${isOpening ? ' is-opening' : ''}`}
           data-testid={`project-card-${project.id}`}
           data-stage={phaseStage}
+          data-pipeline-health={pipelineAttention?.tone ?? 'ok'}
           onClick={() => {
             if (isManageMode) return; // manage mode disables open-on-click
             void handleProjectClick(project);
           }}
           disabled={(Boolean(openingProjectId) && !isOpening) || isDeletingThis}
           aria-busy={isOpening || isDeletingThis}
-          title={`${PROJECT_STATUS_LABELS[project.status]} · ${project.progress}%`}
+          title={[
+            `${PROJECT_STATUS_LABELS[project.status]} · ${project.progress}%`,
+            pipelineAttention ? `${pipelineAttention.label}: ${pipelineAttention.detail}` : '',
+          ].filter(Boolean).join(' · ')}
         >
           <div className="directory-project-card-cover">
             <span
               className={`directory-recent-list-dot directory-project-card-progress-light stage-${phaseStage}`}
               aria-hidden="true"
             />
+            {pipelineAttention ? (
+              <span
+                className={`directory-project-card-health is-${pipelineAttention.tone}`}
+                data-testid={`project-pipeline-health-${project.id}`}
+              >
+                {pipelineAttention.label}
+              </span>
+            ) : null}
             {renderProjectCover(project, 'directory-project-card-image')}
             {isOpening ? (
               <div className="directory-project-card-loading" aria-hidden>
@@ -974,6 +993,11 @@ export function HomeScreen() {
                 </span>
                 <span>{featuredProject.progress}% ready</span>
                 <span>{featuredProject.creativityLevel}</span>
+                {featuredPipelineAttention ? (
+                  <span className={`directory-feature-health is-${featuredPipelineAttention.tone}`}>
+                    {featuredPipelineAttention.label}
+                  </span>
+                ) : null}
               </div>
               <button
                 type="button"
@@ -1002,6 +1026,7 @@ export function HomeScreen() {
                 {recentListProjects.map((p) => {
                   const isActive = p.id === featuredProject.id;
                   const phase = projectPhaseStage(p.status);
+                  const pipelineAttention = projectPipelineAttention(p);
                   return (
                     <li key={p.id} className={`directory-recent-list-row${isActive ? ' is-active' : ''}`}>
                       <button
@@ -1009,14 +1034,19 @@ export function HomeScreen() {
                         className="directory-recent-list-btn"
                         onClick={() => void handleProjectClick(p)}
                         disabled={Boolean(openingProjectId) && openingProjectId !== p.id}
-                        title={`${PROJECT_STATUS_LABELS[p.status]} · ${p.progress}%`}
+                        title={[
+                          `${PROJECT_STATUS_LABELS[p.status]} · ${p.progress}%`,
+                          pipelineAttention ? `${pipelineAttention.label}: ${pipelineAttention.detail}` : '',
+                        ].filter(Boolean).join(' · ')}
                       >
                         <span
                           className={`directory-recent-list-dot stage-${phase}`}
                           aria-hidden="true"
                         />
                         <span className="directory-recent-list-name">{projectDisplayName(p)}</span>
-                        <span className="directory-recent-list-meta">{p.progress}%</span>
+                        <span className={`directory-recent-list-meta${pipelineAttention ? ` is-${pipelineAttention.tone}` : ''}`}>
+                          {pipelineAttention?.label ?? `${p.progress}%`}
+                        </span>
                       </button>
                     </li>
                   );

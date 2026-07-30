@@ -46,6 +46,13 @@ export function fallbackWorkers(status: string | undefined, progress: number): W
       progress,
       message: 'Rendering film clips from approved timeline frames...',
     },
+    generating_export: {
+      id: 'phase-export',
+      name: PIPELINE_WORKER_NAMES.exportAssembly,
+      status: 'running',
+      progress,
+      message: 'Assembling final deliverables...',
+    },
   };
 
   return workerMap[status] ? [workerMap[status]] : [];
@@ -112,10 +119,12 @@ function blockedWorker(
       : phase <= 3
         ? ['preproduction_build', 3, PIPELINE_WORKER_NAMES.creativeBuild]
         : phase === 4
-          ? ['reference_build', 4, PIPELINE_WORKER_NAMES.referencePopulate]
-          : phase === 5
-            ? ['frame_generation', 5, PIPELINE_WORKER_NAMES.frameGeneration]
-            : ['video_generation', 6, PIPELINE_WORKER_NAMES.videoGeneration];
+        ? ['reference_build', 4, PIPELINE_WORKER_NAMES.referencePopulate]
+        : phase === 5
+          ? ['frame_generation', 5, PIPELINE_WORKER_NAMES.frameGeneration]
+          : phase === 6
+            ? ['video_generation', 6, PIPELINE_WORKER_NAMES.videoGeneration]
+            : ['export', 7, PIPELINE_WORKER_NAMES.exportAssembly];
   const detailMessage =
     blocked.details && typeof blocked.details.message === 'string'
       ? blocked.details.message.trim()
@@ -161,6 +170,8 @@ export function getWorkerDisplayState(
     'generating_frames',
     'timeline_review',
     'generating_video',
+    'video_review',
+    'generating_export',
     'complete',
   ]).has(currentProject?.status ?? '');
   // A timeline review is only reachable once the frame gate is satisfied.
@@ -170,6 +181,8 @@ export function getWorkerDisplayState(
   const framesRecovered = new Set([
     'timeline_review',
     'generating_video',
+    'video_review',
+    'generating_export',
     'complete',
   ]).has(currentProject?.status ?? '');
   // The status-unavailable placeholder carries status 'error' and no

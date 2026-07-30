@@ -100,9 +100,13 @@ export function MobileAgentChat() {
     if (!currentProjectId) {
       return;
     }
-    void API.chat.setFocus(currentProjectId, focusedItem).catch((error) => {
-      console.error('Failed to sync mobile chat focus:', error);
+    const controller = new AbortController();
+    void API.chat.setFocus(currentProjectId, focusedItem, controller.signal).catch((error) => {
+      if (!controller.signal.aborted) {
+        console.error('Failed to sync mobile chat focus:', error);
+      }
     });
+    return () => controller.abort();
   }, [currentProjectId, focusedItem]);
 
   const handleSend = async (overrideContent?: string) => {

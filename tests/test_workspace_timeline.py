@@ -152,6 +152,25 @@ def test_build_timeline_frames_uses_graph_prompts_and_storage_paths(tmp_path):
     assert frames[0]["videoPath"] == "video/clips/f_001.webm"
 
 
+def test_declared_missing_frame_renders_pending_without_broken_media_url(tmp_path):
+    manifest = {
+        "frames": [
+            {
+                "frameId": "f_missing",
+                "sequenceIndex": 1,
+                "generatedImagePath": "frames/composed/f_missing_gen.png",
+            }
+        ]
+    }
+
+    frames = workspace_timeline._build_timeline_frames(tmp_path, manifest)
+
+    assert frames[0]["status"] == "pending"
+    assert frames[0]["imageUrl"] is None
+    assert frames[0]["thumbnailUrl"] is None
+    assert frames[0]["imagePath"] == "frames/composed/f_missing_gen.png"
+
+
 def test_build_storyboard_frames_projects_timeline_status_and_shot_type(tmp_path):
     _touch(tmp_path / "frames/composed/f_001.png")
     manifest = {

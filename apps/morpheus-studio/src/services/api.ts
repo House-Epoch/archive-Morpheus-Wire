@@ -232,10 +232,16 @@ const rebindCooldownUntil = new Map<string, number>();
 const REBIND_FAILURE_COOLDOWN_MS = 5000;
 const selectRecentlyStartedUntil = new Map<string, number>();
 const SELECT_REBIND_SUPPRESSION_MS = 30_000;
+let desiredProjectRuntimeId: string | null = null;
 
 export function markProjectRuntimeSelectStarted(projectId: string): void {
   if (!projectId) return;
+  desiredProjectRuntimeId = projectId;
   selectRecentlyStartedUntil.set(projectId, Date.now() + SELECT_REBIND_SUPPRESSION_MS);
+  // The UI selects the project before the bridge's cold runtime response
+  // returns. Bind optimistically so media normalization and websocket setup
+  // cannot keep using the previous project's /runtime prefix in that gap.
+  configureBackendBase(runtimeApiBaseForProject(projectId));
 }
 
 async function rebindProjectRuntime(projectId: string): Promise<boolean> {
@@ -284,7 +290,9 @@ async function rebindProjectRuntime(projectId: string): Promise<boolean> {
         rebindCooldownUntil.set(projectId, Date.now() + REBIND_FAILURE_COOLDOWN_MS);
         return false;
       }
-      configureBackendBase(payload.apiBaseUrl);
+      if (!configureBackendBaseForProject(projectId, payload.apiBaseUrl)) {
+        return false;
+      }
       rebindCooldownUntil.delete(projectId);
       return true;
     } catch {
@@ -332,6 +340,16 @@ export function configureBackendBase(apiUrl: string): void {
   setApiBaseUrl(apiUrl);
   const derivedWs = apiUrl.replace(/^http/i, 'ws');
   setWsBaseUrl(`${derivedWs}/ws`);
+}
+
+export function configureBackendBaseForProject(projectId: string, apiUrl: string): boolean {
+  if (!projectId || !apiUrl) return false;
+  if (desiredProjectRuntimeId && desiredProjectRuntimeId !== projectId) {
+    return false;
+  }
+  desiredProjectRuntimeId = projectId;
+  configureBackendBase(apiUrl);
+  return true;
 }
 
 export function setApiAccessToken(token: string | null): void {
@@ -385,7 +403,7 @@ export async function openSharedProject(token: string): Promise<SharedProjectPay
   }
   const payload = (await response.json()) as SharedProjectPayload;
   markProjectRuntimeSelectStarted(payload.projectId);
-  configureBackendBase(payload.apiBaseUrl);
+  configureBackendBaseForProject(payload.projectId, payload.apiBaseUrl);
   return payload;
 }
 
@@ -1015,7 +1033,7 @@ function normalizeProject(project: Project): Project {
   };
 }
 
-function normalizeAssetUrl(url: string | null | undefined): string | undefined {
+export function normalizeAssetUrl(url: string | null | undefined): string | undefined {
   if (!url) {
     return undefined;
   }
@@ -1023,7 +1041,11 @@ function normalizeAssetUrl(url: string | null | undefined): string | undefined {
     return withAccessTokenQuery(url);
   }
   if (url.startsWith('/')) {
-    return withAccessTokenQuery(`${apiBaseUrl}${url}`);
+    const endpointProjectId = projectIdFromEndpoint(url);
+    const assetBase = endpointProjectId
+      ? runtimeApiBaseForProject(endpointProjectId)
+      : apiBaseUrl;
+    return withAccessTokenQuery(`${assetBase}${url}`);
   }
   return withAccessTokenQuery(url);
 }
@@ -2036,10 +2058,11 @@ export const AgentChatAPI = {
     type: string;
     id: string;
     name: string;
-  } | null): Promise<void> =>
+  } | null, signal?: AbortSignal): Promise<void> =>
     fetchApi(`/api/projects/${projectId}/chat/focus`, {
       method: 'POST',
       body: JSON.stringify({ focus }),
+      signal,
     }),
 
   // DELETE /api/projects/:id/chat - Clear current (or specified) conversation's messages.
