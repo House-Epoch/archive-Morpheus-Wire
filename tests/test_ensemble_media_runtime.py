@@ -1,6 +1,7 @@
 """Native media executor: renders Studio media from graph-v5 with no legacy pass."""
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,8 +10,12 @@ from PIL import Image, ImageDraw
 
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, run_render_operation
 from pipeline.ensemble.runner import EnsemblePipeline
-from pipeline.graph.v5.models import NarrativeGraphV5, SubLocationNode
-
+from pipeline.graph.v5.models import (
+    CastAgeNode,
+    EntityState,
+    NarrativeGraphV5,
+    SubLocationNode,
+)
 from tests.test_ensemble_pipeline_v31 import FakeClient, _project
 
 
@@ -112,6 +117,156 @@ def test_reference_render_emits_item_progress_markers(tmp_path: Path, capsys) ->
     assert "[ACTIVITY] kind=cast" in output
     assert "[CHECKPOINT] kind=prop" in output
     assert "done=3" in output
+
+
+def test_reference_render_parallelizes_independent_dependency_branches(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    cast = graph.cast[0].model_copy(
+        update={
+            "age_ids": ["age_mara_adult"],
+            "states": [
+                EntityState(state_id="state_calm", age_id="adult"),
+                EntityState(state_id="state_alert", age_id="adult"),
+            ],
+        }
+    )
+    age = CastAgeNode(
+        age_id="age_mara_adult",
+        cast_id=cast.cast_id,
+        source_age_id="adult",
+        states=[
+            EntityState(state_id="state_calm"),
+            EntityState(state_id="state_alert"),
+        ],
+    )
+    prop = graph.props[0].model_copy(
+        update={
+            "states": [
+                EntityState(state_id="base"),
+                EntityState(state_id="state_lit"),
+                EntityState(state_id="state_dim"),
+            ]
+        }
+    )
+    root = graph.locations[0]
+    sublocations = [
+        SubLocationNode(
+            location_id="subloc_dome",
+            parent_location_id=root.location_id,
+            name="Dome",
+        ),
+        SubLocationNode(
+            location_id="subloc_control",
+            parent_location_id=root.location_id,
+            name="Control Room",
+        ),
+    ]
+    pipeline.graph = graph.model_copy(
+        update={
+            "cast": [cast],
+            "ages": [age],
+            "props": [prop],
+            "sublocations": sublocations,
+        }
+    )
+    pipeline._save_graph()
+
+    events: list[tuple[str, str]] = []
+    active = 0
+    max_active = 0
+
+    class _TrackedHandler(_FakeHandler):
+        async def generate(self, inp):  # noqa: ANN001
+            nonlocal active, max_active
+            if self.name == "location_grid":
+                label = f"location:{inp.location_id}"
+            else:
+                output_path = getattr(inp, "output_path", None)
+                label = (
+                    f"image:{Path(output_path).stem}"
+                    if output_path
+                    else f"image:{inp.cast_id}_ref"
+                )
+            base_image = getattr(inp, "base_image", None)
+            if base_image is not None:
+                assert Path(base_image).is_file(), (
+                    f"{label} started before parent material existed: {base_image}"
+                )
+            events.append(("start", label))
+            active += 1
+            max_active = max(max_active, active)
+            await asyncio.sleep(0.02)
+            try:
+                return await super().generate(inp)
+            finally:
+                active -= 1
+                events.append(("finish", label))
+
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=lambda name, **_kwargs: _TrackedHandler(name),
+    )
+    monkeypatch.setattr(runtime, "_tag_reference_image", lambda *args, **kwargs: None)
+    monkeypatch.setattr(runtime, "_tag_all_reference_images", lambda: None)
+    monkeypatch.setattr(runtime, "_ensure_project_cover_after_references", lambda: None)
+
+    report = asyncio.run(runtime.render_references())
+
+    assert not report.failures
+    assert max_active >= 3
+
+    def _before(first: tuple[str, str], second: tuple[str, str]) -> bool:
+        return events.index(first) < events.index(second)
+
+    # Three top-level lanes begin without waiting on one another.
+    first_finishes = [
+        event for event in events if event[0] == "finish"
+    ]
+    assert all(
+        _before(("start", label), first_finishes[0])
+        for label in (
+            "image:cast_mara_ref",
+            "image:prop_lantern",
+            "image:loc_observatory",
+        )
+    )
+    # Siblings share a parent but not a dependency on each other.
+    for left, right in (
+        (
+            "image:cast_mara_adult_state_calm",
+            "image:cast_mara_adult_state_alert",
+        ),
+        (
+            "image:prop_lantern_state_lit",
+            "image:prop_lantern_state_dim",
+        ),
+        ("location:subloc_dome", "location:subloc_control"),
+    ):
+        assert _before(("start", left), ("finish", right))
+        assert _before(("start", right), ("finish", left))
+    # Every child waits for the one material it actually consumes.
+    assert _before(
+        ("finish", "image:cast_mara_ref"),
+        ("start", "image:cast_mara_adult_ref"),
+    )
+    assert _before(
+        ("finish", "image:cast_mara_adult_ref"),
+        ("start", "image:cast_mara_adult_state_calm"),
+    )
+    assert _before(
+        ("finish", "image:prop_lantern"),
+        ("start", "image:prop_lantern_state_lit"),
+    )
+    assert _before(
+        ("finish", "image:loc_observatory"),
+        ("start", "location:subloc_dome"),
+    )
 
 
 def test_reference_render_triggers_project_cover_generation(tmp_path: Path, monkeypatch) -> None:
