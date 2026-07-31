@@ -60,9 +60,15 @@ A trailer succeeds when it makes the audience feel:
 
 ## Target range
 
+
+
 * Lightweight total mass (soft guide under \~50k token mindset) but **high impact** every beat.
 * Under balanced/creative: invent or select only the most magnetic images, lines, and turns; still expand thin seeds into a complete trailer arc (hook → promise → stakes → button).
+* Scenes are to be selected for which best demonstrate the core theme of the story
+* Beats are to be isolated short showcases of climactic events or strong theme progression.
+* Frame density is low 1-3 per beat
 * Prefer few scenes with very sharp beats/frames over long exposition.
 * Copy-like loglines, stingers, and visual punches are encouraged.
 
 Deliver a full trailer cut on the graph — not a mood board list.
+
