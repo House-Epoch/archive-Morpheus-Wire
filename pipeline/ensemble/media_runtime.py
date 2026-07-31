@@ -14,9 +14,10 @@ import asyncio
 import json
 import os
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from media.paths import (
     cast_age_identity_path,
@@ -33,14 +34,17 @@ from pipeline.ensemble.media_plan import (
     scoped_render_plan,
 )
 from pipeline.ensemble.prompt_stack import read_prompt_module
-from pipeline.media_style import resolve_media_style_prefix
-from pipeline.project_runtime_config import active_project_scopes
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     build_spend_plan,
     persist_spend_plan,
     require_spend_authorization,
     spend_authorization_required,
+)
+from pipeline.graph.progress_markers import (
+    emit_activity,
+    emit_checkpoint,
+    emit_substage,
 )
 from pipeline.graph.v5.invalidation import (
     clear_legacy_rows,
@@ -53,12 +57,6 @@ from pipeline.graph.v5.models import (
     NarrativeGraphV5,
     VideoClipNode,
 )
-from pipeline.spatial.constructs import file_hash
-from pipeline.graph.progress_markers import (
-    emit_activity,
-    emit_checkpoint,
-    emit_substage,
-)
 from pipeline.handlers import get_handler
 from pipeline.handlers.models import (
     CastImageInput,
@@ -67,6 +65,9 @@ from pipeline.handlers.models import (
     VideoClipInput,
 )
 from pipeline.handlers.video_clip import video_prompt_sheet_overflow
+from pipeline.media_style import resolve_media_style_prefix
+from pipeline.project_runtime_config import active_project_scopes
+from pipeline.spatial.constructs import file_hash
 
 
 class MediaRuntimeError(RuntimeError):
@@ -190,6 +191,9 @@ class EnsembleMediaRuntime:
             if require_spend is not None
             else handler_factory is None and spend_authorization_required()
         )
+        self._reference_generate_semaphore: asyncio.Semaphore | None = None
+        self._reference_generate_limit = 6
+        self._reference_lane_semaphores: dict[str, asyncio.Semaphore] = {}
 
     # ── shared helpers ──────────────────────────────────────────────────
 
@@ -202,6 +206,44 @@ class EnsembleMediaRuntime:
             replicate_token=self.replicate_token,
             xai_key=self.xai_key,
         )
+
+    def _reference_semaphore(self) -> asyncio.Semaphore:
+        """Bound concurrent reference provider calls across the render DAG."""
+        if self._reference_generate_semaphore is None:
+            try:
+                configured = int(
+                    os.getenv("MORPHEUSWIRE_REFERENCE_CONCURRENCY", "6")
+                )
+            except ValueError:
+                configured = 6
+            self._reference_generate_limit = max(3, min(configured, 12))
+            self._reference_generate_semaphore = asyncio.Semaphore(
+                self._reference_generate_limit
+            )
+        return self._reference_generate_semaphore
+
+    def _reference_lane_semaphore(
+        self, lane: str
+    ) -> asyncio.Semaphore:
+        self._reference_semaphore()
+        key = str(lane or "reference")
+        if key not in self._reference_lane_semaphores:
+            per_lane = max(1, self._reference_generate_limit // 3)
+            self._reference_lane_semaphores[key] = asyncio.Semaphore(per_lane)
+        return self._reference_lane_semaphores[key]
+
+    async def _generate_reference(
+        self,
+        handler_name: str,
+        payload: Any,
+        *,
+        lane: str,
+    ) -> Any:
+        async with self._reference_lane_semaphore(lane):
+            async with self._reference_semaphore():
+                handler = self._handler(handler_name)
+                async with handler:
+                    return await handler.generate(payload)
 
     def _check_spend(
         self,
@@ -986,9 +1028,21 @@ class EnsembleMediaRuntime:
             or sublocation.parent_location_id in only
         )
         progress = _RenderProgress(4, "references", "Rendering entity references", total)
-        await self._render_cast_references(report, progress, only=only, force=force)
-        await self._render_prop_references(report, progress, only=only, force=force)
-        await self._render_location_references(report, progress, only=only, force=force)
+        # Three independent reference lanes share one bounded provider
+        # semaphore. Their dependency trees run concurrently; each tree keeps
+        # only its true parent edges serial (cast -> age -> state,
+        # prop -> state, root location -> sublocation).
+        await asyncio.gather(
+            self._render_cast_references(
+                report, progress, only=only, force=force
+            ),
+            self._render_prop_references(
+                report, progress, only=only, force=force
+            ),
+            self._render_location_references(
+                report, progress, only=only, force=force
+            ),
+        )
         # Always heal stamps after the render loop so media that landed while
         # graph stamps were lost (harbor-radio / mid-loop replace) still opens
         # the references gate before the live flush publishes the graph.
@@ -1308,6 +1362,364 @@ class EnsembleMediaRuntime:
             )
         return shells
 
+    async def _render_cast_base_reference(
+        self,
+        report: MediaRenderReport,
+        progress: _RenderProgress | None,
+        *,
+        cast_id: str,
+        force: bool,
+    ) -> bool:
+        cast = next(
+            (item for item in self._graph().cast if item.cast_id == cast_id),
+            None,
+        )
+        if cast is None:
+            return False
+        media_style, _ = self._style()
+        composite_rel = cast_composite_path(cast.cast_id)
+        composite = self.project_dir / composite_rel
+        if progress:
+            progress.start(kind="cast", item_id=cast.cast_id, action="reference")
+        if force:
+            self._version_aside(composite)
+        base_recorded = not force and any(
+            composite_rel
+            in list(getattr(state, "reference_artifact_ids", None) or [])
+            for state in list(getattr(cast, "states", None) or [])
+        )
+        if force or (not composite.exists() and not base_recorded):
+            output = await self._generate_reference(
+                "cast_image",
+                CastImageInput(
+                    cast_id=cast.cast_id,
+                    prompt=self._cast_prompt(cast, kind="base"),
+                    media_style=media_style,
+                    output_dir=self.project_dir,
+                ),
+                lane="cast",
+            )
+            if not output.image_path:
+                report.failures.append(f"cast:{cast.cast_id}")
+                if progress:
+                    progress.finish(
+                        kind="cast",
+                        item_id=cast.cast_id,
+                        status="failed",
+                        error_type="empty_output",
+                    )
+                return False
+            if Path(output.image_path) != composite:
+                self._relocate(Path(output.image_path), composite)
+            report.rendered.append(composite_rel)
+        else:
+            report.skipped.append(composite_rel)
+        if (
+            cast.states
+            and composite_rel not in cast.states[0].reference_artifact_ids
+        ):
+            cast.states[0].reference_artifact_ids.append(composite_rel)
+        self._tag_reference_image(
+            composite,
+            self._cast_reference_label(cast, is_base=True),
+            force=force,
+        )
+        self._publish_live_media(composite_rel)
+        if progress:
+            progress.finish(
+                kind="cast",
+                item_id=cast.cast_id,
+                status="succeeded",
+                path=composite_rel,
+            )
+        return composite.is_file() or base_recorded or bool(
+            cast.states
+            and composite_rel in cast.states[0].reference_artifact_ids
+        )
+
+    async def _render_cast_age_reference(
+        self,
+        report: MediaRenderReport,
+        progress: _RenderProgress | None,
+        *,
+        cast_id: str,
+        source_age_id: str,
+        force: bool,
+    ) -> bool:
+        cast = next(
+            (item for item in self._graph().cast if item.cast_id == cast_id),
+            None,
+        )
+        if cast is None:
+            return False
+        age = next(
+            (
+                item
+                for item in self._ages_for_cast(self._graph(), cast)
+                if str(
+                    getattr(item, "source_age_id", "")
+                    or getattr(item, "age_id", "")
+                    or "default"
+                )
+                == source_age_id
+            ),
+            None,
+        )
+        if age is None:
+            return False
+        media_style, _ = self._style()
+        source_age = source_age_id or "default"
+        age_item_id = f"{cast.cast_id}:{source_age}"
+        composite_rel = cast_composite_path(cast.cast_id)
+        composite = self.project_dir / composite_rel
+        age_rel = cast_age_identity_path(cast.cast_id, source_age)
+        age_is_base = age_rel == composite_rel
+        age_path = composite if age_is_base else self.project_dir / age_rel
+        if progress:
+            progress.start(
+                kind="cast_age", item_id=age_item_id, action="reference"
+            )
+        if age_is_base:
+            report.skipped.append(f"{age_rel}#age=base")
+            refs = list(
+                getattr(age, "reference_artifact_ids", None) or []
+            )
+            if composite_rel not in refs:
+                refs.append(composite_rel)
+                age.reference_artifact_ids = refs
+            self._publish_live_media(composite_rel)
+            if progress:
+                progress.finish(
+                    kind="cast_age",
+                    item_id=age_item_id,
+                    status="succeeded",
+                    path=composite_rel,
+                )
+            return True
+
+        if force:
+            self._version_aside(age_path)
+        age_recorded = age_rel in list(
+            getattr(age, "reference_artifact_ids", None) or []
+        )
+        degraded_to_base = False
+        if force or (not age_path.exists() and not age_recorded):
+            output = None
+            for attempt in range(1, _CAST_AGE_RENDER_ATTEMPTS + 1):
+                output = await self._generate_reference(
+                    "cast_image",
+                    CastImageInput(
+                        cast_id=cast.cast_id,
+                        prompt=self._cast_prompt(
+                            cast, kind="age", age=age
+                        ),
+                        media_style=media_style,
+                        output_dir=self.project_dir,
+                        base_image=composite if composite.exists() else None,
+                        output_path=age_path,
+                    ),
+                    lane="cast",
+                )
+                if output.image_path:
+                    break
+                report.notes.append(
+                    f"cast_age:{age_item_id} empty on attempt "
+                    f"{attempt}/{_CAST_AGE_RENDER_ATTEMPTS}; retrying"
+                )
+            if not output or not output.image_path:
+                report.item_errors[f"cast_age:{age_item_id}"] = (
+                    "empty_output; states degraded to cast base"
+                )
+                report.notes.append(
+                    f"cast_age:{age_item_id} empty after "
+                    f"{_CAST_AGE_RENDER_ATTEMPTS} attempts; "
+                    "states rendered from cast base"
+                )
+                if progress:
+                    progress.finish(
+                        kind="cast_age",
+                        item_id=age_item_id,
+                        status="failed",
+                        error_type="empty_output_degraded_to_base",
+                    )
+                if not composite.exists():
+                    report.failures.append(f"cast_age:{age_item_id}")
+                    return False
+                age_path = composite
+                age_rel = composite_rel
+                degraded_to_base = True
+            else:
+                if Path(output.image_path) != age_path:
+                    self._relocate(Path(output.image_path), age_path)
+                report.rendered.append(age_rel)
+        else:
+            report.skipped.append(age_rel)
+        refs = list(getattr(age, "reference_artifact_ids", None) or [])
+        if age_rel not in refs:
+            refs.append(age_rel)
+            age.reference_artifact_ids = refs
+        self._tag_reference_image(
+            age_path,
+            self._cast_reference_label(cast, age, is_base=False),
+            force=force,
+        )
+        self._publish_live_media(age_rel)
+        if progress and not degraded_to_base:
+            progress.finish(
+                kind="cast_age",
+                item_id=age_item_id,
+                status="succeeded",
+                path=age_rel,
+            )
+        return True
+
+    async def _render_cast_state_reference(
+        self,
+        report: MediaRenderReport,
+        progress: _RenderProgress | None,
+        *,
+        cast_id: str,
+        source_age_id: str,
+        state_id: str,
+        force: bool,
+    ) -> None:
+        cast = next(
+            (item for item in self._graph().cast if item.cast_id == cast_id),
+            None,
+        )
+        if cast is None:
+            return
+        age = next(
+            (
+                item
+                for item in self._ages_for_cast(self._graph(), cast)
+                if str(
+                    getattr(item, "source_age_id", "")
+                    or getattr(item, "age_id", "")
+                    or "default"
+                )
+                == source_age_id
+            ),
+            None,
+        )
+        if age is None:
+            return
+        state = next(
+            (
+                item
+                for item in list(getattr(age, "states", None) or [])
+                if str(getattr(item, "state_id", "") or "") == state_id
+            ),
+            None,
+        )
+        if state is None:
+            return
+        source_age = source_age_id or "default"
+        composite_rel = cast_composite_path(cast.cast_id)
+        age_rel = cast_age_identity_path(cast.cast_id, source_age)
+        age_is_base = age_rel == composite_rel
+        recorded_age_refs = [
+            str(item)
+            for item in getattr(age, "reference_artifact_ids", None) or []
+            if str(item).strip()
+        ]
+        source_rel = next(
+            (
+                item
+                for item in [age_rel, *recorded_age_refs, composite_rel]
+                if (self.project_dir / item).is_file()
+            ),
+            age_rel,
+        )
+        age_path = self.project_dir / source_rel
+        wardrobe = dict(getattr(state, "wardrobe", None) or {})
+        sid_norm = (
+            state_id.lower().removeprefix("state_").strip("_")
+            or state_id.lower()
+        )
+        age_states = list(getattr(age, "states", None) or [])
+        if (
+            age_is_base
+            and len(age_states) == 1
+            and sid_norm in {"base", "default", "state", ""}
+            and not any(str(value).strip() for value in wardrobe.values())
+        ):
+            if composite_rel not in state.reference_artifact_ids:
+                state.reference_artifact_ids.append(composite_rel)
+            self._publish_live_media(composite_rel)
+            return
+
+        media_style, _ = self._style()
+        variant_rel = cast_state_variant_rel(
+            cast.cast_id,
+            state,
+            age_id=source_age if source_age != "default" else "",
+        )
+        variant = self.project_dir / variant_rel
+        item_id = f"{cast.cast_id}:{source_age}:{state_id}"
+        if progress:
+            progress.start(
+                kind="cast_state", item_id=item_id, action="reference"
+            )
+        if force:
+            self._version_aside(variant)
+        if force or (
+            not variant.exists()
+            and variant_rel not in state.reference_artifact_ids
+        ):
+            output = await self._generate_reference(
+                "cast_image",
+                CastImageInput(
+                    cast_id=cast.cast_id,
+                    prompt=self._cast_prompt(
+                        cast, state, kind="state", age=age
+                    ),
+                    media_style=media_style,
+                    output_dir=self.project_dir,
+                    base_image=age_path if age_path.exists() else None,
+                    output_path=variant,
+                ),
+                lane="cast",
+            )
+            if not output.image_path:
+                report.failures.append(f"cast:{item_id}")
+                if progress:
+                    progress.finish(
+                        kind="cast_state",
+                        item_id=item_id,
+                        status="failed",
+                        error_type="empty_output",
+                    )
+                return
+            if Path(output.image_path) != variant:
+                self._relocate(Path(output.image_path), variant)
+            report.rendered.append(variant_rel)
+        else:
+            report.skipped.append(variant_rel)
+        if variant_rel not in state.reference_artifact_ids:
+            state.reference_artifact_ids.append(variant_rel)
+        for mirror in cast.states:
+            if (
+                str(getattr(mirror, "state_id", "") or "") == state_id
+                and str(getattr(mirror, "age_id", "") or "").strip()
+                in {source_age, "", "default"}
+                and variant_rel not in mirror.reference_artifact_ids
+            ):
+                mirror.reference_artifact_ids.append(variant_rel)
+        self._tag_reference_image(
+            variant,
+            self._cast_reference_label(cast, state, is_base=False),
+            force=force,
+        )
+        self._publish_live_media(variant_rel)
+        if progress:
+            progress.finish(
+                kind="cast_state",
+                item_id=item_id,
+                status="succeeded",
+                path=variant_rel,
+            )
+
     async def _render_cast_references(
         self,
         report: MediaRenderReport,
@@ -1315,9 +1727,108 @@ class EnsembleMediaRuntime:
         *,
         only: set[str] | None = None,
         force: bool = False,
+        _parallelize: bool = True,
     ) -> None:
         """Cast base → age plates (from base) → state variants (from ages)."""
         graph = self._graph()
+        if _parallelize:
+            cast_ids = [
+                cast.cast_id
+                for cast in graph.cast
+                if only is None or cast.cast_id in only
+            ]
+
+            async def _render_cast_tree(cast_id: str) -> None:
+                if not await self._render_cast_base_reference(
+                    report,
+                    progress,
+                    cast_id=cast_id,
+                    force=force,
+                ):
+                    return
+                cast = next(
+                    (
+                        item
+                        for item in self._graph().cast
+                        if item.cast_id == cast_id
+                    ),
+                    None,
+                )
+                if cast is None:
+                    return
+                age_ids = [
+                    str(
+                        getattr(age, "source_age_id", "")
+                        or getattr(age, "age_id", "")
+                        or "default"
+                    )
+                    for age in self._ages_for_cast(self._graph(), cast)
+                ]
+
+                async def _render_age_tree(source_age_id: str) -> None:
+                    if not await self._render_cast_age_reference(
+                        report,
+                        progress,
+                        cast_id=cast_id,
+                        source_age_id=source_age_id,
+                        force=force,
+                    ):
+                        return
+                    live_cast = next(
+                        (
+                            item
+                            for item in self._graph().cast
+                            if item.cast_id == cast_id
+                        ),
+                        None,
+                    )
+                    if live_cast is None:
+                        return
+                    live_age = next(
+                        (
+                            item
+                            for item in self._ages_for_cast(
+                                self._graph(), live_cast
+                            )
+                            if str(
+                                getattr(item, "source_age_id", "")
+                                or getattr(item, "age_id", "")
+                                or "default"
+                            )
+                            == source_age_id
+                        ),
+                        None,
+                    )
+                    if live_age is None:
+                        return
+                    await asyncio.gather(
+                        *(
+                            self._render_cast_state_reference(
+                                report,
+                                progress,
+                                cast_id=cast_id,
+                                source_age_id=source_age_id,
+                                state_id=str(
+                                    getattr(state, "state_id", "") or ""
+                                ),
+                                force=force,
+                            )
+                            for state in list(
+                                getattr(live_age, "states", None) or []
+                            )
+                            if str(getattr(state, "state_id", "") or "")
+                        )
+                    )
+
+                await asyncio.gather(
+                    *(_render_age_tree(age_id) for age_id in age_ids)
+                )
+
+            await asyncio.gather(
+                *(_render_cast_tree(cast_id) for cast_id in cast_ids)
+            )
+            return
+
         media_style, _ = self._style()
         cast_ids = [
             cast.cast_id
@@ -1342,16 +1853,16 @@ class EnsembleMediaRuntime:
             )
             # 1) Cast identity base (no wardrobe).
             if force or (not composite.exists() and not base_recorded):
-                handler = self._handler("cast_image")
-                async with handler:
-                    output = await handler.generate(
-                        CastImageInput(
-                            cast_id=cast.cast_id,
-                            prompt=self._cast_prompt(cast, kind="base"),
-                            media_style=media_style,
-                            output_dir=self.project_dir,
-                        )
-                    )
+                output = await self._generate_reference(
+                    "cast_image",
+                    CastImageInput(
+                        cast_id=cast.cast_id,
+                        prompt=self._cast_prompt(cast, kind="base"),
+                        media_style=media_style,
+                        output_dir=self.project_dir,
+                    ),
+                    lane="cast",
+                )
                 if not output.image_path:
                     report.failures.append(f"cast:{cast.cast_id}")
                     if progress:
@@ -1423,18 +1934,18 @@ class EnsembleMediaRuntime:
                         output = None
                         degraded_to_base = False
                         for attempt in range(1, _CAST_AGE_RENDER_ATTEMPTS + 1):
-                            handler = self._handler("cast_image")
-                            async with handler:
-                                output = await handler.generate(
-                                    CastImageInput(
-                                        cast_id=cast.cast_id,
-                                        prompt=self._cast_prompt(cast, kind="age", age=age),
-                                        media_style=media_style,
-                                        output_dir=self.project_dir,
-                                        base_image=composite if composite.exists() else None,
-                                        output_path=age_path,
-                                    )
-                                )
+                            output = await self._generate_reference(
+                                "cast_image",
+                                CastImageInput(
+                                    cast_id=cast.cast_id,
+                                    prompt=self._cast_prompt(cast, kind="age", age=age),
+                                    media_style=media_style,
+                                    output_dir=self.project_dir,
+                                    base_image=composite if composite.exists() else None,
+                                    output_path=age_path,
+                                ),
+                                lane="cast",
+                            )
                             if output.image_path:
                                 break
                             # report.notes, not a logger: EnsembleMediaRuntime
@@ -1562,20 +2073,20 @@ class EnsembleMediaRuntime:
                         and variant_rel not in state.reference_artifact_ids
                     ):
                         age_base = age_path if age_path.exists() else composite
-                        handler = self._handler("cast_image")
-                        async with handler:
-                            output = await handler.generate(
-                                CastImageInput(
-                                    cast_id=cast.cast_id,
-                                    prompt=self._cast_prompt(
-                                        cast, state, kind="state", age=age
-                                    ),
-                                    media_style=media_style,
-                                    output_dir=self.project_dir,
-                                    base_image=age_base if age_base.exists() else None,
-                                    output_path=variant,
-                                )
-                            )
+                        output = await self._generate_reference(
+                            "cast_image",
+                            CastImageInput(
+                                cast_id=cast.cast_id,
+                                prompt=self._cast_prompt(
+                                    cast, state, kind="state", age=age
+                                ),
+                                media_style=media_style,
+                                output_dir=self.project_dir,
+                                base_image=age_base if age_base.exists() else None,
+                                output_path=variant,
+                            ),
+                            lane="cast",
+                        )
                         if not output.image_path:
                             report.failures.append(f"cast:{item_id}")
                             if progress:
@@ -1627,8 +2138,63 @@ class EnsembleMediaRuntime:
         *,
         only: set[str] | None = None,
         force: bool = False,
+        _parallelize: bool = True,
+        _state_ids: set[str] | None = None,
     ) -> None:
         graph = self._graph()
+        if _parallelize:
+            prop_ids = [
+                prop.prop_id
+                for prop in graph.props
+                if only is None or prop.prop_id in only
+            ]
+
+            async def _render_prop_tree(prop_id: str) -> None:
+                await self._render_prop_references(
+                    report,
+                    progress,
+                    only={prop_id},
+                    force=force,
+                    _parallelize=False,
+                    _state_ids=set(),
+                )
+                prop = next(
+                    (item for item in self._graph().props if item.prop_id == prop_id),
+                    None,
+                )
+                if prop is None:
+                    return
+                target_rel = f"props/generated/{prop_id}.png"
+                parent_ready = (
+                    (self.project_dir / target_rel).is_file()
+                    or bool(
+                        prop.states
+                        and target_rel in prop.states[0].reference_artifact_ids
+                    )
+                )
+                if not parent_ready:
+                    return
+                state_ids = [
+                    state.state_id for state in prop.states[1:]
+                ]
+                await asyncio.gather(
+                    *(
+                        self._render_prop_state_reference(
+                            report,
+                            progress,
+                            prop_id=prop_id,
+                            state_id=state_id,
+                            force=force,
+                        )
+                        for state_id in state_ids
+                    )
+                )
+
+            await asyncio.gather(
+                *(_render_prop_tree(prop_id) for prop_id in prop_ids)
+            )
+            return
+
         media_style, style = self._style()
         template = read_prompt_module("shared/R_templates/ref_prop.md")
         for prop in graph.props:
@@ -1652,19 +2218,19 @@ class EnsembleMediaRuntime:
                     + f"Function: {prop.function}."
                     + "\nIsolated on plain neutral background, three-quarter view, even lighting."
                 )
-                handler = self._handler("cast_image")
-                async with handler:
-                    output = await handler.generate(
-                        CastImageInput(
-                            cast_id=prop.prop_id,
-                            prompt=prompt,
-                            media_style=media_style,
-                            output_dir=self.project_dir,
-                            # Render straight to the prop path instead of
-                            # bouncing through cast/composites/.
-                            output_path=target,
-                        )
-                    )
+                output = await self._generate_reference(
+                    "cast_image",
+                    CastImageInput(
+                        cast_id=prop.prop_id,
+                        prompt=prompt,
+                        media_style=media_style,
+                        output_dir=self.project_dir,
+                        # Render straight to the prop path instead of
+                        # bouncing through cast/composites/.
+                        output_path=target,
+                    ),
+                    lane="prop",
+                )
                 if not output.image_path:
                     report.failures.append(f"prop:{prop.prop_id}")
                     if progress:
@@ -1687,6 +2253,8 @@ class EnsembleMediaRuntime:
             # the base still exists locally (falls back to text-to-image after
             # cloud unlink).
             for state in prop.states[1:]:
+                if _state_ids is not None and state.state_id not in _state_ids:
+                    continue
                 variant_rel = f"props/variants/{prop.prop_id}_{state.state_id}.png"
                 variant = self.project_dir / variant_rel
                 if progress:
@@ -1710,18 +2278,18 @@ class EnsembleMediaRuntime:
                         + f'\nState "{state_label}": {state_desc or delta or state.state_id}.'
                         + "\nIsolated on plain neutral background, three-quarter view, even lighting."
                     )
-                    handler = self._handler("cast_image")
-                    async with handler:
-                        output = await handler.generate(
-                            CastImageInput(
-                                cast_id=prop.prop_id,
-                                prompt=prompt,
-                                media_style=media_style,
-                                output_dir=self.project_dir,
-                                base_image=target if target.exists() else None,
-                                output_path=variant,
-                            )
-                        )
+                    output = await self._generate_reference(
+                        "cast_image",
+                        CastImageInput(
+                            cast_id=prop.prop_id,
+                            prompt=prompt,
+                            media_style=media_style,
+                            output_dir=self.project_dir,
+                            base_image=target if target.exists() else None,
+                            output_path=variant,
+                        ),
+                        lane="prop",
+                    )
                     if not output.image_path:
                         report.failures.append(f"prop:{prop.prop_id}:{state.state_id}")
                         if progress:
@@ -1753,6 +2321,102 @@ class EnsembleMediaRuntime:
                         status="succeeded",
                         path=variant_rel,
                     )
+
+    async def _render_prop_state_reference(
+        self,
+        report: MediaRenderReport,
+        progress: _RenderProgress | None,
+        *,
+        prop_id: str,
+        state_id: str,
+        force: bool,
+    ) -> None:
+        prop = next(
+            (item for item in self._graph().props if item.prop_id == prop_id),
+            None,
+        )
+        if prop is None:
+            return
+        state = next(
+            (item for item in prop.states[1:] if item.state_id == state_id),
+            None,
+        )
+        if state is None:
+            return
+        media_style, style = self._style()
+        template = read_prompt_module("shared/R_templates/ref_prop.md")
+        target = self.project_dir / f"props/generated/{prop.prop_id}.png"
+        variant_rel = f"props/variants/{prop.prop_id}_{state.state_id}.png"
+        variant = self.project_dir / variant_rel
+        item_id = f"{prop.prop_id}:{state.state_id}"
+        if progress:
+            progress.start(kind="prop_state", item_id=item_id, action="reference")
+        if force:
+            self._version_aside(variant)
+        if force or (
+            not variant.exists()
+            and variant_rel not in state.reference_artifact_ids
+        ):
+            delta = str(getattr(state, "appearance_delta", "") or "").strip()
+            state_desc = str(getattr(state, "description", "") or "").strip()
+            state_label = str(
+                getattr(state, "label", "") or state.state_id
+            ).strip()
+            prompt = (
+                template.splitlines()[0].replace(
+                    "{style_token_qualities}", style
+                )
+                + f"\nSubject: {prop.name or prop.prop_id} — {prop.appearance}. "
+                + f"Function: {prop.function}."
+                + f'\nState "{state_label}": {state_desc or delta or state.state_id}.'
+                + "\nIsolated on plain neutral background, three-quarter view, even lighting."
+            )
+            output = await self._generate_reference(
+                "cast_image",
+                CastImageInput(
+                    cast_id=prop.prop_id,
+                    prompt=prompt,
+                    media_style=media_style,
+                    output_dir=self.project_dir,
+                    base_image=target if target.exists() else None,
+                    output_path=variant,
+                ),
+                lane="prop",
+            )
+            if not output.image_path:
+                report.failures.append(f"prop:{item_id}")
+                if progress:
+                    progress.finish(
+                        kind="prop_state",
+                        item_id=item_id,
+                        status="failed",
+                        error_type="empty_output",
+                    )
+                return
+            self._relocate(Path(output.image_path), variant)
+            report.rendered.append(variant_rel)
+        else:
+            report.skipped.append(variant_rel)
+        if variant_rel not in state.reference_artifact_ids:
+            state.reference_artifact_ids.append(variant_rel)
+        prop_name = (
+            str(getattr(prop, "name", "") or prop.prop_id).strip()
+            or prop.prop_id
+        )
+        state_name = self._state_label(state)
+        self._tag_reference_image(
+            variant,
+            f"{prop_name} — {state_name}" if state_name else prop_name,
+            force=force,
+        )
+        self._publish_live_media(variant_rel)
+        if progress:
+            progress.finish(
+                kind="prop_state",
+                item_id=item_id,
+                status="succeeded",
+                path=variant_rel,
+            )
 
     def _construct_env(self, location: Any) -> tuple[dict[str, Any] | None, str]:
         ref = location.spatial_construct
@@ -1800,8 +2464,88 @@ class EnsembleMediaRuntime:
         *,
         only: set[str] | None = None,
         force: bool = False,
+        _parallelize: bool = True,
+        _exact_only: bool = False,
     ) -> None:
         graph = self._graph()
+        if _parallelize:
+            roots = {
+                location.location_id: location for location in graph.locations
+            }
+            children_by_root: dict[str, list[str]] = {
+                root_id: [] for root_id in roots
+            }
+            for sublocation in graph.sublocations:
+                children_by_root.setdefault(
+                    sublocation.parent_location_id, []
+                ).append(sublocation.location_id)
+
+            async def _render_location_tree(root_id: str) -> None:
+                child_ids = children_by_root.get(root_id, [])
+                root_requested = only is None or root_id in only
+                requested_children = (
+                    child_ids
+                    if only is None or root_requested
+                    else [item for item in child_ids if item in only]
+                )
+                if not root_requested and not requested_children:
+                    return
+                if root_requested:
+                    await self._render_location_references(
+                        report,
+                        progress,
+                        only={root_id},
+                        force=force,
+                        _parallelize=False,
+                        _exact_only=True,
+                    )
+                root = next(
+                    (
+                        item
+                        for item in self._graph().locations
+                        if item.location_id == root_id
+                    ),
+                    None,
+                )
+                if root is None:
+                    return
+                base_rel = str(
+                    getattr(root, "uploaded_base_identity", "") or ""
+                ).strip()
+                base_ready = bool(base_rel) or (
+                    self.project_dir
+                    / f"locations/primary/{root_id}.png"
+                ).is_file()
+                if not base_ready:
+                    return
+                await asyncio.gather(
+                    *(
+                        self._render_location_references(
+                            report,
+                            progress,
+                            only={child_id},
+                            force=force,
+                            _parallelize=False,
+                            _exact_only=True,
+                        )
+                        for child_id in requested_children
+                    )
+                )
+
+            await asyncio.gather(
+                *(
+                    _render_location_tree(root_id)
+                    for root_id in roots
+                    if only is None
+                    or root_id in only
+                    or any(
+                        child_id in only
+                        for child_id in children_by_root.get(root_id, [])
+                    )
+                )
+            )
+            return
+
         media_style, style_prefix = self._style()
         # Snapshot ids only — re-resolve each body from the live graph so
         # mid-loop graph replaces cannot detach our mutations.
@@ -1815,11 +2559,14 @@ class EnsembleMediaRuntime:
                 if is_sublocation
                 else ""
             )
-            if only is not None and not (
-                location.location_id in only
-                or (is_sublocation and parent_id in only)
-            ):
-                continue
+            if only is not None:
+                if _exact_only and location.location_id not in only:
+                    continue
+                if not _exact_only and not (
+                    location.location_id in only
+                    or (is_sublocation and parent_id in only)
+                ):
+                    continue
             target_ids.append(location.location_id)
 
         for location_id in target_ids:
@@ -1896,30 +2643,28 @@ class EnsembleMediaRuntime:
                 # Reuse the cast image lane for generation plumbing only —
                 # force 16:9 landscape so location heroes are not portrait
                 # (cast_image defaults to 9:16).
-                base_handler = self._handler("cast_image")
-                async with base_handler:
-                    from pipeline.handlers.models import CastImageInput
-
-                    base_out = await base_handler.generate(
-                        CastImageInput(
-                            cast_id=base_owner.location_id,
-                            prompt=(
-                                f"{style_prefix} "
-                                f"Empty establishing still of location "
-                                f"{base_owner.name or base_owner.location_id}. "
-                                f"{base_owner.description or ''} "
-                                f"Era {graph.world.era}. {graph.world.advancements}. "
-                                "No people, clear architecture and set dressing, "
-                                "single coherent wide establishing view, "
-                                "landscape 16:9 cinematic production design."
-                            ),
-                            media_style=media_style,
-                            output_dir=self.project_dir,
-                            output_path=base_path,
-                            aspect_ratio="16:9",
-                            resolution="1K",
-                        )
-                    )
+                base_out = await self._generate_reference(
+                    "cast_image",
+                    CastImageInput(
+                        cast_id=base_owner.location_id,
+                        prompt=(
+                            f"{style_prefix} "
+                            f"Empty establishing still of location "
+                            f"{base_owner.name or base_owner.location_id}. "
+                            f"{base_owner.description or ''} "
+                            f"Era {graph.world.era}. {graph.world.advancements}. "
+                            "No people, clear architecture and set dressing, "
+                            "single coherent wide establishing view, "
+                            "landscape 16:9 cinematic production design."
+                        ),
+                        media_style=media_style,
+                        output_dir=self.project_dir,
+                        output_path=base_path,
+                        aspect_ratio="16:9",
+                        resolution="1K",
+                    ),
+                    lane="location",
+                )
                 if base_out.image_path and Path(base_out.image_path) != base_path:
                     self._relocate(Path(base_out.image_path), base_path)
             if base_path.is_file() and not is_sublocation:
@@ -2040,27 +2785,27 @@ class EnsembleMediaRuntime:
                 if is_sublocation
                 else [("", "spatial_tour_2x3")]
             )
-            handler = self._handler("location_grid")
             outputs = []
-            async with handler:
-                for grid_role, template_type in grid_jobs:
-                    output = await handler.generate(
-                        LocationGridInput(
-                            location_id=location.location_id,
-                            prompt=base_prompt,
-                            template_type=template_type,
-                            grid_role=grid_role,
-                            # Resolved prefix text, not the slug — the grid
-                            # builders lead the prompt with this verbatim.
-                            media_style=style_prefix,
-                            output_dir=self.project_dir,
-                            construct_env=env if spatial_active else None,
-                            construct_hash=construct_hash if spatial_active else "",
-                            location_seed=location_seed,
-                            base_image=base_path if base_path.is_file() else None,
-                        )
-                    )
-                    outputs.append(output)
+            for grid_role, template_type in grid_jobs:
+                output = await self._generate_reference(
+                    "location_grid",
+                    LocationGridInput(
+                        location_id=location.location_id,
+                        prompt=base_prompt,
+                        template_type=template_type,
+                        grid_role=grid_role,
+                        # Resolved prefix text, not the slug — the grid
+                        # builders lead the prompt with this verbatim.
+                        media_style=style_prefix,
+                        output_dir=self.project_dir,
+                        construct_env=env if spatial_active else None,
+                        construct_hash=construct_hash if spatial_active else "",
+                        location_seed=location_seed,
+                        base_image=base_path if base_path.is_file() else None,
+                    ),
+                    lane="location",
+                )
+                outputs.append(output)
             if not grid_jobs:
                 report.failures.append(f"location:{location.location_id}:no_grid_jobs")
                 if progress:
@@ -3165,7 +3910,10 @@ class EnsembleMediaRuntime:
         """Assemble the authoritative Stage 6 deliverables per active scope:
         film/short-story/trailer MP4s in authored order plus the comic pages
         zip + PDF."""
-        from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
+        from pipeline.ensemble.export_runtime import (
+            ExportRuntimeError,
+            export_ordered_clips,
+        )
 
         report = MediaRenderReport(operation="final_export")
         graph = self._graph()
