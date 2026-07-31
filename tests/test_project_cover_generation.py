@@ -518,7 +518,7 @@ def test_project_cover_generation_rejects_stale_payload_state_from_other_cast(tm
     assert meta["topEntities"][0]["stateTag"] == "ceremony"
 
 
-def test_project_cover_generation_drops_cast_identity_when_no_state_reference_exists(tmp_path: Path) -> None:
+def test_project_cover_generation_uses_cast_identity_when_no_state_reference_exists(tmp_path: Path) -> None:
     identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
     identity_path.parent.mkdir(parents=True)
     identity_path.write_bytes(b"identity image")
@@ -538,7 +538,8 @@ def test_project_cover_generation_drops_cast_identity_when_no_state_reference_ex
     )
 
     def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
-        assert "--ref-images" not in cmd
+        assert "--ref-images" in cmd
+        assert str(identity_path) in cmd[cmd.index("--ref-images") + 1]
         out_path = Path(cmd[cmd.index("--out") + 1])
         Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
         with out_path.open("ab") as handle:
@@ -567,9 +568,191 @@ def test_project_cover_generation_drops_cast_identity_when_no_state_reference_ex
     )
 
     meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
-    assert meta["referenceImagePaths"] == []
-    assert "imagePath" not in meta["topEntities"][0]
-    assert meta["topEntities"][0].get("imageKind") != "cast_state"
+    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_ref.png"]
+    assert meta["topEntities"][0]["imagePath"] == "cast/composites/cast_mei_ref.png"
+    assert meta["topEntities"][0]["imageKind"] == "cast_identity"
+
+
+def test_project_cover_v5_pre_frame_beats_select_generated_cast_reference(tmp_path: Path) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_mara_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    # Current projects mirror schema-v5 into narrative_graph.json as well as
+    # narrative_graph.v5.json; the cover loader must detect by schema, not name.
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "cast": [{"cast_id": "cast_mara", "name": "Mara"}],
+                "locations": [{"location_id": "loc_pier", "name": "Pier"}],
+                "props": [],
+                "scenes": [{"scene_id": "scene_1"}],
+                "beats": [
+                    {
+                        "beat_id": "beat_1",
+                        "scene_id": "scene_1",
+                        "location_id": "loc_pier",
+                        "performance": [{"cast_id": "cast_mara", "note": "holds the line"}],
+                        "cast_states": [{"entity_id": "cast_mara", "state_id": "base"}],
+                    },
+                    {
+                        "beat_id": "beat_2",
+                        "scene_id": "scene_1",
+                        "location_id": "loc_pier",
+                        "cast_states": [{"entity_id": "cast_mara", "state_id": "base"}],
+                    },
+                ],
+                "frames": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = project_cover_entity_candidates(tmp_path)
+    mara = next(item for item in candidates if item["entityId"] == "cast_mara")
+
+    assert mara["frameCount"] == 2
+    assert mara["imagePath"] == "cast/composites/cast_mara_ref.png"
+    assert mara["imageKind"] == "cast_identity"
+
+
+def test_project_cover_v5_pre_beat_entity_rung_selects_generated_cast_reference(
+    tmp_path: Path,
+) -> None:
+    identity_path = tmp_path / "cast" / "composites" / "cast_mara_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.v5.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "cast": [{"cast_id": "cast_mara", "name": "Mara", "tier": "key"}],
+                "locations": [],
+                "props": [],
+                "scenes": [],
+                "beats": [],
+                "frames": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    candidates = project_cover_entity_candidates(tmp_path)
+
+    assert candidates == [
+        {
+            "entityType": "cast",
+            "entityId": "cast_mara",
+            "name": "Mara",
+            "description": "",
+            "frameCount": 1,
+            "imagePath": "cast/composites/cast_mara_ref.png",
+            "imageKind": "cast_identity",
+            "ageTag": "default",
+        }
+    ]
+
+
+def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"old" * MIN_VALID_SIZE)
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps(
+            {
+                "generationStatus": "generated",
+                "model": "google/nano-banana-2",
+                "referenceImagePaths": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {
+                    "f_001": {"cast_visible": [{"cast_id": "cast_mei"}]}
+                },
+                "cast": {
+                    "cast_mei": {
+                        "display_name": "Mei",
+                        "composite_path": "cast/composites/cast_mei_ref.png",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    calls: list[list[str]] = []
+
+    def fake_stream_subprocess(cmd, cwd=None, env=None, timeout=None, label="process", **kwargs):
+        calls.append(cmd)
+        assert str(identity_path) in cmd[cmd.index("--ref-images") + 1]
+        out_path = Path(cmd[cmd.index("--out") + 1])
+        Image.new("RGB", (1536, 2048), (20, 30, 40)).save(out_path, format="PNG")
+        with out_path.open("ab") as handle:
+            handle.write(b"\0" * MIN_VALID_SIZE)
+        return subprocess.CompletedProcess(cmd, returncode=0, stdout="ok", stderr="")
+
+    payload = {
+        "projectName": "Reference Refresh",
+        "summary": "Mei holds the signal.",
+        "topEntities": [
+            {
+                "name": "Mei",
+                "entityType": "cast",
+                "entityId": "cast_mei",
+                "frameCount": 1,
+                "imagePath": "cast/composites/cast_mei_ref.png",
+            }
+        ],
+    }
+    generate_project_cover_art(
+        tmp_path,
+        dry_run=False,
+        force_reference_refresh=True,
+        context=_cover_context(tmp_path, fake_stream_subprocess, summary=payload),
+    )
+
+    meta = json.loads((tmp_path / "reports" / "project_cover_meta.json").read_text(encoding="utf-8"))
+    assert len(calls) == 1
+    assert meta["referenceImagePaths"] == ["cast/composites/cast_mei_ref.png"]
+
+
+def test_generated_with_warning_cover_is_also_reference_refreshable(tmp_path: Path) -> None:
+    cover_path = tmp_path / "reports" / "project_cover.png"
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(b"old" * MIN_VALID_SIZE)
+    (tmp_path / "reports" / "project_cover_meta.json").write_text(
+        json.dumps(
+            {
+                "generationStatus": "generated_with_warning",
+                "referenceImagePaths": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    identity_path = tmp_path / "cast" / "composites" / "cast_mei_ref.png"
+    identity_path.parent.mkdir(parents=True)
+    identity_path.write_bytes(b"identity image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "frames": {"f_001": {"cast_visible": [{"cast_id": "cast_mei"}]}},
+                "cast": {"cast_mei": {"display_name": "Mei"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert project_cover_module.project_cover_needs_reference_refresh(tmp_path)
 
 
 def test_project_cover_entity_candidates_read_frame_state_key_for_cast_variants(tmp_path: Path) -> None:
