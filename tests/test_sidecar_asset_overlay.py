@@ -7,6 +7,21 @@ from typing import Any
 
 import pytest
 
+from pipeline.graph.v5.models import (
+    BeatNode,
+    CastAgeNode,
+    CastNode,
+    EntityState,
+    FrameNode,
+    LocationNode,
+    NarrativeGraphV5,
+    ProjectNode,
+    PropNode,
+    SceneNode,
+    SubLocationNode,
+    VideoClipNode,
+    stamp_content_hash,
+)
 from web.sidecar_asset_overlay import (
     ASSET_KINDS_FOR_GRAPH_OVERLAY,
     overlay_asset_index_onto_local_graph,
@@ -42,6 +57,16 @@ def _write_graph(project_dir: Path, graph: dict[str, Any]) -> Path:
     graph_path = project_dir / "graph" / "narrative_graph.json"
     graph_path.parent.mkdir(parents=True)
     graph_path.write_text(json.dumps(graph, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return graph_path
+
+
+def _write_graph_v5(project_dir: Path, graph: NarrativeGraphV5) -> Path:
+    graph_path = project_dir / "graph" / "narrative_graph.v5.json"
+    graph_path.parent.mkdir(parents=True)
+    graph_path.write_text(
+        stamp_content_hash(graph).model_dump_json(indent=2) + "\n",
+        encoding="utf-8",
+    )
     return graph_path
 
 
@@ -125,6 +150,148 @@ async def test_overlay_asset_index_patches_graph_storage_fields(tmp_path: Path) 
     assert persistence.upserted == [(project_dir, "asset_index_overlay")]
     assert persistence.synced == [(project_dir, "graph/narrative_graph.json", graph_path)]
     assert any(event == "asset_index_overlay_iteration_summary" and fields["changed"] for _, event, fields in events)
+
+
+@pytest.mark.asyncio
+async def test_overlay_asset_index_restores_direct_graph_v5_artifact_stamps(
+    tmp_path: Path,
+) -> None:
+    project_id = "project_v5"
+    project_dir = tmp_path / project_id
+    graph_path = _write_graph_v5(
+        project_dir,
+        NarrativeGraphV5(
+            project=ProjectNode(
+                project_id=project_id,
+                pipeline_engine="ensemble_v0_2_1",
+            ),
+            cast=[
+                CastNode(
+                    cast_id="cast_ava",
+                    age_ids=["age_ava_adult"],
+                    states=[
+                        EntityState(
+                            state_id="state_ready",
+                            age_id="adult",
+                        )
+                    ],
+                )
+            ],
+            ages=[
+                CastAgeNode(
+                    age_id="age_ava_adult",
+                    cast_id="cast_ava",
+                    source_age_id="adult",
+                    states=[EntityState(state_id="state_ready")],
+                )
+            ],
+            locations=[LocationNode(location_id="loc_roof")],
+            sublocations=[
+                SubLocationNode(
+                    location_id="subloc_control_room",
+                    parent_location_id="loc_roof",
+                )
+            ],
+            props=[
+                PropNode(
+                    prop_id="prop_radio",
+                    states=[
+                        EntityState(state_id="state_idle"),
+                        EntityState(state_id="state_on"),
+                    ],
+                )
+            ],
+            scenes=[SceneNode(scene_id="scene_1", ordinal=1)],
+            beats=[BeatNode(beat_id="beat_1", scene_id="scene_1", ordinal=1)],
+            frames=[
+                FrameNode(
+                    frame_id="f_001",
+                    beat_id="beat_1",
+                    scene_id="scene_1",
+                )
+            ],
+            video_clips=[
+                VideoClipNode(
+                    clip_id="clip_beat_1",
+                    beat_id="beat_1",
+                    hero_frame_id="f_001",
+                )
+            ],
+        ),
+    )
+    logical_paths = [
+        ("cast_asset", "cast/composites/cast_ava_ref.png"),
+        ("cast_asset", "cast/composites/cast_ava_adult_ref.png"),
+        ("cast_asset", "cast/variants/cast_ava_adult_state_ready.png"),
+        ("location_asset", "locations/primary/loc_roof.png"),
+        ("location_asset", "locations/subloc_control_room_grid.png"),
+        ("prop_asset", "props/generated/prop_radio.png"),
+        ("prop_asset", "props/variants/prop_radio_state_on.png"),
+        ("frame_image", "frames/composed/f_001_gen.png"),
+        ("video_clip", "video/clips/f_001.mp4"),
+    ]
+    persistence = FakeAssetPersistence(
+        [
+            {
+                "asset_kind": asset_kind,
+                "logical_path": logical_path,
+                "storage_bucket": "media",
+                "storage_object_path": f"objects/{Path(logical_path).name}",
+            }
+            for asset_kind, logical_path in logical_paths
+        ]
+    )
+    events: list[tuple[int, str, dict[str, Any]]] = []
+
+    await overlay_asset_index_onto_local_graph(
+        project_id,
+        persistence,
+        tmp_path,
+        log_event=_log_recorder(events),
+    )
+
+    graph = json.loads(graph_path.read_text(encoding="utf-8"))
+    assert graph["cast"][0]["states"][0]["reference_artifact_ids"] == [
+        "cast/composites/cast_ava_ref.png",
+        "cast/variants/cast_ava_adult_state_ready.png",
+    ]
+    assert graph["ages"][0]["reference_artifact_ids"] == [
+        "cast/composites/cast_ava_adult_ref.png"
+    ]
+    assert graph["ages"][0]["states"][0]["reference_artifact_ids"] == [
+        "cast/variants/cast_ava_adult_state_ready.png"
+    ]
+    assert graph["locations"][0]["uploaded_base_identity"] == (
+        "locations/primary/loc_roof.png"
+    )
+    assert graph["sublocations"][0]["spatial"]["grid_artifact_ids"] == [
+        "locations/subloc_control_room_grid.png"
+    ]
+    assert graph["props"][0]["states"][0]["reference_artifact_ids"] == [
+        "props/generated/prop_radio.png"
+    ]
+    assert graph["props"][0]["states"][1]["reference_artifact_ids"] == [
+        "props/variants/prop_radio_state_on.png"
+    ]
+    assert graph["frames"][0]["image_artifact_id"] == (
+        "frames/composed/f_001_gen.png"
+    )
+    assert graph["video_clips"][0]["video_artifact_id"] == "video/clips/f_001.mp4"
+    assert graph["video_clips"][0]["status"] == "complete"
+    assert graph["beats"][0]["clip"]["asset_ref"] == "video/clips/f_001.mp4"
+    assert graph["beats"][0]["clip"]["status"] == "complete"
+    assert graph["beats"][0]["timeline_slot"]["clip_id"] == "clip_beat_1"
+    assert stamp_content_hash(
+        NarrativeGraphV5.model_validate(graph)
+    ).content_hash == graph["content_hash"]
+    assert persistence.upserted == [(project_dir, "asset_index_overlay")]
+    assert persistence.synced == [
+        (project_dir, "graph/narrative_graph.v5.json", graph_path)
+    ]
+    assert any(
+        event == "asset_index_overlay_iteration_summary" and fields["changed"]
+        for _, event, fields in events
+    )
 
 
 @pytest.mark.asyncio
