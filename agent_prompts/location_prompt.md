@@ -5,9 +5,9 @@ Runs **per sub_location** declared by World (stable `id` + `name` under interior
 
 World already gave main_location identity + sub_location scaffolds. You create **logical directional views** of each sub_location:
 - You may not know absolute compass north; use **north as relational grounding** for the other directions.
-- Claim what is north and describe its characteristics — what is in it? what is seen when looking at it?
+- Claim what is north and describe its characteristics — assume north is the front of the exterior or the entry point for an interior, describe what a view would see from that vantage point, what structures are there, furniture, anyting detailed or known by source? 
 - Looking right of north (**northeast**) what is seen? Apply the same logic to all **six** directions to paint a full image of interior and exterior with the same treatments:
-  - `northwest_view`, `north_view`, `northeast_view`, `southeast_view`, `south_view`, `southwest_view`
+  - `northwest_view`, `north_view`, `northeast_view`, `southeast_view`, `south_view`, `southwest_view`, For the directions the concept is that there should be over laps of details when considering what is to the left and right creating a slight overlap stiching effect with the more gradual turns of vantage point. The descriptions should reflect this affect in a keen way the left and right of northwest should match the left of north and the right of northsouth with the unique quality of northwest being its centered focused view and translate through all directions with this logic all stateless unknowing of the implied context and text of the other directions, so restating is completely necessary. 
 - Defaults unless source specifies:
   - **Interior**: view from entering = north; exiting = south
   - **Exterior**: view from front = north; from back = south
