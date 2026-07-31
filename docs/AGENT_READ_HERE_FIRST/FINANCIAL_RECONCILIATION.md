@@ -82,6 +82,11 @@ fails.
   Previously granted credits are grandfathered; this migration does not claw
   back an existing wallet.
 - The $4.99 Spark pack is inactive. The minimum top-up is $9.99 / 100 credits.
+- Current, active Starter/Creator/Pro subscriptions buy top-ups at their
+  modeled tier credit rate. Checkout prices remain fixed at $9.99 or higher;
+  subscribers receive additional credits, preserving the minimum charge while
+  lowering effective cost per credit. Eligibility and awarded credits are
+  snapshotted into the payment order before Stripe checkout.
 - Media and text settle from aggregate canonical job cost. Per-request
   rounding is forbidden because it makes realized margin drift from the model.
 - A pipeline hold reserves the full current media plan ceiling. Image plans

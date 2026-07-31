@@ -2422,7 +2422,21 @@ export interface FinancialsSummary {
   representative_job_cost: { frames: number; cast_location: number; video: number; llm: number; total: number; credits: number };
   tiers: Record<string, FinancialsTier>;
   model_credit_costs: Record<string, FinancialsModelCredit>;
-  credit_packs: Record<string, { price: number; credits: number; modeled_payment_fee_usd?: number; contribution_margin_pct?: number }>;
+  credit_packs: Record<string, {
+    price: number;
+    credits: number;
+    modeled_payment_fee_usd?: number;
+    contribution_margin_pct?: number;
+    subscriber_quotes?: Record<string, {
+      pricing_tier_id: string;
+      base_credits: number;
+      credits: number;
+      subscriber_discount_pct: number;
+      effective_price_per_credit_usd: number;
+      provider_margin_pct: number;
+      contribution_margin_pct: number;
+    }>;
+  }>;
   payment_processing: { domestic_card_rate: number; fixed_fee: number; payg_modeled_charge_usd: number };
   infra: { railway_compute_monthly: number; fixed_monthly: number; variable_per_user: number };
   assumptions: Record<string, unknown>;

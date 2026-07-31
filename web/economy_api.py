@@ -78,13 +78,25 @@ async def list_tiers() -> JSONResponse:
 
 
 @router.get("/packs")
-async def list_packs() -> JSONResponse:
-    """List credit packs (public, no auth required)."""
+async def list_packs(request: Request) -> JSONResponse:
+    """List PAYG packs or authenticated subscriber-adjusted pack quotes."""
     persistence = get_economy_persistence()
     if persistence is None:
         return JSONResponse(content=[])
     packs = await persistence.list_credit_packs(active_only=True)
-    return JSONResponse(content=packs)
+    user_id = (
+        await _require_user(request)
+        if str(request.headers.get("authorization") or "").strip()
+        else None
+    )
+    pricing_tier_id = await economy_orders.resolve_credit_pack_tier(
+        persistence,
+        user_id,
+    )
+    return JSONResponse(content=[
+        economy_orders.quote_credit_pack(pack, pricing_tier_id)
+        for pack in packs
+    ])
 
 
 @router.get("/balance")

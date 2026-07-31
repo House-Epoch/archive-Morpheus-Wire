@@ -368,17 +368,36 @@ def build(out_dir: str, with_png: bool = True) -> tuple[str, str | None]:
             rr += 1
 
     rr += 2
-    cp.cell(row=rr, column=1, value="Credit packs (PAYG top-up)").font = H2
+    cp.cell(row=rr, column=1, value="Credit packs (tier-priced top-up)").font = H2
     rr += 1
-    _header_row(cp, rr, ["Pack", "Price", "Credits", "$/credit"])
+    _header_row(cp, rr, [
+        "Pack", "Price", "PAYG credits", "PAYG $/credit", "PAYG contribution",
+        "Starter credits", "Starter contribution",
+        "Creator credits", "Creator contribution",
+        "Pro credits", "Pro contribution",
+    ])
     rr += 1
     for pid, pk in summary["credit_packs"].items():
-        cp.cell(row=rr, column=1, value=pid).border = BORDER
-        c = cp.cell(row=rr, column=2, value=pk["price"]); c.number_format = USD; c.border = BORDER
-        cp.cell(row=rr, column=3, value=pk["credits"]).border = BORDER
-        c = cp.cell(row=rr, column=4, value=pk["price"] / pk["credits"] if pk["credits"] else 0); c.number_format = USD; c.border = BORDER
+        quotes = pk["subscriber_quotes"]
+        vals = [
+            pid, pk["price"], pk["credits"], pk["effective_price_per_credit_usd"],
+            pk["contribution_margin_pct"],
+            quotes["starter"]["credits"], quotes["starter"]["contribution_margin_pct"],
+            quotes["creator"]["credits"], quotes["creator"]["contribution_margin_pct"],
+            quotes["pro"]["credits"], quotes["pro"]["contribution_margin_pct"],
+        ]
+        for i, value in enumerate(vals):
+            c = cp.cell(row=rr, column=1 + i, value=value)
+            c.border = BORDER
+            if i in (1, 3):
+                c.number_format = USD
+            elif i in (4, 6, 8, 10):
+                c.number_format = PCT
         rr += 1
-    _widths(cp, {"A": 16, "B": 12, "C": 13, "D": 15, "E": 18, "F": 14, "G": 22})
+    _widths(cp, {
+        "A": 16, "B": 12, "C": 13, "D": 15, "E": 19, "F": 15,
+        "G": 20, "H": 15, "I": 20, "J": 13, "K": 18,
+    })
 
     # ======================= 5. Per-User Unit Economics =======================
     pu = wb.create_sheet("Per-User")

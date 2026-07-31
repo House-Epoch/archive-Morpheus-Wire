@@ -57,6 +57,7 @@ TIER_MARKUPS: dict[str, float] = {
     "creator": _CREATOR_MARKUP,
     "pro": _PRO_MARKUP,
 }
+SUBSCRIBER_TIERS = frozenset({"starter", "creator", "pro"})
 
 # The trial is deliberately capped independently from subscription bundle
 # growth. At the $0.035 provider-cost basis, full consumption costs at most
@@ -142,6 +143,57 @@ def payment_processing_cost_for_revenue(
     if revenue_usd <= 0 or average_charge_usd <= 0:
         return 0.0
     return revenue_usd / average_charge_usd * payment_processing_fee(average_charge_usd)
+
+
+def credit_pack_quote(
+    *,
+    price_usd: float,
+    base_credits: float,
+    tier_id: str = "payg",
+    payg_price: float = USD_PER_CREDIT_PAYG,
+    base_markup: float = BASE_MARKUP,
+) -> dict[str, float | str]:
+    """Quote a pack at the viewer's modeled tier rate.
+
+    Pack prices stay fixed so Stripe's $9.99 minimum checkout is preserved.
+    Subscribers receive more credits instead: the PAYG/base pack credits are
+    scaled by PAYG $/credit divided by the subscriber's tier $/credit. This
+    also preserves any future volume bonus encoded in ``base_credits``.
+    """
+    pricing_tier_id = tier_id if tier_id in SUBSCRIBER_TIERS else "payg"
+    payg_credit_price = tier_credit_price("payg", payg_price, base_markup)
+    quoted_credit_price = tier_credit_price(
+        pricing_tier_id,
+        payg_price,
+        base_markup,
+    )
+    multiplier = (
+        payg_credit_price / quoted_credit_price
+        if payg_credit_price > 0 and quoted_credit_price > 0
+        else 1.0
+    )
+    credits = max(0, round(max(0.0, base_credits) * multiplier))
+    fee = payment_processing_fee(price_usd)
+    provider_cogs = credits * credit_cost_basis(payg_price, base_markup)
+    provider_margin = (
+        (price_usd - provider_cogs) / price_usd if price_usd > 0 else 0.0
+    )
+    contribution = price_usd - fee - provider_cogs
+    return {
+        "pricing_tier_id": pricing_tier_id,
+        "base_credits": base_credits,
+        "credits": credits,
+        "subscriber_discount_pct": round(max(0.0, 1.0 - 1.0 / multiplier), 6),
+        "effective_price_per_credit_usd": (
+            round(price_usd / credits, 6) if credits > 0 else 0.0
+        ),
+        "modeled_payment_fee_usd": fee,
+        "provider_cogs_at_full_use_usd": round(provider_cogs, 6),
+        "provider_margin_pct": round(provider_margin, 6),
+        "contribution_margin_pct": (
+            round(contribution / price_usd, 6) if price_usd > 0 else 0.0
+        ),
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -513,21 +565,30 @@ def model_summary(a: Assumptions | None = None) -> dict[str, Any]:
     }
 
 
-def credit_packs(payg_price: float = USD_PER_CREDIT_PAYG) -> dict[str, dict[str, float]]:
+def credit_packs(payg_price: float = USD_PER_CREDIT_PAYG) -> dict[str, dict[str, Any]]:
     """PAYG top-up packs, sized at the PAYG credit price for clean round counts."""
     prices = {"flame": 9.99, "blaze": 24.99, "inferno": 49.99, "supernova": 99.99}
-    packs: dict[str, dict[str, float]] = {}
+    packs: dict[str, dict[str, Any]] = {}
     for pack_id, price in prices.items():
-        credits = round(price / payg_price) if payg_price else 0
-        fee = payment_processing_fee(price)
-        provider_cogs = credits * credit_cost_basis(payg_price)
-        contribution = price - fee - provider_cogs
+        base_credits = round(price / payg_price) if payg_price else 0
+        payg_quote = credit_pack_quote(
+            price_usd=price,
+            base_credits=base_credits,
+            tier_id="payg",
+            payg_price=payg_price,
+        )
         packs[pack_id] = {
             "price": price,
-            "credits": credits,
-            "modeled_payment_fee_usd": fee,
-            "provider_cogs_at_full_use_usd": round(provider_cogs, 6),
-            "contribution_margin_pct": round(contribution / price, 6) if price else 0.0,
+            **payg_quote,
+            "subscriber_quotes": {
+                tier_id: credit_pack_quote(
+                    price_usd=price,
+                    base_credits=base_credits,
+                    tier_id=tier_id,
+                    payg_price=payg_price,
+                )
+                for tier_id in sorted(SUBSCRIBER_TIERS)
+            },
         }
     return packs
 
@@ -536,11 +597,12 @@ __all__ = [
     "MODEL_COSTS", "LLM_COST_PER_1M", "TIER_MARKUPS", "TIER_PRICES", "TIER_NAMES",
     "RAILWAY", "SUPABASE", "STRIPE", "PAYG_PAYMENT_BATCH_USD",
     "USD_PER_CREDIT_PAYG", "BASE_MARKUP", "TRIAL_CREDITS",
-    "TRIAL_WEEK_FRACTION",
+    "TRIAL_WEEK_FRACTION", "SUBSCRIBER_TIERS",
     "Assumptions", "credit_cost_basis", "tier_credit_price", "job_credits_exact",
     "job_credits_billed", "bundle_credits", "model_credit_cost", "credit_packs",
     "representative_job_cost", "job_margin", "per_user_economics",
     "utilization_sensitivity", "project_year", "model_summary",
     "infra_variable_per_user", "railway_compute_monthly", "llm_cost_per_job",
     "payment_processing_fee", "payment_processing_cost_for_revenue",
+    "credit_pack_quote",
 ]

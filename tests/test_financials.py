@@ -113,6 +113,24 @@ def test_credit_packs_round_at_payg_price():
     assert packs["supernova"]["credits"] == round(99.99 / payg)
     assert packs["flame"]["modeled_payment_fee_usd"] == 0.58971
     assert packs["flame"]["contribution_margin_pct"] > 0.55
+    assert packs["flame"]["subscriber_quotes"]["starter"]["credits"] == 109
+    assert packs["flame"]["subscriber_quotes"]["creator"]["credits"] == 114
+    assert packs["flame"]["subscriber_quotes"]["pro"]["credits"] == 117
+    assert (
+        packs["flame"]["subscriber_quotes"]["pro"]["contribution_margin_pct"]
+        > 0.50
+    )
+
+
+def test_pack_quote_preserves_base_pack_volume_bonus():
+    quote = fin.credit_pack_quote(
+        price_usd=24.99,
+        base_credits=275,
+        tier_id="creator",
+    )
+    assert quote["base_credits"] == 275
+    assert quote["credits"] == 314
+    assert quote["pricing_tier_id"] == "creator"
 
 
 def test_payg_processor_fee_is_batched_at_pack_checkout() -> None:

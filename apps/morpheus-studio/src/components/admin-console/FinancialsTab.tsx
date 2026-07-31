@@ -212,7 +212,8 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
               {' '}<strong>{s.representative_job_cost.credits} credits</strong> (~{usd2(s.representative_job_cost.total)} raw).
               The subscription discount is a cheaper $/credit. Provider gross-margin targets run from
               {' '}<strong>65% PAYG</strong> to <strong>59% Pro</strong>; contribution margin separately
-              includes payment processing and platform costs.
+              includes payment processing and platform costs. Active subscribers receive that same
+              tier rate on top-up packs through additional credits.
             </p>
             {data.baseline ? (
               <p style={{ marginTop: 6 }}>
@@ -255,6 +256,44 @@ export function FinancialsTab({ teamId, accessToken }: FinancialsTabProps) {
               {' '}(frames {usd2(s.representative_job_cost.frames)}, video {usd2(s.representative_job_cost.video)},
               LLM {usd2(s.representative_job_cost.llm)}). Contribution margin includes modeled card fees and
               amortized infrastructure; reconciled reporting substitutes actual provider invoices and Stripe fees.
+            </p>
+          </div>
+
+          <div className="team-console-card">
+            <h3>Subscriber top-up economics</h3>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="team-console-table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead>
+                  <tr style={{ textAlign: 'left', color: '#5f6b7a' }}>
+                    <th>Pack</th><th>Price</th><th>PAYG credits</th>
+                    <th>Starter</th><th>Creator</th><th>Pro</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(s.credit_packs).map(([id, pack]) => (
+                    <tr key={id} style={{ borderTop: '1px solid rgba(15,23,42,0.06)' }}>
+                      <td style={{ padding: '6px 4px', fontWeight: 600 }}>{id}</td>
+                      <td>{usd2(pack.price)}</td>
+                      <td>{pack.credits}</td>
+                      {(['starter', 'creator', 'pro'] as const).map((tierId) => {
+                        const quote = pack.subscriber_quotes?.[tierId];
+                        return (
+                          <td key={tierId}>
+                            {quote
+                              ? `${quote.credits} · ${pct(quote.subscriber_discount_pct)} less/credit`
+                              : '—'}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p style={{ color: '#5f6b7a', fontSize: 12, marginTop: 8 }}>
+              Checkout prices stay at or above $9.99. The order snapshots the eligible
+              subscriber tier and awarded credits before payment, so later subscription
+              changes cannot alter fulfillment.
             </p>
           </div>
         </>
