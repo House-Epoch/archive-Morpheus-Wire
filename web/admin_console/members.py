@@ -191,7 +191,10 @@ async def _member_operational_metrics(team_id: str, member_rows: list[dict[str, 
     token_rows = await _safe_pgrest_service_get(
         "morpheuswire_token_usage",
         params={
-            "select": "id,project_id,team_id,user_id,estimated_cost_usd,created_at",
+            "select": (
+                "id,project_id,team_id,user_id,canonical_cost_usd,"
+                "canonical_cost_source,estimated_cost_usd,created_at"
+            ),
             "order": "created_at.desc",
             "limit": "50000",
         },
@@ -203,7 +206,8 @@ async def _member_operational_metrics(team_id: str, member_rows: list[dict[str, 
         )
         if not email:
             continue
-        cost = _float_value(row.get("estimated_cost_usd"))
+        canonical = row.get("canonical_cost_usd")
+        cost = _float_value(canonical if canonical is not None else row.get("estimated_cost_usd"))
         metrics[email]["total_spent_usd"] += cost
         metrics[email]["total_cost_usd"] += cost
         metrics[email]["last_activity_at"] = _latest_timestamp(metrics[email]["last_activity_at"], row.get("created_at"))

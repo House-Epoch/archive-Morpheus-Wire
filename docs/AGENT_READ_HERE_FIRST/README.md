@@ -11,6 +11,7 @@ It replaces the prior accumulated notes with the current rebuild contract.
 4. `../Architecture/WORKFLOW_LEDGER_OBSERVABILITY.md`
 5. `../Architecture/PRODUCTION_OPERATIONS.md`
 6. `TERMINAL_PIPELINE_TESTBED.md`
+7. `FINANCIAL_RECONCILIATION.md`
 
 Historical rebuild notes are not active runtime authority. Do not use legacy
 manifest/node-REP orchestration where it conflicts with v0.2.1.
@@ -30,6 +31,8 @@ manifest/node-REP orchestration where it conflicts with v0.2.1.
   reference named there. The external REP definition is not vendored in this
   repository.
 - Stable repo snapshot: `docs/Architectural_Report.md`
+- Canonical cost truth, daily invoice imports, and pricing policy:
+  `docs/AGENT_READ_HERE_FIRST/FINANCIAL_RECONCILIATION.md`
 
 ## Required Architecture Refresh
 
@@ -86,8 +89,10 @@ additional authors.
 
 ## Admin Console Reporting
 
-Admin Console cost reporting treats `morpheuswire_token_usage` as the
-authoritative LLM/API/media-generation cost source. Project-level mechanical
+Admin Console cost reporting treats `morpheuswire_token_usage.canonical_cost_usd`
+as the authoritative LLM/API/media-generation cost source. Invoice-reconciled
+cost supersedes provider-reported exact cost, which supersedes the versioned
+rate-card estimate. Project-level mechanical
 reporting joins those rows with local onboarding/source-file size, pipeline
 events, usage jobs, and infra sessions through `web/admin_console_mechanics.py`.
 New xAI text calls stamp non-content request metrics such as input character

@@ -12,6 +12,11 @@ export interface CreditPack {
   name: string;
   price_usd: number;
   credits: number;
+  /** PAYG credits before an eligible subscriber rate is applied. */
+  base_credits?: number;
+  pricing_tier_id?: string;
+  subscriber_discount_pct?: number;
+  effective_price_per_credit_usd?: number;
   display_order: number;
   active: boolean;
 }

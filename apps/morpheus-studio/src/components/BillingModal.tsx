@@ -239,11 +239,17 @@ export default function BillingModal() {
 
   const refreshBalance = useCallback(() => {
     if (!accessToken) return;
-    Promise.all([getBalance(opts), getSubscription(opts), listTransactions(opts, { limit: 25 })])
-      .then(([b, sub, txns]) => {
+    Promise.all([
+      getBalance(opts),
+      getSubscription(opts),
+      listTransactions(opts, { limit: 25 }),
+      listCreditPacks(opts),
+    ])
+      .then(([b, sub, txns, quotedPacks]) => {
         setBalance(b);
         setSubscription(sub);
         setTransactions(txns);
+        setPacks(quotedPacks);
         setHasMore(txns.length >= 25);
       })
       .catch(() => undefined);
@@ -539,6 +545,17 @@ export default function BillingModal() {
     const worst = packs.reduce((a, b) => (perCredit(b) > perCredit(a) ? b : a), packs[0]);
     const savePct = Math.round((1 - perCredit(best) / perCredit(worst)) * 100);
     const rest = packs.filter((p) => p.id !== best.id);
+    const subscriberDiscountPct = Math.round(
+      Math.max(0, Number(best.subscriber_discount_pct || 0)) * 100,
+    );
+    const pricingTierName = tiers.find((tier) => tier.id === best.pricing_tier_id)?.name
+      || best.pricing_tier_id;
+    const creditLabel = (pack: CreditPack) => {
+      const base = Number(pack.base_credits || 0);
+      return base > 0 && pack.credits > base
+        ? `${pack.credits} credits · ${base} at PAYG`
+        : `${pack.credits} credits`;
+    };
 
     const buyButton = (pack: CreditPack) => (
       <button
@@ -562,16 +579,29 @@ export default function BillingModal() {
           </p>
         ) : null}
 
+        {subscriberDiscountPct > 0 ? (
+          <p className="billing-muted">
+            Your {pricingTierName} rate is applied automatically: packs cost
+            {' '}<strong>{subscriberDiscountPct}% less per credit</strong>, while the
+            minimum checkout remains $9.99.
+          </p>
+        ) : null}
+
         <div className="billing-feature">
           <div className="billing-feature-info">
-            {savePct > 0 ? (
+            {subscriberDiscountPct > 0 ? (
+              <div className="billing-feature-badge">
+                <Sparkles size={11} /> {pricingTierName} subscriber rate
+              </div>
+            ) : null}
+            {subscriberDiscountPct <= 0 && savePct > 0 ? (
               <div className="billing-feature-badge">
                 <Sparkles size={11} /> Best value · save {savePct}%
               </div>
             ) : null}
             <div className="billing-feature-name">{best.name}</div>
             <div className="billing-feature-meta">
-              {best.credits} credits · ${perCredit(best).toFixed(3)} per credit
+              {creditLabel(best)} · ${perCredit(best).toFixed(3)} per credit
             </div>
           </div>
           <div className="billing-feature-action">
@@ -587,7 +617,7 @@ export default function BillingModal() {
                 <span className="billing-offer-name">{pack.name}</span>
                 <span className="billing-offer-price">${pack.price_usd.toFixed(2)}</span>
               </div>
-              <div className="billing-offer-credits">{pack.credits} credits</div>
+              <div className="billing-offer-credits">{creditLabel(pack)}</div>
               <div className="billing-offer-sub">${perCredit(pack).toFixed(3)} per credit</div>
               <div className="billing-offer-spacer" />
               {buyButton(pack)}

@@ -13,9 +13,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pipeline.ensemble.media_plan import (
+    comic_render_scope_active,
     comic_page_render_set,
     narrative_beat_order,
     scoped_render_plan,
+    video_render_scope_active,
 )
 from pipeline.graph.v5.models import NarrativeGraphV5, content_hash_payload, stamp_content_hash
 from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
@@ -530,6 +532,47 @@ def build_spend_plan(
     )
 
 
+def job_spend_plans(
+    graph: NarrativeGraphV5,
+    job_name: str,
+    *,
+    project_dir: Path | str | None = None,
+) -> tuple[MediaSpendPlan, ...]:
+    """Current immutable media plans consumed by a queued pipeline job."""
+    normalized = str(job_name or "").strip().lower()
+    stages: list[MediaStage] = []
+    if normalized == "reference_build":
+        stages.append("references")
+    elif normalized == "frame_generation":
+        stages.append("frames")
+    elif normalized == "video_generation":
+        if video_render_scope_active(graph, project_dir):
+            stages.append("clips")
+        if comic_render_scope_active(graph, project_dir):
+            stages.append("pages")
+    return tuple(
+        build_spend_plan(graph, stage, project_dir=project_dir)
+        for stage in stages
+    )
+
+
+def job_spend_ceiling_usd(
+    graph: NarrativeGraphV5,
+    job_name: str,
+    *,
+    project_dir: Path | str | None = None,
+) -> float:
+    """Full versioned-rate-card ceiling, including each plan's retry allowance."""
+    return round(
+        sum(plan.estimated_max_usd for plan in job_spend_plans(
+            graph,
+            job_name,
+            project_dir=project_dir,
+        )),
+        6,
+    )
+
+
 def _plan_payload(plan: MediaSpendPlan) -> dict[str, Any]:
     return {
         "schemaVersion": plan.schema_version,
@@ -909,6 +952,8 @@ __all__ = [
     "authorization_database_row",
     "bind_spend_authorization_from_gate_approval",
     "build_spend_plan",
+    "job_spend_ceiling_usd",
+    "job_spend_plans",
     "dirty_only_scope",
     "gate_approval_rel_path",
     "gate_spend_buffer_multiplier",

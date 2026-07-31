@@ -117,7 +117,11 @@ class ReportData:
 
     @property
     def ai_cost(self) -> float:
-        return sum(li.cost_usd for li in self.line_items if li.kind == "ai_model")
+        return sum(
+            li.cost_usd
+            for li in self.line_items
+            if li.kind in {"ai_model", "ai_invoice_adjustment"}
+        )
 
     @property
     def infra_cost(self) -> float:
@@ -177,7 +181,8 @@ def pool_period(
     params = {
         "select": (
             "provider,model,request_kind,input_tokens,output_tokens,"
-            "reasoning_tokens,cached_input_tokens,estimated_cost_usd,metadata"
+            "reasoning_tokens,cached_input_tokens,canonical_cost_usd,"
+            "canonical_cost_source,estimated_cost_usd,metadata"
         ),
         "and": f"(created_at.gte.{iso_start},created_at.lt.{iso_end})",
     }
@@ -205,11 +210,14 @@ def pool_period(
         )
     rollup_by_res: dict[tuple[str, str], LineItem] = {}
     other_models: dict[tuple[str, str], LineItem] = {}
+    token_cost_by_provider: dict[str, float] = defaultdict(float)
 
     for row in token_rows:
         provider = str(row.get("provider") or "")
         model = str(row.get("model") or "")
-        cost = float(row.get("estimated_cost_usd") or 0)
+        canonical = row.get("canonical_cost_usd")
+        cost = float(canonical if canonical is not None else row.get("estimated_cost_usd") or 0)
+        token_cost_by_provider[provider.strip().lower()] += cost
         in_tok = int(row.get("input_tokens") or 0)
         out_tok = int(row.get("output_tokens") or 0)
         rea_tok = int(row.get("reasoning_tokens") or 0)
@@ -234,7 +242,9 @@ def pool_period(
                 child = rollup_by_res.setdefault(
                     child_key,
                     LineItem(
-                        kind="ai_model",
+                        # Detail rows explain the parent model total; they must
+                        # not be counted again in ReportData.ai_cost.
+                        kind="ai_model_detail",
                         label=f"{canonical.label} — {resolution}",
                         detail=f"{canonical.family} · {resolution}",
                     ),
@@ -263,7 +273,80 @@ def pool_period(
     line_items.extend(sorted_children)
     line_items.extend(other_models.values())
 
-    # Infra costs from morpheuswire_infra_costs.
+    # Global reports prefer provider invoices. Team reports retain request
+    # truth because a provider-level invoice cannot be defensibly allocated
+    # to one team.
+    invoice_rows: list[dict[str, Any]] = []
+    if not team_id:
+        invoice_params = {
+            "select": (
+                "provider,document_kind,total_usd,external_document_id,"
+                "status,imported_at"
+            ),
+            "period_start": f"lt.{iso_end}",
+            "period_end": f"gt.{iso_start}",
+            "order": "imported_at.desc",
+        }
+        try:
+            invoice_rows = _supabase_get(
+                base_url=base_url,
+                service_key=service_key,
+                table="morpheuswire_provider_billing_documents",
+                params=invoice_params,
+            )
+        except httpx.HTTPError:
+            invoice_rows = []
+    invoice_by_provider: dict[str, dict[str, Any]] = {}
+    truth_rank = {
+        "invoice": 4,
+        "manual_invoice": 3,
+        "usage_export": 2,
+        "invoice_preview": 1,
+    }
+    for row in invoice_rows:
+        provider = str(row.get("provider") or "").strip().lower()
+        current = invoice_by_provider.get(provider)
+        row_rank = truth_rank.get(str(row.get("document_kind") or ""), 0)
+        current_rank = truth_rank.get(str((current or {}).get("document_kind") or ""), 0)
+        if provider and (current is None or row_rank > current_rank):
+            invoice_by_provider[provider] = row
+
+    # Preserve model attribution while forcing the provider total to the real
+    # invoice with a visible reconciliation adjustment.
+    for provider in ("xai", "replicate"):
+        row = invoice_by_provider.get(provider)
+        if row is None:
+            continue
+        invoice_total = float(row.get("total_usd") or 0)
+        attributed_total = token_cost_by_provider.get(provider, 0.0)
+        adjustment = invoice_total - attributed_total
+        if abs(adjustment) >= 0.000001:
+            line_items.append(
+                LineItem(
+                    kind="ai_invoice_adjustment",
+                    label=f"{provider.title()} invoice reconciliation",
+                    cost_usd=adjustment,
+                    detail=(
+                        f"invoice {row.get('external_document_id') or ''}; "
+                        f"attributed ${attributed_total:.4f}"
+                    ),
+                )
+            )
+
+    for provider in ("railway", "supabase"):
+        row = invoice_by_provider.get(provider)
+        if row is None:
+            continue
+        line_items.append(
+            LineItem(
+                kind="infra_invoice",
+                label=f"{provider.title()} invoice",
+                cost_usd=float(row.get("total_usd") or 0),
+                detail=f"invoice {row.get('external_document_id') or ''}".strip(),
+            )
+        )
+
+    # Estimated infra costs remain the fallback when no invoice was imported.
     infra_params = {
         "select": "service_kind,compute_cost_usd,network_cost_usd,storage_cost_usd,total_cost_usd,duration_ms",
         "and": f"(started_at.gte.{iso_start},started_at.lt.{iso_end})",
@@ -285,11 +368,16 @@ def pool_period(
     network = LineItem(kind="infra_network", label="Railway network egress")
     storage = LineItem(kind="infra_storage", label="Storage (Supabase + Railway disk)")
     for row in infra_rows:
-        compute.requests += 1
-        compute.usage += int(row.get("duration_ms") or 0)
-        compute.cost_usd += float(row.get("compute_cost_usd") or 0)
-        network.cost_usd += float(row.get("network_cost_usd") or 0)
-        storage.cost_usd += float(row.get("storage_cost_usd") or 0)
+        service = str(row.get("service_kind") or "").strip().lower()
+        if "railway" not in invoice_by_provider:
+            compute.requests += 1
+            compute.usage += int(row.get("duration_ms") or 0)
+            compute.cost_usd += float(row.get("compute_cost_usd") or 0)
+            network.cost_usd += float(row.get("network_cost_usd") or 0)
+            if service != "supabase":
+                storage.cost_usd += float(row.get("storage_cost_usd") or 0)
+        if "supabase" not in invoice_by_provider and service == "supabase":
+            storage.cost_usd += float(row.get("storage_cost_usd") or 0)
     line_items.extend([compute, network, storage])
 
     return ReportData(
@@ -376,8 +464,8 @@ def render_pdf(report: ReportData) -> bytes:
     pdf.ln(8)
     pdf.set_font("Helvetica", "I", 8)
     pdf.set_text_color(128, 128, 128)
-    pdf.cell(0, 4, "Estimated costs based on per-call and per-token pricing tables.", ln=True)
-    pdf.cell(0, 4, "AI costs from morpheuswire_token_usage; infrastructure costs from morpheuswire_infra_costs.", ln=True)
+    pdf.cell(0, 4, "Provider invoices are total-cost truth when imported; request rows retain attribution detail.", ln=True)
+    pdf.cell(0, 4, "AI costs use canonical invoice/provider/rate-card precedence; infrastructure prefers imported invoices.", ln=True)
     pdf.cell(0, 4, "Source data is retained in Supabase for re-generation if pricing tables are updated.", ln=True)
 
     out = pdf.output(dest="S")

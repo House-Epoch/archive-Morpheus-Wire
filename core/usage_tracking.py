@@ -143,7 +143,7 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # grok-latest → grok-4.3 alias. Reasoning billed at output rate.
     ("xai", "grok-latest"):                   PricingRow("xai", "grok-latest",                   1.25, 2.50, 2.50, 0.20),
     ("xai", "grok-4.3"):                      PricingRow("xai", "grok-4.3",                      1.25, 2.50, 2.50, 0.20),
-    ("xai", "grok-4.5"):                      PricingRow("xai", "grok-4.5",                      2.00, 6.00, 6.00, 0.50),
+    ("xai", "grok-4.5"):                      PricingRow("xai", "grok-4.5",                      2.00, 6.00, 6.00, 0.30),
     # Grok 4.20 family now lists at the same $1.25/$2.50 card as 4.3.
     ("xai", "grok-4.20-0309-reasoning"):      PricingRow("xai", "grok-4.20-0309-reasoning",      1.25, 2.50, 2.50, 0.20),
     ("xai", "grok-4.20-0309-non-reasoning"):  PricingRow("xai", "grok-4.20-0309-non-reasoning",  1.25, 2.50, 2.50, 0.20),
@@ -177,7 +177,7 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("replicate", "prunaai/p-image"):          PricingRow("replicate", "prunaai/p-image",          per_call_usd=0.005, unit="image"),
     ("replicate", "prunaai/p-image-upscale"):  PricingRow("replicate", "prunaai/p-image-upscale",  per_call_usd=0.005, unit="image"),
     ("replicate", "google/nano-banana-2"):     PricingRow("replicate", "google/nano-banana-2",     per_call_usd=0.039, unit="image"),
-    ("replicate", "google/nano-banana-2-lite"): PricingRow("replicate", "google/nano-banana-2-lite", per_call_usd=0.039, unit="image"),
+    ("replicate", "google/nano-banana-2-lite"): PricingRow("replicate", "google/nano-banana-2-lite", per_call_usd=0.034, unit="image"),
     # 1K/2K base; handlers double for 4K ($0.30).
     ("replicate", "google/nano-banana-pro"):   PricingRow("replicate", "google/nano-banana-pro",   per_call_usd=0.15,  unit="image"),
     ("replicate", "bytedance/seedream-4.5"):   PricingRow("replicate", "bytedance/seedream-4.5",   per_call_usd=0.04,  unit="image"),
@@ -757,6 +757,8 @@ class UsageTracker:
         tier: str | None = None,
         metadata: dict[str, Any] | None = None,
         estimated_cost_usd: float | None = None,
+        provider_reported_cost_usd: float | None = None,
+        provider_cost_ticks: int | None = None,
     ) -> None:
         resolved_project = project_id or (usage_job.project_id if usage_job else None)
         resolved_team = team_id or (usage_job.team_id if usage_job else None)
@@ -823,6 +825,17 @@ class UsageTracker:
             "reasoning_cost_usd": component_costs["reasoning_cost_usd"],
             "cached_input_cost_usd": component_costs["cached_input_cost_usd"],
             "estimated_cost_usd": round(float(estimated_cost_usd), 6),
+            "rate_card_estimate_usd": round(float(estimated_cost_usd), 6),
+            "provider_reported_cost_usd": (
+                round(float(provider_reported_cost_usd), 10)
+                if provider_reported_cost_usd is not None
+                else None
+            ),
+            "provider_cost_ticks": (
+                max(0, int(provider_cost_ticks))
+                if provider_cost_ticks is not None
+                else None
+            ),
             "request_id": request_id,
             "prompt_cache_key": prompt_cache_key,
             "metadata": metadata_out,
@@ -841,6 +854,8 @@ class UsageTracker:
         request_kind: str = "image",
         per_call_multiplier: float = 1.0,
         metadata: dict[str, Any] | None = None,
+        provider_reported_cost_usd: float | None = None,
+        provider_cost_ticks: int | None = None,
     ) -> float:
         """Record a per-call (non-token) generation charge. Returns the
         estimated cost so the caller can log it alongside the asset."""
@@ -874,6 +889,17 @@ class UsageTracker:
             "request_kind": request_kind,
             "per_call_cost_usd": cost,
             "estimated_cost_usd": cost,
+            "rate_card_estimate_usd": cost,
+            "provider_reported_cost_usd": (
+                round(float(provider_reported_cost_usd), 10)
+                if provider_reported_cost_usd is not None
+                else None
+            ),
+            "provider_cost_ticks": (
+                max(0, int(provider_cost_ticks))
+                if provider_cost_ticks is not None
+                else None
+            ),
             "metadata": metadata_out,
         }
         await self._enqueue(TOKEN_USAGE_TABLE, payload)

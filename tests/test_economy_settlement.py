@@ -287,6 +287,33 @@ def _run_settle(monkeypatch, persistence):
     return asyncio.run(economy_settlement.settle_job("hold-1", f"{PROJECT}:{JOB_KEY}"))
 
 
+def test_production_atomic_settlement_owns_wallet_and_ledger_delta(monkeypatch):
+    class AtomicPersistence(FakeSettlementPersistence):
+        def __init__(self):
+            super().__init__(hold_credits=23, actual_cost=0.65)
+            self.atomic_call = None
+
+        async def settle_hold_atomic(self, hold_id, **kwargs):
+            self.atomic_call = {"hold_id": hold_id, **kwargs}
+            return {"transitioned": True}
+
+        async def settle_hold(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("atomic production path must own transition")
+
+        async def credit_credits(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("atomic production path must own refund")
+
+        async def debit_credits(self, *args, **kwargs):  # pragma: no cover
+            raise AssertionError("atomic production path must own overage")
+
+    persistence = AtomicPersistence()
+    result = _run_settle(monkeypatch, persistence)
+
+    assert result["actual_credits"] == 19
+    assert persistence.atomic_call["actual_cost_usd"] == pytest.approx(0.65)
+    assert persistence.atomic_call["settled_credits"] == 19
+
+
 def test_settle_lost_flip_leaves_the_wallet_untouched(monkeypatch):
     """The status flip is the lock: losing it must skip refund AND overage.
 
@@ -382,8 +409,8 @@ def test_hold_transitions_are_filtered_patches_not_upserts():
 
 def test_settle_refunds_excess_without_marker_debit(monkeypatch):
     # Actual cost $0.65 → 19 credits billed at the financial-model ratio
-    # (ceil(0.65 * 1.75 / 0.06), core/financials.job_credits_billed). Credit
-    # count is uniform across tiers — the 35% markup on the hold row is ledger
+    # (ceil(0.65 * 2.8571 / 0.10), core/financials.job_credits_billed). Credit
+    # count is uniform across tiers — the markup on the hold row is ledger
     # metadata only. Held 23 credits: the credit is the billing unit, so
     # economy_preflight_gate places whole-credit holds (ceil of the 22.75
     # estimate + 20% buffer). This persistence fake predates
@@ -414,12 +441,8 @@ def test_settled_credits_are_whole_numbers(monkeypatch):
     assert isinstance(persistence.settled_with["settled_credits"], int)
 
 
-def test_settle_bills_each_media_generation_separately(monkeypatch):
-    """Per-generation billing: ten $0.005 upscales are ten credits.
-
-    Summing to $0.05 first and converting once would settle them as two
-    (ceil(0.05 * 1.75 / 0.06)), undercharging the wallet by eight.
-    """
+def test_settle_bills_media_from_aggregate_canonical_cost(monkeypatch):
+    """Ten $0.005 rows settle from their $0.05 aggregate as two credits."""
 
     class UnitCostPersistence(FakeSettlementPersistence):
         async def list_job_unit_costs(self, pipeline_job_id):
@@ -428,9 +451,9 @@ def test_settle_bills_each_media_generation_separately(monkeypatch):
     persistence = UnitCostPersistence(hold_credits=2, actual_cost=0.05, loss_cost=0.0)
     result = _run_settle(monkeypatch, persistence)
 
-    assert result["actual_credits"] == 10
-    assert result["overage"] == 8
-    assert persistence.debits == [(8, "job_settle")]
+    assert result["actual_credits"] == 2
+    assert result["overage"] == 0
+    assert persistence.debits == []
 
 
 def test_settle_bills_llm_text_in_aggregate_not_per_call(monkeypatch):

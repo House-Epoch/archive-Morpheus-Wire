@@ -16,20 +16,20 @@ def test_representative_job_cost_is_frame_dominated():
 
 def test_credit_unit_anchors():
     a = fin.Assumptions()
-    # PAYG sells credits at $0.06; the COGS behind a consumed credit is price/(1+markup).
-    assert abs(a.usd_per_credit_payg - 0.06) < 1e-9
-    assert abs(fin.credit_cost_basis() - a.usd_per_credit_payg / 1.75) < 1e-9
+    # PAYG sells credits at $0.10; the COGS behind a consumed credit is $0.035.
+    assert abs(a.usd_per_credit_payg - 0.10) < 1e-9
+    assert abs(fin.credit_cost_basis() - 0.035) < 1e-9
     # p-image (cheapest action) floors to exactly 1 credit.
     assert fin.job_credits_billed(fin.MODEL_COSTS["prunaai/p-image"]["usd"]) == 1
 
 
 def test_nano_banana_marked_up_prices_match_spec():
     # nano-banana-2 = $0.039 raw (synced with the billing rate card,
-    # usage_tracking.FALLBACK_PRICING) -> $0.068 at PAYG +75%; Pro price
+    # usage_tracking.FALLBACK_PRICING) at the current PAYG/Pro margins.
     # tracks Pro markup.
     mc = fin.model_credit_cost("google/nano-banana-2")
     assert abs(mc["raw_usd"] - 0.039) < 1e-9
-    assert abs(mc["payg_price_usd"] - round(0.039 * 1.75, 4)) < 1e-6
+    assert abs(mc["payg_price_usd"] - round(0.039 * (1 + fin.BASE_MARKUP), 4)) < 1e-6
     assert abs(mc["pro_price_usd"] - round(0.039 * (1 + fin.TIER_MARKUPS["pro"]), 4)) < 1e-9
 
 
@@ -47,24 +47,22 @@ def test_model_costs_match_billing_rate_card():
         )
 
 
-def test_pro_lands_at_25pct_gross_margin():
+def test_pro_lands_at_59pct_gross_margin():
     a = fin.Assumptions()
     base = fin.representative_job_cost(a)["total"]
-    assert abs(fin.job_margin("pro", base, a)["margin_pct"] - 0.25) < 1e-6
+    assert abs(fin.job_margin("pro", base, a)["margin_pct"] - 0.59) < 1e-6
 
 
-def test_creator_lands_at_29pct_gross_margin():
+def test_creator_lands_at_60pct_gross_margin():
     a = fin.Assumptions()
     base = fin.representative_job_cost(a)["total"]
-    assert abs(fin.job_margin("creator", base, a)["margin_pct"] - 0.29) < 1e-6
+    assert abs(fin.job_margin("creator", base, a)["margin_pct"] - 0.60) < 1e-6
 
 
-def test_trial_is_one_week_of_creator():
-    # Trial uses the Creator rate and ~1 week of the Creator monthly bundle.
+def test_trial_has_fixed_risk_cap():
     assert fin.TIER_MARKUPS["trial"] == fin.TIER_MARKUPS["creator"]
-    creator = fin.bundle_credits("creator")
-    assert fin.bundle_credits("trial") == round(creator * fin.TRIAL_WEEK_FRACTION)
-    assert 0 < fin.bundle_credits("trial") < creator
+    assert fin.bundle_credits("trial") == 75
+    assert fin.bundle_credits("trial") * fin.credit_cost_basis() <= 2.625
 
 
 def test_tier_credit_price_is_discounted_for_subscribers():
@@ -110,8 +108,39 @@ def test_utilization_sensitivity_rises_as_use_falls():
 def test_credit_packs_round_at_payg_price():
     packs = fin.credit_packs()
     payg = fin.USD_PER_CREDIT_PAYG
-    assert packs["spark"]["credits"] == round(4.99 / payg)
+    assert "spark" not in packs
+    assert min(pack["price"] for pack in packs.values()) == 9.99
     assert packs["supernova"]["credits"] == round(99.99 / payg)
+    assert packs["flame"]["modeled_payment_fee_usd"] == 0.58971
+    assert packs["flame"]["contribution_margin_pct"] > 0.55
+    assert packs["flame"]["subscriber_quotes"]["starter"]["credits"] == 109
+    assert packs["flame"]["subscriber_quotes"]["creator"]["credits"] == 114
+    assert packs["flame"]["subscriber_quotes"]["pro"]["credits"] == 117
+    assert (
+        packs["flame"]["subscriber_quotes"]["pro"]["contribution_margin_pct"]
+        > 0.50
+    )
+
+
+def test_pack_quote_preserves_base_pack_volume_bonus():
+    quote = fin.credit_pack_quote(
+        price_usd=24.99,
+        base_credits=275,
+        tier_id="creator",
+    )
+    assert quote["base_credits"] == 275
+    assert quote["credits"] == 314
+    assert quote["pricing_tier_id"] == "creator"
+
+
+def test_payg_processor_fee_is_batched_at_pack_checkout() -> None:
+    revenue = 4 * fin.PAYG_PAYMENT_BATCH_USD
+    modeled = fin.payment_processing_cost_for_revenue(
+        revenue,
+        average_charge_usd=fin.PAYG_PAYMENT_BATCH_USD,
+    )
+    assert modeled == 4 * fin.payment_processing_fee(fin.PAYG_PAYMENT_BATCH_USD)
+    assert modeled < 40 * fin.payment_processing_fee(revenue / 40)
 
 
 def test_project_year_shape_and_growth():
@@ -127,6 +156,22 @@ def test_project_year_responds_to_inputs():
     base = fin.project_year(fin.Assumptions())[-1]["revenue"]
     more = fin.project_year(fin.Assumptions(monthly_growth_rate=0.30))[-1]["revenue"]
     assert more > base
+
+
+def test_projection_revenue_is_invariant_to_credit_denomination():
+    """Changing the unit size must not change the modeled economics."""
+    ten_cent = fin.project_year(fin.Assumptions(usd_per_credit_payg=0.10))
+    twelve_cent = fin.project_year(fin.Assumptions(usd_per_credit_payg=0.12))
+    assert ten_cent[-1]["revenue"] == twelve_cent[-1]["revenue"]
+
+    assumptions = fin.Assumptions(months=2)
+    month_two = fin.project_year(assumptions)[-1]
+    exact_users = (
+        sum(assumptions.starting_users.values())
+        * (1 + assumptions.monthly_growth_rate)
+        * (1 - assumptions.monthly_churn_rate)
+    )
+    assert month_two["cost_per_user"] == round(month_two["cogs"] / exact_users, 2)
 
 
 def test_credit_price_knob_changes_credit_counts():

@@ -33,7 +33,7 @@ SIGNUP_BONUS_CREDITS_ENV = "MORPHEUSWIRE_SIGNUP_BONUS_CREDITS"
 # bootstrap regardless of role. This is also what creates the wallet row: a
 # wallet is account state, not something a user has to earn a credit movement
 # to obtain.
-DEFAULT_SIGNUP_BONUS_CREDITS = 500.0
+DEFAULT_SIGNUP_BONUS_CREDITS = 75.0
 
 PAYG_OPEN_FEES: dict[str, float] = {
     "micro": 3.99,
@@ -250,7 +250,7 @@ class EconomyPreflightResult:
 async def resolve_user_tier(user_id: str) -> tuple[str, float]:
     """Resolve the user's subscription tier and markup rate.
 
-    Returns (tier_id, markup_rate). Falls back to 'payg' with 75% markup.
+    Returns (tier_id, markup_rate). Falls back to the financial-model PAYG rate.
     """
     persistence = get_economy_persistence()
     if persistence is None:
@@ -261,8 +261,11 @@ async def resolve_user_tier(user_id: str) -> tuple[str, float]:
         tier_id = str(sub.get("tier_id") or "payg")
         tier = await persistence.get_subscription_tier(tier_id)
         if tier:
-            return tier_id, float(tier.get("api_markup_rate") or FALLBACK_MARKUP_RATES.get(tier_id, 0.75))
-        return tier_id, FALLBACK_MARKUP_RATES.get(tier_id, 0.75)
+            return tier_id, float(
+                tier.get("api_markup_rate")
+                or FALLBACK_MARKUP_RATES.get(tier_id, FALLBACK_MARKUP_RATES["payg"])
+            )
+        return tier_id, FALLBACK_MARKUP_RATES.get(tier_id, FALLBACK_MARKUP_RATES["payg"])
 
     return "payg", FALLBACK_MARKUP_RATES["payg"]
 
@@ -308,7 +311,7 @@ async def economy_preflight_gate(
             allowed=True,
             reason="economy_disabled",
             tier_id="payg",
-            markup_rate=0.75,
+            markup_rate=FALLBACK_MARKUP_RATES["payg"],
             estimated_cost_credits=0.0,
             hold_id=None,
             balance_credits=0.0,
@@ -322,7 +325,7 @@ async def economy_preflight_gate(
             allowed=True,
             reason="persistence_unavailable",
             tier_id="payg",
-            markup_rate=0.75,
+            markup_rate=FALLBACK_MARKUP_RATES["payg"],
             estimated_cost_credits=0.0,
             hold_id=None,
             balance_credits=0.0,
@@ -451,7 +454,7 @@ async def charge_project_open_fee(user_id: str, project_id: str) -> dict[str, An
 
     This is a RESERVE, not a sale. It exists so a project cannot be opened
     against a wallet that could never fund it -- the money a user actually
-    owes is their real LLM/media usage, billed per generation with markup by
+    owes is their real LLM/media usage, billed from canonical job cost by
     the per-job hold/settle path. The reserve is therefore recorded as a hold
     row alongside the debit and released by
     :func:`release_project_open_reserve` once real spend starts settling, so
@@ -670,6 +673,15 @@ async def grant_signup_bonus(user_id: str) -> dict[str, Any] | None:
     grant, so until an account receives it, it has no wallet at all and cannot
     be seen or credited from the admin console.
     """
+    persistence = get_economy_persistence()
+    try:
+        if persistence is not None and await _already_granted(
+            persistence, user_id, "trial_grant"
+        ):
+            return None
+    except Exception as exc:
+        logger.warning("grant_signup_bonus_failed user=%s err=%s", user_id, exc)
+        return None
     credits = signup_bonus_credits()
     granted = await _grant_once(
         user_id,
@@ -691,6 +703,15 @@ async def grant_trial_credits(user_id: str) -> dict[str, Any] | None:
     ADDS the credits, so a returning trial user was topped up on every single
     sign-in.
     """
+    persistence = get_economy_persistence()
+    try:
+        if persistence is not None and await _already_granted(
+            persistence, user_id, "signup_bonus"
+        ):
+            return None
+    except Exception as exc:
+        logger.warning("grant_trial_grant_failed user=%s err=%s", user_id, exc)
+        return None
     credits = default_trial_credits()
     return await _grant_once(
         user_id,

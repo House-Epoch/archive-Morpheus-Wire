@@ -78,13 +78,25 @@ async def list_tiers() -> JSONResponse:
 
 
 @router.get("/packs")
-async def list_packs() -> JSONResponse:
-    """List credit packs (public, no auth required)."""
+async def list_packs(request: Request) -> JSONResponse:
+    """List PAYG packs or authenticated subscriber-adjusted pack quotes."""
     persistence = get_economy_persistence()
     if persistence is None:
         return JSONResponse(content=[])
     packs = await persistence.list_credit_packs(active_only=True)
-    return JSONResponse(content=packs)
+    user_id = (
+        await _require_user(request)
+        if str(request.headers.get("authorization") or "").strip()
+        else None
+    )
+    pricing_tier_id = await economy_orders.resolve_credit_pack_tier(
+        persistence,
+        user_id,
+    )
+    return JSONResponse(content=[
+        economy_orders.quote_credit_pack(pack, pricing_tier_id)
+        for pack in packs
+    ])
 
 
 @router.get("/balance")
@@ -93,7 +105,11 @@ async def get_balance(request: Request) -> JSONResponse:
     user_id = await _require_user(request)
     persistence = get_economy_persistence()
     if persistence is None:
-        return JSONResponse(content={"balance_credits": 0, "tier_id": "payg", "markup_rate": 0.75})
+        return JSONResponse(content={
+            "balance_credits": 0,
+            "tier_id": "payg",
+            "markup_rate": FALLBACK_MARKUP_RATES["payg"],
+        })
 
     wallet = await persistence.get_wallet(user_id)
     tier_id, markup_rate = await resolve_user_tier(user_id)
@@ -236,15 +252,26 @@ async def usage_history(
             holds_by_key[key] = hold
 
     entries: list[dict[str, Any]] = []
+    attributed_hold_keys: set[str] = set()
     for job in jobs:
         job_id = str(job.get("id"))
         project_id = str(job.get("project_id") or "")
         run_id = str(job.get("run_id") or "")
         agg = totals.get(job_id, {})
-        hold = holds_by_key.get(f"{project_id}:{run_id}")
+        hold_key = f"{project_id}:{run_id}"
+        hold = holds_by_key.get(hold_key)
+        # Multiple usage_job attempts can share one project/job hold. Attribute
+        # that wallet movement to the newest attempt exactly once; attaching it
+        # to every row made project totals appear doubled.
+        duplicate_hold = bool(hold and hold_key in attributed_hold_keys)
+        if hold and not duplicate_hold:
+            attributed_hold_keys.add(hold_key)
         hold_status = str(hold.get("status")) if hold else None
         credits_charged: float | None = None
-        if hold_status == "settled":
+        if duplicate_hold:
+            hold_status = None
+            credits_charged = 0.0
+        elif hold_status == "settled":
             credits_charged = float(hold.get("settled_credits") or 0)
         elif hold_status == "held":
             credits_charged = float(hold.get("hold_credits") or 0)

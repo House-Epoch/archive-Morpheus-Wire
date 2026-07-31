@@ -69,6 +69,7 @@ def test_build_mechanical_breakdown_joins_usage_cost_and_observability(tmp_path:
                 "reasoning_tokens": 50,
                 "cached_input_tokens": 100,
                 "estimated_cost_usd": 0.5,
+                "canonical_cost_usd": 0.45,
                 "metadata": {"request_input_chars": 1200, "request_message_count": 4},
             },
             {
@@ -97,9 +98,9 @@ def test_build_mechanical_breakdown_joins_usage_cost_and_observability(tmp_path:
 
     entry = report["projects"][0]
     assert entry["project_name"] == "Project A"
-    assert entry["cost"]["xai"] == 0.5
+    assert entry["cost"]["xai"] == 0.45
     assert entry["cost"]["infra"] == 0.25
-    assert entry["cost"]["total"] == 1.0
+    assert entry["cost"]["total"] == 0.95
     assert entry["usage"]["input_tokens"] == 1000
     assert entry["usage"]["observed_input_chars"] == 1200
     assert entry["usage"]["media_generation_calls"] == 1
@@ -111,6 +112,6 @@ def test_build_mechanical_breakdown_joins_usage_cost_and_observability(tmp_path:
     assert entry["observability"]["warning_events"] == 1
     assert entry["observability"]["error_events"] == 1
     assert entry["bars"]["cost_percent"] == 100.0
-    assert report["totals"]["total_cost"] == 1.0
+    assert report["totals"]["total_cost"] == 0.95
     assert report["totals"]["media_generation_calls"] == 1
     assert report["totals"]["local_project_count"] == 1
