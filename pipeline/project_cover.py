@@ -367,6 +367,9 @@ def _cast_identity_reference_candidates(
         )
 
     node = cast_node or {}
+    # A Studio upload is recorded explicitly on graph-v5 so a force rerun
+    # cannot mistake the user's base image for a generated artifact.
+    add_candidate(str(node.get("uploaded_base_identity") or ""), source="cast_user_upload")
     for key in (
         "composite_path",
         "compositePath",
@@ -624,6 +627,7 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             image_rel = find_existing_rel_path(
                 project_dir,
                 [
+                    str(node.get("uploaded_base_identity") or ""),
                     location_primary_path(entity_id, ".png"),
                     location_primary_path(entity_id, ".jpg"),
                     *[
@@ -646,9 +650,16 @@ def project_cover_entity_candidates(project_dir: Path) -> list[dict[str, Any]]:
             image_rel = find_existing_rel_path(
                 project_dir,
                 [
+                    str(node.get("uploaded_base_identity") or ""),
                     prop_image_path(entity_id, ".png"),
                     prop_image_path(entity_id, ".jpg"),
                     *[str(path) for path in node.get("reference_artifact_ids") or []],
+                    *[
+                        str(path)
+                        for state in node.get("states") or []
+                        if isinstance(state, dict)
+                        for path in state.get("reference_artifact_ids") or []
+                    ],
                 ],
             )
 
@@ -752,6 +763,47 @@ def project_cover_reference_image_paths(project_dir: Path, top_entities: list[di
                 continue
         else:
             rel = _existing_project_rel_path(project_dir, image_path)
+            if not rel:
+                registry_name = {
+                    "location": "locations",
+                    "prop": "props",
+                }.get(entity_type, "")
+                registry = graph.get(registry_name) or {}
+                node = (
+                    registry.get(str(item.get("entityId") or ""), {})
+                    if isinstance(registry, dict)
+                    else next(
+                        (
+                            candidate
+                            for candidate in registry
+                            if isinstance(candidate, dict)
+                            and str(
+                                candidate.get(
+                                    "location_id" if entity_type == "location" else "prop_id"
+                                )
+                                or ""
+                            )
+                            == str(item.get("entityId") or "")
+                        ),
+                        {},
+                    )
+                )
+                candidate_paths = [str(node.get("uploaded_base_identity") or "")]
+                if entity_type == "location":
+                    candidate_paths.extend(
+                        [location_primary_path(str(item.get("entityId") or ""), suffix) for suffix in (".png", ".jpg")]
+                    )
+                elif entity_type == "prop":
+                    candidate_paths.extend(
+                        [prop_image_path(str(item.get("entityId") or ""), suffix) for suffix in (".png", ".jpg")]
+                    )
+                    candidate_paths.extend(
+                        str(path)
+                        for state in node.get("states") or []
+                        if isinstance(state, dict)
+                        for path in state.get("reference_artifact_ids") or []
+                    )
+                rel = find_existing_rel_path(project_dir, candidate_paths)
             if not rel:
                 continue
 

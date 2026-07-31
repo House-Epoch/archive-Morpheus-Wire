@@ -749,8 +749,25 @@ def _variant_detail_text(variant: CastStateVariant) -> str:
     return "; ".join(part for part in parts if part)
 
 
-def _variant_edit_prompt(cast, variant: CastStateVariant, *, age_tag: str = "default", world_prompt: str = "", style_prefix: str = "") -> str:
+def _variant_edit_prompt(
+    cast,
+    variant: CastStateVariant,
+    *,
+    age_tag: str = "default",
+    world_prompt: str = "",
+    style_prefix: str = "",
+    user_reference: bool = False,
+) -> str:
     tag = str(variant.state_tag or "").strip() or "base"
+    if user_reference:
+        wardrobe_parts = [
+            str(getattr(variant, field, "") or "").strip()
+            for field in ("clothing", "top", "bottom", "headwear", "footwear", "accessory", "condition")
+        ]
+        wardrobe = "; ".join(part for part in wardrobe_parts if part)
+        if wardrobe:
+            return f'Wardrobe state "{_humanize_tag(tag)}": {wardrobe}. Apply only this wardrobe state to the provided image.'
+        return ""
     details = _variant_detail_text(variant)
     instruction = details or _CAST_STATE_EDIT_INSTRUCTIONS.get(
         tag,
@@ -1031,7 +1048,15 @@ def _build_cast_variant_work_items(graph, project_dir: Path, *, skip_existing: b
                     "base_abs": base_path,
                     "out_rel": out_rel,
                     "out_abs": out_abs,
-                    "prompt": _variant_edit_prompt(cast, variant, age_tag=age_tag, world_prompt=world_prompt, style_prefix=style_prefix),
+                    "prompt": _variant_edit_prompt(
+                        cast,
+                        variant,
+                        age_tag=age_tag,
+                        world_prompt=world_prompt,
+                        style_prefix=style_prefix,
+                        user_reference=str(getattr(cast, "composite_status", "") or "").strip().lower()
+                        == "user_uploaded",
+                    ),
                 }
             )
 

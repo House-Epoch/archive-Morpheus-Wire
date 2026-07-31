@@ -15,6 +15,7 @@ from pipeline.project_cover import (
     ensure_project_cover_art,
     generate_project_cover_art,
     project_cover_entity_candidates,
+    project_cover_reference_image_paths,
     project_cover_generation_lock_path,
 )
 import web.sidecar_app as server
@@ -653,6 +654,59 @@ def test_project_cover_v5_pre_beat_entity_rung_selects_generated_cast_reference(
             "ageTag": "default",
         }
     ]
+
+
+def test_project_cover_reference_paths_include_uploaded_v5_entity_images(
+    tmp_path: Path,
+) -> None:
+    location_path = tmp_path / "uploads" / "location-pier.png"
+    prop_path = tmp_path / "uploads" / "prop-locket.png"
+    location_path.parent.mkdir(parents=True)
+    location_path.write_bytes(b"location image")
+    prop_path.write_bytes(b"prop image")
+    (tmp_path / "graph").mkdir()
+    (tmp_path / "graph" / "narrative_graph.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 5,
+                "cast": [],
+                "locations": [
+                    {
+                        "location_id": "loc_pier",
+                        "name": "Pier",
+                        "uploaded_base_identity": "uploads/location-pier.png",
+                    }
+                ],
+                "props": [
+                    {
+                        "prop_id": "prop_locket",
+                        "name": "Locket",
+                        "uploaded_base_identity": "uploads/prop-locket.png",
+                    }
+                ],
+                "frames": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    paths = project_cover_reference_image_paths(
+        tmp_path,
+        [
+            {
+                "entityType": "location",
+                "entityId": "loc_pier",
+                "imagePath": "missing/location.png",
+            },
+            {
+                "entityType": "prop",
+                "entityId": "prop_locket",
+                "imagePath": "missing/prop.png",
+            },
+        ],
+    )
+
+    assert paths == [str(location_path), str(prop_path)]
 
 
 def test_generated_cover_refreshes_when_cast_reference_arrives(tmp_path: Path) -> None:

@@ -1140,11 +1140,12 @@ def attach_direct_entity_image(
     if rel_path not in artifacts:
         artifacts.append(rel_path)
     base_state["reference_artifact_ids"] = artifacts
+    base_state["user_uploaded_reference"] = True
     return patch_direct_graph_node(
         project_dir,
         normalized_type,
         entity_id,
-        {"states": states},
+        {"states": states, "uploaded_base_identity": rel_path},
         reason=reason,
     )
 
@@ -1312,11 +1313,15 @@ def attach_direct_entity_state_image(
         nonlocal matched
         matched = True
         refs = [str(item) for item in row.get("reference_artifact_ids") or [] if str(item).strip()]
-        if rel_path in refs:
-            return False
-        refs.append(rel_path)
-        row["reference_artifact_ids"] = refs
-        return True
+        changed = False
+        if rel_path not in refs:
+            refs.append(rel_path)
+            row["reference_artifact_ids"] = refs
+            changed = True
+        if not row.get("user_uploaded_reference"):
+            row["user_uploaded_reference"] = True
+            changed = True
+        return changed
 
     if normalized_type == "cast":
         cast_index = next(
