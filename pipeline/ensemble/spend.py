@@ -925,7 +925,15 @@ def require_spend_authorization(project_dir: Path | str, plan: MediaSpendPlan) -
 
 
 def authorization_database_row(record: dict[str, Any]) -> dict[str, Any]:
-    """Map a local immutable record to the service-owned Supabase row."""
+    """Map a local immutable record to the service-owned Supabase row.
+
+    Gate approval returns a bundle containing the immutable authorization,
+    voucher, and plan.  Accept that bundle directly so both the standalone
+    authorization route and the workflow-gate route serialize the same row.
+    """
+    nested = record.get("authorization")
+    if isinstance(nested, dict):
+        record = nested
     return {
         "id": record["authorizationId"],
         "project_id": record["projectId"],

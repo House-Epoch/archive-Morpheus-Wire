@@ -164,3 +164,16 @@ def test_scope_prompt_policies_distinguish_complete_film_selective_trailer_and_c
     assert "selective by design" in trailer.system_prompt
     assert "image-first" in comic.system_prompt
     assert "video clips" in comic.system_prompt
+
+
+def test_short_story_uses_film_ensemble_policy_after_story_atom_authoring() -> None:
+    short_story = assemble_prompt_stack(
+        "story",
+        scope="short_story",
+        creativity="balanced",
+        media_style="live_clear",
+        media_style_prefix="cinematic live action",
+    )
+
+    assert "shared/A_scope/film.md" in short_story.source_paths
+    assert "FILM COVERAGE POLICY" in short_story.system_prompt

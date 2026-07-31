@@ -101,6 +101,7 @@ class _RunRecorder:
 
 def test_scope_and_freedom_vocabulary_mapping() -> None:
     assert map_scope("film") == "feature-length"
+    assert map_scope("short_story") == "short-film"
     assert map_scope("comic") == "comic"
     assert map_scope("trailer") == "trailer"
     assert map_scope("music_video") == "short-film"

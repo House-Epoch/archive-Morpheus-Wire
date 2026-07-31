@@ -45,7 +45,7 @@ TEMPLATE_DIR = project_template_root(APP_DIR)
 # ---------------------------------------------------------------------------
 
 CREATIVE_FREEDOM_TIERS = ("strict", "balanced", "creative")
-PROJECT_SCOPES = ("film", "comic", "trailer")
+PROJECT_SCOPES = ("film", "short_story", "comic", "trailer")
 
 # ---------------------------------------------------------------------------
 # Media style → image generation prefix

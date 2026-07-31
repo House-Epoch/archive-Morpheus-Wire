@@ -96,6 +96,23 @@ def test_concept_update_accepts_comic_scope(tmp_path: Path) -> None:
     assert onboarding["projectScopes"] == ["comic"]
 
 
+def test_concept_update_accepts_short_story_scope(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    client = _client_for(_deps(project_dir))
+
+    response = client.post(
+        "/api/projects/project-a/concept",
+        json={"projectScope": "short_story"},
+    )
+
+    assert response.status_code == 200
+    onboarding = json.loads(
+        (project_dir / "source_files" / "onboarding_config.json").read_text(encoding="utf-8")
+    )
+    assert onboarding["projectScope"] == "short_story"
+    assert onboarding["projectScopes"] == ["short_story"]
+
+
 def test_concept_update_writes_multi_scope_list_with_primary_mirror(tmp_path: Path) -> None:
     project_dir = tmp_path / "project-a"
     client = _client_for(_deps(project_dir))

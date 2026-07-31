@@ -9,6 +9,7 @@ import {
   Scale,
   Zap,
   Film,
+  BookText,
   BookOpen,
   Clapperboard,
   Check,
@@ -93,6 +94,12 @@ const PROJECT_SCOPE_OPTIONS: Array<{
     name: 'Film',
     description: 'Spatial previs, final frames, motion, and an assembled film.',
     icon: Film,
+  },
+  {
+    id: 'short_story',
+    name: 'Short Story',
+    description: 'A concise short-film story with a tighter scene and beat plan.',
+    icon: BookText,
   },
   {
     id: 'comic',
@@ -341,6 +348,16 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
       if (current.includes(scopeId)) {
         // At least one scope must stay selected.
         return current.length > 1 ? current.filter((item) => item !== scopeId) : current;
+      }
+      // Film and Short Story are alternate Story Atom length scopes, not
+      // separate deliverables. Selecting one replaces the other in place.
+      const alternateLengthScope = scopeId === 'film'
+        ? 'short_story'
+        : scopeId === 'short_story'
+          ? 'film'
+          : null;
+      if (alternateLengthScope && current.includes(alternateLengthScope)) {
+        return current.map((item) => item === alternateLengthScope ? scopeId : item);
       }
       // Selection order is meaningful: the first selected scope is primary.
       return [...current, scopeId];

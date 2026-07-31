@@ -98,6 +98,15 @@ def test_create_project_scalar_scope_still_works(tmp_path: Path, monkeypatch) ->
     assert onboarding["projectScopes"] == ["comic"]
 
 
+def test_create_project_short_story_scope_round_trips(tmp_path: Path, monkeypatch) -> None:
+    module = _create_project_module()
+    onboarding = _created_onboarding(
+        module, tmp_path, monkeypatch, project_scope="short_story"
+    )
+    assert onboarding["projectScope"] == "short_story"
+    assert onboarding["projectScopes"] == ["short_story"]
+
+
 def test_create_project_rejects_unknown_scope_in_list(tmp_path: Path, monkeypatch) -> None:
     module = _create_project_module()
     monkeypatch.setattr(module, "PROJECTS_DIR", tmp_path / "projects")

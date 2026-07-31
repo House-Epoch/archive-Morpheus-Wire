@@ -41,12 +41,16 @@ new ensemble writes must not depend on them.
 | 2 | Spatial per location | compile BUILD, persist LocationConstruct/SpatialWorld, plan nine location views | Entity, References |
 | 3 | **Default:** Story Atom beats/frames → graph-v5 translate (acts start degraded; Spatial Act repair when native path available). **Opt-in ensemble:** one Beat call per scene + A statements | state forward-fill/flicker check; compile ACTS with at most three Beat repairs | Script |
 | 4 | none | six collision-aware camera roles, annotations, ActFrame hashes, ordered beat slots | Timeline |
-| 5 | trailer/comic/film scope plan | seven-reference priority and per-frame R2V fallback | Video after render |
+| 5 | trailer/comic/film/short-story scope plan | seven-reference priority and per-frame R2V fallback | Video after render |
 
 Story Atom is selected by onboarding `storyEngine` (default `storyatom`) or
 `MORPHEUSWIRE_STORY_ENGINE`. The adapter lives in `pipeline/storyatom/` and never
 imports `vendors/`. Successful Story Atom stage 3 harvests
 `reports/<project-slug>_wiki.pdf`.
+
+Onboarding scope `short_story` maps to Story Atom `short-film`; it retains the
+normal video render/export lane while using Story Atom's concentrated
+short-form authoring contract. `film` continues to map to `feature-length`.
 
 Under the ensemble author, Story is the sole author of `evt_*` nodes. Scenes
 reference those IDs. Beat is the timeline atom and maps 1:1 to a compiled act.

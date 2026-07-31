@@ -63,7 +63,7 @@ def normalize_creativity(value: str | None) -> str:
 
 def normalize_project_scope(value: str | None) -> str:
     normalized = str(value or "film").strip().lower()
-    return normalized if normalized in {"film", "comic", "trailer"} else "film"
+    return normalized if normalized in {"film", "short_story", "comic", "trailer"} else "film"
 
 
 def normalize_beat_budget(value: Any, *, legacy_frame_budget: Any = None) -> str | int:
