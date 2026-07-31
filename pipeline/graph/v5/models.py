@@ -163,6 +163,9 @@ class EntityState(_Strict):
     wardrobe: dict[str, str] = Field(default_factory=dict)
     appearance_delta: str = ""
     reference_artifact_ids: list[str] = Field(default_factory=list)
+    # User-supplied state media is an identity lock and must not be replaced
+    # by a forced generated render.
+    user_uploaded_reference: bool = False
 
 
 class CastAgeNode(_Strict):
@@ -202,6 +205,7 @@ class CastNode(_Strict):
     # Denormalized mirror of ages[].states (optional). Prefer graph.ages.
     states: list[EntityState] = Field(default_factory=list)
     age_ids: list[str] = Field(default_factory=list)
+    uploaded_base_identity: str = ""
     source_spans: list[SourceSpan] = Field(default_factory=list)
 
 
@@ -324,6 +328,7 @@ class PropNode(_Strict):
     appearance: str = ""
     function: str = ""
     states: list[EntityState] = Field(default_factory=list)
+    uploaded_base_identity: str = ""
     source_spans: list[SourceSpan] = Field(default_factory=list)
 
 

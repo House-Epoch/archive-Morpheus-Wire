@@ -452,6 +452,35 @@ def test_cast_prompt_uses_story_atom_custom_species_anatomy(tmp_path: Path) -> N
     assert "Species: Dragonkin (Winged shoulders and heatproof scales.). Honor" in prompt
 
 
+def test_user_reference_state_prompt_contains_only_wardrobe(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    cast = graph.cast[0]
+    state = cast.states[0].model_copy(
+        update={
+            "state_id": "ceremony",
+            "label": "Ceremony",
+            "wardrobe": {"top": "black silk coat", "footwear": "silver boots"},
+        }
+    )
+    prompt = _runtime(pipeline)._cast_prompt(
+        cast,
+        state,
+        kind="state",
+        user_reference=True,
+    )
+
+    assert prompt.startswith('Wardrobe state "Ceremony":')
+    assert "black silk coat" in prompt
+    assert "silver boots" in prompt
+    assert prompt.endswith("Apply only this wardrobe state to the provided image.")
+    assert "species" not in prompt.lower()
+    assert "physiolog" not in prompt.lower()
+    assert "genotype" not in prompt.lower()
+
+
 def test_sublocation_grid_is_graph_owned_and_the_frame_uses_its_facing_cell(
     tmp_path: Path,
 ) -> None:

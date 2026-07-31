@@ -1223,6 +1223,7 @@ class EnsembleMediaRuntime:
         *,
         kind: str = "base",
         age: Any = None,
+        user_reference: bool = False,
     ) -> str:
         """Assemble cast reference prompts for the identity cascade.
 
@@ -1230,6 +1231,12 @@ class EnsembleMediaRuntime:
         * ``age`` — life-period plate img2img from cast base (physiology for that age).
         * ``state`` — wardrobe/look variant img2img from the age plate.
         """
+        if user_reference and kind == "state":
+            wardrobe = _fields_line(dict(getattr(state, "wardrobe", None) or {})) if state is not None else ""
+            label = str(getattr(state, "label", "") or getattr(state, "state_id", "") or "state").strip()
+            if wardrobe:
+                return f'Wardrobe state "{label}": {wardrobe}. Apply only this wardrobe state to the provided image.'
+            return ""
         _, style = self._style()
         world = self._graph().world
         identity = _fields_line(dict(cast.genotype or {}))
@@ -1328,6 +1335,19 @@ class EnsembleMediaRuntime:
         )
         return "\n".join(lines)
 
+    def _cast_has_user_base_reference(self, cast: Any) -> bool:
+        """Whether the cast base is an operator-supplied identity lock."""
+        declared = str(getattr(cast, "uploaded_base_identity", "") or "").strip()
+        if declared and self._media_file_ready(declared):
+            return True
+        return (
+            str(getattr(cast, "composite_status", "") or "").strip().lower()
+            == "user_uploaded"
+            and self._media_file_ready(
+                cast_composite_path(str(getattr(cast, "cast_id", "") or ""))
+            )
+        )
+
     def _ages_for_cast(self, graph: NarrativeGraphV5, cast: Any) -> list[Any]:
         """First-class age nodes for a cast; fall back to grouping flat states."""
         ages = [
@@ -1379,16 +1399,19 @@ class EnsembleMediaRuntime:
         media_style, _ = self._style()
         composite_rel = cast_composite_path(cast.cast_id)
         composite = self.project_dir / composite_rel
+        user_base = self._cast_has_user_base_reference(cast)
         if progress:
             progress.start(kind="cast", item_id=cast.cast_id, action="reference")
-        if force:
+        if force and not user_base:
             self._version_aside(composite)
         base_recorded = not force and any(
             composite_rel
             in list(getattr(state, "reference_artifact_ids", None) or [])
             for state in list(getattr(cast, "states", None) or [])
         )
-        if force or (not composite.exists() and not base_recorded):
+        if user_base:
+            report.skipped.append(composite_rel)
+        elif force or (not composite.exists() and not base_recorded):
             output = await self._generate_reference(
                 "cast_image",
                 CastImageInput(
@@ -1419,11 +1442,12 @@ class EnsembleMediaRuntime:
             and composite_rel not in cast.states[0].reference_artifact_ids
         ):
             cast.states[0].reference_artifact_ids.append(composite_rel)
-        self._tag_reference_image(
-            composite,
-            self._cast_reference_label(cast, is_base=True),
-            force=force,
-        )
+        if not user_base:
+            self._tag_reference_image(
+                composite,
+                self._cast_reference_label(cast, is_base=True),
+                force=force,
+            )
         self._publish_live_media(composite_rel)
         if progress:
             progress.finish(
@@ -1467,6 +1491,7 @@ class EnsembleMediaRuntime:
         )
         if age is None:
             return False
+        user_base = self._cast_has_user_base_reference(cast)
         media_style, _ = self._style()
         source_age = source_age_id or "default"
         age_item_id = f"{cast.cast_id}:{source_age}"
@@ -1488,6 +1513,24 @@ class EnsembleMediaRuntime:
                 refs.append(composite_rel)
                 age.reference_artifact_ids = refs
             self._publish_live_media(composite_rel)
+            if progress:
+                progress.finish(
+                    kind="cast_age",
+                    item_id=age_item_id,
+                    status="succeeded",
+                    path=composite_rel,
+                )
+            return True
+
+        # A user image is the identity and age source of truth. Do not create
+        # a contradictory physiology/species reinterpretation as an
+        # intermediate age plate; state renders use this exact base image.
+        if user_base:
+            report.skipped.append(f"{age_rel}#user_base_identity")
+            refs = list(getattr(age, "reference_artifact_ids", None) or [])
+            if composite_rel not in refs:
+                refs.append(composite_rel)
+                age.reference_artifact_ids = refs
             if progress:
                 progress.finish(
                     kind="cast_age",
@@ -1661,6 +1704,19 @@ class EnsembleMediaRuntime:
             progress.start(
                 kind="cast_state", item_id=item_id, action="reference"
             )
+        if bool(getattr(state, "user_uploaded_reference", False)):
+            # The uploaded state image is already the requested output. A
+            # forced rerun must not replace it with a generated interpretation.
+            report.skipped.append(variant_rel)
+            self._publish_live_media(variant_rel)
+            if progress:
+                progress.finish(
+                    kind="cast_state",
+                    item_id=item_id,
+                    status="succeeded",
+                    path=variant_rel,
+                )
+            return
         if force:
             self._version_aside(variant)
         if force or (
@@ -1672,7 +1728,11 @@ class EnsembleMediaRuntime:
                 CastImageInput(
                     cast_id=cast.cast_id,
                     prompt=self._cast_prompt(
-                        cast, state, kind="state", age=age
+                        cast,
+                        state,
+                        kind="state",
+                        age=age,
+                        user_reference=self._cast_has_user_base_reference(cast),
                     ),
                     media_style=media_style,
                     output_dir=self.project_dir,
@@ -1844,7 +1904,8 @@ class EnsembleMediaRuntime:
                 progress.start(kind="cast", item_id=cast.cast_id, action="reference")
             composite_rel = cast_composite_path(cast.cast_id)
             composite = self.project_dir / composite_rel
-            if force:
+            user_base = self._cast_has_user_base_reference(cast)
+            if force and not user_base:
                 self._version_aside(composite)
             # Graph record is idempotency authority after unlink-after-sync.
             base_recorded = not force and any(
@@ -1852,7 +1913,9 @@ class EnsembleMediaRuntime:
                 for state in list(getattr(cast, "states", None) or [])
             )
             # 1) Cast identity base (no wardrobe).
-            if force or (not composite.exists() and not base_recorded):
+            if user_base:
+                report.skipped.append(composite_rel)
+            elif force or (not composite.exists() and not base_recorded):
                 output = await self._generate_reference(
                     "cast_image",
                     CastImageInput(
@@ -1925,12 +1988,12 @@ class EnsembleMediaRuntime:
                             path=composite_rel,
                         )
                 else:
-                    if force:
+                    if force and not user_base:
                         self._version_aside(age_path)
                     age_recorded = age_rel in list(
                         getattr(age, "reference_artifact_ids", None) or []
                     )
-                    if force or (not age_path.exists() and not age_recorded):
+                    if not user_base and (force or (not age_path.exists() and not age_recorded)):
                         output = None
                         degraded_to_base = False
                         for attempt in range(1, _CAST_AGE_RENDER_ATTEMPTS + 1):
@@ -2013,7 +2076,13 @@ class EnsembleMediaRuntime:
                             report.rendered.append(age_rel)
                     else:
                         degraded_to_base = False
-                        report.skipped.append(age_rel)
+                        report.skipped.append(
+                            f"{age_rel}#user_base_identity" if user_base else age_rel
+                        )
+                    if user_base:
+                        age_rel = composite_rel
+                        age_path = composite
+                        age_is_base = True
                     refs = list(getattr(age, "reference_artifact_ids", None) or [])
                     if age_rel not in refs:
                         refs.append(age_rel)
@@ -2021,11 +2090,12 @@ class EnsembleMediaRuntime:
                             age.reference_artifact_ids = refs
                         except Exception:  # noqa: BLE001
                             pass
-                    self._tag_reference_image(
-                        age_path,
-                        self._cast_reference_label(cast, age, is_base=False),
-                        force=force,
-                    )
+                    if not user_base:
+                        self._tag_reference_image(
+                            age_path,
+                            self._cast_reference_label(cast, age, is_base=False),
+                            force=force,
+                        )
                     live_paths.append(age_rel)
                     # A degraded age already emitted its "failed" checkpoint;
                     # emitting "succeeded" too would double-count progress.done
@@ -2066,6 +2136,16 @@ class EnsembleMediaRuntime:
                         progress.start(
                             kind="cast_state", item_id=item_id, action="reference"
                         )
+                    if bool(getattr(state, "user_uploaded_reference", False)):
+                        report.skipped.append(variant_rel)
+                        if progress:
+                            progress.finish(
+                                kind="cast_state",
+                                item_id=item_id,
+                                status="succeeded",
+                                path=variant_rel,
+                            )
+                        continue
                     if force:
                         self._version_aside(variant)
                     if force or (
@@ -2078,7 +2158,11 @@ class EnsembleMediaRuntime:
                             CastImageInput(
                                 cast_id=cast.cast_id,
                                 prompt=self._cast_prompt(
-                                    cast, state, kind="state", age=age
+                                    cast,
+                                    state,
+                                    kind="state",
+                                    age=age,
+                                    user_reference=user_base,
                                 ),
                                 media_style=media_style,
                                 output_dir=self.project_dir,

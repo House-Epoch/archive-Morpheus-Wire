@@ -109,6 +109,8 @@ def test_direct_entity_uploads_persist_in_native_graph_and_read_model(tmp_path: 
     assert cast["states"][0]["reference_artifact_ids"] == [
         "cast/composites/cast_nova_ref.png"
     ]
+    assert cast["uploaded_base_identity"] == "cast/composites/cast_nova_ref.png"
+    assert cast["states"][0]["user_uploaded_reference"] is True
     assert location is not None
     assert location["uploaded_base_identity"] == "locations/primary/loc_atrium.png"
 
