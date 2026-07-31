@@ -39,7 +39,12 @@ export interface ProjectTabDef {
 // Scopes whose deliverable is rendered video. Mirrors
 // pipeline/ensemble/media_plan.VIDEO_RENDER_SCOPES — comic reuses already
 // rendered beat frames as page panels and never renders a clip.
-const VIDEO_RENDER_SCOPES: ReadonlySet<string> = new Set(['film', 'trailer', 'music_video']);
+const VIDEO_RENDER_SCOPES: ReadonlySet<string> = new Set([
+  'film',
+  'short_story',
+  'trailer',
+  'music_video',
+]);
 
 const BASE_TABS: ProjectTabDef[] = [
   { id: 'outline', label: 'Outline', icon: FileText },

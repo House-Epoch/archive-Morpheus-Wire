@@ -3163,7 +3163,8 @@ class EnsembleMediaRuntime:
 
     async def render_export(self, *, multi_frame_r2v_verified: bool = False) -> MediaRenderReport:
         """Assemble the authoritative Stage 6 deliverables per active scope:
-        film/trailer MP4s in authored order plus the comic pages zip + PDF."""
+        film/short-story/trailer MP4s in authored order plus the comic pages
+        zip + PDF."""
         from pipeline.ensemble.export_runtime import ExportRuntimeError, export_ordered_clips
 
         report = MediaRenderReport(operation="final_export")
@@ -3172,7 +3173,10 @@ class EnsembleMediaRuntime:
         # The exportable deliverables come from the active scope list, not the
         # scalar primary: a comic-primary project with film or trailer active
         # still ships that video deliverable alongside the comic outputs.
-        export_scope = next((item for item in ("film", "trailer") if item in scopes), None)
+        export_scope = next(
+            (item for item in ("film", "short_story", "trailer") if item in scopes),
+            None,
+        )
         comic_pass = "comic" in scopes
         if export_scope is None and not comic_pass:
             report.fail(

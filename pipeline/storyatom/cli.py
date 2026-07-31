@@ -38,7 +38,7 @@ from pipeline.storyatom.translate import (
 )
 
 
-_WIRE_SCOPES = {"film", "comic", "trailer", "music_video"}
+_WIRE_SCOPES = {"film", "short_story", "comic", "trailer", "music_video"}
 _WIRE_FREEDOMS = {"strict", "balanced", "creative"}
 
 

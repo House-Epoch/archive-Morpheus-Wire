@@ -627,7 +627,7 @@ class EnsemblePipeline:
 
         scopes = project_scopes_from_config(self.config)
         for item in scopes:
-            if item not in {"film", "comic", "trailer", "music_video"}:
+            if item not in {"film", "short_story", "comic", "trailer", "music_video"}:
                 raise ValueError(f"unsupported project scope: {item}")
         # The strict graph keeps a scalar primary scope; the full active list
         # stays in onboarding_config and is re-read at execution time (a new

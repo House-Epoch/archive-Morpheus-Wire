@@ -22,7 +22,7 @@ describe('projectTabsForScopes', () => {
     expect(pages?.label).toBe('Pages');
   });
 
-  it.each<[ProjectScope]>([['film'], ['trailer']])(
+  it.each<[ProjectScope]>([['film'], ['short_story'], ['trailer']])(
     'keeps Video and omits Pages for %s',
     (scope) => {
       const tabs = ids([scope]);

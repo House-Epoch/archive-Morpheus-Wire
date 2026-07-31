@@ -189,7 +189,7 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
             scopes = [
                 item
                 for item in dict.fromkeys(requested)
-                if item in {"film", "comic", "trailer"}
+                if item in {"film", "short_story", "comic", "trailer"}
             ] or ["film"]
             onboarding["projectScopes"] = scopes
             # Legacy single-scope readers keep seeing the primary scope.

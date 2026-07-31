@@ -25,7 +25,7 @@ from web.workspace_graph_v5 import is_direct_graph, load_graph_v5
 
 # ExportNode scopes with a final video assembly (music_video renders clips
 # but has no export variant in the beta).
-_VIDEO_EXPORT_SCOPES = ("film", "trailer")
+_VIDEO_EXPORT_SCOPES = ("film", "short_story", "trailer")
 
 
 def comic_export_rels(project_dir: Path) -> dict[str, str | None]:
@@ -108,10 +108,16 @@ def build_workspace_output(
                 form="video",
                 scope=scope,
                 kind="video",
-                label="Final film" if scope == "film" else "Trailer cut",
-                description="Full assembled program — every approved clip stitched in timeline order."
-                if scope == "film"
-                else "Trailer assembly from the authored trailer cut.",
+                label={
+                    "film": "Final film",
+                    "short_story": "Short story film",
+                    "trailer": "Trailer cut",
+                }[scope],
+                description={
+                    "film": "Full assembled program — every approved clip stitched in timeline order.",
+                    "short_story": "Concise short-film assembly from the approved story timeline.",
+                    "trailer": "Trailer assembly from the authored trailer cut.",
+                }[scope],
                 url=url,
                 error=str(node.get("error") or "") if node.get("status") == "failed" else None,
             )

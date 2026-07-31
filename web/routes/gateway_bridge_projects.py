@@ -43,7 +43,7 @@ class BridgeCreateProjectRequest(BaseModel):
     seedFile: str | None = None
 
 
-_KNOWN_PROJECT_SCOPES = ("film", "comic", "trailer")
+_KNOWN_PROJECT_SCOPES = ("film", "short_story", "comic", "trailer")
 
 
 def normalize_project_scopes(project_scopes: list[str], project_scope: str) -> list[str]:

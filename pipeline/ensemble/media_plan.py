@@ -16,7 +16,7 @@ from pipeline.project_runtime_config import active_project_scopes, read_onboardi
 
 # Scopes whose deliverable requires rendering video clips. Comic pages reuse
 # already-rendered beat frames, so comic never joins this set.
-VIDEO_RENDER_SCOPES = frozenset({"film", "music_video", "trailer"})
+VIDEO_RENDER_SCOPES = frozenset({"film", "short_story", "music_video", "trailer"})
 
 
 def video_render_scope_active(

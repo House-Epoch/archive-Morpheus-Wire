@@ -151,7 +151,7 @@ def main() -> int:
     root = args.root.resolve()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    scopes = ("film", "comic", "trailer")
+    scopes = ("film", "short_story", "comic", "trailer")
     all_stats: dict[str, Any] = {}
     markdown: list[str] = [
         "# Grok Pipeline Quality Check",

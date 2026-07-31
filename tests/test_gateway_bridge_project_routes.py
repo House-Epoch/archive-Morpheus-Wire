@@ -171,6 +171,7 @@ def test_bridge_normalize_project_scopes_accepts_comic_and_coerces_unknowns() ->
     normalize = gateway_bridge_projects.normalize_project_scopes
 
     assert normalize([], "comic") == ["comic"]
+    assert normalize([], "short_story") == ["short_story"]
     assert normalize(["comic", "film"], "film") == ["comic", "film"]
     assert normalize(["Film", "film", " TRAILER "], "film") == ["film", "trailer"]
     assert normalize(["musical"], "unknown") == ["film"]

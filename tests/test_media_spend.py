@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
+    authorization_database_row,
     authorize_spend_plan,
     build_spend_plan,
     job_spend_ceiling_usd,
@@ -99,6 +100,10 @@ def test_gate_step_approval_is_spend_approval_and_rebinds_within_ceiling(
     assert result["gateApproval"]["status"] == "authorized"
     assert result["authorization"]["status"] == "authorized"
     assert float(result["gateApproval"]["authorizedMaxUsd"]) >= plan.estimated_max_usd
+    audit_row = authorization_database_row(result)
+    assert audit_row["id"] == result["authorization"]["authorizationId"]
+    assert audit_row["project_id"] == result["authorization"]["projectId"]
+    assert audit_row["stage"] == "references"
 
     # Exact plan still passes.
     assert require_spend_authorization(tmp_path, plan)["planHash"] == plan.plan_hash

@@ -92,7 +92,7 @@ class ProjectNode(_Strict):
     title: str = ""
     pipeline_engine: str = ""
     pipeline_spec_version: str = ""
-    scope: Literal["film", "comic", "trailer", "music_video"] = "film"
+    scope: Literal["film", "short_story", "comic", "trailer", "music_video"] = "film"
     creativity: Literal["strict", "balanced", "creative"] = "balanced"
     media_style: str = ""
     media_style_prefix: str = ""
@@ -598,7 +598,7 @@ class ExportNode(_Strict):
     # Widening this Literal is hash-safe: old graphs serialized "film"/"trailer"
     # values unchanged, so load -> stamp_content_hash still reproduces their
     # stored content_hash (proven in tests/test_comic_output_forms.py).
-    scope: Literal["film", "trailer", "comic"]
+    scope: Literal["film", "short_story", "trailer", "comic"]
     ordered_clip_ids: list[str] = Field(default_factory=list)
     artifact_id: str = ""
     content_hash: str = Field(default="", pattern=r"^$|^[a-f0-9]{64}$")

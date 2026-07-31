@@ -52,11 +52,13 @@ STAGE3_PHASES: tuple[str, ...] = ("beats",)
 STAGE4_PHASES: tuple[str, ...] = ("frames",)
 
 # Wire onboarding vocabulary -> story-atom CLI vocabulary.  The wire's "film"
-# scope maps to story-atom's "feature-length" by default; "comic" and
-# "trailer" are shared names.  "music_video" has no story-atom equivalent and
-# is treated as a short-form scope.
+# scope maps to story-atom's "feature-length" by default, while the onboarding
+# "short_story" option selects Story Atom's "short-film" scope. "comic" and
+# "trailer" are shared names. "music_video" has no exact Story Atom equivalent
+# and is also treated as a short-form scope.
 WIRE_SCOPE_TO_STORYATOM: dict[str, str] = {
     "film": "feature-length",
+    "short_story": "short-film",
     "comic": "comic",
     "trailer": "trailer",
     "music_video": "short-film",

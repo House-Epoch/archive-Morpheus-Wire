@@ -124,6 +124,33 @@ def test_output_read_model_legacy_manifest_falls_back_to_snapshot(tmp_path: Path
     assert items["images-zip"]["available"] is False
 
 
+def test_output_read_model_lists_short_story_film(tmp_path: Path) -> None:
+    project_dir = tmp_path / "short_story_project"
+    graph = _story_order_graph("short_story")
+    rel = "video/export/project_short_story_project_final.mp4"
+    _touch(project_dir, rel)
+    graph.exports.append(
+        ExportNode(
+            export_id="export_short_story",
+            scope="short_story",
+            artifact_id=rel,
+            status="complete",
+        )
+    )
+    _write_graph(project_dir, graph)
+    _write_onboarding(project_dir, {"projectScopes": ["short_story"]})
+
+    payload = build_workspace_output(
+        "short_story_project", project_dir, _snapshot(clips=2, images=3)
+    )
+
+    item = _items(payload)["short_story-final"]
+    assert payload["scopes"] == ["short_story"]
+    assert item["label"] == "Short story film"
+    assert item["available"] is True
+    assert rel in item["url"]
+
+
 def test_output_read_model_surfaces_failed_comic_export(tmp_path: Path) -> None:
     project_dir = tmp_path / "project_story_order"
     graph = _story_order_graph("comic")
