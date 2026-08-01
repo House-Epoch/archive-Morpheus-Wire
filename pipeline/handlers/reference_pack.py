@@ -468,6 +468,12 @@ def build_reference_pack(
             )
         )
 
+    prior_image_enabled = os.getenv(
+        "MORPHEUSWIRE_PRIOR_FRAME_REF", "0"
+    ).strip().lower() not in {"0", "false", "no", "off"}
+    if not page_mode and not prior_image_enabled:
+        _prov_dropped("previous", buckets["previous"])
+        buckets["previous"] = []
     previous_refs = buckets["previous"][:4]
     _prov_dropped("previous", buckets["previous"][4:])
     for idx, previous_ref in enumerate(previous_refs, start=1):

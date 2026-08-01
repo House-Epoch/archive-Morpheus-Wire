@@ -2739,7 +2739,7 @@ class EnsembleMediaRuntime:
                             f"Era {graph.world.era}. {graph.world.advancements}. "
                             "No people, clear architecture and set dressing, "
                             "single coherent wide establishing view, "
-                            "landscape 16:9 cinematic production design."
+                            "landscape 16:9 finished production design."
                         ),
                         media_style=media_style,
                         output_dir=self.project_dir,
@@ -3249,10 +3249,20 @@ class EnsembleMediaRuntime:
         binding_by_entity: dict[str, Any] = {
             binding.entity_id: binding for binding in frame.bound_states
         }
-        # Prefer structured SA cast_blocking / prop_blocking for state pins.
+        # Story Atom's structured blocking is the same source used by the
+        # frame prompt and packet sheet. It must override legacy/native
+        # bound_states when both are present; otherwise the prompt can name
+        # one cast state while the image slot resolves another cast variant.
+        structured_entity_order: list[str] = []
+
+        def _remember(entity_id: str) -> None:
+            if entity_id and entity_id not in structured_entity_order:
+                structured_entity_order.append(entity_id)
+
         for item in list(getattr(frame, "cast_blocking", None) or []):
             cast_id = str(getattr(item, "cast_id", "") or "")
-            if cast_id and cast_id not in binding_by_entity:
+            if cast_id:
+                _remember(cast_id)
                 binding_by_entity[cast_id] = type(
                     "B",
                     (),
@@ -3264,7 +3274,8 @@ class EnsembleMediaRuntime:
                 )()
         for item in list(getattr(frame, "prop_blocking", None) or []):
             prop_id = str(getattr(item, "prop_id", "") or "")
-            if prop_id and prop_id not in binding_by_entity:
+            if prop_id:
+                _remember(prop_id)
                 binding_by_entity[prop_id] = type(
                     "B",
                     (),
@@ -3275,7 +3286,13 @@ class EnsembleMediaRuntime:
                     },
                 )()
 
-        visible = list(frame.visible_entity_ids)
+        # Keep the same deterministic entity order as the textual prompt:
+        # cast_blocking, then prop_blocking, then any legacy visible IDs that
+        # were not represented by structured Story Atom blocking.
+        visible: list[str] = list(structured_entity_order)
+        for entity_id in list(getattr(frame, "visible_entity_ids", None) or []):
+            if entity_id not in visible:
+                visible.append(entity_id)
         if not visible:
             visible = list(binding_by_entity)
 
@@ -3330,8 +3347,9 @@ class EnsembleMediaRuntime:
                 )
                 refs.append(self.project_dir / rel)
 
-        # 5. Prior rendered frame (continuity). Disabled only when PRIOR_FRAME_REF=0.
-        prior_enabled = os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1").strip().lower() not in {
+        # 5. Prior rendered frame (continuity). Opt-in only: canonical current
+        # frame references must remain the sole image inputs by default.
+        prior_enabled = os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "0").strip().lower() not in {
             "0",
             "false",
             "no",

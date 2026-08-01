@@ -184,6 +184,60 @@ def test_view_outside_a_location_dir_keeps_the_plate_for_the_bucket(
     )
 
 
+def test_structured_cast_blocking_controls_variant_and_order(tmp_path: Path) -> None:
+    """Frame refs must match the cast blocking used by the prompt.
+
+    A legacy bound state can be stale after Story Atom rewrites a beat. The
+    structured cast blocking is authoritative and its order must be preserved
+    so image slots cannot silently swap Petey and Watanabe.
+    """
+    petey = SimpleNamespace(
+        cast_id="cast_petey",
+        states=[
+            SimpleNamespace(state_id="calm", age_id="adult"),
+            SimpleNamespace(state_id="alert", age_id="adult"),
+        ],
+    )
+    watanabe = SimpleNamespace(cast_id="cast_watanabe", states=[])
+    calm = _img(tmp_path / "cast" / "variants" / "cast_petey_adult_calm.png")
+    alert = _img(tmp_path / "cast" / "variants" / "cast_petey_adult_alert.png")
+    watanabe_ref = _img(tmp_path / "cast" / "composites" / "cast_watanabe_ref.png")
+
+    frame = SimpleNamespace(
+        previs_artifact_id="",
+        act_frame=None,
+        beat_id="beat_001",
+        sublocation_id="",
+        location_id="",
+        authored_camera=SimpleNamespace(facing_direction=""),
+        selected_location_view_ids=[],
+        # Deliberately reversed legacy order and stale Petey state.
+        visible_entity_ids=["cast_watanabe", "cast_petey"],
+        bound_states=[
+            SimpleNamespace(entity_id="cast_petey", state_id="alert", age_id="adult")
+        ],
+        cast_blocking=[
+            SimpleNamespace(cast_id="cast_petey", state_id="calm", age_id="adult"),
+            SimpleNamespace(cast_id="cast_watanabe", state_id="", age_id=""),
+        ],
+        prop_blocking=[],
+        frame_id="f_001",
+    )
+    graph = SimpleNamespace(
+        sublocations=[],
+        locations=[],
+        beats=[SimpleNamespace(beat_id="beat_001", sublocation_id="")],
+        cast=[petey, watanabe],
+        props=[],
+        frames=[],
+    )
+
+    refs = _runtime(tmp_path)._frame_reference_images(graph, frame)
+
+    assert refs == [calm, watanabe_ref]
+    assert alert not in refs
+
+
 def test_selected_views_beat_the_plate_when_no_facing_is_authored(tmp_path: Path) -> None:
     """An explicit authorial selection must win over the contact sheet.
 

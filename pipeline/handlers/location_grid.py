@@ -240,7 +240,7 @@ def slim_location_base_prompt(
     if world_lock_snip:
         bits.append(world_lock_snip[:220])
     bits.append(
-        "Photoreal empty set only. Materials and domain from text; "
+        "Finished empty set only. Materials and domain from text; "
         "spatial placement from the attached 3D skeleton when present."
     )
     return ". ".join(b for b in bits if b)
@@ -1996,7 +1996,7 @@ def build_spectrum_grid_prompt(
         if orbit_skel:
             skeleton_note = (
                 "IMAGE-TO-IMAGE: upgrade the attached 3x3 SOLID-LIT ORBIT SKELETON into "
-                "photoreal production design. The skeleton shows nine DIRECTION-FACING "
+                "finished production design in the selected media style. The skeleton shows nine DIRECTION-FACING "
                 "massing views (NW/N/NE · W/top/E · SW/S/SE) of the SAME location — "
                 "it is the SPATIAL AUTHORITY for architecture, buildings, furniture "
                 "masses, and landmark placement. The FINAL sheet is a SHOT SPECTRUM "
@@ -2010,7 +2010,7 @@ def build_spectrum_grid_prompt(
         else:
             skeleton_note = (
                 "IMAGE-TO-IMAGE: upgrade the attached 3x3 SOLID-LIT SKELETON into "
-                "photoreal production design. The skeleton is the SPATIAL AUTHORITY — "
+                "finished production design in the selected media style. The skeleton is the SPATIAL AUTHORITY — "
                 "copy furniture positions, wall spans, landmark placement, and each "
                 "cell's orbiting camera facing + scale/height. Text only supplies "
                 "materials and domain."
@@ -2074,7 +2074,7 @@ def build_spectrum_grid_prompt(
             f"Location definition (TEXT FORM — obey for every cell): {text_form}"
         ),
         "",
-        f"Photoreal production design of: {base_prompt}",
+        f"Finished production design in the selected media style: {base_prompt}",
         _SPECTRUM_CONTINUITY_RULE,
         _ORBIT_ANGLE_RULE,
         "",
@@ -2106,7 +2106,7 @@ def build_spectrum_grid_prompt(
             "shot-key corner labels, yellow landmark labels, and a bottom text strip "
             "defining the location. Match the spatial layout, furniture massing, "
             "landmark positions, and camera facing of each cell — the skeleton defines "
-            "geometry and angle; you upgrade materials to photoreal live-action with "
+            "geometry and angle; you upgrade materials using the selected media style with "
             "FULL set-dressing density. "
             "CRITICAL — RETURN a 3x3 grid that PRESERVES the skeleton structure: "
             "same nine cells, same positions, same bold separators, same rotating "
@@ -2838,8 +2838,8 @@ def build_grid_prompt(
             "carrying a small N/E/W/S corner label. Yellow labels name landmarks "
             "(workstations, tables, racks, doors, windows). Match the spatial layout, "
             "wall-to-wall relationships, furniture massing, and landmark positions of "
-            "each cell — the skeleton defines geometry; you upgrade materials to "
-            "photoreal live-action production design with FULL set-dressing density "
+            "each cell — the skeleton defines geometry; you upgrade materials using "
+            "the selected media style with FULL set-dressing density "
             "(surfaces, props, lighting, materials). Do not invent a different room "
             "layout. Do not simplify away labeled structures. "
             "CRITICAL — you MUST RETURN a 2x2 grid that PRESERVES the skeleton's "

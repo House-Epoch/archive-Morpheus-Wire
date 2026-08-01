@@ -270,7 +270,8 @@ def test_frame_prompt_uses_no_spatial_hidden_generation_template(tmp_path: Path)
     assert "image1 is the location this story takes place" in prompt
     assert "NEVER reproduce multi-panel grid layout from location refs" in prompt
     assert "never generate a gridded image only single still image snapshot" in prompt
-    assert "prior frame as low confidence guidance" in prompt
+    assert "canonical cast_state references" in prompt
+    assert "prior frame as low confidence guidance" not in prompt
     assert "always get a new angle according to the instruction" in prompt
     # Retired N1F numbered rules must not reappear.
     for banned in (

@@ -22,9 +22,9 @@ FRAME_NO_SPATIAL_HIDDEN_INSTRUCTION = (
     "camera angles, never generate a gridded image only single still image "
     "snapshot of the events described in textual embedded prompt guidance, "
     "prompt. (NEVER reproduce multi-panel grid layout from location refs); "
-    "preserve location identity + cast_state continuity from image_input order; "
-    "respect media_style; place cast from text + use prior frame as low "
-    "confidence guidance always get a new angle according to the instruction]"
+    "preserve location identity and canonical cast_state references; "
+    "respect media_style; place cast from text and canonical cast references; "
+    "always get a new angle according to the instruction]"
 )
 
 FRAME_EDIT_MODE_HIDDEN_INSTRUCTION = (
@@ -36,7 +36,7 @@ FRAME_EDIT_MODE_HIDDEN_INSTRUCTION = (
     "EXACTLY — do not invent, add, remove, move, or redesign any part of the "
     "environment, and never substitute a different room; the camera only views "
     "that same established space from its stated angle. Transform into a "
-    "cinematic shot from the demonstrated composition, no labelling]"
+    "single shot from the demonstrated composition, no labelling]"
 )
 
 
