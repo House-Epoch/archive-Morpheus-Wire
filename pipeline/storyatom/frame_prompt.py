@@ -40,8 +40,6 @@ def assemble_storyatom_frame_slice(
     prop_names: dict[str, str] | None = None,
 ) -> str:
     """Authored frame-slice body (shot + camera + blocking) without the lead."""
-    cast_names = cast_names or {}
-    prop_names = prop_names or {}
     shot = str(getattr(frame, "image_prompt", "") or "").strip()
     lines: list[str] = []
 
@@ -61,16 +59,18 @@ def assemble_storyatom_frame_slice(
     if tod:
         lines.append(f"Time of day: {tod}")
 
-    loc_bits = [bit for bit in (location_name, location_description) if bit]
-    if loc_bits:
-        lines.append("Location: " + " — ".join(loc_bits))
+    location_id = str(
+        getattr(frame, "sublocation_id", "") or getattr(frame, "location_id", "") or ""
+    ).strip()
+    if location_id:
+        lines.append(f"Location reference: {location_id}")
 
     cast_blocking = list(getattr(frame, "cast_blocking", None) or [])
     if cast_blocking:
         lines.append("Cast blocking (cast_age_state):")
         for item in cast_blocking:
             cast_id = str(getattr(item, "cast_id", "") or "")
-            name = cast_names.get(cast_id, cast_id)
+            name = cast_id
             age = str(getattr(item, "age_id", "") or "").strip()
             state = str(getattr(item, "state_id", "") or "").strip()
             action = str(getattr(item, "action", "") or "").strip()
@@ -95,7 +95,7 @@ def assemble_storyatom_frame_slice(
         lines.append("Props:")
         for item in prop_blocking:
             prop_id = str(getattr(item, "prop_id", "") or "")
-            name = prop_names.get(prop_id, prop_id)
+            name = prop_id
             state = str(getattr(item, "state_id", "") or "").strip()
             note = str(getattr(item, "note", "") or "").strip()
             detail = f"- {name}"
@@ -144,8 +144,6 @@ def assemble_frame_packet_sheet(
     prop_names: dict[str, str] | None = None,
 ) -> str:
     """Compact structured packet for prompt_sheet.png / prompt_sheet_nodes."""
-    cast_names = cast_names or {}
-    prop_names = prop_names or {}
     lines = [
         f"FRAME {getattr(frame, 'frame_id', '')}",
         f"event={getattr(frame, 'source_event_id', '') or getattr(frame, 'source_frame_id', '')}",
@@ -166,7 +164,7 @@ def assemble_frame_packet_sheet(
         lines.append(f"TOD: {tod}")
     for item in list(getattr(frame, "cast_blocking", None) or []):
         cast_id = str(getattr(item, "cast_id", "") or "")
-        name = cast_names.get(cast_id, cast_id)
+        name = cast_id
         lines.append(
             "CAST {name} age={age} state={state} depth={depth} facing={facing} "
             "pose={pose} action={action}".format(
@@ -181,7 +179,7 @@ def assemble_frame_packet_sheet(
         )
     for item in list(getattr(frame, "prop_blocking", None) or []):
         prop_id = str(getattr(item, "prop_id", "") or "")
-        name = prop_names.get(prop_id, prop_id)
+        name = prop_id
         lines.append(
             f"PROP {name} state={getattr(item, 'state_id', '') or ''} "
             f"note={getattr(item, 'note', '') or ''}"

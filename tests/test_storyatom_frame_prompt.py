@@ -64,9 +64,9 @@ def test_assemble_storyatom_shot_prompt_includes_blocking_and_camera() -> None:
     assert "live action cinematic" in text
     assert "Lila turns from the desk" in text
     assert "eye-level" in text
-    assert "Lila Chen" in text
+    assert "cast_1" in text
     assert "midground" in text
-    assert "Brass compass" in text
+    assert "prop_1" in text
     assert "dusk" in text
     assert "olive coat" not in text
 
@@ -79,6 +79,6 @@ def test_frame_packet_sheet_is_compact_and_structured() -> None:
     )
     assert "FRAME frame_beat_scene_1_01_evt_1" in sheet
     assert "ANGLE: eye-level" in sheet
-    assert "CAST Lila Chen" in sheet
-    assert "PROP Brass compass" in sheet
+    assert "CAST cast_1" in sheet
+    assert "PROP prop_1" in sheet
     assert "olive coat" not in sheet

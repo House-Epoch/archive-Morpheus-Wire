@@ -63,7 +63,8 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
         ]
     )
 
-    assert "cast_nova (Nova)" in prompt_data["prompt"]
+    assert "cast_nova (Nova)" not in prompt_data["prompt"]
+    assert "cast_nova" in prompt_data["prompt"]
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
     assert "position: frame_left" in prompt_data["prompt_sheet_nodes_text"]
     assert "depth: foreground" in prompt_data["prompt_sheet_nodes_text"]
@@ -191,8 +192,9 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
             "loc_rooftop_antenna_bay": "locations/primary/loc_rooftop.png",
         },
         cast_state_prompts={
-            "cast_nova": "frame_center foreground head_facing_forward body_facing_toward_camera base listening"
+            "cast_nova": "FORBIDDEN STORY ATOM CAST APPEARANCE",
         },
+        location_prompt_text="FORBIDDEN LOCATION ENTITY TEXT",
         frame=frame,
     )
 
@@ -204,6 +206,10 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "locations/primary/loc_rooftop_antenna_bay.png" in prompt_data["reference_images"]
     assert "locations/primary/loc_rooftop.png" not in prompt_data["reference_images"]
     assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+    assert "FORBIDDEN STORY ATOM CAST APPEARANCE" not in prompt_data["prompt"]
+    assert "FORBIDDEN STORY ATOM CAST APPEARANCE" not in prompt_data["prompt_sheet_nodes_text"]
+    assert "FORBIDDEN LOCATION ENTITY TEXT" not in prompt_data["prompt"]
+    assert "FORBIDDEN LOCATION ENTITY TEXT" not in prompt_data["prompt_sheet_nodes_text"]
     assert "interaction_document: listening before answering" in prompt_data["prompt_sheet_nodes_text"]
     assert "This exact spoken line" not in prompt_data["prompt"]
     assert "dlg_direct_001" not in prompt_data["prompt"]
@@ -507,7 +513,7 @@ def test_frame_prompt_keeps_audio_fields_out_of_image_prompt(tmp_path: Path) -> 
     assert frame.dialogue[0].text not in image_prompt["prompt"]
 
 
-def test_frame_prompt_uses_narrow_world_visual_context_and_omits_prior_hints(tmp_path: Path) -> None:
+def test_frame_prompt_uses_frame_node_only_and_omits_prior_hints(tmp_path: Path) -> None:
     graph = build_live_smoke_graph(tmp_path)
     graph.world.visuals = "rain-slick high contrast realism"
     graph.world.technology_level = "analog relay electronics"
@@ -530,10 +536,10 @@ def test_frame_prompt_uses_narrow_world_visual_context_and_omits_prior_hints(tmp
     image_prompt = assemble_image_prompt(graph, "f_002", project_dir=tmp_path)
     prompt = image_prompt["prompt"]
 
-    assert "WORLD VISUAL CONTEXT:" in prompt
-    assert "visuals: rain-slick high contrast realism" in prompt
-    assert "technology level: analog relay electronics" in prompt
-    assert "architecture style: brutalist rooftop utility" in prompt
+    assert "WORLD VISUAL CONTEXT:" not in prompt
+    assert "rain-slick high contrast realism" not in prompt
+    assert "analog relay electronics" not in prompt
+    assert "brutalist rooftop utility" not in prompt
     assert "CONTINUITY HINT FROM PRIOR FRAME" not in prompt
     assert "forbidden prior-frame camera nudge" not in prompt
     assert "forbidden broad era" not in prompt

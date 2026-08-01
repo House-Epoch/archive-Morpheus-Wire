@@ -59,13 +59,15 @@ def test_storyatom_shot_prompt_uses_no_spatial_lead() -> None:
         media_style_prefix="anime cel-shaded film still",
         location_name="Hangar Bay",
         location_description="vast open hangar",
-        cast_names={"cast_a": "Ava"},
+    cast_names={"cast_a": "Ava"},
     )
     assert prompt.startswith(frame_still_hidden_instruction())
     assert "anime cel-shaded film still" in prompt
     assert "Shot: Wide of the hangar doors opening" in prompt
     assert "Camera: low angle; doors; 35mm" in prompt
-    assert "Ava" in prompt
+    assert "cast_a" in prompt
+    assert "Ava" not in prompt
+    assert "Hangar Bay" not in prompt
     assert "NEVER reproduce multi-panel grid layout" in prompt
     # Old lead must not ship.
     assert "Generate a cinematic still of a" not in prompt

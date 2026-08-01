@@ -1138,16 +1138,7 @@ def _build_prompt_sheet_nodes_text(
 
     sections: list[str] = []
     visible_cast_names = [
-        graph.cast[cast_id].name
-        for cast_id in packet.visible_cast_ids
-        if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
-    ]
-    visible_cast_labels = [
-        (
-            f"{cast_id} ({_compact_text(graph.cast[cast_id].name)})"
-            if cast_id in graph.cast and _compact_text(graph.cast[cast_id].name)
-            else cast_id
-        )
+        _compact_text(cast_id)
         for cast_id in packet.visible_cast_ids
         if _compact_text(cast_id)
     ]
@@ -1166,10 +1157,9 @@ def _build_prompt_sheet_nodes_text(
             cast_blocks.append("guidance:")
             cast_blocks.extend(f"  - {line}" for line in guidance)
         for cast_id in packet.visible_cast_ids:
-            cast = graph.cast.get(cast_id)
-            if cast is None:
+            name = _compact_text(cast_id)
+            if not name:
                 continue
-            name = _compact_text(cast.name or cast_id)
             cast_blocks.append(f"{name}:")
             cast_blocks.extend(
                 _cast_prompt_sheet_fields(
@@ -2518,24 +2508,13 @@ def _frame_visible_cast_lines(
     camera_six_dir = _frame_uses_six_dir_facing(frame)
     lines: list[str] = []
     for cast_id in visible_cast_ids:
-        cast_node = graph.cast.get(cast_id)
         label = f"{cast_id}"
-        if cast_node and _compact_text(getattr(cast_node, "name", "")):
-            label = f"{cast_id} ({_compact_text(cast_node.name)})"
         item = cast_visible_by_id.get(cast_id)
         details: list[str] = []
-        # PR-86 promoted fields — surface species + age so the cast state
-        # rides as the addressing primitive in the frame prompt instead of
-        # the bare cast id. Species only emitted for non-human cast (the
-        # default "human" carries no info worth printing). `active_age`
-        # falls back to base age when the frame doesn't pin a variant.
         # Cast reference images are the sole authority for species, anatomy,
         # physiology, age appearance, and wardrobe. Do not copy those
         # identity details into the frame prompt; only frame-local blocking
         # and the active state tag belong here.
-        # Frame prompt text should name the declared state tag, not mint a
-        # cast/age/state composite identifier. Age is already emitted as its
-        # own field above, and the reference image locks the rendered variant.
         state_tag_for_prompt = ""
         if item is not None:
             state_tag_for_prompt = _compact_prompt_value(
@@ -2545,22 +2524,9 @@ def _frame_visible_cast_lines(
                 )
             )
         if item is not None:
-            # Gaze target rides next to eye_direction: resolve cast_/prop_ ids
-            # to display names so the model reads "looking_at: Kael", not a
-            # graph id. Non-entity targets (camera, off_screen, generic nouns)
-            # pass through as authored.
+            # Keep FrameNode selectors opaque. Entity names/details belong to
+            # the matched reference images, not to this text prompt.
             looking_at_value = _compact_prompt_value(getattr(item, "looking_at", ""))
-            if looking_at_value:
-                target_node = graph.cast.get(looking_at_value) or getattr(
-                    graph, "props", {}
-                ).get(looking_at_value)
-                target_name = (
-                    _compact_text(getattr(target_node, "name", ""))
-                    if target_node is not None
-                    else ""
-                )
-                if target_name:
-                    looking_at_value = target_name
             emotion_value = _compact_prompt_value(getattr(item, "emotion", ""))
             try:
                 emotion_intensity = float(getattr(item, "emotion_intensity", 0) or 0)
@@ -2626,10 +2592,7 @@ def _frame_visible_prop_lines(
     }
     lines: list[str] = []
     for prop_id in visible_prop_ids:
-        prop_node = graph.props.get(prop_id)
         label = prop_id
-        if prop_node and _compact_text(getattr(prop_node, "name", "")):
-            label = f"{prop_id} ({_compact_text(prop_node.name)})"
         item = prop_visible_by_id.get(prop_id)
         details: list[str] = []
         if item is not None:
@@ -2967,14 +2930,7 @@ def _frame_reference_legend_lines(
                 "wardrobe, lighting, and style from the following references/prompt."
             )
         elif ref in cast:
-            name = ""
-            if cast_names:
-                stem = Path(ref).stem
-                for cid, cname in cast_names.items():
-                    if stem.startswith(cid) or cid in ref:
-                        name = cname
-                        break
-            label = f" ({name})" if name else ""
+            label = f" ({Path(ref).stem})"
             lines.append(
                 f"image {i} — cast identity reference{label}: lock this person's "
                 "likeness, face, and wardrobe exactly."
@@ -3017,23 +2973,9 @@ def _frame_prompt_node_sheet_text(
         cast_id = _compact_text(str(getattr(item, "cast_id", "") or ""))
         if not cast_id:
             continue
-        cast_node = graph.cast.get(cast_id)
-        name = _compact_text(str(getattr(cast_node, "name", "") or cast_id))
-        cast_lines.append(f"{name}:")
+        cast_lines.append(f"{cast_id}:")
         cast_lines.append(f"  cast_id: {cast_id}")
-        resolved_state = _compact_text(str(((prompt_node.cast_state_prompts or {}) if prompt_node else {}).get(cast_id) or ""))
-        if resolved_state:
-            cast_lines.append(f"  state_description: {resolved_state}")
         sheet_looking_at = _compact_prompt_value(getattr(item, "looking_at", ""))
-        if sheet_looking_at:
-            sheet_target = graph.cast.get(sheet_looking_at) or graph.props.get(sheet_looking_at)
-            sheet_target_name = (
-                _compact_text(getattr(sheet_target, "name", ""))
-                if sheet_target is not None
-                else ""
-            )
-            if sheet_target_name:
-                sheet_looking_at = sheet_target_name
         for label, value in (
             ("position", getattr(item, "position", "")),
             ("depth", getattr(item, "depth", "")),
@@ -3078,9 +3020,7 @@ def _frame_prompt_node_sheet_text(
         prop_id = _compact_text(str(getattr(item, "prop_id", "") or ""))
         if not prop_id:
             continue
-        prop_node = graph.props.get(prop_id)
-        name = _compact_text(str(getattr(prop_node, "name", "") or prop_id))
-        prop_lines.append(f"{name}:")
+        prop_lines.append(f"{prop_id}:")
         prop_lines.append(f"  prop_id: {prop_id}")
         for label, value in (
             ("holder_cast_id", getattr(item, "holder_cast_id", "")),
@@ -3101,9 +3041,6 @@ def _frame_prompt_node_sheet_text(
     location_id = _compact_text(str(getattr(frame, "location_id", "") or (prompt_node.location_id if prompt_node else "") or ""))
     if location_id:
         location_lines.append(f"location_id: {location_id}")
-    location_prompt = _compact_text(prompt_node.location_prompt_text if prompt_node else "")
-    if location_prompt:
-        location_lines.append(f"context: {location_prompt}")
     if location_lines:
         sections.append("location_background:\n" + "\n".join(f"  {line}" for line in location_lines))
     return "\n\n".join(sections).strip()
@@ -3130,19 +3067,9 @@ def _frame_directional_view_lines(graph: NarrativeGraph, frame: FrameNode) -> li
         lines.append(f"Authored camera setup: {camera_setup}.")
     if not location_id:
         return lines
-    loc = (getattr(graph, "sublocations", {}) or {}).get(location_id) or graph.locations.get(location_id)
-    resolved = resolve_directional_view(loc, camera_facing)
-    facing = resolved["camera_facing"]
-    if not facing:
+    if not camera_facing:
         return lines
-    lines.insert(0, f"Camera faces {facing} relative to scene geography.")
-    view_text = resolved["view_text"]
-    if view_text:
-        lines.append(
-            f"Established {facing}-facing view in this location: {view_text}. "
-            "Reproduce this as the background; do not invent a different "
-            "wall, vista, or orientation for this location."
-        )
+    lines.insert(0, f"Camera faces {camera_facing}.")
     return lines
 
 
@@ -3392,27 +3319,9 @@ def _assemble_image_prompt_from_frame_prompt_node(
         hidden_instruction,
         _compact_text(style_prefix),
     ]
-    # Inter-cast relations carved by the context-pack assembler at FCP
-    # build time (`graph.cast_to_cast_relations[frame_id]`, audit G7 —
-    # beat-keyed entries are read only as a legacy fallback for snapshots
-    # carved before the per-frame keying). When present the frame agent
-    # treats these as advisory constraints on which cast MUST appear in
-    # VISIBLE CAST and how they face each other — the authoritative
-    # per-cast blocking still comes from FrameCastVisible.
-    beat_id_for_relations = _frame_beat_id(frame) or getattr(frame, "scene_id", "")
+    # Entity relation prose must be present on FrameNode to enter this prompt.
+    # Graph-level cast/beat context is intentionally not serialized here.
     cast_to_cast_lines: list[str] = []
-    relations_map = getattr(graph, "cast_to_cast_relations", {}) or {}
-    if frame_id in relations_map:
-        relations_source = relations_map.get(frame_id, [])
-    elif beat_id_for_relations and beat_id_for_relations in relations_map:
-        relations_source = relations_map.get(beat_id_for_relations, [])
-    else:
-        relations_source = []
-    cast_to_cast_lines = [
-        str(rel).strip()
-        for rel in relations_source
-        if str(rel or "").strip()
-    ]
 
     # Reciprocal Keyframe Model: the image is the held anchor pose. Render the
     # frozen pose (frame_state), never the motion the video clip will carry.
@@ -3425,9 +3334,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
             f"{prefix}Render this exact held pose as a still — frozen, no motion blur "
             f"and no mid-action: {held_pose}"
         )
-    # POSE LOCK trail (May-16 capability, graph-derived): each cast member's
-    # recent same-scene pose evolution ending at this frame, with lock language.
-    held_pose_lines.extend(_frame_pose_trail_lines(graph, frame, frame_id))
     # B4: dialogue delivery shapes the visible expression/staging (not the
     # spoken words — the still never renders text).
     # Dialogue presence is computed from the SAME union the video assembler
@@ -3501,9 +3407,7 @@ def _assemble_image_prompt_from_frame_prompt_node(
         )
 
     def _cast_display(cid: str) -> str:
-        node = graph.cast.get(cid)
-        name = _compact_text(getattr(node, "name", "")) if node is not None else ""
-        return f"{cid} ({name})" if name else cid
+        return cid
 
     focal_ids = [
         cid for cid in on_screen_cast_ids if _cv_field(cid, "frame_role") == "subject"
@@ -3540,10 +3444,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
     frame_fields = [
         _format_section("IMAGE INPUTS (your materials, in attach order)", reference_legend_lines),
         _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
-        _format_section(
-            "CONTINUITY CONTEXT",
-            _frame_continuity_context_lines(graph, frame, frame_id),
-        ),
         _format_section("HELD POSE (still anchor)", held_pose_lines),
         _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
         _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
@@ -3557,7 +3457,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         _format_section("VISIBLE CAST", visible_cast_lines),
         _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
         _format_section("VISIBLE PROPS", visible_prop_lines),
-        _format_section("WORLD VISUAL CONTEXT", [_reference_world_prompt(graph, "frame", prompt_node)]),
         # BACKGROUND ships LAST: every other section (cast, props, blocking,
         # world context) is established first, then the background visual
         # description closes out the prompt as the final word on the room.

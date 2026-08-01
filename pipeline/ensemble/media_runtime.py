@@ -3387,38 +3387,14 @@ class EnsembleMediaRuntime:
             assemble_storyatom_shot_prompt,
         )
 
-        cast_names = {
-            item.cast_id: str(item.name or item.cast_id) for item in graph.cast
-        }
-        prop_names = {
-            item.prop_id: str(item.name or item.prop_id) for item in graph.props
-        }
-        locations = [*graph.sublocations, *graph.locations]
-        location = next(
-            (
-                item
-                for item in locations
-                if frame.sublocation_id and item.location_id == frame.sublocation_id
-            ),
-            None,
-        ) or next(
-            (item for item in locations if item.location_id == frame.location_id),
-            None,
-        )
         # _style() already resolves onboarding prefix → table → live_clear.
         _, style = self._style()
         prompt = assemble_storyatom_shot_prompt(
             frame,
             media_style_prefix=style,
-            location_name=str(getattr(location, "name", "") or "") if location else "",
-            location_description=(
-                str(getattr(location, "description", "") or "") if location else ""
-            ),
-            cast_names=cast_names,
-            prop_names=prop_names,
         )
         packet = assemble_frame_packet_sheet(
-            frame, cast_names=cast_names, prop_names=prop_names
+            frame
         )
         return prompt, packet
 
