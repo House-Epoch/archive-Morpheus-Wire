@@ -815,7 +815,14 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
         # FRAME EDIT MODE: no prior-frame continuity — the grounding/previs image
         # is the sole composition input; each frame is an independent img2img edit
         # (no view anchor, no continuity ladder, no prior-frame director).
-        if os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower() in ("1", "true", "yes"):
+        prior_image_enabled = os.getenv(
+            "MORPHEUSWIRE_PRIOR_FRAME_REF", "0"
+        ).strip().lower() not in ("0", "false", "no", "off")
+        if (
+            os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower()
+            in ("1", "true", "yes")
+            or not prior_image_enabled
+        ):
             prior_frames = []
         else:
             prior_frames = prior_frame_ladder_references(
