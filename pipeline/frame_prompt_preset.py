@@ -24,6 +24,8 @@ FRAME_NO_SPATIAL_HIDDEN_INSTRUCTION = (
     "prompt. (NEVER reproduce multi-panel grid layout from location refs); "
     "preserve location identity and canonical cast_state references; "
     "respect media_style; place cast from text and canonical cast references; "
+    "do not restate cast anatomy, species, physiology, age appearance, or wardrobe in text; "
+    "canonical cast reference images are the sole appearance authority; "
     "always get a new angle according to the instruction]"
 )
 

@@ -68,6 +68,7 @@ def test_assemble_storyatom_shot_prompt_includes_blocking_and_camera() -> None:
     assert "midground" in text
     assert "Brass compass" in text
     assert "dusk" in text
+    assert "olive coat" not in text
 
 
 def test_frame_packet_sheet_is_compact_and_structured() -> None:
@@ -80,3 +81,4 @@ def test_frame_packet_sheet_is_compact_and_structured() -> None:
     assert "ANGLE: eye-level" in sheet
     assert "CAST Lila Chen" in sheet
     assert "PROP Brass compass" in sheet
+    assert "olive coat" not in sheet

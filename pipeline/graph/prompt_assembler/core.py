@@ -2529,22 +2529,10 @@ def _frame_visible_cast_lines(
         # the bare cast id. Species only emitted for non-human cast (the
         # default "human" carries no info worth printing). `active_age`
         # falls back to base age when the frame doesn't pin a variant.
-        if cast_node is not None:
-            species_tag = (cast_node.species or "").strip()
-            if species_tag and species_tag.lower() != "human":
-                details.append(f"species: {species_tag}")
-            active_age = ""
-            if item is not None:
-                # Frame may override via an active_age field if the writer
-                # populated one; otherwise fall back to the cast's default.
-                active_age = (
-                    _compact_text(getattr(item, "active_age", ""))
-                    or _compact_text(cast_node.age)
-                )
-            else:
-                active_age = _compact_text(cast_node.age)
-            if active_age:
-                details.append(f"age: {active_age}")
+        # Cast reference images are the sole authority for species, anatomy,
+        # physiology, age appearance, and wardrobe. Do not copy those
+        # identity details into the frame prompt; only frame-local blocking
+        # and the active state tag belong here.
         # Frame prompt text should name the declared state tag, not mint a
         # cast/age/state composite identifier. Age is already emitted as its
         # own field above, and the reference image locks the rendered variant.

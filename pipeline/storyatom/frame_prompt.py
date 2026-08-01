@@ -77,13 +77,15 @@ def assemble_storyatom_frame_slice(
             depth = str(getattr(item, "ground_depth", "") or "").strip()
             facing = str(getattr(item, "facing", "") or "").strip()
             pose = str(getattr(item, "pose", "") or "").strip()
-            appearance = str(getattr(item, "appearance_note", "") or "").strip()
             interaction = _interaction_text(getattr(item, "interaction_with", None))
             pin = "/".join(part for part in (age, state) if part)
             detail = f"- {name}"
             if pin:
                 detail += f" [{pin}]"
-            bits = [bit for bit in (action, depth, facing, pose, appearance, interaction) if bit]
+            # Cast appearance, anatomy, species, age appearance, and wardrobe
+            # are reference-image authority. Keep this block to frame-local
+            # staging and state addressing only.
+            bits = [bit for bit in (action, depth, facing, pose, interaction) if bit]
             if bits:
                 detail += ": " + "; ".join(bits)
             lines.append(detail)
@@ -167,7 +169,7 @@ def assemble_frame_packet_sheet(
         name = cast_names.get(cast_id, cast_id)
         lines.append(
             "CAST {name} age={age} state={state} depth={depth} facing={facing} "
-            "pose={pose} action={action} look={look}".format(
+            "pose={pose} action={action}".format(
                 name=name,
                 age=getattr(item, "age_id", "") or "",
                 state=getattr(item, "state_id", "") or "",
@@ -175,7 +177,6 @@ def assemble_frame_packet_sheet(
                 facing=getattr(item, "facing", "") or "",
                 pose=getattr(item, "pose", "") or "",
                 action=getattr(item, "action", "") or "",
-                look=getattr(item, "appearance_note", "") or "",
             )
         )
     for item in list(getattr(frame, "prop_blocking", None) or []):

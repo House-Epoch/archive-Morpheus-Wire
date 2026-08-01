@@ -17,6 +17,7 @@ def test_frame_no_spatial_template_loads_product_mandates() -> None:
     assert text.startswith("[get a new image existing in the world")
     assert "NEVER reproduce multi-panel grid layout from location refs" in text
     assert "canonical cast_state references" in text
+    assert "canonical cast reference images are the sole appearance authority" in text
     assert "low confidence guidance" not in text
     # Module file and fallback constant stay aligned.
     assert text == FRAME_NO_SPATIAL_HIDDEN_INSTRUCTION.strip() or text.startswith(

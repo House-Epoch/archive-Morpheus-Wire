@@ -129,7 +129,8 @@ def test_frame_prompt_text_uses_declared_cast_state_tag_not_composite_id(tmp_pat
     )
 
     assert "state: alert_state" in generation_text
-    assert "age: default" in generation_text
+    assert "age: default" not in generation_text
+    assert "species:" not in generation_text
     assert "cast_nova_default_alert_state" not in generation_text
 
 
