@@ -216,11 +216,15 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             bid = beat.get("id")
             tension = (beat.get("tension") or {}).get("emotional", "")
             tod = beat.get("time_of_day") or ""
-            loc = beat.get("location_id") or ""
+            loc = beat.get("main_location_id") or beat.get("location_id") or ""
+            atmosphere = beat.get("atmosphere") or ""
+            header = f"Tension: {tension}. Time: {tod}. Location: {loc}."
+            if atmosphere:
+                header = f"{header} Atmosphere: {atmosphere}"
             scene_items.append(
                 {
                     "title": f"Beat {order}: {bid}",
-                    "text": f"Tension: {tension}. Time: {tod}. Location: {loc}.",
+                    "text": header,
                     "kind": "beat_header",
                 }
             )

@@ -194,6 +194,7 @@ class NormalizeBeatsTests(unittest.TestCase):
                     {
                         "order": 1,
                         "main_location_id": "loc_3",
+                        "atmosphere": "  Gulls over the channel; joggers on the pier walk.  ",
                         "events": [
                             {
                                 "description": "on pier",
@@ -225,6 +226,10 @@ class NormalizeBeatsTests(unittest.TestCase):
         ev = doc["beats"][0]["events"][0]
         self.assertEqual(ev["exterior"]["sub_location"]["name"], "pier face")
         self.assertEqual(doc["beats"][0]["main_location_id"], "loc_3")
+        self.assertEqual(
+            doc["beats"][0]["atmosphere"],
+            "Gulls over the channel; joggers on the pier walk.",
+        )
 
         mapped = map_frame_from_parents(
             {"shot_description": "Wide on fog pier", "visible": {"cast_age_state": [], "prop_state": []}},
@@ -238,6 +243,10 @@ class NormalizeBeatsTests(unittest.TestCase):
         self.assertEqual(
             mapped["assigned_by_beat"]["exterior"]["sub_location"]["id"],
             "subloc_pier_face",
+        )
+        self.assertEqual(
+            mapped["atmosphere"],
+            "Gulls over the channel; joggers on the pier walk.",
         )
 
 

@@ -108,7 +108,10 @@ or outdoor:
 }
 ```
 
-Frames **inherit** this space assignment from the parent beat event (`assigned_by_beat`) along with dialogue / time_of_day mapping.
+Frames **inherit** this space assignment from the parent beat event (`assigned_by_beat`) along with dialogue / time_of_day / **atmosphere** mapping.
+
+### Beat atmosphere
+Each beat may carry `atmosphere` — living-environment prose (NPCs at daily life, cars, birds, park ducks, ambient background that grounds place). Authored once on the beat; every child frame inherits the same string via `map_frame_from_parents`.
 
 Location **enrichment** uses the same interior/exterior hierarchy. Plan boolean “no” / `n/a` / `false` normalizes to JSON `null` (no zone). Boolean “yes” is an object with `sub_locations`.
 

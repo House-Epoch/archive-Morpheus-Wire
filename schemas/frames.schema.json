@@ -202,6 +202,10 @@
       "type": "string",
       "description": "Deterministically mapped from parent beat when omitted"
     },
+    "atmosphere": {
+      "type": "string",
+      "description": "Living environment of the scene — inherited from parent beat when omitted (NPCs, traffic, birds, park life, ambient background detail that places the shot in a living world)"
+    },
     "assigned_by_beat": {
       "type": "object",
       "description": "Deterministic main_location + interior/exterior sub_location from beat event",

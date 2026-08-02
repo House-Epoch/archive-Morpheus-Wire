@@ -77,7 +77,12 @@ class PlanAlignmentTests(unittest.TestCase):
             ],
             "edges": {"description": {"in": [1, 0], "out": [1, 0]}},
         }
-        beat = {"id": "beat_1", "time_of_day": "dusk", "dialogue_block": []}
+        beat = {
+            "id": "beat_1",
+            "time_of_day": "dusk",
+            "atmosphere": "Gulls wheel over the channel; joggers pass on the pier walk.",
+            "dialogue_block": [],
+        }
         visual = {"shot_description": "Wide on the pier fog.", "entities_visible": []}
         out = map_frame_from_parents(
             visual,
@@ -89,6 +94,10 @@ class PlanAlignmentTests(unittest.TestCase):
         )
         self.assertEqual(out["parent_scene_id"], "scene_001")
         self.assertEqual(out["time_of_day"], "dusk")
+        self.assertEqual(
+            out["atmosphere"],
+            "Gulls wheel over the channel; joggers pass on the pier walk.",
+        )
         self.assertEqual(out["dialogue_block"][0]["line"], "The compass spun.")
         self.assertEqual(out["description_edges"][0]["in"], [1, 0])
         self.assertIn("pier fog", out["shot_description"])

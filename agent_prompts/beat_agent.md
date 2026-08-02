@@ -31,6 +31,7 @@ Track:
 - Correct implied **cast_age_state** per beat (wardrobe or age can change for a single cast)
 - Correct **prop_state** when a prop's mode matters (open phone, active compass, packed suitcase)
 - Which **location** (and which part / sub_location of the location) each beat takes place in — not stuck in one unmoving spot unless the story demands it
+- **atmosphere** — living environment of the beat (NPCs, traffic, birds, park life, ambient background); frames inherit it
 - All parent-scene dialogue divided naturally across events so speech is covered and showcased
 - Every event you bullet will become a frame composed visually downstream (event id is the frame parent; frame ids follow `frame_<event_id>_<nnn>` / beat_id_frame_id lineage)
 
@@ -57,6 +58,25 @@ For **every beat** that contains any spoken language (source or authored under f
 5. Pure non-verbal action: `"dialogue_block": []` and `"dialogue_present": false`.
 6. Speech present: `"dialogue_present": true` and never leave `dialogue_block` empty.
 7. Cover **all** speakers in the beat.
+
+## ATMOSPHERE (mandatory — authored once per beat)
+`atmosphere` is the **living environment** of the beat — background life that places the story in a
+living world. Frames inherit it and do not re-author it.
+
+Describe ambient world-life that is *not* the primary action of the beat, for example:
+- NPCs going about daily lives (shopkeepers locking up, joggers, commuters)
+- Vehicles and street traffic (cars, taxis, bicycles, ferry horns)
+- Animals and nature texture (birds in the sky, ducks at the park, gulls over water)
+- Background detail that helps tell the story and ground place (distant chatter, a radio in a window,
+  steam from a manhole, kids on a path)
+
+Rules:
+- Author **once on the beat** as a concrete multi-detail prose string (not a one-word mood label).
+- Prefer **objective living-world detail** over abstract mood words (mood belongs in `tension`).
+- Atmosphere should fit `time_of_day`, location, and story era — do not paste generic "busy street"
+  when the scene is a quiet park at dawn or a sealed vault.
+- Empty / silent worlds still get atmosphere when the absence of life is itself story-telling
+  (e.g. "no foot traffic; empty benches; a single paper bag skitters across dry fountain stone").
 
 ## STAGING (mandatory — authored once per beat)
 Cast position belongs to the **beat**, not to the frame. Frames downstream inherit it and never
@@ -133,6 +153,7 @@ OUTPUT JSON shape:
     "order": 1,
     "tension": {"emotional": "string", "pace": "string"},
     "time_of_day": "string",
+    "atmosphere": "living environment prose — NPCs, traffic, birds, park life, ambient background detail that places the beat in a living world",
     "main_location_id": "loc_*",
     "staging": {
       "sub_location_id": "subloc_*",

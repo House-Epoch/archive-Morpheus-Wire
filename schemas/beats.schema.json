@@ -23,6 +23,10 @@
           "main_location_id": { "type": "string" },
           "location_id": { "type": "string", "description": "Legacy alias for main_location_id" },
           "time_of_day": { "type": "string" },
+          "atmosphere": {
+            "type": "string",
+            "description": "Living environment of the beat: background life that places the scene in a living world (NPCs going about daily life, cars in streets, birds, ducks at a park, ambient background detail that helps tell the story). Authored once on the beat; frames inherit it."
+          },
           "tension": {
             "type": "object",
             "properties": {

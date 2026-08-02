@@ -21,10 +21,19 @@ Your job is **visual shot prose + structured visible/camera fields**. The pipeli
 - dialogue (edged to cast_age_state)
 - description edges
 - time_of_day
+- **atmosphere** — living environment of the beat (NPCs, traffic, birds, park life, ambient background detail); authored once on the beat and inherited onto every frame
 - **assigned space**: main_location + interior/exterior → sub_location (from the beat event)
 - **`camera_facing_direction`**: first-class graph edge resolving `camera.facing_direction` → the assigned sub_location's matching directional view text (`view` + `description` + sub_location pointer). Independent of cast facing and of shot angle/focus.
 - **cast position**: `position.depth` / `facing` / `pose` inherited from the parent beat's `staging`
   placement, plus derived `screen_position`, `facing_to_lens` and `in_shot`
+
+## Atmosphere is inherited, not authored (binding)
+`atmosphere` belongs to the **beat**. Every frame of that beat inherits the same living-environment
+prose (NPCs living their day, cars, birds, ducks at the park, ambient background that grounds place).
+Do **not** invent a separate atmosphere field on the frame — the pipeline copies it from the parent
+beat. Your `shot_description` **should weave that living world into what the camera sees** when it
+belongs in frame (background extras, traffic past the lens, birds over the skyline), without
+contradicting the inherited beat atmosphere.
 
 ## Staging is inherited, not authored (binding)
 Cast blocking belongs to the **beat**. The camera moving is not the cast moving, so a frame never
@@ -107,12 +116,12 @@ Emit facing on `camera` (wire). Pipeline builds the first-class edge:
 ## Parent linkage (mandatory)
 - Echo exact ids: `event_id`, `parent_beat_id`, `parent_scene_id` from context.
 
-OUTPUT JSON shape (visual fields — dialogue/time_of_day/assigned space/view edge filled by the pipeline):
+OUTPUT JSON shape (visual fields — dialogue/time_of_day/atmosphere/assigned space/view edge filled by the pipeline):
 {
   "event_id": "evt_beat_scene_001_001_001",
   "parent_beat_id": "beat_scene_001_001",
   "parent_scene_id": "scene_001",
-  "shot_description": "full prose — what is happening, visible cast/props, blocking, camera angle/focus/focal length, camera facing direction",
+  "shot_description": "full prose — what is happening, visible cast/props, blocking, living background from beat atmosphere when in frame, camera angle/focus/focal length, camera facing direction",
   "visible": {
     "cast_age_state": [{
       "cast_id": "cast_*",

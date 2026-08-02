@@ -1227,6 +1227,13 @@ def normalize_beats_for_scene(
             b["main_location_id"] = main_loc
             b["location_id"] = main_loc
 
+        # Living-environment prose (frames inherit; keep non-empty string only)
+        atmosphere = b.get("atmosphere")
+        if isinstance(atmosphere, str) and atmosphere.strip():
+            b["atmosphere"] = atmosphere.strip()
+        else:
+            b.pop("atmosphere", None)
+
         # Beat-level dialogue block
         beat_dg_raw = b.get("dialogue_block")
         if beat_dg_raw is None:

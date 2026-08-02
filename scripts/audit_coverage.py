@@ -210,7 +210,9 @@ def main() -> int:
             total_frames += len(frs)
             print(
                 f"  beat {b.get('id')} order={b.get('order')} tod={b.get('time_of_day')!r} "
-                f"loc={b.get('location_id')!r} tension={b.get('tension')} events={len(evs)} frames={len(frs)}"
+                f"loc={(b.get('main_location_id') or b.get('location_id'))!r} "
+                f"atmosphere_len={len((b.get('atmosphere') or ''))} "
+                f"tension={b.get('tension')} events={len(evs)} frames={len(frs)}"
             )
             for e in evs:
                 ent = e.get("entities") or {}
@@ -238,7 +240,7 @@ def main() -> int:
                 print(
                     f"    frame {f.get('event_id')}: shot_len={len(shot)} "
                     f"camera={f.get('camera')} visible={len(f.get('entities_visible') or [])} "
-                    f"tod={f.get('time_of_day')!r}"
+                    f"tod={f.get('time_of_day')!r} atmosphere_len={len((f.get('atmosphere') or ''))}"
                 )
                 if shot:
                     print(f"      shot: {shot[:180].replace(chr(10), ' ')}")

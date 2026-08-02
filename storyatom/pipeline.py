@@ -1138,7 +1138,9 @@ class PipelineOrchestrator:
                             "*_view field (description from location enrich). "
                             "shot_description is DeepSeek plain-text previz prose (full multi-sentence). "
                             "Do not invent dialogue; the pipeline maps dialogue/time_of_day/"
-                            "assigned_by_beat and resolves camera_facing_direction from location enrich."
+                            "atmosphere/assigned_by_beat and resolves camera_facing_direction "
+                            "from location enrich. Weave beat atmosphere living-world detail into "
+                            "shot_description when it belongs in frame."
                         ),
                     )
                 except Exception as e:
@@ -1164,6 +1166,8 @@ class PipelineOrchestrator:
                         ),
                         "error": str(e)[:500],
                     }
+                    if isinstance(beat.get("atmosphere"), str) and beat.get("atmosphere").strip():
+                        data["atmosphere"] = beat["atmosphere"].strip()
                 from storyatom.graph.normalize import normalize_frame
                 from storyatom.graph.slice import map_frame_from_parents
 

@@ -421,6 +421,9 @@ creative freedom
       - emotional description
       - pace
     - time of day
+    - atmosphere
+      - living environment of the scene (NPCs daily life, cars, birds, park life, ambient background)
+      - frames inherit
     - events
       - beat_id_frame_id
       - description
@@ -517,6 +520,8 @@ creative freedom
     - edged
       - entities
   - time of day
+  - atmosphere
+    - living environment inherited from parent beat
 
 ## Schema Graph
 
@@ -730,6 +735,8 @@ creative freedom
             - emotional description
             - pace
           - time of day
+          - atmosphere
+            - living environment (NPCs, traffic, birds, ambient background)
           - events
             - beat_id
             - description
@@ -758,6 +765,7 @@ creative freedom
             - inherits parent
               - description= ds:(coordinate or field)
               - time of day
+              - atmosphere
             - assigned by beat node
               - interior/exterior
                 - sub_location
@@ -984,6 +992,8 @@ create a visual composition that makes story and worlds logical and physics capa
     - edged
       - entities
   - time of day
+  - atmosphere
+    - living environment inherited from parent beat
 
 #### schema_exmaple
 
@@ -1228,6 +1238,9 @@ create a visual composition that makes story and worlds logical and physics capa
         - emotional description
         - pace
       - time of day
+      - atmosphere
+        - living environment of the scene
+        - frames inherit
       - events
         - beat_id
         - description
@@ -1257,6 +1270,10 @@ create a visual composition that makes story and worlds logical and physics capa
         - visible
           - prop_state
           - cast_age_state
+      - inherits parent
+        - time of day
+        - atmosphere
+          - living environment from parent beat
 
 #### global
 

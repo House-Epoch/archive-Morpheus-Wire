@@ -304,7 +304,7 @@ def map_frame_from_parents(
     """Hybrid frame: keep LLM/DeepSeek visual fields; map dialogue/tod/space/camera view edge.
 
     DeepSeek (or model) supplies shot_description + visible cast/props + camera facing;
-    this step deterministically inherits parent dialogue/time_of_day/assigned sub_location
+    this step deterministically inherits parent dialogue/time_of_day/atmosphere/assigned sub_location
     and builds first-class camera_facing_direction → sub_location.*_view (description from enrich).
     """
     from storyatom.graph.normalize import (
@@ -344,6 +344,14 @@ def map_frame_from_parents(
         out["description_edges"] = [edges["description"]]
 
     out.setdefault("time_of_day", beat.get("time_of_day") or "day")
+    # Atmosphere is beat-authored living-world prose; frames inherit, never invent.
+    beat_atmosphere = beat.get("atmosphere")
+    if isinstance(beat_atmosphere, str) and beat_atmosphere.strip():
+        out["atmosphere"] = beat_atmosphere.strip()
+    elif isinstance(out.get("atmosphere"), str) and out.get("atmosphere").strip():
+        out["atmosphere"] = out["atmosphere"].strip()
+    else:
+        out.pop("atmosphere", None)
     out.setdefault("entities_visible", [])
     out.setdefault("props_visible", [])
     cam = out.get("camera") if isinstance(out.get("camera"), dict) else {}
