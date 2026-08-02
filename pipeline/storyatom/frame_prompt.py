@@ -15,22 +15,6 @@ from typing import Any
 from pipeline.frame_prompt_preset import frame_still_hidden_instruction
 
 
-def _interaction_text(value: Any) -> str:
-    if not isinstance(value, dict):
-        return str(value or "").strip()
-    parts: list[str] = []
-    cast = value.get("cast") or []
-    if isinstance(cast, list) and cast:
-        parts.append("with " + ", ".join(str(item) for item in cast if item))
-    props = value.get("prop") or []
-    if isinstance(props, list) and props:
-        parts.append("using " + ", ".join(str(item) for item in props if item))
-    env = str(value.get("environment") or "").strip()
-    if env:
-        parts.append(env)
-    return "; ".join(parts)
-
-
 def assemble_storyatom_frame_slice(
     frame: Any,
     *,
@@ -39,7 +23,13 @@ def assemble_storyatom_frame_slice(
     cast_names: dict[str, str] | None = None,
     prop_names: dict[str, str] | None = None,
 ) -> str:
-    """Authored frame-slice body (shot + camera + blocking) without the lead."""
+    """Authored frame-slice body for the provider prompt.
+
+    The provider text is deliberately limited to authored shot direction. Cast,
+    prop, and location-node data are reference-image or packet-sheet inputs;
+    serializing them here causes canonical appearance/location prose to leak
+    into the Replicate prompt.
+    """
     shot = str(getattr(frame, "image_prompt", "") or "").strip()
     lines: list[str] = []
 
@@ -58,52 +48,6 @@ def assemble_storyatom_frame_slice(
     tod = str(getattr(frame, "time_of_day_note", "") or "").strip()
     if tod:
         lines.append(f"Time of day: {tod}")
-
-    location_id = str(
-        getattr(frame, "sublocation_id", "") or getattr(frame, "location_id", "") or ""
-    ).strip()
-    if location_id:
-        lines.append(f"Location reference: {location_id}")
-
-    cast_blocking = list(getattr(frame, "cast_blocking", None) or [])
-    if cast_blocking:
-        lines.append("Cast blocking (cast_age_state):")
-        for item in cast_blocking:
-            cast_id = str(getattr(item, "cast_id", "") or "")
-            name = cast_id
-            age = str(getattr(item, "age_id", "") or "").strip()
-            state = str(getattr(item, "state_id", "") or "").strip()
-            action = str(getattr(item, "action", "") or "").strip()
-            depth = str(getattr(item, "ground_depth", "") or "").strip()
-            facing = str(getattr(item, "facing", "") or "").strip()
-            pose = str(getattr(item, "pose", "") or "").strip()
-            interaction = _interaction_text(getattr(item, "interaction_with", None))
-            pin = "/".join(part for part in (age, state) if part)
-            detail = f"- {name}"
-            if pin:
-                detail += f" [{pin}]"
-            # Cast appearance, anatomy, species, age appearance, and wardrobe
-            # are reference-image authority. Keep this block to frame-local
-            # staging and state addressing only.
-            bits = [bit for bit in (action, depth, facing, pose, interaction) if bit]
-            if bits:
-                detail += ": " + "; ".join(bits)
-            lines.append(detail)
-
-    prop_blocking = list(getattr(frame, "prop_blocking", None) or [])
-    if prop_blocking:
-        lines.append("Props:")
-        for item in prop_blocking:
-            prop_id = str(getattr(item, "prop_id", "") or "")
-            name = prop_id
-            state = str(getattr(item, "state_id", "") or "").strip()
-            note = str(getattr(item, "note", "") or "").strip()
-            detail = f"- {name}"
-            if state:
-                detail += f" [{state}]"
-            if note:
-                detail += f": {note}"
-            lines.append(detail)
 
     return "\n".join(lines).strip()
 
@@ -164,13 +108,10 @@ def assemble_frame_packet_sheet(
         lines.append(f"TOD: {tod}")
     for item in list(getattr(frame, "cast_blocking", None) or []):
         cast_id = str(getattr(item, "cast_id", "") or "")
-        name = cast_id
+        name = str((cast_names or {}).get(cast_id) or cast_id).strip()
         lines.append(
-            "CAST {name} age={age} state={state} depth={depth} facing={facing} "
-            "pose={pose} action={action}".format(
+            "CAST {name} depth={depth} facing={facing} pose={pose} action={action}".format(
                 name=name,
-                age=getattr(item, "age_id", "") or "",
-                state=getattr(item, "state_id", "") or "",
                 depth=getattr(item, "ground_depth", "") or "",
                 facing=getattr(item, "facing", "") or "",
                 pose=getattr(item, "pose", "") or "",
@@ -179,9 +120,9 @@ def assemble_frame_packet_sheet(
         )
     for item in list(getattr(frame, "prop_blocking", None) or []):
         prop_id = str(getattr(item, "prop_id", "") or "")
-        name = prop_id
+        name = str((prop_names or {}).get(prop_id) or prop_id).strip()
         lines.append(
-            f"PROP {name} state={getattr(item, 'state_id', '') or ''} "
+            f"PROP {name} "
             f"note={getattr(item, 'note', '') or ''}"
         )
     return "\n".join(lines).strip()

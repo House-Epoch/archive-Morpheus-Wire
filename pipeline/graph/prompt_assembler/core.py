@@ -42,7 +42,6 @@ from pipeline.graph.reference_collector import (
     resolve_cast_state_reference_path,
 )
 from pipeline.graph.directional import resolve_directional_view
-from pipeline.graph.subject_count import effective_rendered_cast_ids
 
 from pipeline.graph.store import GraphStore
 from core.morpheuswire_contracts import normalize_creative_freedom_tier
@@ -588,6 +587,33 @@ def _compact_text(value: str | None) -> str:
     if not value:
         return ""
     return " ".join(str(value).split())
+
+
+def _frame_shot_prompt_text(graph: NarrativeGraph, frame: FrameNode) -> str:
+    """Return authored shot prose without graph-control annotations.
+
+    ``shot_description`` is the one allowed graph text source for the still,
+    but older frame authors embedded routing labels such as ``POV owner`` and
+    ``reaction target`` in it. Remove those labels and replace any remaining
+    canonical ids with display names; node descriptions, state descriptions,
+    and location prose are never read here.
+    """
+    text = _compact_text(getattr(frame, "shot_description", ""))
+    if not text:
+        return ""
+    text = re.sub(r"(?i)\bPOV owner:\s*[^|]+(?:\|\s*|$)", "", text)
+    text = re.sub(r"(?i)\breaction target:\s*[^|]+(?:\|\s*|$)", "", text)
+    entities: dict[str, str] = {}
+    for entity_id, node in (getattr(graph, "cast", {}) or {}).items():
+        entities[str(entity_id)] = _compact_text(str(getattr(node, "name", "") or ""))
+    for entity_id, node in (getattr(graph, "props", {}) or {}).items():
+        entities[str(entity_id)] = _compact_text(str(getattr(node, "name", "") or ""))
+    for entity_id, node in (getattr(graph, "locations", {}) or {}).items():
+        entities[str(entity_id)] = _compact_text(str(getattr(node, "name", "") or ""))
+    for entity_id, name in sorted(entities.items(), key=lambda item: len(item[0]), reverse=True):
+        if name:
+            text = re.sub(rf"(?<![\w]){re.escape(entity_id)}(?![\w])", name, text)
+    return _compact_text(text).strip(" |")
 
 
 def _compact_prompt_value(value: object) -> str:
@@ -2969,12 +2995,15 @@ def _frame_prompt_node_sheet_text(
 ) -> str:
     sections: list[str] = []
     cast_lines: list[str] = []
+    cast_names = {
+        str(cast_id): _compact_text(str(getattr(node, "name", "") or ""))
+        for cast_id, node in (getattr(graph, "cast", {}) or {}).items()
+    }
     for item in getattr(frame, "cast_visible", []) or []:
         cast_id = _compact_text(str(getattr(item, "cast_id", "") or ""))
         if not cast_id:
             continue
-        cast_lines.append(f"{cast_id}:")
-        cast_lines.append(f"  cast_id: {cast_id}")
+        cast_lines.append(f"{cast_names.get(cast_id) or cast_id}:")
         sheet_looking_at = _compact_prompt_value(getattr(item, "looking_at", ""))
         for label, value in (
             ("position", getattr(item, "position", "")),
@@ -2985,8 +3014,6 @@ def _frame_prompt_node_sheet_text(
             ("body_facing", getattr(item, "body_facing", "")),
             ("frame_role", getattr(item, "frame_role", "")),
             ("posture", getattr(item, "posture", "")),
-            ("emotion", getattr(item, "emotion", "")),
-            ("state", getattr(item, "state", "")),
             ("action", getattr(item, "action", "")),
             ("movement", getattr(item, "movement", "")),
             ("acting_cue", getattr(item, "acting_cue", "")),
@@ -3016,16 +3043,17 @@ def _frame_prompt_node_sheet_text(
         sections.append("cast:\n" + "\n".join(cast_lines))
 
     prop_lines: list[str] = []
+    prop_names = {
+        str(prop_id): _compact_text(str(getattr(node, "name", "") or ""))
+        for prop_id, node in (getattr(graph, "props", {}) or {}).items()
+    }
     for item in getattr(frame, "prop_visible", []) or []:
         prop_id = _compact_text(str(getattr(item, "prop_id", "") or ""))
         if not prop_id:
             continue
-        prop_lines.append(f"{prop_id}:")
-        prop_lines.append(f"  prop_id: {prop_id}")
+        prop_lines.append(f"{prop_names.get(prop_id) or prop_id}:")
         for label, value in (
             ("holder_cast_id", getattr(item, "holder_cast_id", "")),
-            ("state", getattr(item, "state", "")),
-            ("active_state_tag", getattr(item, "active_state_tag", "")),
             ("condition_or_action", getattr(item, "condition_or_action", "")),
         ):
             text = _compact_text(str(value or ""))
@@ -3037,12 +3065,6 @@ def _frame_prompt_node_sheet_text(
     if prop_lines:
         sections.append("props:\n" + "\n".join(prop_lines))
 
-    location_lines: list[str] = []
-    location_id = _compact_text(str(getattr(frame, "location_id", "") or (prompt_node.location_id if prompt_node else "") or ""))
-    if location_id:
-        location_lines.append(f"location_id: {location_id}")
-    if location_lines:
-        sections.append("location_background:\n" + "\n".join(f"  {line}" for line in location_lines))
     return "\n\n".join(sections).strip()
 
 
@@ -3280,13 +3302,6 @@ def _assemble_image_prompt_from_frame_prompt_node(
         prompt_node,
         project_dir,
     )
-    _cast_names = {
-        cid: str(getattr(node, "name", "") or "")
-        for cid, node in (getattr(graph, "cast", {}) or {}).items()
-    }
-    reference_legend_lines = _frame_reference_legend_lines(
-        reference_images, pov_refs, cast_refs, location_refs, prop_refs, _cast_names
-    )
     reference_manifest = _direct_prompt_reference_manifest(
         project_dir,
         frame_id,
@@ -3295,17 +3310,11 @@ def _assemble_image_prompt_from_frame_prompt_node(
         prop_refs,
     )
 
+    # The onboarding media-style prefix is the only style text allowed in the
+    # provider prompt. Cast appearance/anatomy and location prose come from
+    # canonical reference images, while frame-local blocking is carried by the
+    # rendered packet sheet below.
     style_prefix = _resolve_style_prefix(graph)
-    _grounding = _live_action_grounding_clause(graph)
-    if _grounding:
-        # Reinforce the live-action lock in the frame prompt too (frames are
-        # primarily reference-conditioned, but the text prompt still nudges the
-        # model away from the anime prior for fantastical characters).
-        style_prefix = (style_prefix.rstrip() + " " + _grounding + " ").lstrip()
-    visible_cast_ids = _frame_visible_cast_ids(graph, frame, prompt_node)
-    visible_prop_ids = _frame_visible_prop_ids(graph, frame, prompt_node)
-    visible_cast_lines = _frame_visible_cast_lines(graph, frame, visible_cast_ids)
-    visible_prop_lines = _frame_visible_prop_lines(graph, frame, visible_prop_ids)
     # Product frame_handler (spatial-off default): single hidden-instruction
     # lead from Morpheuswire.io.md / R_templates/frame_no_spatial.md. Optional
     # MORPHEUSWIRE_FRAME_EDIT_MODE collapses to an img2img pose-lock edit.
@@ -3319,148 +3328,24 @@ def _assemble_image_prompt_from_frame_prompt_node(
         hidden_instruction,
         _compact_text(style_prefix),
     ]
-    # Entity relation prose must be present on FrameNode to enter this prompt.
-    # Graph-level cast/beat context is intentionally not serialized here.
-    cast_to_cast_lines: list[str] = []
-
-    # Reciprocal Keyframe Model: the image is the held anchor pose. Render the
-    # frozen pose (frame_state), never the motion the video clip will carry.
-    held_pose = str(getattr(frame, "frame_state", "") or "").strip()
-    anchor_role = str(getattr(frame, "anchor_role", "") or "").strip()
-    held_pose_lines: list[str] = []
-    if held_pose:
-        prefix = f"({anchor_role} anchor) " if anchor_role else ""
-        held_pose_lines.append(
-            f"{prefix}Render this exact held pose as a still — frozen, no motion blur "
-            f"and no mid-action: {held_pose}"
-        )
-    # B4: dialogue delivery shapes the visible expression/staging (not the
-    # spoken words — the still never renders text).
-    # Dialogue presence is computed from the SAME union the video assembler
-    # uses — frame-owned turns OR span/legacy-registry records (audit G5):
-    # a bridge frame inside a dialogue span needs staged dialogue, and the
-    # prompt-pair validator hard-errors on an image/video mismatch.
+    # Keep provider text intentionally narrow. Reference roles are carried by
+    # the handler's image-input protocol; no node-derived location/cast/prop
+    # prose is serialized into the image-generation prompt.
     dialogue_records = _dialogue_records_for_prompt(graph, frame_id)
     dialogue_present = _frame_dialogue_present(frame) or bool(dialogue_records)
-    delivery_lines: list[str] = []
-    if dialogue_present:
-        tone = str(getattr(frame, "tone_delivery", "") or "").strip()
-        env = getattr(frame, "dialogue_environment", None)
-        medium = str(getattr(env, "medium", "") or "").strip() if env is not None else ""
-        intensity = str(getattr(env, "intensity", "") or "").strip() if env is not None else ""
-        if tone:
-            delivery_lines.append(f"delivery/expression: {tone}")
-        if intensity:
-            delivery_lines.append(f"intensity: {intensity}")
-        if medium:
-            delivery_lines.append(f"speaking medium — stage accordingly (e.g. holding a {medium}): {medium}")
-
-    color_key_lines = _frame_color_key_lines(
-        graph, frame, visible_cast_ids, visible_prop_ids, project_dir
-    )
-    # Focal hierarchy: SUBJECT COUNT counts only cast actually rendered in
-    # this shot (engine/contract can stage cast off_screen for solos, OTS,
-    # and inserts — counting them forced every frame back into a group shot),
-    # and the FOCAL SUBJECT section names who the shot is about so the model
-    # has a focal hierarchy instead of N equal subjects.
-    _cv_by_id = {
-        str(getattr(item, "cast_id", "") or ""): item
-        for item in getattr(frame, "cast_visible", []) or []
-    }
-
-    def _cv_field(cid: str, field: str) -> str:
-        rec = _cv_by_id.get(cid)
-        if rec is None:
-            return ""
-        raw = getattr(rec, field, "")
-        # frame_role (and friends) are enums on the graph model — compare the
-        # enum VALUE, not str(Enum) ("CastFrameRole.SUBJECT" never matches).
-        raw = getattr(raw, "value", raw)
-        return str(raw or "").strip().lower()
-
-    position_on_screen_cast_ids = [
-        cid for cid in visible_cast_ids if _cv_field(cid, "position") != "off_screen"
-    ]
-    subject_text = "\n".join(
-        _compact_text(str(getattr(frame, attr, "") or ""))
-        for attr in (
-            "shot_description",
-            "video_optimized_prompt_block",
-            "action_summary",
-            "narrative_beat",
-            "source_text",
-        )
-    )
-    on_screen_cast_ids = effective_rendered_cast_ids(
-        visible_cast_ids=visible_cast_ids,
-        position_on_screen_cast_ids=position_on_screen_cast_ids,
-        current_frame_text=subject_text,
-    )
-    off_screen_cast_ids = [
-        cid for cid in visible_cast_ids if cid not in set(on_screen_cast_ids)
-    ]
-    subject_count_lines = [f"Exactly {len(on_screen_cast_ids)} visible subject(s)."]
-    if off_screen_cast_ids:
-        subject_count_lines.append(
-            "Deliberately OUT of this shot (do NOT render): "
-            + ", ".join(off_screen_cast_ids)
-        )
-
-    def _cast_display(cid: str) -> str:
-        return cid
-
-    focal_ids = [
-        cid for cid in on_screen_cast_ids if _cv_field(cid, "frame_role") == "subject"
-    ]
-    partial_ids = [
-        cid for cid in on_screen_cast_ids if _cv_field(cid, "frame_role") == "partial"
-    ]
-    focal_lines: list[str] = []
-    if focal_ids:
-        focal_lines.append(
-            "This shot is ABOUT: "
-            + ", ".join(_cast_display(cid) for cid in focal_ids)
-            + " — compose the frame for them (framing, focus, light); other cast support."
-        )
-    if partial_ids:
-        focal_lines.append(
-            "Partial presence (edge of frame, foreground shoulder, or occluded — not a full subject): "
-            + ", ".join(_cast_display(cid) for cid in partial_ids)
-        )
-    shot_type_text = _compact_text(getattr(frame, "shot_type", ""))
-    target_focus_text = _compact_text(getattr(frame, "target_focus", ""))
-    if shot_type_text or target_focus_text:
-        focal_lines.append(
-            "Coverage: "
-            + " — ".join(
-                part
-                for part in (
-                    shot_type_text.replace("_", " "),
-                    f"focus on {target_focus_text.replace('_', ' ')}" if target_focus_text else "",
-                )
-                if part
-            )
-        )
+    shot_lines = [f"Shot: {_frame_shot_prompt_text(graph, frame)}"]
+    camera_setup = _compact_text(getattr(frame, "camera_setup", ""))
+    if camera_setup:
+        shot_lines.append(f"Camera: {camera_setup}")
+    time_of_day = getattr(frame, "time_of_day", "")
+    time_of_day = _compact_text(str(getattr(time_of_day, "value", time_of_day) or ""))
+    if time_of_day:
+        shot_lines.append(f"Time of day: {time_of_day}")
+    lighting = _compact_text(getattr(frame, "lighting", ""))
+    if lighting:
+        shot_lines.append(f"Lighting: {lighting}")
     frame_fields = [
-        _format_section("IMAGE INPUTS (your materials, in attach order)", reference_legend_lines),
-        _format_section("DRIVING SHOT DESCRIPTION", [getattr(frame, "shot_description", "")]),
-        _format_section("HELD POSE (still anchor)", held_pose_lines),
-        _format_section("DIALOGUE DELIVERY (visible cue only)", delivery_lines),
-        _format_section("CAMERA FACING + LOCATION VIEW (locked)", _frame_directional_view_lines(graph, frame)),
-        _format_section("BLOCKING COLOR KEY", color_key_lines),
-        _format_section("SUBJECT COUNT", subject_count_lines),
-        _format_section("FOCAL SUBJECT", focal_lines),
-        _format_section(
-            "SPATIAL GROUNDING",
-            list(getattr(frame, "spatial_grounding", None) or []),
-        ),
-        _format_section("VISIBLE CAST", visible_cast_lines),
-        _format_section("CAST-TO-CAST RELATIONS (advisory)", cast_to_cast_lines),
-        _format_section("VISIBLE PROPS", visible_prop_lines),
-        # BACKGROUND ships LAST: every other section (cast, props, blocking,
-        # world context) is established first, then the background visual
-        # description closes out the prompt as the final word on the room.
-        _format_section("BACKGROUND", [getattr(frame, "background_visual_description", "")]),
+        _format_section("DRIVING SHOT DESCRIPTION", shot_lines),
     ]
     # FRAME EDIT MODE: PREPEND the directional engine's solved FORM (camera + each
     # subject's facing/gaze) with an authoritative "hold orientation, do not face

@@ -57,7 +57,7 @@ def test_retired_ripple_overlay_surface_is_removed() -> None:
     assert not (REPO_ROOT / "docs" / "ripple_protocol.md").exists()
 
 
-def test_phase5_frame_path_uses_single_sequential_prior_frame_route() -> None:
+def test_phase5_frame_path_never_reuses_prior_composed_images() -> None:
     phase5_driver = _read("pipeline/phases/phase_5_frames.py")
     runner = _read("pipeline/orchestrator.py")
     # _generate_final_frames moved out of legacy_runner per B.2 slice 17;
@@ -76,19 +76,9 @@ def test_phase5_frame_path_uses_single_sequential_prior_frame_route() -> None:
     assert "FRAME_GEN_CONCURRENCY" not in phase5_driver
     assert "select_frame_ladder_reference" not in phase5_driver
 
-    # The prior composed frame is a soft continuity anchor, APPENDED as the
-    # LAST reference (scene-scoped, immediate prior only). The reference pack
-    # ships the directional camera-view guide first so positioning stays owned
-    # by the canonical refs + frame packet; the prior frame holds background/
-    # lighting/time-of-day continuity. (Prepending prior frames as the primary
-    # input locked blocking shot-to-shot — that route stays retired, and the
-    # orchestrator never touches the ladder.)
-    assert "prior_frame_ladder_references(" in phase5_body
-    assert "apply_frame_continuity_ladder(" in phase5_body
-    assert "append=True" in phase5_body
-    assert "same_scene_only=True" in phase5_body
-    assert "lookback=1" in phase5_body
-    assert "continuity anchor" in phase5_driver
+    # The reference pack owns the canonical still-frame inputs; prior composed
+    # images are not part of the Phase 5 generation contract.
+    assert "prior_image_enabled = False" in phase5_body
     assert "prior_frame_ladder_references" not in runner
     assert "apply_frame_continuity_ladder" not in runner
 

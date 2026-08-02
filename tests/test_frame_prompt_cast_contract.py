@@ -64,22 +64,23 @@ def test_frame_prompt_uses_cast_id_name_refs_and_frame_visible_facts(tmp_path: P
     )
 
     assert "cast_nova (Nova)" not in prompt_data["prompt"]
-    assert "cast_nova" in prompt_data["prompt"]
-    assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+    assert "cast_nova" not in prompt_data["prompt"]
+    assert "Nova:" in prompt_data["prompt_sheet_nodes_text"]
+    assert "cast_id: cast_nova" not in prompt_data["prompt_sheet_nodes_text"]
     assert "position: frame_left" in prompt_data["prompt_sheet_nodes_text"]
     assert "depth: foreground" in prompt_data["prompt_sheet_nodes_text"]
     assert "head_facing: head_facing_right" in prompt_data["prompt_sheet_nodes_text"]
     assert "body_facing: body_facing_toward_camera" in prompt_data["prompt_sheet_nodes_text"]
     assert "eye_direction: toward the relay tower" in prompt_data["prompt_sheet_nodes_text"]
-    assert "state: alert_state" in prompt_data["prompt_sheet_nodes_text"]
+    assert "state: alert_state" not in prompt_data["prompt_sheet_nodes_text"]
     assert "action: holding position beside the console" in prompt_data["prompt_sheet_nodes_text"]
     assert "movement: still except for a guarded glance" in prompt_data["prompt_sheet_nodes_text"]
     assert "acting_cue: tense attention" in prompt_data["prompt_sheet_nodes_text"]
     assert "interaction_document: watching the relay tower" in prompt_data["prompt_sheet_nodes_text"]
-    assert "position: frame_left" in prompt_data["prompt"]
-    assert "eye_direction: toward the relay tower" in prompt_data["prompt"]
-    assert "body_facing: body_facing_toward_camera" in prompt_data["prompt"]
-    assert "interaction_document: watching the relay tower" in prompt_data["prompt"]
+    assert "position: frame_left" not in prompt_data["prompt"]
+    assert "eye_direction: toward the relay tower" not in prompt_data["prompt"]
+    assert "body_facing: body_facing_toward_camera" not in prompt_data["prompt"]
+    assert "interaction_document: watching the relay tower" not in prompt_data["prompt"]
     assert "cast/variants/cast_nova_alert.png" in prompt_data["reference_images"]
 
     forbidden_cast_detail = [
@@ -129,7 +130,7 @@ def test_frame_prompt_text_uses_declared_cast_state_tag_not_composite_id(tmp_pat
         ]
     )
 
-    assert "state: alert_state" in generation_text
+    assert "state: alert_state" not in generation_text
     assert "age: default" not in generation_text
     assert "species:" not in generation_text
     assert "cast_nova_default_alert_state" not in generation_text
@@ -205,7 +206,8 @@ def test_frame_prompt_node_is_direct_image_generation_input(tmp_path: Path) -> N
     assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
     assert "locations/primary/loc_rooftop_antenna_bay.png" in prompt_data["reference_images"]
     assert "locations/primary/loc_rooftop.png" not in prompt_data["reference_images"]
-    assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+    assert "Nova:" in prompt_data["prompt_sheet_nodes_text"]
+    assert "cast_id: cast_nova" not in prompt_data["prompt_sheet_nodes_text"]
     assert "FORBIDDEN STORY ATOM CAST APPEARANCE" not in prompt_data["prompt"]
     assert "FORBIDDEN STORY ATOM CAST APPEARANCE" not in prompt_data["prompt_sheet_nodes_text"]
     assert "FORBIDDEN LOCATION ENTITY TEXT" not in prompt_data["prompt"]
@@ -316,7 +318,8 @@ def test_frame_prompt_does_not_fallback_to_base_cast_composite(tmp_path: Path) -
     prompt_data = assemble_image_prompt(graph, "f_001", project_dir=tmp_path)
 
     assert "cast/composites/cast_nova_ref.png" not in prompt_data["reference_images"]
-    assert "cast_id: cast_nova" in prompt_data["prompt_sheet_nodes_text"]
+    assert "Nova:" in prompt_data["prompt_sheet_nodes_text"]
+    assert "cast_id: cast_nova" not in prompt_data["prompt_sheet_nodes_text"]
 
 
 def test_frame_prompt_resolves_cast_reference_from_active_state_tag(tmp_path: Path) -> None:
@@ -420,7 +423,7 @@ def test_frame_references_prioritize_frame_owned_prop_state_and_sublocation_medi
     assert "props/variants/prop_signal_pager_lit.png" in prompt_data["reference_images"]
     assert "locations/primary/loc_rooftop_antenna_bay.png" in prompt_data["reference_images"]
     assert "props/generated/prop_signal_pager.png" not in prompt_data["reference_images"]
-    assert "state: lit" in prompt_data["prompt_sheet_nodes_text"]
+    assert "state: lit" not in prompt_data["prompt_sheet_nodes_text"]
     assert "cast/variants/cast_nova_base.png" in video_prompt["reference_images"]
     assert "props/variants/prop_signal_pager_lit.png" in video_prompt["reference_images"]
     assert "locations/primary/loc_rooftop_antenna_bay.png" in video_prompt["reference_images"]

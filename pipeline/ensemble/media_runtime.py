@@ -3035,8 +3035,9 @@ class EnsembleMediaRuntime:
         """Collect refs for one SA frame; pack layer owns final send order.
 
         Product order (Morpheuswire.io.md): optional spatial previs → location
-        grid → cast_state refs → prop refs → prior frame. Prompt sheet is
-        attached by the handler pack, not here.
+        view → cast_state refs → prop refs. Prompt sheet is attached by the
+        handler pack, not here. A composed frame is never a still-frame input;
+        temporal continuity belongs to later video/transition stages.
         """
         refs: list[Path] = []
         # 1. Optional Spatial act previs only when an artifact exists (spatial
@@ -3347,35 +3348,6 @@ class EnsembleMediaRuntime:
                 )
                 refs.append(self.project_dir / rel)
 
-        # 5. Prior rendered frame (continuity). Opt-in only: canonical current
-        # frame references must remain the sole image inputs by default.
-        prior_enabled = os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "0").strip().lower() not in {
-            "0",
-            "false",
-            "no",
-            "off",
-        }
-        if prior_enabled:
-            previous_id = str(getattr(frame, "previous_frame_id", "") or "")
-            previous = next(
-                (item for item in graph.frames if item.frame_id == previous_id),
-                None,
-            ) if previous_id else None
-            if previous is None:
-                try:
-                    index = next(
-                        index
-                        for index, item in enumerate(graph.frames)
-                        if item.frame_id == frame.frame_id
-                    )
-                except StopIteration:
-                    index = -1
-                previous = graph.frames[index - 1] if index > 0 else None
-            if previous is not None:
-                previous_rel = previous.image_artifact_id or f"frames/composed/{previous.frame_id}_gen.png"
-                previous_path = self.project_dir / previous_rel
-                if previous_path.exists():
-                    refs.append(previous_path)
         return [item for item in dict.fromkeys(refs) if item.exists()]
 
     def _storyatom_frame_prompt_bundle(
@@ -3393,8 +3365,20 @@ class EnsembleMediaRuntime:
             frame,
             media_style_prefix=style,
         )
+        cast_names = {
+            str(getattr(item, "cast_id", "") or ""): str(getattr(item, "name", "") or "")
+            for item in (getattr(graph, "cast", []) or [])
+            if str(getattr(item, "cast_id", "") or "")
+        }
+        prop_names = {
+            str(getattr(item, "prop_id", "") or ""): str(getattr(item, "name", "") or "")
+            for item in (getattr(graph, "props", []) or [])
+            if str(getattr(item, "prop_id", "") or "")
+        }
         packet = assemble_frame_packet_sheet(
-            frame
+            frame,
+            cast_names=cast_names,
+            prop_names=prop_names,
         )
         return prompt, packet
 
