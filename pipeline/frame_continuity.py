@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -214,9 +213,9 @@ def apply_frame_continuity_ladder(
     # the NCC stuck-pair audit for comparison.
     # Product default OFF (KD-4 / CANONICAL_REBUILD_ARCHITECTURE): continuity
     # comes from graph + spatial stamp, not prior rendered texture.
-    include_prior_image = str(
-        os.getenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "0") or "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
+    # Still frames are independent generations. Never attach a composed frame
+    # as an image input; temporal image continuity belongs to video.
+    include_prior_image = False
 
     prior = prior_frames[:FRAME_CONTINUITY_LOOKBACK]
     for rel in list(updated.get("reference_images") or []):

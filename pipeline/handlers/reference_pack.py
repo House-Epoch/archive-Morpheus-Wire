@@ -16,8 +16,8 @@ from ._placeholders import log_missing_reference
 CAST_CELL = 748
 LOCATION_MAX = 1024
 # Location is multi-slot (northstar Stage 4: previs -> location(s) -> cast_state
-# -> prop -> prompt_sheet). The cap keeps the image_input payload bounded on a
-# par with the 4-deep prior-frame ladder; refs beyond it are dropped FIRST-N-KEPT
+# -> prop -> prompt_sheet). The cap keeps the image_input payload bounded;
+# refs beyond it are dropped FIRST-N-KEPT
 # in input order and recorded as provenance drop entries, never silently.
 LOCATION_MAX_SLOTS = 4
 DIRECTIONAL_MAX = 1024
@@ -352,14 +352,10 @@ def build_reference_pack(
 
     # Send order (northstar Stage 4 / frame_handler):
     #   1. previs (directional / spatial act plate)
-    #   2. location reference grid(s)
+    #   2. location reference view(s)
     #   3. cast_state references
     #   4. prop references
-    #   5. prior frames (continuity, stamped)
-    #   6. prompt_sheet (overflow text)
-    # Prior ships before prompt_sheet so sheet text cannot displace visual
-    # continuity slots. MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches priors —
-    # see pipeline/frame_continuity.py.
+    #   5. prompt_sheet (overflow text)
     if buckets["directional"]:
         _prov_dropped("directional", buckets["directional"][1:])
         packed_refs.append(
@@ -468,10 +464,11 @@ def build_reference_pack(
             )
         )
 
-    prior_image_enabled = os.getenv(
-        "MORPHEUSWIRE_PRIOR_FRAME_REF", "0"
-    ).strip().lower() not in {"0", "false", "no", "off"}
-    if not page_mode and not prior_image_enabled:
+    # Still frames are independent image generations. Never ship a composed
+    # frame back into another still-frame request, even if a stale deployment
+    # variable sets MORPHEUSWIRE_PRIOR_FRAME_REF=1. Page composition is the
+    # exception: earlier frames are deliberate panel artwork in page order.
+    if not page_mode:
         _prov_dropped("previous", buckets["previous"])
         buckets["previous"] = []
     previous_refs = buckets["previous"][:4]

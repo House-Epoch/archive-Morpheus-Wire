@@ -157,7 +157,7 @@ def run_phase_5_frames(context: Phase5FramesContext, *, dry_run: bool = False) -
 
     context.log(
         "Generating final frames from FramePromptNode packets in strict sequence "
-        "(cam POV previs first, then location/cast/prop; prior frame last when enabled)..."
+        "(cam POV previs first, then location/cast/prop; no prior still-frame input)..."
     )
     generated, skipped, failed = context.generate_final_frames(dry_run)
     context.log_ok(f"Final frame generation done: {generated} generated, {skipped} skipped, {failed} failed")
@@ -802,22 +802,16 @@ def _generate_final_frames(dry_run: bool) -> tuple[int, int, int]:
             generated += 1
             continue
 
-        # continuity anchor: the immediately prior composed frame (scene-scoped)
-        # is APPENDED as the LAST reference image — the reference pack ships the
-        # LOCATION reference first and the stamped "(prior frame)" copy last, so
-        # the canonical cast/location refs own identity and positioning while
-        # the prior frame softly anchors background/lighting/time-of-day
-        # (on top of the data-level forward-fill in pipeline/graph/runtime_state.py).
-        # Gate: MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches the image (text-only ladder).
+        # Still frames are independent generations. A composed frame is never
+        # fed back as an image reference; temporal continuity belongs to later
+        # video/transition stages.
         direction = None
         location_changed = False
         camera_text = ""
         # FRAME EDIT MODE: no prior-frame continuity — the grounding/previs image
         # is the sole composition input; each frame is an independent img2img edit
         # (no view anchor, no continuity ladder, no prior-frame director).
-        prior_image_enabled = os.getenv(
-            "MORPHEUSWIRE_PRIOR_FRAME_REF", "0"
-        ).strip().lower() not in ("0", "false", "no", "off")
+        prior_image_enabled = False
         if (
             os.getenv("MORPHEUSWIRE_FRAME_EDIT_MODE", "").strip().lower()
             in ("1", "true", "yes")

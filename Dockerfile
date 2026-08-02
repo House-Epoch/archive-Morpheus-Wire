@@ -35,7 +35,7 @@ ENV MORPHEUSWIRE_NATIVE3D_REQUIRED=0
 ENV MORPHEUSWIRE_FRAME_SPATIAL_REFERENCE=0
 ENV MORPHEUSWIRE_REQUIRE_FRAME_SPATIAL_REFERENCE=0
 ENV MORPHEUSWIRE_FRAME_BLOCKING_REFERENCE=0
-ENV MORPHEUSWIRE_PRIOR_FRAME_REF=1
+ENV MORPHEUSWIRE_PRIOR_FRAME_REF=0
 ENV MORPHEUSWIRE_WORKFLOW_LEDGER=shadow
 ENV MORPHEUSWIRE_STAGE_CONTRACTS_REQUIRED=1
 ENV MORPHEUSWIRE_GRAPH_SCHEMA=5
@@ -71,7 +71,7 @@ COPY --from=frontend-build /app/apps/morpheus-studio/dist /app/apps/morpheus-stu
 # are only visible to this RUN when declared as ARG (Railway maps matching
 # vars → build-args). Use GitHub's x-access-token HTTPS form — Bearer
 # extraHeader fails on Metal with "could not read Username for https://github.com".
-ARG STORY_ATOM_REF=e56ba2eea066d749908d46a27bc54484d698ff6e
+ARG STORY_ATOM_REF=2a6ae7ba4ebfc02ba7f10bba492b9aba0dbeb64a
 ARG GITHUB_TOKEN
 ARG GH_TOKEN
 COPY scripts/restore_story_atom.sh /tmp/restore_story_atom.sh
