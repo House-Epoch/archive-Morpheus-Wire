@@ -1,0 +1,238 @@
+{
+  "_note": "SHAPE ONLY. Built from an unrelated story — a lighthouse keeper in a storm — so no image, line or page here can be lifted into a real issue. Match field names and nesting; invent every word of your own content from the supplied graph.",
+  "pages": [
+    {
+      "page": 1,
+      "scene_id": "scene_001",
+      "main_location_id": "loc_2",
+      "time_of_day": "dusk",
+      "pace": "slow",
+      "carries_turn": false,
+      "atmosphere": {
+        "mood": "waiting for something already decided",
+        "light": "last grey daylight, no sun in it",
+        "sound": "wind against glass, one loose shutter"
+      },
+      "panels": [
+        {
+          "shape_note": "full page, bleeding on all four edges",
+          "image": "The lighthouse stands against a sky the colour of wet slate, its lamp dark, gulls blown sideways past the gallery rail.",
+          "sub_location": {
+            "id": "subloc_4",
+            "name": "gallery"
+          },
+          "cast": [],
+          "props": [],
+          "dialogue": [
+            {
+              "speaker_id": "cast_1",
+              "speaker_name": "Aud",
+              "age_id": "age_1",
+              "state_id": "state_oilskin",
+              "line": "The lamp went out at four.",
+              "style": "caption"
+            }
+          ]
+        }
+      ],
+      "layout": "splash"
+    },
+    {
+      "page": 2,
+      "scene_id": "scene_001",
+      "main_location_id": "loc_2",
+      "time_of_day": "dusk",
+      "pace": "measured",
+      "carries_turn": false,
+      "atmosphere": {
+        "mood": "methodical, and running out of time",
+        "light": "one hurricane lamp, everything past it black",
+        "sound": "boots on iron stairs, wind two rooms away"
+      },
+      "panels": [
+        {
+          "shape_note": "full-width band across the top third",
+          "image": "Aud climbs the spiral stair with a lamp held low, her shadow turning on the curved wall beside her.",
+          "sub_location": {
+            "id": "subloc_5",
+            "name": "stair"
+          },
+          "cast": [
+            {
+              "cast_id": "cast_1",
+              "age_id": "age_1",
+              "state_id": "state_oilskin"
+            }
+          ],
+          "props": [
+            {
+              "prop_id": "prop_lamp",
+              "state_id": "state_lit"
+            }
+          ],
+          "dialogue": []
+        },
+        {
+          "shape_note": "left of the middle tier",
+          "image": "Her hand closes on a brass rail worn pale in the middle from forty years of the same grip.",
+          "sub_location": {
+            "id": "subloc_5",
+            "name": "stair"
+          },
+          "cast": [
+            {
+              "cast_id": "cast_1",
+              "age_id": "age_1",
+              "state_id": "state_oilskin"
+            }
+          ],
+          "props": [],
+          "dialogue": []
+        },
+        {
+          "shape_note": "right of the middle tier",
+          "image": "A logbook lies open on the landing table, its last entry unfinished, the pen still uncapped beside it.",
+          "sub_location": {
+            "id": "subloc_6",
+            "name": "landing"
+          },
+          "cast": [],
+          "props": [
+            {
+              "prop_id": "prop_logbook",
+              "state_id": "state_open"
+            }
+          ],
+          "dialogue": [
+            {
+              "speaker_id": "cast_1",
+              "speaker_name": "Aud",
+              "age_id": "age_1",
+              "state_id": "state_oilskin",
+              "line": "He never left it open. Not once.",
+              "style": "thought"
+            }
+          ]
+        }
+      ],
+      "layout": "three_tier"
+    },
+    {
+      "page": 3,
+      "scene_id": "scene_001",
+      "main_location_id": "loc_2",
+      "time_of_day": "night",
+      "pace": "suspended",
+      "carries_turn": false,
+      "atmosphere": {
+        "mood": "the last moment before knowing",
+        "light": "lamp held low, the doorway darker than the stair",
+        "sound": "the shutter stops"
+      },
+      "panels": [
+        {
+          "shape_note": "bottom left",
+          "image": "Aud stops mid-step, head turned toward the lamp room door above her.",
+          "sub_location": {
+            "id": "subloc_5",
+            "name": "stair"
+          },
+          "cast": [
+            {
+              "cast_id": "cast_1",
+              "age_id": "age_1",
+              "state_id": "state_oilskin"
+            }
+          ],
+          "props": [],
+          "dialogue": []
+        },
+        {
+          "shape_note": "lower half, the last thing seen before the turn",
+          "image": "The lamp room door stands a hand's width open, and something inside it moves.",
+          "sub_location": {
+            "id": "subloc_7",
+            "name": "lamp room door"
+          },
+          "cast": [],
+          "props": [],
+          "sfx": "a slow metal scrape",
+          "dialogue": []
+        }
+      ],
+      "layout": "two_stack"
+    },
+    {
+      "page": 4,
+      "scene_id": "scene_002",
+      "main_location_id": "loc_2",
+      "time_of_day": "night",
+      "pace": "still",
+      "carries_turn": true,
+      "atmosphere": {
+        "mood": "the answer, and it is worse",
+        "light": "the lamp lit after all, blinding from inside",
+        "sound": "nothing at all"
+      },
+      "panels": [
+        {
+          "shape_note": "upper half, wide, the reader's first sight after the turn",
+          "image": "The great lens is turning, fully lit, and there is no one at the crank.",
+          "sub_location": {
+            "id": "subloc_8",
+            "name": "lamp room"
+          },
+          "cast": [],
+          "props": [
+            {
+              "prop_id": "prop_lens",
+              "state_id": "state_turning"
+            }
+          ],
+          "dialogue": []
+        },
+        {
+          "shape_note": "lower left",
+          "image": "Aud's face in the moving light, unlit then lit then unlit as the lens sweeps past her.",
+          "sub_location": {
+            "id": "subloc_8",
+            "name": "lamp room"
+          },
+          "cast": [
+            {
+              "cast_id": "cast_1",
+              "age_id": "age_1",
+              "state_id": "state_oilskin"
+            }
+          ],
+          "props": [],
+          "dialogue": [
+            {
+              "speaker_id": "cast_1",
+              "speaker_name": "Aud",
+              "age_id": "age_1",
+              "state_id": "state_oilskin",
+              "line": "Dad?",
+              "style": "whisper"
+            }
+          ]
+        },
+        {
+          "shape_note": "lower right, silent",
+          "image": "An oilskin coat hangs on its hook, dry, with the sea running off the boots beneath it.",
+          "sub_location": {
+            "id": "subloc_8",
+            "name": "lamp room"
+          },
+          "cast": [],
+          "props": [],
+          "dialogue": []
+        }
+      ],
+      "layout": "feature_pair"
+    }
+  ],
+  "assumptions": [
+    "the storm is stated in the source; the year is not, and is left unnamed"
+  ]
+}

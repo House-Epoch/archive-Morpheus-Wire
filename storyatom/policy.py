@@ -694,16 +694,13 @@ SCOPES: dict[str, ScopePolicy] = {
         # a turn only happens after a recto, so whether a reveal is protected
         # depends on which physical page it lands on, which no per-scene call
         # can know. `layout` paginates the finished issue before frames draw it.
-        phase_plan=(
-            "world",
-            "story",
-            "enrich",
-            "scenes",
-            "beats",
-            "layout",
-            "frames",
-            "package",
-        ),
+        # A comic page is composed as a whole — panel count, panel size and the
+        # page turn are one decision. Deciding them per panel, in parallel, made
+        # 49% of a live issue undrawable: 22 of 45 pages claimed a full-page
+        # panel beside other panels. So the issue is authored as pages, in one
+        # pass that can see every page at once, and projected onto the graph.
+        phase_plan=("world", "story", "enrich", "scenes", "pages", "package"),
+        container_mode="pages",
         page_count=22,
     ),
     "trailer": ScopePolicy(

@@ -1,0 +1,293 @@
+"""Comic pages: authored whole, projected onto the graph contract.
+
+A page is composed as a unit — panel count, panel size and the page turn are one
+decision. Deciding them per panel, in parallel, made 49% of a live issue
+undrawable: 22 of 45 pages claimed a full-page panel beside other panels, one
+claiming three splashes across three panels. A splash *is* the page.
+"""
+
+import json
+import unittest
+from pathlib import Path
+
+from storyatom.graph.pages import PAGE_TEMPLATES, geometry_flags, synthesise_containers
+
+
+def panel(image="a hand on a rail", **kw):
+    node = {"image": image, "cast": [], "props": []}
+    node.update(kw)
+    return node
+
+
+def page(number, *panels, scene_id="scene_001", layout=None, **kw):
+    slots = {1: "splash", 2: "two_stack", 3: "three_tier", 4: "four_grid", 6: "six_grid", 9: "nine_grid"}
+    node = {
+        "page": number,
+        "layout": layout or slots.get(len(panels), "four_grid"),
+        "scene_id": scene_id,
+        "panels": list(panels),
+    }
+    node.update(kw)
+    return node
+
+
+def codes(flags):
+    return [f["code"] for f in flags]
+
+
+class GeometryTests(unittest.TestCase):
+    """A page that does not tile is rejected, not merely discouraged.
+
+    Free-form panel sizes were the first attempt and did not hold: three live
+    runs returned pages summing to 1.33, 1.50 and 2.00 of a page even with the
+    fractions written into the prompt. A template makes the overflow impossible
+    to express.
+    """
+
+    def test_the_live_failure_cannot_be_expressed(self):
+        """Real output: page 41 carried three splashes across three panels.
+
+        A splash template has exactly one slot, so three panels do not tile.
+        """
+        flags = geometry_flags({"layout": "splash", "panels": [panel()] * 3}, 41)
+        self.assertEqual(codes(flags), ["page_panel_count_mismatch"])
+        self.assertEqual(flags[0]["severity"], "error")
+
+    def test_a_splash_alone_is_the_page(self):
+        self.assertEqual(codes(geometry_flags({"layout": "splash", "panels": [panel()]}, 1)), [])
+
+    def test_every_template_tiles_at_its_own_slot_count(self):
+        for name, slots in PAGE_TEMPLATES.items():
+            flags = geometry_flags({"layout": name, "panels": [panel()] * len(slots)}, 2)
+            self.assertEqual(codes(flags), [], name)
+
+    def test_too_few_panels_does_not_tile(self):
+        flags = geometry_flags({"layout": "nine_grid", "panels": [panel()] * 4}, 3)
+        self.assertEqual(codes(flags), ["page_panel_count_mismatch"])
+
+    def test_an_unknown_template_is_an_error(self):
+        flags = geometry_flags({"layout": "six halves", "panels": [panel()]}, 4)
+        self.assertEqual(codes(flags), ["page_template_unknown"])
+        self.assertEqual(flags[0]["severity"], "error")
+
+    def test_a_missing_template_is_an_error(self):
+        self.assertEqual(codes(geometry_flags({"panels": [panel()]}, 5)), ["page_template_unknown"])
+
+    def test_an_empty_page_is_an_error(self):
+        flags = geometry_flags({"layout": "four_grid", "panels": []}, 9)
+        self.assertEqual(codes(flags), ["page_empty"])
+        self.assertEqual(flags[0]["severity"], "error")
+
+    def test_panel_area_comes_from_the_template_not_the_panel(self):
+        """A panel cannot claim room the page does not have."""
+        _, _, frames, _ = synthesise_containers(
+            {"pages": [page(1, panel(), panel(), panel(), layout="feature_pair")]}, {}
+        )
+        self.assertEqual([f["panel"]["size"] for f in frames["frames"]], ["half", "quarter", "quarter"])
+
+
+class ProjectionTests(unittest.TestCase):
+    """Everything downstream reads scene → beat → event → frame."""
+
+    ISSUE = {
+        "pages": [
+            page(1, panel(image="the lighthouse against slate"), time_of_day="dusk"),
+            page(
+                2,
+                panel(image="she climbs the stair"),
+                panel(image="a hand on the rail"),
+                panel(image="the logbook open"),
+                carries_turn=True,
+            ),
+            page(
+                3,
+                panel(image="the door ajar"),
+                panel(image="the lens turning"),
+                scene_id="scene_002",
+            ),
+        ],
+        "assumptions": ["the storm is stated; the year is not"],
+    }
+
+    def setUp(self):
+        self.scenes, self.beats, self.frames, self.remarks = synthesise_containers(self.ISSUE, {})
+
+    def test_one_beat_per_page(self):
+        beats = [b for v in self.beats["by_scene"].values() for b in v["beats"]]
+        self.assertEqual([b["layout"]["page"] for b in beats], [1, 2, 3])
+
+    def test_one_event_and_one_frame_per_panel(self):
+        beats = [b for v in self.beats["by_scene"].values() for b in v["beats"]]
+        self.assertEqual([len(b["events"]) for b in beats], [1, 3, 2])
+        self.assertEqual(len(self.frames["frames"]), 6)
+
+    def test_the_panel_is_the_shot_because_no_frame_pass_follows(self):
+        frame = self.frames["frames"][0]
+        self.assertEqual(frame["shot_description"], "the lighthouse against slate")
+        self.assertEqual(frame["panel"]["size"], "splash")
+        self.assertEqual(frame["panel"]["of"], 1)
+
+    def test_page_side_and_spread_are_known_not_measured(self):
+        beats = {b["layout"]["page"]: b["layout"] for v in self.beats["by_scene"].values() for b in v["beats"]}
+        self.assertEqual(beats[1]["side"], "recto")
+        self.assertIsNone(beats[1]["spread"])
+        self.assertEqual(beats[2]["side"], "verso")
+        self.assertEqual(beats[2]["spread"], [2, 3])
+
+    def test_a_turn_on_a_verso_is_protected(self):
+        beats = {b["layout"]["page"]: b["layout"] for v in self.beats["by_scene"].values() for b in v["beats"]}
+        self.assertTrue(beats[2]["carries_turn"])
+        self.assertTrue(beats[2]["turn_protected"])
+
+    def test_scene_id_groups_pages_into_sequences(self):
+        self.assertEqual([s["id"] for s in self.scenes["scenes"]], ["scene_001", "scene_002"])
+        self.assertEqual(len(self.beats["by_scene"]["scene_001"]["beats"]), 2)
+        self.assertEqual(len(self.beats["by_scene"]["scene_002"]["beats"]), 1)
+
+    def test_scene_titles_survive_when_the_scene_phase_ran(self):
+        scenes, _, _, _ = synthesise_containers(
+            self.ISSUE, {"scenes": [{"id": "scene_001", "number": 1, "title": "The lamp goes out"}]}
+        )
+        self.assertEqual(scenes["scenes"][0]["title"], "The lamp goes out")
+
+    def test_assumptions_carry_through(self):
+        self.assertEqual(self.scenes["assumptions"], ["the storm is stated; the year is not"])
+
+    def test_an_empty_issue_is_an_error_not_a_crash(self):
+        scenes, beats, frames, remarks = synthesise_containers({"pages": []}, {})
+        self.assertEqual(scenes["scenes"], [])
+        self.assertEqual(frames["frames"], [])
+        self.assertEqual(remarks[0]["code"], "issue_empty")
+
+
+class LetteringTests(unittest.TestCase):
+    def issue(self, *dialogue):
+        return {
+            "pages": [
+                page(
+                    1,
+                    panel(dialogue=list(dialogue)),
+                    panel(),
+                    panel(),
+                )
+            ]
+        }
+
+    def test_dialogue_reaches_beat_and_event_with_its_style(self):
+        _, beats, _, _ = synthesise_containers(
+            self.issue(
+                {"speaker_id": "cast_1", "speaker_name": "Aud", "line": "Dad?", "style": "whisper"}
+            ),
+            {},
+        )
+        beat = beats["by_scene"]["scene_001"]["beats"][0]
+        self.assertTrue(beat["dialogue_present"])
+        self.assertEqual(beat["dialogue_block"][0]["style"], "whisper")
+        self.assertEqual(beat["events"][0]["dialogue_block"][0]["line"], "Dad?")
+
+    def test_an_unknown_style_falls_back_to_a_balloon(self):
+        _, beats, _, _ = synthesise_containers(
+            self.issue({"speaker_id": "cast_1", "line": "Dad?", "style": "skywriting"}), {}
+        )
+        self.assertEqual(
+            beats["by_scene"]["scene_001"]["beats"][0]["dialogue_block"][0]["style"], "balloon"
+        )
+
+    def test_a_silent_panel_is_marked_on_its_frame(self):
+        _, _, frames, _ = synthesise_containers(self.issue(), {})
+        self.assertTrue(all(f["panel"]["silent"] for f in frames["frames"]))
+
+
+class ShippedExampleTests(unittest.TestCase):
+    """The example is the shape contract, so it must not model the wrong thing."""
+
+    def setUp(self):
+        raw = json.loads(
+            (Path(__file__).resolve().parents[1] / "schemas" / "pages_graph_example.json").read_text()
+        )
+        self.example = {k: v for k, v in raw.items() if k != "_note"}
+
+    def test_the_example_is_geometrically_drawable(self):
+        _, _, _, remarks = synthesise_containers(self.example, {})
+        self.assertEqual(codes(remarks), [])
+
+    def test_the_example_puts_its_reveal_after_the_turn(self):
+        _, beats, _, _ = synthesise_containers(self.example, {})
+        turns = [
+            b["layout"]
+            for v in beats["by_scene"].values()
+            for b in v["beats"]
+            if b["layout"]["carries_turn"]
+        ]
+        self.assertTrue(turns)
+        self.assertTrue(all(t["turn_protected"] for t in turns))
+
+    def test_the_example_varies_panel_count_page_to_page(self):
+        _, beats, _, _ = synthesise_containers(self.example, {})
+        counts = [
+            b["layout"]["panels"]
+            for v in beats["by_scene"].values()
+            for b in sorted(v["beats"], key=lambda x: x["layout"]["page"])
+        ]
+        self.assertFalse(any(a == b for a, b in zip(counts, counts[1:])), counts)
+
+
+class ComicPipelineShapeTests(unittest.TestCase):
+    def test_comic_runs_pages_instead_of_beats_and_frames(self):
+        from storyatom.policy import resolve_policy
+
+        plan = resolve_policy("balanced", "comic").scope.phase_plan
+        self.assertIn("pages", plan)
+        self.assertNotIn("beats", plan)
+        self.assertNotIn("frames", plan)
+        self.assertNotIn("layout", plan)
+        self.assertEqual(plan.index("pages"), plan.index("scenes") + 1)
+
+    def test_no_other_scope_runs_pages(self):
+        from storyatom.policy import SCOPE_KEYS, resolve_policy
+
+        for scope in SCOPE_KEYS:
+            plan = resolve_policy("balanced", scope).scope.phase_plan
+            self.assertEqual("pages" in plan, scope == "comic", scope)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class SequenceOrderTests(unittest.TestCase):
+    """An issue runs each sequence once, in order, and ends where the story ends.
+
+    Live output covered every sequence across pages 1-13, reached the ending,
+    then restarted at sequence 6 for pages 14-18 — padding to reach the page
+    floor by replaying the middle after the ending.
+    """
+
+    def issue(self, scene_ids):
+        return {
+            "pages": [
+                page(n, panel(), scene_id=sid, layout="splash")
+                for n, sid in enumerate(scene_ids, start=1)
+            ]
+        }
+
+    def test_a_replayed_sequence_is_an_error(self):
+        _, _, _, remarks = synthesise_containers(
+            self.issue(["scene_001", "scene_002", "scene_003", "scene_002"]), {}
+        )
+        replays = [r for r in remarks if r["code"] == "page_sequence_revisited"]
+        self.assertEqual(len(replays), 1)
+        self.assertEqual(replays[0]["severity"], "error")
+        self.assertEqual(replays[0]["path"], "scene_002")
+
+    def test_consecutive_pages_in_one_sequence_are_fine(self):
+        _, _, _, remarks = synthesise_containers(
+            self.issue(["scene_001", "scene_001", "scene_001", "scene_002"]), {}
+        )
+        self.assertNotIn("page_sequence_revisited", codes(remarks))
+
+    def test_sequences_running_once_in_order_are_clean(self):
+        _, _, _, remarks = synthesise_containers(
+            self.issue(["scene_001", "scene_002", "scene_003"]), {}
+        )
+        self.assertNotIn("page_sequence_revisited", codes(remarks))

@@ -134,14 +134,21 @@ class LayoutFlagTests(unittest.TestCase):
 
 
 class ComicPipelineShapeTests(unittest.TestCase):
-    def test_comic_keeps_the_cascade_and_adds_layout(self):
-        """Comic is chronological — it needs the extra step, not the trailer's break."""
+    def test_comic_authors_pages_rather_than_paginating_afterwards(self):
+        """Superseded by the `pages` phase.
+
+        `layout` numbered pages *after* the beats existed, so it could only
+        report that a turn had landed on the wrong side. Pages author their own
+        numbering, so the call knows the side before it composes — and the
+        geometry checks moved with it, into `graph/pages.py`. What survives here
+        is the page arithmetic (`page_side`, `spread_of`) and the flat-run
+        detection, both of which `pages` reuses.
+        """
         plan = policy().scope.phase_plan
         self.assertIn("scenes", plan)
-        self.assertIn("beats", plan)
+        self.assertIn("pages", plan)
+        self.assertNotIn("layout", plan)
         self.assertNotIn("cut", plan)
-        self.assertEqual(plan.index("layout"), plan.index("beats") + 1)
-        self.assertEqual(plan.index("layout"), plan.index("frames") - 1)
 
     def test_page_brief_is_silent_for_formats_without_pages(self):
         for scope in ("full-feature", "short-film", "trailer"):

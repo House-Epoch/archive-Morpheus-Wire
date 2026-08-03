@@ -36,7 +36,7 @@ class PipelineOrchestrator:
         "scenes",
         "cut",
         "beats",
-        "layout",
+        "pages",
         "frames",
         "package",
     )
@@ -51,6 +51,10 @@ class PipelineOrchestrator:
     TOK_BEAT = 40_000
     TOK_FRAME = 8_192
     TOK_CUT = 48_000
+    # One call authors every page of the issue, so this is the largest single
+    # generation in the pipeline. Panels are concepts, not previz, which is what
+    # keeps a whole issue inside one response.
+    TOK_PAGES = 100_000
 
     def __init__(self, config: Config, project: SandboxProject):
         self.config = config
@@ -339,8 +343,8 @@ class PipelineOrchestrator:
                 await self.phase_cut(grid_text, images, freedom, scope)
             if "beats" in selected:
                 await self.phase_beats(grid_text, freedom, scope)
-            if "layout" in selected:
-                self.phase_layout()
+            if "pages" in selected:
+                await self.phase_pages(grid_text, images, freedom, scope)
             if "frames" in selected:
                 await self.phase_frames(grid_text, freedom, scope)
             if "package" in selected:
@@ -1295,6 +1299,164 @@ class PipelineOrchestrator:
         )
         self.project.update_status(progress_pct=84)
         return {"layout": profile, "flags": flags}
+
+    async def phase_pages(
+        self,
+        grid_text: str,
+        images: list[tuple[Path, str]],
+        freedom: str,
+        scope: str,
+    ) -> dict[str, Any]:
+        """Lay out the whole comic issue in one pass, replacing beats and frames.
+
+        A comic page is composed as a whole: panel count, panel size and the page
+        turn are one decision. Deciding them per panel, in parallel, produced an
+        issue that was 49% undrawable — 22 of 45 pages claimed a full-page panel
+        beside other panels, one claiming three splashes across three panels.
+
+        A page authors at *concept* level rather than previz, which is what lets
+        a whole issue fit in one response and why no frame pass follows: the
+        panel's own visual is the shot.
+        """
+        self.project.update_status(status="running", phase="pages", progress_pct=70)
+        world = self.project.read_json(P.GRAPH_WORLD)
+        story = self.project.read_json(P.GRAPH_STORY)
+        entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
+        scenes_doc = self.project.read_json(P.GRAPH_SCENES) if self.project.exists(P.GRAPH_SCENES) else {}
+        scenes = scenes_doc.get("scenes") or []
+        policy = self.policy(story)
+        page_floor, page_ceiling = policy.page_band()
+
+        from storyatom.graph.slice import thin_cast_states, thin_location_enrichments
+
+        location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
+        ctx = (
+            atmosphere_prompt_block(world=self._atmosphere())
+            + "## WORLD (ids are binding)\n"
+            + json.dumps(
+                {
+                    "cast_ids": [c.get("id") for c in (world.get("cast") or [])],
+                    "location_ids": location_ids,
+                    "prop_ids": [c.get("id") for c in (world.get("props") or [])],
+                    "cast": world.get("cast"),
+                    "locations": world.get("locations"),
+                    "props": world.get("props"),
+                },
+                ensure_ascii=False,
+            )[:100_000]
+            + "\n## STORY\n"
+            + json.dumps(story, ensure_ascii=False)[:80_000]
+            + "\n## SEQUENCES (scene_id groups your pages; run them in this order)\n"
+            + json.dumps(
+                [
+                    {
+                        "id": s.get("id"),
+                        "number": s.get("number"),
+                        "title": s.get("title"),
+                        "summary": s.get("summary"),
+                        "atmosphere": s.get("atmosphere"),
+                        "entities": s.get("entities"),
+                    }
+                    for s in scenes
+                ],
+                ensure_ascii=False,
+            )[:90_000]
+            + "\n## CAST AGE / STATE POINTERS (binding — point at these, do not mint)\n"
+            + json.dumps(thin_cast_states(entities), ensure_ascii=False)[:40_000]
+            + "\n## SUB_LOCATION GEOGRAPHY (place panels against fixtures these views describe)\n"
+            + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
+            + self._reference_block(*self._reference_index().keys(), include_style=True)
+            + f"\n\n## THE ISSUE\n{page_floor}–{page_ceiling} pages across "
+            f"{len(scenes)} sequences. Page 1 is a recto and is seen alone; every page after that "
+            "sits in a spread, so an even page is only visible once the reader has turned.\n"
+            "Vary panel count page to page — no two consecutive pages on the same count — and put "
+            "each sequence's reveal on an even page, marked `carries_turn`.\n"
+        )
+
+        extra = (
+            policy.scope.dialogue_directive
+            + " You are the only phase that places dialogue and the only phase that describes a "
+            "panel — there is no frame pass after you, so a line or an image you leave out is "
+            "simply absent from the finished issue."
+        )
+
+        # An issue is a selection like a cut, not a walk through source like a
+        # scene list, so it cannot be *continued* — asking for more pages invites
+        # padding. The second pass is a revision: it sees its own issue and
+        # returns a replacement, so nothing accumulates twice.
+        data: dict[str, Any] = {"pages": []}
+        for pass_i in range(max(1, policy.scene_passes())):
+            drawn = len([p for p in (data.get("pages") or []) if isinstance(p, dict)])
+            covered = {
+                str(p.get("scene_id") or "").strip()
+                for p in (data.get("pages") or [])
+                if isinstance(p, dict)
+            }
+            missing = [s.get("id") for s in scenes if s.get("id") and s.get("id") not in covered]
+            if pass_i and drawn >= page_floor and not missing:
+                break
+            pass_ctx = ctx
+            if pass_i:
+                pass_ctx += (
+                    f"\n## YOUR OWN ISSUE, RETURNED TO YOU — {drawn} pages against a floor of "
+                    f"{page_floor}\n"
+                    + json.dumps(data, ensure_ascii=False)[:80_000]
+                    + f"\n\nREVISION pass {pass_i}. Return the **complete issue again**, not extra "
+                    "pages — this response replaces the one above.\n"
+                    + (
+                        f"These sequences have no pages at all and are therefore not in the issue: "
+                        f"{missing}. Every sequence must be drawn.\n"
+                        if missing
+                        else ""
+                    )
+                    + f"The issue runs {page_floor}–{page_ceiling} pages. Reach that by giving the "
+                    "sequences you rushed more room **in place** — a moment worth a page should not "
+                    "be sharing one, and a page worth a splash should not be a grid.\n"
+                    "**Each sequence appears once, in order, and the issue ends where the story "
+                    "ends.** Do not return to a sequence you have already left: that replays the "
+                    "middle after the ending and is rejected. If you cannot reach the floor without "
+                    "repeating yourself, return fewer pages.\n"
+                    "Keep varying panel count page to page.\n"
+                )
+            data = await self.agents.run_json(
+                role="PAGES" if not pass_i else f"PAGES:revise_{pass_i}",
+                provider="xai",
+                role_prompt_file="page_agent.md",
+                source_grid=grid_text,
+                context_block=pass_ctx,
+                freedom=freedom,
+                scope=scope,
+                max_tokens=self.TOK_PAGES,
+                images=images or None if pass_i == 0 else None,
+                policy=policy,
+                phase_dir_rel=P.PHASE_DIRS["pages"],
+                schema_example="pages_graph_example.json",
+                extra_role_prompt=extra,
+            )
+            if not (data.get("pages") or []):
+                break
+
+        from storyatom.graph.pages import synthesise_containers
+
+        scenes_out, beats_doc, frames_doc, remarks = synthesise_containers(data, scenes_doc)
+        scenes_out = self._harvest_excerpts(scenes_out)
+        if remarks:
+            data["synthesis_remarks"] = remarks
+        self.agents.dump_phase("pages", data)
+        self.project.write_json(P.GRAPH_SCENES, scenes_out)
+        self.project.write_json(P.GRAPH_BEATS, beats_doc)
+        self.project.write_json(P.GRAPH_FRAMES, frames_doc)
+        for remark in remarks:
+            log.info("PAGES %s: %s", remark["code"], remark["message"])
+        pages = sum(len(v.get("beats") or []) for v in beats_doc.get("by_scene", {}).values())
+        log.info(
+            "PAGES pages=%s panels=%s errors=%s",
+            pages,
+            len(frames_doc.get("frames") or []),
+            sum(1 for r in remarks if r.get("severity") == "error"),
+        )
+        self.project.update_status(progress_pct=88)
+        return {"pages": data, "remarks": remarks}
 
     async def phase_beats(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
         self.project.update_status(status="running", phase="beats", progress_pct=72)
