@@ -192,6 +192,17 @@ def prop_variant_path(prop_id: str, state_tag: str, suffix: str = ".png") -> str
     return f"props/variants/{prop_id}_{state}{suffix}"
 
 
+# Reserved state tag for the single multi-state prop grid. Props render ONE
+# grid image covering every authored state instead of one render per state,
+# so this tag must never collide with an authored state_id.
+PROP_STATE_GRID_TAG = "state_grid"
+
+
+def prop_state_grid_path(prop_id: str, suffix: str = ".png") -> str:
+    """Canonical path for a prop's single all-states grid reference."""
+    return prop_variant_path(prop_id, PROP_STATE_GRID_TAG, suffix)
+
+
 def frame_image_path(frame_id: str, suffix: str = ".png") -> str:
     return f"frames/composed/{frame_id}_gen{suffix}"
 

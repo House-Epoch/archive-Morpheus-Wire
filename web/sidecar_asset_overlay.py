@@ -19,6 +19,7 @@ from media.paths import (
     location_photo_grid_path,
     location_primary_path,
     prop_image_path,
+    prop_state_grid_path,
     prop_variant_path,
 )
 from pipeline.graph.v5.models import NarrativeGraphV5, stamp_content_hash
@@ -244,6 +245,17 @@ def _patch_direct_graph_asset(
                     f"patched_direct_prop:{prop_id}"
                     if changed
                     else f"already_direct_prop:{prop_id}"
+                )
+            if logical_path == prop_state_grid_path(prop_id):
+                # One grid covers every state, so it stamps onto all of them.
+                changed = False
+                for state in states[1:]:
+                    if _append_artifact(state, "reference_artifact_ids", logical_path):
+                        changed = True
+                return changed, (
+                    f"patched_direct_prop_state_grid:{prop_id}"
+                    if changed
+                    else f"already_direct_prop_state_grid:{prop_id}"
                 )
             for state in states:
                 state_id = str(state.get("state_id") or "").strip()

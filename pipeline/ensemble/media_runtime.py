@@ -25,6 +25,9 @@ from media.paths import (
     cast_state_variant_rel,
     is_cast_state_reference_path,
     location_primary_path,
+    prop_image_path,
+    prop_state_grid_path,
+    prop_variant_path,
     reference_category_for_path,
 )
 from pipeline.ensemble.media_plan import (
@@ -915,16 +918,27 @@ class EnsembleMediaRuntime:
             if not states:
                 continue
             changed = False
-            base_rel = f"props/generated/{prop_id}.png"
+            base_rel = prop_image_path(prop_id)
             if self._media_file_ready(base_rel) and self._append_reference_artifact(states[0], base_rel):
                 changed = True
+            # The all-states grid is the canonical state reference; legacy
+            # per-state variants still heal so pre-grid projects keep theirs.
+            grid_rels = [
+                prop_state_grid_path(prop_id),
+                prop_state_grid_path(prop_id, ".jpg"),
+            ]
+            for state in states[1:]:
+                for rel in grid_rels:
+                    if self._media_file_ready(rel) and self._append_reference_artifact(state, rel):
+                        changed = True
+                        break
             for state in states:
                 state_id = str(getattr(state, "state_id", "") or "").strip()
                 if not state_id:
                     continue
                 for rel in (
-                    f"props/variants/{prop_id}_{state_id}.png",
-                    f"props/variants/{prop_id}_{state_id}.jpg",
+                    prop_variant_path(prop_id, state_id),
+                    prop_variant_path(prop_id, state_id, ".jpg"),
                 ):
                     if self._media_file_ready(rel) and self._append_reference_artifact(state, rel):
                         changed = True
@@ -1057,8 +1071,10 @@ class EnsembleMediaRuntime:
                     total += 1 + max(0, len(list(getattr(age, "states", None) or [])))
             else:
                 total += max(1, len(list(getattr(cast, "states", None) or [])))
+        # Props render the base hero plus, when the prop has states beyond the
+        # base, exactly ONE all-states grid — never one render per state.
         total += sum(
-            max(1, len(prop.states))
+            1 + (1 if len(prop.states) > 1 else 0)
             for prop in graph.props
             if only is None or prop.prop_id in only
         )
@@ -1139,6 +1155,29 @@ class EnsembleMediaRuntime:
     _CAST_BASE_PRESET = (
         "White gray gradient background fullbody image of this character in "
         "safe undergarments, neutral pose"
+    )
+
+    # An operator-uploaded reference is the identity source of truth, so every
+    # downstream render off it is an EDIT of that photograph, not a fresh
+    # interpretation. The uploaded image carries whatever background, outfit,
+    # pose, and lens the operator happened to shoot with; the reference lane
+    # needs the canonical studio plate instead. Lead the prompt with the edit
+    # instruction and keep the FULL graph-derived prompt underneath it — the
+    # old behaviour cut the graph data down to a lone wardrobe line, which
+    # dropped species anatomy, age, and appearance deltas from the render.
+    _USER_REFERENCE_EDIT_PREAMBLE = (
+        "Edit image: get a new image of this entity, maintain its identity but "
+        "replace background, outfit, pose and camera angle to set to a full "
+        "body portrait head to feet standing in front of a gradient grey "
+        "background."
+    )
+    # Same contract for props, where "full body portrait" and "outfit" have no
+    # meaning: preserve the pictured object, replace everything around it.
+    _USER_REFERENCE_PROP_EDIT_PREAMBLE = (
+        "Edit image: get a new image of this entity, maintain its identity but "
+        "replace background, surface, lighting and camera angle to set to a "
+        "clean full-object product view standing in front of a gradient grey "
+        "background."
     )
 
     def _species_anatomy_line(self, cast: Any) -> str:
@@ -1275,13 +1314,11 @@ class EnsembleMediaRuntime:
         * ``base`` — cast identity only (undergarments, no wardrobe).
         * ``age`` — life-period plate img2img from cast base (physiology for that age).
         * ``state`` — wardrobe/look variant img2img from the age plate.
+
+        When ``user_reference`` is set the prompt is an edit of the operator's
+        uploaded image: the same graph-derived text, led by
+        ``_USER_REFERENCE_EDIT_PREAMBLE``.
         """
-        if user_reference and kind == "state":
-            wardrobe = _fields_line(dict(getattr(state, "wardrobe", None) or {})) if state is not None else ""
-            label = str(getattr(state, "label", "") or getattr(state, "state_id", "") or "state").strip()
-            if wardrobe:
-                return f'Wardrobe state "{label}": {wardrobe}. Apply only this wardrobe state to the provided image.'
-            return ""
         _, style = self._style()
         world = self._graph().world
         identity = _fields_line(dict(cast.genotype or {}))
@@ -1291,6 +1328,11 @@ class EnsembleMediaRuntime:
         if species:
             subject = f"{subject}; species={species}".strip(" ;")
         species_line = self._species_anatomy_line(cast)
+
+        def _assembled(lines: list[str]) -> str:
+            if user_reference:
+                return "\n".join([self._USER_REFERENCE_EDIT_PREAMBLE, *lines])
+            return "\n".join(lines)
 
         if kind == "base":
             lines = [
@@ -1311,7 +1353,7 @@ class EnsembleMediaRuntime:
                 "Single subject, head-to-toe, front three-quarter view, soft even lighting. "
                 "Must read clearly at small sizes."
             )
-            return "\n".join(lines)
+            return _assembled(lines)
 
         if kind == "age":
             age_label = ""
@@ -1344,7 +1386,7 @@ class EnsembleMediaRuntime:
                 "Show age-appropriate stature, face, and hair for this period only. "
                 "Neutral pose, full body, front three-quarter view, plain background."
             )
-            return "\n".join(lines)
+            return _assembled(lines)
 
         # State build — wardrobe/look, conditioned on the age plate.
         wardrobe = _fields_line(dict(state.wardrobe)) if state is not None else ""
@@ -1378,7 +1420,7 @@ class EnsembleMediaRuntime:
             "Neutral pose, full body, front three-quarter view, flat even lighting, "
             "plain neutral background. Must read clearly at small sizes."
         )
-        return "\n".join(lines)
+        return _assembled(lines)
 
     def _cast_has_user_base_reference(self, cast: Any) -> bool:
         """Whether the cast base is an operator-supplied identity lock."""
@@ -1392,6 +1434,64 @@ class EnsembleMediaRuntime:
                 cast_composite_path(str(getattr(cast, "cast_id", "") or ""))
             )
         )
+
+    def _prop_has_user_base_reference(self, prop: Any) -> bool:
+        """Whether the prop base is an operator-supplied identity lock."""
+        declared = str(getattr(prop, "uploaded_base_identity", "") or "").strip()
+        if declared and self._media_file_ready(declared):
+            return True
+        states = list(getattr(prop, "states", None) or [])
+        return bool(
+            states
+            and getattr(states[0], "user_uploaded_reference", False)
+            and self._media_file_ready(
+                prop_image_path(str(getattr(prop, "prop_id", "") or ""))
+            )
+        )
+
+    def _prop_state_grid_prompt(self, prop: Any, states: list[Any], style: str) -> str:
+        """One prompt covering EVERY authored prop state.
+
+        Props render a single grid instead of one image per state: the states
+        of a prop are variations of one object (open/closed, clean/bloodied),
+        and a grid keeps them mutually consistent in one pass while collapsing
+        N provider calls into one.
+        """
+        template = read_prompt_module("shared/R_templates/ref_prop.md")
+        lead = template.splitlines()[0].replace("{style_token_qualities}", style)
+        name = str(getattr(prop, "name", "") or prop.prop_id)
+        state_lines: list[str] = []
+        for index, state in enumerate(states, start=1):
+            label = str(
+                getattr(state, "label", "") or getattr(state, "state_id", "") or ""
+            ).strip()
+            detail = (
+                str(getattr(state, "description", "") or "").strip()
+                or str(getattr(state, "appearance_delta", "") or "").strip()
+                or str(getattr(state, "state_id", "") or "").strip()
+            )
+            state_lines.append(f'  {index}. "{label or detail}": {detail}.')
+        lines = [
+            lead,
+            f"Subject: {name} — {prop.appearance}. Function: {prop.function}.",
+            (
+                f"Render a single image laid out as a grid of {len(state_lines)} "
+                "cells — different views of this same prop, one cell per state, "
+                "in the listed order. Every cell shows the same object with "
+                "consistent scale, material, and manufacture; only the state "
+                "differs."
+            ),
+            "States to showcase:",
+            *state_lines,
+            (
+                "Isolated on plain neutral background, even lighting, clear "
+                "separation between cells, no captions, labels, or readable "
+                "text of any kind."
+            ),
+        ]
+        if self._prop_has_user_base_reference(prop):
+            lines.insert(0, self._USER_REFERENCE_PROP_EDIT_PREAMBLE)
+        return "\n".join(lines)
 
     def _ages_for_cast(self, graph: NarrativeGraphV5, cast: Any) -> list[Any]:
         """First-class age nodes for a cast; fall back to grouping flat states."""
@@ -2288,7 +2388,7 @@ class EnsembleMediaRuntime:
         only: set[str] | None = None,
         force: bool = False,
         _parallelize: bool = True,
-        _state_ids: set[str] | None = None,
+        _render_states: bool = True,
     ) -> None:
         graph = self._graph()
         if _parallelize:
@@ -2305,7 +2405,7 @@ class EnsembleMediaRuntime:
                     only={prop_id},
                     force=force,
                     _parallelize=False,
-                    _state_ids=set(),
+                    _render_states=False,
                 )
                 prop = next(
                     (item for item in self._graph().props if item.prop_id == prop_id),
@@ -2313,7 +2413,7 @@ class EnsembleMediaRuntime:
                 )
                 if prop is None:
                     return
-                target_rel = f"props/generated/{prop_id}.png"
+                target_rel = prop_image_path(prop_id)
                 parent_ready = (
                     (self.project_dir / target_rel).is_file()
                     or bool(
@@ -2323,20 +2423,12 @@ class EnsembleMediaRuntime:
                 )
                 if not parent_ready:
                     return
-                state_ids = [
-                    state.state_id for state in prop.states[1:]
-                ]
-                await asyncio.gather(
-                    *(
-                        self._render_prop_state_reference(
-                            report,
-                            progress,
-                            prop_id=prop_id,
-                            state_id=state_id,
-                            force=force,
-                        )
-                        for state_id in state_ids
-                    )
+                # One grid for every state, not one render per state.
+                await self._render_prop_state_grid(
+                    report,
+                    progress,
+                    prop_id=prop_id,
+                    force=force,
                 )
 
             await asyncio.gather(
@@ -2349,11 +2441,14 @@ class EnsembleMediaRuntime:
         for prop in graph.props:
             if only is not None and prop.prop_id not in only:
                 continue
-            target_rel = f"props/generated/{prop.prop_id}.png"
+            target_rel = prop_image_path(prop.prop_id)
             target = self.project_dir / target_rel
+            user_base = self._prop_has_user_base_reference(prop)
             if progress:
                 progress.start(kind="prop", item_id=prop.prop_id, action="reference")
-            if force:
+            # An operator upload IS the base render; a forced rerun must never
+            # version it aside and replace it with an interpretation.
+            if force and not user_base:
                 self._version_aside(target)
             already_recorded = not force and bool(
                 prop.states and target_rel in prop.states[0].reference_artifact_ids
@@ -2397,138 +2492,65 @@ class EnsembleMediaRuntime:
             self._publish_live_media(target_rel)
             if progress:
                 progress.finish(kind="prop", item_id=prop.prop_id, status="succeeded", path=target_rel)
-            # Per-state appearance variants beyond the base prop state — same
-            # trickle pattern as cast: base first, then img2img variants when
-            # the base still exists locally (falls back to text-to-image after
-            # cloud unlink).
-            for state in prop.states[1:]:
-                if _state_ids is not None and state.state_id not in _state_ids:
-                    continue
-                variant_rel = f"props/variants/{prop.prop_id}_{state.state_id}.png"
-                variant = self.project_dir / variant_rel
-                if progress:
-                    progress.start(
-                        kind="prop_state",
-                        item_id=f"{prop.prop_id}:{state.state_id}",
-                        action="reference",
-                    )
-                if force:
-                    self._version_aside(variant)
-                if force or (
-                    not variant.exists() and variant_rel not in state.reference_artifact_ids
-                ):
-                    delta = str(getattr(state, "appearance_delta", "") or "").strip()
-                    state_desc = str(getattr(state, "description", "") or "").strip()
-                    state_label = str(getattr(state, "label", "") or state.state_id).strip()
-                    prompt = (
-                        template.splitlines()[0].replace("{style_token_qualities}", style)
-                        + f"\nSubject: {prop.name or prop.prop_id} — {prop.appearance}. "
-                        + f"Function: {prop.function}."
-                        + f'\nState "{state_label}": {state_desc or delta or state.state_id}.'
-                        + "\nIsolated on plain neutral background, three-quarter view, even lighting."
-                    )
-                    output = await self._generate_reference(
-                        "cast_image",
-                        CastImageInput(
-                            cast_id=prop.prop_id,
-                            prompt=prompt,
-                            media_style=media_style,
-                            output_dir=self.project_dir,
-                            base_image=target if target.exists() else None,
-                            output_path=variant,
-                        ),
-                        lane="prop",
-                    )
-                    if not output.image_path:
-                        report.failures.append(f"prop:{prop.prop_id}:{state.state_id}")
-                        if progress:
-                            progress.finish(
-                                kind="prop_state",
-                                item_id=f"{prop.prop_id}:{state.state_id}",
-                                status="failed",
-                                error_type="empty_output",
-                            )
-                        continue
-                    self._relocate(Path(output.image_path), variant)
-                    report.rendered.append(variant_rel)
-                else:
-                    report.skipped.append(variant_rel)
-                if variant_rel not in state.reference_artifact_ids:
-                    state.reference_artifact_ids.append(variant_rel)
-                prop_name = str(getattr(prop, "name", "") or prop.prop_id).strip() or prop.prop_id
-                state_name = self._state_label(state)
-                self._tag_reference_image(
-                    variant,
-                    f"{prop_name} — {state_name}" if state_name else prop_name,
+            # Prop states render as ONE grid covering every authored state
+            # (see _render_prop_state_grid), not one image per state.
+            if _render_states:
+                await self._render_prop_state_grid(
+                    report,
+                    progress,
+                    prop_id=prop.prop_id,
                     force=force,
                 )
-                self._publish_live_media(variant_rel)
-                if progress:
-                    progress.finish(
-                        kind="prop_state",
-                        item_id=f"{prop.prop_id}:{state.state_id}",
-                        status="succeeded",
-                        path=variant_rel,
-                    )
 
-    async def _render_prop_state_reference(
+    async def _render_prop_state_grid(
         self,
         report: MediaRenderReport,
         progress: _RenderProgress | None,
         *,
         prop_id: str,
-        state_id: str,
         force: bool,
     ) -> None:
+        """Render one all-states grid for a prop and bind it to every state.
+
+        Replaces the per-state variant renders: a prop's states are variations
+        of a single object, so one grid keeps them mutually consistent and
+        collapses N provider calls into one. Each non-base state records the
+        SAME grid path in ``reference_artifact_ids``, so frame packs and the
+        Studio state rows keep resolving a reference per state.
+        """
         prop = next(
             (item for item in self._graph().props if item.prop_id == prop_id),
             None,
         )
         if prop is None:
             return
-        state = next(
-            (item for item in prop.states[1:] if item.state_id == state_id),
-            None,
-        )
-        if state is None:
+        states = list(getattr(prop, "states", None) or [])
+        if len(states) < 2:
+            # Base-only prop: the hero render already covers its single state.
             return
         media_style, style = self._style()
-        template = read_prompt_module("shared/R_templates/ref_prop.md")
-        target = self.project_dir / f"props/generated/{prop.prop_id}.png"
-        variant_rel = f"props/variants/{prop.prop_id}_{state.state_id}.png"
-        variant = self.project_dir / variant_rel
-        item_id = f"{prop.prop_id}:{state.state_id}"
+        base = self.project_dir / prop_image_path(prop.prop_id)
+        grid_rel = prop_state_grid_path(prop.prop_id)
+        grid = self.project_dir / grid_rel
+        item_id = f"{prop.prop_id}:states"
         if progress:
             progress.start(kind="prop_state", item_id=item_id, action="reference")
         if force:
-            self._version_aside(variant)
-        if force or (
-            not variant.exists()
-            and variant_rel not in state.reference_artifact_ids
-        ):
-            delta = str(getattr(state, "appearance_delta", "") or "").strip()
-            state_desc = str(getattr(state, "description", "") or "").strip()
-            state_label = str(
-                getattr(state, "label", "") or state.state_id
-            ).strip()
-            prompt = (
-                template.splitlines()[0].replace(
-                    "{style_token_qualities}", style
-                )
-                + f"\nSubject: {prop.name or prop.prop_id} — {prop.appearance}. "
-                + f"Function: {prop.function}."
-                + f'\nState "{state_label}": {state_desc or delta or state.state_id}.'
-                + "\nIsolated on plain neutral background, three-quarter view, even lighting."
-            )
+            self._version_aside(grid)
+        already_recorded = any(
+            grid_rel in list(getattr(state, "reference_artifact_ids", None) or [])
+            for state in states[1:]
+        )
+        if force or (not grid.exists() and not already_recorded):
             output = await self._generate_reference(
                 "cast_image",
                 CastImageInput(
                     cast_id=prop.prop_id,
-                    prompt=prompt,
+                    prompt=self._prop_state_grid_prompt(prop, states, style),
                     media_style=media_style,
                     output_dir=self.project_dir,
-                    base_image=target if target.exists() else None,
-                    output_path=variant,
+                    base_image=base if base.exists() else None,
+                    output_path=grid,
                 ),
                 lane="prop",
             )
@@ -2542,29 +2564,34 @@ class EnsembleMediaRuntime:
                         error_type="empty_output",
                     )
                 return
-            self._relocate(Path(output.image_path), variant)
-            report.rendered.append(variant_rel)
+            if Path(output.image_path) != grid:
+                self._relocate(Path(output.image_path), grid)
+            report.rendered.append(grid_rel)
         else:
-            report.skipped.append(variant_rel)
-        if variant_rel not in state.reference_artifact_ids:
-            state.reference_artifact_ids.append(variant_rel)
+            report.skipped.append(grid_rel)
+        for state in states[1:]:
+            if grid_rel not in state.reference_artifact_ids:
+                state.reference_artifact_ids.append(grid_rel)
         prop_name = (
-            str(getattr(prop, "name", "") or prop.prop_id).strip()
-            or prop.prop_id
+            str(getattr(prop, "name", "") or prop.prop_id).strip() or prop.prop_id
         )
-        state_name = self._state_label(state)
+        state_names = [
+            name
+            for name in (self._state_label(state) for state in states[1:])
+            if name
+        ]
         self._tag_reference_image(
-            variant,
-            f"{prop_name} — {state_name}" if state_name else prop_name,
+            grid,
+            f"{prop_name} — {', '.join(state_names)}" if state_names else prop_name,
             force=force,
         )
-        self._publish_live_media(variant_rel)
+        self._publish_live_media(grid_rel)
         if progress:
             progress.finish(
                 kind="prop_state",
                 item_id=item_id,
                 status="succeeded",
-                path=variant_rel,
+                path=grid_rel,
             )
 
     def _construct_env(self, location: Any) -> tuple[dict[str, Any] | None, str]:
@@ -3447,11 +3474,21 @@ class EnsembleMediaRuntime:
                 state_id = str(getattr(binding, "state_id", "") or "") if binding is not None else ""
                 prop = next(item for item in graph.props if item.prop_id == entity_id)
                 base = prop.states[0].state_id if prop.states else ""
-                rel = (
-                    f"props/generated/{entity_id}.png"
-                    if not state_id or state_id == base
-                    else f"props/variants/{entity_id}_{state_id}.png"
-                )
+                if not state_id or state_id == base:
+                    rel = prop_image_path(entity_id)
+                else:
+                    # Non-base states resolve to the single all-states grid.
+                    # A legacy per-state variant still wins when one is on
+                    # disk, so projects rendered before the grid keep the
+                    # tighter single-state reference they already paid for.
+                    legacy_rel = prop_variant_path(entity_id, state_id)
+                    grid_rel = prop_state_grid_path(entity_id)
+                    if (self.project_dir / legacy_rel).is_file():
+                        rel = legacy_rel
+                    elif (self.project_dir / grid_rel).is_file():
+                        rel = grid_rel
+                    else:
+                        rel = legacy_rel
                 refs.append(self.project_dir / rel)
 
         # 5. Prior rendered frame (continuity). Opt-in only: canonical current

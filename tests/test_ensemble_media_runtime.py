@@ -242,10 +242,6 @@ def test_reference_render_parallelizes_independent_dependency_branches(
             "image:cast_mara_adult_state_calm",
             "image:cast_mara_adult_state_alert",
         ),
-        (
-            "image:prop_lantern_state_lit",
-            "image:prop_lantern_state_dim",
-        ),
         ("location:subloc_dome", "location:subloc_control"),
     ):
         assert _before(("start", left), ("finish", right))
@@ -259,10 +255,16 @@ def test_reference_render_parallelizes_independent_dependency_branches(
         ("finish", "image:cast_mara_adult_ref"),
         ("start", "image:cast_mara_adult_state_calm"),
     )
+    # Prop states render as ONE grid covering every state, conditioned on the
+    # base hero — never one render per state.
     assert _before(
         ("finish", "image:prop_lantern"),
-        ("start", "image:prop_lantern_state_lit"),
+        ("start", "image:prop_lantern_state_grid"),
     )
+    assert [
+        label for kind, label in events
+        if kind == "start" and label.startswith("image:prop_lantern_state")
+    ] == ["image:prop_lantern_state_grid"]
     assert _before(
         ("finish", "image:loc_observatory"),
         ("start", "location:subloc_dome"),
@@ -452,7 +454,9 @@ def test_cast_prompt_uses_story_atom_custom_species_anatomy(tmp_path: Path) -> N
     assert "Species: Dragonkin (Winged shoulders and heatproof scales.). Honor" in prompt
 
 
-def test_user_reference_state_prompt_contains_only_wardrobe(tmp_path: Path) -> None:
+def test_user_reference_state_prompt_leads_with_edit_preamble_and_keeps_graph_data(
+    tmp_path: Path,
+) -> None:
     pipeline = _built_pipeline(tmp_path)
     graph = NarrativeGraphV5.model_validate_json(
         pipeline.graph_path.read_text(encoding="utf-8")
@@ -465,20 +469,83 @@ def test_user_reference_state_prompt_contains_only_wardrobe(tmp_path: Path) -> N
             "wardrobe": {"top": "black silk coat", "footwear": "silver boots"},
         }
     )
-    prompt = _runtime(pipeline)._cast_prompt(
+    runtime = _runtime(pipeline)
+    prompt = runtime._cast_prompt(
         cast,
         state,
         kind="state",
         user_reference=True,
     )
 
-    assert prompt.startswith('Wardrobe state "Ceremony":')
+    # An uploaded reference makes the render an EDIT of that image: the edit
+    # instruction leads, and the usual graph-derived prompt follows it intact.
+    assert prompt.startswith(
+        "Edit image: get a new image of this entity, maintain its identity but "
+        "replace background, outfit, pose and camera angle to set to a full "
+        "body portrait head to feet standing in front of a gradient grey "
+        "background."
+    )
     assert "black silk coat" in prompt
     assert "silver boots" in prompt
-    assert prompt.endswith("Apply only this wardrobe state to the provided image.")
-    assert "species" not in prompt.lower()
-    assert "physiolog" not in prompt.lower()
-    assert "genotype" not in prompt.lower()
+    assert prompt.split("\n", 1)[1] == runtime._cast_prompt(
+        cast,
+        state,
+        kind="state",
+        user_reference=False,
+    )
+
+
+def test_prop_states_render_one_grid_bound_to_every_state(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    prop = graph.props[0].model_copy(
+        update={
+            "states": [
+                EntityState(state_id="base"),
+                EntityState(state_id="state_lit", label="Lit", description="Wick burning."),
+                EntityState(state_id="state_dim", label="Dim", description="Guttering low."),
+            ]
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [prop]})
+    pipeline._save_graph()
+
+    prompts: list[str] = []
+
+    class _PromptCapturingHandler(_FakeHandler):
+        async def generate(self, inp):  # noqa: ANN001
+            if self.name == "cast_image":
+                prompts.append(inp.prompt)
+            return await super().generate(inp)
+
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=lambda name, **_kwargs: _PromptCapturingHandler(name),
+    )
+    report = asyncio.run(runtime.render_references())
+
+    assert not report.failures
+    grid_rel = "props/variants/prop_lantern_state_grid.png"
+    assert (pipeline.project_dir / grid_rel).is_file()
+    # No per-state renders survive: one grid covers every state.
+    variants = sorted(
+        path.name for path in (pipeline.project_dir / "props" / "variants").glob("*.png")
+    )
+    assert variants == ["prop_lantern_state_grid.png"]
+
+    saved = pipeline._graph()
+    rendered_prop = next(item for item in saved.props if item.prop_id == prop.prop_id)
+    for state in rendered_prop.states[1:]:
+        assert grid_rel in state.reference_artifact_ids
+
+    grid_prompt = next(
+        prompt for prompt in prompts if "States to showcase:" in prompt
+    )
+    assert "grid of 3 cells" in grid_prompt
+    assert "Wick burning." in grid_prompt
+    assert "Guttering low." in grid_prompt
 
 
 def test_sublocation_grid_is_graph_owned_and_the_frame_uses_its_facing_cell(
