@@ -546,9 +546,140 @@ def test_prop_states_render_one_grid_bound_to_every_state(tmp_path: Path) -> Non
     grid_prompt = next(
         prompt for prompt in prompts if "States to showcase:" in prompt
     )
-    assert "grid of 3 cells" in grid_prompt
+    # One cell per NON-BASE state. The base is not drawn — it already has the
+    # hero render, which conditions this call — and the path digest excludes
+    # it, so drawing it would let a base edit change the grid without moving
+    # its path.
+    assert "grid of 2 cells" in grid_prompt
     assert "Wick burning." in grid_prompt
     assert "Guttering low." in grid_prompt
+
+
+def test_prop_state_grid_prompt_excludes_the_base_state(tmp_path: Path) -> None:
+    """Base-state text must not reach the grid prompt.
+
+    The grid path digest excludes the base, so if the base were drawn, editing
+    its description would change the rendered grid while leaving the existence
+    check pointing at the same path — a silently stale grid.
+    """
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    prop = graph.props[0].model_copy(
+        update={
+            "states": [
+                EntityState(
+                    state_id="base",
+                    label="Pristine",
+                    description="BASE_ONLY_MARKER pristine and unlit.",
+                ),
+                EntityState(state_id="state_lit", label="Lit", description="Wick burning."),
+            ]
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [prop]})
+    pipeline._save_graph()
+
+    prompt = _runtime(pipeline)._prop_state_grid_prompt(prop, list(prop.states), "style")
+
+    assert "grid of 1 cells" in prompt
+    assert "Wick burning." in prompt
+    assert "BASE_ONLY_MARKER" not in prompt
+    assert "Pristine" not in prompt
+
+
+def test_prop_state_grid_keeps_authored_state_ids_that_mimic_the_grid_tag(
+    tmp_path: Path,
+) -> None:
+    """`state_grid_alt` is a legal state id, not a superseded grid.
+
+    Classifying it as one would delete that state's uploaded or legacy render
+    from `reference_artifact_ids` on every regeneration.
+    """
+    from media.paths import is_prop_state_grid_path
+
+    for state_id in ("state_grid_alt", "state_grid_2", "state_grid_broken"):
+        assert not is_prop_state_grid_path(
+            f"props/variants/prop_a_{state_id}.png", "prop_a"
+        )
+    # Real grids — bare tag, digest-suffixed, and collision-widened — match.
+    for stem in ("state_grid", "state_grid_292072b9", "state_grid_292072b9_grid"):
+        assert is_prop_state_grid_path(f"props/variants/prop_a_{stem}.png", "prop_a")
+
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    prop = graph.props[0].model_copy(
+        update={
+            "states": [
+                EntityState(state_id="base"),
+                EntityState(state_id="state_grid_alt", label="Alt", description="Alt."),
+                EntityState(state_id="state_lit", label="Lit", description="Lit."),
+            ]
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [prop]})
+    pipeline._save_graph()
+
+    # An operator upload already recorded against the mimicking state.
+    uploaded = "props/variants/prop_lantern_state_grid_alt.png"
+    (pipeline.project_dir / uploaded).parent.mkdir(parents=True, exist_ok=True)
+    (pipeline.project_dir / uploaded).write_bytes(b"png:uploaded")
+    graph = pipeline._graph()
+    live = next(item for item in graph.props if item.prop_id == prop.prop_id)
+    live.states[1].reference_artifact_ids.append(uploaded)
+    pipeline._save_graph()
+
+    assert not asyncio.run(_runtime(pipeline).render_references()).failures
+
+    saved = next(
+        item for item in pipeline._graph().props if item.prop_id == prop.prop_id
+    )
+    alt = next(item for item in saved.states if item.state_id == "state_grid_alt")
+    assert uploaded in alt.reference_artifact_ids
+
+
+def test_prop_state_grid_failure_does_not_stamp_a_missing_grid(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    prop = graph.props[0].model_copy(
+        update={
+            "states": [
+                EntityState(state_id="base"),
+                EntityState(state_id="state_lit", label="Lit", description="Lit."),
+            ]
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [prop]})
+    pipeline._save_graph()
+
+    class _GridFailsHandler(_FakeHandler):
+        async def generate(self, inp):  # noqa: ANN001
+            return SimpleNamespace(image_path=None)
+
+    from pipeline.ensemble.media_runtime import MediaRenderReport
+
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=lambda name, **_kwargs: _GridFailsHandler(name),
+    )
+    report = MediaRenderReport(operation="reference_build")
+    asyncio.run(
+        runtime._render_prop_state_grid(
+            report, None, prop_id=prop.prop_id, force=True
+        )
+    )
+
+    grid_rel = prop_state_grid_path(prop.prop_id, ["base", "state_lit"])
+    assert f"prop:{prop.prop_id}:states" in report.failures
+    assert not (pipeline.project_dir / grid_rel).is_file()
+    # An empty provider output must not stamp a path that has no bytes behind
+    # it — a state pointing at a missing file is worse than no reference.
+    saved = next(
+        item for item in pipeline._graph().props if item.prop_id == prop.prop_id
+    )
+    for state in saved.states[1:]:
+        assert grid_rel not in state.reference_artifact_ids
 
 
 def test_prop_state_grid_path_tracks_the_state_set_it_depicts() -> None:
@@ -562,10 +693,14 @@ def test_prop_state_grid_path_tracks_the_state_set_it_depicts() -> None:
     base = prop_state_grid_path("prop_a", ["base", "state_lit"])
     assert base == prop_state_grid_path("prop_a", ["base", "state_lit"])  # stable
 
-    # Adding, removing, and reordering the depicted states each move the path.
+    # Adding and removing a depicted state each move the path.
     assert prop_state_grid_path("prop_a", ["base", "state_lit", "state_dim"]) != base
     assert prop_state_grid_path("prop_a", ["base"]) != base
-    assert prop_state_grid_path("prop_a", ["base", "state_dim", "state_lit"]) != base
+    # Order alone moves it too — same membership, same size, swapped only. A
+    # digest that sorted before hashing would pass every assertion above.
+    assert prop_state_grid_path(
+        "prop_a", ["base", "state_lit", "state_dim"]
+    ) != prop_state_grid_path("prop_a", ["base", "state_dim", "state_lit"])
     # The base state is the hero render's, not the grid's — swapping it alone
     # does not invalidate the grid.
     assert prop_state_grid_path("prop_a", ["origin", "state_lit"]) == base

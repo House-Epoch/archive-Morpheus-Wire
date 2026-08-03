@@ -1457,18 +1457,32 @@ class EnsembleMediaRuntime:
         )
 
     def _prop_state_grid_prompt(self, prop: Any, states: list[Any], style: str) -> str:
-        """One prompt covering EVERY authored prop state.
+        """One prompt covering every NON-BASE prop state.
 
         Props render a single grid instead of one image per state: the states
         of a prop are variations of one object (open/closed, clean/bloodied),
         and a grid keeps them mutually consistent in one pass while collapsing
         N provider calls into one.
+
+        ``states`` is the prop's FULL ordered list. Index 0 — the base state —
+        is NOT drawn: it already has the hero render, which ships as this
+        call's ``base_image``. Drawing it would also break cache invalidation,
+        since ``prop_state_grid_tag`` excludes the base from the path digest:
+        an edit to the base state's text would change the grid's content while
+        leaving its path (and therefore the existence check) untouched.
+        States with a blank ``state_id`` are dropped for the same reason —
+        the digest skips them, so prompting them would desynchronize the two.
         """
         template = read_prompt_module("shared/R_templates/ref_prop.md")
         lead = template.splitlines()[0].replace("{style_token_qualities}", style)
         name = str(getattr(prop, "name", "") or prop.prop_id)
+        depicted = [
+            state
+            for state in states[1:]
+            if str(getattr(state, "state_id", "") or "").strip()
+        ]
         state_lines: list[str] = []
-        for index, state in enumerate(states, start=1):
+        for index, state in enumerate(depicted, start=1):
             label = str(
                 getattr(state, "label", "") or getattr(state, "state_id", "") or ""
             ).strip()
@@ -2532,8 +2546,11 @@ class EnsembleMediaRuntime:
         if prop is None:
             return
         states = list(getattr(prop, "states", None) or [])
-        if len(states) < 2:
-            # Base-only prop: the hero render already covers its single state.
+        # Only identified non-base states are drawn — the base has the hero
+        # render, and a blank state_id is skipped by the path digest too.
+        if not any(
+            str(getattr(item, "state_id", "") or "").strip() for item in states[1:]
+        ):
             return
         media_style, style = self._style()
         base = self.project_dir / prop_image_path(prop.prop_id)
@@ -2579,13 +2596,27 @@ class EnsembleMediaRuntime:
             report.rendered.append(grid_rel)
         else:
             report.skipped.append(grid_rel)
+        # Never prune a prop's own authored per-state artifact, whatever its
+        # id looks like — an id that happens to mimic the grid tag shape must
+        # not cost that state its uploaded or legacy render.
+        authored_rels = set()
+        for state in states:
+            state_id = str(getattr(state, "state_id", "") or "").strip()
+            if not state_id:
+                continue
+            authored_rels.add(f"props/variants/{prop.prop_id}_{state_id}.png")
+            authored_rels.add(f"props/variants/{prop.prop_id}_{state_id}.jpg")
+            authored_rels.add(prop_variant_path(prop.prop_id, state_id))
+            authored_rels.add(prop_variant_path(prop.prop_id, state_id, ".jpg"))
         for state in states[1:]:
             # Drop grids drawn for a superseded state set before stamping the
             # current one, so an edited prop's states never carry two grids.
             kept = [
                 rel
                 for rel in list(getattr(state, "reference_artifact_ids", None) or [])
-                if rel == grid_rel or not is_prop_state_grid_path(rel, prop.prop_id)
+                if rel == grid_rel
+                or rel in authored_rels
+                or not is_prop_state_grid_path(rel, prop.prop_id)
             ]
             if grid_rel not in kept:
                 kept.append(grid_rel)
@@ -3503,9 +3534,14 @@ class EnsembleMediaRuntime:
                     # web/workspace_graph_v5), so probe that before the
                     # sanitized helper — otherwise a state id with uppercase,
                     # spaces, or punctuation misses its own uploaded image.
+                    # JPG is probed alongside PNG because the heal pass stamps
+                    # either; resolving only PNG here would ignore a legacy or
+                    # uploaded .jpg the graph already records for this state.
                     legacy_candidates = [
                         f"props/variants/{entity_id}_{state_id}.png",
+                        f"props/variants/{entity_id}_{state_id}.jpg",
                         prop_variant_path(entity_id, state_id),
+                        prop_variant_path(entity_id, state_id, ".jpg"),
                     ]
                     grid_rel = prop_state_grid_path(
                         entity_id,

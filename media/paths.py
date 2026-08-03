@@ -247,18 +247,33 @@ def prop_state_grid_path(
     return prop_variant_path(prop_id, prop_state_grid_tag(state_ids), suffix)
 
 
+# Everything prop_state_grid_tag may append after PROP_STATE_GRID_TAG: the
+# state-set digest, then any number of `_grid` collision-widening suffixes.
+# Both are optional, so this also matches the bare tag.
+_PROP_STATE_GRID_SUFFIX_RE = re.compile(r"(?:_[0-9a-f]{8})?(?:_grid)*")
+
+
 def is_prop_state_grid_path(path_value: str | Path, prop_id: str) -> bool:
     """Whether ``path_value`` is any state grid for ``prop_id``.
 
     Matches grids for state sets other than the current one, so a re-render
     after a state was added or removed can drop the superseded stamp instead
     of leaving a state pointing at two grids.
+
+    The tail is matched exactly, not by prefix: a prop MAY author a state id
+    that merely *starts* with ``state_grid`` (``state_grid_open`` on a prop
+    that is literally a window grid), and treating that state's own variant as
+    a stale grid would silently drop a legitimate per-state reference on every
+    regeneration.
     """
     text = normalize_media_path_text(path_value)
     if not text.startswith("props/variants/"):
         return False
+    prefix = f"{prop_id}_{PROP_STATE_GRID_TAG}"
     stem = Path(text).stem
-    return stem.startswith(f"{prop_id}_{PROP_STATE_GRID_TAG}")
+    if not stem.startswith(prefix):
+        return False
+    return _PROP_STATE_GRID_SUFFIX_RE.fullmatch(stem[len(prefix):]) is not None
 
 
 def frame_image_path(frame_id: str, suffix: str = ".png") -> str:
