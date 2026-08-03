@@ -293,6 +293,69 @@ class CastDeclarationTests(unittest.TestCase):
         self.assertIn("cast_absent_from_sequence", codes(remarks))
 
 
+class ShotVarianceTests(unittest.TestCase):
+    """Who is in frame is the axis that goes flat first.
+
+    Requiring the cast to be declared invites the roster to be read as a
+    checklist — everybody listed, so everybody drawn, in every panel. Measured on
+    live issues that is the weak axis: one run drew 53 panels without a single
+    one that cut away, and runs of five and six identical framings are common.
+    """
+
+    PAIR = [
+        {"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_dry"},
+        {"cast_id": "cast_2", "age_id": "age_1", "state_id": "state_dry"},
+    ]
+
+    def remarks_for(self, *pages):
+        _, _, _, remarks = synthesise_containers({"pages": list(pages)}, {})
+        return codes(remarks)
+
+    def test_four_panels_on_the_same_faces_is_one_setup(self):
+        codes_ = self.remarks_for(
+            page(1, *[panel(cast=self.PAIR)] * 2, cast=self.PAIR, layout="two_stack"),
+            page(2, *[panel(cast=self.PAIR)] * 2, cast=self.PAIR, layout="two_stack"),
+        )
+        self.assertIn("panel_framing_flat", codes_)
+
+    def test_three_is_ordinary_and_not_flagged(self):
+        # A two-shot, a reverse and a return is normal coverage, not a stuck camera.
+        codes_ = self.remarks_for(
+            page(1, *[panel(cast=self.PAIR)] * 3, cast=self.PAIR, layout="three_tier"),
+            page(2, panel(cast=[self.PAIR[0]]), cast=[self.PAIR[0]], layout="splash"),
+        )
+        self.assertNotIn("panel_framing_flat", codes_)
+
+    def test_a_run_of_cutaways_is_a_device_not_a_locked_camera(self):
+        # Objects and details in sequence carry time and dread. Grouping empty
+        # framings as "flat" would flag the strongest thing a comic does.
+        codes_ = self.remarks_for(
+            page(1, *[panel()] * 4, cast=[], layout="four_grid"),
+            page(2, *[panel()] * 2, cast=[], layout="two_stack"),
+        )
+        self.assertNotIn("panel_framing_flat", codes_)
+
+    def test_narrowing_between_panels_clears_the_run(self):
+        codes_ = self.remarks_for(
+            page(
+                1,
+                panel(cast=self.PAIR),
+                panel(cast=[self.PAIR[0]]),
+                panel(),
+                panel(cast=self.PAIR),
+                cast=self.PAIR,
+                layout="four_grid",
+            )
+        )
+        self.assertNotIn("panel_framing_flat", codes_)
+
+    def test_a_roster_name_no_panel_draws_is_the_checklist_creeping_back(self):
+        codes_ = self.remarks_for(
+            page(1, panel(cast=[self.PAIR[0]]), cast=self.PAIR, layout="splash")
+        )
+        self.assertIn("cast_declared_but_unseen", codes_)
+
+
 class LetteringTests(unittest.TestCase):
     def issue(self, *dialogue):
         return {

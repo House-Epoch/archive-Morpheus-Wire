@@ -220,6 +220,33 @@ A declared `"cast": []` means nobody and is left meaning nobody — a landscape 
 whose roster went missing. An issue authored before the roster existed still projects, recovered
 from its panels, and says so with `cast_roster_missing`.
 
+**A panel's cast is who is visibly in it, binding both ways** — drawn means listed with state, not
+drawn means not listed. Not "in the room", not "just outside the frame". A comic has no off-camera,
+so anchoring the rule to visibility rather than presence is what keeps the roster from becoming a
+checklist: everybody listed, so everybody drawn, in every panel.
+
+That matters because **who is in frame is the axis that goes flat first**, and it is invisible to
+every geometry check. A page can vary its tiling perfectly and still be the same two faces at five
+different sizes. Measured across three live issues:
+
+| | panels | distinct framings | longest identical run | panels with nobody in frame |
+|---|---|---|---|---|
+| orchids6 | 62 | 13 | 4 | 5 |
+| orchids7 | 62 | 11 | 6 | 5 |
+| orchids9 | 53 | 10 | 5 | **0** |
+
+The last column is the finding. `orchids9` drew fifty-three panels and never once cut away to an
+object or a detail — no hand on the rail, no open logbook, no empty chair. Those panels are not gaps
+where a character should have been; they are how a comic carries dread and consequence, and they are
+what makes the panel that *does* hold a face land. Blessing `"cast": []` as a first-class answer is
+therefore the same move as requiring declaration, not a concession to it.
+
+`panel_framing_flat` reports four or more consecutive panels holding exactly the same people, read
+straight across pages because the reader does not see page boundaries either. Three is left alone —
+a two-shot, a reverse and a return is coverage, not a stuck camera. Runs of empty framings are never
+grouped, since a sequence of objects is a device. On the three issues above the check fires once,
+once and twice: enough to be worth reading, not enough to be noise.
+
 | Flag | Meaning |
 |------|---------|
 | `page_template_unknown` / `page_panel_count_mismatch` | the page does not tile — an error |
@@ -229,7 +256,9 @@ from its panels, and says so with `cast_roster_missing`.
 | `cast_undeclared_on_page` | a panel draws somebody the page never declared — an error |
 | `cast_state_undeclared_on_page` | a panel dresses a declared character differently, with no `state_changes` entry |
 | `cast_absent_from_sequence` | the page roster names cast the sequence does not list as present |
+| `cast_declared_but_unseen` | a roster name no panel draws — the checklist creeping back in |
 | `cast_roster_missing` | the page declares no `cast` at all; the roster was recovered from its panels |
+| `panel_framing_flat` | 4+ consecutive panels holding exactly the same people |
 
 **A page floor the source cannot fill is a floor that gets padded.** `page_band()` was the only band
 here that never consulted source size: a 52-line pitch was held to an 18-page floor, told a complete

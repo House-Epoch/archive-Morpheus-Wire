@@ -115,6 +115,30 @@ def _present(panel: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# Consecutive panels framing the same people before it reads as one locked-off
+# setup. Three is ordinary — a two-shot, a reverse, a return — so the run has to
+# be longer than the panel-count threshold before it means anything.
+FLAT_FRAMING_RUN = 4
+
+
+def framing_runs(sets: list[frozenset[str]]) -> list[dict[str, Any]]:
+    """Runs of consecutive panels that frame exactly the same cast.
+
+    Read straight across pages, because the reader does not see page boundaries
+    either — the same reason `flat_runs` does. Empty sets are skipped rather than
+    grouped: a sequence of objects and details is a device, not a locked camera.
+    """
+    runs: list[dict[str, Any]] = []
+    start = 0
+    for i in range(1, len(sets) + 1):
+        if i < len(sets) and sets[i] == sets[start]:
+            continue
+        if sets[start] and i - start >= FLAT_FRAMING_RUN:
+            runs.append({"from_panel": start + 1, "to_panel": i, "cast": sorted(sets[start])})
+        start = i
+    return runs
+
+
 def page_cast(page: dict[str, Any]) -> list[dict[str, Any]]:
     """Who appears on this page, and in what state.
 
@@ -258,6 +282,25 @@ def cast_flags(
                         "severity": "warning",
                     }
                 )
+
+    drawn = {
+        str(row["cast_id"])
+        for panel in panels
+        for row in _present(panel)["cast_age_state"]
+    }
+    for cast_id in roster:
+        if cast_id not in drawn:
+            flags.append(
+                {
+                    "code": "cast_declared_but_unseen",
+                    "path": path,
+                    "message": (
+                        f"{cast_id} is declared on this page but drawn in none of its panels — "
+                        "a comic has no off-camera, so the roster is who is seen, not who is near"
+                    ),
+                    "severity": "warning",
+                }
+            )
 
     if sequence_cast:
         for cast_id in roster:
@@ -689,6 +732,40 @@ def synthesise_containers(
     # numbers from one position — so the run has to be read back through the
     # pages themselves or the remark names pages that carry other counts.
     numbers = [b["layout"]["page"] for b in laid_out]
+    # Panel count is one axis of rhythm and who is in frame is the other. A page
+    # can vary its tiling perfectly and still be the same two faces throughout,
+    # which is the shape the cast roster invites if it is read as a checklist —
+    # everybody listed, so everybody drawn, in every panel.
+    framed: list[frozenset[str]] = []
+    framed_at: list[int] = []
+    for beat in laid_out:
+        for event in beat["events"]:
+            framed.append(
+                frozenset(
+                    str(r["cast_id"])
+                    for r in ((event.get("entities") or {}).get("present") or {}).get(
+                        "cast_age_state"
+                    )
+                    or []
+                )
+            )
+            framed_at.append(beat["layout"]["page"])
+    for run in framing_runs(framed):
+        first, last = framed_at[run["from_panel"] - 1], framed_at[run["to_panel"] - 1]
+        who = ", ".join(run["cast"])
+        remarks.append(
+            {
+                "code": "panel_framing_flat",
+                "path": f"pages {first}-{last}",
+                "message": (
+                    f"{run['to_panel'] - run['from_panel'] + 1} panels in a row frame exactly "
+                    f"{who} - the tiling varies but the shot does not, and a page whose panels "
+                    "all hold the same people is one setup drawn several times"
+                ),
+                "severity": "warning",
+            }
+        )
+
     for run in flat_runs(counts):
         first, last = numbers[run["from_page"] - 1], numbers[run["to_page"] - 1]
         remarks.append(

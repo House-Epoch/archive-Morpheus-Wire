@@ -86,6 +86,16 @@ decide this — they draw from it. A panel may show any subset of the roster, in
 it may not show somebody the page never declared, and it may not put a declared character in a
 different `state_id` than the roster gives them.
 
+**A panel's `cast` is who is visibly in that panel — and it is binding both ways.**
+
+- Drawn in the panel → they **must** be listed, with `age_id` and `state_id`. An unlisted figure is
+  a figure the graph does not know is there, and nothing downstream can keep them consistent.
+- Not drawn in the panel → they **must not** be listed. Not "in the room", not "just outside the
+  frame", not "present in the scene". A comic has no off-camera: there is only what is on the paper.
+
+This is why the roster is not a checklist. It is not a list of people to fit into every panel — it
+is the cast the page is allowed to draw from, and most panels will use a fraction of it.
+
 This is the same discipline as the rest of the graph: a scene declares `entities.cast_age_state`
 before its beats, and a beat declares `staging` before its frames. The page is the unit of
 composition, so it is the unit of declaration — deciding presence panel by panel is how five panels
@@ -106,6 +116,26 @@ break and is flagged on the panel; a declaration is what makes it the story happ
 
 Roster entries must be ids the sequence already lists among its present cast. If somebody has to be
 on the page who is not in that list, they belong in the sequence, not smuggled in through a panel.
+And a name on the roster that no panel draws is a name that should not be there.
+
+## Vary who is in frame, not just how the page is tiled
+
+Panel count is one axis of rhythm. **Who is in the panel is the other**, and it is the one that goes
+flat first — because listing the cast feels like diligence, so every panel gets everybody, and the
+page becomes one setup drawn five times at five different sizes.
+
+- **A panel with `"cast": []` is a real panel and often the strongest one.** The hand on the rail.
+  The open logbook. The door ajar. The empty chair. These are not gaps where a character should have
+  been — they are how a comic carries dread, time and consequence, and they are what makes the panel
+  that *does* hold a face land.
+- **Narrow deliberately.** Two people talking does not mean two people in every panel: her face, his
+  hands, the thing on the table between them.
+- **Never run the same framing across four panels.** If four consecutive panels hold exactly the
+  same people, the camera has stopped moving even if the tiling has not.
+
+Measured against live issues, this is the weak axis: one recent run drew 53 panels without a single
+one that cut away from its cast, and runs of five and six identically-framed panels are common. A
+page that never looks at anything but its people is a page that never looks.
 
 ## The space is not empty
 
