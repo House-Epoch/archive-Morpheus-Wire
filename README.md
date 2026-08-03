@@ -4,8 +4,8 @@ Local **agent sandbox** that atomizes multi-format story sources into a coalesce
 
 Built from the northstar mind map (`Story Atom.mmap` / `Story Atom.md`) in this workspace — no external StoryAtom codebases.
 
-Plan model aliases: **grok-latest** (world / story / entity enrich / scenes / cut / beats via
-`XAI_MODEL`, default `grok-4.3`) and **deepseek v4 flash** (frames via `DEEPSEEK_MODEL`).
+Plan model aliases: **grok-latest** (world / story / entity enrich / scenes / cut / beats / pages
+via `XAI_MODEL`, default `grok-4.3`) and **deepseek v4 flash** (frames via `DEEPSEEK_MODEL`).
 
 ## Reference images are graph nodes
 
@@ -91,6 +91,8 @@ scene/beat/frame timeline, story cells, pipeline status, and the wiki PDF.
 6. **Frames** per event (DeepSeek, parallel)
 7. **Package** → `project_graph.json` + `project_wiki.pdf`
 
+Comic replaces steps 5–6 with a single **Pages** call; trailer replaces steps 4–5 with a **Cut**.
+
 The list above is the **full-feature** pipeline. A scope may run a different one — see
 "Per-scope pipelines" below.
 
@@ -106,12 +108,11 @@ a shape the pipeline imposes. So the shape itself is per-scope, declared as `Sco
 |-------|----------|
 | full-feature / feature-length / short-film | world → story → enrich → **scenes → beats** → frames → package |
 | trailer | world → story → enrich → **cut** → frames → package |
-| comic | world → story → enrich → scenes → beats → **layout** → frames → package |
+| comic | world → story → enrich → scenes → **pages** → package |
 
-The two per-scope pipelines solve opposite problems. A trailer needs the cascade **replaced**,
-because the cascade manufactures the chronology a trailer exists to break. A comic *is*
-chronological, so it keeps the cascade and needs a step **added** — the whole-issue view the
-cascade cannot produce.
+Both replace the cascade, for different reasons. A trailer breaks the chronology the cascade
+manufactures. A comic is chronological and keeps the scene phase, but its *page* is composed as a
+whole — so the per-panel half of the cascade goes, and a single pass authors the issue instead.
 
 The `cut` phase (`agent_prompts/cut_agent.md`) sees the whole graph at once and chooses shots from
 anywhere in it, in any order. `storyatom/graph/cut.py` then projects the cut onto the scene/beat
