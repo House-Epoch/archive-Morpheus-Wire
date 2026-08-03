@@ -58,6 +58,27 @@ For **every beat** that contains any spoken language (source or authored under f
 6. Speech present: `"dialogue_present": true` and never leave `dialogue_block` empty.
 7. Cover **all** speakers in the beat.
 
+## PACING (`tension.pace` — measured, not decorative)
+
+`tension.pace` is read back numerically to check the piece's rhythm, so it must be
+comparable beat to beat. Start the value with **one term from this scale**, slowest to
+fastest:
+
+`still · suspended · slow · measured · deliberate · building · quick · urgent · breakneck`
+
+You may add a short qualifier after the term ("building, cuts tightening"), but the
+first word must be on the scale. A pace of "tense arrival" or "abrupt halt" cannot be
+placed on the scale and will not count.
+
+**The failure to avoid is uniformity.** A run of beats that all carry the same pace and
+the same number of events is a flat line — the reader cannot tell one moment from the
+next. Rhythm comes from the *difference* between adjacent beats, not from any single
+beat's value. Before you close the JSON, look down your beat list: if the pace column
+reads the same all the way down, you have not paced the scene, you have only filled it.
+
+Match the shape the RESOLVED RUN POLICY names for this scope — an accelerating cut, a
+wave, or held stillness broken by compression.
+
 ## ATMOSPHERE + STATE CHANGES (per beat)
 
 ### `time_of_day` is required on every beat

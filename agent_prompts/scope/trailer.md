@@ -34,6 +34,27 @@ decoration. Carry them on the atmosphere channel (`sound`, `sound_signature`) an
 **The final impression.** The last image or line should leave a residue. That matters more than any
 title card.
 
+## Rhythm is the structure (the thing that makes a trailer a trailer)
+
+A trailer is not a short summary of a film. It is an **advertisement built out of
+rhythm**, and rhythm is the one property a synopsis can never have. Everything below
+follows from that.
+
+**The cut accelerates.** Open slow and arresting — one held image that poses a question.
+Then compress: each movement cuts faster than the last, beats carry more images, the
+run tightens. Then **stop dead**. The button lands in the silence after the fastest
+run, not at the end of a gradual fade.
+
+**The montage is not optional.** At least one beat in the escalation carries several
+images in a row — that run *is* the build. A cut where every beat holds exactly one
+image has no montage, no compression, and therefore no trailer.
+
+**Withhold.** Show a consequence without its cause. Answer nothing. The audience should
+leave with a better question than they arrived with.
+
+**The last image is the product.** Whatever you put in the final beat is what the viewer
+carries away — it matters more than the title card.
+
 ## Structure
 - Act shape: hook → promise → escalation → button.
 - Scenes here are **movements of the cut**, not locations of the story. A montage that spans six

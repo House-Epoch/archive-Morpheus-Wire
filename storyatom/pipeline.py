@@ -777,6 +777,7 @@ class PipelineOrchestrator:
         )
 
         collected: list[dict[str, Any]] = []
+        assumptions: list[Any] = []
         max_passes = policy.scene_passes()
         pass_i = 0
         for pass_i in range(max_passes):
@@ -820,6 +821,9 @@ class PipelineOrchestrator:
                     "Use excerpt tokens (sn:L1-L20, dg:L12) or coordinate objects."
                 ),
             )
+            for note in data.get("assumptions") or []:
+                if note and note not in assumptions:
+                    assumptions.append(note)
             batch = list(data.get("scenes") or [])
             if not batch:
                 break
@@ -851,7 +855,7 @@ class PipelineOrchestrator:
         collected = normalize_scene_ids(collected)
         out = {
             "scenes": collected,
-            "assumptions": [],
+            "assumptions": assumptions,
             "target_scenes": target,
             "scene_ceiling": ceiling,
             "passes": pass_i + 1,
@@ -867,6 +871,10 @@ class PipelineOrchestrator:
         story = self.project.read_json(P.GRAPH_STORY)
         scenes_doc = self.project.read_json(P.GRAPH_SCENES)
         scenes = scenes_doc.get("scenes") or []
+        # Graph-level assumptions carry cross-phase declarations — short-film puts
+        # the piece's single center here, and every beat is supposed to be tested
+        # against it. Without this the declaration dies in the scenes doc.
+        graph_assumptions = [a for a in (scenes_doc.get("assumptions") or []) if a]
         # Phase 3 geography: without this the Beat Agent sees only Phase 1
         # sub_location id/name scaffolds and assigns events to spaces blind.
         enrichments = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
@@ -958,7 +966,7 @@ class PipelineOrchestrator:
                     ctx = (
                         atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
                         + f"\n## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
-                        f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice}, ensure_ascii=False)}\n\n"
+                        f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice, 'assumptions': graph_assumptions}, ensure_ascii=False)}\n\n"
                         f"## PARTICIPATING ENTITIES\n{json.dumps(participants, ensure_ascii=False)}\n\n"
                         + (
                             f"## SUB_LOCATION GEOGRAPHY (Phase 3 — binding)\n{json.dumps(geography, ensure_ascii=False)}\n"
@@ -1403,11 +1411,21 @@ class PipelineOrchestrator:
             else []
         )
         continuity = continuity_summary(raw_frames)
+
+        # Rhythm is independent of density: a run can sit inside every band and
+        # still be a flat line, so measure it separately.
+        from storyatom.graph.pacing import pacing_flags, pacing_profile
+
+        scenes_doc = self.project.read_json(P.GRAPH_SCENES) if self.project.exists(P.GRAPH_SCENES) else {}
+        beats_doc = self.project.read_json(P.GRAPH_BEATS) if self.project.exists(P.GRAPH_BEATS) else {}
+        pacing = pacing_profile(scenes_doc.get("scenes") or [], beats_doc)
+        pacing["flags"] = pacing_flags(pacing, policy.scope.key)
         graph["meta"]["scope_adherence"] = adherence
         graph["meta"]["continuity"] = continuity
+        graph["meta"]["pacing"] = pacing
         self.project.write_json(P.PROJECT_GRAPH, graph)
         self.project.write_json(P.STORY_ATOM, graph)
-        self.project.update_status(scope_adherence=adherence, continuity=continuity)
+        self.project.update_status(scope_adherence=adherence, continuity=continuity, pacing=pacing)
 
         report_lines = [
             f"# Story Atom Report — {self.project.project_id}",
@@ -1421,6 +1439,15 @@ class PipelineOrchestrator:
             "Packaging is deterministic from phase artifacts; wiki uses no LLM.",
             "",
             *format_adherence_lines(adherence, continuity),
+            "",
+            "## Pacing",
+            "",
+            f"- Shape expected: {policy.scope.pacing_shape}",
+            f"- Beats: {pacing.get('beats', 0)} · events/beat variance "
+            f"{(pacing.get('events_per_beat') or {}).get('variance')} · pace variance "
+            f"{(pacing.get('pace') or {}).get('variance')}",
+            f"- Flat line: **{'yes' if pacing.get('flatline') else 'no'}**",
+            *[f"  - `{f['code']}` ({f['severity']}): {f['message']}" for f in pacing.get("flags") or []],
             "",
             *format_usage_summary(usage_report),
         ]

@@ -12,6 +12,26 @@ Its power comes from intensity rather than accumulation: the compression of time
 feeling into a tightly controlled duration where the essential is vivid and the non-essential is
 absent.
 
+## Concentration is the form (the thing that makes a short a short)
+
+A short film is not a small feature. Its power comes from **compression**, not
+accumulation: time, information and feeling squeezed into a duration where the
+essential is vivid and the non-essential is simply absent.
+
+**One center, held.** Everything serves a single idea, relationship, situation or
+image. A short has no room for a subplot, and adding one does not enrich it — it
+dilutes the only thing it has.
+
+**Contrast, not escalation.** A feature escalates; a short *holds still and then
+breaks*. Spend at least one beat on genuine stillness, and let one moment run faster
+than everything around it. The turn lands because of the difference between them. If
+every beat moves at the same speed there is nothing for the turn to break against.
+
+**Cut the bridge.** Where a feature builds a connective scene, a short cuts it and
+trusts the audience to cross the gap. That trust is the compression.
+
+**Leave residue, do not tidy up.** The ending should keep working after it stops.
+
 ## Structure
 - Act shape: center established → pressure → turn → residue.
 - **Name the center first.** Before segmenting, decide what single thing this short is about. Then

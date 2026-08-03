@@ -51,6 +51,28 @@ class FreedomPolicy:
     may_author_dialogue: bool
     may_invent_atmosphere: bool
     directive: str
+    # Each tier drifts in a characteristic way. Naming the failure and how to
+    # prevent it is a far stronger guardrail than listing what is permitted —
+    # every tier's prose sounds reasonable while it is going wrong.
+    failure_mode: str
+    prevention: str
+    # Dialogue needs four answers, not one boolean: BALANCED may reword a line
+    # for delivery but must not add one, which a single flag cannot express.
+    dialogue_may_add: bool
+    dialogue_may_alter: bool
+    dialogue_may_add_reactions: bool
+    dialogue_fidelity: str
+
+    def dialogue_matrix(self) -> str:
+        def yn(flag: bool) -> str:
+            return "yes" if flag else "**no**"
+
+        return (
+            f"add new lines: {yn(self.dialogue_may_add)} · "
+            f"reword existing lines: {yn(self.dialogue_may_alter)} · "
+            f"add reaction lines: {yn(self.dialogue_may_add_reactions)} · "
+            f"fidelity: {self.dialogue_fidelity}"
+        )
 
 
 @dataclass(frozen=True)
@@ -85,6 +107,27 @@ class ScopePolicy:
     # What dialogue coverage this scope expects. "Block every spoken line" is
     # right for a feature and wrong for a trailer.
     dialogue_directive: str
+    # A density ceiling compresses how much is shown per moment. It never means
+    # "stop covering the story" — the piece still runs beginning to end.
+    coverage_rule: str
+    # Rhythm, which density alone does not produce. Uniform pacing is the
+    # characteristic failure of every scope: a trailer that never accelerates
+    # is not a trailer, and a short film with no held moment has no turn.
+    pacing_shape: str
+    pacing_rule: str
+    # Controlled vocabulary for beat.tension.pace so rhythm is measurable
+    # instead of being free prose that cannot be compared beat to beat.
+    pace_vocabulary: tuple[str, ...] = (
+        "still",
+        "suspended",
+        "slow",
+        "measured",
+        "deliberate",
+        "building",
+        "quick",
+        "urgent",
+        "breakneck",
+    )
     # Role prompt overlays live in agent_prompts/scope/<key>/<role_file>.
     prompt_overlay_dir: str = ""
 
@@ -189,6 +232,26 @@ class RunPolicy:
                 "- The band is the density contract. Do not trade it for brevity, "
                 "and do not exceed it to seem thorough.",
                 "",
+                "",
+                "## Coverage vs density (do not confuse them)",
+                f"- {self.scope.coverage_rule}",
+                "",
+                "## Pacing (rhythm is not produced by density)",
+                f"- Shape: **{self.scope.pacing_shape}**",
+                f"- {self.scope.pacing_rule}",
+                f"- Use this vocabulary for `tension.pace`: {', '.join(self.scope.pace_vocabulary)}. "
+                "One term, optionally with a short qualifier.",
+                "- **The characteristic failure is uniformity.** If every beat you write "
+                "carries the same pace and the same event count, you have produced a flat "
+                "line, not a piece. Vary both on purpose.",
+                "",
+                "## How this freedom tier goes wrong",
+                f"- Failure mode: {self.freedom.failure_mode}",
+                f"- Prevention: {self.freedom.prevention}",
+                "",
+                "## Dialogue policy for this tier",
+                f"- {self.freedom.dialogue_matrix()}",
+                "",
                 "## Invention permissions",
                 f"- New cast / locations / props / factions: **{'allowed' if self.freedom.may_invent_entities else 'forbidden'}**",
                 f"- Authoring dialogue not present in source: **{'allowed' if self.freedom.may_author_dialogue else 'forbidden'}**",
@@ -211,6 +274,18 @@ FREEDOMS: dict[str, FreedomPolicy] = {
             "map the source completely and invent nothing beyond the staging detail "
             "a shot physically requires"
         ),
+        failure_mode=(
+            "drift through 'helpful' additions — connective tissue, paraphrase and "
+            "interpretive rewrite that each look like an improvement"
+        ),
+        prevention=(
+            "block any new beat, new entity or reworded line; if it is not in the "
+            "source, the only thing you may add is the staging a shot physically needs"
+        ),
+        dialogue_may_add=False,
+        dialogue_may_alter=False,
+        dialogue_may_add_reactions=False,
+        dialogue_fidelity="word-for-word; zero improvisation",
     ),
     "balanced": FreedomPolicy(
         key="balanced",
@@ -225,6 +300,19 @@ FREEDOMS: dict[str, FreedomPolicy] = {
             "enlarge the source into a fully stageable piece: connective tissue, "
             "motivation, environmental business, and the emotional turns the source implies"
         ),
+        failure_mode=(
+            "dialogue and incident start drifting under the excuse of making it feel "
+            "natural, until the piece is quietly a different story told in the same order"
+        ),
+        prevention=(
+            "expansion may add texture around the source's spine — motivation, business, "
+            "transitions — but never a new plot turn, and rewording must preserve exact "
+            "meaning and character voice"
+        ),
+        dialogue_may_add=False,
+        dialogue_may_alter=True,
+        dialogue_may_add_reactions=False,
+        dialogue_fidelity="light rewording for delivery only; exact meaning must hold",
     ),
     "creative": FreedomPolicy(
         key="creative",
@@ -239,6 +327,18 @@ FREEDOMS: dict[str, FreedomPolicy] = {
             "construct the complete work from the seed: premise, conflict, escalation, "
             "climax, resolution, and the set-pieces that carry them"
         ),
+        failure_mode=(
+            "the piece balloons into a different arc and a different ending; invented "
+            "subplots pull focus off the spine the seed actually carries"
+        ),
+        prevention=(
+            "lock the core emotional arc and the final outcome first, then let everything "
+            "else expand around them; every addition must reinforce that arc, not extend it"
+        ),
+        dialogue_may_add=True,
+        dialogue_may_alter=True,
+        dialogue_may_add_reactions=True,
+        dialogue_fidelity="free to author, but voice and the ending stay fixed",
     ),
 }
 
@@ -270,6 +370,15 @@ SCOPES: dict[str, ScopePolicy] = {
         dialogue_directive=(
             "Block every spoken line by speaker on every beat. Do not summarize speech."
         ),
+        coverage_rule=(
+            "The band compresses density, never chronology. Cover the source from its "
+            "beginning to its ending regardless of how tight the band is."
+        ),
+        pacing_shape="wave — each act builds and releases, with the largest build before the climax",
+        pacing_rule=(
+            "Pace varies within every scene and across acts. A run of beats that all "
+            "carry the same pace is a failed sequence, not a steady one."
+        ),
     ),
     "feature-length": ScopePolicy(
         key="feature-length",
@@ -297,6 +406,15 @@ SCOPES: dict[str, ScopePolicy] = {
         ),
         dialogue_directive=(
             "Block every spoken line by speaker on every beat. Do not summarize speech."
+        ),
+        coverage_rule=(
+            "The band compresses density, never chronology. Every act still reaches the "
+            "screen; you choose what earns a scene, not whether the story finishes."
+        ),
+        pacing_shape="wave — three acts, each with its own build and release",
+        pacing_rule=(
+            "Contrast is what makes a feature readable: quiet before the set-piece, "
+            "stillness after it. Uniform pace across a scene is a flat scene."
         ),
     ),
     "short-film": ScopePolicy(
@@ -326,6 +444,19 @@ SCOPES: dict[str, ScopePolicy] = {
         dialogue_directive=(
             "Block every spoken line by speaker on every beat. Do not summarize speech."
         ),
+        coverage_rule=(
+            "The band compresses density, never the arc. The short still begins, turns "
+            "and ends — compression is achieved by cutting bridges, never by stopping early."
+        ),
+        pacing_shape=(
+            "contrast — held stillness against sudden compression; the turn is where the "
+            "rhythm breaks"
+        ),
+        pacing_rule=(
+            "A short earns its turn by holding still and then breaking. Spend at least one "
+            "beat on genuine stillness and let one moment run faster than the rest. If "
+            "every beat moves at the same speed, the turn has nothing to land against."
+        ),
     ),
     "comic": ScopePolicy(
         key="comic",
@@ -354,6 +485,15 @@ SCOPES: dict[str, ScopePolicy] = {
             "Block every spoken line by speaker, with a lettering style on each line "
             "(balloon | caption | thought | whisper | burst | off_panel). Respect the balloon "
             "budget of a page: if the lines will not fit, that is another page."
+        ),
+        coverage_rule=(
+            "The band compresses density, never chronology. The issue runs from its cold "
+            "open to its cliffhanger however tight the page count."
+        ),
+        pacing_shape="page rhythm — panel count per page varies; the turn lands on the page break",
+        pacing_rule=(
+            "Vary panels per page deliberately: a splash is one, a grid is nine. Pages of "
+            "identical panel count read as a storyboard, not a comic."
         ),
     ),
     "trailer": ScopePolicy(
@@ -385,6 +525,23 @@ SCOPES: dict[str, ScopePolicy] = {
             "Dialogue is a stinger, not coverage. Most beats carry no spoken line at all; "
             "at most one line per beat, and more only when the exchange itself is the hook. "
             "Block whatever lines you do use by speaker."
+        ),
+        coverage_rule=(
+            "A trailer selects rather than covers — but it still runs a complete shape from "
+            "hook to button. Compression is achieved by cutting material, never by trailing off."
+        ),
+        pacing_shape=(
+            "accelerating — slow arresting hook, then progressively shorter cuts through the "
+            "escalation, a hard stop, then the button"
+        ),
+        pacing_rule=(
+            "RHYTHM IS THE STRUCTURE HERE. The cut must measurably accelerate: later beats "
+            "carry quicker pace and more events than early ones. Then stop dead before the "
+            "final image — the button lands in the silence after the fastest run. A trailer "
+            "whose beats are all 'measured' or 'slow' is not a trailer, it is a mood reel. "
+            "At least one beat in the escalation MUST carry multiple events — that run of "
+            "images IS the montage, and a cut where every beat holds exactly one image has "
+            "no montage and therefore no build."
         ),
     ),
 }
