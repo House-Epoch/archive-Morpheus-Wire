@@ -273,11 +273,17 @@ def test_media_runtime_state_render_conditions_on_base_composite(tmp_path: Path)
     state_call = next(r for r in records if r.output_path == variant_target)
     assert state_call.base_image == base_composite
 
-    prop_call = next(
-        r for r in records if str(r.output_path or "").endswith("prop_lantern.png")
-    )
-    assert prop_call.base_image is None
-    assert prop_call.output_path == pipeline.project_dir / "props" / "generated" / "prop_lantern.png"
+    # A prop is one render — the all-states grid, staged then moved into
+    # place. With no operator upload there is no base_image and no separate
+    # hero under props/generated/.
+    prop_calls = [
+        r for r in records if str(r.output_path or "").startswith(
+            str(pipeline.project_dir / "props")
+        )
+    ]
+    assert len(prop_calls) == 1
+    assert prop_calls[0].base_image is None
+    assert "props/variants/prop_lantern_state_grid" in prop_calls[0].output_path.as_posix()
 
 
 # ── location handler: nano-banana chain call shape ──────────────────────────

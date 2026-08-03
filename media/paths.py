@@ -6,8 +6,10 @@ instead of rebuilding path templates locally.
 """
 from __future__ import annotations
 
+import hashlib
 import mimetypes
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -190,6 +192,91 @@ def prop_image_path(prop_id: str, suffix: str = ".png") -> str:
 def prop_variant_path(prop_id: str, state_tag: str, suffix: str = ".png") -> str:
     state = safe_state_tag(state_tag)
     return f"props/variants/{prop_id}_{state}{suffix}"
+
+
+# Preferred state tag for the single multi-state prop grid. Props render ONE
+# grid image covering every authored state instead of one render per state.
+PROP_STATE_GRID_TAG = "state_grid"
+
+
+def prop_state_grid_tag(state_ids: Iterable[str] = ()) -> str:
+    """Grid tag for a prop's authored state set.
+
+    ``state_ids`` is the prop's FULL ordered state list. A prop has exactly
+    ONE final image — this grid — covering EVERY authored state, base
+    included; there is no separate generated hero. An operator-uploaded prop
+    image is the exception, and it is an input to this render rather than a
+    deliverable of its own.
+
+    The tag carries a digest of every depicted state id, so the grid path is a
+    function of the state set it draws. Authoring a new state (or removing
+    one) changes the path, which makes a stale grid miss the existence check
+    and re-render — without it, a non-forced ``render_references()`` would
+    keep an existing grid and bind it to states it never drew.
+
+    The digest also settles a collision: the schema does not reserve
+    ``state_grid``, so a prop MAY author a state with that id, and its variant
+    path would otherwise be byte-identical to the grid path — letting an
+    authored state's image read as a finished grid, or be versioned aside and
+    overwritten on a forced run. The widening loop below stays as a backstop.
+    Both the raw and the sanitized form of each authored id are checked:
+    legacy renders and per-state uploads write the raw id, while
+    ``prop_variant_path`` writes the sanitized one.
+    """
+    ordered = [str(state_id or "").strip() for state_id in state_ids]
+    taken: set[str] = set()
+    for text in ordered:
+        if text:
+            taken.add(text)
+            taken.add(safe_state_tag(text))
+    depicted = [text for text in ordered if text]
+    digest = hashlib.sha256("\n".join(depicted).encode("utf-8")).hexdigest()[:8]
+    tag = f"{PROP_STATE_GRID_TAG}_{digest}" if depicted else PROP_STATE_GRID_TAG
+    while tag in taken:
+        tag = f"{tag}_grid"
+    return tag
+
+
+def prop_state_grid_path(
+    prop_id: str,
+    state_ids: Iterable[str] = (),
+    suffix: str = ".png",
+) -> str:
+    """Canonical path for a prop's single all-states grid — its ONE final image.
+
+    Pass the prop's FULL ordered ``state_ids`` (base first) so the path tracks
+    the state set the grid depicts — see :func:`prop_state_grid_tag`.
+    """
+    return prop_variant_path(prop_id, prop_state_grid_tag(state_ids), suffix)
+
+
+# Everything prop_state_grid_tag may append after PROP_STATE_GRID_TAG: the
+# state-set digest, then any number of `_grid` collision-widening suffixes.
+# Both are optional, so this also matches the bare tag.
+_PROP_STATE_GRID_SUFFIX_RE = re.compile(r"(?:_[0-9a-f]{8})?(?:_grid)*")
+
+
+def is_prop_state_grid_path(path_value: str | Path, prop_id: str) -> bool:
+    """Whether ``path_value`` is any state grid for ``prop_id``.
+
+    Matches grids for state sets other than the current one, so a re-render
+    after a state was added or removed can drop the superseded stamp instead
+    of leaving a state pointing at two grids.
+
+    The tail is matched exactly, not by prefix: a prop MAY author a state id
+    that merely *starts* with ``state_grid`` (``state_grid_open`` on a prop
+    that is literally a window grid), and treating that state's own variant as
+    a stale grid would silently drop a legitimate per-state reference on every
+    regeneration.
+    """
+    text = normalize_media_path_text(path_value)
+    if not text.startswith("props/variants/"):
+        return False
+    prefix = f"{prop_id}_{PROP_STATE_GRID_TAG}"
+    stem = Path(text).stem
+    if not stem.startswith(prefix):
+        return False
+    return _PROP_STATE_GRID_SUFFIX_RE.fullmatch(stem[len(prefix):]) is not None
 
 
 def frame_image_path(frame_id: str, suffix: str = ".png") -> str:
