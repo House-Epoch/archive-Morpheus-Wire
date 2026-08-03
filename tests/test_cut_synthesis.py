@@ -9,7 +9,13 @@ ones the scene and beat agents would have written.
 import unittest
 
 from storyatom.graph.adherence import scope_adherence
-from storyatom.graph.cut import chronology_flags, chronology_profile, synthesise_containers
+from storyatom.graph.cut import (
+    chronology_flags,
+    chronology_profile,
+    dedupe_shots,
+    order_movements,
+    synthesise_containers,
+)
 from storyatom.policy import resolve_policy
 
 
@@ -259,6 +265,122 @@ class CutSynthesisTests(unittest.TestCase):
         self.assertNotIn("scenes", plan)
         self.assertNotIn("beats", plan)
         self.assertEqual(plan.index("cut"), plan.index("frames") - 1)
+
+
+class RevisionTests(unittest.TestCase):
+    """The cut gets a second pass, as the scene phase it replaces does.
+
+    It is a revision rather than a continuation: scenes continue because there
+    is always more source to cover, but a cut is a selection, so "give me more"
+    has nothing to point at and the agent pads. Live proof — the first attempt
+    at a continuation returned the whole escalation again in reworded form and
+    hit the shot band by duplication.
+    """
+
+    def test_a_reworded_restatement_is_dropped(self):
+        """Different strings, one shot. This is verbatim from a live run."""
+        cut = {
+            "movements": [
+                {
+                    "movement": "escalation",
+                    "title": "Under the third piling",
+                    "shots": [
+                        shot("Lila's hand turns the corroded brass handle; the blue door swings inward without resistance."),
+                        shot("Lila's hand turns the corroded brass handle; the door swings inward on dry stone."),
+                    ],
+                }
+            ]
+        }
+        deduped, dropped = dedupe_shots(cut)
+        self.assertEqual(dropped, 1)
+        self.assertEqual(len(deduped["movements"][0]["shots"]), 1)
+
+    def test_distinct_images_survive(self):
+        cut = {
+            "movements": [
+                {
+                    "movement": "escalation",
+                    "title": "Under the third piling",
+                    "shots": [
+                        shot("A boy rolls under a wheel truck, gravel spraying from his shoulders."),
+                        shot("The couplings snap taut down the whole line, one after another."),
+                    ],
+                }
+            ]
+        }
+        deduped, dropped = dedupe_shots(cut)
+        self.assertEqual(dropped, 0)
+        self.assertEqual(len(deduped["movements"][0]["shots"]), 2)
+
+    def test_duplication_is_caught_across_movements(self):
+        """The live padding restated the hook inside a later movement."""
+        cut = {
+            "movements": [
+                {
+                    "movement": "hook",
+                    "title": "Needle spinning under rain",
+                    "shots": [shot("A brass compass lies open on a rain-streaked windowsill, its needle spinning in tight circles.")],
+                },
+                {
+                    "movement": "promise",
+                    "title": "Three names on a tide chart",
+                    "shots": [shot("A brass compass lies open on a rain-streaked windowsill, its needle spinning wildly.")],
+                },
+            ]
+        }
+        deduped, dropped = dedupe_shots(cut)
+        self.assertEqual(dropped, 1)
+        self.assertEqual(len(deduped["movements"]), 1)
+
+    def test_a_movement_emptied_by_dedup_is_removed(self):
+        cut = {
+            "movements": [
+                {"movement": "hook", "title": "A red sky", "shots": [shot("A red sky over the water.")]},
+                {"movement": "button", "title": "A red sky again", "shots": [shot("A red sky over the water.")]},
+            ]
+        }
+        deduped, _ = dedupe_shots(cut)
+        self.assertEqual([m["title"] for m in deduped["movements"]], ["A red sky"])
+
+    def test_dedup_leaves_a_clean_cut_untouched(self):
+        deduped, dropped = dedupe_shots(CUT)
+        self.assertEqual(dropped, 0)
+        self.assertEqual(
+            [len(m["shots"]) for m in deduped["movements"]],
+            [len(m["shots"]) for m in CUT["movements"]],
+        )
+
+    def test_continuation_shots_do_not_end_up_after_the_button(self):
+        """The act shape is the form — a late escalation still precedes the button."""
+        movements = [
+            {"movement": "hook", "title": "A red sky", "shots": [shot("a")]},
+            {"movement": "button", "title": "An empty rail", "shots": [shot("z")]},
+            {"movement": "escalation", "title": "The water", "shots": [shot("m")]},
+        ]
+        self.assertEqual(
+            [m["movement"] for m in order_movements(movements)],
+            ["hook", "escalation", "button"],
+        )
+
+    def test_ordering_is_stable_within_a_movement(self):
+        movements = [
+            {"movement": "escalation", "title": "One", "shots": [shot("a")]},
+            {"movement": "escalation", "title": "Two", "shots": [shot("b")]},
+            {"movement": "hook", "title": "Three", "shots": [shot("c")]},
+        ]
+        self.assertEqual(
+            [m["title"] for m in order_movements(movements)], ["Three", "One", "Two"]
+        )
+
+    def test_an_off_shape_movement_stays_where_it_arrived(self):
+        movements = [
+            {"movement": "hook", "title": "One", "shots": [shot("a")]},
+            {"movement": "epilogue", "title": "Two", "shots": [shot("b")]},
+            {"movement": "button", "title": "Three", "shots": [shot("c")]},
+        ]
+        self.assertEqual(
+            [m["title"] for m in order_movements(movements)], ["One", "Two", "Three"]
+        )
 
 
 class ChronologyTests(unittest.TestCase):

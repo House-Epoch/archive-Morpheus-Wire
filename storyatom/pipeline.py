@@ -956,40 +956,115 @@ class PipelineOrchestrator:
         from storyatom.graph.slice import thin_cast_states, thin_location_enrichments
 
         location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
-        ctx = (
+        shot_floor, shot_ceiling = policy.shot_band()
+        # The cut stands in for BOTH the scene and beat phases, so it is given
+        # everything either of them receives. Choosing and ordering is a small
+        # job next to decomposing a story, but it is only small when the agent
+        # can see the whole graph — a cut starved of ids invents them, and a cut
+        # starved of geography stages against fixtures that are not there.
+        base_ctx = (
             atmosphere_prompt_block(world=self._atmosphere())
-            + "\n## WHOLE GRAPH — select from any of it, in any order\n"
+            + "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
-                    "logline": story.get("logline"),
-                    "narratives": story.get("narratives"),
-                    "key_events": story.get("key_events"),
+                    "cast_ids": [c.get("id") for c in (world.get("cast") or [])],
+                    "location_ids": location_ids,
+                    "prop_ids": [c.get("id") for c in (world.get("props") or [])],
                     "cast": world.get("cast"),
                     "locations": world.get("locations"),
                     "props": world.get("props"),
                 },
                 ensure_ascii=False,
-            )[:110_000]
-            + "\n\n## CAST AGE / STATE POINTERS (binding — point at these)\n"
-            + json.dumps(thin_cast_states(entities), ensure_ascii=False)[:30_000]
-            + "\n\n## SUB_LOCATION GEOGRAPHY (stage against fixtures these views describe)\n"
+            )[:100_000]
+            # The whole story doc, as the scene phase gets — not a hand-picked
+            # subset. A cut that cannot see the time span or the themes is
+            # choosing images without knowing what the piece is about.
+            + "\n## STORY — select from any of it, in any order\n"
+            + json.dumps(story, ensure_ascii=False)[:80_000]
+            + "\n## CAST AGE / STATE POINTERS (binding — point at these, do not mint)\n"
+            + json.dumps(thin_cast_states(entities), ensure_ascii=False)[:40_000]
+            + "\n## ENRICHMENT KEYS\n"
+            + json.dumps(
+                {k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)},
+                ensure_ascii=False,
+            )
+            # From the beat phase: the cut authors staging, so it needs the same
+            # six-direction geography the beat agent stages against.
+            + "\n## SUB_LOCATION GEOGRAPHY (stage against fixtures these views describe)\n"
             + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
             + self._cut_shape_brief(policy, len(story.get("key_events") or []))
         )
-        data = await self.agents.run_json(
-            role="CUT",
-            provider="xai",
-            role_prompt_file="cut_agent.md",
-            source_grid=grid_text,
-            context_block=ctx,
-            freedom=freedom,
-            scope=scope,
-            max_tokens=self.TOK_CUT,
-            images=images or None,
-            policy=policy,
-            phase_dir_rel=P.PHASE_DIRS["cut"],
-            schema_example="cut_graph_example.json",
+        extra = (
+            policy.scope.segmentation_directive
+            + " "
+            + policy.scope.dialogue_directive
+            + " Entities: cast_age_state + prop_state pointers, main_location_id and a "
+            "sub_location the location's directional views actually describe. "
+            "Use excerpt tokens (sn:L1-L20, dg:L12) or coordinate objects on a shot where the "
+            "source carries the image, so the cut stays traceable to the manuscript."
         )
+
+        # The scene phase gets continuation passes to reach its floor, and
+        # without one the cut had a single attempt and landed under the shot
+        # floor on every live run.
+        #
+        # But a cut cannot be *continued* the way scenes can. Scenes continue
+        # because there is always more source left to cover; a cut is a
+        # selection, so "give me more" has nothing to point at and the agent
+        # pads — the first attempt at this returned the whole escalation a
+        # second time in reworded form and hit the band by duplication.
+        #
+        # So the second pass is a revision, not a continuation: it sees its own
+        # cut and returns a replacement. Nothing accumulates, so nothing can
+        # accumulate twice.
+        from storyatom.graph.cut import dedupe_shots, order_movements
+
+        data: dict[str, Any] = {"movements": [], "assumptions": []}
+        for pass_i in range(max(1, policy.scene_passes())):
+            shots = sum(
+                len(m.get("shots") or []) for m in data["movements"] if isinstance(m, dict)
+            )
+            if pass_i and shots >= shot_floor:
+                break
+            ctx = base_ctx
+            if pass_i:
+                ctx += (
+                    f"\n## YOUR OWN CUT, RETURNED TO YOU — {shots} shots against a floor of "
+                    f"{shot_floor}\n"
+                    + json.dumps(data, ensure_ascii=False)[:60_000]
+                    + f"\n\nREVISION pass {pass_i}. This cut is thin: {shots} shots where the form "
+                    f"needs {shot_floor}–{shot_ceiling}. Return the **complete cut again**, not a "
+                    "list of additions — this response replaces the one above.\n"
+                    "Keep what works and deepen the rest. Deepening means **new images of moments "
+                    "you have shown only once** — the detail before the wide, the hand before the "
+                    "face, the object as it fails. It does **not** mean restating a shot in "
+                    "different words: two shots of the same thing are one shot and one wasted, and "
+                    "a near-duplicate is dropped before the count is taken, so padding cannot "
+                    "reach the floor.\n"
+                    "Spend the new shots in the escalation, where a trailer spends them. The "
+                    "button stays one image.\n"
+                )
+            data = await self.agents.run_json(
+                role="CUT" if not pass_i else f"CUT:revise_{pass_i}",
+                provider="xai",
+                role_prompt_file="cut_agent.md",
+                source_grid=grid_text,
+                context_block=ctx,
+                freedom=freedom,
+                scope=scope,
+                max_tokens=self.TOK_CUT,
+                images=images or None if pass_i == 0 else None,
+                policy=policy,
+                phase_dir_rel=P.PHASE_DIRS["cut"],
+                schema_example="cut_graph_example.json",
+                extra_role_prompt=extra,
+            )
+            data, dropped = dedupe_shots(data)
+            if dropped:
+                log.info("CUT dropped %s shot(s) that restated another", dropped)
+            if not (data.get("movements") or []):
+                break
+        data["movements"] = order_movements(data.get("movements") or [])
 
         from storyatom.graph.cut import synthesise_containers
 

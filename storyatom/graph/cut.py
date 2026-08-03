@@ -248,6 +248,105 @@ def _group_shots(shots: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return groups
 
 
+def order_movements(movements: list[Any]) -> list[dict[str, Any]]:
+    """Put the movements back into act-shape order after a merge.
+
+    The cut's *shot* order is authorial and untouched here. The *movement*
+    sequence is not: hook → promise → escalation → button is the form, stated as
+    a binding rule, so a continuation pass that returns escalation shots must not
+    leave them sitting after the button. Sorting is stable, so order inside a
+    movement — and between two runs of the same movement — is preserved exactly
+    as authored. A movement name off the act shape keeps the rank of whatever
+    preceded it, so it stays where it arrived instead of being flung to one end.
+    """
+    ranked: list[tuple[int, int, dict[str, Any]]] = []
+    last = 0
+    for index, movement in enumerate(movements):
+        if not isinstance(movement, dict):
+            continue
+        name = _clean(movement.get("movement")).lower()
+        if name in MOVEMENT_ORDER:
+            last = MOVEMENT_ORDER.index(name)
+        ranked.append((last, index, movement))
+    ranked.sort(key=lambda row: (row[0], row[1]))
+    return [movement for _, _, movement in ranked]
+
+
+_IMAGE_STOPWORDS = frozenset(
+    (
+        "a", "an", "and", "as", "at", "away", "behind", "beneath", "between", "but", "by",
+        "down", "for", "from", "her", "his", "in", "into", "is", "it", "its", "of", "off",
+        "on", "onto", "one", "out", "over", "the", "their", "then", "through", "to",
+        "under", "up", "while", "with",
+    )
+)
+
+
+def _image_key(image: str) -> frozenset[str]:
+    words = "".join(c if c.isalnum() else " " for c in image.lower()).split()
+    return frozenset(w for w in words if w not in _IMAGE_STOPWORDS and len(w) > 2)
+
+
+# How much two images may share before they are one image. Two shots drawn from
+# the *same* key event are already describing one moment, so a much weaker
+# overlap is enough to call them a restatement — while two shots from different
+# parts of the story have to look almost identical before we merge them.
+_ALIKE_ACROSS_EVENTS = 0.45
+_ALIKE_WITHIN_EVENT = 0.28
+
+
+def _too_alike(a: frozenset[str], b: frozenset[str], threshold: float) -> bool:
+    """Two images that share most of their content words are one image.
+
+    Exact-match dedup is not enough. A revision asked to deepen a cut will
+    happily hand back "the door swings inward without resistance" beside "the
+    door swings inward on dry stone" — different strings, one shot. Left in,
+    they satisfy the shot band by padding, which is exactly what the band exists
+    to prevent.
+    """
+    if not a or not b:
+        return False
+    return len(a & b) / len(a | b) >= threshold
+
+
+def dedupe_shots(cut: dict[str, Any]) -> tuple[dict[str, Any], int]:
+    """Drop shots that restate one already in the cut. Returns `(cut, dropped)`."""
+    kept: list[tuple[frozenset[str], str]] = []
+    dropped = 0
+    movements: list[dict[str, Any]] = []
+    for movement in cut.get("movements") or []:
+        if not isinstance(movement, dict):
+            continue
+        shots: list[dict[str, Any]] = []
+        for shot in movement.get("shots") or []:
+            if not isinstance(shot, dict):
+                continue
+            key = _image_key(_clean(shot.get("image")))
+            source = _clean(shot.get("source_event_id"))
+            if key and any(
+                _too_alike(
+                    key,
+                    seen,
+                    _ALIKE_WITHIN_EVENT
+                    if source and source == seen_source
+                    else _ALIKE_ACROSS_EVENTS,
+                )
+                for seen, seen_source in kept
+            ):
+                dropped += 1
+                continue
+            kept.append((key, source))
+            shots.append(shot)
+        if not shots:
+            continue
+        trimmed = dict(movement)
+        trimmed["shots"] = shots
+        movements.append(trimmed)
+    out = dict(cut)
+    out["movements"] = movements
+    return out, dropped
+
+
 def chronology_profile(
     source_ids: list[str],
     story_order: list[str],
