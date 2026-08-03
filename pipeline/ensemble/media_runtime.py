@@ -24,6 +24,7 @@ from media.paths import (
     cast_composite_path,
     cast_state_variant_rel,
     is_cast_state_reference_path,
+    is_prop_state_grid_path,
     location_primary_path,
     prop_image_path,
     prop_state_grid_path,
@@ -923,9 +924,10 @@ class EnsembleMediaRuntime:
                 changed = True
             # The all-states grid is the canonical state reference; legacy
             # per-state variants still heal so pre-grid projects keep theirs.
+            state_ids = [str(getattr(item, "state_id", "") or "") for item in states]
             grid_rels = [
-                prop_state_grid_path(prop_id),
-                prop_state_grid_path(prop_id, ".jpg"),
+                prop_state_grid_path(prop_id, state_ids),
+                prop_state_grid_path(prop_id, state_ids, ".jpg"),
             ]
             for state in states[1:]:
                 for rel in grid_rels:
@@ -936,9 +938,14 @@ class EnsembleMediaRuntime:
                 state_id = str(getattr(state, "state_id", "") or "").strip()
                 if not state_id:
                     continue
+                # RAW state_id, not prop_variant_path: legacy renders and
+                # per-state uploads (web/workspace_graph_v5) both write the
+                # unsanitized id, so a state whose id carries uppercase,
+                # spaces, or punctuation would not be found through the
+                # lowercasing helper.
                 for rel in (
-                    prop_variant_path(prop_id, state_id),
-                    prop_variant_path(prop_id, state_id, ".jpg"),
+                    f"props/variants/{prop_id}_{state_id}.png",
+                    f"props/variants/{prop_id}_{state_id}.jpg",
                 ):
                     if self._media_file_ready(rel) and self._append_reference_artifact(state, rel):
                         changed = True
@@ -2530,7 +2537,10 @@ class EnsembleMediaRuntime:
             return
         media_style, style = self._style()
         base = self.project_dir / prop_image_path(prop.prop_id)
-        grid_rel = prop_state_grid_path(prop.prop_id)
+        grid_rel = prop_state_grid_path(
+            prop.prop_id,
+            [str(getattr(item, "state_id", "") or "") for item in states],
+        )
         grid = self.project_dir / grid_rel
         item_id = f"{prop.prop_id}:states"
         if progress:
@@ -2570,8 +2580,16 @@ class EnsembleMediaRuntime:
         else:
             report.skipped.append(grid_rel)
         for state in states[1:]:
-            if grid_rel not in state.reference_artifact_ids:
-                state.reference_artifact_ids.append(grid_rel)
+            # Drop grids drawn for a superseded state set before stamping the
+            # current one, so an edited prop's states never carry two grids.
+            kept = [
+                rel
+                for rel in list(getattr(state, "reference_artifact_ids", None) or [])
+                if rel == grid_rel or not is_prop_state_grid_path(rel, prop.prop_id)
+            ]
+            if grid_rel not in kept:
+                kept.append(grid_rel)
+            state.reference_artifact_ids = kept
         prop_name = (
             str(getattr(prop, "name", "") or prop.prop_id).strip() or prop.prop_id
         )
@@ -3481,14 +3499,32 @@ class EnsembleMediaRuntime:
                     # A legacy per-state variant still wins when one is on
                     # disk, so projects rendered before the grid keep the
                     # tighter single-state reference they already paid for.
-                    legacy_rel = prop_variant_path(entity_id, state_id)
-                    grid_rel = prop_state_grid_path(entity_id)
-                    if (self.project_dir / legacy_rel).is_file():
-                        rel = legacy_rel
-                    elif (self.project_dir / grid_rel).is_file():
-                        rel = grid_rel
-                    else:
-                        rel = legacy_rel
+                    # Legacy/upload paths carry the RAW state_id (see
+                    # web/workspace_graph_v5), so probe that before the
+                    # sanitized helper — otherwise a state id with uppercase,
+                    # spaces, or punctuation misses its own uploaded image.
+                    legacy_candidates = [
+                        f"props/variants/{entity_id}_{state_id}.png",
+                        prop_variant_path(entity_id, state_id),
+                    ]
+                    grid_rel = prop_state_grid_path(
+                        entity_id,
+                        [str(getattr(item, "state_id", "") or "") for item in prop.states],
+                    )
+                    rel = next(
+                        (
+                            candidate
+                            for candidate in legacy_candidates
+                            if (self.project_dir / candidate).is_file()
+                        ),
+                        "",
+                    )
+                    if not rel:
+                        rel = (
+                            grid_rel
+                            if (self.project_dir / grid_rel).is_file()
+                            else legacy_candidates[0]
+                        )
                 refs.append(self.project_dir / rel)
 
         # 5. Prior rendered frame (continuity). Opt-in only: canonical current

@@ -246,7 +246,8 @@ def _patch_direct_graph_asset(
                     if changed
                     else f"already_direct_prop:{prop_id}"
                 )
-            if logical_path == prop_state_grid_path(prop_id):
+            state_ids = [str(state.get("state_id") or "") for state in states]
+            if logical_path == prop_state_grid_path(prop_id, state_ids):
                 # One grid covers every state, so it stamps onto all of them.
                 changed = False
                 for state in states[1:]:

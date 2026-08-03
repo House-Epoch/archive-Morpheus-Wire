@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 from PIL import Image, ImageDraw
 
+from media.paths import prop_state_grid_path
 from pipeline.ensemble.media_runtime import EnsembleMediaRuntime, run_render_operation
 from pipeline.ensemble.runner import EnsemblePipeline
 from pipeline.graph.v5.models import (
@@ -257,14 +258,14 @@ def test_reference_render_parallelizes_independent_dependency_branches(
     )
     # Prop states render as ONE grid covering every state, conditioned on the
     # base hero — never one render per state.
-    assert _before(
-        ("finish", "image:prop_lantern"),
-        ("start", "image:prop_lantern_state_grid"),
-    )
+    grid_label = "image:" + Path(
+        prop_state_grid_path(prop.prop_id, [state.state_id for state in prop.states])
+    ).stem
+    assert _before(("finish", "image:prop_lantern"), ("start", grid_label))
     assert [
         label for kind, label in events
         if kind == "start" and label.startswith("image:prop_lantern_state")
-    ] == ["image:prop_lantern_state_grid"]
+    ] == [grid_label]
     assert _before(
         ("finish", "image:loc_observatory"),
         ("start", "location:subloc_dome"),
@@ -527,13 +528,15 @@ def test_prop_states_render_one_grid_bound_to_every_state(tmp_path: Path) -> Non
     report = asyncio.run(runtime.render_references())
 
     assert not report.failures
-    grid_rel = "props/variants/prop_lantern_state_grid.png"
+    grid_rel = prop_state_grid_path(
+        prop.prop_id, [state.state_id for state in prop.states]
+    )
     assert (pipeline.project_dir / grid_rel).is_file()
     # No per-state renders survive: one grid covers every state.
     variants = sorted(
         path.name for path in (pipeline.project_dir / "props" / "variants").glob("*.png")
     )
-    assert variants == ["prop_lantern_state_grid.png"]
+    assert variants == [Path(grid_rel).name]
 
     saved = pipeline._graph()
     rendered_prop = next(item for item in saved.props if item.prop_id == prop.prop_id)
@@ -546,6 +549,88 @@ def test_prop_states_render_one_grid_bound_to_every_state(tmp_path: Path) -> Non
     assert "grid of 3 cells" in grid_prompt
     assert "Wick burning." in grid_prompt
     assert "Guttering low." in grid_prompt
+
+
+def test_prop_state_grid_path_tracks_the_state_set_it_depicts() -> None:
+    """The grid path is a function of the states the grid draws.
+
+    Without that, a non-forced render_references() keeps an existing grid and
+    binds it to states it never drew.
+    """
+    from media.paths import prop_variant_path
+
+    base = prop_state_grid_path("prop_a", ["base", "state_lit"])
+    assert base == prop_state_grid_path("prop_a", ["base", "state_lit"])  # stable
+
+    # Adding, removing, and reordering the depicted states each move the path.
+    assert prop_state_grid_path("prop_a", ["base", "state_lit", "state_dim"]) != base
+    assert prop_state_grid_path("prop_a", ["base"]) != base
+    assert prop_state_grid_path("prop_a", ["base", "state_dim", "state_lit"]) != base
+    # The base state is the hero render's, not the grid's — swapping it alone
+    # does not invalidate the grid.
+    assert prop_state_grid_path("prop_a", ["origin", "state_lit"]) == base
+
+    # An authored state may legally be named `state_grid`; its variant path
+    # must not be byte-identical to the grid path.
+    collided = prop_state_grid_path("prop_a", ["base", "state_grid"])
+    assert collided != prop_variant_path("prop_a", "state_grid")
+    assert not any(
+        collided == prop_variant_path("prop_a", state_id)
+        for state_id in ("base", "state_grid")
+    )
+
+
+def test_prop_state_grid_regenerates_when_a_state_is_added(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    prop = graph.props[0].model_copy(
+        update={
+            "states": [
+                EntityState(state_id="base"),
+                EntityState(state_id="state_lit", label="Lit", description="Wick burning."),
+            ]
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [prop]})
+    pipeline._save_graph()
+
+    runtime = _runtime(pipeline)
+    assert not asyncio.run(runtime.render_references()).failures
+    first_rel = prop_state_grid_path(prop.prop_id, ["base", "state_lit"])
+    assert (pipeline.project_dir / first_rel).is_file()
+
+    # Author a third state, then run the ordinary un-forced reference build.
+    graph = pipeline._graph()
+    grown = next(item for item in graph.props if item.prop_id == prop.prop_id)
+    grown = grown.model_copy(
+        update={
+            "states": [
+                *grown.states,
+                EntityState(state_id="state_dim", label="Dim", description="Guttering low."),
+            ]
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [grown]})
+    pipeline._save_graph()
+
+    runtime = _runtime(pipeline)
+    report = asyncio.run(runtime.render_references())
+    assert not report.failures
+
+    second_rel = prop_state_grid_path(
+        prop.prop_id, ["base", "state_lit", "state_dim"]
+    )
+    assert second_rel != first_rel
+    assert second_rel in report.rendered
+    assert (pipeline.project_dir / second_rel).is_file()
+
+    # Every state points at the current grid and none carries the superseded one.
+    saved = next(
+        item for item in pipeline._graph().props if item.prop_id == prop.prop_id
+    )
+    for state in saved.states[1:]:
+        assert second_rel in state.reference_artifact_ids
+        assert first_rel not in state.reference_artifact_ids
 
 
 def test_sublocation_grid_is_graph_owned_and_the_frame_uses_its_facing_cell(
