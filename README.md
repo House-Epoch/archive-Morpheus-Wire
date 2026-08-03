@@ -100,6 +100,32 @@ Frames never author atmosphere, exactly as they never author cast blocking — t
 consecutive shots agree. Location descriptions and directional views stay a **neutral base state**;
 atmosphere overlays the set at frame time rather than being baked into it.
 
+## Pacing
+
+Density says *how much*; pacing says *how it moves*, and the two are independent — a run can sit
+inside every band and still be a flat line. `storyatom/graph/pacing.py` maps `beat.tension.pace`
+onto an ordered slow→fast scale so rhythm is comparable beat to beat, then measures variance and
+trend and judges them against the scope's form.
+
+Each scope declares a `pacing_shape`: accelerating for a trailer, contrast for a short film, page
+rhythm for a comic, a wave for the features.
+
+**Rhythm is a whole-piece property, but beats are generated one scene per call, in parallel.** A
+call that only sees its own scene will run a self-contained arc, and if every scene does that the
+piece comes out flat no matter what the prompt says. `RunPolicy.position_brief(index, total)` maps
+each scene onto its movement of the act shape and states the pace and event density for that
+movement *relative to the rest of the piece* — a trailer's hook holds one image, its escalation
+compresses into montage runs, its button stops dead.
+
+```
+python scripts/judge_scope_fitness.py sandboxes/<project>
+```
+
+Scope adherence asks "is this the right size?". The judge asks "is this the right *kind of thing*?"
+— tone clarity, acceleration, montage, withholding and residue for a trailer; a declared center,
+concentration and contrast for a short. Checks that can only approximate the real property are
+marked `proxy` and reported as evidence rather than verdict.
+
 ## Continuity checks
 
 Deterministic, no LLM. Flags land on `frame.continuity_flags` and roll up into `meta.continuity`.
