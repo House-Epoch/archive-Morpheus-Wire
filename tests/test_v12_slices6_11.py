@@ -73,12 +73,14 @@ class FrameContextSlice7Tests(unittest.TestCase):
         decisions = {"shot_description": "Mara offers the lantern.", "camera": {"view_sector": 0, "shot_scale": "medium"}, "staging": {}, "performance": {}, "pose": {}, "decision_summary": "handoff", "decision_confidence": .9, "sensitivities": [], "prose_entity_ids": ["cast_mara", "prop_lantern"]}
         frame, sensitivity = draft_frame(packet, decisions)
         self.assertNotIn("sensitivities", frame); self.assertEqual(sensitivity["frame_id"], frame["id"])
+        # Technical: writing non-writable fields still hard-fails
         with self.assertRaises(ValueError):
             draft_frame(packet, {**decisions, "event_id": "event_changed"})
-        with self.assertRaises(ValueError):
-            draft_frame(packet, {**decisions, "camera": {"view_sector": 60, "shot_scale": "wide"}})
-        with self.assertRaises(ValueError):
-            draft_frame(packet, {**decisions, "shot_description": "Same as previous."})
+        # Semantic: camera/composition disagreements become AI-review notes, not ValueError
+        framed_sector, _ = draft_frame(packet, {**decisions, "camera": {"view_sector": 60, "shot_scale": "wide"}})
+        self.assertTrue(any(n.get("code") == "CINEMATIC_DISAGREEMENT" for n in framed_sector.get("_ai_review_notes") or []))
+        framed_same, _ = draft_frame(packet, {**decisions, "shot_description": "Same as previous."})
+        self.assertTrue(any("Same-as-previous" in (n.get("message") or "") for n in framed_same.get("_ai_review_notes") or []))
 
 
 class RepSlice8Tests(unittest.TestCase):

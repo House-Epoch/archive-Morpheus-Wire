@@ -306,16 +306,15 @@ def validate_graph_integrity(graph: dict[str, Any], *, phase_owner: str = "packa
 
 
 def require_package_acceptance(findings: Iterable[Finding]) -> dict[str, Any]:
+    """Accept package when no blocking *technical* findings remain.
+
+    Semantic findings populate ai_review but do not reject publication.
+    """
+    from storyatom.v12.package_validation import build_package_review
+
     all_findings = list(findings)
+    review = build_package_review(all_findings)
     hard = hard_findings(all_findings)
-    acceptance = {
-        "schema_version": "1.2",
-        "producer_version": "storyatom-v1.2",
-        "hard_error_count": len(hard),
-        "soft_finding_count": sum(1 for finding in all_findings if not finding.is_hard),
-        "package_allowed": not hard,
-        "finding_ids": [finding.id for finding in all_findings],
-    }
     if hard:
         raise PackageRejected(hard)
-    return acceptance
+    return review

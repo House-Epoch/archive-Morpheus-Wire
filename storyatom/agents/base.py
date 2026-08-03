@@ -315,18 +315,17 @@ class AgentBase:
         max_tokens: int,
     ) -> LlmResult:
         repair_system = (
-            f"You are a wire-envelope repair agent for {role}. "
-            "Return ONLY one top-level JSON object with exactly four keys: "
-            "schema_version (must be the string '1.2'), producer_version, phase, payload. "
-            "Never put schema_version, producer_version, or phase inside payload. "
-            "If payload.dialogue_turns exists: each turn needs schema_version '1.2'; "
-            "speaker_cast_id must never appear in listener_cast_ids; "
-            "do not paraphrase dialogue text. Fix only what the validation error names."
+            f"You are a JSON formatting-repair agent for {role}. "
+            "Return ONLY valid JSON: either a bare phase object, or a wire envelope "
+            "with keys schema_version ('1.2'), producer_version, phase, payload. "
+            "Fix only malformed JSON, a non-object root, or an unusable envelope. "
+            "Do not rewrite dialogue, speakers, listeners, state, scope, camera, or "
+            "other creative content. Preserve all unknown fields."
         )
         repair_user = (
-            f"Parse/validation error (fix only the cited paths):\n{error}\n\n"
+            f"Transport/format error (fix structure only):\n{error}\n\n"
             f"Broken content (may be truncated):\n{bad_content[:60000]}\n\n"
-            "Return corrected wire envelope JSON only."
+            "Return corrected JSON only."
         )
         return await client.chat_json(
             repair_system,

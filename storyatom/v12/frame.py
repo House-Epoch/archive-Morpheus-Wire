@@ -24,16 +24,31 @@ def draft_frame(packet: dict[str, Any], decisions: dict[str, Any]) -> tuple[dict
     return frame, sensitivity_packet
 
 
-def validate_frame_agreement(frame: dict[str, Any], packet: dict[str, Any]) -> None:
+def validate_frame_agreement(frame: dict[str, Any], packet: dict[str, Any]) -> list[dict[str, Any]]:
+    """Semantic cinematic agreement — returns AI-review notes, never hard-fails."""
+    notes: list[dict[str, Any]] = []
     camera = frame.get("camera") or {}
-    if camera.get("view_sector") != packet["location_view"].get("view_sector"):
-        raise ValueError("Frame camera sector disagrees with authoritative location view")
-    visible_ids = {row.get("cast_id") for row in (frame.get("visible") or {}).get("cast", [])} | {row.get("prop_id") for row in (frame.get("visible") or {}).get("props", [])}
+    expected_sector = packet.get("location_view", {}).get("view_sector")
+    if expected_sector is not None and camera.get("view_sector") != expected_sector:
+        notes.append(
+            {
+                "code": "CINEMATIC_DISAGREEMENT",
+                "message": "Frame camera sector differs from location view (AI review)",
+                "expected": expected_sector,
+                "actual": camera.get("view_sector"),
+            }
+        )
+    visible_ids = {row.get("cast_id") for row in (frame.get("visible") or {}).get("cast", [])} | {
+        row.get("prop_id") for row in (frame.get("visible") or {}).get("props", [])
+    }
     prose_ids = set(frame.get("prose_entity_ids") or [])
-    if visible_ids - {None} != prose_ids:
-        raise ValueError("Visible list and shot prose entity ids disagree")
+    if prose_ids and visible_ids - {None} != prose_ids:
+        notes.append({"code": "CINEMATIC_DISAGREEMENT", "message": "Visible ids vs prose_entity_ids differ (AI review)"})
     if camera.get("shot_scale") in {"extreme_wide", "wide"} and frame.get("performance", {}).get("micro_expression"):
-        raise ValueError("Shot distance/FOV cannot resolve micro-expression detail")
+        notes.append({"code": "CINEMATIC_DISAGREEMENT", "message": "Wide scale with micro_expression (AI review)"})
     if "same as previous" in str(frame.get("shot_description", "")).lower() and not packet.get("reference_asset_ids"):
-        raise ValueError("'Same as previous' requires an actual named reference asset")
+        notes.append({"code": "CINEMATIC_DISAGREEMENT", "message": "Same-as-previous without asset ref (AI review)"})
+    if notes:
+        frame.setdefault("_ai_review_notes", []).extend(notes)
+    return notes
 

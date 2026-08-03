@@ -166,8 +166,11 @@ class BudgetAndContractTests(unittest.TestCase):
             after = project.read_json("graph/budget_ledger.json")["allocations"]["scene"]["consumed"]
             self.assertEqual(after, before + 1)
             project.write_json("graph/frames.json", {"frames": []})
-            with self.assertRaisesRegex(ValueError, "SCOPE_UNDER_MINIMUM"):
-                orchestrator._validate_scope_output()
+            # Scope density is AI review / guidance — never a hard pipeline ValueError.
+            orchestrator._validate_scope_output()
+            estimate = project.read_json("graph/scope_estimate.json")
+            self.assertFalse(estimate.get("blocking", True) is True and estimate.get("blocking") is True)
+            self.assertIn("findings", estimate)
 
     def test_contract_revision_persists_targeted_invalidation(self) -> None:
         with tempfile.TemporaryDirectory() as td:

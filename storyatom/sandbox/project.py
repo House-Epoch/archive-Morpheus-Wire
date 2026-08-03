@@ -162,7 +162,76 @@ class SandboxProject:
                 raise SandboxError(f"Project not found: {project_id}")
         if not str(root).startswith(str(sandbox_root.resolve())):
             raise SandboxError("Sandbox path escape rejected")
-        return cls(root, project_id)
+        proj = cls(root, project_id)
+        proj.ensure_contract_defaults()
+        return proj
+
+    def ensure_contract_defaults(self) -> dict[str, Any]:
+        """Backfill compiled_contract_summary and contract files for legacy sandboxes.
+
+        Must run before any caller indexes status['compiled_contract_summary'].
+        """
+        status: dict[str, Any] = {}
+        if self.exists(P.STATUS):
+            try:
+                status = self.read_json(P.STATUS)
+            except Exception:
+                status = {}
+        summary = status.get("compiled_contract_summary")
+        contract: dict[str, Any] | None = None
+        if self.exists("graph/project_contract.json"):
+            try:
+                contract = self.read_json("graph/project_contract.json")
+            except Exception:
+                contract = None
+        if not isinstance(summary, dict) or not summary:
+            if isinstance(contract, dict):
+                summary = {
+                    "project_mode": contract.get("project_mode") or status.get("project_mode") or "extraction",
+                    "creative_policy": {
+                        "preset": (contract.get("creative_policy") or {}).get("preset")
+                        or status.get("creative_freedom")
+                        or "balanced",
+                        "customized": bool((contract.get("creative_policy") or {}).get("customized")),
+                    },
+                    "scope": {
+                        "narrative_span": (contract.get("scope_contract") or {}).get("narrative_span") or "complete_source",
+                        "deliverable": (contract.get("scope_contract") or {}).get("deliverable")
+                        or status.get("scope")
+                        or "feature_film",
+                        "medium": (contract.get("scope_contract") or {}).get("medium") or "cinematic_storyboard",
+                        "target_length": (contract.get("scope_contract") or {}).get("target_length"),
+                    },
+                    "planning_nodes": ((contract.get("scope_contract") or {}).get("generation_budget") or {}).get("nodes"),
+                    "frame_allocation": ((contract.get("budget_ledger") or {}).get("allocations") or {})
+                    .get("frame", {})
+                    .get("allocated"),
+                    "cost_model": "llm_usage_only",
+                }
+            else:
+                # Minimal defaults so resume never KeyErrors.
+                summary = {
+                    "project_mode": status.get("project_mode") or "extraction",
+                    "creative_policy": {
+                        "preset": status.get("creative_freedom") or "balanced",
+                        "customized": False,
+                    },
+                    "scope": {
+                        "narrative_span": "complete_source",
+                        "deliverable": status.get("scope") or "feature_film",
+                        "medium": "cinematic_storyboard",
+                        "target_length": None,
+                    },
+                    "planning_nodes": None,
+                    "frame_allocation": None,
+                    "cost_model": "llm_usage_only",
+                    "legacy_defaults": True,
+                }
+            status["compiled_contract_summary"] = summary
+            if "project_mode" not in status:
+                status["project_mode"] = summary["project_mode"]
+            self.write_json(P.STATUS, status)
+        return summary
 
     @classmethod
     def list_projects(cls, sandbox_root: Path) -> list[dict[str, Any]]:

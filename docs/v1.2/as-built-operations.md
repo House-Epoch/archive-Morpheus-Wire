@@ -41,3 +41,10 @@ Invalid agent output → fix `agent_prompts/*` and schema examples. Do not silen
 ## Traceability
 
 `docs/v1.2/requirements-traceability.md`
+
+## AI-first authority (post-PR correction)
+
+- **AI owns** semantic interpretation, coverage density, dialogue performance, state meaning, camera/REP/prompt art.
+- **Runtime owns** phase order, IDs, references, persistence, hashes, scheduled-job completion, review-round bounds.
+- Package publication uses `technical_status` + `ai_review`; semantic findings never alone reject packaging.
+- Support roles: scope_planner, scope_reconciler, event_state_inference_agent, scene_cinematography_director, coverage_planner, rep_textual_aggregator, continuity_repair_agent, prompt_projector (materialized under `graph/ai_roles/`).

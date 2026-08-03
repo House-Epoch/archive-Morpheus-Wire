@@ -47,12 +47,18 @@ def _match(frame: dict[str, Any], scene_id: str, beat_id: str, event_id: str) ->
 
 
 def _finding_from_remark(remark: dict[str, Any]) -> Finding:
-    return Finding(
-        severity="error", code=str(remark.get("code") or "PACKAGE_INTEGRITY_ERROR").upper(),
-        phase_owner="package", path=str(remark.get("path") or "$"),
-        affected_ids=tuple(str(v) for k, v in remark.items() if k.endswith("_id") and v),
-        evidence=dict(remark), repair_route="package",
+    from storyatom.v12.findings import make_finding
+
+    code = str(remark.get("code") or "PACKAGE_INTEGRITY_ERROR").upper()
+    if code == "ORPHAN_FRAME" or remark.get("code") == "orphan_frame":
+        code = "ORPHAN_FRAME"
+    return make_finding(
+        code=code,
+        phase_owner="package",
+        path=str(remark.get("path") or "$"),
         message=str(remark.get("message") or "Package integrity error"),
+        evidence=dict(remark),
+        affected_ids=tuple(str(v) for k, v in remark.items() if k.endswith("_id") and v),
     )
 
 
@@ -355,22 +361,41 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
         },
         content_sha256=graph["build_manifest"]["content_sha256"],
     )
+    # Final graph schema is guidance; only blocking technical findings reject.
     registry = SchemaRegistry()
     try:
-        schema_findings = registry.validate(acceptance, "package-acceptance.schema.json", phase_owner="package")
-        schema_findings.extend(registry.validate(graph, "project-graph.schema.json", phase_owner="package"))
+        schema_findings = registry.validate(
+            acceptance, "package-acceptance.schema.json", phase_owner="package", domain="semantic", blocking=False
+        )
+        schema_findings.extend(
+            registry.validate(graph, "project-graph.schema.json", phase_owner="package", domain="semantic", blocking=False)
+        )
         if schema_findings:
-            _reject(project, schema_findings)
-            raise PackageRejected(schema_findings)
-    except Exception as exc:
-        schema_findings = list(getattr(exc, "findings", []))
-        if schema_findings:
-            _reject(project, schema_findings)
-        else:
-            reject_publication(project, [{"severity": "error", "code": "PACKAGE_SCHEMA_FAILURE"}])
+            graph.setdefault("validation_findings", []).extend([f.to_dict() for f in schema_findings])
+            acceptance.setdefault("ai_review", {}).setdefault("findings", []).extend(
+                [f.to_dict() for f in schema_findings if f.domain == "semantic"]
+            )
+        project.write_json(P.PROJECT_GRAPH, graph)
+        project.write_json(P.STORY_ATOM, graph)
+        project.write_json("graph/remarks.json", {"remarks": remarks})
+        project.write_json("graph/package_acceptance.json", acceptance)
+        accept_publication(
+            project,
+            graph["build_manifest"]["content_sha256"],
+            ai_review=acceptance.get("ai_review"),
+        )
+    except OSError as exc:
+        reject_publication(
+            project,
+            [
+                {
+                    "severity": "error",
+                    "code": "PERSISTENCE_FAILURE",
+                    "domain": "technical",
+                    "blocking": True,
+                    "message": str(exc),
+                }
+            ],
+        )
         raise
-    project.write_json(P.PROJECT_GRAPH, graph)
-    project.write_json(P.STORY_ATOM, graph)
-    project.write_json("graph/remarks.json", {"remarks": remarks})
-    accept_publication(project, graph["build_manifest"]["content_sha256"])
     return graph

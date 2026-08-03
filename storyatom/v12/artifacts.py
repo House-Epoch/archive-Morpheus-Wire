@@ -1,100 +1,162 @@
-"""Validation for persisted aggregate phase artifacts (distinct from model payloads)."""
+"""Persisted aggregate phase artifacts — lossless technical boundary only.
+
+Creative fields survive. Full phase schemas are diagnostics for AI review,
+not hard reject reasons for normalized/enriched content.
+"""
 
 from __future__ import annotations
 
 from copy import deepcopy
 from typing import Any
 
-from storyatom.v12.findings import ContractError, Finding
+from storyatom.v12.findings import ContractError, make_finding
 from storyatom.v12.schema_registry import SchemaRegistry
 
-
-META = {"schema_version", "producer_version", "wire_phase", "migration", "canon_hash"}
-ALLOWED = {
-    "world": {"world", "cast", "locations", "props", "factions", "assumptions", "has_more"},
-    "story": {"logline", "time_span", "narratives", "dialogue_turns", "dialogue", "key_events", "assumptions", "has_more"},
-    "entities": {"cast", "locations", "props"},
-    "scenes": {"scenes", "assumptions", "has_more", "target_scenes", "passes"},
-    "beats": {"by_scene"},
-    "frames": {"frames", "coverage_slots", "scene_shot_plans", "rep_states", "prompt_projections"},
+META = {"schema_version", "producer_version", "wire_phase", "migration", "canon_hash", "_wire_review", "_coercion_lineage"}
+# Expected top-level containers — extra keys are *preserved*, not rejected.
+EXPECTED_CONTAINERS = {
+    "world": (),  # flexible world shape
+    "story": (),
+    "entities": ("cast", "locations", "props"),
+    "scenes": ("scenes",),
+    "beats": ("by_scene",),
+    "frames": ("frames",),
 }
 
 
-def _raise(findings: list[Finding]) -> None:
-    if findings:
-        raise ContractError("schema", findings)
-
-
-def _extra_findings(payload: dict[str, Any], kind: str) -> list[Finding]:
-    return [Finding(severity="error", code="ARTIFACT_UNKNOWN_FIELD", phase_owner=kind, path=f"$.{key}", evidence={"field": key, "artifact_kind": kind}, repair_route=kind, message="Field is not allowed in the persisted aggregate artifact") for key in sorted(set(payload) - ALLOWED[kind])]
-
-
 def validate_persisted_artifact(value: dict[str, Any], *, kind: str, registry: SchemaRegistry | None = None) -> dict[str, Any]:
-    if kind not in ALLOWED:
+    """Technical checks only: object, phase identity, aggregate container types."""
+    if kind not in EXPECTED_CONTAINERS:
         raise ValueError(f"Unknown persisted artifact kind {kind!r}")
-    registry = registry or SchemaRegistry()
-    _raise(registry.validate(value, "persisted-artifact.schema.json", phase_owner=kind))
+    if not isinstance(value, dict):
+        raise ContractError(
+            "schema",
+            [
+                make_finding(
+                    code="ARTIFACT_TOP_LEVEL_TYPE",
+                    phase_owner=kind,
+                    path="$",
+                    message="Persisted artifact must be a JSON object",
+                    evidence={"actual_type": type(value).__name__},
+                    domain="technical",
+                    blocking=True,
+                    severity="error",
+                )
+            ],
+        )
     expected_phase = "enrich" if kind == "entities" else kind
-    if value.get("wire_phase") != expected_phase:
-        raise ContractError("schema", [Finding(severity="error", code="ARTIFACT_PHASE_MISMATCH", phase_owner=kind, path="$.wire_phase", evidence={"expected": expected_phase, "actual": value.get("wire_phase")}, repair_route=kind, message="Persisted artifact phase does not match its path")])
-    payload = {key: deepcopy(item) for key, item in value.items() if key not in META}
-    _raise(_extra_findings(payload, kind))
-    if kind in {"world", "story"}:
-        _raise(registry.validate(payload, f"{kind}.schema.json", phase_owner=kind))
-    elif kind == "entities":
-        for group in ("cast", "locations", "props"):
+    wire_phase = value.get("wire_phase")
+    if wire_phase is not None and wire_phase != expected_phase:
+        raise ContractError(
+            "schema",
+            [
+                make_finding(
+                    code="ARTIFACT_PHASE_MISMATCH",
+                    phase_owner=kind,
+                    path="$.wire_phase",
+                    message="Persisted artifact phase does not match its path",
+                    evidence={"expected": expected_phase, "actual": wire_phase},
+                    domain="technical",
+                    blocking=True,
+                    severity="error",
+                )
+            ],
+        )
+    # Lossless: keep everything except we return a working copy for mutation safety
+    payload = deepcopy(value)
+    if kind == "entities":
+        for group in EXPECTED_CONTAINERS["entities"]:
+            if group not in payload:
+                payload[group] = {}
             if not isinstance(payload.get(group), dict):
-                raise ContractError("schema", [Finding(severity="error", code="ARTIFACT_AGGREGATE_SHAPE", phase_owner=kind, path=f"$.{group}", evidence={"actual": type(payload.get(group)).__name__}, repair_route=kind, message="Entity aggregate group must be an id-keyed object")])
-            for node_id, node in payload[group].items():
-                _raise(registry.validate(node, "entity_enrich.schema.json", phase_owner=kind, path_prefix=f"$.{group}.{node_id}"))
-    elif kind == "scenes":
-        raw = {"scenes": payload.get("scenes"), "has_more": bool(payload.get("has_more", False)), "assumptions": payload.get("assumptions") or []}
-        _raise(registry.validate(raw, "scenes.schema.json", phase_owner=kind))
+                raise ContractError(
+                    "schema",
+                    [
+                        make_finding(
+                            code="ARTIFACT_AGGREGATE_SHAPE",
+                            phase_owner=kind,
+                            path=f"$.{group}",
+                            message="Entity aggregate group must be an id-keyed object",
+                            evidence={"actual": type(payload.get(group)).__name__},
+                            domain="technical",
+                            blocking=True,
+                            severity="error",
+                        )
+                    ],
+                )
     elif kind == "beats":
         if not isinstance(payload.get("by_scene"), dict):
-            raise ContractError("schema", [Finding(severity="error", code="ARTIFACT_AGGREGATE_SHAPE", phase_owner=kind, path="$.by_scene", evidence={}, repair_route=kind, message="Beat aggregate must be keyed by scene")])
-        cleaned: dict[str, Any] = {}
-        for scene_id, document in payload["by_scene"].items():
-            document = {key: deepcopy(item) for key, item in document.items() if key not in META | {"normalize_remarks"}}
-            document.setdefault("parent_scene_id", scene_id)
-            document.setdefault("has_more", False)
-            _raise(registry.validate(document, "beats.schema.json", phase_owner=kind, path_prefix=f"$.by_scene.{scene_id}"))
-            cleaned[scene_id] = document
-        payload["by_scene"] = cleaned
+            # Accept raw list under beats for legacy; wrap
+            if isinstance(payload.get("beats"), list):
+                payload["by_scene"] = {"_unassigned": {"beats": payload["beats"], "parent_scene_id": "_unassigned"}}
+            else:
+                raise ContractError(
+                    "schema",
+                    [
+                        make_finding(
+                            code="ARTIFACT_AGGREGATE_SHAPE",
+                            phase_owner=kind,
+                            path="$.by_scene",
+                            message="Beat aggregate must be keyed by scene",
+                            evidence={},
+                            domain="technical",
+                            blocking=True,
+                            severity="error",
+                        )
+                    ],
+                )
+        # Preserve all creative fields on each scene document (including normalize annotations).
     elif kind == "frames":
         if not isinstance(payload.get("frames"), list):
-            raise ContractError("schema", [Finding(severity="error", code="ARTIFACT_AGGREGATE_SHAPE", phase_owner=kind, path="$.frames", evidence={}, repair_route=kind, message="Frame aggregate must contain a list")])
-        for index, frame in enumerate(payload["frames"]):
-            _raise(registry.validate(frame, "frames.schema.json", phase_owner=kind, path_prefix=f"$.frames[{index}]"))
+            raise ContractError(
+                "schema",
+                [
+                    make_finding(
+                        code="ARTIFACT_AGGREGATE_SHAPE",
+                        phase_owner=kind,
+                        path="$.frames",
+                        message="Frame aggregate must contain a list",
+                        evidence={},
+                        domain="technical",
+                        blocking=True,
+                        severity="error",
+                    )
+                ],
+            )
+    elif kind == "scenes":
+        if "scenes" not in payload:
+            payload["scenes"] = []
+        if not isinstance(payload.get("scenes"), list):
+            raise ContractError(
+                "schema",
+                [
+                    make_finding(
+                        code="ARTIFACT_AGGREGATE_SHAPE",
+                        phase_owner=kind,
+                        path="$.scenes",
+                        message="Scenes aggregate must be a list",
+                        evidence={"actual": type(payload.get("scenes")).__name__},
+                        domain="technical",
+                        blocking=True,
+                        severity="error",
+                    )
+                ],
+            )
     return payload
 
 
 def migrate_legacy_persisted_artifact(value: dict[str, Any], *, kind: str, registry: SchemaRegistry | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Validate an unversioned persisted aggregate and record a value-preserving adapter."""
-    if kind not in ALLOWED:
+    """Value-preserving adapter for unversioned aggregates — no content-schema rejection."""
+    if kind not in EXPECTED_CONTAINERS:
         raise ValueError(f"Unknown persisted artifact kind {kind!r}")
-    registry = registry or SchemaRegistry()
-    payload = deepcopy(value)
-    _raise(_extra_findings(payload, kind))
-    legacy_root = registry.schemas_root
-    if kind in {"world", "story", "scenes"}:
-        _raise(registry.validate(payload, str(legacy_root / f"{kind}.schema.json"), phase_owner="migration"))
-    elif kind == "entities":
-        for group in ("cast", "locations", "props"):
-            if not isinstance(payload.get(group), dict):
-                raise ContractError("migration", [Finding(severity="error", code="MIGRATION_AMBIGUOUS_LEGACY_FIELD", phase_owner="migration", path=f"$.{group}", evidence={}, repair_route="enrich", message="Legacy entity aggregate group must be id-keyed")])
-            for node_id, node in payload[group].items():
-                _raise(registry.validate(node, str(legacy_root / "entity_enrich.schema.json"), phase_owner="migration", path_prefix=f"$.{group}.{node_id}"))
-    elif kind == "beats":
-        if not isinstance(payload.get("by_scene"), dict):
-            raise ContractError("migration", [Finding(severity="error", code="MIGRATION_AMBIGUOUS_LEGACY_FIELD", phase_owner="migration", path="$.by_scene", evidence={}, repair_route="beats", message="Legacy beat aggregate must be scene-keyed")])
-        for scene_id, document in payload["by_scene"].items():
-            _raise(registry.validate(document, str(legacy_root / "beats.schema.json"), phase_owner="migration", path_prefix=f"$.by_scene.{scene_id}"))
-    elif kind == "frames":
-        if not isinstance(payload.get("frames"), list):
-            raise ContractError("migration", [Finding(severity="error", code="MIGRATION_AMBIGUOUS_LEGACY_FIELD", phase_owner="migration", path="$.frames", evidence={}, repair_route="frames", message="Legacy frame aggregate must contain a list")])
-        for index, frame in enumerate(payload["frames"]):
-            _raise(registry.validate(frame, str(legacy_root / "frames.schema.json"), phase_owner="migration", path_prefix=f"$.frames[{index}]"))
-    report = {"schema_version": "1.2", "producer_version": "storyatom-v1.2", "source_format": "unversioned-persisted-aggregate", "target_format": "storyatom.project_graph/v1.2", "artifact_kind": kind, "status": "migrated", "findings": []}
-    _raise(registry.validate(report, "migration-report.schema.json", phase_owner="migration"))
+    payload = validate_persisted_artifact(value if isinstance(value, dict) else {}, kind=kind, registry=registry)
+    report = {
+        "schema_version": "1.2",
+        "producer_version": "storyatom-v1.2",
+        "source_format": "unversioned-persisted-aggregate",
+        "target_format": "storyatom.project_graph/v1.2",
+        "artifact_kind": kind,
+        "status": "migrated",
+        "findings": [],
+    }
     return payload, report

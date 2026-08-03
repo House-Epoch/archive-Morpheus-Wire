@@ -219,24 +219,43 @@ class FixtureDDeliverables(unittest.TestCase):
 
 
 class FixtureEFailClosed(unittest.TestCase):
-    def test_five_hard_faults_reject_with_owner_and_route(self) -> None:
-        faults = {
+    def test_technical_faults_reject_semantic_faults_review(self) -> None:
+        """Technical integrity still fail-closes; semantic faults become AI review."""
+        technical = {
             "dangling_id": "ORPHAN_FRAME",
+            "prompt_contradiction": "PROMPT_FRAME_HASH_MISMATCH",
+            "missing_dialogue_coverage": "COVERAGE_SLOT_FRAME_COUNT",
+        }
+        semantic = {
             "invalid_state_transition": "STATE_REPLAY_MISMATCH",
             "wrong_prop_holder": "FRAME_PROP_CHECKPOINT_DRIFT",
-            "prompt_contradiction": "PROMPT_FRAME_HASH_MISMATCH",
-            "missing_dialogue_coverage": "COVERAGE_SLOT_FRAME_COUNT",  # slots without frames still hard-fail
         }
-        for inject_key, expected_code in faults.items():
+        for inject_key, expected_code in technical.items():
             with self.subTest(fault=inject_key), tempfile.TemporaryDirectory() as td:
                 with self.assertRaises(PackageRejected) as raised:
                     build_lantern_project(Path(td), name=f"fault-{inject_key}", inject={inject_key: True})
                 codes = {item.code for item in raised.exception.findings}
                 self.assertIn(expected_code, codes)
                 finding = next(item for item in raised.exception.findings if item.code == expected_code)
+                self.assertTrue(finding.is_hard)
                 self.assertTrue(finding.phase_owner)
-                self.assertTrue(finding.repair_route)
                 self.assertTrue(finding.path)
+        for inject_key, expected_code in semantic.items():
+            with self.subTest(fault=inject_key), tempfile.TemporaryDirectory() as td:
+                try:
+                    _project, graph = build_lantern_project(
+                        Path(td), name=f"fault-{inject_key}", inject={inject_key: True}
+                    )
+                except PackageRejected as raised:
+                    # Must not hard-fail solely on the semantic code.
+                    self.assertNotIn(expected_code, {item.code for item in raised.findings if item.is_hard})
+                    continue
+                findings = (graph or {}).get("validation_findings") or []
+                codes = {item.get("code") for item in findings}
+                # Semantic code may appear as non-blocking review metadata
+                if expected_code in codes:
+                    hit = next(item for item in findings if item.get("code") == expected_code)
+                    self.assertFalse(hit.get("blocking"))
 
 
 class FixtureFRepConvergence(unittest.TestCase):

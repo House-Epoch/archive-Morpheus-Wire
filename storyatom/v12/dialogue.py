@@ -181,13 +181,36 @@ def validate_source_exactness(turns: list[dict[str, Any]], source_text: str, *, 
 
 
 def frame_dialogue_binding(turn: dict[str, Any] | None, role: str, phase: str) -> dict[str, Any]:
-    if role not in {"speaker", "listener", "shared", "none"} or phase not in {"anticipation", "speaking", "interruption", "response", "aftermath"}:
-        raise ValueError("Invalid frame dialogue binding")
+    """Bind frame dialogue references. Missing turn is AI-review material, not a hard fail."""
+    if role not in {"speaker", "listener", "shared", "none"}:
+        role = "none"
+    if phase not in {"anticipation", "speaking", "interruption", "response", "aftermath"}:
+        phase = "aftermath"
     if role == "none":
-        return {"dialogue_turn_id": None, "dialogue_role": role, "dialogue_phase": phase, "speaker_cast_id": None, "listener_cast_ids": []}
+        return {
+            "dialogue_turn_id": None,
+            "dialogue_role": role,
+            "dialogue_phase": phase,
+            "speaker_cast_id": None,
+            "listener_cast_ids": [],
+        }
     if not turn:
-        raise ValueError("Dialogue role requires a canonical turn")
-    return {"dialogue_turn_id": turn["id"], "dialogue_role": role, "dialogue_phase": phase, "speaker_cast_id": turn["speaker_cast_id"], "listener_cast_ids": list(turn["listener_cast_ids"])}
+        # Runtime schedules the slot; AI owns dialogue meaning when the turn is absent.
+        return {
+            "dialogue_turn_id": None,
+            "dialogue_role": role,
+            "dialogue_phase": phase,
+            "speaker_cast_id": None,
+            "listener_cast_ids": [],
+            "_ai_review": "dialogue_role_without_canonical_turn",
+        }
+    return {
+        "dialogue_turn_id": turn["id"],
+        "dialogue_role": role,
+        "dialogue_phase": phase,
+        "speaker_cast_id": turn.get("speaker_cast_id"),
+        "listener_cast_ids": list(turn.get("listener_cast_ids") or []),
+    }
 
 
 def project_dialogue(turn: dict[str, Any], medium: str) -> dict[str, Any]:

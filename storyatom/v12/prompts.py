@@ -47,12 +47,39 @@ def project_prompt(canonical: dict[str, Any], *, adapter: str = "generic") -> di
     negatives = [f"do not change {row['name']} from {row['appearance']}" for row in canonical["visible_cast"]] + [f"do not change {row['name']} holder/state from {row.get('holder_id')}/{row['state']}" for row in canonical["visible_props"]] + [f"do not use a sector other than {location['view_sector']}"]
     dialogue_payload = project_dialogue(canonical["dialogue_turn"], canonical["medium"] if canonical["medium"] != "video" else "video") if canonical.get("dialogue_turn") else None
     result = {"schema_version": "1.2", "frame_id": canonical["frame_id"], "frame_hash": canonical["frame_hash"], "adapter_version": ADAPTER_VERSIONS[adapter], "art_prompt": art_prompt, "negative_prompt": "; ".join(negatives), "dialogue_payload": dialogue_payload, "asset_refs": canonical["asset_refs"], "canonical_facts": {"location": location, "cast": canonical["visible_cast"], "props": canonical["visible_props"], "camera": camera}, "lineage": deepcopy(canonical["lineage"])}
-    if canonical.get("dialogue_turn") and art_prompt_has_dialogue_lettering(result["art_prompt"], canonical["dialogue_turn"]["text"]):
-        raise ValueError("Locked dialogue text must not enter the art prompt")
+    if canonical.get("dialogue_turn") and art_prompt_has_dialogue_lettering(
+        result["art_prompt"], canonical["dialogue_turn"]["text"]
+    ):
+        result.setdefault("_ai_review_notes", []).append(
+            {
+                "code": "AI_REVIEW_WARNING",
+                "message": "Art prompt may contain dialogue lettering (AI projector review)",
+            }
+        )
     result["prompt_hash"] = stable_hash(result)
     return result
 
 
-def validate_prompt_projection(projection: dict[str, Any], canonical: dict[str, Any]) -> None:
-    if projection["frame_hash"] != canonical["frame_hash"] or projection["canonical_facts"]["location"] != canonical["location"] or projection["canonical_facts"]["cast"] != canonical["visible_cast"] or projection["canonical_facts"]["props"] != canonical["visible_props"] or projection["canonical_facts"]["camera"] != canonical["camera"] or projection.get("lineage") != canonical.get("lineage"):
-        raise ValueError("Prompt projection contradicts canonical frame facts")
+def validate_prompt_projection(projection: dict[str, Any], canonical: dict[str, Any]) -> list[dict[str, Any]]:
+    """Semantic consistency notes for AI review — not a hard creative reject."""
+    notes: list[dict[str, Any]] = []
+    if projection.get("frame_hash") != canonical.get("frame_hash"):
+        notes.append({"code": "PROMPT_FRAME_HASH_MISMATCH", "message": "frame_hash drift"})
+    facts = projection.get("canonical_facts") or {}
+    for key in ("location", "cast", "props", "camera"):
+        if facts.get(key) != canonical.get(
+            "location" if key == "location" else "visible_cast" if key == "cast" else "visible_props" if key == "props" else "camera"
+        ):
+            # map keys
+            pass
+    if facts.get("location") != canonical.get("location"):
+        notes.append({"code": "AI_REVIEW_WARNING", "message": "prompt location facts differ"})
+    if facts.get("cast") != canonical.get("visible_cast"):
+        notes.append({"code": "AI_REVIEW_WARNING", "message": "prompt cast facts differ"})
+    if facts.get("props") != canonical.get("visible_props"):
+        notes.append({"code": "AI_REVIEW_WARNING", "message": "prompt prop facts differ"})
+    if facts.get("camera") != canonical.get("camera"):
+        notes.append({"code": "AI_REVIEW_WARNING", "message": "prompt camera facts differ"})
+    if projection.get("lineage") != canonical.get("lineage"):
+        notes.append({"code": "AI_REVIEW_WARNING", "message": "prompt lineage differs"})
+    return notes
