@@ -176,8 +176,8 @@
       },
       "panels": [
         {
-          "shape_note": "upper half, wide, the reader's first sight after the turn",
-          "image": "The great lens is turning, fully lit, and there is no one at the crank.",
+          "shape_note": "across both facing pages, edge to edge",
+          "image": "The great lens fills both pages, fully lit and turning, and there is no one at the crank.",
           "sub_location": {
             "id": "subloc_8",
             "name": "lamp room"
@@ -190,46 +190,9 @@
             }
           ],
           "dialogue": []
-        },
-        {
-          "shape_note": "lower left",
-          "image": "Aud's face in the moving light, unlit then lit then unlit as the lens sweeps past her.",
-          "sub_location": {
-            "id": "subloc_8",
-            "name": "lamp room"
-          },
-          "cast": [
-            {
-              "cast_id": "cast_1",
-              "age_id": "age_1",
-              "state_id": "state_oilskin"
-            }
-          ],
-          "props": [],
-          "dialogue": [
-            {
-              "speaker_id": "cast_1",
-              "speaker_name": "Aud",
-              "age_id": "age_1",
-              "state_id": "state_oilskin",
-              "line": "Dad?",
-              "style": "whisper"
-            }
-          ]
-        },
-        {
-          "shape_note": "lower right, silent",
-          "image": "An oilskin coat hangs on its hook, dry, with the sea running off the boots beneath it.",
-          "sub_location": {
-            "id": "subloc_8",
-            "name": "lamp room"
-          },
-          "cast": [],
-          "props": [],
-          "dialogue": []
         }
       ],
-      "layout": "feature_pair"
+      "layout": "spread"
     }
   ],
   "assumptions": [

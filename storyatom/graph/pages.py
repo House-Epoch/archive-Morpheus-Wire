@@ -35,15 +35,27 @@ from storyatom.graph.layout import FLAT_RUN, _flat_runs, page_side, spread_of
 # impossible to express rather than merely discouraged — and it is how page
 # layout actually works, since artists compose against a grid.
 PAGE_TEMPLATES: dict[str, tuple[str, ...]] = {
+    # One image, two pages. The apex — the reader turns and the whole opening is
+    # a single picture. It consumes a verso and the recto beside it, because that
+    # pair is what the eye sees at once; a "spread" across a fold is not one.
+    "spread": ("spread",),
     "splash": ("splash",),
     "two_stack": ("half", "half"),
     "three_tier": ("wide_tier", "wide_tier", "wide_tier"),
     "feature_pair": ("half", "quarter", "quarter"),
     "four_grid": ("quarter", "quarter", "quarter", "quarter"),
     "feature_row": ("half", "sixth", "sixth", "sixth"),
+    "five_beat": ("half", "sixth", "sixth", "sixth", "sixth"),
     "six_grid": ("sixth",) * 6,
-    "nine_grid": ("ninth",) * 9,
+    "seven_beat": ("half", "fourteenth", "fourteenth", "fourteenth", "fourteenth", "fourteenth", "fourteenth"),
 }
+# Seven panels is the ceiling. Past that a page stops reading as drawn moments
+# and starts reading as a contact sheet — and the pressure to go denser is
+# usually a page count that wants padding, not a scene that wants detail.
+MAX_PANELS = 7
+# Templates that consume more than one page of the issue.
+TEMPLATE_SPAN = {"spread": 2}
+
 DEFAULT_TEMPLATE = "four_grid"
 
 LETTERING_STYLES = ("balloon", "caption", "thought", "whisper", "burst", "off_panel")
@@ -51,6 +63,11 @@ LETTERING_STYLES = ("balloon", "caption", "thought", "whisper", "burst", "off_pa
 
 def _clean(value: Any) -> str:
     return value.strip() if isinstance(value, str) and value.strip() else ""
+
+
+def template_span(page: dict[str, Any]) -> int:
+    """How many pages of the issue this page consumes."""
+    return TEMPLATE_SPAN.get(_clean(page.get("layout")).lower(), 1)
 
 
 def template_slots(page: dict[str, Any]) -> tuple[str, ...] | None:
@@ -129,6 +146,33 @@ def geometry_flags(page: dict[str, Any], number: int) -> list[dict[str, Any]]:
         )
         return flags
 
+    span = TEMPLATE_SPAN.get(name, 1)
+    if span > 1 and number % 2:
+        flags.append(
+            {
+                "code": "page_spread_off_fold",
+                "path": path,
+                "message": (
+                    f"a spread opens on page {number}, a recto — the two pages a reader sees at "
+                    "once are a verso and the recto after it, so a spread must start on an even page"
+                ),
+                "severity": "error",
+            }
+        )
+
+    if len(panels) > MAX_PANELS:
+        flags.append(
+            {
+                "code": "page_overcrowded",
+                "path": path,
+                "message": (
+                    f"{len(panels)} panels on one page — {MAX_PANELS} is the ceiling, past which a "
+                    "page reads as a contact sheet rather than drawn moments"
+                ),
+                "severity": "warning",
+            }
+        )
+
     if len(panels) != len(slots):
         flags.append(
             {
@@ -178,7 +222,9 @@ def synthesise_containers(
     order_in_scene: dict[str, int] = {}
     scene_order: list[str] = []
 
-    for number, page in enumerate(pages, start=1):
+    number = 0
+    for page in pages:
+        number += 1
         remarks.extend(geometry_flags(page, number))
         panels = [p for p in (page.get("panels") or []) if isinstance(p, dict)]
         if not panels:
@@ -198,7 +244,8 @@ def synthesise_containers(
         order = order_in_scene[sid]
 
         beat_id = f"beat_{sid}_{order:03d}"
-        spread = spread_of(number)
+        span = template_span(page)
+        spread = list(spread_of(number) or ()) if span == 1 else [number, number + 1]
         lead = panels[0]
         beat_dialogue = [line for panel in panels for line in _dialogue(panel)]
         for position, line in enumerate(beat_dialogue, start=1):
@@ -266,7 +313,8 @@ def synthesise_containers(
                 "template": _clean(page.get("layout")).lower() or DEFAULT_TEMPLATE,
                 "page": number,
                 "side": page_side(number),
-                "spread": list(spread) if spread else None,
+                "spread": spread or None,
+                "spans": span,
                 "panels": len(panels),
                 "carries_turn": bool(page.get("carries_turn")),
                 "turn_protected": bool(page.get("carries_turn")) and page_side(number) == "verso",
@@ -276,6 +324,7 @@ def synthesise_containers(
         if isinstance(atmosphere, dict) and atmosphere:
             beat["atmosphere"] = atmosphere
         by_scene.setdefault(sid, {"parent_scene_id": sid, "beats": []})["beats"].append(beat)
+        number += span - 1
 
     # Every sequence the scene phase authored survives, in its order, whether or
     # not a page drew it. Emitting only the ones pages referenced would overwrite
@@ -358,23 +407,28 @@ def synthesise_containers(
         frames[:] = [f for f in frames if f["event_id"] in kept_events]
         # Renumber, since dropping pages leaves gaps that would break the
         # recto/verso arithmetic every page-turn decision depends on.
-        for number, beat in enumerate(
-            sorted(
-                (b for v in by_scene.values() for b in v["beats"]),
-                key=lambda x: x["layout"]["page"],
-            ),
-            start=1,
+        renumbered = 0
+        for beat in sorted(
+            (b for v in by_scene.values() for b in v["beats"]),
+            key=lambda x: x["layout"]["page"],
         ):
-            spread = spread_of(number)
+            renumbered += 1
+            span = beat["layout"].get("spans") or 1
+            pair = (
+                list(spread_of(renumbered) or ())
+                if span == 1
+                else [renumbered, renumbered + 1]
+            )
             beat["layout"].update(
                 {
-                    "page": number,
-                    "side": page_side(number),
-                    "spread": list(spread) if spread else None,
+                    "page": renumbered,
+                    "side": page_side(renumbered),
+                    "spread": pair or None,
                     "turn_protected": beat["layout"]["carries_turn"]
-                    and page_side(number) == "verso",
+                    and page_side(renumbered) == "verso",
                 }
             )
+            renumbered += span - 1
 
     # Page rhythm is a property of consecutive pages, which is exactly what one
     # pass over the whole issue can see and a per-scene call could not. A run of

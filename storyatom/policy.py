@@ -238,18 +238,30 @@ class RunPolicy:
         floor = max(1, len(self.scope.act_shape))
         return floor, floor * 2
 
-    def page_band(self) -> tuple[int, int]:
+    def page_band(self, sequences: int = 0) -> tuple[int, int]:
         """Pages the issue runs, for formats with a physical extent.
 
-        Freedom scales this, because a longer book is a real editorial choice —
-        but a comic is still printed in signatures, so the band stays tight
-        around the declared count rather than opening up.
+        The declared count is the format's — 22 pages is what gets printed and
+        bound. But a floor the source cannot fill is a floor that gets padded:
+        live output told a complete story in 13 pages, was held to a floor of 18,
+        and reached it by replaying five pages of its own middle. Every other
+        band here already clamps to what the source supports; this one did not,
+        which made the padding the compliant answer rather than a lapse.
+
+        So the floor is clamped by the story's own size — roughly a page and a
+        half per sequence — while the ceiling stays the format's. A short pitch
+        yields a short issue, and that reads as an honest page count instead of
+        a padded one.
         """
         count = self.scope.page_count
         if not count:
             return 0, 0
-        mid = max(1, int(round(count * self.freedom.density_multiplier)))
-        return max(1, int(round(mid * 0.8))), int(round(mid * 1.5))
+        mid = max(1, round(count * self.freedom.density_multiplier))
+        floor, ceiling = max(1, round(mid * 0.8)), round(mid * 1.5)
+        if sequences > 0:
+            by_source = max(1, round(sequences * 1.5 * self.freedom.density_multiplier))
+            floor = min(floor, by_source)
+        return floor, ceiling
 
     def shot_band(self) -> tuple[int, int]:
         """How many shots a cut carries — the authored density in `cut` mode."""

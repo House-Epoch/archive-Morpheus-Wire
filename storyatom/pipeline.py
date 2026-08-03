@@ -1325,7 +1325,9 @@ class PipelineOrchestrator:
         scenes_doc = self.project.read_json(P.GRAPH_SCENES) if self.project.exists(P.GRAPH_SCENES) else {}
         scenes = scenes_doc.get("scenes") or []
         policy = self.policy(story)
-        page_floor, page_ceiling = policy.page_band()
+        # The floor is clamped by how much story there is; a floor the source cannot
+        # fill is a floor that gets padded.
+        page_floor, page_ceiling = policy.page_band(len(scenes))
 
         from storyatom.graph.slice import thin_cast_states, thin_location_enrichments
 

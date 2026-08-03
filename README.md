@@ -168,16 +168,22 @@ arithmetic constraint, and it did not hold — three live runs returned pages su
 2.00 of a page, the last with the fractions written into the prompt. A page now picks one of eight
 tilings and supplies exactly that many panels:
 
-| `layout` | panels | the page |
-|----------|--------|----------|
-| `splash` | 1 | the whole page — the reveal, the arrival |
-| `two_stack` | 2 | two half-page panels |
-| `three_tier` | 3 | three full-width bands — establish, act, react |
-| `feature_pair` | 3 | a half above two quarters |
-| `four_grid` | 4 | standard storytelling rhythm |
-| `feature_row` | 4 | a half above three sixths |
-| `six_grid` | 6 | rapid exchange, time passing |
-| `nine_grid` | 9 | relentless, or a held moment fragmented |
+| `layout` | panels | pages | the page |
+|----------|--------|-------|----------|
+| `spread` | 1 | **2** | one image across two facing pages — the apex. Opens on a verso |
+| `splash` | 1 | 1 | the whole page — the reveal, the arrival |
+| `two_stack` | 2 | 1 | a moment and its consequence |
+| `three_tier` | 3 | 1 | establish, act, react |
+| `feature_pair` | 3 | 1 | a half above two quarters |
+| `four_grid` | 4 | 1 | the working rhythm |
+| `feature_row` | 4 | 1 | a half above three sixths |
+| `five_beat` | 5 | 1 | pressure building under one image |
+| `six_grid` | 6 | 1 | rapid exchange, time passing |
+| `seven_beat` | 7 | 1 | the densest page in the book |
+
+Seven panels is the ceiling — past that a page reads as a contact sheet. **Fewer panels means more
+importance:** at an apex the count *drops*, six to three to one, so the page gets larger and quieter
+as the moment gets bigger.
 
 Area comes from the template, so a page cannot claim room it does not have. The failure became
 *inexpressible* rather than discouraged, and the next run returned zero geometry remarks.
@@ -193,10 +199,13 @@ until the reader commits). That is the difference between designing a turn and a
 | `sequence_undrawn` | a sequence the scene phase authored that no page draws |
 | `page_rhythm_flat` | 3+ consecutive pages on the same panel count |
 
-**A page floor invites padding**, exactly as a shot floor did for the cut. One run covered every
-sequence across pages 1–13, reached the ending, then restarted at sequence 6 for pages 14–18. A
-sequence runs once, so the replay is dropped and the pages renumbered — the issue runs short, which
-is visible as drift rather than a band satisfied by repetition.
+**A page floor the source cannot fill is a floor that gets padded.** `page_band()` was the only band
+here that never consulted source size: a 52-line pitch was held to an 18-page floor, told a complete
+story in 13 pages, and reached 18 by replaying five pages of its own middle. That was the band
+fighting the source, and padding was the compliant answer rather than a lapse. The floor is now
+clamped by the story's own size — roughly a page and a half per sequence — while the ceiling stays
+the format's. A replayed sequence is still dropped if one appears, and the issue then runs short,
+which reads as an honest page count rather than a padded one.
 
 ## Run policy — freedom and scope drive the pipeline
 

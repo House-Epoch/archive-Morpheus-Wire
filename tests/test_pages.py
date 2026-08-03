@@ -10,7 +10,13 @@ import json
 import unittest
 from pathlib import Path
 
-from storyatom.graph.pages import PAGE_TEMPLATES, geometry_flags, synthesise_containers
+from storyatom.graph.pages import (
+    MAX_PANELS,
+    PAGE_TEMPLATES,
+    TEMPLATE_SPAN,
+    geometry_flags,
+    synthesise_containers,
+)
 
 
 def panel(image="a hand on a rail", **kw):
@@ -20,7 +26,8 @@ def panel(image="a hand on a rail", **kw):
 
 
 def page(number, *panels, scene_id="scene_001", layout=None, **kw):
-    slots = {1: "splash", 2: "two_stack", 3: "three_tier", 4: "four_grid", 6: "six_grid", 9: "nine_grid"}
+    slots = {1: "splash", 2: "two_stack", 3: "three_tier", 4: "four_grid",
+             5: "five_beat", 6: "six_grid", 7: "seven_beat"}
     node = {
         "page": number,
         "layout": layout or slots.get(len(panels), "four_grid"),
@@ -62,8 +69,13 @@ class GeometryTests(unittest.TestCase):
             self.assertEqual(codes(flags), [], name)
 
     def test_too_few_panels_does_not_tile(self):
-        flags = geometry_flags({"layout": "nine_grid", "panels": [panel()] * 4}, 3)
+        flags = geometry_flags({"layout": "seven_beat", "panels": [panel()] * 4}, 3)
         self.assertEqual(codes(flags), ["page_panel_count_mismatch"])
+
+    def test_seven_panels_is_the_ceiling(self):
+        self.assertEqual(max(len(v) for v in PAGE_TEMPLATES.values()), MAX_PANELS)
+        flags = geometry_flags({"layout": "seven_beat", "panels": [panel()] * 8}, 4)
+        self.assertIn("page_overcrowded", codes(flags))
 
     def test_an_unknown_template_is_an_error(self):
         flags = geometry_flags({"layout": "six halves", "panels": [panel()]}, 4)
@@ -314,3 +326,74 @@ class SequenceOrderTests(unittest.TestCase):
             self.issue(["scene_001", "scene_002", "scene_003"]), {}
         )
         self.assertNotIn("page_sequence_replayed", codes(remarks))
+
+
+class SpreadTests(unittest.TestCase):
+    """One image across two facing pages — the apex instrument.
+
+    The two pages a reader sees at once are a verso and the recto after it, so a
+    spread that opens on a recto is two half-pictures with a fold through it.
+    """
+
+    def test_a_spread_consumes_two_pages(self):
+        self.assertEqual(TEMPLATE_SPAN["spread"], 2)
+        _, beats, _, _ = synthesise_containers(
+            {
+                "pages": [
+                    page(1, panel(), layout="splash"),
+                    page(2, panel(), layout="spread"),
+                    page(4, panel(), panel(), panel(), layout="three_tier"),
+                ]
+            },
+            {},
+        )
+        pages = sorted(b["layout"]["page"] for v in beats["by_scene"].values() for b in v["beats"])
+        self.assertEqual(pages, [1, 2, 4])
+
+    def test_a_spread_covers_the_pair_it_opens(self):
+        _, beats, _, _ = synthesise_containers(
+            {"pages": [page(1, panel(), layout="splash"), page(2, panel(), layout="spread")]}, {}
+        )
+        spread = next(
+            b["layout"]
+            for v in beats["by_scene"].values()
+            for b in v["beats"]
+            if b["layout"]["template"] == "spread"
+        )
+        self.assertEqual(spread["spread"], [2, 3])
+        self.assertEqual(spread["spans"], 2)
+
+    def test_a_spread_opening_on_a_recto_is_an_error(self):
+        flags = geometry_flags({"layout": "spread", "panels": [panel()]}, 3)
+        self.assertEqual(codes(flags), ["page_spread_off_fold"])
+        self.assertEqual(flags[0]["severity"], "error")
+
+    def test_a_spread_opening_on_a_verso_is_clean(self):
+        self.assertEqual(codes(geometry_flags({"layout": "spread", "panels": [panel()]}, 4)), [])
+
+
+class PageBandTests(unittest.TestCase):
+    """A floor the source cannot fill is a floor that gets padded.
+
+    Live proof: a 52-line pitch was held to an 18-page floor, told a complete
+    story in 13, and reached 18 by replaying five pages of its own middle.
+    """
+
+    def band(self, sequences):
+        from storyatom.policy import resolve_policy
+
+        return resolve_policy("balanced", "comic").page_band(sequences)
+
+    def test_a_short_story_gets_a_short_floor(self):
+        self.assertLess(self.band(5)[0], self.band(0)[0])
+
+    def test_a_long_story_keeps_the_formats_floor(self):
+        self.assertEqual(self.band(20)[0], self.band(0)[0])
+
+    def test_the_ceiling_is_always_the_formats(self):
+        self.assertEqual(self.band(2)[1], self.band(30)[1])
+
+    def test_formats_without_pages_have_no_band(self):
+        from storyatom.policy import resolve_policy
+
+        self.assertEqual(resolve_policy("balanced", "trailer").page_band(9), (0, 0))
