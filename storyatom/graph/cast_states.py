@@ -30,6 +30,36 @@ _STOPWORDS = frozenset(
 )
 
 
+# Words that describe the *person* rather than the garment. Garment vocabulary
+# is deliberately absent: "wide-leg trousers", "shoulder panels" and "high
+# collar" are cut, not anatomy, and flagging them would train the description
+# out of being specific.
+#
+# `hair` is the common case and the most damaging, because a state already
+# carries `physiological.hair`. Live output put "bare head, silver-streaked hair
+# loose" in a wardrobe slot while the hair field said something else — two
+# sources for one fact, free to contradict.
+_BODY_WORDS = frozenset(
+    (
+        "bosom", "breast", "breasts", "cheek", "cheeks", "cleavage", "complexion",
+        "curves", "eyebrow", "eyebrows", "eyelash", "eyelashes", "eyes", "figure",
+        "freckle", "freckles", "hair", "jawline", "lips", "midriff", "physique",
+        "skin", "thigh", "thighs", "collarbone", "cleavage",
+    )
+)
+# Compound garment words that legitimately contain a body word.
+_GARMENT_COMPOUNDS = ("hairpin", "hairpins", "hairband", "hairnet", "hairclip", "hairgrip")
+
+
+def wardrobe_body_words(text: str) -> list[str]:
+    """Body words in a wardrobe slot, ignoring garments that merely contain one."""
+    lowered = text.lower()
+    for compound in _GARMENT_COMPOUNDS:
+        lowered = lowered.replace(compound, " ")
+    words = "".join(c if c.isalnum() else " " for c in lowered).split()
+    return sorted({w for w in words if w in _BODY_WORDS})
+
+
 def _clean(value: Any) -> str:
     return value.strip() if isinstance(value, str) and value.strip() else ""
 
@@ -85,6 +115,23 @@ def state_flags(cast_enrichment: dict[str, Any]) -> list[dict[str, Any]]:
                         "severity": "warning",
                     }
                 )
+            custom = (state.get("wardrobe") or {}).get("custom") or {}
+            for slot, text in custom.items():
+                found = wardrobe_body_words(_clean(text)) if isinstance(text, str) else []
+                if found:
+                    flags.append(
+                        {
+                            "code": "wardrobe_describes_the_body",
+                            "path": f"{path}/wardrobe.{slot}",
+                            "message": (
+                                f"wardrobe slot {slot!r} describes the person ({', '.join(found)}) "
+                                "rather than the garment — wardrobe is the outfit and how it sits; "
+                                "the body belongs to physiological"
+                            ),
+                            "severity": "warning",
+                        }
+                    )
+
             key = _appearance_key(state)
             twin = next((sid for sid, other in seen if _same_appearance(key, other)), "")
             if twin:

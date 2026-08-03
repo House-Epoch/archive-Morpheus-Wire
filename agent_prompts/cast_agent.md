@@ -60,14 +60,41 @@ draw — a child and an adult do not share a build, a face or a voice — and ea
   - facial: head_shape, jaw, ears, eyes, brow
   - voice: timbre, pitch, delivery
 
+## Wardrobe is the garment, never the person
+
+Each wardrobe slot describes **one thing worn**: what it is, what it is made of, how it is cut, and
+how it sits on the body. Nothing else. The person underneath is already described in
+`physiological` — their hair, face, build and colouring — and saying it twice means two fields free
+to contradict each other.
+
+**Belongs in wardrobe** — the garment and its fit:
+> `"form-fitting red satin qipao with gold crane embroidery, high collar, short capped sleeves"`
+> `"heavy oilskin coat, cut long, hanging open and stiff with salt"`
+> `"wide-leg grey trousers, hem worn through at the heel"`
+
+Cut vocabulary is not anatomy: *high collar*, *wide-leg*, *shoulder panels*, *nipped at the waist*,
+*loose through the chest* all describe the garment's shape, and they make a description specific.
+Keep them.
+
+**Does not belong in wardrobe** — the body, however it is framed:
+> ✗ `"bare head, silver-streaked hair loose"` — hair is `physiological.hair`
+> ✗ `"low collar hinting at collarbone"` — that is the body the garment reveals
+> ✗ `"linen shift over olive skin"` — colouring is `genotype`
+> ✗ `"robe that flatters her slender figure"` — the figure is not the robe
+
+Write what a costumer would put on a rail. If a sentence would still be true with the garment lying
+flat on a table, it belongs in wardrobe; if it needs a body in it, it belongs in `physiological`.
+
 ## Wardrobe absence language
-- If a character has no hat/headwear, write `"headware": "bare head"` or `"no headwear"` — never the bare word `"none"`.
-- Same for other slots: describe what is worn or a concrete absence phrase.
+- If a character wears no hat, write `"headware": "bare head"` or `"no headwear"` — never the bare
+  word `"none"`, and nothing about the hair that head carries.
+- Same for other slots: name what is worn, or give a concrete absence phrase.
 
 ## Completeness
 - Every **declared** age must appear in the output with at least one state.
 - Every state needs both **id** and **name** (name is the human label; id is the machine key).
 - Every state must fully fill wardrobe custom + physiological hair/stature/facial/voice.
+- Wardrobe slots name the garment only. Hair, skin, figure and features live in `physiological` and `genotype`; repeating them in wardrobe is checked and reported.
 - Every state must carry a **cause** naming the story moment that produces it.
 - No two states on one age may describe the same wardrobe. If the clothes are the same, it is the same state.
 - Facial and voice fields are all concrete prose, not stubs.

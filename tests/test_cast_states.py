@@ -132,3 +132,53 @@ class SummaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WardrobeIsTheGarmentTests(unittest.TestCase):
+    """A wardrobe slot describes one thing worn, not the person wearing it.
+
+    The body is already described in `physiological` and `genotype`, so saying
+    it again in wardrobe gives one fact two sources that are free to contradict.
+    Live output had "bare head, silver-streaked hair loose" in a wardrobe slot
+    while the hair field said something else.
+    """
+
+    def flags(self, **slots):
+        node = state("state_a", slots.pop("top", "a plain robe"))
+        node["wardrobe"]["custom"].update(slots)
+        return [f for f in state_flags(cast(node)) if f["code"] == "wardrobe_describes_the_body"]
+
+    def test_hair_in_a_wardrobe_slot_is_flagged(self):
+        found = self.flags(headware="bare head, silver-streaked hair loose")
+        self.assertEqual(len(found), 1)
+        self.assertIn("wardrobe.headware", found[0]["path"])
+
+    def test_the_body_a_garment_reveals_is_flagged(self):
+        self.assertTrue(self.flags(top="crimson silk kimono, low collar hinting at collarbone"))
+
+    def test_colouring_is_flagged(self):
+        self.assertTrue(self.flags(top="a linen shift over olive skin"))
+
+    def test_garment_cut_is_not_anatomy(self):
+        """`wide-leg`, `shoulder panels`, `high collar` make a description specific."""
+        self.assertEqual(
+            self.flags(
+                top="indigo silk robe with gold-threaded shoulder panels and a high collar",
+                bottoms="dark grey wide-leg trousers",
+            ),
+            [],
+        )
+
+    def test_a_hairpin_is_headwear_not_hair(self):
+        self.assertEqual(self.flags(headware="silver hairpins with dangling jade beads"), [])
+
+    def test_a_clean_wardrobe_passes(self):
+        self.assertEqual(
+            self.flags(
+                headware="bare head",
+                top="form-fitting red satin qipao with gold crane embroidery, short capped sleeves",
+                bottoms="matching satin skirt, slit to the knee",
+                footware="bare feet",
+            ),
+            [],
+        )
