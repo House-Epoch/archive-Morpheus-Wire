@@ -60,6 +60,36 @@ draw — a child and an adult do not share a build, a face or a voice — and ea
   - facial: head_shape, jaw, ears, eyes, brow
   - voice: timbre, pitch, delivery
 
+## Permanent features are declared once, not re-decided per state
+
+A state records what a moment **changes**. It is not a fresh description of the character.
+
+These do not change between two moments of one age, so give them the same value on every state of
+that age — or leave them off after the first and they are inherited:
+
+`facial.head_shape` · `facial.jaw` · `facial.ears` · `facial.eyes` · `facial.brow` ·
+`stature.height` · `stature.build` · `voice.timbre` · `voice.pitch` · `hair.length`
+
+These genuinely do change, and are what a state is for:
+
+`hair.style` · `voice.delivery` · everything in `wardrobe`
+
+**The failure is appending the moment to a permanent field.** It reads as a small addition and
+lands as a contradiction:
+
+> ✗ `jaw: "softly squared, clean-shaven"` then `jaw: "softly squared, slightly dropped"`
+> — a dropped jaw is an expression, not a jaw
+> ✗ `build: "slender but sturdy, relaxed"` then `"slender but sturdy, tensed in surprise"`
+> — tension is posture, not build
+> ✗ `eyes: "large dark brown"` then `"large dark brown, bright with hope"`
+> — hope is not an eye
+> ✗ `hair.length: "long, coiled"` then `"long, silver-streaked"`
+> — coiled is a style and silver-streaked is a colour; the field is length
+
+A moment's expression, posture and mood belong to the shot that shows them, and downstream phases
+write those. If a permanent field disagrees between two states, the first value is kept and the
+disagreement is reported.
+
 ## Wardrobe is the garment, never the person
 
 Each wardrobe slot describes **one thing worn**: what it is, what it is made of, how it is cut, and

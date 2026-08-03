@@ -8,7 +8,11 @@ of the piece, and two states carrying one wardrobe are two rows and one drawing.
 
 import unittest
 
-from storyatom.graph.cast_states import state_flags, state_summary
+from storyatom.graph.cast_states import (
+    settle_permanent_features,
+    state_flags,
+    state_summary,
+)
 
 
 def state(sid, top, cause="runs barefoot across the road after buying her freedom", **kw):
@@ -182,3 +186,72 @@ class WardrobeIsTheGarmentTests(unittest.TestCase):
             ),
             [],
         )
+
+
+class PermanentFeatureTests(unittest.TestCase):
+    """A face does not change between two moments of one age.
+
+    Permanent features were re-authored on every state, and the base fact agreed
+    while the moment got appended to it — "softly squared, clean-shaven" became
+    "softly squared, slightly dropped" one state later. A dropped jaw is an
+    expression. Across sixteen live runs this produced 107 disagreements.
+    """
+
+    def cast_with(self, *facials):
+        states = []
+        for i, jaw in enumerate(facials, start=1):
+            node = state(f"state_{i}", f"robe {i}")
+            node["physiological"]["facial"] = {"jaw": jaw} if jaw is not None else {}
+            node["physiological"]["stature"] = {"height": "5'4\"", "build": "slender"}
+            states.append(node)
+        return cast(*states)
+
+    def test_a_drifted_permanent_feature_is_reported_and_settled(self):
+        c = self.cast_with("softly squared, clean-shaven", "softly squared, slightly dropped")
+        remarks = settle_permanent_features(c)
+        self.assertEqual([r["code"] for r in remarks], ["cast_permanent_feature_drifted"])
+        jaws = [s["physiological"]["facial"]["jaw"] for s in c["ages"][0]["states"]]
+        self.assertEqual(jaws, ["softly squared, clean-shaven"] * 2)
+
+    def test_an_omitted_permanent_feature_is_inherited(self):
+        c = self.cast_with("softly squared, clean-shaven", None)
+        self.assertEqual(settle_permanent_features(c), [])
+        self.assertEqual(
+            c["ages"][0]["states"][1]["physiological"]["facial"]["jaw"],
+            "softly squared, clean-shaven",
+        )
+
+    def test_agreeing_states_are_left_alone(self):
+        c = self.cast_with("softly squared", "softly squared")
+        self.assertEqual(settle_permanent_features(c), [])
+
+    def test_what_a_state_legitimately_changes_is_untouched(self):
+        """Hair style and voice delivery are the point of a state."""
+        a = state("state_1", "work shirt", hair="tied back with a cloth cord")
+        b = state("state_2", "evening robe", hair="loose over the shoulders")
+        a["physiological"]["voice"] = {"timbre": "low and warm", "delivery": "measured"}
+        b["physiological"]["voice"] = {"timbre": "low and warm", "delivery": "cracking"}
+        c = cast(a, b)
+        self.assertEqual(settle_permanent_features(c), [])
+        styles = [s["physiological"]["hair"]["style"] for s in c["ages"][0]["states"]]
+        self.assertEqual(styles, ["tied back with a cloth cord", "loose over the shoulders"])
+        self.assertEqual(
+            [s["physiological"]["voice"]["delivery"] for s in c["ages"][0]["states"]],
+            ["measured", "cracking"],
+        )
+
+    def test_features_are_held_per_age_not_across_ages(self):
+        """A child and an adult are different people to draw."""
+        young = state("state_young", "school tunic")
+        young["physiological"]["stature"] = {"height": "4'2\"", "build": "slight"}
+        old = state("state_old", "work coat")
+        old["physiological"]["stature"] = {"height": "5'11\"", "build": "broad"}
+        c = {
+            "cast_id": "cast_x",
+            "ages": [
+                {"age_id": "age_child", "states": [young]},
+                {"age_id": "age_adult", "states": [old]},
+            ],
+        }
+        self.assertEqual(settle_permanent_features(c), [])
+        self.assertEqual(c["ages"][1]["states"][0]["physiological"]["stature"]["height"], "5'11\"")

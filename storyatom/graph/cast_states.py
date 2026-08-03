@@ -182,3 +182,88 @@ def state_summary(cast_enrichments: dict[str, Any]) -> dict[str, Any]:
         "flags": flags,
         "by_code": by_code,
     }
+
+
+# Permanent within one age. A face does not change between a character being at
+# work and being at home; a build does not change with mood. These were being
+# re-authored on every state, and the re-authoring is where the drift came from:
+# the base fact agreed and the moment got appended to it, so "softly squared,
+# clean-shaven" became "softly squared, slightly dropped" one state later. A
+# dropped jaw is an expression, and an expression is not a permanent feature.
+PERMANENT_FIELDS = (
+    ("physiological", "facial", "head_shape"),
+    ("physiological", "facial", "jaw"),
+    ("physiological", "facial", "ears"),
+    ("physiological", "facial", "eyes"),
+    ("physiological", "facial", "brow"),
+    ("physiological", "stature", "height"),
+    ("physiological", "stature", "build"),
+    ("physiological", "voice", "timbre"),
+    ("physiological", "voice", "pitch"),
+    ("physiological", "hair", "length"),
+)
+
+
+def _read(node: Any, path: tuple[str, ...]) -> str:
+    for key in path:
+        node = node.get(key) if isinstance(node, dict) else None
+    return _clean(node)
+
+
+def _write(node: dict[str, Any], path: tuple[str, ...], value: str) -> None:
+    for key in path[:-1]:
+        nxt = node.get(key)
+        if not isinstance(nxt, dict):
+            nxt = {}
+            node[key] = nxt
+        node = nxt
+    node[path[-1]] = value
+
+
+def settle_permanent_features(cast_enrichment: dict[str, Any]) -> list[dict[str, Any]]:
+    """Hold permanent features steady across an age's states, in place.
+
+    The first state that fills a permanent field sets it for the age; later
+    states inherit it, and a later state that says something different has its
+    value replaced and the disagreement reported. What a state legitimately
+    changes — hair *style*, voice *delivery*, wardrobe — is untouched.
+
+    This is the same inherit-by-omission rule atmosphere already follows: state
+    the layer that changes, inherit the rest, and there is only ever one source
+    for a fact.
+    """
+    remarks: list[dict[str, Any]] = []
+    cast_id = _clean(cast_enrichment.get("cast_id")) or "cast_unknown"
+    for age in cast_enrichment.get("ages") or []:
+        if not isinstance(age, dict):
+            continue
+        age_id = _clean(age.get("age_id")) or "age_unknown"
+        baseline: dict[tuple[str, ...], str] = {}
+        for state in age.get("states") or []:
+            if not isinstance(state, dict):
+                continue
+            state_id = _clean(state.get("id")) or "state_unknown"
+            for path in PERMANENT_FIELDS:
+                value = _read(state, path)
+                held = baseline.get(path)
+                if held is None:
+                    if value:
+                        baseline[path] = value
+                    continue
+                if not value:
+                    _write(state, path, held)
+                elif value != held:
+                    remarks.append(
+                        {
+                            "code": "cast_permanent_feature_drifted",
+                            "path": f"{cast_id}/{age_id}/{state_id}/{'.'.join(path[1:])}",
+                            "message": (
+                                f"{'.'.join(path[1:])} reads {value!r} here and {held!r} on an "
+                                "earlier state of the same age — a permanent feature cannot differ "
+                                "between two moments, so the first value is kept"
+                            ),
+                            "severity": "warning",
+                        }
+                    )
+                    _write(state, path, held)
+    return remarks

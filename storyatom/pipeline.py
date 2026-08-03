@@ -584,8 +584,17 @@ class PipelineOrchestrator:
                 # visibly different from the others. Neither is visible in a
                 # count — inventing appearances the story never shows raises the
                 # state total while describing less of the actual piece.
-                from storyatom.graph.cast_states import state_flags
+                from storyatom.graph.cast_states import (
+                    settle_permanent_features,
+                    state_flags,
+                )
 
+                # A face does not change between two moments. Permanent features
+                # were being re-authored on every state and drifting as the
+                # moment got appended to them, so the age's first value is held
+                # and later disagreements are reported rather than shipped.
+                for flag in settle_permanent_features(data):
+                    log.info("CAST_ENRICH %s: %s", flag["code"], flag["path"])
                 for flag in state_flags(data):
                     log.info("CAST_ENRICH %s: %s", flag["code"], flag["path"])
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/cast/{cid}.json", data)
