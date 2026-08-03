@@ -119,5 +119,83 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(reference_block({}, "cast_mei"), "")
 
 
+
+
+class LocationScaffoldSurvivalTests(unittest.TestCase):
+    """A failed sub_location enrich must not erase the location's geography.
+
+    The enrich phase deliberately seeds id/name for every world-declared
+    sub_location so that a failed call still leaves the space on the graph. The
+    normalizer then dropped those seeds as "empty shells with no views", which
+    erased the whole zone — every downstream call was left staging against a
+    location with no inside. Losing the views to a failure is expected; losing
+    the identity of the room is not.
+    """
+
+    WORLD_LOC = {
+        "id": "loc_001",
+        "name": "Lu Xian brothel",
+        "interior": {
+            "sub_locations": [
+                {"id": "subloc_001", "name": "Mei's bedroom"},
+                {"id": "subloc_002", "name": "game room"},
+            ]
+        },
+        "exterior": {"sub_locations": [{"id": "subloc_004", "name": "street entrance"}]},
+    }
+
+    def normalized(self, enriched):
+        from storyatom.graph.normalize import normalize_location_enrichment
+
+        return normalize_location_enrichment(enriched, self.WORLD_LOC)
+
+    def sub_ids(self, zone):
+        return [s["id"] for s in (zone or {}).get("sub_locations") or []]
+
+    def test_every_call_failing_still_leaves_the_rooms_on_the_graph(self):
+        out = self.normalized(
+            {
+                "location_id": "loc_001",
+                "interior": {"sub_locations": [{"id": "subloc_001", "name": "Mei's bedroom"}]},
+                "exterior": None,
+            }
+        )
+        self.assertEqual(self.sub_ids(out["interior"]), ["subloc_001", "subloc_002"])
+        self.assertEqual(self.sub_ids(out["exterior"]), ["subloc_004"])
+
+    def test_the_gap_is_legible_rather_than_silent(self):
+        out = self.normalized({"location_id": "loc_001", "interior": None, "exterior": None})
+        view = out["interior"]["sub_locations"][0]["north_view"]
+        self.assertIn("not detailed", view)
+
+    def test_a_successful_enrich_is_not_overwritten(self):
+        enriched = {
+            "location_id": "loc_001",
+            "interior": {
+                "sub_locations": [
+                    {
+                        "id": "subloc_001",
+                        "name": "Mei's bedroom",
+                        "north_view": "A lacquered screen stands against the north wall.",
+                    }
+                ]
+            },
+            "exterior": None,
+        }
+        out = self.normalized(enriched)
+        self.assertEqual(self.sub_ids(out["interior"]), ["subloc_001"])
+        self.assertIn("lacquered screen", out["interior"]["sub_locations"][0]["north_view"])
+
+    def test_a_zone_the_world_declared_absent_stays_absent(self):
+        from storyatom.graph.normalize import normalize_location_enrichment
+
+        road = {"id": "loc_003", "name": "pressed dirt road", "interior": None,
+                "exterior": {"sub_locations": [{"id": "subloc_007", "name": "road center"}]}}
+        out = normalize_location_enrichment(
+            {"location_id": "loc_003", "interior": None, "exterior": None}, road
+        )
+        self.assertIsNone(out["interior"])
+        self.assertEqual(self.sub_ids(out["exterior"]), ["subloc_007"])
+
 if __name__ == "__main__":
     unittest.main()

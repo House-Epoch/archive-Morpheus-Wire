@@ -1751,6 +1751,43 @@ def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
     return out
 
 
+def _scaffold_only_zone(raw: Any, zone: str) -> dict[str, Any] | None:
+    """Rebuild a zone from world scaffolds alone, views unfilled.
+
+    Used only when enrichment produced nothing for a zone the world phase did
+    declare. The spaces keep their declared ids and names and carry explicit
+    "not detailed" views, so the gap is legible to a reader and to the wiki
+    rather than looking like a location that simply has no inside.
+    """
+    if _zone_absent(raw) or not isinstance(raw, dict):
+        return None
+    subs: list[dict[str, Any]] = []
+    for index, item in enumerate(raw.get("sub_locations") or []):
+        if not isinstance(item, dict):
+            continue
+        sid = str(item.get("id") or "").strip()
+        name = str(item.get("name") or item.get("label") or "").strip()
+        if not sid and not name:
+            continue
+        name = name or sid
+        subs.append(
+            {
+                "id": sid or f"subloc_{zone}_{_slug_token(name)}_{index + 1:03d}",
+                "name": name,
+                **{
+                    view: f"[{name} — {view.replace('_view', '')} view not detailed]"
+                    for view in DIRECTIONAL_VIEWS
+                },
+            }
+        )
+    if not subs:
+        return None
+    return {
+        "description": "Visual set: " + ", ".join(s["name"] for s in subs) + ".",
+        "sub_locations": subs,
+    }
+
+
 def normalize_location_enrichment(enr: dict[str, Any], location: dict[str, Any] | None = None) -> dict[str, Any]:
     """Normalize hierarchical location geography (interior/exterior sub_locations + scale).
 
@@ -1772,6 +1809,16 @@ def normalize_location_enrichment(enr: dict[str, Any], location: dict[str, Any] 
 
     interior = _normalize_zone(interior_raw, "interior")
     exterior = _normalize_zone(exterior_raw, "exterior")
+
+    # A sub_location with no views at all is dropped as an empty shell, which is
+    # right when an agent half-filled one. It is wrong when the enrich phase
+    # deliberately seeded id/name so that a *failed* sub_location call still
+    # leaves the space on the graph: the drop then erases the whole zone,
+    # including the ids the world phase declared, and every downstream call is
+    # left staging against a location with no geography. Losing the views to a
+    # failure is expected; losing the identity of the room is not.
+    interior = interior or _scaffold_only_zone(loc.get("interior"), "interior")
+    exterior = exterior or _scaffold_only_zone(loc.get("exterior"), "exterior")
 
     has_i = interior is not None
     has_e = exterior is not None

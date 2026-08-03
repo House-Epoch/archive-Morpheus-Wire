@@ -444,13 +444,16 @@ class PipelineOrchestrator:
             for entity in (data.get(group) or [])
             if isinstance(entity, dict) and entity.get("id")
         }
+        # Sub_locations live under `{zone: {"sub_locations": [...]}}`, not as a
+        # bare list — iterating the zone directly yields the key string and
+        # silently finds nothing, which would strip any reference depicting a
+        # room as pointing at an unknown node.
         known_ids |= {
             str(sub.get("id"))
             for loc in (data.get("locations") or [])
             if isinstance(loc, dict)
-            for zone in ("interior", "exterior")
-            for sub in (loc.get(zone) or [])
-            if isinstance(sub, dict) and sub.get("id")
+            for _zone, sub in self._iter_location_sublocs(loc)
+            if sub.get("id")
         }
         references, remarks = normalize_references(data.get("references"), known_ids)
         if references:
