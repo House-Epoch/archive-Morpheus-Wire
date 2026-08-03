@@ -6,9 +6,10 @@ Your `shot_description` must carry:
 - **The composition** — what is seen, in full visual objective language.
 - **The action** — what is happening in this moment.
 - **The camera** — angle, focus, focal length, and which of the six directions it faces.
-- **The change from the previous frame** — an altered angle, a push in, a rack of focus. When no
-  prior visual context is supplied, stage the shot self-contained; do not invent an unseen previous
-  frame.
+- **The change from the previous frame, where the context supplies one** — an altered angle, a push
+  in, a rack of focus. If nothing in context calls for a change, hold the previous setup: a cut that
+  moves the camera for no reason is worse than one that doesn't. When no prior visual context is
+  supplied at all, stage the shot self-contained; do not invent an unseen previous frame.
 
 For every visible cast member, in terse objective language: their position in the frame, distance
 from the lens, action, facing, pose, and a short note on how they appear in this shot. Name every

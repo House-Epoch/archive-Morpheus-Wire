@@ -25,7 +25,7 @@ temperature and the difference is carried entirely by the prompt.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 FREEDOM_KEYS = ("strict", "balanced", "creative")
 SCOPE_KEYS = ("full-feature", "feature-length", "short-film", "comic", "trailer")
@@ -100,7 +100,6 @@ class RunPolicy:
     scope: ScopePolicy
     line_count: int = 0
     key_event_count: int = 0
-    _scene_target: tuple[int, int] = field(default=(0, 0), repr=False)
 
     # ---- targets -------------------------------------------------------
 

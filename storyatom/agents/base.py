@@ -138,9 +138,6 @@ class AgentBase:
         req = (requested or "xai").strip().lower()
         if req == "deepseek" and self._deepseek_disabled_reason:
             return "xai"
-        if req == "deepseek" and not self.config.deepseek_api:
-            self._deepseek_disabled_reason = "DEEPSEEK_API not set"
-            return "xai"
         return req
 
     # Fixed sampling for all primary + repair LLM calls. Creative freedom is

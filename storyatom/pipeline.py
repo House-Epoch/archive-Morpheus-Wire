@@ -85,18 +85,13 @@ class PipelineOrchestrator:
             )
         return self._policy
 
-    def _scene_target(self, freedom: str, scope: str, story: dict[str, Any]) -> int:
-        return self.policy(story).scene_target()
-
-    def _beat_target(self, scene: dict[str, Any], freedom: str) -> int:
-        return self.policy().beat_target(scene.get("summary") or "")
-
     def _atmosphere(self) -> dict[str, Any]:
         """World aesthetic register, loaded from disk on a partial phase plan."""
         if not self._world_atmosphere_loaded and self.project.exists(P.GRAPH_WORLD):
             try:
                 self._world_atmosphere = world_atmosphere(self.project.read_json(P.GRAPH_WORLD))
             except Exception:
+                log.warning("Could not load world atmosphere from %s", P.GRAPH_WORLD, exc_info=True)
                 self._world_atmosphere = {}
             self._world_atmosphere_loaded = True
         return self._world_atmosphere
