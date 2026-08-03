@@ -27,5 +27,6 @@ treat the floor as license to under-write either: the beats you do have must be 
 
 ## Atmosphere at this scope
 Atmosphere does disproportionate work in a short. One consistent register, held hard, carries more
-than plot does. Establish it on the world, hold it across scenes, and let a single deliberate
-departure mark the turn.
+than plot does. Establish it on the world and hold it across scenes. When source evidence or the
+resolved creative freedom supports it, one deliberate departure may mark the turn — under STRICT,
+only where the source establishes that change.

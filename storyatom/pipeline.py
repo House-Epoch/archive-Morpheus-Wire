@@ -49,6 +49,8 @@ class PipelineOrchestrator:
         # World-level aesthetic register, kept hot so every downstream phase can
         # inherit it. Previously the world dossier stopped travelling after enrich.
         self._world_atmosphere: dict[str, Any] = {}
+        # Separate flag: an empty atmosphere is a valid answer, not "unloaded".
+        self._world_atmosphere_loaded = False
 
     def _status(self) -> dict[str, Any]:
         return self.project.read_json(P.STATUS)
@@ -91,11 +93,12 @@ class PipelineOrchestrator:
 
     def _atmosphere(self) -> dict[str, Any]:
         """World aesthetic register, loaded from disk on a partial phase plan."""
-        if not self._world_atmosphere and self.project.exists(P.GRAPH_WORLD):
+        if not self._world_atmosphere_loaded and self.project.exists(P.GRAPH_WORLD):
             try:
                 self._world_atmosphere = world_atmosphere(self.project.read_json(P.GRAPH_WORLD))
             except Exception:
                 self._world_atmosphere = {}
+            self._world_atmosphere_loaded = True
         return self._world_atmosphere
 
     def _images(self, grid: SourceGrid) -> list[tuple[Path, str]]:
@@ -356,6 +359,7 @@ class PipelineOrchestrator:
         data = normalize_world_doc(data)
         data = self._harvest_excerpts(data)
         self._world_atmosphere = world_atmosphere(data)
+        self._world_atmosphere_loaded = True
         self.agents.dump_phase("world", data, P.GRAPH_WORLD)
         self.project.update_status(progress_pct=22)
         return data
@@ -769,10 +773,12 @@ class PipelineOrchestrator:
                 {k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)},
                 ensure_ascii=False,
             )
-            + f"\n## DENSITY BAND\nThis manuscript takes **{target}–{ceiling} scenes** "
+            + f"\n## DENSITY BAND (binding)\nThis manuscript takes **{target}–{ceiling} scenes** "
             f"(line_count={self._line_count()}, freedom={freedom}, scope={scope}). "
             "Segment to fill the band — neither mega-summarize below the floor nor run past "
-            "the ceiling, which would make this a different scope.\n"
+            f"the ceiling, which would make this a different scope. Count your scenes before "
+            f"closing the JSON; if you are over {ceiling}, merge the least distinct containers "
+            "rather than handing back an over-long list.\n"
         )
 
         collected: list[dict[str, Any]] = []
@@ -805,13 +811,18 @@ class PipelineOrchestrator:
                 phase_dir_rel=P.PHASE_DIRS["scenes"],
                 schema_example="scene_graph_example.json",
                 extra_role_prompt=(
-                    "Full scene debriefs. Prefer over-segmentation. "
-                    "If sn scene range is missing, create a summary. "
+                    "Full scene debriefs. "
+                    # Segmentation is scope's call: "prefer over-segmentation" and
+                    # "has_more until the source is covered" are right for a feature
+                    # and wrong for a trailer, which selects rather than covers.
+                    + policy.scope.segmentation_directive
+                    + " If sn scene range is missing, create a summary. "
                     "If dialogue is missing and freedom allows, write dialogue edged to cast_age_state. "
+                    "Set scene.atmosphere as an overlay on the world register — omit any field "
+                    "that simply inherits. "
                     "Entities: cast_age_state + prop_state + main_locations + sub_locations "
                     "(main_location_id + zone + sub_location id/name). "
-                    "Use excerpt tokens (sn:L1-L20, dg:L12) or coordinate objects. "
-                    "Set has_more=true if the source is not fully covered."
+                    "Use excerpt tokens (sn:L1-L20, dg:L12) or coordinate objects."
                 ),
             )
             batch = list(data.get("scenes") or [])
@@ -840,8 +851,8 @@ class PipelineOrchestrator:
             if len(batch) < 2 and pass_i > 0:
                 break
 
-        if len(collected) > ceiling:
-            collected = collected[:ceiling]
+        # No truncation here either — the loop simply stops asking. Overage is
+        # reported by scope adherence at package time.
         collected = normalize_scene_ids(collected)
         out = {
             "scenes": collected,
@@ -925,15 +936,23 @@ class PipelineOrchestrator:
                         "entities.present must use cast_age_state + prop_state pointers "
                         "({cast_id,age_id,state_id} / {prop_id,state_id}) — never mix prop ids into cast slots. "
                         "Each event sets interior OR exterior → sub_location under main_location_id. "
-                        f"This scene takes {target_beats}-{beat_ceiling} beats, "
-                        f"{event_floor}-{event_ceiling} events each. Write to the band. "
+                        f"BAND (binding): this scene takes {target_beats}-{beat_ceiling} beats, "
+                        f"and each beat carries {event_floor}-{event_ceiling} events — "
+                        f"never more than {event_ceiling} events on any single beat. "
+                        "Count both before closing the JSON. If a beat has more moments than "
+                        "its event ceiling allows, split it into another beat rather than "
+                        "overloading one; if that would break the beat ceiling, merge the "
+                        "weakest moments instead. "
                         "ATMOSPHERE: set beat.atmosphere (light_state, weather, sound, mood_shift) "
                         "only where this moment bends the scene's register — omit a field to inherit it. "
                         "Declare state_changes[] when a cast member's wardrobe or condition changes "
                         "mid-scene, otherwise the change is flagged as a continuity break downstream. "
-                        "MANDATORY: fully block dialogue by speaker on every beat "
-                        "(dialogue_block with order, speaker_id cast_*, cast_age_state, speaker_name, full line). "
-                        "Do not summarize speech — quote/block every spoken line for the beat."
+                        # Dialogue coverage is scope's call too: blocking every spoken
+                        # line is right for a feature and wrong for a trailer, where a
+                        # line is a stinger.
+                        "DIALOGUE: " + policy.scope.dialogue_directive + " "
+                        "Any line you do write uses dialogue_block with order, speaker_id cast_*, "
+                        "cast_age_state, speaker_name, and the full spoken text — never a paraphrase."
                     )
                     if committed:
                         extra += (
@@ -995,26 +1014,39 @@ class PipelineOrchestrator:
                     if not has_more and pass_i >= 1 and len(committed) >= max(2, target_beats // 2):
                         break
 
-                # Scope ceilings are real bounds: past them the scene is a
-                # different medium. The event cap matters for cost too — every
-                # event becomes one frame call downstream.
+                # The ceiling is held by not asking for more (the loop above) and
+                # by the contract in the prompt — never by deleting what the agent
+                # wrote. Overage is recorded so it shows up as scope drift instead
+                # of quietly discarding story.
+                band_remarks: list[dict[str, Any]] = []
                 if len(committed) > beat_ceiling:
-                    log.info(
-                        "BEATS scene=%s trimmed %s beats to ceiling %s",
-                        sid, len(committed) - beat_ceiling, beat_ceiling,
+                    band_remarks.append(
+                        {
+                            "code": "beats_over_ceiling",
+                            "path": sid,
+                            "message": (
+                                f"{len(committed)} beats against a scope ceiling of "
+                                f"{beat_ceiling}"
+                            ),
+                            "severity": "warning",
+                        }
                     )
-                    committed = committed[:beat_ceiling]
-                trimmed_events = 0
                 for beat in committed:
                     events = beat.get("events")
                     if isinstance(events, list) and len(events) > event_ceiling:
-                        trimmed_events += len(events) - event_ceiling
-                        beat["events"] = events[:event_ceiling]
-                if trimmed_events:
-                    log.info(
-                        "BEATS scene=%s trimmed %s events to ceiling %s per beat",
-                        sid, trimmed_events, event_ceiling,
-                    )
+                        band_remarks.append(
+                            {
+                                "code": "events_over_ceiling",
+                                "path": str(beat.get("id") or sid),
+                                "message": (
+                                    f"{len(events)} events against a scope ceiling of "
+                                    f"{event_ceiling}; each becomes one frame call"
+                                ),
+                                "severity": "warning",
+                            }
+                        )
+                if band_remarks:
+                    log.info("BEATS scene=%s band drift: %s remarks", sid, len(band_remarks))
 
                 # re-normalize whole scene once for clean sequential ids
                 final_remarks: list = []
@@ -1023,6 +1055,7 @@ class PipelineOrchestrator:
                 final = normalize_beats_for_scene(
                     sid, {"beats": committed, "parent_scene_id": sid}, final_remarks
                 )
+                final_remarks.extend(band_remarks)
                 if final_remarks:
                     final["normalize_remarks"] = final_remarks
                 self.project.write_json(f"{P.PHASE_DIRS['beats']}/by_scene/{sid}.json", final)

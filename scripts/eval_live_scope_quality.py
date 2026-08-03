@@ -159,31 +159,36 @@ def band_check(project: Path, st: dict, counts: dict) -> dict:
     """
     try:
         from storyatom.policy import resolve_policy
-    except Exception:
+    except ImportError:
         return {}
-    grid = load(project / "source" / "source_grid.json") or {}
-    story = load(project / "graph" / "story.json") or {}
-    policy = resolve_policy(
-        st.get("creative_freedom"),
-        st.get("scope"),
-        line_count=int(grid.get("line_count") or 0),
-        key_event_count=len(story.get("key_events") or []),
-    )
-    scenes = counts["scenes"]
-    beats_per_scene = round(counts["beats"] / scenes, 2) if scenes else 0.0
-    events_per_beat = round(counts["events"] / counts["beats"], 2) if counts["beats"] else 0.0
-    return {
-        "scene_band": [policy.scene_target(), policy.scene_ceiling()],
-        "beat_band": [policy.beat_target(), policy.beat_ceiling()],
-        "event_band": list(policy.event_band()),
-        "beats_per_scene": beats_per_scene,
-        "events_per_beat": events_per_beat,
-        "scenes_state": (
-            "under" if scenes < policy.scene_target()
-            else "over" if scenes > policy.scene_ceiling()
-            else "in_band"
-        ),
-    }
+    # evaluate() runs per project in a batch; one malformed sandbox must not
+    # take down the whole sweep.
+    try:
+        grid = load(project / "source" / "source_grid.json") or {}
+        story = load(project / "graph" / "story.json") or {}
+        policy = resolve_policy(
+            st.get("creative_freedom"),
+            st.get("scope"),
+            line_count=int(grid.get("line_count") or 0),
+            key_event_count=len(story.get("key_events") or []),
+        )
+        scenes = counts["scenes"]
+        beats_per_scene = round(counts["beats"] / scenes, 2) if scenes else 0.0
+        events_per_beat = round(counts["events"] / counts["beats"], 2) if counts["beats"] else 0.0
+        return {
+            "scene_band": [policy.scene_target(), policy.scene_ceiling()],
+            "beat_band": [policy.beat_target(), policy.beat_ceiling()],
+            "event_band": list(policy.event_band()),
+            "beats_per_scene": beats_per_scene,
+            "events_per_beat": events_per_beat,
+            "scenes_state": (
+                "under" if scenes < policy.scene_target()
+                else "over" if scenes > policy.scene_ceiling()
+                else "in_band"
+            ),
+        }
+    except (ValueError, TypeError, KeyError, ZeroDivisionError):
+        return {}
 
 
 def continuity_counts(frames_doc: dict | None) -> dict:

@@ -78,6 +78,13 @@ class ScopePolicy:
     # Scenes implied per 100 source lines. Replaces the ad-hoc `lines // 50`.
     scenes_per_100_lines: float
     structure_directive: str
+    # How this scope segments and what has_more means. The pipeline used to
+    # append "prefer over-segmentation / has_more until the source is covered"
+    # to every scope, which contradicts selection-based scopes like trailer.
+    segmentation_directive: str
+    # What dialogue coverage this scope expects. "Block every spoken line" is
+    # right for a feature and wrong for a trailer.
+    dialogue_directive: str
     # Role prompt overlays live in agent_prompts/scope/<key>/<role_file>.
     prompt_overlay_dir: str = ""
 
@@ -167,12 +174,19 @@ class RunPolicy:
                 f"- Coverage mode: {self.scope.coverage_mode}",
                 f"- Source authority: {self.freedom.source_authority}",
                 "",
-                "## Density band (structural, not a token budget)",
+                "## Density band (binding contract, not a token budget)",
                 f"- Scenes for the whole story: **{scene_floor}–{scene_ceiling}**",
                 f"- Beats per scene: **{self.beat_target()}–{self.beat_ceiling()}**",
                 f"- Events per beat: **{event_floor}–{event_ceiling}**",
-                "- Write to the band. Below the floor the piece is under-built; "
-                "above the ceiling it stops being this scope and becomes a different medium.",
+                "- These are hard bounds, counted after you return. Below the floor the piece "
+                "is under-built; above the ceiling it stops being this scope and becomes a "
+                "different medium.",
+                "- **Count before you close the JSON.** If a list is over its ceiling, merge or "
+                "cut until it fits — do not hand back an over-long list expecting it to be "
+                "trimmed for you. Nothing downstream deletes your work; an over-long list "
+                "ships as a scope violation with your name on it.",
+                "- Events are the expensive unit: each one becomes exactly one rendered frame "
+                "downstream. Spend them on moments that earn a shot.",
                 "- The band is the density contract. Do not trade it for brevity, "
                 "and do not exceed it to seem thorough.",
                 "",
@@ -250,6 +264,13 @@ SCOPES: dict[str, ScopePolicy] = {
             "every movement of the source becomes its own container; chapters never "
             "collapse into a single scene"
         ),
+        segmentation_directive=(
+            "Prefer over-segmentation: every distinct movement gets its own container. "
+            "Set has_more=true while source material remains unsegmented."
+        ),
+        dialogue_directive=(
+            "Block every spoken line by speaker on every beat. Do not summarize speech."
+        ),
     ),
     "feature-length": ScopePolicy(
         key="feature-length",
@@ -269,6 +290,14 @@ SCOPES: dict[str, ScopePolicy] = {
         structure_directive=(
             "a complete three-act feature that a unit could actually schedule: full "
             "arcs, supporting cast, set-pieces, and no summary-only scenes"
+        ),
+        segmentation_directive=(
+            "Segment by what carries the arc, not by everything the source contains. "
+            "Fold a movement into a neighbour when it would not earn its own scene. "
+            "Set has_more=true only while arc-bearing scenes are still missing."
+        ),
+        dialogue_directive=(
+            "Block every spoken line by speaker on every beat. Do not summarize speech."
         ),
     ),
     "short-film": ScopePolicy(
@@ -290,6 +319,14 @@ SCOPES: dict[str, ScopePolicy] = {
             "take a single potent center — an idea, a relationship, an image — and "
             "realise it through extreme economy; every beat serves that center or is cut"
         ),
+        segmentation_directive=(
+            "Prefer fewer containers with more inside them. Do not build connective scenes; "
+            "cut the bridge and trust the audience across the gap. "
+            "Set has_more=true only while the center is not yet fully realised."
+        ),
+        dialogue_directive=(
+            "Block every spoken line by speaker on every beat. Do not summarize speech."
+        ),
     ),
     "comic": ScopePolicy(
         key="comic",
@@ -310,6 +347,15 @@ SCOPES: dict[str, ScopePolicy] = {
             "compose in pages: each beat is a page whose events are its panels, ending "
             "on a turn worth turning the page for"
         ),
+        segmentation_directive=(
+            "Segment into sequences of pages. Each beat is one page and must end on a turn. "
+            "Set has_more=true while the issue still has pages to run."
+        ),
+        dialogue_directive=(
+            "Block every spoken line by speaker, with a lettering style on each line "
+            "(balloon | caption | thought | whisper | burst | off_panel). Respect the balloon "
+            "budget of a page: if the lines will not fit, that is another page."
+        ),
     ),
     "trailer": ScopePolicy(
         key="trailer",
@@ -329,6 +375,17 @@ SCOPES: dict[str, ScopePolicy] = {
         structure_directive=(
             "arrest attention in the first shot, state tone and stakes without "
             "resolving them, and end on an image that leaves a residue"
+        ),
+        segmentation_directive=(
+            "SELECT, do not cover. Segment by the movements of the cut — hook, promise, "
+            "escalation, button — never by the source's chapters, and never to represent "
+            "material just because it exists. has_more=true means another trailer movement "
+            "is needed, NOT that source material remains unrepresented. Do not resolve the story."
+        ),
+        dialogue_directive=(
+            "Dialogue is a stinger, not coverage. Most beats carry no spoken line at all; "
+            "at most one line per beat, and more only when the exchange itself is the hook. "
+            "Block whatever lines you do use by speaker."
         ),
     ),
 }

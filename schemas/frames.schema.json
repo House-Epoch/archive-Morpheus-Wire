@@ -367,6 +367,9 @@
         "tone": {
           "type": "string"
         },
+        "register": {
+          "type": "string"
+        },
         "mood": {
           "type": "string"
         },

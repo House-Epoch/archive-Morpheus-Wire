@@ -240,6 +240,10 @@
             "description": "Declared cast wardrobe/condition changes. An undeclared state change between consecutive frames is flagged as a continuity break.",
             "items": {
               "type": "object",
+              "required": [
+                "cast_id",
+                "to_state_id"
+              ],
               "properties": {
                 "cast_id": {
                   "type": "string"
@@ -255,6 +259,13 @@
                 },
                 "reason": {
                   "type": "string"
+                },
+                "during_event_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Event this change lands on, when the beat has several. Optional."
                 }
               }
             }

@@ -67,6 +67,21 @@ def scope_adherence(graph: dict[str, Any], policy: RunPolicy) -> dict[str, Any]:
             "state": _band_state(events_per_beat, event_floor, event_ceiling),
         },
     ]
+    # Every event should become exactly one frame. Only measured once frames
+    # exist — a run stopped before the frames phase is not drifting, it is
+    # unfinished.
+    if frames:
+        frames_per_event = round(frames / events, 2) if events else 0.0
+        measures.append(
+            {
+                "measure": "frames_per_event",
+                "value": frames_per_event,
+                "floor": 1,
+                "ceiling": 1,
+                "state": _band_state(frames_per_event, 1, 1),
+            }
+        )
+
     drift = [m for m in measures if m["state"] != "in_band"]
 
     return {

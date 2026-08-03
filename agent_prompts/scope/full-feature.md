@@ -23,8 +23,9 @@ the graph carries a complete feature — not a treatment of one.
 
 ## Atmosphere at this scope
 The register can evolve across acts. Establish it on the world, then let scenes bend it as the story
-turns — a location revisited after the midpoint should not be lit like its first appearance unless
-the stillness is the point.
+turns. Where source evidence or the resolved creative freedom supports it, a location revisited
+after the midpoint may carry an evolved atmosphere — but an unchanged register is a legitimate
+choice, and under STRICT it is the default.
 
 ## What must be complete at this scope
 - Hierarchical geography: main location → interior/exterior → sub_locations → six directional views.

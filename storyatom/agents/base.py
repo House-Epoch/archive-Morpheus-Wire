@@ -36,12 +36,20 @@ class AgentBase:
             conv_id=conv_id,
             service_tier=tier if tier in ("standard", "priority") else "standard",
         )
-        self.deepseek = OpenAICompatClient(
-            api_key=config.deepseek_api,
-            base_url=config.deepseek_base_url,
-            model=config.deepseek_model,
-            provider="deepseek",
-        )
+        # Built only when a key exists. OpenAICompatClient raises on an empty key
+        # at construction, which made the "DEEPSEEK_API not set → fall back to
+        # xAI" path in _resolve_provider unreachable and left an xAI-only setup
+        # unable to run any phase at all.
+        self.deepseek: OpenAICompatClient | None = None
+        if config.deepseek_api:
+            self.deepseek = OpenAICompatClient(
+                api_key=config.deepseek_api,
+                base_url=config.deepseek_base_url,
+                model=config.deepseek_model,
+                provider="deepseek",
+            )
+        else:
+            self._deepseek_disabled_reason = "DEEPSEEK_API not set"
 
     def read_prompt(self, name: str) -> str:
         path = self.prompts_dir / name
@@ -102,12 +110,15 @@ class AgentBase:
     ) -> str:
         from storyatom.ingest.excerpts import format_excerpt_system_help
 
+        # One source of truth for every selector. Reading the freedom/scope files
+        # from the raw arguments while taking the directive block from the
+        # resolved policy would let a trailer policy ship full-feature prompts.
         effective = policy or resolve_policy(freedom, scope)
         return "\n\n".join(
             [
                 self.read_prompt("output_mandate.md"),
-                self.freedom_text(freedom),
-                self.scope_text(scope),
+                self.freedom_text(effective.freedom.key),
+                self.scope_text(effective.scope.key),
                 # The resolved band and permissions, as numbers the agent can act
                 # on while writing a single scene.
                 effective.directive_block(),
@@ -119,7 +130,7 @@ class AgentBase:
         )
 
     def client_for(self, provider: str) -> OpenAICompatClient:
-        if provider == "deepseek" and not self._deepseek_disabled_reason:
+        if provider == "deepseek" and self.deepseek and not self._deepseek_disabled_reason:
             return self.deepseek
         return self.xai
 
@@ -156,7 +167,7 @@ class AgentBase:
         policy: RunPolicy | None = None,
     ) -> dict[str, Any]:
         effective_policy = policy or resolve_policy(freedom, scope)
-        role_prompt = self.read_role_prompt(role_prompt_file, scope)
+        role_prompt = self.read_role_prompt(role_prompt_file, effective_policy.scope.key)
         if extra_role_prompt:
             role_prompt = role_prompt + "\n\n" + extra_role_prompt
         if schema_example:

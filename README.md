@@ -46,10 +46,14 @@ changes pipeline behaviour, not just prompt text:
 | `scope` | act shape, coverage mode, scene / beat / event **floors and ceilings**, continuation pass counts, per-scope role-prompt overlays |
 
 The resolved band is injected into every system prompt as a `RESOLVED RUN POLICY` block, so an
-agent sees the numbers it is held to. The ceilings are real: the scene and beat continuation loops
-stop at them, beats are trimmed to the beat ceiling and their events to the event ceiling (every
-event costs one frame call downstream), and source size can raise a floor but never a ceiling — a
-trailer cut from a long novel is still a trailer.
+agent sees the numbers it is held to. Source size can raise a floor but never a ceiling — a trailer
+cut from a long novel is still a trailer.
+
+**Ceilings are held by prompting and pipeline shape, never by deleting output.** The continuation
+loops stop asking once the ceiling is reached, and the band is stated as a binding contract the
+agent counts against before closing its JSON. Nothing truncates a returned list: overage is
+recorded as `beats_over_ceiling` / `events_over_ceiling` remarks and surfaces as scope drift, so a
+run that overshoots is visible rather than silently cut.
 
 **Freedom does not change sampling.** Every call runs at the same fixed temperature. Freedom is an
 instruction and these agents follow instructions; turning it into randomness would blur the
@@ -66,6 +70,13 @@ to the base role prompt. Shipped overlays:
 - `comic/` — beat = page, event = panel, page-turn discipline, lettering and SFX
 - `trailer/` — scene = movement of the cut, beat = cut, withholding over coverage
 - `short-film/` — name the center, test every scene against it
+
+The per-call directives the pipeline appends are scope-aware too, via
+`ScopePolicy.segmentation_directive` and `.dialogue_directive`. This matters: a blanket "prefer
+over-segmentation, set `has_more` until the source is covered" is correct for a full feature and
+directly contradicts a trailer, which selects rather than covers. Likewise "block every spoken
+line" is right for a feature and wrong for a trailer, where a line is a stinger. For trailer scope,
+`has_more` means *another movement of the cut is needed*, not that source material remains.
 
 ### Adherence
 

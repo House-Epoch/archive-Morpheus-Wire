@@ -181,6 +181,29 @@ class AdherenceTests(unittest.TestCase):
         self.assertEqual(measures["events_per_beat"]["value"], 1.5)
         self.assertEqual(measures["events_per_beat"]["state"], "under")
 
+    def test_missing_or_extra_frames_break_the_event_to_frame_contract(self) -> None:
+        policy = resolve_policy("balanced", "short-film", line_count=400)
+        scenes = policy.scene_target()
+        beats = scenes * policy.beat_target()
+        events = beats * policy.event_band()[0]
+        for frames, expected in ((events - 1, "under"), (events + 1, "over")):
+            graph = {"stats": {"scenes": scenes, "beats": beats, "events": events, "frames": frames}}
+            report = scope_adherence(graph, policy)
+            measure = next(m for m in report["measures"] if m["measure"] == "frames_per_event")
+            self.assertEqual(measure["state"], expected, msg=f"frames={frames}")
+            self.assertFalse(report["in_scope"])
+
+    def test_run_stopped_before_frames_is_not_treated_as_drift(self) -> None:
+        # A partial phase plan (no frames phase) must not report a coverage gap.
+        policy = resolve_policy("balanced", "short-film", line_count=400)
+        scenes = policy.scene_target()
+        beats = scenes * policy.beat_target()
+        events = beats * policy.event_band()[0]
+        graph = {"stats": {"scenes": scenes, "beats": beats, "events": events, "frames": 0}}
+        report = scope_adherence(graph, policy)
+        self.assertNotIn("frames_per_event", [m["measure"] for m in report["measures"]])
+        self.assertTrue(report["in_scope"])
+
     def test_in_band_run_reports_clean(self) -> None:
         policy = resolve_policy("balanced", "short-film", line_count=400)
         scenes = policy.scene_target()
@@ -189,6 +212,32 @@ class AdherenceTests(unittest.TestCase):
         graph = {"stats": {"scenes": scenes, "beats": beats, "events": events, "frames": events}}
         report = scope_adherence(graph, policy)
         self.assertTrue(report["in_scope"], report["drift"])
+
+
+class ScopeAwareDirectiveTests(unittest.TestCase):
+    """The pipeline must not append directives that contradict a scope overlay."""
+
+    def test_segmentation_directive_differs_per_scope(self) -> None:
+        directives = {s: resolve_policy("balanced", s).scope.segmentation_directive for s in SCOPE_KEYS}
+        self.assertEqual(len(set(directives.values())), len(directives))
+        # A trailer selects; a full feature covers. These must not be the same instruction.
+        self.assertIn("SELECT, do not cover", directives["trailer"])
+        self.assertIn("over-segmentation", directives["full-feature"])
+        self.assertNotIn("over-segmentation", directives["short-film"])
+
+    def test_trailer_redefines_has_more_as_movements_not_coverage(self) -> None:
+        directive = resolve_policy("balanced", "trailer").scope.segmentation_directive
+        self.assertIn("another trailer movement", directive)
+        self.assertIn("NOT that source material remains", directive)
+
+    def test_dialogue_directive_is_scope_aware(self) -> None:
+        trailer = resolve_policy("balanced", "trailer").scope.dialogue_directive
+        feature = resolve_policy("balanced", "full-feature").scope.dialogue_directive
+        comic = resolve_policy("balanced", "comic").scope.dialogue_directive
+        self.assertIn("stinger", trailer)
+        self.assertNotIn("every spoken line", trailer)
+        self.assertIn("every spoken line", feature)
+        self.assertIn("balloon", comic)
 
 
 if __name__ == "__main__":

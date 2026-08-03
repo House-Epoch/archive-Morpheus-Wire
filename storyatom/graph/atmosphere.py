@@ -42,6 +42,7 @@ BEAT_ATMOSPHERE_FIELDS = ("light_state", "weather", "sound", "mood_shift")
 FRAME_ATMOSPHERE_FIELDS = (
     "genre",
     "tone",
+    "register",
     "mood",
     "time_of_day",
     "weather",
@@ -169,12 +170,21 @@ def resolve_frame_atmosphere(
     take("palette", ("scene", sa.get("palette")), ("world", wa.get("palette")))
     take("tone", ("scene", sa.get("tone")), ("world", wa.get("tone")))
     take("genre", ("world", wa.get("genre")))
+    take("register", ("world", wa.get("register")))
     take("season", ("world", wa.get("season")))
 
-    motifs = _clean_list(sa.get("sensory_motifs")) or _clean_list(wa.get("sensory_motifs"))
+    motifs = (
+        _clean_list(ba.get("sensory_motifs"))
+        or _clean_list(sa.get("sensory_motifs"))
+        or _clean_list(wa.get("sensory_motifs"))
+    )
     if motifs:
         resolved["sensory_motifs"] = motifs
-        sources["sensory_motifs"] = "scene" if sa.get("sensory_motifs") else "world"
+        sources["sensory_motifs"] = (
+            "beat" if ba.get("sensory_motifs")
+            else "scene" if sa.get("sensory_motifs")
+            else "world"
+        )
 
     tension = (beat or {}).get("tension")
     if isinstance(tension, dict):
