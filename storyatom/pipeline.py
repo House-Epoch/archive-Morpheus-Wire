@@ -1385,7 +1385,12 @@ class PipelineOrchestrator:
             policy.scope.dialogue_directive
             + " You are the only phase that places dialogue and the only phase that describes a "
             "panel — there is no frame pass after you, so a line or an image you leave out is "
-            "simply absent from the finished issue."
+            "simply absent from the finished issue. "
+            "CAST: declare `cast` on every page — who appears anywhere on it, in what state — "
+            "drawn from the ids the sequence lists as present. Panels draw from that roster and "
+            "never add to it. When the page changes someone's state, declare it in "
+            "`state_changes` with the `during_panel` it lands on, otherwise the change is flagged "
+            "as a continuity break on the panel."
         )
 
         # An issue is a selection like a cut, not a walk through source like a

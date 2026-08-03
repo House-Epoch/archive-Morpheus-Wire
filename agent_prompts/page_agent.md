@@ -79,6 +79,34 @@ Vary panel count page to page. **No two consecutive pages should carry the same 
 identical pages reads as a storyboard and the reader stops feeling the pacing at all. You can see the
 whole issue at once — this is your job precisely because no later pass could do it.
 
+## Declare the page's cast before you draw its panels
+
+**`cast` is the page's roster: who appears anywhere on this page, and in what state.** Panels do not
+decide this — they draw from it. A panel may show any subset of the roster, including none of it, but
+it may not show somebody the page never declared, and it may not put a declared character in a
+different `state_id` than the roster gives them.
+
+This is the same discipline as the rest of the graph: a scene declares `entities.cast_age_state`
+before its beats, and a beat declares `staging` before its frames. The page is the unit of
+composition, so it is the unit of declaration — deciding presence panel by panel is how five panels
+end up disagreeing about who is in the room and what they are wearing.
+
+**When the page changes someone's state, say so in `state_changes` and name the panel it lands on.**
+
+```json
+"state_changes": [
+  {"cast_id": "cast_*", "from_state_id": "state_*", "to_state_id": "state_*",
+   "during_panel": 3, "reason": "she comes in out of the rain"}
+]
+```
+
+`during_panel` is a 1-based index into this page's own panels. Panels before it show
+`from_state_id`, panels from it on show `to_state_id`. A change with no declaration is a continuity
+break and is flagged on the panel; a declaration is what makes it the story happening instead.
+
+Roster entries must be ids the sequence already lists among its present cast. If somebody has to be
+on the page who is not in that list, they belong in the sequence, not smuggled in through a panel.
+
 ## The space is not empty
 
 The graph tracks named cast and story props and nothing else, so a shot with only your named people
@@ -151,6 +179,11 @@ Return **one JSON object**, no prose, no markdown fence. Pages in reading order,
       "carries_turn": false,
       "atmosphere": {"mood": "…", "light": "…", "sound": "…",
                      "life": "who else is here and what they are doing"},
+      "cast": [{"cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*"}],
+      "state_changes": [
+        {"cast_id": "cast_*", "from_state_id": "state_*", "to_state_id": "state_*",
+         "during_panel": 2, "reason": "string"}
+      ],
       "panels": [
         {
           "shape_note": "optional — how this slot is drawn, e.g. bleeding off the left edge",

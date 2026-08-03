@@ -115,6 +115,167 @@ def _present(panel: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def page_cast(page: dict[str, Any]) -> list[dict[str, Any]]:
+    """Who appears on this page, and in what state.
+
+    The page is the unit of composition, so it is also the unit of declaration:
+    a panel inherits the roster rather than re-deciding who is present, exactly
+    as a frame inherits a beat's staging instead of re-blocking the room.
+
+    An issue authored before the roster existed falls back to the union of its
+    panels, in first-appearance order, so an older graph still projects. That is
+    a recovery, not the contract — `cast_roster_missing` says so.
+    """
+    # Key presence, not truthiness: a landscape splash or an empty room declares
+    # `"cast": []` and means it. Recovering a roster from the panels there would
+    # turn a deliberate "nobody" into "whatever the panels happened to draw".
+    if isinstance(page.get("cast"), list):
+        return [
+            {"cast_id": r.get("cast_id"), "age_id": r.get("age_id"), "state_id": r.get("state_id")}
+            for r in page["cast"]
+            if isinstance(r, dict) and r.get("cast_id")
+        ]
+    seen: set[str] = set()
+    recovered: list[dict[str, Any]] = []
+    for panel in page.get("panels") or []:
+        if not isinstance(panel, dict):
+            continue
+        for row in _present(panel)["cast_age_state"]:
+            if row["cast_id"] in seen:
+                continue
+            seen.add(row["cast_id"])
+            recovered.append(row)
+    return recovered
+
+
+def _placements(page: dict[str, Any]) -> list[dict[str, Any]]:
+    """The page roster in `beat.staging`'s shape.
+
+    A comic has no camera and no floor geometry — the panel is the shot and the
+    page template is the frame — so the spatial fields carry the neutral values
+    the rest of the graph expects rather than blocking nobody authored.
+    """
+    return [
+        {
+            **row,
+            "sector": "north",
+            "depth_ring": "mid",
+            "facing": "south",
+            "pose": "standing",
+            "in_room": True,
+        }
+        for row in page_cast(page)
+    ]
+
+
+def _state_changes(page: dict[str, Any], beat_id: str, panels: int) -> list[dict[str, Any]]:
+    """Declared changes, with the authored panel index resolved to an event id.
+
+    A page author cannot name `evt_*` — the ids are minted here — so the page
+    contract says `during_panel`, a 1-based index into its own panels, and this
+    turns it into the boundary `continuity.py` already reads.
+    """
+    out: list[dict[str, Any]] = []
+    for entry in page.get("state_changes") or []:
+        if not isinstance(entry, dict) or not entry.get("cast_id"):
+            continue
+        change = {
+            "cast_id": entry.get("cast_id"),
+            "from_state_id": entry.get("from_state_id"),
+            "to_state_id": entry.get("to_state_id"),
+            "reason": _clean(entry.get("reason")),
+        }
+        panel_index = entry.get("during_panel")
+        if isinstance(panel_index, int) and 1 <= panel_index <= panels:
+            change["during_event_id"] = f"evt_{beat_id}_{panel_index:03d}"
+        out.append(change)
+    return out
+
+
+def cast_flags(
+    page: dict[str, Any], number: int, sequence_cast: set[str] | None = None
+) -> list[dict[str, Any]]:
+    """Whether the page's panels agree with the page's own declaration.
+
+    Three ways they can disagree, and they are different faults: a panel showing
+    somebody the page never declared, a page declaring somebody the sequence
+    never had, and a panel dressing a declared character differently without the
+    page saying so.
+    """
+    flags: list[dict[str, Any]] = []
+    path = f"page_{number:03d}"
+    panels = [p for p in (page.get("panels") or []) if isinstance(p, dict)]
+    if not panels:
+        return flags
+
+    if not isinstance(page.get("cast"), list):
+        flags.append(
+            {
+                "code": "cast_roster_missing",
+                "path": path,
+                "message": (
+                    "the page does not declare who appears on it — the roster was recovered "
+                    "from its panels, so nothing states who the page is about"
+                ),
+                "severity": "warning",
+            }
+        )
+
+    roster = {row["cast_id"]: row for row in page_cast(page)}
+    changed_to = {
+        (str(c.get("cast_id")), str(c.get("to_state_id") or ""))
+        for c in (page.get("state_changes") or [])
+        if isinstance(c, dict)
+    }
+    for position, panel in enumerate(panels, start=1):
+        for row in _present(panel)["cast_age_state"]:
+            cast_id = str(row["cast_id"])
+            declared = roster.get(cast_id)
+            if declared is None:
+                flags.append(
+                    {
+                        "code": "cast_undeclared_on_page",
+                        "path": f"{path}/panel_{position:03d}",
+                        "message": (
+                            f"{cast_id} is drawn in panel {position} but the page does not "
+                            "declare them present"
+                        ),
+                        "severity": "error",
+                    }
+                )
+                continue
+            state = str(row.get("state_id") or "")
+            expected = str(declared.get("state_id") or "")
+            if state and expected and state != expected and (cast_id, state) not in changed_to:
+                flags.append(
+                    {
+                        "code": "cast_state_undeclared_on_page",
+                        "path": f"{path}/panel_{position:03d}",
+                        "message": (
+                            f"{cast_id} is {expected} on the page roster and {state} in panel "
+                            f"{position}, with no state_changes entry for it"
+                        ),
+                        "severity": "warning",
+                    }
+                )
+
+    if sequence_cast:
+        for cast_id in roster:
+            if cast_id not in sequence_cast:
+                flags.append(
+                    {
+                        "code": "cast_absent_from_sequence",
+                        "path": path,
+                        "message": (
+                            f"{cast_id} appears on this page but the sequence does not list them "
+                            "among its present cast"
+                        ),
+                        "severity": "warning",
+                    }
+                )
+    return flags
+
+
 def geometry_flags(page: dict[str, Any], number: int) -> list[dict[str, Any]]:
     """Whether this page can be drawn as the template it claims."""
     flags: list[dict[str, Any]] = []
@@ -224,11 +385,24 @@ def synthesise_containers(
     order_in_scene: dict[str, int] = {}
     scene_order: list[str] = []
 
+    # Who each sequence declared present, so a page can be held to it.
+    sequence_cast = {
+        sid: {
+            str(r.get("cast_id"))
+            for r in ((scene.get("entities") or {}).get("cast_age_state") or [])
+            if isinstance(r, dict) and r.get("cast_id")
+        }
+        for sid, scene in existing.items()
+    }
+
     number = 0
     misnumbered = False
     for page in pages:
         number += 1
         remarks.extend(geometry_flags(page, number))
+        remarks.extend(
+            cast_flags(page, number, sequence_cast.get(_clean(page.get("scene_id"))))
+        )
         # The projection paginates positionally, so an authored gap or a page
         # number that ignores a spread's second side is absorbed silently and the
         # issue reads as if it had been numbered correctly. Say so once — a run
@@ -345,11 +519,17 @@ def synthesise_containers(
                 "emotional": _clean((page.get("atmosphere") or {}).get("mood")),
                 "pace": _clean(page.get("pace")) or "measured",
             },
+            # The page declares its cast, so the beat carries a real roster
+            # rather than an empty one. Without it a comic beat could not declare
+            # anything at all, and every state change between panels read as an
+            # undeclared continuity break — the one format with no way to say
+            # "she is soaked now".
             "staging": {
                 "sub_location_id": (lead.get("sub_location") or {}).get("id"),
-                "placements": [],
+                "placements": _placements(page),
                 "transitions": [],
             },
+            "state_changes": _state_changes(page, beat_id, len(panels)),
             "dialogue_present": bool(beat_dialogue),
             "dialogue_block": beat_dialogue,
             "events": events,

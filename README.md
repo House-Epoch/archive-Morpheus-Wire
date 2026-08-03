@@ -192,12 +192,44 @@ Pagination is a plan, not a measurement. Page numbers are authored, so the call 
 whether its turn lands on a recto (seen beside its own setup — nothing withheld) or a verso (invisible
 until the reader commits). That is the difference between designing a turn and auditing one.
 
+**The page declares its cast, and panels draw from that roster.** Presence had no declaration layer
+in a comic: only each panel said who was in it, so five panels of one page could disagree about who
+was in the room and what they were wearing — the same failure as free-form geometry, displaced from
+size to cast. Worse, the synthesised beat carried `placements: []` and no `state_changes`, so
+`_declared_state_change` returned `""` for *every* beat in an issue. The comic was the one format
+with no way to say a change was intended, and every state flip between panels was an undeclared
+break by construction.
+
+A page now declares `cast` — who appears anywhere on it, in what state — drawn from the ids the
+sequence already lists as present, and it declares a change with the panel it lands on:
+
+```json
+"cast": [{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_dry"}],
+"state_changes": [{"cast_id": "cast_1", "from_state_id": "state_dry",
+                   "to_state_id": "state_soaked", "during_panel": 3,
+                   "reason": "she comes in out of the rain"}]
+```
+
+`during_panel` is a 1-based index into the page's own panels — the author cannot name an `evt_*`
+because the ids are minted during projection — and `pages.py` resolves it to the `during_event_id`
+the continuity checker already reads. Panels before it show `from_state_id`, panels from it on show
+`to_state_id`. This is the same discipline as the rest of the graph: a scene declares
+`entities.cast_age_state` before its beats, a beat declares `staging` before its frames.
+
+A declared `"cast": []` means nobody and is left meaning nobody — a landscape splash is not a page
+whose roster went missing. An issue authored before the roster existed still projects, recovered
+from its panels, and says so with `cast_roster_missing`.
+
 | Flag | Meaning |
 |------|---------|
 | `page_template_unknown` / `page_panel_count_mismatch` | the page does not tile — an error |
 | `page_sequence_replayed` | pages returned to a sequence already told; dropped, and the issue renumbered |
 | `sequence_undrawn` | a sequence the scene phase authored that no page draws |
 | `page_rhythm_flat` | 3+ consecutive pages on the same panel count |
+| `cast_undeclared_on_page` | a panel draws somebody the page never declared — an error |
+| `cast_state_undeclared_on_page` | a panel dresses a declared character differently, with no `state_changes` entry |
+| `cast_absent_from_sequence` | the page roster names cast the sequence does not list as present |
+| `cast_roster_missing` | the page declares no `cast` at all; the roster was recovered from its panels |
 
 **A page floor the source cannot fill is a floor that gets padded.** `page_band()` was the only band
 here that never consulted source size: a 52-line pitch was held to an 18-page floor, told a complete

@@ -173,6 +173,126 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(remarks[0]["code"], "issue_empty")
 
 
+class CastDeclarationTests(unittest.TestCase):
+    """The page declares who is on it; panels draw from that roster.
+
+    A comic beat used to carry `placements: []` and no `state_changes`, so
+    `continuity._declared_state_change` returned "" for every beat in an issue.
+    The comic was the one format with no way to say a change was intended — every
+    state flip between panels read as an undeclared break.
+    """
+
+    ROSTER = [{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_dry"}]
+
+    def issue(self, *pages):
+        return {"pages": list(pages)}
+
+    def beats(self, issue, scenes=None):
+        _, beats, _, remarks = synthesise_containers(issue, scenes or {})
+        return [b for v in beats["by_scene"].values() for b in v["beats"]], remarks
+
+    def test_the_roster_reaches_beat_staging(self):
+        beats, remarks = self.beats(
+            self.issue(page(1, panel(cast=self.ROSTER), cast=self.ROSTER))
+        )
+        placement = beats[0]["staging"]["placements"][0]
+        self.assertEqual(placement["cast_id"], "cast_1")
+        self.assertEqual(placement["state_id"], "state_dry")
+        self.assertNotIn("cast_roster_missing", codes(remarks))
+
+    def test_a_declared_change_names_the_panel_it_lands_on(self):
+        # The whole point: a comic can now say "she comes in out of the rain",
+        # and say which panel it happens in.
+        soaked = [{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_soaked"}]
+        beats, _ = self.beats(
+            self.issue(
+                page(
+                    1,
+                    panel(cast=self.ROSTER),
+                    panel(cast=soaked),
+                    cast=self.ROSTER,
+                    state_changes=[
+                        {
+                            "cast_id": "cast_1",
+                            "from_state_id": "state_dry",
+                            "to_state_id": "state_soaked",
+                            "during_panel": 2,
+                            "reason": "she comes in out of the rain",
+                        }
+                    ],
+                )
+            )
+        )
+        change = beats[0]["state_changes"][0]
+        self.assertEqual(change["during_event_id"], "evt_beat_scene_001_001_002")
+
+        from storyatom.graph.continuity import _declared_state_change
+
+        beat = beats[0]
+        self.assertEqual(_declared_state_change(beat, "cast_1", change["during_event_id"]), "event")
+        self.assertEqual(_declared_state_change(beat, "cast_1", "evt_beat_scene_001_001_001"), "elsewhere")
+
+    def test_an_out_of_range_panel_index_is_dropped_not_projected(self):
+        beats, _ = self.beats(
+            self.issue(
+                page(
+                    1,
+                    panel(cast=self.ROSTER),
+                    cast=self.ROSTER,
+                    state_changes=[
+                        {"cast_id": "cast_1", "to_state_id": "state_soaked", "during_panel": 9}
+                    ],
+                )
+            )
+        )
+        self.assertNotIn("during_event_id", beats[0]["state_changes"][0])
+
+    def test_a_panel_cannot_draw_somebody_the_page_never_declared(self):
+        _, remarks = self.beats(
+            self.issue(
+                page(
+                    1,
+                    panel(cast=[{"cast_id": "cast_2", "age_id": "age_1", "state_id": "state_dry"}]),
+                    cast=self.ROSTER,
+                )
+            )
+        )
+        flag = next(f for f in remarks if f["code"] == "cast_undeclared_on_page")
+        self.assertEqual(flag["severity"], "error")
+
+    def test_a_panel_restating_a_state_the_page_did_not_change_is_flagged(self):
+        _, remarks = self.beats(
+            self.issue(
+                page(
+                    1,
+                    panel(cast=[{"cast_id": "cast_1", "age_id": "age_1", "state_id": "state_soaked"}]),
+                    cast=self.ROSTER,
+                )
+            )
+        )
+        self.assertIn("cast_state_undeclared_on_page", codes(remarks))
+
+    def test_a_declared_empty_roster_is_not_recovered_from_the_panels(self):
+        # A landscape splash means nobody, and must keep meaning nobody.
+        beats, remarks = self.beats(self.issue(page(1, panel(), cast=[])))
+        self.assertEqual(beats[0]["staging"]["placements"], [])
+        self.assertNotIn("cast_roster_missing", codes(remarks))
+
+    def test_an_issue_authored_before_the_roster_still_projects(self):
+        beats, remarks = self.beats(self.issue(page(1, panel(cast=self.ROSTER))))
+        self.assertEqual(
+            [p["cast_id"] for p in beats[0]["staging"]["placements"]], ["cast_1"]
+        )
+        self.assertIn("cast_roster_missing", codes(remarks))
+
+    def test_a_page_cannot_smuggle_in_cast_the_sequence_never_had(self):
+        _, remarks = self.beats(
+            self.issue(page(1, panel(cast=self.ROSTER), cast=self.ROSTER)),
+            {"scenes": [{"id": "scene_001", "entities": {"cast_age_state": [{"cast_id": "cast_9"}]}}]},
+        )
+        self.assertIn("cast_absent_from_sequence", codes(remarks))
+
+
 class LetteringTests(unittest.TestCase):
     def issue(self, *dialogue):
         return {
