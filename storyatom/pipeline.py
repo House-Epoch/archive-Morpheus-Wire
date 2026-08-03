@@ -988,6 +988,7 @@ class PipelineOrchestrator:
             images=images or None,
             policy=policy,
             phase_dir_rel=P.PHASE_DIRS["cut"],
+            schema_example="cut_graph_example.json",
         )
 
         from storyatom.graph.cut import synthesise_containers

@@ -48,19 +48,20 @@ CUT = {
             "movement": "hook",
             "title": "The blue door under the pier",
             "atmosphere": {"mood": "dread", "light": "sodium", "sound": "surf"},
-            "shots": [shot("A blue door stands where no wall is.", pace="still")],
+            "shots": [shot("A blue door stands where no wall is.", pace="still", source_event_id="ke_5")],
         },
         {
             "movement": "escalation",
             "title": "Everything the water took",
             "atmosphere": {"mood": "panic"},
             "shots": [
-                shot("She runs the length of the pier.", pace="quick", montage_run=True),
-                shot("A hand closes on a railing.", pace="urgent", montage_run=True),
-                shot("The door swings inward.", pace="breakneck", montage_run=True),
+                shot("She runs the length of the pier.", pace="quick", montage_run=True, source_event_id="ke_2"),
+                shot("A hand closes on a railing.", pace="urgent", montage_run=True, source_event_id="ke_6"),
+                shot("The door swings inward.", pace="breakneck", montage_run=True, source_event_id="ke_3"),
                 shot(
                     "She stops.",
                     pace="still",
+                    source_event_id="ke_4",
                     line={"speaker_id": "cast_001", "speaker_name": "Lila", "line": "Don't."},
                 ),
             ],
@@ -162,6 +163,84 @@ class CutSynthesisTests(unittest.TestCase):
         self.assertEqual(beats_doc["by_scene"], {})
         self.assertEqual(remarks[0]["code"], "cut_empty")
         self.assertEqual(remarks[0]["severity"], "error")
+
+    def test_a_shot_without_an_image_is_an_error(self):
+        cut = {"movements": [{"movement": "hook", "title": "A red sky", "shots": [shot("")]}]}
+        _, _, remarks = synthesise_containers(cut, policy())
+        self.assertIn("cut_shot_without_image", [r["code"] for r in remarks])
+
+    def test_an_untraced_shot_is_reported(self):
+        cut = {"movements": [{"movement": "hook", "title": "A red sky", "shots": [shot("x")]}]}
+        _, _, remarks = synthesise_containers(cut, policy())
+        self.assertIn("cut_shot_untraced", [r["code"] for r in remarks])
+
+    def test_a_pace_off_the_scale_is_reported(self):
+        cut = {
+            "movements": [
+                {"movement": "hook", "title": "A red sky", "shots": [shot("x", pace="frantic-ish")]}
+            ]
+        }
+        _, _, remarks = synthesise_containers(cut, policy())
+        self.assertIn("cut_pace_unreadable", [r["code"] for r in remarks])
+
+    def test_a_held_image_marked_fast_is_reported(self):
+        """Pace is a claim about the image, so the image has to support it.
+
+        Real output: 'crystalline formations catch starlight' at `breakneck`.
+        The label accelerated; nothing on screen did.
+        """
+        cut = {
+            "movements": [
+                {
+                    "movement": "escalation",
+                    "title": "Everything the water took",
+                    "shots": [
+                        shot(
+                            "Crystalline formations catch starlight and scatter rainbows.",
+                            pace="breakneck",
+                            source_event_id="ke_2",
+                        )
+                    ],
+                }
+            ]
+        }
+        _, _, remarks = synthesise_containers(cut, policy())
+        self.assertIn("cut_static_image_at_speed", [r["code"] for r in remarks])
+
+    def test_a_moving_image_marked_fast_is_clean(self):
+        cut = {
+            "movements": [
+                {
+                    "movement": "escalation",
+                    "title": "Everything the water took",
+                    "shots": [
+                        shot(
+                            "A boy rolls under a wheel truck, gravel spraying from his shoulders.",
+                            pace="breakneck",
+                            source_event_id="ke_2",
+                        )
+                    ],
+                }
+            ]
+        }
+        _, _, remarks = synthesise_containers(cut, policy())
+        self.assertNotIn("cut_static_image_at_speed", [r["code"] for r in remarks])
+
+    def test_a_held_image_marked_still_is_not_a_problem(self):
+        """A hook is *supposed* to be a held image — only the label/content clash is."""
+        cut = {
+            "movements": [
+                {
+                    "movement": "hook",
+                    "title": "Wheat standing still",
+                    "shots": [
+                        shot("A field of wheat stands motionless.", pace="still", source_event_id="ke_2")
+                    ],
+                }
+            ]
+        }
+        _, _, remarks = synthesise_containers(cut, policy())
+        self.assertNotIn("cut_static_image_at_speed", [r["code"] for r in remarks])
 
     def test_malformed_shots_do_not_kill_the_run(self):
         cut = {

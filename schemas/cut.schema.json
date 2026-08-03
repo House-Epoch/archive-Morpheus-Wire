@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/cut.schema.json",
+  "title": "Trailer cut",
+  "description": "The output of the cut phase, which replaces scenes and beats for the trailer scope. Movements are in CUT order — the order a viewer watches — which is deliberately not story order. storyatom/graph/cut.py projects this onto the scene/beat contract the rest of the pipeline reads.",
+  "type": "object",
+  "required": ["movements", "assumptions"],
+  "additionalProperties": false,
+  "properties": {
+    "movements": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The cut, in the order a viewer watches it.",
+      "items": {"$ref": "#/$defs/movement"}
+    },
+    "assumptions": {
+      "type": "array",
+      "description": "Anything inferred that the supplied graph did not state.",
+      "items": {"type": "string"}
+    }
+  },
+  "$defs": {
+    "direction": {
+      "enum": ["northwest", "north", "northeast", "southeast", "south", "southwest"],
+      "description": "The six-direction enum used for staging and views throughout the graph."
+    },
+    "pace": {
+      "enum": [
+        "still",
+        "suspended",
+        "slow",
+        "measured",
+        "deliberate",
+        "building",
+        "quick",
+        "urgent",
+        "breakneck"
+      ],
+      "description": "Ordered slow to fast, so rhythm is comparable shot to shot."
+    },
+    "movement": {
+      "type": "object",
+      "required": ["movement", "title", "shots"],
+      "properties": {
+        "movement": {
+          "enum": ["hook", "promise", "escalation", "button"],
+          "description": "Which job this run does. Repeat a value for consecutive runs sharing a job."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Names the IMAGE, not the function. A title built only from act-shape vocabulary is flagged."
+        },
+        "atmosphere": {
+          "type": "object",
+          "description": "The register this movement is cut in. `sound` carries the trailer's spine — including the cut to silence before the button.",
+          "properties": {
+            "mood": {"type": "string"},
+            "light": {"type": "string"},
+            "sound": {"type": "string"}
+          }
+        },
+        "shots": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/shot"}
+        }
+      }
+    },
+    "shot": {
+      "type": "object",
+      "required": ["image", "source_event_id", "pace"],
+      "properties": {
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "description": "One concrete visual moment, present tense. Not a summary of a scene."
+        },
+        "source_event_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The key event in the supplied graph this image is drawn from — where in the STORY it comes from, which is not where it sits in the CUT. Cut order is measured against story order using this."
+        },
+        "pace": {"$ref": "#/$defs/pace"},
+        "montage_run": {
+          "type": "boolean",
+          "description": "Groups this shot with its neighbours into one compressed run. Consecutive montage shots at one pace become a single beat downstream; a change of pace closes the run, so an accelerating montage is written as consecutive runs."
+        },
+        "main_location_id": {"type": "string"},
+        "sub_location": {
+          "type": "object",
+          "properties": {
+            "id": {"type": "string"},
+            "name": {"type": "string"}
+          }
+        },
+        "time_of_day": {"type": "string"},
+        "cast": {
+          "type": "array",
+          "description": "Blocking. Downstream frames inherit this and never re-decide it.",
+          "items": {
+            "type": "object",
+            "required": ["cast_id"],
+            "properties": {
+              "cast_id": {"type": "string"},
+              "age_id": {"type": "string"},
+              "state_id": {"type": "string"},
+              "sector": {"$ref": "#/$defs/direction"},
+              "depth_ring": {"type": "string"},
+              "facing": {"$ref": "#/$defs/direction"},
+              "pose": {"type": "string"}
+            }
+          }
+        },
+        "props": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["prop_id"],
+            "properties": {
+              "prop_id": {"type": "string"},
+              "state_id": {"type": "string"}
+            }
+          }
+        },
+        "line": {
+          "type": "object",
+          "description": "A stinger, not coverage. Omit entirely on a silent shot rather than emitting null.",
+          "required": ["line"],
+          "properties": {
+            "speaker_id": {"type": "string"},
+            "speaker_name": {"type": "string"},
+            "age_id": {"type": "string"},
+            "state_id": {"type": "string"},
+            "line": {"type": "string", "minLength": 1}
+          }
+        }
+      }
+    }
+  }
+}

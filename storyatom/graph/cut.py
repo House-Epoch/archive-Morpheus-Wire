@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from storyatom.graph.pacing import PACE_SCALE
 from storyatom.policy import RunPolicy
 
 MOVEMENT_ORDER = ("hook", "promise", "escalation", "button")
@@ -55,6 +56,96 @@ _FUNCTION_WORDS = frozenset(
     )
 )
 _TITLE_STOPWORDS = frozenset(("a", "an", "and", "of", "the"))
+
+# Verbs describing a subject that is not moving. A shot built only from these is
+# a held image however it is labelled — "the lighthouse pulses with internal
+# light" is a beauty shot, and calling it `breakneck` does not make the cut
+# faster. Pace is a claim about the image, so the image has to support it.
+_STATIC_VERBS = frozenset(
+    (
+        "catch",
+        "catches",
+        "fill",
+        "fills",
+        "glint",
+        "glints",
+        "glow",
+        "glows",
+        "hang",
+        "hangs",
+        "hold",
+        "holds",
+        "lie",
+        "lies",
+        "pulse",
+        "pulses",
+        "reflect",
+        "reflects",
+        "remain",
+        "remains",
+        "rest",
+        "rests",
+        "rise",
+        "rises",
+        "scatter",
+        "scatters",
+        "shimmer",
+        "shimmers",
+        "sit",
+        "sits",
+        "stand",
+        "stands",
+        "stretch",
+        "stretches",
+        "wait",
+        "waits",
+        "watch",
+        "watches",
+    )
+    # Participle forms, so that a second static verb cannot rescue the first.
+    # "the lighthouse pulses, its staircase winding into brilliance" is two
+    # still things, not a moving shot.
+    + (
+        "catching",
+        "filling",
+        "gleaming",
+        "glinting",
+        "glowing",
+        "hanging",
+        "holding",
+        "lying",
+        "pulsing",
+        "reflecting",
+        "remaining",
+        "resting",
+        "rising",
+        "scattering",
+        "shimmering",
+        "sitting",
+        "standing",
+        "stretching",
+        "waiting",
+        "watching",
+        "winding",
+    )
+)
+# The half of the pace scale that is a claim about motion.
+_FAST_PACES = frozenset(("quick", "urgent", "breakneck"))
+
+
+def _is_static_image(image: str) -> bool:
+    """True when nothing in the image is doing anything but existing."""
+    words = "".join(c if c.isalnum() else " " for c in image.lower()).split()
+    if not words:
+        return False
+    verbs = [w for w in words if w in _STATIC_VERBS]
+    if not verbs:
+        return False
+    # A static verb alongside an active one is fine — "she runs as the tower
+    # rises behind her" is a moving shot. Only flag when static is all there is.
+    return not any(
+        w.endswith("ing") and w not in _STATIC_VERBS for w in words
+    ) and len(verbs) >= 1
 
 
 def _is_function_title(title: str) -> bool:
@@ -269,6 +360,51 @@ def synthesise_containers(
                 }
             )
         shots = [s for s in (movement.get("shots") or []) if isinstance(s, dict)]
+        for position, shot in enumerate(shots, start=1):
+            path = f"{scene_id}.shots[{position}]"
+            if not _clean(shot.get("image")):
+                remarks.append(
+                    {
+                        "code": "cut_shot_without_image",
+                        "path": path,
+                        "message": "shot carries no image — a shot is one concrete visual moment",
+                        "severity": "error",
+                    }
+                )
+            if not _clean(shot.get("source_event_id")):
+                remarks.append(
+                    {
+                        "code": "cut_shot_untraced",
+                        "path": path,
+                        "message": (
+                            "shot names no source_event_id, so its place in the story is unknown "
+                            "and the cut's ordering cannot be checked"
+                        ),
+                        "severity": "warning",
+                    }
+                )
+            pace = _clean(shot.get("pace")).lower()
+            if pace in _FAST_PACES and _is_static_image(_clean(shot.get("image"))):
+                remarks.append(
+                    {
+                        "code": "cut_static_image_at_speed",
+                        "path": path,
+                        "message": (
+                            f"shot is marked {pace!r} but nothing in it moves — a held image does "
+                            "not cut faster because it is labelled faster"
+                        ),
+                        "severity": "warning",
+                    }
+                )
+            if pace and pace not in PACE_SCALE:
+                remarks.append(
+                    {
+                        "code": "cut_pace_unreadable",
+                        "path": path,
+                        "message": f"pace {pace!r} is not on the scale, so its rhythm cannot be compared",
+                        "severity": "warning",
+                    }
+                )
         if not shots:
             remarks.append(
                 {
