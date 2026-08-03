@@ -40,13 +40,13 @@ def main(argv: list[str] | None = None) -> int:
     phase_group.add_argument(
         "--from-phase",
         default=None,
-        choices=["world", "story", "enrich", "scenes", "beats", "frames", "package"],
+        choices=list(PipelineOrchestrator.PHASE_ORDER),
         help="Resume from this phase through package",
     )
     phase_group.add_argument(
         "--phases",
         nargs="+",
-        choices=["world", "story", "enrich", "scenes", "beats", "frames", "package"],
+        choices=list(PipelineOrchestrator.PHASE_ORDER),
         help="Ordered full/partial phase plan; dependencies must already exist when omitted",
     )
 

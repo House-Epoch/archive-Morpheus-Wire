@@ -4,7 +4,38 @@ Local **agent sandbox** that atomizes multi-format story sources into a coalesce
 
 Built from the northstar mind map (`Story Atom.mmap` / `Story Atom.md`) in this workspace — no external StoryAtom codebases.
 
-Plan model aliases: **grok-latest** (world/story/scenes/beats via `XAI_MODEL`, default `grok-4.3`) and **deepseek v4 flash** (entity enrich + frames via `DEEPSEEK_MODEL`).
+Plan model aliases: **grok-latest** (world / story / entity enrich / scenes / cut / beats via
+`XAI_MODEL`, default `grok-4.3`) and **deepseek v4 flash** (frames via `DEEPSEEK_MODEL`).
+
+### Why frames is the only DeepSeek phase
+
+Images are a first-class input, and `deepseek-v4-flash` is text-only — it rejects image parts
+outright (`HTTP 400: unknown variant image_url`). Any phase that reasons about what something
+*looks like* therefore has to run on the vision model, so everything except frames is on grok-4.3.
+
+**Frames stays on DeepSeek for its output rate.** Frames is one call per event and by far the
+largest generation in the pipeline — every call writes a full previz paragraph. It is the one place
+where output token throughput and price dominate, and it inherits appearance from the enriched
+graph rather than deciding it, so it never needs to see a picture.
+
+**Entity enrich moved because of what it decides.** It authors wardrobe, physiology and every
+appearance state, so on a text-only model a supplied reference could shape the world register and
+the cut's chosen images while the wardrobe was invented from prose alone. Live proof: against a
+Chinese setting with a photo of a red embroidered qipao, it produced a *kimono* with tabi socks,
+geta and hakama — internally consistent, faithful to the prose's one loose use of "kimono", and
+contradicted by the picture in front of it. On grok-4.3 the same source returns "form-fitting red
+satin qipao with gold crane and floral embroidery" and "long straight black hair". A reference is
+observed rather than inferred, so the phase that renders appearance has to be able to see it.
+
+Two things that move with it, both learned from live runs:
+
+- **Only the cast calls get the images.** Sending them to location, sub-location and prop calls too
+  took image tokens from 7k to 50k for a single reference and nearly doubled run cost, to tell a
+  model about a go board using a photograph of a person.
+- **A reference is one state, not the whole character.** Taken as the character it collapses every
+  other state — live output went from four states to one, the one in the photograph, leaving the
+  rest of the story unclothed. It fixes what is constant and the single state it shows; the others
+  are still required, dressed consistently with it rather than copied from it.
 
 ## Outputs (service contract)
 
@@ -29,7 +60,7 @@ scene/beat/frame timeline, story cells, pipeline status, and the wiki PDF.
 
 1. **World** (xAI Grok) — entities + `world.atmosphere` baseline
 2. **Story** (xAI Grok)
-3. **Entity enrich** cast/location/prop (DeepSeek, parallel)
+3. **Entity enrich** cast/location/prop (xAI Grok, parallel — needs vision for reference images)
 4. **Scenes** (xAI Grok)
 5. **Beats** per scene (xAI Grok, parallel)
 6. **Frames** per event (DeepSeek, parallel)
@@ -241,7 +272,7 @@ copy .env.example .env   # if needed; fill keys
 Required env keys (see `.env.example`):
 
 - `XAI_API_KEY` — world / story / scenes / beats (`XAI_MODEL=grok-4.3`)
-- `DEEPSEEK_API` — entity enrich / frames (`DEEPSEEK_MODEL=deepseek-v4-flash`)
+- `DEEPSEEK_API` — frames (`DEEPSEEK_MODEL=deepseek-v4-flash`)
 
 Never commit `.env`.
 

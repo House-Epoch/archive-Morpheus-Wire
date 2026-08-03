@@ -303,7 +303,7 @@ class PipelineOrchestrator:
             if "story" in selected:
                 await self.phase_story(grid_text, images, freedom, scope)
             if "enrich" in selected:
-                await self.phase_enrich(grid_text, freedom, scope)
+                await self.phase_enrich(grid_text, images, freedom, scope)
             if "scenes" in selected:
                 await self.phase_scenes(grid_text, images, freedom, scope)
             if "cut" in selected:
@@ -348,6 +348,23 @@ class PipelineOrchestrator:
                 self.agents.read_prompt("world_schema_directive.md")
                 + "\n\n"
                 + self.agents.read_prompt("species_enum.md")
+                # Images are a first-class input, but only the vision provider
+                # sees them and the phases that author wardrobe, physiology and
+                # shot description do not run on it. This phase is where a
+                # reference stops being a picture and becomes graph data.
+                + (
+                    "\n\nREFERENCE IMAGES: images were supplied with the source, and you are the "
+                    "only phase that can see them. For every cast member, location or prop an "
+                    "image depicts, set `reference_image` on that entity describing what is "
+                    "actually visible: garment and its cut, colour, fabric, embroidery motif, "
+                    "hair length and styling, build, and the setting behind it. Name a garment by "
+                    "its own name and culture, never a lookalike from a neighbouring one. Ignore "
+                    "screenshot furniture — app chrome, captions, counters, watermarks are not "
+                    "part of the story. If an image depicts nothing in the graph, record that in "
+                    "assumptions rather than forcing a match."
+                    if images
+                    else ""
+                )
                 + "\n\nATMOSPHERE BASELINE (mandatory): fill world.atmosphere with genre, tone, "
                 "register, palette, light_signature, sound_signature, weather_baseline, season, "
                 "and sensory_motifs. This is the register the whole piece is shot in and every "
@@ -419,7 +436,13 @@ class PipelineOrchestrator:
         self.project.update_status(progress_pct=38)
         return data
 
-    async def phase_enrich(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
+    async def phase_enrich(
+        self,
+        grid_text: str,
+        images: list[tuple[Path, str]],
+        freedom: str,
+        scope: str,
+    ) -> dict[str, Any]:
         self.project.update_status(status="running", phase="enrich", progress_pct=42)
         world = self.project.read_json(P.GRAPH_WORLD)
         cast = world.get("cast") or []
@@ -443,10 +466,16 @@ class PipelineOrchestrator:
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=[x for x in relation_ids if x.startswith('cast_')], location_ids=[x for x in relation_ids if x.startswith('loc_')], prop_ids=[x for x in relation_ids if x.startswith('prop_')], faction_ids=[x for x in relation_ids if x.startswith('fac_')]), ensure_ascii=False)}\n\n"
                     "## ADJACENT CONTINUITY\nWorld-declared ages and relations are binding. "
                     "Invent wardrobe/condition **states** implied by the story for each declared age only."
+                    # Reference images reach the world phase but stop there: the
+                    # enrich provider is text-only and rejects image parts
+                    # outright, and enrich is the phase that authors wardrobe and
+                    # physiology. So what the reference *shows* travels forward
+                    # as graph data, the way atmosphere and staging already do.
+                    + self._reference_block(c)
                 )
                 data = await self.agents.run_json(
                     role=f"CAST_ENRICH:{cid}",
-                    provider="deepseek",
+                    provider="xai",
                     role_prompt_file="cast_agent.md",
                     source_grid=self._source_excerpt_grid(c, story),
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
@@ -454,6 +483,7 @@ class PipelineOrchestrator:
                     freedom=freedom,
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_CAST,
+                    images=images or None,
                     policy=self.policy(),
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/cast",
                     schema_example="cast_graph_example.json",
@@ -466,6 +496,29 @@ class PipelineOrchestrator:
                         "Do not invent new ages unless a declared age list was empty. "
                         "Fully fill facial/voice/wardrobe prose for every state. "
                         "Each state uses id (state node); pointers use state_id."
+                        + (
+                            " REFERENCE IMAGES were supplied with the source. If one depicts this "
+                            "character, it is observed rather than inferred and outranks anything "
+                            "you would otherwise assume about garment, cut, colour, fabric, "
+                            "embroidery motif, hair length and styling, and build. Name a garment "
+                            "by its own name and culture — never substitute a lookalike from a "
+                            "neighbouring one. Ignore screenshot furniture (app chrome, captions, "
+                            "counters, watermarks); it is not part of the story. "
+                            # A reference shows one moment. Taken as the whole
+                            # character it collapses every other state: live
+                            # output went from four states to one, the one in
+                            # the photograph, and the story's other moments lost
+                            # their wardrobe entirely.
+                            "A reference is ONE state, not the whole character. It fixes what is "
+                            "constant — build, face, hair colour, and the culture and register the "
+                            "wardrobe belongs to — and it fixes the single state it actually shows. "
+                            "Every other state the story implies is still required, dressed "
+                            "consistently with the reference rather than copied from it: the same "
+                            "person off duty, in private, in transit, undone. Returning only the "
+                            "state in the picture leaves the rest of the story unclothed."
+                            if images
+                            else ""
+                        )
                     ),
                 )
                 from storyatom.graph.normalize import normalize_cast_enrichment
@@ -522,7 +575,7 @@ class PipelineOrchestrator:
                 )
                 data = await self.agents.run_json(
                     role=f"LOC_SUBLOC:{lid}:{zone}:{sid}",
-                    provider="deepseek",
+                    provider="xai",
                     role_prompt_file="location_agent.md",
                     source_grid=self._source_excerpt_grid(loc, sub),
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
@@ -669,7 +722,7 @@ class PipelineOrchestrator:
                     )
                     data = await self.agents.run_json(
                         role=f"LOC_ENRICH:{lid}",
-                        provider="deepseek",
+                        provider="xai",
                         role_prompt_file="location_agent.md",
                         source_grid=self._source_excerpt_grid(loc),
                         source_label="ORIGINAL SOURCE EXCERPT GRID",
@@ -707,7 +760,7 @@ class PipelineOrchestrator:
                 )
                 data = await self.agents.run_json(
                     role=f"PROP_ENRICH:{pid}",
-                    provider="deepseek",
+                    provider="xai",
                     role_prompt_file="prop_agent.md",
                     source_grid=self._source_excerpt_grid(p),
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
@@ -895,6 +948,29 @@ class PipelineOrchestrator:
         self.agents.dump_phase("scenes", out, P.GRAPH_SCENES)
         self.project.update_status(progress_pct=68)
         return out
+
+    @staticmethod
+    def _reference_block(entity: dict[str, Any]) -> str:
+        """What a supplied reference image shows about this entity.
+
+        Images are a first-class input, but only the phases running on the
+        vision provider can see them — and the phase that decides what a
+        character wears and looks like is not one of them. Without this, a
+        reference photo can shape the world's register and the cut's images
+        while the wardrobe is invented from the prose alone, which is how a
+        Chinese setting acquires tabi socks and geta.
+        """
+        reference = entity.get("reference_image")
+        if not isinstance(reference, str) or not reference.strip():
+            return ""
+        return (
+            "\n\n## REFERENCE IMAGE (binding — a picture of this entity was supplied)\n"
+            + reference.strip()
+            + "\nThis is observed, not inferred: it outranks anything you would otherwise "
+            "assume about appearance, garment, cut, colour and motif. Where the prose is "
+            "silent, the reference decides. Where the reference is silent, the prose decides. "
+            "Do not translate a named garment into a similar one from a neighbouring culture."
+        )
 
     @staticmethod
     def _cut_shape_brief(policy, key_events: int = 0) -> str:
