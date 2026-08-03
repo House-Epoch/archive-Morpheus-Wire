@@ -1262,44 +1262,6 @@ class PipelineOrchestrator:
             lines.append("- This is the last panel on the page; it sets up the page break.")
         return "\n".join(lines) + "\n\n"
 
-    def phase_layout(self) -> dict[str, Any]:
-        """Number the issue's pages before anything is drawn. No LLM.
-
-        A comic keeps the scene/beat cascade — it is chronological, so it does
-        not need the trailer's reordering break. What it needs is the one thing
-        a per-scene call cannot have: the whole issue at once. Pages arrive in
-        spreads, a turn happens only after a recto, and both facts are invisible
-        from inside a single sequence.
-
-        The result is stamped onto each beat as `layout`, so the frame phase
-        composes for the page side the panel will actually print on.
-        """
-        self.project.update_status(status="running", phase="layout", progress_pct=80)
-        scenes_doc = self.project.read_json(P.GRAPH_SCENES)
-        beats_doc = self.project.read_json(P.GRAPH_BEATS)
-        story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
-        policy = self.policy(story)
-
-        from storyatom.graph.layout import paginate
-
-        profile, flags = paginate(scenes_doc.get("scenes") or [], beats_doc, policy)
-        beats_doc["layout"] = profile
-        if flags:
-            beats_doc["layout_flags"] = flags
-        self.project.write_json(P.GRAPH_BEATS, beats_doc)
-        for flag in flags:
-            log.info("LAYOUT %s: %s", flag.get("code"), flag.get("message"))
-        log.info(
-            "LAYOUT pages=%s panels=%s turns_protected=%s/%s flat_runs=%s",
-            profile["pages"],
-            profile["panels"],
-            profile["turns_protected"],
-            profile["turns"],
-            len(profile["flat_runs"]),
-        )
-        self.project.update_status(progress_pct=84)
-        return {"layout": profile, "flags": flags}
-
     async def phase_pages(
         self,
         grid_text: str,
@@ -1564,11 +1526,6 @@ class PipelineOrchestrator:
                         # every scene runs the same little arc and the whole thing
                         # comes out flat.
                         policy.position_brief(scene_index, len(scenes))
-                        # And for a format with physical pages, where in the
-                        # object this sequence lands — a reveal's protection
-                        # depends on the page side it prints on, which is not
-                        # visible from inside one scene.
-                        + policy.page_brief(scene_index, len(scenes))
                         + atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
                         + f"\n## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
                         f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice, 'assumptions': graph_assumptions}, ensure_ascii=False)}\n\n"
@@ -2057,13 +2014,24 @@ class PipelineOrchestrator:
             else {}
         )
         graph["meta"]["cast_states"] = state_summary(enriched)
-        # Page layout is a property of formats with a physical extent, so it is
-        # only present when the scope ran the layout phase.
-        layout = beats_doc.get("layout")
-        if layout:
-            layout = dict(layout)
-            layout["flags"] = beats_doc.get("layout_flags") or []
-            graph["meta"]["layout"] = layout
+        # Page layout is a property of formats with a physical extent. The pages
+        # phase stamps it per beat, so it is summarised from there rather than
+        # from a separate pagination pass.
+        page_layouts = [
+            b["layout"]
+            for v in (beats_doc.get("by_scene") or {}).values()
+            for b in (v.get("beats") or [])
+            if isinstance(b.get("layout"), dict) and b["layout"].get("page")
+        ]
+        if page_layouts:
+            turns = [p for p in page_layouts if p.get("carries_turn")]
+            graph["meta"]["layout"] = {
+                "pages": len(page_layouts),
+                "panels": sum(p.get("panels") or 0 for p in page_layouts),
+                "spreads": sum(1 for p in page_layouts if (p.get("spans") or 1) > 1),
+                "turns": len(turns),
+                "turns_protected": sum(1 for p in turns if p.get("turn_protected")),
+            }
         self.project.write_json(P.PROJECT_GRAPH, graph)
         self.project.write_json(P.STORY_ATOM, graph)
         self.project.update_status(

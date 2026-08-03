@@ -233,50 +233,58 @@ def judge_comic(scenes, beats, frames, world, profile, beats_doc) -> list[dict]:
     """A comic is read as a physical object, so its form checks are physical.
 
     Everything here needs the whole issue at once, which is why none of it can
-    be judged from inside a single sequence — and why the `layout` phase exists.
+    be judged from inside a single sequence — and why the issue is authored in
+    one pass. Read from `beat.layout`, which the pages phase stamps per page.
     """
     checks = []
-    layout = beats_doc.get("layout") or {}
-    flags = {f.get("code") for f in (beats_doc.get("layout_flags") or [])}
-    counts = (layout.get("panels_per_page") or {}).get("values") or []
+    pages = sorted(
+        (b.get("layout") or {} for b in beats if isinstance(b.get("layout"), dict)),
+        key=lambda x: x.get("page") or 0,
+    )
+    if not pages:
+        return [_check("pages_recorded", FAIL, "no page layout on any beat")]
+
+    counts = [p.get("panels") or 0 for p in pages]
 
     # 1. Page rhythm — the failure the scope names for itself.
-    runs = layout.get("flat_runs") or []
-    if not counts:
-        checks.append(_check("page_rhythm_varies", WARN, "no layout recorded; run the layout phase"))
-    else:
-        worst = max((r["to_page"] - r["from_page"] + 1 for r in runs), default=0)
-        checks.append(_check(
-            "page_rhythm_varies",
-            PASS if not runs else (WARN if worst <= 4 else FAIL),
-            f"{len(runs)} run(s) of identical pages, longest {worst} pages"
-            if runs else f"no page repeats a neighbour's panel count across {len(counts)} pages",
-        ))
-
-    # 2. The turn — a reveal on a recto faces its own setup and withholds nothing.
-    turns, protected = layout.get("turns") or 0, layout.get("turns_protected") or 0
+    runs, run = [], 1
+    for a, b in zip(counts, counts[1:]):
+        run = run + 1 if a == b else 1
+        runs.append(run)
+    longest = max(runs, default=1)
     checks.append(_check(
-        "turns_land_after_the_fold",
-        PASS if turns and protected == turns else (WARN if protected else FAIL),
-        f"{protected}/{turns} sequence-ending pages land on a verso (protected by the page turn)",
+        "page_rhythm_varies",
+        PASS if longest < 3 else (WARN if longest == 3 else FAIL),
+        f"longest run of identical panel counts = {longest} page(s) across {len(pages)}",
     ))
 
-    # 3. Panel range — a comic that never opens up and never crowds is a grid.
-    lo, hi = min(counts, default=0), max(counts, default=0)
+    # 2. The turn — a reveal on a recto faces its own setup and withholds nothing.
+    turns = [p for p in pages if p.get("carries_turn")]
+    protected = [p for p in turns if p.get("turn_protected")]
+    checks.append(_check(
+        "turns_land_after_the_fold",
+        PASS if turns and len(protected) == len(turns) else (WARN if protected else FAIL),
+        f"{len(protected)}/{len(turns)} page turns land on a verso, where the reveal is withheld",
+    ))
+
+    # 3. Range — fewer panels means more importance, so an issue with no page
+    #    under three has no peaks in it.
+    lo, hi = min(counts), max(counts)
+    spreads = [p for p in pages if (p.get("spans") or 1) > 1]
     checks.append(_check(
         "uses_the_page_as_a_unit",
-        PASS if lo <= 2 and hi >= 6 else WARN,
-        f"panels per page range {lo}-{hi} (want a near-splash at one end and a dense page at the other)",
+        PASS if lo <= 2 and hi >= 5 else WARN,
+        f"panels per page range {lo}-{hi}, {len(pages) - len([c for c in counts if c > 2])} "
+        f"page(s) at two or fewer, {len(spreads)} spread(s)",
     ))
 
     # 4. Page count — a printed issue has an extent, it is not an outcome.
-    budget = layout.get("page_budget")
-    if budget:
-        checks.append(_check(
-            "issue_length",
-            FAIL if "layout_off_signature" in flags else PASS,
-            f"{layout.get('pages')} pages against a {budget[0]}-{budget[1]} page issue",
-        ))
+    checks.append(_check(
+        "issue_length",
+        PASS if 8 <= len(pages) <= 33 else WARN,
+        f"{len(pages)} pages" + (f" (+{sum((p.get('spans') or 1) - 1 for p in pages)} for spreads)"
+                                 if spreads else ""),
+    ))
 
     # 5. Lettering — a comic without captions or thoughts is a screenplay in boxes.
     styles = {

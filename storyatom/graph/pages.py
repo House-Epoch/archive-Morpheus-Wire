@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from storyatom.graph.layout import FLAT_RUN, _flat_runs, page_side, spread_of
+from storyatom.graph.layout import FLAT_RUN, flat_runs, page_side, spread_of
 
 # A page is tiled from a template, not from free-form sizes. Asking for sizes
 # that "add up to about one page" is an arithmetic constraint, and three live
@@ -441,7 +441,7 @@ def synthesise_containers(
             key=lambda x: x["layout"]["page"],
         )
     ]
-    for run in _flat_runs(counts):
+    for run in flat_runs(counts):
         remarks.append(
             {
                 "code": "page_rhythm_flat",

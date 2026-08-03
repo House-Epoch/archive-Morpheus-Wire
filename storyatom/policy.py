@@ -358,49 +358,6 @@ class RunPolicy:
             f"flattens the piece, because every other scene is doing the same thing.\n"
         )
 
-    def page_brief(self, index: int, total: int) -> str:
-        """Which physical pages this sequence will occupy, and what that costs.
-
-        Beats are generated one scene per call, in parallel, so a call knows it
-        is writing four pages but not that they are pages 17-20 — and it cannot
-        see that the previous call just wrote four nine-panel grids. Live output
-        shows exactly that: panel counts identical down a whole sequence, which
-        the scope's own pacing rule already names as its failure mode. A prompt
-        that says "vary panel count" cannot fix it, because each call *is*
-        varying, independently, and they agree by accident.
-
-        The pagination is an estimate — the real numbering happens in `layout`
-        once the pages exist. An estimate is enough: what a call needs is to
-        know roughly where it sits and which side its turn will fall on.
-        """
-        if not self.scope.page_count or total <= 0:
-            return ""
-        per_scene = max(1, self.beat_target())
-        first = index * per_scene + 1
-        last = first + per_scene - 1
-        side = "recto (right-hand)" if last % 2 else "verso (left-hand)"
-        protected = last % 2 == 0
-        return (
-            "## PAGES THIS SEQUENCE OCCUPIES (binding — the issue is a physical object)\n"
-            f"Sequence {index + 1} of {total}, roughly **pages {first}–{last}** of a "
-            f"{self.scope.page_count}-page issue.\n"
-            "- The reader sees page 1 alone, then spreads: (2,3), (4,5). A page turn happens only "
-            "after a **recto** (odd page), so a reveal on a recto is seen beside its own setup and "
-            "withholds nothing. A reveal on a **verso** (even page) cannot be seen until the reader "
-            "commits to the turn.\n"
-            f"- Your final page lands around page {last}, a {side} — "
-            + (
-                "the turn is protected there, so put your strongest reveal on it.\n"
-                if protected
-                else "the turn is *spent* there. Either give this sequence one more page or one "
-                "fewer so the reveal falls on a verso, or hold the reveal and end on a question.\n"
-            )
-            + "- **Vary panel count page to page.** Every other sequence is being written at the "
-            "same time by a call that cannot see yours, so uniform pages are the default failure. "
-            "No two consecutive pages carry the same number of panels; a page that matters gets "
-            "fewer and larger panels, a page that covers ground gets more.\n"
-        )
-
     # ---- prompt surface ------------------------------------------------
 
     def directive_block(self) -> str:

@@ -89,6 +89,31 @@ def scope_adherence(
                     "note": "share of consecutive shots that move forward through the story",
                 }
             )
+    elif policy.scope.container_mode == "pages":
+        # Comic containers are synthesised too: a beat is a page and an event is
+        # a panel, so beats-per-scene measures how the issue was paginated rather
+        # than anything an agent chose. Holding that to a beat band reported a
+        # perfectly good issue as drift — two pages per sequence read as "under
+        # 4-12 beats per scene". What the agent chose is pages and panels.
+        page_floor, page_ceiling = policy.page_band(scenes)
+        panels_per_page = round(events / beats, 2) if beats else 0.0
+        measures = [
+            {
+                "measure": "pages",
+                "value": beats,
+                "floor": page_floor,
+                "ceiling": page_ceiling,
+                "state": _band_state(beats, page_floor, page_ceiling),
+            },
+            {
+                "measure": "panels_per_page",
+                "value": panels_per_page,
+                "floor": 1,
+                "ceiling": 7,
+                "state": _band_state(panels_per_page, 1, 7),
+                "note": "seven is the ceiling; past that a page reads as a contact sheet",
+            },
+        ]
     else:
         measures = [
             {
