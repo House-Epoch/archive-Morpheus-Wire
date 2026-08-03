@@ -293,6 +293,86 @@ class CastDeclarationTests(unittest.TestCase):
         self.assertIn("cast_absent_from_sequence", codes(remarks))
 
 
+class SubLocationViewTests(unittest.TestCase):
+    """A panel points at the geography enrich authored, or it cannot reach it.
+
+    A film frame gets this from `camera_facing_direction`, resolved by the frames
+    phase. A comic runs no frames phase, so its panels carried neither a
+    sub_location nor a view — three live issues had `camera_facing_direction` on
+    0 of 62, 0 of 62 and 0 of 53 frames. The page phase is handed the six
+    directional views in its own context and had nowhere to point back with.
+    """
+
+    ENRICH = {
+        "loc_1": {
+            "location_id": "loc_1",
+            "interior": {
+                "sub_locations": [
+                    {
+                        "id": "subloc_5",
+                        "name": "stair",
+                        "north_view": "A lacquered screen stands against the north wall.",
+                        "south_view": "The mahogany back wall, and the door to the rear room.",
+                    }
+                ]
+            },
+        }
+    }
+
+    def issue(self, *panels):
+        return {
+            "pages": [
+                {
+                    "page": 1,
+                    "scene_id": "scene_001",
+                    "main_location_id": "loc_1",
+                    "layout": "two_stack" if len(panels) == 2 else "splash",
+                    "cast": [],
+                    "panels": list(panels),
+                }
+            ]
+        }
+
+    def frames(self, issue):
+        _, _, frames, remarks = synthesise_containers(issue, {}, {}, self.ENRICH)
+        return frames["frames"], remarks
+
+    def stair(self, **kw):
+        return panel(sub_location={"id": "subloc_5", "name": "stair"}, **kw)
+
+    def test_the_view_text_reaches_the_panel(self):
+        frames, remarks = self.frames(self.issue(self.stair(view="north"), self.stair(view="south")))
+        edges = [f["camera_facing_direction"] for f in frames]
+        self.assertEqual([e["view"] for e in edges], ["north_view", "south_view"])
+        self.assertIn("lacquered screen", edges[0]["description"])
+        self.assertIn("mahogany", edges[1]["description"])
+        self.assertEqual(codes(remarks), [])
+
+    def test_the_sub_location_lands_on_the_frame_not_only_the_event(self):
+        frames, _ = self.frames(self.issue(self.stair(view="north")))
+        self.assertEqual(frames[0]["interior"]["sub_location"]["id"], "subloc_5")
+
+    def test_a_placed_panel_that_does_not_say_which_way_it_looks_is_flagged(self):
+        _, remarks = self.frames(self.issue(self.stair()))
+        self.assertIn("panel_view_unset", codes(remarks))
+
+    def test_a_direction_outside_the_six_is_flagged(self):
+        _, remarks = self.frames(self.issue(self.stair(view="up")))
+        self.assertIn("panel_view_unknown", codes(remarks))
+
+    def test_a_panel_in_no_particular_space_needs_no_view(self):
+        # A close-up of a hand against nothing. Forcing a direction here would
+        # invent geography rather than point at it.
+        _, remarks = self.frames(self.issue(panel()))
+        self.assertEqual(codes(remarks), [])
+
+    def test_a_missing_enrichment_still_projects_the_direction(self):
+        _, _, frames, _ = synthesise_containers(self.issue(self.stair(view="north")), {}, {}, {})
+        edge = frames["frames"][0]["camera_facing_direction"]
+        self.assertEqual(edge["direction"], "north")
+        self.assertEqual(edge["description"], "")
+
+
 class ShotVarianceTests(unittest.TestCase):
     """Who is in frame is the axis that goes flat first.
 

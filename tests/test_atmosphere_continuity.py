@@ -214,6 +214,22 @@ class VisualContinuityTests(unittest.TestCase):
             set(),
         )
 
+    def test_a_cast_sheet_with_no_states_is_reported_not_skipped(self) -> None:
+        # This used to `continue`, deferring to an enrich-side report that does
+        # not exist — `state_flags` walks `ages[]`, and an empty list yields
+        # nothing — so a shot pointing at ids that resolve to nothing passed.
+        frames = [_frame("e1", "b1")]
+        codes = _codes(
+            visual_continuity_flags(frames, enrichments={"cast": {"cast_lena": {"ages": []}}})
+        )
+        self.assertIn("appearance_cast_unenriched", codes)
+
+    def test_a_populated_cast_sheet_is_unaffected(self) -> None:
+        self.assertNotIn(
+            "appearance_cast_unenriched",
+            _codes(visual_continuity_flags([_frame("e1", "b1")], enrichments=ENRICH)),
+        )
+
     def test_age_jump_inside_a_scene_is_an_error(self) -> None:
         frames = [_frame("e1"), _frame("e2")]
         frames[1]["visible"]["cast_age_state"][0]["age_id"] = "age_child"

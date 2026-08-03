@@ -327,9 +327,28 @@ def wardrobe_reference_flags(
 
             by_age = known[cast_id]
             all_states = {state for states in by_age.values() for state in states}
-            # A cast sheet with no states at all cannot be pointed at; that is an
-            # enrich gap, reported there, not a fault of the shot.
             if not all_states:
+                # This used to `continue`, on the reasoning that an empty cast
+                # sheet is an enrich gap reported there rather than a fault of
+                # the shot. Nothing reports it there: `state_flags` walks
+                # `ages[]`, and an empty list yields no flags. So the deferral
+                # was to a report that does not exist, and a shot pointing at
+                # ids that resolve to nothing passed clean.
+                #
+                # Not yet seen live — no sandbox has a cast sheet with zero
+                # states. The neighbouring case does happen and is already
+                # caught: a shot naming a cast_id absent from the enrich map
+                # entirely is `appearance_cast_unknown`, which fired once on a
+                # trailer run. This closes the gap beside it rather than one
+                # anybody has hit.
+                _flag(
+                    "appearance_cast_unenriched",
+                    frame,
+                    f"{cast_id} is shot"
+                    + (f" as {age_id or '?'}/{state_id}" if state_id or age_id else "")
+                    + ", but enrich produced no states for them — the pointer "
+                    "resolves to nothing and the shot has no reference to draw from",
+                )
                 continue
 
             if not state_id:

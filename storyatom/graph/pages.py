@@ -28,6 +28,10 @@ from typing import Any
 
 from storyatom.graph.atmosphere import resolve_frame_atmosphere
 from storyatom.graph.layout import FLAT_RUN, RECTO, flat_runs, page_side, spread_of
+from storyatom.graph.normalize import (
+    normalize_facing_direction,
+    resolve_frame_camera_sublocation_view,
+)
 
 # A page is tiled from a template, not from free-form sizes. Asking for sizes
 # that "add up to about one page" is an arithmetic constraint, and three live
@@ -137,6 +141,84 @@ def framing_runs(sets: list[frozenset[str]]) -> list[dict[str, Any]]:
             runs.append({"from_panel": start + 1, "to_panel": i, "cast": sorted(sets[start])})
         start = i
     return runs
+
+
+def _view_edge(
+    panel: dict[str, Any],
+    page: dict[str, Any],
+    location_enrichments: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Resolve the panel's `view` to the sub_location view text enrich wrote.
+
+    A film frame gets this from `camera_facing_direction`, resolved by the frames
+    phase. A comic has no camera to face, but it has the same question — which
+    wall of the room is this panel looking at — and the same answer waiting in
+    `sub_location.*_view`. The page phase is already handed that geography in its
+    context; until now it had nowhere to point back with, so the views reached
+    the prompt and never reached the graph.
+    """
+    sub = panel.get("sub_location")
+    direction = normalize_facing_direction(_clean(panel.get("view")))
+    if not isinstance(sub, dict) or not direction:
+        return {}
+    # The resolver takes one location's enrichment, not the map of all of them,
+    # so the page's main location is what selects it. Passing the map hands it a
+    # document with no interior/exterior and the view text resolves to "".
+    main_location_id = _clean(page.get("main_location_id"))
+    enrichment = (location_enrichments or {}).get(main_location_id)
+    resolved = resolve_frame_camera_sublocation_view(
+        {
+            "interior": {"sub_location": sub},
+            "camera_facing_direction": {"direction": direction, "sub_location": sub},
+            "main_location_id": main_location_id or None,
+        },
+        location_enrichment=enrichment if isinstance(enrichment, dict) else {},
+        default_facing=direction,
+    )
+    edge = resolved.get("camera_facing_direction")
+    return {"camera_facing_direction": edge} if isinstance(edge, dict) else {}
+
+
+def view_flags(page: dict[str, Any], number: int) -> list[dict[str, Any]]:
+    """A panel placed in a space should say which way it looks.
+
+    Not an error: a close-up of a hand is in no particular direction, and forcing
+    one would be inventing geography rather than pointing at it.
+    """
+    flags: list[dict[str, Any]] = []
+    for position, panel in enumerate(page.get("panels") or [], start=1):
+        if not isinstance(panel, dict):
+            continue
+        sub = panel.get("sub_location")
+        if not isinstance(sub, dict) or not (sub.get("id") or sub.get("name")):
+            continue
+        raw = _clean(panel.get("view"))
+        if not raw:
+            flags.append(
+                {
+                    "code": "panel_view_unset",
+                    "path": f"page_{number:03d}/panel_{position:03d}",
+                    "message": (
+                        f"panel {position} is set in {sub.get('name') or sub.get('id')} but does "
+                        "not say which way it looks, so the sub_location's directional views "
+                        "cannot reach the shot"
+                    ),
+                    "severity": "warning",
+                }
+            )
+        elif not normalize_facing_direction(raw):
+            flags.append(
+                {
+                    "code": "panel_view_unknown",
+                    "path": f"page_{number:03d}/panel_{position:03d}",
+                    "message": (
+                        f"panel {position} looks {raw!r}, which is not one of the six directions "
+                        "the graph resolves views against"
+                    ),
+                    "severity": "warning",
+                }
+            )
+    return flags
 
 
 def page_cast(page: dict[str, Any]) -> list[dict[str, Any]]:
@@ -397,6 +479,7 @@ def synthesise_containers(
     issue: dict[str, Any],
     scenes_doc: dict[str, Any] | None = None,
     world_atmosphere: dict[str, Any] | None = None,
+    location_enrichments: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     """Project an authored issue onto `(scenes, beats, frames, remarks)`.
 
@@ -446,6 +529,7 @@ def synthesise_containers(
         remarks.extend(
             cast_flags(page, number, sequence_cast.get(_clean(page.get("scene_id"))))
         )
+        remarks.extend(view_flags(page, number))
         # The projection paginates positionally, so an authored gap or a page
         # number that ignores a spread's second side is absorbed silently and the
         # issue reads as if it had been numbered correctly. Say so once — a run
@@ -549,6 +633,14 @@ def synthesise_containers(
                     },
                     "visible": _present(panel),
                     "main_location_id": _clean(page.get("main_location_id")) or None,
+                    # The panel's space, carried on the frame and not only on the
+                    # event. Without it a comic frame named a main location and
+                    # nothing else, so the sub_location geography enrich authored
+                    # — the six directional views the page phase is handed in its
+                    # own context — could not be reached from the shot at all.
+                    "interior": {"sub_location": sub} if sub else None,
+                    "exterior": None,
+                    **_view_edge(panel, page, location_enrichments),
                 }
             )
 

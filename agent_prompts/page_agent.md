@@ -118,6 +118,24 @@ Roster entries must be ids the sequence already lists among its present cast. If
 on the page who is not in that list, they belong in the sequence, not smuggled in through a panel.
 And a name on the roster that no panel draws is a name that should not be there.
 
+## Say which way the panel looks
+
+You are handed **SUB_LOCATION GEOGRAPHY**: for every space, six directional views describing what
+stands against each wall. That is the set the artist draws, and `view` is how a panel points at it.
+
+`view` is one of `northwest` `north` `northeast` `southeast` `south` `southwest`, and it names the
+direction the panel *looks*, so the matching `*_view` is what is behind your subject. A panel set in
+`subloc_shop` looking `north` has the open front and the road beyond it in shot; looking `south` it
+has the mahogany back wall and the door to the rear room. Same room, two different pictures — and
+the difference is only knowable from the geography, never from the character.
+
+Set it on every panel that is placed in a `sub_location`. It is fine to leave off a panel with no
+particular direction — a close-up of a hand, an object against nothing — because forcing a direction
+there would invent geography instead of pointing at it.
+
+**Write the image consistently with the view you chose.** If you look north and the north view says
+tall wooden shelving, do not describe a window there.
+
 ## Vary who is in frame, not just how the page is tiled
 
 Panel count is one axis of rhythm. **Who is in the panel is the other**, and it is the one that goes
@@ -219,6 +237,7 @@ Return **one JSON object**, no prose, no markdown fence. Pages in reading order,
           "shape_note": "optional — how this slot is drawn, e.g. bleeding off the left edge",
           "image": "what the panel shows — concrete, present tense",
           "sub_location": {"id": "subloc_*", "name": "…"},
+          "view": "north",
           "cast": [{"cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*"}],
           "props": [{"prop_id": "prop_*", "state_id": "state_*"}],
           "sfx": "optional — what the drawn sound says",

@@ -1469,7 +1469,9 @@ class PipelineOrchestrator:
 
         from storyatom.graph.pages import synthesise_containers
 
-        scenes_out, beats_doc, frames_doc, remarks = synthesise_containers(data, scenes_doc, self._atmosphere())
+        scenes_out, beats_doc, frames_doc, remarks = synthesise_containers(
+            data, scenes_doc, self._atmosphere(), entities.get("locations") or {}
+        )
         scenes_out = self._harvest_excerpts(scenes_out)
         if remarks:
             data["synthesis_remarks"] = remarks

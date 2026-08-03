@@ -259,6 +259,22 @@ once and twice: enough to be worth reading, not enough to be noise.
 | `cast_declared_but_unseen` | a roster name no panel draws — the checklist creeping back in |
 | `cast_roster_missing` | the page declares no `cast` at all; the roster was recovered from its panels |
 | `panel_framing_flat` | 4+ consecutive panels holding exactly the same people |
+| `panel_view_unset` / `panel_view_unknown` | a panel placed in a space that does not say which way it looks |
+
+**A panel points at the geography, or cannot reach it.** A film frame resolves
+`camera_facing_direction` → the sub_location's matching `*_view` during the frames phase. A comic
+runs no frames phase, and its synthesised frames carried neither a sub_location nor a view: across
+three live issues, `camera_facing_direction` was present on **0 of 62, 0 of 62 and 0 of 53** frames.
+The page phase is handed the six directional views in its own context — `SUB_LOCATION GEOGRAPHY`,
+"place panels against fixtures these views describe" — and had nowhere to point back with, so the
+geography reached the prompt and never reached the graph.
+
+A panel now carries `view`, one of the six directions, naming the way it looks; the projection
+resolves it against the page's main location and stamps the same `camera_facing_direction` edge a
+film frame gets. Same room, two pictures: looking `north` in a shop puts the open front and the road
+beyond it in shot, looking `south` puts the mahogany back wall there — a difference knowable only
+from the geography, never from the character. A panel in no particular space needs no view, because
+forcing a direction on a close-up of a hand would invent geography rather than point at it.
 
 **A page floor the source cannot fill is a floor that gets padded.** `page_band()` was the only band
 here that never consulted source size: a 52-line pitch was held to an 18-page floor, told a complete

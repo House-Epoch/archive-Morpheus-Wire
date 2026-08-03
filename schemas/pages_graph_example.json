@@ -22,6 +22,7 @@
             "id": "subloc_4",
             "name": "gallery"
           },
+          "view": "north",
           "cast": [],
           "props": [],
           "dialogue": [
@@ -65,6 +66,7 @@
             "id": "subloc_5",
             "name": "stair"
           },
+          "view": "north",
           "cast": [
             {
               "cast_id": "cast_1",
@@ -87,6 +89,7 @@
             "id": "subloc_5",
             "name": "stair"
           },
+          "view": "north",
           "cast": [
             {
               "cast_id": "cast_1",
@@ -104,6 +107,7 @@
             "id": "subloc_6",
             "name": "landing"
           },
+          "view": "south",
           "cast": [],
           "props": [
             {
@@ -152,6 +156,7 @@
             "id": "subloc_5",
             "name": "stair"
           },
+          "view": "north",
           "cast": [
             {
               "cast_id": "cast_1",
@@ -169,6 +174,7 @@
             "id": "subloc_7",
             "name": "lamp room door"
           },
+          "view": "north",
           "cast": [],
           "props": [],
           "sfx": "a slow metal scrape",
@@ -198,6 +204,7 @@
             "id": "subloc_8",
             "name": "lamp room"
           },
+          "view": "north",
           "cast": [],
           "props": [
             {
