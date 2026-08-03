@@ -32,6 +32,7 @@ PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 
 
 def load(path: Path):
+    """Read a graph artifact, distinguishing corrupt from absent."""
     if not path.exists():
         return None
     try:
@@ -44,10 +45,17 @@ def load(path: Path):
 
 
 def _check(name: str, verdict: str, evidence: str, proxy: bool = False) -> dict:
+    """One judged property, carrying the evidence that produced the verdict.
+
+    `proxy` marks a check that measures something adjacent to the real
+    property, because "is this image arresting?" is not decidable from a
+    graph. Those are reported as evidence for a human, not as verdicts.
+    """
     return {"check": name, "verdict": verdict, "evidence": evidence, "proxy": proxy}
 
 
 def _beats(scenes, beats_doc):
+    """Every beat in scene order, flattened out of the by_scene index."""
     by_scene = (beats_doc or {}).get("by_scene") or {}
     out = []
     for s in scenes:
@@ -57,6 +65,7 @@ def _beats(scenes, beats_doc):
 
 
 def _dialogue_lines(beats):
+    """Total spoken lines across these beats."""
     return sum(len(b.get("dialogue_block") or []) for b in beats)
 
 
@@ -65,6 +74,12 @@ def _dialogue_lines(beats):
 # --------------------------------------------------------------------------
 
 def judge_trailer(scenes, beats, frames, world, profile, scenes_doc) -> list[dict]:
+    """Score a cut against what the trailer form actually requires.
+
+    Tone clarity, acceleration, montage compression, withholding, residue —
+    and, decisively, whether it reorders. A chronological retelling passes
+    every other check here while being a synopsis in trailer vocabulary.
+    """
     checks = []
     ev = profile.get("events_per_beat") or {}
     pace = profile.get("pace") or {}
@@ -150,6 +165,11 @@ def judge_trailer(scenes, beats, frames, world, profile, scenes_doc) -> list[dic
 # --------------------------------------------------------------------------
 
 def judge_short_film(scenes, beats, frames, world, profile, scenes_doc) -> list[dict]:
+    """Score a short against its form: a declared center, concentration, contrast.
+
+    A short film is not a compressed feature — it carries one line and earns
+    its turn by holding still somewhere.
+    """
     checks = []
     pace = profile.get("pace") or {}
 
@@ -277,6 +297,11 @@ JUDGES = {"trailer": judge_trailer, "short-film": judge_short_film, "comic": jud
 
 
 def judge(project: Path) -> dict:
+    """Judge one finished sandbox, dispatching on the scope it was built under.
+
+    A scope with no form judge reports that explicitly rather than scoring
+    zero of zero, which would read as a pass.
+    """
     st = load(project / "status.json") or {}
     scope = st.get("scope")
     scenes_doc = load(project / "graph" / "scenes.json") or {}
@@ -323,6 +348,7 @@ def judge(project: Path) -> dict:
 
 
 def main(argv=None) -> int:
+    """CLI entry: judge one sandbox or every sandbox matching a glob."""
     ap = argparse.ArgumentParser()
     ap.add_argument("projects", nargs="*", type=Path)
     ap.add_argument("--glob", default=None)

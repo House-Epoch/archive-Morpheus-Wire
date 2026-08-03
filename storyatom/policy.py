@@ -65,6 +65,12 @@ class FreedomPolicy:
     dialogue_fidelity: str
 
     def dialogue_matrix(self) -> str:
+        """The four dialogue permissions as one readable line.
+
+        Dialogue needs four answers, not one boolean: BALANCED may reword a
+        line for delivery but must not add one, which a single flag cannot
+        express.
+        """
         def yn(flag: bool) -> str:
             return "yes" if flag else "**no**"
 
@@ -172,6 +178,7 @@ class ScopePolicy:
     prompt_overlay_dir: str = ""
 
     def overlay_dir(self) -> str:
+        """Directory under `agent_prompts/scope/` holding this scope's overlays."""
         return self.prompt_overlay_dir or self.key
 
 
@@ -217,6 +224,7 @@ class RunPolicy:
         return max(1, min(floor, self.beat_ceiling()))
 
     def beat_ceiling(self) -> int:
+        """Upper bound on beats in one scene; the continuation loop stops here."""
         return max(1, int(round(self.scope.beat_ceiling * self.freedom.density_multiplier)))
 
     def movement_band(self) -> tuple[int, int]:
@@ -253,6 +261,7 @@ class RunPolicy:
         return floor, ceiling
 
     def event_band(self) -> tuple[int, int]:
+        """Floor and ceiling for events on a single beat."""
         mult = self.freedom.density_multiplier
         floor = max(1, int(round(self.scope.event_floor * mult)))
         ceiling = max(floor, int(round(self.scope.event_ceiling * mult)))
@@ -261,12 +270,19 @@ class RunPolicy:
     # ---- loop control --------------------------------------------------
 
     def scene_passes(self) -> int:
+        """How many times the scene phase may ask for more before stopping."""
         return self.scope.scene_passes
 
     def beat_passes(self) -> int:
+        """How many times one scene's beat call may continue."""
         return self.scope.beat_passes
 
     def excerpt_pad(self) -> int:
+        """Extra source lines resolved around each excerpt, set by freedom.
+
+        Strict leans on the source so it gets a wider window; creative treats
+        the source as a seed and gets a narrower one.
+        """
         return self.freedom.excerpt_pad
 
     # ---- positional pacing ---------------------------------------------
@@ -752,10 +768,12 @@ SCOPES: dict[str, ScopePolicy] = {
 
 
 def resolve_freedom(key: str | None) -> FreedomPolicy:
+    """Look up a freedom tier, falling back to the default on an unknown key."""
     return FREEDOMS.get((key or "").strip().lower(), FREEDOMS[DEFAULT_FREEDOM])
 
 
 def resolve_scope(key: str | None) -> ScopePolicy:
+    """Look up a scope, tolerating underscores and falling back to the default."""
     normalized = (key or "").strip().lower().replace("_", "-")
     return SCOPES.get(normalized, SCOPES[DEFAULT_SCOPE])
 
@@ -767,6 +785,12 @@ def resolve_policy(
     line_count: int = 0,
     key_event_count: int = 0,
 ) -> RunPolicy:
+    """Resolve one run's freedom x scope, with the source size that scales it.
+
+    `line_count` and `key_event_count` raise density floors — a longer
+    manuscript needs more containers — but never raise a ceiling, so a
+    trailer cut from a 900-page novel is still a trailer.
+    """
     return RunPolicy(
         freedom=resolve_freedom(freedom),
         scope=resolve_scope(scope),
