@@ -154,7 +154,6 @@ class AgentBase:
         context_block: str = "",
         freedom: str = "balanced",
         scope: str = "full-feature",
-        temperature: float | None = None,
         max_tokens: int = 32_768,
         images: list[tuple[Path, str]] | None = None,
         phase_dir_rel: str | None = None,
@@ -200,8 +199,11 @@ class AgentBase:
             + "read-only binding context.\n"
         )
 
-        # Always 0.65 unless an explicit override is passed (tests only)
-        effective_temp = self.TEMPERATURE if temperature is None else temperature
+        # Fixed for every call, with no way to pass an override. Freedom is an
+        # instruction and these agents follow instructions; making it a sampling
+        # knob would blur the directive rather than sharpen it. That claim is
+        # only worth making if the code cannot do otherwise — a caller-supplied
+        # temperature left it true by convention, and nothing ever supplied one.
 
         if phase_dir_rel:
             self.project.write_text(
@@ -210,7 +212,7 @@ class AgentBase:
                 f"- freedom: {effective_policy.freedom.key} · scope: {effective_policy.scope.key}\n"
                 f"- scenes: {effective_policy.scene_target()}-{effective_policy.scene_ceiling()} · "
                 f"beats/scene: {effective_policy.beat_target()}-{effective_policy.beat_ceiling()}\n"
-                f"- temperature: {effective_temp} · max_tokens: {max_tokens}\n\n"
+                f"- temperature: {self.TEMPERATURE} · max_tokens: {max_tokens}\n\n"
                 f"## SYSTEM\n\n{system}\n\n## USER (head)\n\n{user[:20000]}\n",
             )
 
@@ -229,7 +231,7 @@ class AgentBase:
             result = await client.chat_json(
                 system,
                 user,
-                temperature=effective_temp,
+                temperature=self.TEMPERATURE,
                 max_tokens=max_tokens,
                 images=images,
             )
@@ -252,7 +254,7 @@ class AgentBase:
                 result = await client.chat_json(
                     system,
                     user,
-                    temperature=effective_temp,
+                    temperature=self.TEMPERATURE,
                     max_tokens=max_tokens,
                     images=images,
                 )

@@ -46,6 +46,20 @@ class FreedomAffectsBehaviourTests(unittest.TestCase):
         )
         self.assertFalse(hasattr(resolve_policy("creative", "full-feature").freedom, "temperature"))
 
+    def test_no_caller_can_override_the_sampling_temperature(self):
+        """The claim is only worth making if the code cannot do otherwise.
+
+        `run_json` used to accept a `temperature` argument documented as "tests
+        only", which nothing enforced and no caller ever used — so "freedom does
+        not change sampling" held by convention rather than by construction.
+        """
+        import inspect
+
+        from storyatom.agents.base import AgentBase
+
+        self.assertNotIn("temperature", inspect.signature(AgentBase.run_json).parameters)
+        self.assertEqual(AgentBase.TEMPERATURE, 0.65)
+
     def test_freedom_directive_is_distinct_in_the_prompt(self) -> None:
         blocks = {
             freedom: resolve_policy(freedom, "full-feature").directive_block()
