@@ -237,6 +237,13 @@ async function mountNewProjectWorkspace(page: Page) {
           name: 'Signal Relay',
           description: 'Hand-held relay the lead inspects.',
           status: 'ready',
+          // A prop's states all resolve to the SAME artifact — the renderer
+          // draws one all-states grid per prop. The props tab must still show
+          // exactly one card; see the props-tab test below.
+          stateVariants: [
+            { tag: 'powered_on', status: 'ready', imageUrl: 'https://example.test/relay_grid.png' },
+            { tag: 'cracked', status: 'ready', imageUrl: 'https://example.test/relay_grid.png' },
+          ],
         },
       ],
     };
@@ -503,6 +510,31 @@ test.describe('@smoke new project workspace rendering', () => {
     await expect(page.getByTestId('video-export-wizard')).toBeVisible();
     await expect(page.getByText('Final video', { exact: true })).toBeVisible();
     await expect(page.getByText('Individual clips ZIP', { exact: true })).toBeVisible();
+  });
+
+  test('props tab renders one card per prop, never one per state', async ({ page }) => {
+    // A prop is ONE render and ONE artifact: the renderer draws a single
+    // all-states grid per prop and stamps that same path onto every state
+    // (media_runtime._render_prop_state_grid). The props tab used to push a
+    // card per state on top of the prop's own card, so the two-state fixture
+    // prop below rendered the identical image three times and offered two
+    // upload slots that pointed at paths nothing reads. Cast keeps per-state
+    // cards — cast states really are separate renders. Props do not.
+    await mountNewProjectWorkspace(page);
+
+    await page.evaluate(async () => {
+      const store = (window as Window & {
+        __morpheusStore?: { setState: (state: { activeTab: string }) => void };
+      }).__morpheusStore;
+      store?.setState({ activeTab: 'props' });
+    });
+
+    const detail = page.getByTestId('detail-panel');
+    await expect(detail.getByTestId('entity-card-prop_signal_relay')).toHaveCount(1);
+    // Per-state cards are keyed entity-card-{id}-{tag} and carry a variant tag.
+    await expect(detail.locator('[data-testid^="entity-card-prop_signal_relay-"]')).toHaveCount(0);
+    await expect(detail.locator('.entity-card[data-variant-tag]')).toHaveCount(0);
+    await expect(detail.locator('.entity-grid .entity-card')).toHaveCount(1);
   });
 
   test('script keeps a linked line when its primaryVisualFrameId drifts off the shown frames', async ({ page }) => {
