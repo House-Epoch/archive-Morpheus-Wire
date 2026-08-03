@@ -30,30 +30,40 @@ def soft_cinematic_findings(frames: list[dict[str, Any]]) -> list[Finding]:
 
 
 def repair_soft_sequence(frames: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[Finding]]:
-    """Apply deterministic legal repairs, recording every patch and revalidating."""
+    """Record soft cinematic findings for AI continuity review — no deterministic creative patches.
+
+    Shot-scale/lens taste is AI-owned (REP / continuity_repair_agent). Runtime does
+    not majority-vote or cycle scales.
+    """
     out = deepcopy(frames)
     before = soft_cinematic_findings(out)
-    repairs: list[dict[str, Any]] = []
-    by_id = {frame["id"]: index for index, frame in enumerate(out)}
-    scale_cycle = {"extreme_wide": "wide", "wide": "medium", "medium": "close", "close": "medium", "medium_close": "close"}
-    for finding in before:
-        target_id = finding.affected_ids[-1]
-        index = by_id[target_id]
-        if finding.code == "SHOT_REPETITION":
-            current = (out[index].get("camera") or {}).get("shot_scale", "medium")
-            replacement = scale_cycle.get(current, "close")
-            if index and replacement == (out[index - 1].get("camera") or {}).get("shot_scale"):
-                replacement = scale_cycle.get(replacement, "wide")
-            patch = {"field": "camera.shot_scale", "value": replacement}
-        elif finding.code == "LENS_DISCONTINUITY":
-            patch = {"field": "camera.focal_length", "value": (out[index - 1].get("camera") or {}).get("focal_length")}
-        else:
-            continue
-        out[index] = apply_targeted_repair(out[index], finding, patch)
-        repairs.append({"finding_id": finding.id, "target_id": target_id, "patch": patch, "allowed_fields": list(finding.allowed_patch_fields)})
-    after = soft_cinematic_findings(out)
-    validate_repair(before, after, "")
-    return out, repairs, after
+    # No automatic mutations — attach findings as review metadata only.
+    for index, frame in enumerate(out):
+        notes = list(frame.get("_ai_review_notes") or [])
+        for finding in before:
+            if frame.get("id") in finding.affected_ids:
+                notes.append(
+                    {
+                        "code": finding.code,
+                        "message": finding.message,
+                        "path": finding.path,
+                        "authority": "ai_continuity_review",
+                    }
+                )
+        if notes:
+            out[index] = dict(frame)
+            out[index]["_ai_review_notes"] = notes
+    repairs: list[dict[str, Any]] = [
+        {
+            "finding_id": f.id,
+            "target_id": f.affected_ids[-1] if f.affected_ids else None,
+            "patch": None,
+            "deferred_to": "continuity_repair_agent",
+            "allowed_fields": list(f.allowed_patch_fields),
+        }
+        for f in before
+    ]
+    return out, repairs, before
 
 
 def apply_targeted_repair(document: dict[str, Any], finding: Finding, patch: dict[str, Any]) -> dict[str, Any]:

@@ -35,6 +35,19 @@ prompt completeness.
 7. Legacy `compiled_contract_summary` defaults on open
 8. Prompts + tests + adversarial pass
 
+## Story Atom (4).mmap execution graph (wired)
+
+```
+intent → world(+evidence) → story(+scope_planner) → enrich → scenes → beats
+  → state_inference + director + coverage_planner (AI) → frames
+  → REP + continuity + prompt_projector + scope_reconciler → package
+```
+
+- `ai_orchestration.compile_ai_cinematic` soft-scaffolds IDs; AI role payloads replace when present
+- REP applies **explicit AI patches only** (no majority creative vote)
+- `repair_soft_sequence` records review notes only (no deterministic scale cycling)
+- Northstar file: `Story Atom (4).mmap` + `docs/v1.2/mmap-prompt-extract-v4/`
+
 ## PR #16 review findings
 
 - Normalized beats must not fail raw-model schemas (soft schema / separate persist)

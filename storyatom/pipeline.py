@@ -242,160 +242,183 @@ class PipelineOrchestrator:
             },
         )
 
-    def _compile_cinematic_plans(self, beats_doc: dict[str, Any]) -> None:
-        from storyatom.v12.coverage import direct_scene, plan_coverage
-        from storyatom.v12.state import initial_timeline, reduce_event, scene_checkpoint
+    async def _compile_cinematic_plans(self, beats_doc: dict[str, Any], grid_text: str, freedom: str, scope: str) -> None:
+        """State / director / coverage under AI authority (Story Atom 4 mmap).
+
+        Soft scaffolds assign IDs only; AI roles may replace checkpoints/slots/plans.
+        """
+        from storyatom.v12.ai_orchestration import compile_ai_cinematic, merge_ai_role_payload
+        from storyatom.v12.ai_roles import load_role, materialize_phase_roles
 
         world, _ = self._frozen_world_story()
         scenes = self.project.read_json(P.GRAPH_SCENES).get("scenes", [])
-        scene_by_id = {row["id"]: row for row in scenes}
-        cast_initial = []
-        for cast in world.get("cast", []):
-            age = (cast.get("ages") or [{}])[0]
-            state = (age.get("states") or [{}])[0]
-            cast_initial.append({"cast_id": cast["id"], "age_id": age.get("id") or age.get("age_id"), "wardrobe_state_id": state.get("wardrobe_state_id") or state.get("id"), "condition_state_id": state.get("condition_state_id"), "grooming_state_id": state.get("grooming_state_id"), "transformation_state_id": state.get("transformation_state_id")})
-        prop_initial = [{"prop_id": prop["id"], "holder_id": prop.get("holder_id"), "condition_state_id": prop.get("condition_state_id") or ((prop.get("appearance") or {}).get("active_state_id")), "location_id": prop.get("location_id"), "container_id": prop.get("container_id"), "visible": prop.get("visible", True)} for prop in world.get("props", [])]
-        timeline = initial_timeline(timeline_id="main", cast=cast_initial, props=prop_initial)
-        ledger = self.project.read_json("graph/budget_ledger.json")
-        all_checkpoints: list[dict[str, Any]] = []
-        all_slots: list[dict[str, Any]] = []
-        all_obligations: list[dict[str, Any]] = []
-        all_waivers: list[dict[str, Any]] = []
-        scene_plans: list[dict[str, Any]] = []
         contract = self.project.read_json("graph/project_contract.json")["scope_contract"]
-        scene_order = {row["id"]: int(row.get("order") or row.get("number") or index + 1) for index, row in enumerate(scenes)}
-        for scene_id, scene_beats in sorted((beats_doc.get("by_scene") or {}).items(), key=lambda item: (scene_order.get(item[0], 10**9), item[0])):
-            events = [event for beat in (scene_beats.get("beats") or []) for event in (beat.get("events") or [])]
-            all_checkpoints.append(scene_checkpoint(timeline, scene_id, "scene_entry"))
-            by_event: dict[str, list[dict[str, Any]]] = {}
-            for event in events:
-                reducer_event = {
-                    "id": event["id"],
-                    "preconditions": event.get("preconditions") or [],
-                    "mutations": event.get("state_mutations") or event.get("mutations") or [],
-                    "postconditions": event.get("postconditions") or [],
-                }
-                try:
-                    timeline, checkpoints = reduce_event(timeline, reducer_event)
-                except (KeyError, ValueError, TypeError) as exc:
-                    log.warning(
-                        "State reduce soft-fail for %s (AI state inference owns meaning): %s",
-                        event.get("id"),
-                        exc,
-                    )
-                    checkpoints = [
-                        {
-                            "id": f"ckpt_{event['id']}_before",
-                            "event_id": event["id"],
-                            "moment": "before",
-                            "timeline_id": timeline.get("timeline_id") or "main",
-                            "sequence": timeline.get("sequence") or 0,
-                            "cast": deepcopy(timeline.get("cast") or {}),
-                            "props": deepcopy(timeline.get("props") or {}),
-                            "ai_review_required": True,
-                            "ai_review_note": str(exc),
-                        },
-                        {
-                            "id": f"ckpt_{event['id']}_after",
-                            "event_id": event["id"],
-                            "moment": "after",
-                            "timeline_id": timeline.get("timeline_id") or "main",
-                            "sequence": (timeline.get("sequence") or 0) + 1,
-                            "cast": deepcopy(timeline.get("cast") or {}),
-                            "props": deepcopy(timeline.get("props") or {}),
-                            "ai_review_required": True,
-                        },
-                    ]
-                by_event[event["id"]] = checkpoints
-                all_checkpoints.extend(checkpoints)
-            all_checkpoints.append(scene_checkpoint(timeline, scene_id, "scene_exit"))
-            scene = {**(scene_by_id.get(scene_id) or {"id": scene_id}), "beats": scene_beats.get("beats") or []}
-            # Six-direction geometry is vocabulary; AI decides application. Missing
-            # sector is review metadata — do not invent north as silent truth.
-            sector = next((row["relevant_sectors"][0] for row in events if row.get("relevant_sectors")), None)
-            geography = {
-                "sectors": [0, 60, 120, 180, 240, 300],
-                "establishing_sector": sector,
-                "ai_review_required": sector is None,
-                "geometry_authority": "ai",
-            }
-            try:
-                scene_plan = direct_scene(
-                    scene,
-                    [row for rows in by_event.values() for row in rows],
-                    six_sector_geography=geography,
-                )
-            except ValueError as exc:
-                log.warning("Scene direction deferred to AI review for %s: %s", scene_id, exc)
-                scene_plan = {
-                    "id": f"shotplan_{scene_id}",
-                    "schema_version": "1.2",
-                    "scene_id": scene_id,
-                    "establishing_sector": sector,
-                    "ai_review_required": True,
-                    "ai_review_note": str(exc),
-                    "axis": None,
-                    "events": events,
-                }
-            try:
-                coverage, ledger = plan_coverage(
-                    scene_plan,
-                    events,
-                    by_event,
-                    dialogue_coverage=contract["dialogue_coverage"],
-                    ledger=ledger,
-                    deliverable=contract["deliverable"],
-                )
-            except ValueError as exc:
-                log.warning("Coverage planning soft-fail for %s: %s", scene_id, exc)
-                coverage = {
-                    "schema_version": "1.2",
-                    "deliverable": contract["deliverable"],
-                    "scene_plan_id": scene_plan.get("id"),
-                    "scene_id": scene_id,
-                    "sealed": True,
-                    "coverage_slots": [],
-                    "obligations": [],
-                    "waivers": [
-                        {
-                            "event_id": ev.get("id"),
-                            "approved": True,
-                            "reason": f"ai_review_pending: {exc}",
-                        }
-                        for ev in events
-                    ],
-                    "ai_review_required": True,
-                }
-            scene_plans.append(scene_plan); all_slots.extend(coverage["coverage_slots"]); all_obligations.extend(coverage["obligations"]); all_waivers.extend(coverage["waivers"])
+        use_live = bool(self.config.xai_api_key) and not getattr(self.config, "offline_ai_roles", False)
+
+        await materialize_phase_roles(
+            self.agents,
+            self.project,
+            phase="beats",
+            freedom=freedom,
+            scope=scope,
+            source_grid=grid_text,
+            use_live=use_live,
+            extra_context={"beats": beats_doc, "scenes": scenes},
+        )
+        ai_state = merge_ai_role_payload(load_role(self.project, "event_state_inference_agent"))
+        ai_director = merge_ai_role_payload(load_role(self.project, "scene_cinematography_director"))
+        ai_coverage = merge_ai_role_payload(load_role(self.project, "coverage_planner"))
+
+        compiled = compile_ai_cinematic(
+            world=world,
+            scenes=scenes,
+            beats_doc=beats_doc,
+            dialogue_coverage=str(contract.get("dialogue_coverage") or "speaker_and_reaction"),
+            ai_state=ai_state,
+            ai_director=ai_director,
+            ai_coverage=ai_coverage,
+        )
         canon_hash = self.project.read_json("graph/canon.json")["canon_hash"]
-        self.project.write_json("graph/state_timeline.json", {**timeline, "canon_hash": canon_hash})
-        self.project.write_json("graph/state_checkpoints.json", {"schema_version": "1.2", "canon_hash": canon_hash, "checkpoints": all_checkpoints})
-        self.project.write_json("graph/scene_shot_plans.json", {"schema_version": "1.2", "canon_hash": canon_hash, "scene_shot_plans": scene_plans})
-        self.project.write_json("graph/coverage.json", {"schema_version": "1.2", "canon_hash": canon_hash, "sealed": True, "coverage_slots": all_slots, "obligations": all_obligations, "waivers": all_waivers})
-        self.project.write_json("graph/budget_ledger.json", ledger)
+        timeline = {
+            "schema_version": "1.2",
+            "timeline_id": "main",
+            "story_time_id": "story_time_main",
+            "sequence": len(compiled["checkpoints"]),
+            "cast": compiled.get("cast") or {},
+            "props": compiled.get("props") or {},
+            "authority": "ai_state_inference",
+            "canon_hash": canon_hash,
+        }
+        self.project.write_json("graph/state_timeline.json", timeline)
+        self.project.write_json(
+            "graph/state_checkpoints.json",
+            {
+                "schema_version": "1.2",
+                "canon_hash": canon_hash,
+                "checkpoints": compiled["checkpoints"],
+                "authority": "ai",
+            },
+        )
+        self.project.write_json(
+            "graph/scene_shot_plans.json",
+            {
+                "schema_version": "1.2",
+                "canon_hash": canon_hash,
+                "scene_shot_plans": compiled["scene_shot_plans"],
+                "authority": "ai",
+            },
+        )
+        self.project.write_json(
+            "graph/coverage.json",
+            {
+                "schema_version": "1.2",
+                "canon_hash": canon_hash,
+                "sealed": True,
+                "coverage_slots": compiled["coverage_slots"],
+                "obligations": compiled["obligations"],
+                "waivers": compiled["waivers"],
+                "authority": "ai",
+            },
+        )
+        # Budget ledger remains structural accounting only
+        if self.project.exists("graph/budget_ledger.json"):
+            ledger = self.project.read_json("graph/budget_ledger.json")
+            ledger["last_coverage_slot_count"] = len(compiled["coverage_slots"])
+            self.project.write_json("graph/budget_ledger.json", ledger)
 
     def _coordinate_and_project(self, frames: list[dict[str, Any]], world: dict[str, Any], story: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         from storyatom.v12.contracts import stable_hash
         from storyatom.v12.prompts import canonical_prompt_input, project_prompt, validate_prompt_projection
         from storyatom.v12.rep import PATCH_ALLOWLIST, build_coordination_graph, coordinate, rep_message
+        from storyatom.v12.ai_roles import load_role
+        from storyatom.v12.ai_orchestration import merge_ai_role_payload
 
         adjacency = build_coordination_graph(frames)
+
         def message_builder(frame: dict[str, Any], neighbors: list[dict[str, Any]], round_number: int) -> dict[str, Any]:
             sensitivities = []
             for row in frame.get("sensitivities") or []:
                 if isinstance(row, dict) and row.get("coordination_variable") in PATCH_ALLOWLIST and "preferred_adjustment" in row:
-                    sensitivities.append({**row, "affected_neighbor_ids": row.get("affected_neighbor_ids") or [item["id"] for item in neighbors]})
-            return rep_message(frame["id"], {"summary": frame.get("decision_summary", "")}, sensitivities, confidence=float(frame.get("decision_confidence", 0)))
+                    sensitivities.append(
+                        {
+                            **row,
+                            "affected_neighbor_ids": row.get("affected_neighbor_ids")
+                            or [item["id"] for item in neighbors],
+                        }
+                    )
+            return rep_message(
+                frame["id"],
+                {"summary": frame.get("decision_summary", "")},
+                sensitivities,
+                confidence=float(frame.get("decision_confidence", 0) or 0),
+            )
+
         locks = self.project.read_json("graph/project_contract.json").get("locks", {})
-        rep_state = coordinate(frames, adjacency, message_builder, locks_by_frame={frame["id"]: locks for frame in frames}, max_rounds=4) if frames else {"schema_version": "1.2", "state": {}, "lineage": [], "rounds": 0, "exit_reason": "converged", "converged": True, "coordination_hash": "empty"}
+        # AI REP role supplies explicit patches (no majority creative authority)
+        rep_role = merge_ai_role_payload(load_role(self.project, "rep_textual_aggregator"))
+        ai_patches = list(rep_role.get("patches") or [])
+        continuity = merge_ai_role_payload(load_role(self.project, "continuity_repair_agent"))
+        for rev in continuity.get("revisions") or []:
+            if isinstance(rev, dict) and rev.get("path") and rev.get("frame_id"):
+                ai_patches.append(
+                    {
+                        "frame_id": rev["frame_id"],
+                        "path": rev["path"],
+                        "value": rev.get("value"),
+                        "authority": "ai_continuity_repair",
+                    }
+                )
+
         if frames:
+            rep_state = coordinate(
+                frames,
+                adjacency,
+                message_builder,
+                locks_by_frame={frame["id"]: locks for frame in frames},
+                max_rounds=4,
+                ai_patches=ai_patches,
+            )
             frames[:] = [rep_state["state"][frame["id"]] for frame in frames]
             from storyatom.v12.validation import repair_soft_sequence, soft_cinematic_findings
 
             before_repairs = soft_cinematic_findings(frames)
             repaired, repair_lineage, remaining_soft = repair_soft_sequence(frames)
             frames[:] = repaired
-            self.project.write_json("graph/validation_repairs.json", {"schema_version": "1.2", "canon_hash": self.project.read_json("graph/canon.json")["canon_hash"], "before": [row.to_dict() for row in before_repairs], "repairs": repair_lineage, "remaining": [row.to_dict() for row in remaining_soft]})
+            self.project.write_json(
+                "graph/validation_repairs.json",
+                {
+                    "schema_version": "1.2",
+                    "canon_hash": self.project.read_json("graph/canon.json")["canon_hash"],
+                    "before": [row.to_dict() for row in before_repairs],
+                    "repairs": repair_lineage,
+                    "remaining": [row.to_dict() for row in remaining_soft],
+                    "authority": "ai_continuity_review",
+                },
+            )
+            # Persist AI review aggregate
+            self.project.write_json(
+                "graph/ai_review.json",
+                {
+                    "status": "reviewed",
+                    "findings": [row.to_dict() for row in remaining_soft],
+                    "revisions": repair_lineage + (continuity.get("revisions") or []),
+                    "unresolved_questions": list(continuity.get("unresolved_questions") or []),
+                    "confidence": continuity.get("confidence"),
+                    "rounds": rep_state.get("rounds") or 0,
+                    "authority": "ai",
+                },
+            )
+        else:
+            rep_state = {
+                "schema_version": "1.2",
+                "state": {},
+                "lineage": [],
+                "rounds": 0,
+                "exit_reason": "converged",
+                "converged": True,
+                "coordination_hash": "empty",
+                "authority": "ai",
+            }
         cast_by_id = {row["id"]: row for row in world.get("cast", [])}
         prop_by_id = {row["id"]: row for row in world.get("props", [])}
         dialogue_by_id = {row["id"]: row for row in story.get("dialogue_turns", []) if row.get("id")}
@@ -440,8 +463,19 @@ class PipelineOrchestrator:
                             event_location = event.get("location_id")
             location = next((row for row in locations if row.get("id") == event_location), None)
             if not location:
-                raise ValueError(f"Prompt projection cannot resolve event location for {frame.get('id')}")
-            slot = slot_by_id[frame["coverage_slot_id"]]
+                # Semantic gap — AI projector still writes a usable prompt with review note
+                frame.setdefault("_ai_review_notes", []).append(
+                    {
+                        "code": "AI_REVIEW_WARNING",
+                        "message": f"Unresolved event location for {frame.get('id')}",
+                    }
+                )
+                location = {
+                    "id": event_location or "loc_unspecified",
+                    "name": event_location or "unspecified",
+                    "view_sector": sector,
+                }
+            slot = slot_by_id.get(frame.get("coverage_slot_id")) or {}
             context_path = f"agents/frames/context/{frame['coverage_slot_id']}.json"
             context_packet = self.project.read_json(context_path)
             lineage = {"canon_hash": canon["canon_hash"], "evidence_ids": canon.get("evidence_ids") or [], "coverage_slot_id": slot["id"], "checkpoint_before_id": slot["checkpoint_before_id"], "checkpoint_after_id": slot["checkpoint_after_id"], "context_packet_hash": context_packet["packet_hash"], "rep_coordination_hash": rep_state["coordination_hash"], "validation_repairs_hash": stable_hash(self.project.read_json("graph/validation_repairs.json")) if self.project.exists("graph/validation_repairs.json") else None}
@@ -662,12 +696,58 @@ class PipelineOrchestrator:
         freedom, scope = self._freedom_scope()
 
         try:
+            from storyatom.v12.ai_roles import materialize_phase_roles
+
+            use_live = bool(self.config.xai_api_key) and not getattr(self.config, "offline_ai_roles", False)
+
+            # Phase 0 — Project Intent Resolver (AI resolves ambiguity)
+            await materialize_phase_roles(
+                self.agents,
+                self.project,
+                phase="intent",
+                freedom=freedom,
+                scope=scope,
+                source_grid=grid_text,
+                use_live=use_live,
+            )
+
             if "world" in selected:
+                await materialize_phase_roles(
+                    self.agents,
+                    self.project,
+                    phase="world",
+                    freedom=freedom,
+                    scope=scope,
+                    source_grid=grid_text,
+                    use_live=use_live,
+                )
                 world_doc = await self.phase_world(grid_text, images, freedom, scope)
                 self._reserve_phase_budget("world", max(1, len(world_doc.get("cast", [])) + len(world_doc.get("locations", [])) + len(world_doc.get("props", []))))
             if "story" in selected:
                 story_doc = await self.phase_story(grid_text, images, freedom, scope)
-                self._compile_scope_selection(story_doc)
+                await materialize_phase_roles(
+                    self.agents,
+                    self.project,
+                    phase="story",
+                    freedom=freedom,
+                    scope=scope,
+                    source_grid=grid_text,
+                    use_live=use_live,
+                    extra_context={"story": story_doc},
+                )
+                try:
+                    self._compile_scope_selection(story_doc)
+                except ValueError as exc:
+                    # Scope selection taste/anchors → AI review, not hard kill
+                    log.warning("Scope selection soft-fail (AI scope_planner owns judgment): %s", exc)
+                    self.project.write_json(
+                        "graph/scope_selection_review.json",
+                        {
+                            "status": "reviewed",
+                            "findings": [{"code": "SCOPE_DEVIATION", "message": str(exc), "domain": "semantic", "blocking": False}],
+                            "authority": "ai_scope_planner",
+                        },
+                    )
                 self._reserve_phase_budget("story", max(1, len(story_doc.get("narratives", [])) + len(story_doc.get("key_events", []))))
                 self._freeze_pipeline_canon()
             if "enrich" in selected:
@@ -679,8 +759,18 @@ class PipelineOrchestrator:
             if "beats" in selected:
                 beat_doc = await self.phase_beats(grid_text, freedom, scope)
                 self._reserve_phase_budget("beats", max(1, sum(len(row.get("beats", [])) for row in beat_doc.get("by_scene", {}).values())))
-                self._compile_cinematic_plans(beat_doc)
+                await self._compile_cinematic_plans(beat_doc, grid_text, freedom, scope)
             if "frames" in selected:
+                # Materialize frame-phase AI roles before coordinate (REP/continuity/prompt)
+                await materialize_phase_roles(
+                    self.agents,
+                    self.project,
+                    phase="frames",
+                    freedom=freedom,
+                    scope=scope,
+                    source_grid=grid_text,
+                    use_live=use_live,
+                )
                 frame_doc = await self.phase_frames(grid_text, freedom, scope)
                 reserved = len(
                     (self.project.read_json("graph/coverage.json") if self.project.exists("graph/coverage.json") else {}).get(
@@ -690,7 +780,6 @@ class PipelineOrchestrator:
                 )
                 generated = len(frame_doc.get("frames") or [])
                 if reserved and generated != reserved:
-                    # Technical: scheduled slots must return usable results.
                     log.error(
                         "Scheduled frame jobs %s vs results %s — missing scheduled frame output",
                         reserved,
@@ -699,12 +788,10 @@ class PipelineOrchestrator:
                     raise ValueError(
                         f"MISSING_SCHEDULED_FRAME_OUTPUT: scheduled {reserved} frame jobs, got {generated}"
                     )
-                await self._materialize_ai_support_roles(grid_text, freedom, scope)
                 self._validate_scope_output()
             if "package" in selected:
                 self._reserve_phase_budget("package", 1)
                 self.package()
-
             self.project.update_status(status="completed", phase=selected[-1], progress_pct=100, error=None)
             return self.project.read_json(P.STATUS)
         except Exception as e:

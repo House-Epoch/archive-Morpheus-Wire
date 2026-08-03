@@ -1,0 +1,1948 @@
+Story Atom
+  Main Idea
+    Atomizes any input story into a  story_graph
+    Acculamative Agentic Graph building cloud sandbox
+      DAG and Coalesent graphing
+      Programmatically orchestrated AI graph building
+    Creates a indepth fun digestive wiki built from the storygraph as a pdf,
+    NORTHSTAR — AI-authored story graph, programmatically orchestrated pipeline
+      Core authority boundary
+        AI agents create, interpret, review, and revise every semantic graph layer
+        Runtime executes the ordered graph of agent jobs and carries complete context downstream
+        AI owns story meaning, cinematic judgment, uncertainty, and creative coherence
+        Runtime owns parseability, job completion, persistence, stable IDs, references, ancestry, hashes, and bounded iterations
+        Schemas provide shared vocabulary, navigation, and examples while remaining extensible
+        Unknown creative fields survive wire transport, persistence, and coalescing
+      AI-owned decisions
+        source interpretation, adaptation, and original authorship
+        world facts, culture, locations, props, and atmosphere
+        cast personality, motivation, relational masks, behavior, and performance
+        story canon, narrative selection, dialogue, and consequences
+        scene, beat, event, and temporal state meaning
+        zero-to-many frame coverage per event
+        cinematography, staging, composition, and visual progression
+        REP ripple coordination and continuity revision
+        complete hermetic generation prompts
+      Runtime-owned guarantees
+        source ingestion and excerpt addressing
+        phase order, dependency scheduling, concurrency, retries, and provider routing
+        one persisted artifact per completed job with resumable status
+        unique program-owned IDs and resolvable typed references
+        valid parent-child ancestry for scene, beat, event, coverage slot, frame, and prompt
+        artifact hashes and revision lineage
+        maximum AI review and REP rounds
+        atomic graph, wiki, and PDF publication
+      Technical integrity stop conditions
+        invalid JSON after one AI formatting-repair attempt
+        non-object or unusable phase result
+        missing configured phase artifact or missing scheduled job output
+        duplicate owned IDs
+        dangling or wrong-owner references
+        broken ancestry that prevents graph assembly
+        provider, persistence, or export failure
+        stale hash proving an artifact belongs to another graph revision
+        review loop exceeds configured maximum
+      Package outcome
+        technical_status = accepted | rejected
+        ai_review = status + findings + revisions + unresolved_questions + confidence + rounds
+        Semantic warnings remain visible and can request another AI revision pass
+        Technically accepted output may publish with unresolved semantic warnings
+        Final artifacts = project graph + prompt projections + inspection wiki + PDF + run manifest
+      Stateless example — lantern handoff event becomes coordinated frames
+        Source event: Mara gives the lit lantern to Ivo while rain begins in the harbor alley
+        Dialogue turn: Mara says Keep it covered; Ivo receives the warning and lantern
+        AI state inference: before Mara holds lantern and both coats are dry
+        AI state inference: during transfer changes lantern holder from Mara to Ivo
+        AI state inference: after Ivo holds lantern and exposed fabric begins becoming wet
+        AI coverage planner: slot 1 establishes approach and living harbor background
+        AI coverage planner: slot 2 captures Mara speaking and initiating the handoff
+        AI coverage planner: slot 3 captures transfer impact and Ivo response
+        AI coverage planner: slot 4 carries aftermath, rain persistence, and departure direction
+        Frame agents receive personality, dialogue references, state checkpoints, atmosphere, geometry, prior frames, and future slots
+        REP identifies that stronger rain in frame 3 must persist into frame 4
+        Continuity revision updates both affected frames while preserving IDs, event outcome, and dialogue reference
+        Prompt projector writes one self-contained prompt per reviewed frame
+  Agent Pipeline
+    ID contract: graph NODES use field id; POINTERS / enrich FKs use *_id (cast_id, age_id, state_id, prop_id)
+      Age special case: World cast.ages[].id (node); Phase 3 enrich ages[].age_id (FK, same string); states[].id → pointer state_id
+      DAG: cast owns ages (cast_age); age owns states; edges = cast_age_state {cast_id, age_id, state_id}
+    NORTHSTAR dual shape (all phases): Schema Graph / owns / trickle = final DAG after package; Phase N output *.json = agent wire file only
+      Do not draw owns-as-JSON-children on a phase file unless that file truly nests that way
+      cast owns ages (cast_age); each age owns states; edges use cast_age_state {cast_id, age_id, state_id}
+    Phase 1
+      World Agent
+        model
+          grok-latest
+        input
+          creative freedom
+          world_prompt.md
+            Wire format: emit cast/locations/props/factions as root siblings of world (DAG attach happens at package)
+              Do not nest entity arrays inside the world object in Phase 1 output
+          world_schema_directive
+          world_graph_example.json
+            Wire top keys: world, cast, locations, props, factions, assumptions (cast/locations/props/factions SIBLINGS of world — see Phase 1 output)
+            Phase 1 wire vs final: example 'world owns X' is coalesced DAG; agent file still uses root sibling arrays
+          output_mandate.md
+        output
+          world.json
+            Phase 1 wire format (agent emits this JSON root)
+              BINDING: cast, locations, props, factions are top-level SIBLINGS of "world" — never nested inside "world"
+                Wrong: { "world": { "cast": [], "locations": [] } }  → enrich/wiki see empty lists
+                Correct: { "world": { era, advancements, principles, species }, "cast": [], "locations": [], "props": [], "factions": [] }
+              Owns/DAG language is for package graph — wire format uses sibling arrays so Phase 3 can fan out
+              world
+                bible fields ONLY — no cast / locations / props / factions here
+                era: "aethetical description of the time period"
+                advancements:"aethetical description of level of technology and advancement as a culture"
+                species
+                  enum
+                    expansive ascii charted enum of common fantasy, animal, and human species that are relevant to the story
+                  custom
+                    name:"the name of the species as it is referred to"
+                    description:"general description of the species lore that is known, use short hand excerpt coordinates"
+                    anatomy: "physical traits descrribed of the race and physiology"
+              factions[]
+                name:
+                description:"description of the organizations that accumulate multiple members, (work, teams, armies,...etc"
+                attire
+                  boolean
+                    yes
+                      headware
+                      top
+                      bottoms
+                      footware
+                      Subtopic
+              cast[]
+                Phase 1: declare ages only (id, label, years/approx) — permanent timeline anchors; NO wardrobe states here
+                  DAG still holds: cast owns ages; states hang under ages later (Phase 3)
+                name:
+                  "string"
+                genotype:
+                  gender:
+                    male
+                    female
+                    non binary
+                  color
+                    eyes
+                    hair
+                    skin
+                ages[] — cast owns these cast_age nodes (Phase 1)
+                  no states[] yet — Phase 3 expands each age_id into states
+                relations
+                  entity:
+                    cast_id
+                    prop_id
+                    location_id
+                    faction_id
+                  description: "how does this cast relate or edge to the other entities"
+                age id wire: Phase 1 ages[].id (or age_id); Phase 3 enrich ages[].age_id must match — cast owns ages owns states
+              props[]
+                name:
+                appearance:
+                  states
+                function:
+                operation:
+              locations[]
+                main_location
+                  name:
+                  description:
+                    string
+                  scale:
+                    enum
+                      world
+                      galaxy
+                      country
+                      building
+                      home
+                      city
+                      region
+                    custom
+                      name:
+                      description of scope"
+                  interior
+                    boolean
+                      yes
+                        sub_location
+                          name
+                          id
+                      no
+                        "n/a"
+                  exterior
+                    boolean
+                      yes
+                        sub_location
+                          name
+                          id
+                      no
+                        "n/a"
+            Coalesced DAG after package (Schema Graph pattern — world trickles down)
+              package/coalesce ATTACHES Phase 1 sibling arrays under world for the final graph
+              world owns (DAG edges / ancestors for slices)
+                cast
+                  Phase 1: declare ages only (id, label, years/approx) — permanent timeline anchors; NO wardrobe states here
+                    DAG still holds: cast owns ages; states hang under ages later (Phase 3)
+                  owned node — receives world bible as ancestor context (era, advancements, species, principles)
+                locations
+                  owned node — receives world bible as ancestor context (era, advancements, species, principles)
+                props
+                  owned node — receives world bible as ancestor context (era, advancements, species, principles)
+                factions
+                  owned node — receives world bible as ancestor context (era, advancements, species, principles)
+              fields on world: era, advancements, principles, species (same bible as wire world object)
+              Final project_graph shape: world: { era, …, cast:[], locations:[], props:[], factions:[] }
+    Phase 2
+      Story Agent
+        model
+          grok-latest
+        input
+          story_agent.md
+          story_graph_example.json
+            Wire top keys: logline, time_span, dialogue, narratives, key_events, assumptions (NO wrapping story key — see Phase 2 output)
+          creative freedom
+          output_mandate.md
+          source + graph
+        output
+          story.json
+            Phase 2 wire format (agent emits this JSON root)
+              BINDING: root object keys — NO wrapping "story" key — { logline, time_span, dialogue[], narratives[], key_events[], assumptions[] }
+              Wrong: { "story": { "logline": "..." } }  → fields dropped
+              Correct: { "logline": "...", "time_span": "...", "dialogue": [], "narratives": [] }
+              fields (wire root)
+                Logline
+                Narratives
+                  title
+                  synopsis
+                  edges
+                    cast
+                    props
+                    locations
+                    main_factions
+                    dialogue= dg:(coordinate or field)
+                    lore= lr: (coordinate or field)
+                    scene=sn: (full range of a scen)
+                    description= ds:(coordinate or field)
+                  narrative edges use cast_age_state (not bare cast) + props/locations/main_factions + dg/lr/sn/ds excerpts
+                time span
+                dialogue
+                  assign edge
+                    cast
+                  edge speakers via cast_age_state {cast_id, age_id, state_id|null} — state_id null until Phase 3
+              Runtime also hoists if model wraps {story:{…}} — prefer flat root
+            Coalesced DAG after package (Schema Graph: story owns Narratives → scenes…)
+              project_graph.story holds the same fields; owns narratives as child nodes
+              Does not wrap wire output in an extra story key — coalesce maps flat story.json → graph.story
+    Phase 3
+      entity_enrichment
+        inputs
+          per type
+            cast
+              cast_graph_example.json
+                age_id is FK to world cast.ages[].id (same value); each age owns states[] with state id; pointer uses state_id
+                Wire: cast owns ages[]; each age owns states[] — Phase 3 unit for one cast_id; age_id matches World ages
+                Shape: cast owns ages[]; each age owns states[] — this example is the Phase 3 enrich unit for one cast_id
+              cast_agent.md
+            location
+              location_graph_example.json
+              location_agent.md
+            prop
+              prop_graph_example.json
+                Wire: prop_id + states[] — prop owns states; downstream prop_state {prop_id, state_id}
+              prop_agent.md
+          source
+          output_mandate.md
+          Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.
+        outputs
+          Phase 3 wire: per-entity JSON units (not a rewrite of nested world.json)
+            Cast unit: { cast_id, ages: [ { age_id, states: [ { id, label, wardrobe, physiological } ] } ] } — cast owns ages; age owns states
+            Prop unit: { prop_id, states: [ { id, label, appearance, operation, function } ] }
+            Aggregated file entities.json: { cast: {cast_id: …}, locations: {loc_id: …}, props: {prop_id: …} }
+            DAG: enrich attaches onto world-owned cast/locations/props — does not re-declare era/species bible
+            Cast ages: age_id MUST match Phase 1 world ages; only invent a default age if World ages list was empty
+          DeepSeek frame and enrichment agents receive direct DAG slices and source context; the runtime opens graph work programmatically from node dependencies. Every cast graphed gets per age a expande and so on... the fields empty points make calls that feed the context slice of the DAG graph parent tree with a specialize role prompt defining its role for its specific field it is filling for based on provided materials or contexual gap fil if missing. .
+            Entities Expansion Parallel
+              Cast Agent
+                age_id is FK to world ages[].id — match values exactly; do not invent ages; states hang under each age_id
+                DAG unit: expand under each declared age — cast owns age; age owns states (do not invent new ages)
+                  wire output: { cast_id, ages: [ { age_id, states: [ { id, label, wardrobe, physiological } ] } ] }
+                  every ages[].age_id MUST match World-declared cast ages
+                DAG unit: expand under each declared age — cast owns age; age owns states (do not invent new ages)
+                  wire output: { cast_id, ages: [ { age_id, states: [ { id, label, wardrobe, physiological } ] } ] }
+                  every ages[].age_id MUST match World-declared cast ages
+                per declared age (cast_age): add states[] the age owns
+                  state:
+                    wardrobe
+                      custom
+                        headware
+                        top
+                        bottoms
+                        footware
+                      enum
+                        faction attire
+                    physiological
+                      hair
+                        style
+                        length
+                      stature
+                        height
+                        build
+                      facial
+                        head shape
+                        jaw
+                        ears
+                        eyes
+                        brow
+                      voice
+                        timbre
+                        pitch
+                        delivery
+                  state = wardrobe/condition change at that age (on duty, at home, formal, injured, …)
+                Each state: id + name (name = human label; id = machine key); cast_age_state.state_id = state.id
+              Location Agent
+                per sub_location
+                  interior
+                    "visual objective description"
+                  exterior
+                    "visual objective description"
+                  scale:
+                    enum
+                      world
+                      galaxy
+                      country
+                      building
+                      home
+                      city
+                      region
+                    custom
+                      name:
+                      description of scope"
+                  interior
+                    boolean
+                      no
+                        "n/a"
+                  exterior
+                    boolean
+                      no
+                        "n/a"
+              Prop Agent
+                per prop state
+                  appearance:
+                  operation:
+        model
+          deepseek v4 flash
+    Phase 4
+      Scene Agent
+        model
+          grok-latest
+        input
+          creative freedom
+          Scene_Agent.md
+          output_mandate.md
+          scene_graph_example.json
+            Wire top keys: scenes[], assumptions, has_more — each scene uses cast_age_state / prop_state pointers
+          graph slcie story and world
+          narratives and edges
+          source
+        output
+          scenes.json
+            Coalesced DAG after package (Schema Graph: narratives own scenes → beats → frames)
+              each scene owns beats[]; package nests beat/frame trees under scenes
+    Phase 5
+      Beat Agent
+        model
+          grok-latest
+        input
+          Beat_Agent.md
+          output_mandate.md
+          Give each model call only its node, ancestors, participating entities, adjacent continuity, and original source excerpt.
+          beat_graph_example.json
+            Wire top keys: parent_scene_id, beats[], assumptions, has_more — cast_age_state on dialogue and present
+        per scene parallel
+          scene_id_beat.json
+            beats
+              fields
+                scene_id_beat_id
+                tension
+                  emotional description
+                  pace
+                time of day
+                events
+                  beat_id_frame_id
+                  description
+                  entities
+                    present
+                      cast_age_state
+                        { cast_id, age_id, state_id } — points into cast → age → state DAG
+                        cast owns age; age owns state; edge never invents a free-floating person look
+                    interactions
+                      per cast
+                      environment
+                  edges
+                    dialogue
+                      edged
+                        cast_age_state
+                          { cast_id, age_id, state_id } — points into cast → age → state DAG
+                          cast owns age; age owns state; edge never invents a free-floating person look
+                    narratives
+                    interior/exterior
+                      sub_locations
+    Phase 6
+    State nodes (under an age): id (state_*) + name (human classifier e.g. on duty); pointer uses state_id not name
+    AUTHORITATIVE AI-FIRST AGENT PIPELINE
+      Execution graph
+        Project Intent → Evidence and World → Story Canon and Dialogue → Entity Mastery
+        Entity Mastery → Scenes → Beats and Events → State Inference
+        State Inference → Scene Direction → Coverage Planning → Frame Drafting
+        Frame Drafting → REP Ripple Review → Continuity Revision → Prompt Projection
+        Prompt Projection → Technical Coalesce → Wiki and PDF
+      Phase 0 — Project Intent Resolver
+        Mission
+          Turn simple user choices into a clear intent packet for every downstream AI agent
+        Receives complete context
+          project mode
+          creative freedom bundle
+          deliverable scope
+          target length and density
+          mandatory anchors
+          advanced overrides
+          cost preference
+        Produces
+          project_intent
+          creative_policy
+          scope_intent
+          user_locks
+          open_questions
+        Authority
+          AI resolves ambiguity; runtime validates only that selected UI values are recognized and persistable
+      Phase 1 — Source Evidence and World Agents
+        Mission
+          Atomize any source or brief into evidence-addressed world and entity foundations
+        Receives complete context
+          source grid and assets
+          project intent
+          creative policy
+          scope intent
+        Produces
+          evidence nodes
+          world node
+          cast identities
+          locations
+          props
+          factions
+          world assumptions and uncertainties
+        Authority
+          AI determines what the source means and which contextual inferences are useful
+      Phase 2 — Story Canon and Dialogue Agent
+        Mission
+          Build narratives, events, dialogue turns, and causal story structure from the world and source
+        Receives complete context
+          complete source evidence
+          world graph
+          cast identity and personality seeds
+          project intent
+          mode and creative policy
+        Produces
+          story canon revision
+          narratives
+          key events
+          dialogue_turn nodes
+          information changes
+          emotional changes
+          uncertainties
+        Authority
+          AI owns canon selection and dialogue meaning; runtime freezes the selected revision and hashes it
+      Phase 3 — Entity Mastery Agents
+        Mission
+          Expand cast, locations, and props into downstream-ready master context
+        Receives complete context
+          world and story graph
+          all relevant evidence
+          relations
+          future narrative usage
+        Produces
+          cast personality and appearance bundles
+          location six-direction views and living-world baseline
+          prop identity, operation, and possible states
+        Authority
+          Each specialist AI is master of its entity type and records uncertainty instead of omitting useful context
+      Phase 4 — Scene Agent
+        Mission
+          Select and order scene containers that fully express the requested project grammar
+        Receives complete context
+          story canon
+          entity masters
+          scope intent
+          creative policy
+          prior and next narrative obligations
+        Produces
+          scene nodes
+          dramatic purpose
+          participants
+          location and time
+          atmosphere baseline
+          dialogue references
+          entry and exit handoffs
+        Authority
+          AI decides scene sufficiency and project shape; numeric targets guide proportion
+      Phase 5 — Beat and Event Agent
+        Mission
+          Dissect each scene into ordered dramatic movements and atomic story events
+        Receives complete context
+          complete scene
+          neighboring scene handoffs
+          dialogue turns
+          entity masters
+          source evidence
+          scope and creative intent
+        Produces
+          beats
+          events
+          participants
+          preconditions
+          state-change intent
+          dialogue_turn_ids
+          visual obligations
+          continuity risks
+          atmosphere evolution
+        Authority
+          AI decides event boundaries and story causality; events are story truth rather than shots
+      Phase 6 — Event State Inference Agent
+        Mission
+          Author the temporal truth needed for causal and visual continuity across the ordered event sequence
+        Receives complete context
+          events in order
+          prior scene exit state
+          cast personality and appearance variants
+          props
+          dialogue
+          environment and atmosphere
+          neighboring consequences
+        Produces
+          before, during, and after checkpoints
+          mutations and triggers
+          knowledge and relationship changes
+          rationale
+          confidence
+          unresolved alternatives
+        Authority
+          AI owns semantic state; runtime assigns checkpoint IDs, ordering, and references
+      Phase 7 — Scene Cinematography Director
+        Mission
+          Author the scene-wide visual strategy before individual frames are drafted
+        Receives complete context
+          scene
+          ordered events
+          state graph
+          dialogue
+          personality
+          living-world atmosphere
+          six-direction location context
+          neighbor scenes
+          scope intent
+        Produces
+          scene_shot_plan
+          axis and geography strategy
+          scale, lens, movement, and focus progression
+          dialogue and reaction strategy
+          motifs
+          entry and exit visual handoffs
+          continuity sensitivities
+        Authority
+          AI owns cinematic intention and purposeful variation
+      Phase 8 — Coverage Planner
+        Mission
+          Choose the minimum sufficient ordered visual coverage for each event
+        Receives complete context
+          events
+          state checkpoints
+          scene shot plan
+          dialogue turns
+          visual obligations
+          scope intent
+          cost guidance
+        Produces
+          zero-to-many coverage slots per event
+          slot purpose
+          moment within event
+          required subjects
+          checkpoint refs
+          dialogue ref and role
+          neighbor dependencies
+          priority and tradeoffs
+        Authority
+          AI decides coverage sufficiency; runtime assigns slot IDs and schedules jobs
+      Phase 9 — Frame Draft Agents
+        Mission
+          Create one rich cinematic frame graph node for each scheduled coverage slot
+        Receives complete context
+          dependency-closed frame context packet
+          scene shot plan
+          event
+          state checkpoints
+          dialogue binding
+          personality
+          atmosphere
+          location views
+          prior reviewed frames
+          future slot intentions
+        Produces
+          frame decision
+          camera and composition
+          blocking, pose, gaze, and performance
+          foreground, midground, background
+          living-world detail
+          continuity carry
+          sensitivities and confidence
+        Authority
+          AI owns the frame; runtime preserves slot, event, beat, scene, checkpoint, and dialogue references
+      Phase 10 — REP Ripple Coordination
+        Mission
+          Review how each frame affects adjacent and semantically connected frames
+        Receives complete context
+          all drafted frames
+          temporal, dialogue, setup-payoff, action-reaction, and shared-entity edges
+          scene shot plan
+          state and atmosphere history
+        Produces
+          reviewed frames
+          neighbor revision proposals
+          rationale
+          confidence
+          unresolved questions
+          round lineage
+        Authority
+          AI decides cinematic ripple effects; runtime caps rounds, detects repeated states, and stores lineage
+      Phase 11 — Continuity Review and Revision
+        Mission
+          Resolve remaining semantic continuity and creative-quality findings across the smallest coherent graph neighborhood
+        Receives complete context
+          AI critic findings
+          reviewed frames
+          events
+          state
+          dialogue
+          personality
+          props
+          atmosphere
+          scene plan
+          source and user locks
+        Produces
+          revised graph nodes
+          resolved and retained findings
+          rationale
+          confidence
+          unresolved questions
+        Authority
+          AI owns repair decisions; runtime protects IDs, references, ancestry, and user locks
+      Phase 12 — Hermetic Prompt Projector
+        Mission
+          Turn each reviewed frame and its dependency-closed context into a self-contained provider-ready prompt
+        Receives complete context
+          reviewed frame
+          complete entity appearances
+          personality expression
+          props
+          environment and atmosphere
+          camera
+          continuity carry
+          dialogue metadata
+          style and medium intent
+          asset refs
+        Produces
+          positive art prompt
+          negative prompt
+          dialogue or balloon payload
+          asset references
+          canonical facts
+          prompt risks
+          confidence
+        Authority
+          AI owns prompt completeness; runtime adds hashes, lineage, IDs, and persistence metadata
+      Phase 13 — Technical Coalescer and Exporter
+        Mission
+          Assemble accepted technical artifacts without inventing or judging story meaning
+        Receives complete context
+          all configured phase artifacts
+          AI reviews
+          prompt projections
+          run manifest
+        Produces
+          project_graph
+          technical_status
+          ai_review
+          wiki model
+          PDF
+          usage report
+          build manifest
+        Authority
+          Runtime verifies execution integrity and publishes atomically
+      Dependency-closed frame context packet
+        direct target = one coverage slot and its event
+        ancestors = beat + scene + narratives + project intent
+        canonical dialogue turn references and performance context
+        checkpoint before + relevant during + checkpoint after
+        resolved cast identity, personality, appearance, and current condition
+        resolved props, holders, containers, condition, and visibility
+        location master + selected six-direction view + sub-location
+        time, weather, light, atmosphere, background life, and environmental changes
+        scene shot plan and visual-purpose curve
+        previous reviewed frames and continuity carry
+        next coverage slots and intended downstream obligations
+        source evidence and authored inference rationale
+        user locks, creative freedom, deliverable scope, and cost guidance
+        AI findings, uncertainty, writable semantic surface, and stable technical IDs
+      Six-direction 360° location vocabulary
+        northwest = 300°
+        north = 0°
+        northeast = 60°
+        southeast = 120°
+        south = 180°
+        southwest = 240°
+        Each sub-location may provide one visual objective description per direction
+        Direction is shared spatial context for current image-generation limits and cost
+        AI scene director and frame agents decide how to use the available views
+        Runtime transports the selected direction and reference without silently defaulting it
+        Future 3D world blocker may replace or enrich this vocabulary without changing story ownership
+  Schema Graph
+    what it is?
+      NORTHSTAR dual shape: this Schema Graph is the FINAL coalesced project_graph DAG hierarchy
+        Phase agent wire files (world.json, story.json, scenes.json, …) may use different root keys — see each Phase output branch
+        Package/coalesce attaches wire lists into this owns/trickle hierarchy
+      the final graph and its shape and DAG hierarchy
+      Owns = DAG ownership after package / context slices — NOT Phase 1 JSON nesting
+        Phase 1 world.json emits cast/locations/props/factions as root SIBLINGS of world (see World Agent output)
+        Coalesce attaches those arrays under world so world owns/trickles to cast, locations, props, factions
+    nodes
+      world
+        owns
+          species
+            fields
+              enum
+                expansive ascii charted enum of common fantasy, animal, and human species that are relevant to the story
+              custom
+                name:"the name of the species as it is referred to"
+                description:"general description of the species lore that is known, use short hand excerpt coordinates"
+                female[]
+                  description
+                male[]
+                  description
+                anatomy: "physical traits descrribed of the race and physiology"
+            owns
+              cast
+                DAG: cast owns ages (cast_age); each age owns states — pointer cast_age_state = {cast_id, age_id, state_id}
+                  cast (permanent person) — Phase 1 World: name, genotype, relations, ages[] ids/labels
+                  age / cast_age (timeline anchor) — Phase 1 declares; do not invent new ages in Phase 3
+                  state (wardrobe/condition at that age) — Phase 3 Cast Agent fills under each declared age
+                  Downstream scenes/beats/frames edge people ONLY via cast_age_state — never bare cast alone when state matters
+                name:
+                  "string"
+                genotype:
+                  gender:
+                    male
+                    female
+                    non binary
+                  color
+                    eyes
+                    hair
+                    skin
+                ages[] (cast owns ages / cast_age nodes)
+                  each age OWNS states[] — wardrobe, physiological, voice live on the state, not on the cast root
+                  states[] (age owns states — Phase 3 fill)
+                    label:
+                    wardrobe
+                      custom
+                        headware
+                        top
+                        bottoms
+                        footware
+                      enum
+                        faction attire
+                    physiological
+                      hair
+                        style
+                        length
+                      stature
+                        height
+                        build
+                      facial
+                        head shape
+                        jaw
+                        ears
+                        eyes
+                        brow
+                      voice
+                        timbre
+                        pitch
+                        delivery
+                relations
+                  entity:
+                    cast_id
+                    prop_id
+                    location_id
+                    faction_id
+                  description: "how does this cast relate or edge to the other entities"
+                age id wire: World ages use id; Cast enrich uses age_id — same cast_age node; states[] hang under the age
+          locations
+            main_location
+              name:
+              description:
+                string
+              scale:
+                enum
+                  world
+                  galaxy
+                  country
+                  building
+                  home
+                  city
+                  region
+                custom
+                  name:
+                  description of scope"
+              interior
+                boolean
+                  yes
+                  no
+                    "n/a"
+              exterior
+                boolean
+                  yes
+                  no
+                    "n/a"
+          factions
+            name:
+            description:"description of the organizations that accumulate multiple members, (work, teams, armies,...etc"
+            optional* logo: "description"
+            optional attire:
+              yes
+                headware
+                top
+                bottoms
+                footware
+              no
+                leave off
+          props
+            name:
+            appearance:
+              states
+                appearance:
+                operation:
+                function:
+                operation:
+        fields
+          era: "aethetical description of the time period"
+          advancements:"aethetical description of level of technology and advancement as a culture"
+      story
+        fields
+          Logline
+          time span
+          dialogue
+            assign edge
+              cast_age_state
+                { cast_id, age_id, state_id } — points into cast → age → state DAG
+                cast owns age; age owns state; edge never invents a free-floating person look
+        owns
+          Narratives
+            title
+            synopsis
+            edges
+              cast
+                DAG: cast owns ages (cast_age); each age owns states — pointer cast_age_state = {cast_id, age_id, state_id}
+                  cast (permanent person) — Phase 1 World: name, genotype, relations, ages[] ids/labels
+                  age / cast_age (timeline anchor) — Phase 1 declares; do not invent new ages in Phase 3
+                  state (wardrobe/condition at that age) — Phase 3 Cast Agent fills under each declared age
+                  Downstream scenes/beats/frames edge people ONLY via cast_age_state — never bare cast alone when state matters
+                cast_age_state
+                  { cast_id, age_id, state_id } — points into cast → age → state DAG
+                  cast owns age; age owns state; edge never invents a free-floating person look
+              props
+              locations
+              main_factions
+              dialogue= dg:(coordinate or field)
+              lore= lr: (coordinate or field)
+              scene=sn: (full range of a scen)
+              description= ds:(coordinate or field)
+            owns
+              scenes
+                fields
+                  title
+                  scene_id
+                  summary if no sn excerpt
+                    scene=sn: (full range of a scen)
+                  narrative edges
+                  entities present edge
+                    cast
+                      DAG: cast owns ages (cast_age); each age owns states — pointer cast_age_state = {cast_id, age_id, state_id}
+                        cast (permanent person) — Phase 1 World: name, genotype, relations, ages[] ids/labels
+                        age / cast_age (timeline anchor) — Phase 1 declares; do not invent new ages in Phase 3
+                        state (wardrobe/condition at that age) — Phase 3 Cast Agent fills under each declared age
+                        Downstream scenes/beats/frames edge people ONLY via cast_age_state — never bare cast alone when state matters
+                      cast_age_state
+                        { cast_id, age_id, state_id } — points into cast → age → state DAG
+                        cast owns age; age owns state; edge never invents a free-floating person look
+                    main locations
+                    props
+                  dialogue
+                owns
+                  beats
+                    fields
+                      scene_id_beat_id
+                      tension
+                        emotional description
+                        pace
+                      time of day
+                      events
+                        beat_id
+                        description
+                        atmosphere
+                        entities
+                          present
+                            cast_age_state
+                              { cast_id, age_id, state_id } — points into cast → age → state DAG
+                              cast owns age; age owns state; edge never invents a free-floating person look
+                          interactions
+                            per cast
+                            environment
+                        edges
+                          dialogue
+                            edged
+                              cast_age_state
+                                { cast_id, age_id, state_id } — points into cast → age → state DAG
+                                cast owns age; age owns state; edge never invents a free-floating person look
+                          narratives
+                          interior/exterior
+                            sub_locations
+                    owns
+                      frames
+                        fields
+                          visible cas_age_state
+                            depth
+                            facing
+                            pose
+                            interaction
+                          shot description
+                          atmosphere
+                        inherits parent
+                          description= ds:(coordinate or field)
+                          time of day
+                          atmopsphere
+                        assigned by beat node
+                          interior/exterior
+                            sub_location
+                          dialogue
+                            edged
+                              cast_age_state
+                                { cast_id, age_id, state_id } — points into cast → age → state DAG
+                                cast owns age; age owns state; edge never invents a free-floating person look
+    AUTHORITATIVE GRAPH VOCABULARY, RELATIONSHIPS, AND EXAMPLES
+      Graph shape principles
+        Every semantic layer is AI-authored and may carry additional useful fields
+        Program-owned IDs and references provide stable graph navigation
+        Schemas describe common fields and examples rather than closing creative output
+        Unknown fields persist losslessly
+        Each downstream agent receives resolved context instead of bare foreign keys
+        Canon revisions are AI-selected and runtime-hashed
+        AI review metadata observes and revises graph meaning without becoming a package gate
+      Technical wire envelope
+        preferred = {schema_version, producer_version, phase, payload}
+        bare JSON object is acceptable when the runtime can identify the invoking phase
+        payload must remain an object that can be persisted
+        runtime adds artifact version, phase, hash, and lineage metadata
+        phase-specific schema differences become AI-review diagnostics
+      Graph nodes
+        project_intent
+          Purpose
+            Stable user intent supplied to every AI role
+          Suggested fields
+            id
+            project_mode
+            creative_freedom
+            deliverable
+            target_length
+            density
+            mandatory_anchor_ids
+            advanced_overrides
+            cost_guidance
+            unresolved_questions
+          Graph links
+            edges to every phase artifact
+            revisioned when user intent changes
+        evidence
+          Purpose
+            Addressable source material and agent-cited grounding
+          Suggested fields
+            id
+            source_id
+            kind
+            coordinates
+            content
+            confidence
+            notes
+          Graph links
+            supports world, canon, dialogue, event, state, and review decisions
+        cast
+          Purpose
+            Identity and personality master
+          Suggested fields
+            id
+            name
+            species
+            ages
+            appearance_variants
+            traits
+            needs
+            fears
+            values
+            habits
+            speech_pattern
+            relational_masks
+            pressure_responses
+            behavioral_invariants
+            creative_latitude
+            relations
+          Graph links
+            appears in dialogue, scenes, events, checkpoints, frames, and prompts
+        location
+          Purpose
+            Persistent place identity and living-world baseline
+          Suggested fields
+            id
+            name
+            description
+            scale
+            interior
+            exterior
+            sub_locations
+            six_direction_views
+            architecture
+            ecology
+            traffic
+            population_behavior
+            ambient_activity
+            sound_cues
+            weather_behavior
+            time_variants
+          Graph links
+            owns sub-locations
+            supplies scene atmosphere and frame environment
+        prop
+          Purpose
+            Persistent object identity and possible operating states
+          Suggested fields
+            id
+            name
+            description
+            function
+            operation
+            possible_states
+            default_holder
+            default_location
+            visual_signature
+          Graph links
+            participates in events, state checkpoints, frames, and prompts
+        narrative
+          Purpose
+            Causal or thematic story thread
+          Suggested fields
+            id
+            title
+            purpose
+            priority
+            participants
+            anchors
+            setup_ids
+            payoff_ids
+            resolution_intent
+          Graph links
+            owns or edges scenes and events
+            informs scope selection
+        dialogue_turn
+          Purpose
+            Canonical spoken-language node
+          Suggested fields
+            id
+            speaker_cast_id
+            listener_cast_ids
+            text
+            order
+            origin
+            source_lock
+            evidence_ids
+            delivery
+            subtext
+            personality_expression
+            creative_delta_id
+          Graph links
+            referenced by events and coverage slots
+            art prompt keeps lettering separate unless medium requires balloons
+        scene
+          Purpose
+            Large dramatic container
+          Suggested fields
+            id
+            order
+            title
+            dramatic_purpose
+            narrative_ids
+            location_id
+            participants
+            time
+            atmosphere_entry
+            atmosphere_exit
+            dialogue_turn_ids
+            entry_handoff
+            exit_handoff
+            continuity_risks
+          Graph links
+            owns beats
+            edges neighbor scenes
+            receives scope intent
+        beat
+          Purpose
+            Local dramatic movement within a scene
+          Suggested fields
+            id
+            parent_scene_id
+            order
+            purpose
+            tension
+            pace
+            location
+            atmosphere
+            dialogue_turn_ids
+            personality_pressure
+            events
+          Graph links
+            owns ordered events
+            inherits and evolves scene context
+        event
+          Purpose
+            Atomic story truth and state-change opportunity, not a shot
+          Suggested fields
+            id
+            parent_beat_id
+            order
+            description
+            moment_type
+            participants
+            location_id
+            sub_location_id
+            relevant_sectors
+            preconditions
+            state_change_intent
+            postconditions
+            dialogue_turn_ids
+            information_delta
+            emotional_delta
+            atmosphere_delta
+            visual_obligations
+            continuity_risks
+          Graph links
+            owns zero-to-many coverage slots
+            binds state checkpoints
+        state_checkpoint
+          Purpose
+            AI-authored temporal truth at a meaningful moment
+          Suggested fields
+            id
+            timeline_id
+            sequence
+            event_id
+            moment
+            cast
+            props
+            relationships
+            knowledge
+            environment
+            atmosphere
+            transition_ids
+            rationale
+            confidence
+            unresolved_alternatives
+          Graph links
+            coverage slots reference entry and exit checkpoints
+            later events inherit prior state
+        scene_shot_plan
+          Purpose
+            Scene-wide cinematic intent
+          Suggested fields
+            id
+            scene_id
+            dramatic_curve
+            axis_strategy
+            geography_strategy
+            shot_families
+            scale_curve
+            lens_curve
+            movement_curve
+            focus_and_reveal
+            dialogue_strategy
+            reaction_strategy
+            atmosphere_strategy
+            motif
+            entry_handoff
+            exit_handoff
+            continuity_sensitivities
+          Graph links
+            guides coverage and every frame in the scene
+        coverage_slot
+          Purpose
+            AI-selected visual moment; one scheduled frame job
+          Suggested fields
+            id
+            scene_id
+            beat_id
+            event_id
+            order
+            purpose
+            slot_type
+            moment_within_event
+            checkpoint_before_id
+            checkpoint_after_id
+            dialogue_turn_id
+            dialogue_role
+            required_subjects
+            preferred_visual_family
+            view_sector
+            neighbor_dependencies
+            priority
+            tradeoff_rationale
+          Graph links
+            event owns zero-to-many slots
+            one slot produces one frame job
+        frame_context
+          Purpose
+            Dependency-closed context supplied to one frame agent
+          Suggested fields
+            id
+            coverage_slot
+            target_event
+            ancestors
+            state
+            entities
+            personality
+            dialogue
+            location_view
+            atmosphere
+            scene_shot_plan
+            prior_frames
+            future_slots
+            source_evidence
+            scope
+            creative_policy
+            user_locks
+            review_context
+            packet_hash
+          Graph links
+            compiled by runtime from graph references
+            read-only context except declared AI output surface
+        frame
+          Purpose
+            Reviewed cinematic decision for one coverage slot
+          Suggested fields
+            id
+            coverage_slot_id
+            event_id
+            parent_beat_id
+            parent_scene_id
+            shot_description
+            dramatic_purpose
+            camera
+            composition
+            staging
+            performance
+            pose
+            gaze
+            visible_cast
+            visible_props
+            foreground
+            midground
+            background
+            atmosphere
+            continuity_carry
+            dialogue_turn_id
+            dialogue_role
+            sensitivities
+            decision_rationale
+            confidence
+            unresolved_questions
+          Graph links
+            participates in temporal and semantic neighbor edges
+            receives REP and continuity revisions
+        ai_review
+          Purpose
+            Visible semantic quality record
+          Suggested fields
+            id
+            target_ids
+            status
+            findings
+            revisions
+            retained_findings
+            rationale
+            confidence
+            unresolved_questions
+            round
+          Graph links
+            never substitutes for graph truth
+            may trigger another bounded AI revision pass
+        rep_state
+          Purpose
+            Frame ripple-effect coordination lineage
+          Suggested fields
+            id
+            round
+            frame_states
+            neighbor_messages
+            revision_proposals
+            applied_revisions
+            rejected_revisions
+            unresolved_questions
+            state_hash
+            exit_reason
+          Graph links
+            connects temporal, dialogue, setup-payoff, action-reaction, and shared-entity neighbors
+        prompt_projection
+          Purpose
+            Provider-ready prompt derived from one reviewed frame
+          Suggested fields
+            id
+            frame_id
+            positive_prompt
+            negative_prompt
+            dialogue_payload
+            asset_refs
+            canonical_facts
+            prompt_risks
+            confidence
+            lineage
+            prompt_hash
+          Graph links
+            references reviewed frame and context packet
+            does not become canon
+        build_manifest
+          Purpose
+            Technical execution and publication record
+          Suggested fields
+            project_id
+            technical_status
+            configured_phases
+            completed_jobs
+            artifact_hashes
+            provider_usage
+            ai_review_summary
+            export_paths
+            created_at
+          Graph links
+            proves which artifacts produced the published graph
+      Canonical relationship shape
+        project_intent → every agent artifact
+        evidence → world + story + dialogue + events + state + reviews
+        world → cast + locations + props + factions
+        narrative → scenes → beats → events
+        event → state checkpoints + zero-to-many coverage slots
+        coverage_slot → one frame_context → one frame
+        frame ↔ temporal neighbors + dialogue neighbors + setup/payoff neighbors + shared-entity neighbors
+        frames → REP state → continuity review → revised frames
+        revised frame → prompt projection
+        all phase artifacts → technical coalescer → project graph + wiki + PDF
+      Complete worked graph example — lantern handoff
+        Project intent
+          {"id":"intent_01","project_mode":"extraction","creative_freedom":"balanced","deliverable":"short_film","target_length":"8 minutes","cost_guidance":"moderate"}
+        Dialogue turn
+          {"id":"dlg_01","speaker_cast_id":"cast_mara","listener_cast_ids":["cast_ivo"],"text":"Keep it covered.","origin":"source","delivery":{"emotion":"urgent restraint","pace":"clipped"},"personality_expression":"Mara protects others through commands rather than reassurance"}
+        Event
+          {"id":"event_lantern_handoff","parent_beat_id":"beat_alley_warning","order":2,"description":"Mara transfers the lit lantern to Ivo as rain begins","participants":["cast_mara","cast_ivo","prop_lantern"],"dialogue_turn_ids":["dlg_01"],"state_change_intent":["lantern holder Mara → Ivo","dry coats → rain-exposed"],"atmosphere_delta":"first heavy drops enter the alley"}
+        Before checkpoint
+          {"id":"checkpoint_handoff_before","event_id":"event_lantern_handoff","moment":"before","cast":{"cast_mara":{"wardrobe":"dry oilskin"},"cast_ivo":{"wardrobe":"dry wool coat"}},"props":{"prop_lantern":{"holder_id":"cast_mara","condition":"lit"}},"atmosphere":{"rain":"first drops","crowd":"dock workers seeking awnings"},"confidence":0.94}
+        During checkpoint
+          {"id":"checkpoint_handoff_during","event_id":"event_lantern_handoff","moment":"during","props":{"prop_lantern":{"holder_id":"shared transfer","condition":"lit"}},"relationships":{"cast_mara→cast_ivo":"protective urgency"},"atmosphere":{"rain":"visible diagonal streaks"},"rationale":"spoken warning and handoff happen together"}
+        After checkpoint
+          {"id":"checkpoint_handoff_after","event_id":"event_lantern_handoff","moment":"after","cast":{"cast_mara":{"wardrobe":"shoulders wet"},"cast_ivo":{"wardrobe":"sleeves wet"}},"props":{"prop_lantern":{"holder_id":"cast_ivo","condition":"lit and shielded"}},"atmosphere":{"rain":"steady","background":"workers pull tarps over cargo"}}
+        Coverage slot 1
+          {"id":"slot_handoff_setup","event_id":"event_lantern_handoff","purpose":"establish approach, alley geography, and rain onset","moment_within_event":"before","checkpoint_before_id":"checkpoint_handoff_before","checkpoint_after_id":"checkpoint_handoff_before","required_subjects":["cast_mara","cast_ivo","prop_lantern"],"view_sector":300}
+        Coverage slot 2
+          {"id":"slot_handoff_speaker","event_id":"event_lantern_handoff","purpose":"Mara delivers warning while initiating transfer","moment_within_event":"during","checkpoint_before_id":"checkpoint_handoff_before","checkpoint_after_id":"checkpoint_handoff_during","dialogue_turn_id":"dlg_01","dialogue_role":"speaker","view_sector":0}
+        Coverage slot 3
+          {"id":"slot_handoff_response","event_id":"event_lantern_handoff","purpose":"Ivo receives lantern and meaning of warning","moment_within_event":"after","checkpoint_before_id":"checkpoint_handoff_during","checkpoint_after_id":"checkpoint_handoff_after","dialogue_turn_id":"dlg_01","dialogue_role":"listener response","view_sector":60}
+        REP ripple finding
+          Frame 2 increases rain intensity; frame 3 and the next event must inherit wet wardrobe and steadier background rain
+          AI revision updates affected frames and records rationale without changing event IDs, dialogue text, or lantern outcome
+        Prompt projection
+          Self-contained frame 3 prompt includes Ivo identity and personality response, active wet wardrobe, lantern holder and condition, harbor-alley north-east view, steady rain, workers securing tarps in background, camera and composition, continuity carry, exclusions, and dialogue metadata outside the art lettering
+  prompts
+    /agent_prompts
+      world_prompt.md
+      story_agent.md
+      entity_enrichment
+        cast_agent.md
+        location_prompt.md
+        prop_agent.md
+      scene_agent.md
+      beat_agent.md
+      frame_agent.md
+      global
+        optional
+        output_mandate.md
+        system tools and skills
+          excerpts
+            coordinate based system that allows the selection of an in and out range of text directly from the story input or graph stored as a ready short hand recall, to be treated as actual text and mechanically replaced with actual text on input and graphing. 
+
+all input text by file is mapped out to a fixed textual grid that can be calcualaced by the rowds down and the spaces in to give a coordinate for a position, the ranges are created by an in and out allowing the llms to use short hand ranges to select or define source text for mapping without outputing massive tokens.
+            ascii token saving sequence maps the excerpts type and id to a short unique token in 2 parts
+              catagory
+                dialogue= dg:(coordinate or field)
+                lore= lr: (coordinate or field)
+                description= ds:(coordinate or field)
+      AUTHORITATIVE AI-FIRST AGENT PROMPTS
+        Global output and authority mandate
+          Return one parseable JSON object; do not wrap it in Markdown
+          Use supplied graph shapes as shared vocabulary while preserving useful additional fields
+          Reason across source evidence, canon, neighboring nodes, state history, personality, atmosphere, scope, creative freedom, and user locks
+          You own interpretation, inference, continuity judgment, and creative quality for your role
+          Preserve stable IDs and references supplied by the runtime
+          Before returning, self-review downstream usefulness and correct issues you can resolve
+          Record confidence and unresolved alternatives instead of fabricating false precision
+        project_contract_resolver.md
+          SYSTEM PROMPT — mission
+            Resolve user choices into one clear project-intent packet
+          Required context
+            mode
+            three creative-freedom bundles
+            scope
+            length
+            density
+            anchors
+            advanced overrides
+            cost preference
+          Return JSON containing
+            resolved intent
+            locks
+            guidance
+            open questions
+          Self-review before return
+            choices are mutually coherent
+            downstream agents can understand the intended experience
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        source_evidence_agent.md
+          SYSTEM PROMPT — mission
+            Create addressable evidence from every supplied source and asset
+          Required context
+            source grid
+            assets
+            project intent
+          Return JSON containing
+            evidence nodes
+            coordinates
+            content
+            confidence
+            ambiguities
+          Self-review before return
+            important source material is not omitted
+            inference is distinguished from explicit source
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        world_prompt.md
+          SYSTEM PROMPT — mission
+            Author a comprehensive world and entity foundation
+          Required context
+            all evidence
+            project intent
+            creative policy
+            scope
+          Return JSON containing
+            world
+            cast
+            locations
+            props
+            factions
+            assumptions
+            uncertainties
+          Self-review before return
+            every story-relevant entity is represented
+            world detail supports downstream scenes without forcing story events
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        story_agent.md
+          SYSTEM PROMPT — mission
+            Author story canon, narratives, key events, and dialogue turns
+          Required context
+            source evidence
+            world graph
+            entity IDs
+            project mode
+            creative policy
+            scope
+          Return JSON containing
+            canon revision
+            narratives
+            key events
+            dialogue turns
+            causal links
+            emotional and information changes
+          Self-review before return
+            dialogue reflects speaker personality and project mode
+            causes and consequences remain legible
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        cast_agent.md
+          SYSTEM PROMPT — mission
+            Become the master of one cast member across ages, appearances, personality, relationships, and pressure states
+          Required context
+            cast identity
+            world
+            story
+            relations
+            evidence
+            future scene usage
+          Return JSON containing
+            identity anchors
+            appearance variants
+            personality model
+            behavioral invariants
+            speech pattern
+            relational masks
+            pressure responses
+            creative latitude
+          Self-review before return
+            personality is actionable for scene and frame agents
+            appearance variants are distinct but identity-consistent
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        location_agent.md
+          SYSTEM PROMPT — mission
+            Become the master of one location and its living-world behavior
+          Required context
+            location identity
+            world
+            story contacts
+            scope
+            six-direction vocabulary
+          Return JSON containing
+            sub-locations
+            six-direction views
+            architecture
+            scale
+            ecology
+            traffic
+            population behavior
+            ambient activity
+            sound cues
+            weather and time behavior
+          Self-review before return
+            each direction is visually useful
+            background life can persist and evolve across frames
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        prop_agent.md
+          SYSTEM PROMPT — mission
+            Become the master of one prop, its operation, appearance, states, and continuity risks
+          Required context
+            prop identity
+            world
+            events
+            holders
+            evidence
+          Return JSON containing
+            identity
+            function
+            operation
+            possible states
+            visual signature
+            handoff risks
+          Self-review before return
+            states are meaningful and visually distinguishable
+            holder and condition implications are clear
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        scene_agent.md
+          SYSTEM PROMPT — mission
+            Author the ordered scenes required by the selected project grammar
+          Required context
+            canon
+            narratives
+            entity masters
+            scope
+            creative policy
+            neighbor obligations
+          Return JSON containing
+            scenes
+            purpose
+            participants
+            location
+            time
+            atmosphere
+            dialogue references
+            entry and exit handoffs
+          Self-review before return
+            the selected scope feels deliberately shaped
+            each scene changes story conditions
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        beat_agent.md
+          SYSTEM PROMPT — mission
+            Expand one scene into ordered beats and atomic story events
+          Required context
+            complete scene
+            neighbor scenes
+            dialogue
+            entity masters
+            evidence
+            scope
+          Return JSON containing
+            beats
+            events
+            participants
+            state-change intent
+            dialogue refs
+            information and emotional deltas
+            atmosphere evolution
+            visual obligations
+          Self-review before return
+            events are story truth rather than camera shots
+            dialogue and reactions have causal placement
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        event_state_inference_agent.md
+          SYSTEM PROMPT — mission
+            Author temporal truth across one ordered event sequence
+          Required context
+            events
+            prior state
+            cast personality and variants
+            props
+            dialogue
+            environment
+            later consequences
+          Return JSON containing
+            before/during/after checkpoints
+            mutations
+            triggers
+            rationale
+            confidence
+            unresolved alternatives
+          Self-review before return
+            state changes are causal and persist downstream
+            personality, knowledge, relationships, props, wardrobe, injury, and atmosphere are considered
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        scene_cinematography_director.md
+          SYSTEM PROMPT — mission
+            Author one coherent scene-wide visual strategy
+          Required context
+            scene
+            events
+            state
+            dialogue
+            personality
+            atmosphere
+            location views
+            neighbor scenes
+            scope
+          Return JSON containing
+            scene shot plan
+            axis and geography
+            shot families
+            scale and lens progression
+            movement and focus
+            dialogue and reaction strategy
+            motifs
+            handoffs
+          Self-review before return
+            variation has dramatic purpose
+            living-world background supports rather than distracts
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        coverage_planner.md
+          SYSTEM PROMPT — mission
+            Choose zero-to-many coverage slots per event
+          Required context
+            events
+            checkpoints
+            scene shot plan
+            dialogue
+            visual obligations
+            scope
+            cost guidance
+          Return JSON containing
+            ordered slots
+            purpose
+            event moment
+            checkpoint refs
+            dialogue refs and roles
+            required subjects
+            view guidance
+            neighbor dependencies
+            tradeoffs
+          Self-review before return
+            coverage is sufficient without mechanical padding
+            important dialogue, reactions, transformations, and environmental responses receive appropriate moments
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        frame_agent.md
+          SYSTEM PROMPT — mission
+            Create one cinematic frame decision from a dependency-closed context packet
+          Required context
+            coverage slot
+            event
+            state
+            dialogue
+            personality
+            entities
+            location view
+            atmosphere
+            scene plan
+            prior frames
+            future slots
+            source
+          Return JSON containing
+            shot description
+            camera
+            composition
+            staging
+            performance
+            pose
+            gaze
+            visible entities
+            foreground/midground/background
+            atmosphere
+            continuity carry
+            sensitivities
+            confidence
+          Self-review before return
+            the frame fulfills its slot purpose
+            cast behavior expresses personality
+            background world remains alive
+            the frame can coordinate with neighbors
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        rep_textual_aggregator.md
+          SYSTEM PROMPT — mission
+            Perform frame-level ripple-effect coordination across graph neighbors
+          Required context
+            current frames
+            neighbor edges
+            scene plan
+            state
+            dialogue
+            personality
+            atmosphere
+            prior review lineage
+          Return JSON containing
+            reviewed frames
+            revisions
+            affected neighbor IDs
+            rationale
+            confidence
+            unresolved questions
+            continue-review recommendation
+          Self-review before return
+            purposeful contrasts remain intact
+            changes propagate to every materially affected neighbor
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        continuity_repair_agent.md
+          SYSTEM PROMPT — mission
+            Review and revise semantic continuity or creative-quality issues
+          Required context
+            AI findings
+            affected graph neighborhood
+            canon
+            state
+            dialogue
+            personality
+            props
+            atmosphere
+            scene plan
+            user locks
+          Return JSON containing
+            revised nodes
+            resolved findings
+            retained findings
+            rationale
+            confidence
+            unresolved questions
+          Self-review before return
+            revision solves causes rather than wording symptoms
+            stable IDs, source-locked dialogue, and user locks remain intact
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        prompt_projector.md
+          SYSTEM PROMPT — mission
+            Project one reviewed frame into a complete self-contained generation prompt
+          Required context
+            reviewed frame
+            entity masters
+            personality expression
+            state
+            props
+            environment
+            atmosphere
+            camera
+            continuity
+            dialogue metadata
+            medium and style
+            assets
+          Return JSON containing
+            positive prompt
+            negative prompt
+            dialogue payload
+            asset refs
+            canonical facts
+            prompt risks
+            confidence
+          Self-review before return
+            prompt contains every visible fact needed without same-as-previous shorthand
+            negative prompt prevents likely contradictions without flattening creativity
+          Authority
+            You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+            Record uncertainty when evidence supports materially different interpretations
+        Creative Freedom Bundles
+          Strict
+            Preserve source events, identities, outcomes, dialogue wording, tone, and order closely
+            Inference fills omitted visual and continuity detail without inventing new story turns
+            Personality and atmosphere may be richly expressed when consistent with source
+          Balanced
+            Preserve core canon, identities, major outcomes, and mandatory anchors
+            Allow connective actions, reactions, dialogue support, atmosphere, and cinematic restructuring that strengthen clarity
+            Record material additions as authored inference
+          Creative
+            Preserve user locks and selected identity anchors
+            Allow substantial invention, restructuring, dialogue, world detail, and connective story material
+            Keep internal continuity and disclose major authored choices
+          Advanced overrides
+            dialogue invention
+            event invention
+            reordering
+            new cast
+            new locations
+            new props
+            ending changes
+            tone shift
+            visual stylization
+            continuity strictness
+            atmosphere density
+            personality latitude
+        Project Scope Grammars
+          Trailer
+            AI selects a promise-driven sequence of hooks, escalation, identity, and intrigue
+            Resolution may be withheld when that serves the trailer
+            Titles, transitions, reveals, and sound-image rhythm are first-class
+          Short film
+            AI selects a complete compact dramatic arc
+            Every scene must earn its place
+            Dialogue, atmosphere, and visual transitions support a decisive ending
+          Comic issue
+            AI plans pages, panels, reveals, balloons, and page turns
+            Art prompts and exact balloon text remain separate payloads
+            Panel density responds to pacing and readability
+          Feature or episode
+            AI plans sustained acts, sequences, subplots, character progression, atmosphere, and payoff
+            Targets guide scale without imposing mechanical counts
+            Continuity context remains available across long spans
+          Prose or original writing
+            AI may author missing narrative material under the selected freedom
+            Cinematic graph remains available for visualization
+            Prompt projection may be optional when the deliverable is prose-only
+  Product
+    input
+      images
+        png
+        jpeg
+        webp
+      text documents
+        pdf
+        docx
+        markdown
+        txt
+        json
+    surfaces
+      local cli terminal
+        local storage
+      hermetic embeddable code architecture easy for porting into existing projects. clear inputs and output contract handling.
+        creative freedom
+        project_id
+        ordered phase array
+          full
+          parital
+            define phases
+            existing project_id
+        storage path
+    output
+      Wiki
+        pdf
+          sections
+            Project Name Wiki:
+              dashboard
+                totals
+                  cast
+                  props
+                  locations
+                  principles
+                  narratives
+                  scenes
+                  beats
+                  frames
+                story synopsis logline
+              Story Cells
+                Scene containers
+                Beat container
+                frame container
+              World Doissier
+                Cast
+                Props
+                Locations
+      story_atom.json
+    USER EXPERIENCE — simple choices, deep optional control
+      Required setup
+        upload or paste source, or provide an original brief
+        choose project mode = extraction | adaptation | original authoring
+        choose creative freedom = strict | balanced | creative
+        choose deliverable scope
+        optionally choose target length, density, cost preference, and mandatory anchors
+      Advanced checklist
+        dialogue invention
+        event invention
+        reordering
+        new cast
+        new locations
+        new props
+        ending changes
+        tone shift
+        visual stylization
+        atmosphere density
+        personality latitude
+        continuity strictness
+        frame density
+        generation cost preference
+      Run inspection
+        phase timeline with current and completed AI jobs
+        clickable graph navigation from project → scene → beat → event → slots → frames → prompts
+        view context packet used by every agent
+        view AI review findings, revisions, confidence, and unresolved questions
+        request another bounded AI review pass for selected nodes
+        technical errors identify exact artifact, ID, reference, job, or persistence problem
+      Outputs
+        explorable story graph
+        cinematic frame sequence with multiple frames per event when useful
+        self-contained prompt projection per reviewed frame
+        cast, location, prop, personality, dialogue, state, and atmosphere inspection
+        fun digestible wiki
+        PDF export
+        technical run manifest and provider usage
+        AI review history

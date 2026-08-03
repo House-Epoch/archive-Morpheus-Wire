@@ -30,9 +30,36 @@ def art_prompt_has_dialogue_lettering(art_prompt: str, dialogue_text: str) -> bo
 
 
 def canonical_prompt_input(frame: dict[str, Any], *, medium: str, style: str, location: dict[str, Any], time_weather_light: dict[str, Any], cast: list[dict[str, Any]], props: list[dict[str, Any]], continuity_carry: list[str], current_delta: list[str], asset_refs: list[str], dialogue_turn: dict[str, Any] | None = None, lineage: dict[str, Any] | None = None) -> dict[str, Any]:
+    notes: list[dict[str, Any]] = []
     if "same as previous" in str(frame.get("shot_description", "")).lower() and not asset_refs:
-        raise ValueError("Hermetic prompt cannot rely on an absent prior reference")
-    return {"schema_version": "1.2", "frame_id": frame["id"], "frame_hash": stable_hash(frame), "medium": medium, "style": style, "location": deepcopy(location), "time_weather_light": deepcopy(time_weather_light), "visible_cast": deepcopy(cast), "visible_props": deepcopy(props), "camera": deepcopy(frame["camera"]), "staging": deepcopy(frame.get("staging") or {}), "action": frame["shot_description"], "continuity_carry": list(continuity_carry), "current_delta": list(current_delta), "asset_refs": list(asset_refs), "dialogue_turn": deepcopy(dialogue_turn), "lineage": deepcopy(lineage or {})}
+        notes.append(
+            {
+                "code": "AI_REVIEW_WARNING",
+                "message": "Hermetic prompt references prior without asset ref (AI projector review)",
+            }
+        )
+    body = {
+        "schema_version": "1.2",
+        "frame_id": frame["id"],
+        "frame_hash": stable_hash(frame),
+        "medium": medium,
+        "style": style,
+        "location": deepcopy(location),
+        "time_weather_light": deepcopy(time_weather_light),
+        "visible_cast": deepcopy(cast),
+        "visible_props": deepcopy(props),
+        "camera": deepcopy(frame.get("camera") or {}),
+        "staging": deepcopy(frame.get("staging") or {}),
+        "action": frame.get("shot_description"),
+        "continuity_carry": list(continuity_carry),
+        "current_delta": list(current_delta),
+        "asset_refs": list(asset_refs),
+        "dialogue_turn": deepcopy(dialogue_turn),
+        "lineage": deepcopy(lineage or {}),
+    }
+    if notes:
+        body["_ai_review_notes"] = notes
+    return body
 
 
 def project_prompt(canonical: dict[str, Any], *, adapter: str = "generic") -> dict[str, Any]:

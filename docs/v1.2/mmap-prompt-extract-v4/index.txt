@@ -1,0 +1,48 @@
+source=C:\Users\Nikoles\Downloads\Story Atom (4).mmap
+topics=1946
+system_prompt_blocks=16
+long_topics=2
+
+SYSTEM PROMPT / PRESET HEADS:
+00 len=23 | SYSTEM PROMPT — mission
+01 len=23 | SYSTEM PROMPT — mission
+02 len=23 | SYSTEM PROMPT — mission
+03 len=23 | SYSTEM PROMPT — mission
+04 len=23 | SYSTEM PROMPT — mission
+05 len=23 | SYSTEM PROMPT — mission
+06 len=23 | SYSTEM PROMPT — mission
+07 len=23 | SYSTEM PROMPT — mission
+08 len=23 | SYSTEM PROMPT — mission
+09 len=23 | SYSTEM PROMPT — mission
+10 len=23 | SYSTEM PROMPT — mission
+11 len=23 | SYSTEM PROMPT — mission
+12 len=23 | SYSTEM PROMPT — mission
+13 len=23 | SYSTEM PROMPT — mission
+14 len=23 | SYSTEM PROMPT — mission
+15 len=23 | SYSTEM PROMPT — mission
+
+LONG TOPIC HEADS (>400):
+  573 | coordinate based system that allows the selection of an in and out range of text directly from the story input or graph stored as a ready sh
+  452 | DeepSeek frame and enrichment agents receive direct DAG slices and source context; the runtime opens graph work programmatically from node d
+
+AUTHORITY / DETERMINISTIC HITS (first 40 unique snippets):
+- AI agents create, interpret, review, and revise every semantic graph layer
+- AI owns story meaning, cinematic judgment, uncertainty, and creative coherence
+- Runtime owns parseability, job completion, persistence, stable IDs, references, ancestry, hashes, and bounded iterations
+- Technical integrity stop conditions
+- Semantic warnings remain visible and can request another AI revision pass
+- Technically accepted output may publish with unresolved semantic warnings
+- AI owns canon selection and dialogue meaning; runtime freezes the selected revision and hashes it
+- AI owns semantic state; runtime assigns checkpoint IDs, ordering, and references
+- AI owns cinematic intention and purposeful variation
+- AI owns the frame; runtime preserves slot, event, beat, scene, checkpoint, and dialogue references
+- Review how each frame affects adjacent and semantically connected frames
+- Resolve remaining semantic continuity and creative-quality findings across the smallest coherent graph neighborhood
+- AI owns repair decisions; runtime protects IDs, references, ancestry, and user locks
+- AI owns prompt completeness; runtime adds hashes, lineage, IDs, and persistence metadata
+- AI findings, uncertainty, writable semantic surface, and stable technical IDs
+- Every semantic layer is AI-authored and may carry additional useful fields
+- participates in temporal and semantic neighbor edges
+- Visible semantic quality record
+- You own semantic judgment for this role; preserve stable IDs and references supplied by the runtime
+- Review and revise semantic continuity or creative-quality issues

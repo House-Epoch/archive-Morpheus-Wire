@@ -213,6 +213,8 @@ class AiRoleOrderTests(unittest.TestCase):
     def test_role_manifest_contains_required_roles(self) -> None:
         ids = {row["id"] for row in role_manifest()}
         for required in (
+            "project_contract_resolver",
+            "source_evidence_agent",
             "scope_planner",
             "scope_reconciler",
             "event_state_inference_agent",
@@ -224,6 +226,23 @@ class AiRoleOrderTests(unittest.TestCase):
         ):
             self.assertIn(required, ids)
         self.assertEqual(ROLE_ORDER, [row["id"] for row in role_manifest()])
+
+    def test_soft_coverage_zero_to_many(self) -> None:
+        from storyatom.v12.ai_orchestration import soft_coverage_for_event, soft_checkpoints_for_event
+
+        nonvisual = {"id": "event_nv", "nonvisual": True, "visual_obligations": [], "dialogue_turn_ids": []}
+        self.assertEqual(soft_coverage_for_event(nonvisual, []), [])
+        visual = {
+            "id": "event_v",
+            "visual_obligations": ["show handoff"],
+            "dialogue_turn_ids": ["dlg_1"],
+            "relevant_sectors": [0],
+            "state_mutations": [{"id": "mut_1", "kind": "prop_transfer", "prop_id": "prop_x", "to_holder_id": "cast_a"}],
+        }
+        ck = soft_checkpoints_for_event(visual, sequence=1, cast={}, props={})
+        slots = soft_coverage_for_event(visual, ck, dialogue_coverage="speaker_and_reaction")
+        self.assertGreaterEqual(len(slots), 2)
+        self.assertTrue(all(s.get("authority") == "ai_coverage_planner" for s in slots))
 
     def test_offline_stub_shape(self) -> None:
         stub = offline_role_stub("coverage_planner", {"k": 1})
