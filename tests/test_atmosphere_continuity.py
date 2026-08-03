@@ -239,6 +239,43 @@ class VisualContinuityTests(unittest.TestCase):
         frames = [_frame("e1", cast_state="state_invented")]
         self.assertNotIn("appearance_state_unknown", _codes(visual_continuity_flags(frames)))
 
+    def test_a_shot_with_no_state_id_has_no_wardrobe_reference(self) -> None:
+        frames = [_frame("e1", cast_state="")]
+        self.assertIn(
+            "appearance_state_missing", _codes(visual_continuity_flags(frames, enrichments=ENRICH))
+        )
+
+    def test_a_character_enrich_never_described_is_flagged(self) -> None:
+        frames = [_frame("e1")]
+        frames[0]["visible"]["cast_age_state"][0]["cast_id"] = "cast_ghost"
+        self.assertIn(
+            "appearance_cast_unknown", _codes(visual_continuity_flags(frames, enrichments=ENRICH))
+        )
+
+    def test_a_real_state_borrowed_from_another_age_is_flagged(self) -> None:
+        enrich = {
+            "cast": {
+                "cast_lena": {
+                    "ages": [
+                        {"age_id": "age_child", "states": [{"id": "state_pinafore"}]},
+                        {"age_id": "age_now", "states": [{"id": "state_coat_on"}]},
+                    ]
+                }
+            }
+        }
+        frames = [_frame("e1", cast_state="state_pinafore")]
+        codes = _codes(visual_continuity_flags(frames, enrichments=enrich))
+        # The state exists, so it is not "unknown" — it is worn at the wrong age.
+        self.assertNotIn("appearance_state_unknown", codes)
+        self.assertIn("appearance_state_age_mismatch", codes)
+
+    def test_a_state_at_its_own_age_is_clean(self) -> None:
+        frames = [_frame("e1", cast_state="state_coat_on")]
+        codes = _codes(visual_continuity_flags(frames, enrichments=ENRICH))
+        self.assertNotIn("appearance_state_age_mismatch", codes)
+        self.assertNotIn("appearance_state_missing", codes)
+        self.assertNotIn("appearance_cast_unknown", codes)
+
 
 if __name__ == "__main__":
     unittest.main()

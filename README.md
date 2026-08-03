@@ -342,7 +342,7 @@ Deterministic, no LLM. Flags land on `frame.continuity_flags` and roll up into `
 | Kind | Codes | Window |
 |------|-------|--------|
 | Geometric (`graph/staging.py`) | `eyeline_same_side`, `axis_crossed` | beat |
-| Appearance (`graph/continuity.py`) | `appearance_state_jump`, `appearance_age_jump`, `appearance_state_unknown` | scene |
+| Appearance (`graph/continuity.py`) | `appearance_state_jump`, `appearance_age_jump`, `appearance_state_unknown`, `appearance_state_missing`, `appearance_state_age_mismatch`, `appearance_cast_unknown` | scene |
 | Props | `prop_state_flicker` | scene |
 | Atmosphere | `atmosphere_time_of_day_jump`, `atmosphere_weather_jump`, `atmosphere_light_jump` | scene |
 

@@ -234,47 +234,95 @@ def wardrobe_reference_flags(
     *,
     enrichments: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """A frame's per-shot appearance note must point at a real character state.
+    """Every visible character must resolve to a real `{cast_id, age_id, state_id}`.
 
     The cast sheet (`ages[].states[]`) is the character reference every shot is
-    supposed to draw from. A `state_id` that exists nowhere in enrich means the
-    shot invented its own wardrobe, which is how look drift starts.
+    supposed to draw from, and the whole triple has to land — a state belongs to
+    one age, so a state id alone is not enough to say what the character looks
+    like. Four ways the pointer fails, each drawn differently:
+
+    - the shot names someone enrich never described,
+    - the shot names nobody in particular (no `state_id`, so no wardrobe),
+    - the state is invented, which is how look drift starts,
+    - the state is real but belongs to another age, so a grown woman is drawn
+      in the dress she wore as a child.
     """
     flags: list[dict[str, Any]] = []
     cast_map = (enrichments or {}).get("cast")
     if not isinstance(cast_map, dict) or not cast_map:
         return flags
 
-    known: dict[str, set[str]] = {}
+    # cast_id -> age_id -> {state_id}. Keeping the ages apart is what lets the
+    # age mismatch be seen at all; flattening them hides it.
+    known: dict[str, dict[str, set[str]]] = {}
     for cast_id, doc in cast_map.items():
         if not isinstance(doc, dict):
             continue
-        states: set[str] = set()
+        by_age: dict[str, set[str]] = {}
         for age in doc.get("ages") or []:
             if not isinstance(age, dict):
                 continue
-            for state in age.get("states") or []:
-                if isinstance(state, dict) and state.get("id"):
-                    states.add(str(state["id"]))
-        known[str(cast_id)] = states
+            states = {
+                str(state["id"])
+                for state in age.get("states") or []
+                if isinstance(state, dict) and state.get("id")
+            }
+            by_age[str(age.get("age_id") or "")] = states
+        known[str(cast_id)] = by_age
+
+    def _flag(code: str, frame: dict[str, Any], message: str) -> None:
+        flags.append(
+            {"code": code, "path": _path(frame), "message": message, "severity": _SEV}
+        )
 
     for frame in frames:
         for row in _cast_rows(frame):
             cast_id = str(row.get("cast_id"))
+            age_id = str(row.get("age_id") or "")
             state_id = str(row.get("state_id") or "")
-            if not state_id or cast_id not in known:
+
+            if cast_id not in known:
+                _flag(
+                    "appearance_cast_unknown",
+                    frame,
+                    f"{cast_id} is shot but has no character sheet from enrich",
+                )
                 continue
-            if known[cast_id] and state_id not in known[cast_id]:
-                flags.append(
-                    {
-                        "code": "appearance_state_unknown",
-                        "path": _path(frame),
-                        "message": (
-                            f"{cast_id} is shot in state {state_id}, which is not on "
-                            "the character sheet from enrich"
-                        ),
-                        "severity": _SEV,
-                    }
+
+            by_age = known[cast_id]
+            all_states = {state for states in by_age.values() for state in states}
+            # A cast sheet with no states at all cannot be pointed at; that is an
+            # enrich gap, reported there, not a fault of the shot.
+            if not all_states:
+                continue
+
+            if not state_id:
+                _flag(
+                    "appearance_state_missing",
+                    frame,
+                    f"{cast_id} is shot without a state_id, so the shot has no "
+                    "wardrobe reference to draw from",
+                )
+                continue
+
+            if state_id not in all_states:
+                _flag(
+                    "appearance_state_unknown",
+                    frame,
+                    f"{cast_id} is shot in state {state_id}, which is not on "
+                    "the character sheet from enrich",
+                )
+                continue
+
+            if age_id and age_id in by_age and state_id not in by_age[age_id]:
+                owner = next(
+                    (age for age, states in by_age.items() if state_id in states), ""
+                )
+                _flag(
+                    "appearance_state_age_mismatch",
+                    frame,
+                    f"{cast_id} is shot at {age_id} in state {state_id}, which "
+                    f"belongs to {owner or 'another age'}",
                 )
     return flags
 

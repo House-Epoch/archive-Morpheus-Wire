@@ -419,7 +419,7 @@
     },
     "continuity_flags": {
       "type": "array",
-      "description": "Geometric flags (eyeline_same_side, axis_crossed) plus pictorial flags (appearance_state_jump, appearance_age_jump, appearance_state_unknown, prop_state_flicker, atmosphere_time_of_day_jump, atmosphere_weather_jump, atmosphere_light_jump). Stamped by the pipeline, never authored.",
+      "description": "Geometric flags (eyeline_same_side, axis_crossed) plus pictorial flags (appearance_state_jump, appearance_age_jump, appearance_state_unknown, appearance_state_missing, appearance_state_age_mismatch, appearance_cast_unknown, prop_state_flicker, atmosphere_time_of_day_jump, atmosphere_weather_jump, atmosphere_light_jump). Stamped by the pipeline, never authored.",
       "items": {
         "type": "object",
         "properties": {
