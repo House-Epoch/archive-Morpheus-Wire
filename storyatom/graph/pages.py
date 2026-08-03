@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from storyatom.graph.atmosphere import resolve_frame_atmosphere
 from storyatom.graph.layout import FLAT_RUN, flat_runs, page_side, spread_of
 
 # A page is tiled from a template, not from free-form sizes. Asking for sizes
@@ -191,6 +192,7 @@ def geometry_flags(page: dict[str, Any], number: int) -> list[dict[str, Any]]:
 def synthesise_containers(
     issue: dict[str, Any],
     scenes_doc: dict[str, Any] | None = None,
+    world_atmosphere: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     """Project an authored issue onto `(scenes, beats, frames, remarks)`.
 
@@ -244,6 +246,7 @@ def synthesise_containers(
         order = order_in_scene[sid]
 
         beat_id = f"beat_{sid}_{order:03d}"
+        scene_for_atmosphere = existing.get(sid) or {}
         span = template_span(page)
         spread = list(spread_of(number) or ()) if span == 1 else [number, number + 1]
         lead = panels[0]
@@ -269,9 +272,20 @@ def synthesise_containers(
             # A page authors at concept level, so the panel's own visual is the
             # shot. Synthesising the frame here keeps the graph contract whole
             # without a second model pass re-describing what the page decided.
+            # Frames are synthesised here rather than written by a frame phase,
+            # so the atmosphere cascade has to be run here too — otherwise a
+            # comic is the one format whose shots carry no resolved register at
+            # all, and the `life` a page authored never reaches its panels.
+            resolved = resolve_frame_atmosphere(
+                world=world_atmosphere or {},
+                scene=scene_for_atmosphere,
+                beat={"atmosphere": page.get("atmosphere"), "time_of_day": page.get("time_of_day")},
+                frame={},
+            )
             frames.append(
                 {
                     "id": f"frame_{event_id}_001",
+                    **resolved,
                     "event_id": event_id,
                     "parent_beat_id": beat_id,
                     "parent_scene_id": sid,

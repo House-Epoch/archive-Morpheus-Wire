@@ -397,3 +397,51 @@ class PageBandTests(unittest.TestCase):
         from storyatom.policy import resolve_policy
 
         self.assertEqual(resolve_policy("balanced", "trailer").page_band(9), (0, 0))
+
+
+class FrameAtmosphereTests(unittest.TestCase):
+    """Synthesised frames still need the atmosphere cascade run over them.
+
+    Comic frames are built here rather than written by a frame phase, and the
+    first version of this module skipped the resolution entirely — a live issue
+    came back with 58 frames carrying no register at all, so the `life` a page
+    authored never reached its own panels.
+    """
+
+    WORLD = {
+        "genre": "drama",
+        "tone": "noir",
+        "light_signature": "lantern and shadow",
+        "population": "no room in this quarter is ever private",
+    }
+    SCENES = {"scenes": [{"id": "scene_001", "atmosphere": {"palette": "lantern gold"}}]}
+
+    def frame(self, page_atmosphere, **kw):
+        issue = {
+            "pages": [
+                page(1, panel(), panel(), layout="two_stack",
+                     atmosphere=page_atmosphere, **kw)
+            ]
+        }
+        _, _, frames, _ = synthesise_containers(issue, self.SCENES, self.WORLD)
+        return frames["frames"][0]["atmosphere"]
+
+    def test_a_comic_frame_carries_a_resolved_register(self):
+        a = self.frame({"mood": "held breath"})
+        self.assertEqual(a["genre"], "drama")
+        self.assertEqual(a["palette"], "lantern gold")
+        self.assertEqual(a["light"], "lantern and shadow")
+
+    def test_the_life_a_page_authored_reaches_its_panels(self):
+        a = self.frame({"life": "thirty guests, a quartet, servers with trays"})
+        self.assertEqual(a["life"], "thirty guests, a quartet, servers with trays")
+        self.assertEqual(a["inherited_from"]["life"], "beat")
+
+    def test_a_page_that_says_nothing_inherits_the_world_population(self):
+        a = self.frame({"mood": "quiet"})
+        self.assertIn("ever private", a["life"])
+        self.assertEqual(a["inherited_from"]["life"], "world")
+
+    def test_time_of_day_comes_from_the_page(self):
+        a = self.frame({"mood": "quiet"}, time_of_day="night")
+        self.assertEqual(a["time_of_day"], "night")

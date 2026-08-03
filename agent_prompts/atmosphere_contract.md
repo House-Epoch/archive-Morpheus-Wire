@@ -41,3 +41,27 @@ field inherits, and inheritance is what keeps consecutive shots agreeing.
   CREATIVE you may author the register the source implies but never states.
 - Placeholder values are forbidden here exactly as everywhere else. If a place has no weather
   because it is sealed and underground, write that ("still, dead air, no weather") — not `"none"`.
+
+
+## `life` — who else is here
+
+Atmosphere carries register: genre, tone, light, sound, palette, weather. None of that is
+*population*, and the graph holds only named cast and story props — so without this channel every
+location renders as a room containing the leads and nothing else. A party becomes two people
+standing in an empty hall.
+
+`life` says who else is present and what they are doing, and what the place is doing on its own:
+thirty guests and a quartet, a hawker and a child underfoot, steam off a grill, a tram past the
+window. It cascades like every other channel:
+
+```
+world.atmosphere.population   how peopled this world's spaces are as a rule
+  scene.atmosphere.life       who is in this space, and what they are doing
+    beat.atmosphere.life      how this moment changes that — a room clearing, a crowd arriving
+      frame.atmosphere.life   RESOLVED — narrowest layer wins, inherited_from records which
+```
+
+Two rules: **empty is a real answer** and should be stated rather than left blank, since a blank
+field reads as "not considered" and draws the same either way; and **background stays background** —
+these people have no names, no lines and no ids. The moment one matters to the story, they are cast
+and belong in the world graph.

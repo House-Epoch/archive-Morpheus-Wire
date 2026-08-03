@@ -30,13 +30,16 @@ WORLD_ATMOSPHERE_FIELDS = (
     "sound_signature",
     "weather_baseline",
     "season",
+    # How peopled this world's spaces are as a rule — the baseline every scene
+    # inherits before it says anything of its own.
+    "population",
 )
 
 # Per-scene overlay. Absent keys fall through to the world baseline.
-SCENE_ATMOSPHERE_FIELDS = ("mood", "weather", "light", "palette", "sound", "tone")
+SCENE_ATMOSPHERE_FIELDS = ("mood", "weather", "light", "palette", "sound", "tone", "life")
 
 # Per-beat overlay. Absent keys fall through to the scene.
-BEAT_ATMOSPHERE_FIELDS = ("light_state", "weather", "sound", "mood_shift")
+BEAT_ATMOSPHERE_FIELDS = ("light_state", "weather", "sound", "mood_shift", "life")
 
 # What a resolved frame carries.
 FRAME_ATMOSPHERE_FIELDS = (
@@ -50,6 +53,9 @@ FRAME_ATMOSPHERE_FIELDS = (
     "palette",
     "sound",
     "season",
+    # What else is happening in this space. Without it a shot contains only the
+    # named cast, so a party is an empty room with two people in it.
+    "life",
 )
 
 _PLACEHOLDERS = {"", "unknown", "n/a", "na", "none", "tbd", "unspecified", "null"}
@@ -167,6 +173,9 @@ def resolve_frame_atmosphere(
     take("light", ("beat", ba.get("light_state")), ("scene", sa.get("light")), ("world", wa.get("light_signature")))
     take("sound", ("beat", ba.get("sound")), ("scene", sa.get("sound")), ("world", wa.get("sound_signature")))
     take("mood", ("beat", ba.get("mood_shift")), ("scene", sa.get("mood")), ("world", wa.get("tone")))
+    # Who else is here and what they are doing. The narrowest layer wins, as
+    # everywhere else in the cascade: a beat can empty a room the scene filled.
+    take("life", ("beat", ba.get("life")), ("scene", sa.get("life")), ("world", wa.get("population")))
     take("palette", ("scene", sa.get("palette")), ("world", wa.get("palette")))
     take("tone", ("scene", sa.get("tone")), ("world", wa.get("tone")))
     take("genre", ("world", wa.get("genre")))

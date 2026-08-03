@@ -31,6 +31,9 @@ frames resolve it. Get it wrong here and every shot in the graph is wrong.
 - **tone** — the emotional register it is held in
 - **register** — how the piece speaks: austere, baroque, deadpan, lyrical, documentary
 - **palette** — the colour world, concretely enough that a colourist could work from it
+- **population** — how peopled this world's spaces are as a rule: a city where no room is ever
+  private, a frontier where a second person is an event, a court thick with attendants. Every scene
+  inherits this before it says anything of its own, and without it locations render unpopulated.
 - **light_signature** — how this world is lit as a rule: hard noon shadow, perpetual overcast,
   sodium streetlight, candle and firelight
 - **sound_signature** — what this world sounds like when nothing is happening in it

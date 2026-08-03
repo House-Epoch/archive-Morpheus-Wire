@@ -112,8 +112,13 @@ Keep them.
 > ✗ `"linen shift over olive skin"` — colouring is `genotype`
 > ✗ `"robe that flatters her slender figure"` — the figure is not the robe
 
-Write what a costumer would put on a rail. If a sentence would still be true with the garment lying
-flat on a table, it belongs in wardrobe; if it needs a body in it, it belongs in `physiological`.
+Write what a costumer would put on a rail. **Before you commit a wardrobe slot, read it back as if
+the garment were lying flat on a table.** If the sentence is still true, it is wardrobe. If it needs
+a body in it — a head for the hair, skin under the linen, a figure for the silk to flatter — that
+part belongs in `physiological` or `genotype` and must come out.
+
+The slot names the garment. `headware` is a hat or a pin or a bare head, and stops there; the hair
+under it is `physiological.hair` and saying it twice is how the two end up disagreeing.
 
 ## Wardrobe absence language
 - If a character wears no hat, write `"headware": "bare head"` or `"no headwear"` — never the bare

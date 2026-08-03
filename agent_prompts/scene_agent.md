@@ -126,3 +126,12 @@ OUTPUT JSON shape:
 }
 
 Set `"has_more": true` if the source is not fully segmented yet and another continuation pass is needed.
+
+## Who else is in this scene
+
+`atmosphere.life` records the population of the space and what it is doing — the guests at the
+party, the queue at the counter, the gulls over the pier — because the graph holds only named cast
+and a scene that omits it renders as an empty room. Beats inherit this and only restate it when the
+moment changes it, so setting it once here furnishes every shot in the scene.
+
+Empty is a real answer and often the stronger one; state it rather than leaving the field off.

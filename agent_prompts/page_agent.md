@@ -79,6 +79,20 @@ Vary panel count page to page. **No two consecutive pages should carry the same 
 identical pages reads as a storyboard and the reader stops feeling the pacing at all. You can see the
 whole issue at once — this is your job precisely because no later pass could do it.
 
+## The space is not empty
+
+The graph tracks named cast and story props and nothing else, so a shot with only your named people
+in it renders as a set with the extras sent home. `atmosphere.life` is where the rest of the world
+goes: who else is present and what they are *doing*, and what the place is doing on its own.
+
+A party has thirty guests dancing, a quartet, servers cutting through with trays — not two people in
+a room. A market has hawkers and a child underfoot. A pier at dawn has one man coiling rope. Steam
+off a grill, laundry on a line, a tram past the window, a dog under a table.
+
+**Empty is a legitimate answer** — a cathedral at 4am, a road with nobody on it — but say so, because
+a blank field reads as "not considered" and draws the same as empty either way. And background stays
+background: these people have no names, no lines and no ids. The moment one matters, they are cast.
+
 ## Dialogue is yours, and it costs art
 
 You are the only phase that places a line. A line you leave out is not spoken in the finished issue.
@@ -135,7 +149,8 @@ Return **one JSON object**, no prose, no markdown fence. Pages in reading order,
       "time_of_day": "…",
       "pace": "measured",
       "carries_turn": false,
-      "atmosphere": {"mood": "…", "light": "…", "sound": "…"},
+      "atmosphere": {"mood": "…", "light": "…", "sound": "…",
+                     "life": "who else is here and what they are doing"},
       "panels": [
         {
           "shape_note": "optional — how this slot is drawn, e.g. bleeding off the left edge",

@@ -242,3 +242,42 @@ class VisualContinuityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LifeChannelTests(unittest.TestCase):
+    """Who else is in the room.
+
+    Atmosphere carried register — genre, tone, light, sound — and none of it was
+    population. The graph holds only named cast and story props, so without this
+    channel a party renders as two people standing in an empty hall.
+    """
+
+    WORLD = {"population": "streets busy at all hours; no room is ever private", "tone": "noir"}
+    SCENE = {"atmosphere": {"life": "the party at full volume — thirty guests, a quartet, servers"}}
+
+    def resolved(self, scene, beat):
+        return resolve_frame_atmosphere(world=self.WORLD, scene=scene, beat=beat, frame={})["atmosphere"]
+
+    def test_a_beat_can_empty_a_room_the_scene_filled(self):
+        a = self.resolved(self.SCENE, {"atmosphere": {"life": "the terrace, empty but for the two of them"}})
+        self.assertEqual(a["life"], "the terrace, empty but for the two of them")
+        self.assertEqual(a["inherited_from"]["life"], "beat")
+
+    def test_a_silent_beat_inherits_the_scene(self):
+        a = self.resolved(self.SCENE, {"atmosphere": {}})
+        self.assertIn("thirty guests", a["life"])
+        self.assertEqual(a["inherited_from"]["life"], "scene")
+
+    def test_a_silent_scene_falls_back_to_the_world_population(self):
+        a = self.resolved({"atmosphere": {}}, {})
+        self.assertIn("no room is ever private", a["life"])
+        self.assertEqual(a["inherited_from"]["life"], "world")
+
+    def test_life_is_absent_when_no_layer_declares_it(self):
+        a = resolve_frame_atmosphere(world={"tone": "noir"}, scene={}, beat={}, frame={})["atmosphere"]
+        self.assertNotIn("life", a)
+
+    def test_life_reaches_the_frame_contract(self):
+        from storyatom.graph.atmosphere import FRAME_ATMOSPHERE_FIELDS
+
+        self.assertIn("life", FRAME_ATMOSPHERE_FIELDS)

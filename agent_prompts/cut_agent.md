@@ -91,6 +91,20 @@ movement: the held silence of the hook, the world's own noise under the promise,
 through the escalation, and — the one that always lands — **the cut to silence before the button.**
 Say it in the movement's `atmosphere.sound`.
 
+## The space is not empty
+
+The graph tracks named cast and story props and nothing else, so a shot with only your named people
+in it renders as a set with the extras sent home. `atmosphere.life` is where the rest of the world
+goes: who else is present and what they are *doing*, and what the place is doing on its own.
+
+A party has thirty guests dancing, a quartet, servers cutting through with trays — not two people in
+a room. A market has hawkers and a child underfoot. A pier at dawn has one man coiling rope. Steam
+off a grill, laundry on a line, a tram past the window, a dog under a table.
+
+**Empty is a legitimate answer** — a cathedral at 4am, a road with nobody on it — but say so, because
+a blank field reads as "not considered" and draws the same as empty either way. And background stays
+background: these people have no names, no lines and no ids. The moment one matters, they are cast.
+
 ## Dialogue is a stinger
 
 Most shots carry no line at all. One line, occasionally, when it lands like a blade. Never a
@@ -124,7 +138,8 @@ shots.
     {
       "movement": "hook",
       "title": "a title naming the IMAGE, not the function",
-      "atmosphere": {"mood": "…", "light": "…", "sound": "…"},
+      "atmosphere": {"mood": "…", "light": "…", "sound": "…",
+                     "life": "who else is here and what they are doing"},
       "shots": [
         {
           "image": "what the viewer sees — one concrete visual moment, present tense",
@@ -157,7 +172,7 @@ shots.
 |-------|------|
 | `movement` | exactly one of `hook`, `promise`, `escalation`, `button`, in that order. Repeat a movement for consecutive runs that share a job. |
 | `title` | names the **image**, not its function. `"The blue door under the pier"` — never `"cold hook"` or `"escalation montage"`. A title echoing the act shape is rejected. |
-| `atmosphere` | per movement: `mood`, `light`, `sound`. This is the register the movement is cut in. |
+| `atmosphere` | per movement: `mood`, `light`, `sound`, `life`. The register the movement is cut in, and who else is in it. |
 | `image` | one concrete visual moment, present tense. Required on every shot. |
 | `source_event_id` | the key event in the supplied graph this image is drawn from — where in the **story** it comes from, which is not where it sits in the **cut**. Required on every shot; it is what makes the reordering checkable. |
 | `pace` | one term from `still · suspended · slow · measured · deliberate · building · quick · urgent · breakneck`. The escalation must reach `quick` or faster. |

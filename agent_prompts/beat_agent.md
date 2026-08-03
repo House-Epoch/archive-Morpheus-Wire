@@ -91,11 +91,40 @@ silently, which is how a night scene ends up shot at noon.
   "light_state": "how the light reads right now (a lamp snapped on, cloud crossing the sun)",
   "weather": "only when it changes within the scene",
   "sound": "the sonic bed of this moment",
-  "mood_shift": "how the emotional register moves across this beat"
+  "mood_shift": "how the emotional register moves across this beat",
+  "life": "who else is here and what they are doing; how the space itself is behaving"
 }
 ```
 Omit a field to inherit it from the scene. Do not restate the scene's atmosphere on every beat —
 inheritance is what makes consecutive shots agree; restating it is how they drift apart.
+
+## The space is not empty
+
+A shot that contains only the named cast is a set with the extras sent home. The graph tracks named
+people and story props — nobody else is in it — so unless you put the rest of the world into the
+`life` channel, every location renders as a room with the leads standing in it and nothing behind
+them.
+
+**`atmosphere.life` is what else is happening here.** Who else is present, what they are doing, and
+what the space is doing on its own:
+
+- **People who are not cast.** A party has thirty guests dancing, a quartet, servers cutting through
+  with trays. A market has hawkers, a butcher, a child underfoot. A police station at 2am has one
+  desk sergeant and a drunk asleep on a bench. Name what they are *doing*, not that they exist.
+- **The place working.** Steam off a grill, laundry moving on a line, a fire burning down, rain
+  finding a gutter, a machine that has been running since before the scene started.
+- **Animals and traffic.** Gulls, a dog under a table, carts, a tram going past the window.
+
+Two rules keep it honest:
+
+1. **Density belongs to the place and the hour.** Empty is a legitimate answer and often the stronger
+   one — a cathedral at 4am, a road with nobody on it. Say so explicitly rather than leaving the
+   field blank, because blank reads as "not considered" and renders the same as empty either way.
+2. **Background stays background.** These people have no names, no lines and no ids. The moment one
+   of them matters to the story, they are cast and belong in the world graph.
+
+Inherit like every other atmosphere channel: state `life` when this moment changes it, leave it off
+when it holds. A room the scene filled can be emptied by the beat that clears it.
 
 ### `state_changes[]` — declare wardrobe and condition changes
 A cast member's `state_id` is expected to hold across a scene. When the story genuinely changes it —
