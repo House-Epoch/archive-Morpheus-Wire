@@ -824,7 +824,18 @@ class PipelineOrchestrator:
             for note in data.get("assumptions") or []:
                 if note and note not in assumptions:
                     assumptions.append(note)
-            batch = list(data.get("scenes") or [])
+            # A malformed element used to kill the whole run here — and it kills
+            # it *after* world, story and enrich have already been paid for.
+            # Coerce a bare string into a titled scene and drop anything else.
+            batch: list[dict[str, Any]] = []
+            for raw in data.get("scenes") or []:
+                if isinstance(raw, dict):
+                    batch.append(raw)
+                elif isinstance(raw, str) and raw.strip():
+                    log.warning("SCENES coerced a bare string scene: %.80s", raw)
+                    batch.append({"title": raw.strip(), "summary": raw.strip()})
+                else:
+                    log.warning("SCENES dropped a non-scene element: %r", type(raw).__name__)
             if not batch:
                 break
             # renumber continuously
@@ -1000,7 +1011,17 @@ class PipelineOrchestrator:
                     )
                     remarks: list = []
                     # Temporarily assign orders relative to committed for normalize
-                    batch = list(data.get("beats") or [])
+                    # Same exposure as the scenes phase: one malformed element
+                    # would take down this scene's whole beat list.
+                    batch = []
+                    for raw in data.get("beats") or []:
+                        if isinstance(raw, dict):
+                            batch.append(raw)
+                        elif isinstance(raw, str) and raw.strip():
+                            log.warning("BEATS coerced a bare string beat on %s: %.80s", sid, raw)
+                            batch.append({"description": raw.strip(), "events": []})
+                        else:
+                            log.warning("BEATS dropped a non-beat element on %s", sid)
                     for i, b in enumerate(batch, start=1):
                         b["order"] = len(committed) + i
                     partial_doc = normalize_beats_for_scene(

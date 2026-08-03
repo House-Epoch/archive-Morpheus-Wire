@@ -212,3 +212,60 @@ class PositionalPacingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MalformedModelOutputTests(unittest.TestCase):
+    """A malformed element must not destroy a run that has already paid for
+    world, story and enrich."""
+
+    def _orchestrator(self, root):
+        from storyatom.config import Config
+        from storyatom.pipeline import PipelineOrchestrator
+        from storyatom.sandbox.project import SandboxProject
+        from pathlib import Path
+
+        project = SandboxProject.create(root / "sb", "malformed", project_id="malformed")
+        cfg = Config(
+            xai_api_key="t", xai_base_url="https://x/v1", xai_model="g",
+            xai_service_tier="standard", deepseek_api="", deepseek_base_url="https://d",
+            deepseek_model="d", host="h", port=1, sandbox_root=root / "sb",
+            creative_freedom="balanced", scope="trailer", max_concurrency=1,
+            max_upload_mb=25, prompts_dir=Path("agent_prompts").resolve(),
+            workspace_root=Path(".").resolve(),
+        )
+        return PipelineOrchestrator(cfg, project), project
+
+    def test_a_bare_string_scene_is_coerced_not_fatal(self) -> None:
+        import asyncio
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+
+        from storyatom.sandbox import paths as P
+
+        with tempfile.TemporaryDirectory() as td:
+            orch, project = self._orchestrator(Path(td))
+            project.write_json(P.GRAPH_WORLD, {"world": {}, "cast": [], "locations": [], "props": []})
+            project.write_json(P.GRAPH_STORY, {"logline": "x", "narratives": [], "key_events": []})
+
+            # The exact shape that killed a live run: a string inside scenes[].
+            payload = {
+                "scenes": ["A bare string the model emitted instead of an object",
+                           {"title": "A real scene", "summary": "s"}],
+                "has_more": False,
+            }
+
+            calls = {"n": 0}
+
+            async def fake(*a, **k):
+                calls["n"] += 1
+                return dict(payload) if calls["n"] == 1 else {"scenes": [], "has_more": False}
+
+            with patch.object(orch.agents, "run_json", fake):
+                out = asyncio.run(orch.phase_scenes("", [], "balanced", "trailer"))
+
+            scenes = out["scenes"]
+            self.assertEqual(len(scenes), 2)
+            self.assertTrue(all(isinstance(s, dict) for s in scenes))
+            self.assertIn("bare string", scenes[0]["title"])
+            self.assertEqual(scenes[0]["id"], "scene_001")
