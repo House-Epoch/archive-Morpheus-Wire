@@ -25,7 +25,7 @@ temperature and the difference is carried entirely by the prompt.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 FREEDOM_KEYS = ("strict", "balanced", "creative")
 SCOPE_KEYS = ("full-feature", "feature-length", "short-film", "comic", "trailer")
@@ -195,6 +195,69 @@ class RunPolicy:
 
     def excerpt_pad(self) -> int:
         return self.freedom.excerpt_pad
+
+    # ---- positional pacing ---------------------------------------------
+
+    # Pace and density target for each movement of the act shape, slowest term
+    # first. Beats are generated one scene per call, in parallel, so a call has
+    # no idea whether it is writing the hook or the button unless it is told.
+    # Without this every scene independently runs the same little arc and the
+    # piece as a whole never accelerates.
+    _MOVEMENT_BRIEFS: dict[str, tuple[tuple[str, str, int], ...]] = field(
+        default_factory=lambda: {
+            "trailer": (
+                ("still / slow", "hold one arresting image and let it sit — do not cut yet", 1),
+                ("measured / deliberate", "state the world and the want; still mostly single images", 1),
+                ("building / quick / urgent", "COMPRESS: stack images, multiple events per beat, cut faster each beat", 3),
+                ("suspended / still", "hard stop — one final image in the silence after the fastest run", 1),
+            ),
+            "short-film": (
+                ("still / slow", "establish the center and let it breathe", 2),
+                ("measured / building", "apply pressure without releasing it", 3),
+                ("quick / urgent", "THE TURN — this is where the rhythm breaks; run faster than anything around it", 4),
+                ("suspended / still", "residue: hold, do not tidy up", 2),
+            ),
+            "comic": (
+                ("measured", "cold open — establish the page rhythm", 3),
+                ("building", "rising sequence; vary panel counts page to page", 5),
+                ("quick / urgent", "the page-turn reveal lands here", 7),
+                ("suspended", "cliffhanger — end on the held panel", 3),
+            ),
+        }
+    )
+
+    def movement_for(self, index: int, total: int) -> tuple[str, str, str, int] | None:
+        """Which movement of the act shape a scene at `index` belongs to.
+
+        Returns (movement name, pace target, what this movement does, events/beat).
+        """
+        shape = self.scope.act_shape
+        briefs = self._MOVEMENT_BRIEFS.get(self.scope.key)
+        if not shape or total <= 0 or not briefs:
+            return None
+        slot = min(len(shape) - 1, int(index * len(shape) / max(1, total)))
+        brief = briefs[min(slot, len(briefs) - 1)]
+        pace, doing, events = brief
+        floor, ceiling = self.event_band()
+        return shape[slot], pace, doing, max(floor, min(ceiling, events))
+
+    def position_brief(self, index: int, total: int) -> str:
+        """The positional pacing contract for one scene's beat call."""
+        movement = self.movement_for(index, total)
+        if not movement:
+            return ""
+        name, pace, doing, events = movement
+        return (
+            f"## POSITION IN THE PIECE (binding — this is what makes the whole thing move)\n"
+            f"This is scene {index + 1} of {total}: the **{name}** movement of "
+            f"{' → '.join(self.scope.act_shape)}.\n"
+            f"- What this movement does: {doing}\n"
+            f"- Pace here: **{pace}** — relative to the rest of the piece, not to this scene alone.\n"
+            f"- Target events per beat here: **~{events}**.\n"
+            f"Do not run a self-contained arc inside this scene. Your beats are a segment of one "
+            f"larger rhythm; a scene that starts slow and ends fast regardless of where it sits "
+            f"flattens the piece, because every other scene is doing the same thing.\n"
+        )
 
     # ---- prompt surface ------------------------------------------------
 

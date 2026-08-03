@@ -163,5 +163,52 @@ class CoverageRuleTests(unittest.TestCase):
         self.assertIn("hook to button", rule)
 
 
+
+
+class PositionalPacingTests(unittest.TestCase):
+    """Beats are generated per scene in parallel; each call must be told where
+    in the piece it sits, or every scene runs the same arc and the piece flattens."""
+
+    def test_movements_walk_the_act_shape_in_order(self) -> None:
+        policy = resolve_policy("balanced", "trailer")
+        names = [policy.movement_for(i, 8)[0] for i in range(8)]
+        self.assertEqual(names[0], "hook")
+        self.assertEqual(names[-1], "button")
+        # Monotonic through the shape — never doubles back.
+        order = [policy.scope.act_shape.index(n) for n in names]
+        self.assertEqual(order, sorted(order))
+
+    def test_trailer_escalation_demands_more_events_than_the_hook(self) -> None:
+        policy = resolve_policy("balanced", "trailer")
+        hook = policy.movement_for(0, 8)
+        escalation = policy.movement_for(5, 8)
+        button = policy.movement_for(7, 8)
+        self.assertGreater(escalation[3], hook[3], "the escalation is where the montage lives")
+        self.assertLessEqual(button[3], escalation[3], "the button stops dead")
+
+    def test_event_targets_stay_inside_the_band(self) -> None:
+        for scope in ("trailer", "short-film", "comic"):
+            policy = resolve_policy("balanced", scope)
+            floor, ceiling = policy.event_band()
+            for i in range(6):
+                events = policy.movement_for(i, 6)[3]
+                self.assertGreaterEqual(events, floor, msg=scope)
+                self.assertLessEqual(events, ceiling, msg=scope)
+
+    def test_short_film_turn_is_the_fastest_movement(self) -> None:
+        policy = resolve_policy("balanced", "short-film")
+        targets = [policy.movement_for(i, 8)[3] for i in range(8)]
+        self.assertEqual(max(targets), policy.movement_for(5, 8)[3])
+
+    def test_brief_names_the_position_and_forbids_a_self_contained_arc(self) -> None:
+        brief = resolve_policy("balanced", "trailer").position_brief(5, 8)
+        self.assertIn("scene 6 of 8", brief)
+        self.assertIn("escalation", brief)
+        self.assertIn("Do not run a self-contained arc", brief)
+
+    def test_scopes_without_a_movement_map_get_no_brief(self) -> None:
+        self.assertEqual(resolve_policy("balanced", "full-feature").position_brief(0, 5), "")
+
+
 if __name__ == "__main__":
     unittest.main()

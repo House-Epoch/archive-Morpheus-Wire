@@ -964,7 +964,12 @@ class PipelineOrchestrator:
                             f"Set has_more if still incomplete."
                         )
                     ctx = (
-                        atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
+                        # Beats are written one scene per call, in parallel, so a
+                        # call cannot see the piece's shape. Without its position
+                        # every scene runs the same little arc and the whole thing
+                        # comes out flat.
+                        policy.position_brief(scene_index, len(scenes))
+                        + atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
                         + f"\n## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
                         f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice, 'assumptions': graph_assumptions}, ensure_ascii=False)}\n\n"
                         f"## PARTICIPATING ENTITIES\n{json.dumps(participants, ensure_ascii=False)}\n\n"
