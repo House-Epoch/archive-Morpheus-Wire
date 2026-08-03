@@ -3361,8 +3361,33 @@ class EnsembleMediaRuntime:
 
         # _style() already resolves onboarding prefix → table → live_clear.
         _, style = self._style()
+        # Frames inherit living-environment prose from the parent beat when the
+        # frame node was stored without atmosphere (older graphs / partial
+        # translates). Mutating a shallow copy keeps the still prompt complete
+        # for Replicate without rewriting durable graph state here.
+        frame_for_prompt = frame
+        if not str(getattr(frame, "atmosphere", "") or "").strip():
+            beat = next(
+                (
+                    item
+                    for item in (getattr(graph, "beats", None) or [])
+                    if str(getattr(item, "beat_id", "") or "")
+                    == str(getattr(frame, "beat_id", "") or "")
+                ),
+                None,
+            )
+            beat_atmosphere = (
+                str(getattr(beat, "atmosphere", "") or "").strip() if beat is not None else ""
+            )
+            if beat_atmosphere:
+                try:
+                    frame_for_prompt = frame.model_copy(
+                        update={"atmosphere": beat_atmosphere}
+                    )
+                except Exception:
+                    frame_for_prompt = frame
         prompt = assemble_storyatom_shot_prompt(
-            frame,
+            frame_for_prompt,
             media_style_prefix=style,
         )
         cast_names = {
@@ -3376,7 +3401,7 @@ class EnsembleMediaRuntime:
             if str(getattr(item, "prop_id", "") or "")
         }
         packet = assemble_frame_packet_sheet(
-            frame,
+            frame_for_prompt,
             cast_names=cast_names,
             prop_names=prop_names,
         )

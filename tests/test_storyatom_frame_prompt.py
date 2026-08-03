@@ -42,6 +42,7 @@ def _frame() -> FrameNode:
             FramePropBlocking(prop_id="prop_1", state_id="state_2", note="compass in hand")
         ],
         time_of_day_note="dusk",
+        atmosphere="Rain against the window; distant harbor horns.",
     )
 
 
@@ -65,6 +66,7 @@ def test_assemble_storyatom_shot_prompt_contains_only_authored_shot_direction() 
     assert "Lila turns from the desk" in text
     assert "eye-level" in text
     assert "dusk" in text
+    assert "Atmosphere: Rain against the window; distant harbor horns." in text
     assert "olive coat" not in text
     assert "cast_1" not in text
     assert "state_1" not in text
@@ -81,6 +83,8 @@ def test_frame_packet_sheet_is_compact_and_structured() -> None:
     )
     assert "FRAME frame_beat_scene_1_01_evt_1" in sheet
     assert "ANGLE: eye-level" in sheet
+    assert "TOD: dusk" in sheet
+    assert "ATMOSPHERE: Rain against the window; distant harbor horns." in sheet
     assert "CAST Lila Chen" in sheet
     assert "PROP Brass compass" in sheet
     assert "age=age_1" not in sheet

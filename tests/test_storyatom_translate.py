@@ -153,6 +153,8 @@ def test_stage3_beats_take_the_degraded_spatial_path() -> None:
 
     beat_1, beat_2 = graph.beats
     assert beat_1.time_of_day == "dusk"
+    assert "harbor horns" in beat_1.atmosphere
+    assert "gulls" in beat_2.atmosphere.lower()
     assert beat_1.dialogue_ids == ["dlg_001"]
     assert beat_2.dialogue_ids == ["dlg_002", "dlg_003"]
     assert {binding.entity_id for binding in beat_1.cast_states} == {"cast_1", "cast_2"}
@@ -253,6 +255,11 @@ def test_translated_graph_passes_evidence_phase_checks(tmp_path: Path) -> None:
     assert first.cast_blocking[0].cast_id.startswith("cast_")
     assert first.cast_blocking[0].ground_depth or first.cast_blocking[0].action
     assert first.time_of_day_note
+    # Atmosphere is beat-authored; frames inherit when the shot omits it.
+    beat_for_first = next(b for b in stage4.beats if b.beat_id == first.beat_id)
+    assert beat_for_first.atmosphere
+    assert first.atmosphere == beat_for_first.atmosphere
+    assert "harbor" in first.atmosphere.lower() or "rain" in first.atmosphere.lower()
     write_graph(project_dir, stage4)
     checks = validate_phase(project_dir, 4)
     failed = [item for item in checks if item["status"] != "passed"]

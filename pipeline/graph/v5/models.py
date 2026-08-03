@@ -444,6 +444,10 @@ class BeatNode(_Strict):
     location_id: str = ""
     sublocation_id: str = ""
     time_of_day: Literal["dawn", "day", "dusk", "night"] = "day"
+    # Living-environment prose authored once on the beat (NPCs, traffic, birds,
+    # ambient world life). Frames inherit this for still prompts when they do
+    # not carry their own atmosphere string.
+    atmosphere: str = ""
     initial_action: str = ""
     resolving_action: str = ""
     performance: list[PerformanceNote] = Field(default_factory=list)
@@ -561,6 +565,9 @@ class FrameNode(_Strict):
     cast_blocking: list[FrameCastBlocking] = Field(default_factory=list)
     prop_blocking: list[FramePropBlocking] = Field(default_factory=list)
     time_of_day_note: str = ""
+    # Living-environment prose for the still (usually inherited from the parent
+    # beat). Included in the Replicate frame prompt slice next to time of day.
+    atmosphere: str = ""
     annotations: list[FrameAnnotation] = Field(default_factory=list)
     selected_location_view_ids: list[str] = Field(default_factory=list, max_length=4)
     act_frame: ActFrameRef = Field(default_factory=ActFrameRef)

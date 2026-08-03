@@ -49,6 +49,12 @@ def assemble_storyatom_frame_slice(
     if tod:
         lines.append(f"Time of day: {tod}")
 
+    # Living-environment prose inherited from the parent beat (NPCs, traffic,
+    # birds, ambient world life). Same slot as Story Atom frame.atmosphere.
+    atmosphere = str(getattr(frame, "atmosphere", "") or "").strip()
+    if atmosphere:
+        lines.append(f"Atmosphere: {atmosphere}")
+
     return "\n".join(lines).strip()
 
 
@@ -106,6 +112,9 @@ def assemble_frame_packet_sheet(
     tod = str(getattr(frame, "time_of_day_note", "") or "").strip()
     if tod:
         lines.append(f"TOD: {tod}")
+    atmosphere = str(getattr(frame, "atmosphere", "") or "").strip()
+    if atmosphere:
+        lines.append(f"ATMOSPHERE: {atmosphere}")
     for item in list(getattr(frame, "cast_blocking", None) or []):
         cast_id = str(getattr(item, "cast_id", "") or "")
         name = str((cast_names or {}).get(cast_id) or cast_id).strip()

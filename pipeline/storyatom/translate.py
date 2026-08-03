@@ -1480,6 +1480,12 @@ def translate_stage3(
                     cfd_sub = cfd.get("sub_location") if isinstance(cfd.get("sub_location"), dict) else {}
                     if cfd_sub.get("id"):
                         frame_sublocation_id = _safe_id(cfd_sub.get("id"), "subloc_")
+                    # Atmosphere is beat-authored living-world prose; frames
+                    # inherit it when the shot omits its own (same rule as SA
+                    # map_frame_from_parents / time_of_day).
+                    frame_atmosphere = str(
+                        shot.get("atmosphere") or item.get("atmosphere") or ""
+                    ).strip()
                     beat_frames.append(
                         FrameNode(
                             frame_id=frame_id,
@@ -1500,6 +1506,7 @@ def translate_stage3(
                             time_of_day_note=str(
                                 shot.get("time_of_day") or item.get("time_of_day") or ""
                             ).strip(),
+                            atmosphere=frame_atmosphere,
                             image_prompt=str(shot.get("shot_description") or "").strip(),
                         )
                     )
@@ -1513,6 +1520,7 @@ def translate_stage3(
                     location_id=location_id,
                     sublocation_id=sublocation_id,
                     time_of_day=_time_of_day(item.get("time_of_day")),  # type: ignore[arg-type]
+                    atmosphere=str(item.get("atmosphere") or "").strip(),
                     initial_action=descriptions[0] if descriptions else "",
                     resolving_action=descriptions[-1] if descriptions else "",
                     dialogue_ids=beat_dialogue,
