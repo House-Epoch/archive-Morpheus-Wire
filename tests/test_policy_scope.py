@@ -138,15 +138,38 @@ class ScopeOverlayTests(unittest.TestCase):
         return AgentBase(_config(root), project)
 
     def test_scope_overlay_extends_the_base_role_prompt(self) -> None:
+        """An overlay appends to the base prompt; it never replaces it."""
         with tempfile.TemporaryDirectory() as td:
             agents = self._agents(Path(td))
-            base = agents.read_prompt("beat_agent.md")
-            comic = agents.read_role_prompt("beat_agent.md", "comic")
-            trailer = agents.read_role_prompt("beat_agent.md", "trailer")
+            base = agents.read_prompt("scene_agent.md")
+            comic = agents.read_role_prompt("scene_agent.md", "comic")
+            short = agents.read_role_prompt("scene_agent.md", "short-film")
             self.assertTrue(comic.startswith(base))
-            self.assertIn("a beat is a PAGE", comic)
-            self.assertIn("a beat is a CUT", trailer)
-            self.assertNotEqual(comic, trailer)
+            self.assertTrue(short.startswith(base))
+            self.assertIn("a scene is a SEQUENCE of pages", comic)
+            self.assertNotEqual(comic, short)
+
+    def test_no_overlay_survives_for_a_phase_its_scope_no_longer_runs(self) -> None:
+        """A stale overlay is read by nobody, so it drifts out of step in silence.
+
+        Comic ran beats and frames before the pages phase replaced them, and
+        trailer ran scenes and beats before the cut did.
+        """
+        from storyatom.policy import SCOPE_KEYS, resolve_policy
+
+        role_phase = {
+            "scene_agent.md": "scenes",
+            "beat_agent.md": "beats",
+            "frame_agent.md": "frames",
+            "cut_agent.md": "cut",
+            "page_agent.md": "pages",
+        }
+        root = Path(__file__).resolve().parents[1] / "agent_prompts" / "scope"
+        for scope in SCOPE_KEYS:
+            plan = resolve_policy("balanced", scope).scope.phase_plan
+            for overlay in sorted((root / scope).glob("*.md")) if (root / scope).is_dir() else []:
+                phase = role_phase.get(overlay.name)
+                self.assertIn(phase, plan, f"{scope}/{overlay.name} overlays a phase {scope} never runs")
 
     def test_scope_without_an_overlay_gets_the_base_prompt_unchanged(self) -> None:
         with tempfile.TemporaryDirectory() as td:

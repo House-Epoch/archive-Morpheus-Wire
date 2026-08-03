@@ -98,6 +98,17 @@ makes it specific. You are briefing an artist, not a cinematographer — no lens
 `"Mei's hand tightens on the go stone, knuckles pale against the lacquer"` is a panel.
 `"they play the game"` is not.
 
+Where the register matters, say it as **drawing**, not as lighting: heavy blacks, open line, flat
+colour, hatching, spot blacks. The resolved atmosphere gives you palette and light — express it as a
+choice an artist makes with ink, because that is what a page is made of.
+
+Two things worth naming when they carry weight:
+
+- **The gutter to the previous panel.** A smash cut across a narrow gutter reads differently from a
+  beat of white space. Say so in `shape_note` when the jump is the point.
+- **Room for lettering.** If a panel carries dialogue, leave the balloon somewhere to go, and say
+  where. A balloon placed over a face is a panel drawn twice.
+
 ## Run the story once
 
 Sequences run **in order, once each**, and the issue ends where the story ends. Never return to a
