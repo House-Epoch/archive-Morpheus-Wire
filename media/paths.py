@@ -202,11 +202,14 @@ PROP_STATE_GRID_TAG = "state_grid"
 def prop_state_grid_tag(state_ids: Iterable[str] = ()) -> str:
     """Grid tag for a prop's authored state set.
 
-    ``state_ids`` is the prop's FULL ordered state list; index 0 is the base
-    state, which the hero render owns and the grid does not depict.
+    ``state_ids`` is the prop's FULL ordered state list. A prop has exactly
+    ONE final image — this grid — covering EVERY authored state, base
+    included; there is no separate generated hero. An operator-uploaded prop
+    image is the exception, and it is an input to this render rather than a
+    deliverable of its own.
 
-    The tag carries a digest of the non-base state ids, so the grid path is a
-    function of the state set it depicts. Authoring a new state (or removing
+    The tag carries a digest of every depicted state id, so the grid path is a
+    function of the state set it draws. Authoring a new state (or removing
     one) changes the path, which makes a stale grid miss the existence check
     and re-render — without it, a non-forced ``render_references()`` would
     keep an existing grid and bind it to states it never drew.
@@ -226,7 +229,7 @@ def prop_state_grid_tag(state_ids: Iterable[str] = ()) -> str:
         if text:
             taken.add(text)
             taken.add(safe_state_tag(text))
-    depicted = [text for text in ordered[1:] if text]
+    depicted = [text for text in ordered if text]
     digest = hashlib.sha256("\n".join(depicted).encode("utf-8")).hexdigest()[:8]
     tag = f"{PROP_STATE_GRID_TAG}_{digest}" if depicted else PROP_STATE_GRID_TAG
     while tag in taken:
@@ -239,7 +242,7 @@ def prop_state_grid_path(
     state_ids: Iterable[str] = (),
     suffix: str = ".png",
 ) -> str:
-    """Canonical path for a prop's single all-states grid reference.
+    """Canonical path for a prop's single all-states grid — its ONE final image.
 
     Pass the prop's FULL ordered ``state_ids`` (base first) so the path tracks
     the state set the grid depicts — see :func:`prop_state_grid_tag`.

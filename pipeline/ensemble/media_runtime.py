@@ -919,17 +919,20 @@ class EnsembleMediaRuntime:
             if not states:
                 continue
             changed = False
+            # props/generated only holds operator uploads now, but those still
+            # belong on the base state stamp.
             base_rel = prop_image_path(prop_id)
             if self._media_file_ready(base_rel) and self._append_reference_artifact(states[0], base_rel):
                 changed = True
-            # The all-states grid is the canonical state reference; legacy
-            # per-state variants still heal so pre-grid projects keep theirs.
+            # The all-states grid is the prop's canonical reference for EVERY
+            # state; legacy per-state variants still heal so pre-grid projects
+            # keep theirs.
             state_ids = [str(getattr(item, "state_id", "") or "") for item in states]
             grid_rels = [
                 prop_state_grid_path(prop_id, state_ids),
                 prop_state_grid_path(prop_id, state_ids, ".jpg"),
             ]
-            for state in states[1:]:
+            for state in states:
                 for rel in grid_rels:
                     if self._media_file_ready(rel) and self._append_reference_artifact(state, rel):
                         changed = True
@@ -1078,10 +1081,10 @@ class EnsembleMediaRuntime:
                     total += 1 + max(0, len(list(getattr(age, "states", None) or [])))
             else:
                 total += max(1, len(list(getattr(cast, "states", None) or [])))
-        # Props render the base hero plus, when the prop has states beyond the
-        # base, exactly ONE all-states grid — never one render per state.
+        # A prop is exactly ONE render: the all-states grid. No hero pass, and
+        # never one render per state.
         total += sum(
-            1 + (1 if len(prop.states) > 1 else 0)
+            1
             for prop in graph.props
             if only is None or prop.prop_id in only
         )
@@ -1457,28 +1460,25 @@ class EnsembleMediaRuntime:
         )
 
     def _prop_state_grid_prompt(self, prop: Any, states: list[Any], style: str) -> str:
-        """One prompt covering every NON-BASE prop state.
+        """One prompt covering EVERY authored prop state, base included.
 
-        Props render a single grid instead of one image per state: the states
-        of a prop are variations of one object (open/closed, clean/bloodied),
-        and a grid keeps them mutually consistent in one pass while collapsing
-        N provider calls into one.
+        A prop has exactly one final image. Its states are variations of a
+        single object (open/closed, clean/bloodied), so a grid keeps them
+        mutually consistent in one pass and collapses N provider calls into
+        one. There is no separate hero render; when the operator uploaded a
+        prop image, that upload ships as this call's ``base_image`` instead of
+        being redrawn.
 
-        ``states`` is the prop's FULL ordered list. Index 0 — the base state —
-        is NOT drawn: it already has the hero render, which ships as this
-        call's ``base_image``. Drawing it would also break cache invalidation,
-        since ``prop_state_grid_tag`` excludes the base from the path digest:
-        an edit to the base state's text would change the grid's content while
-        leaving its path (and therefore the existence check) untouched.
-        States with a blank ``state_id`` are dropped for the same reason —
-        the digest skips them, so prompting them would desynchronize the two.
+        ``states`` is the prop's FULL ordered list, base first. States with a
+        blank ``state_id`` are dropped, matching the path digest — prompting
+        them would desynchronize cells from the cache key.
         """
         template = read_prompt_module("shared/R_templates/ref_prop.md")
         lead = template.splitlines()[0].replace("{style_token_qualities}", style)
         name = str(getattr(prop, "name", "") or prop.prop_id)
         depicted = [
             state
-            for state in states[1:]
+            for state in states
             if str(getattr(state, "state_id", "") or "").strip()
         ]
         state_lines: list[str] = []
@@ -2409,119 +2409,35 @@ class EnsembleMediaRuntime:
         only: set[str] | None = None,
         force: bool = False,
         _parallelize: bool = True,
-        _render_states: bool = True,
     ) -> None:
+        """Render each prop's ONE final image: the all-states grid.
+
+        There is no generated hero pass. A prop is a single object whose
+        states are variations of it, so the grid IS the prop's reference and
+        every state binds to it. ``props/generated/{prop_id}.png`` now only
+        exists when the operator uploaded one, and that upload conditions the
+        grid render instead of being replaced by an interpretation.
+        """
         graph = self._graph()
+        prop_ids = [
+            prop.prop_id
+            for prop in graph.props
+            if only is None or prop.prop_id in only
+        ]
         if _parallelize:
-            prop_ids = [
-                prop.prop_id
-                for prop in graph.props
-                if only is None or prop.prop_id in only
-            ]
-
-            async def _render_prop_tree(prop_id: str) -> None:
-                await self._render_prop_references(
-                    report,
-                    progress,
-                    only={prop_id},
-                    force=force,
-                    _parallelize=False,
-                    _render_states=False,
-                )
-                prop = next(
-                    (item for item in self._graph().props if item.prop_id == prop_id),
-                    None,
-                )
-                if prop is None:
-                    return
-                target_rel = prop_image_path(prop_id)
-                parent_ready = (
-                    (self.project_dir / target_rel).is_file()
-                    or bool(
-                        prop.states
-                        and target_rel in prop.states[0].reference_artifact_ids
-                    )
-                )
-                if not parent_ready:
-                    return
-                # One grid for every state, not one render per state.
-                await self._render_prop_state_grid(
-                    report,
-                    progress,
-                    prop_id=prop_id,
-                    force=force,
-                )
-
             await asyncio.gather(
-                *(_render_prop_tree(prop_id) for prop_id in prop_ids)
+                *(
+                    self._render_prop_state_grid(
+                        report, progress, prop_id=prop_id, force=force
+                    )
+                    for prop_id in prop_ids
+                )
             )
             return
-
-        media_style, style = self._style()
-        template = read_prompt_module("shared/R_templates/ref_prop.md")
-        for prop in graph.props:
-            if only is not None and prop.prop_id not in only:
-                continue
-            target_rel = prop_image_path(prop.prop_id)
-            target = self.project_dir / target_rel
-            user_base = self._prop_has_user_base_reference(prop)
-            if progress:
-                progress.start(kind="prop", item_id=prop.prop_id, action="reference")
-            # An operator upload IS the base render; a forced rerun must never
-            # version it aside and replace it with an interpretation.
-            if force and not user_base:
-                self._version_aside(target)
-            already_recorded = not force and bool(
-                prop.states and target_rel in prop.states[0].reference_artifact_ids
+        for prop_id in prop_ids:
+            await self._render_prop_state_grid(
+                report, progress, prop_id=prop_id, force=force
             )
-            if target.exists() or already_recorded:
-                report.skipped.append(target_rel)
-            else:
-                prompt = (
-                    template.splitlines()[0].replace("{style_token_qualities}", style)
-                    + f"\nSubject: {prop.name or prop.prop_id} — {prop.appearance}. "
-                    + f"Function: {prop.function}."
-                    + "\nIsolated on plain neutral background, three-quarter view, even lighting."
-                )
-                output = await self._generate_reference(
-                    "cast_image",
-                    CastImageInput(
-                        cast_id=prop.prop_id,
-                        prompt=prompt,
-                        media_style=media_style,
-                        output_dir=self.project_dir,
-                        # Render straight to the prop path instead of
-                        # bouncing through cast/composites/.
-                        output_path=target,
-                    ),
-                    lane="prop",
-                )
-                if not output.image_path:
-                    report.failures.append(f"prop:{prop.prop_id}")
-                    if progress:
-                        progress.finish(kind="prop", item_id=prop.prop_id, status="failed", error_type="empty_output")
-                    continue
-                self._relocate(Path(output.image_path), target)
-                report.rendered.append(target_rel)
-            if prop.states and target_rel not in prop.states[0].reference_artifact_ids:
-                prop.states[0].reference_artifact_ids.append(target_rel)
-            self._tag_reference_image(
-                target,
-                str(getattr(prop, "name", "") or prop.prop_id).strip() or prop.prop_id,
-                force=force,
-            )
-            self._publish_live_media(target_rel)
-            if progress:
-                progress.finish(kind="prop", item_id=prop.prop_id, status="succeeded", path=target_rel)
-            # Prop states render as ONE grid covering every authored state
-            # (see _render_prop_state_grid), not one image per state.
-            if _render_states:
-                await self._render_prop_state_grid(
-                    report,
-                    progress,
-                    prop_id=prop.prop_id,
-                    force=force,
-                )
 
     async def _render_prop_state_grid(
         self,
@@ -2531,13 +2447,18 @@ class EnsembleMediaRuntime:
         prop_id: str,
         force: bool,
     ) -> None:
-        """Render one all-states grid for a prop and bind it to every state.
+        """Render a prop's ONE final image — the all-states grid — and bind it
+        to every state, base included.
 
-        Replaces the per-state variant renders: a prop's states are variations
-        of a single object, so one grid keeps them mutually consistent and
-        collapses N provider calls into one. Each non-base state records the
-        SAME grid path in ``reference_artifact_ids``, so frame packs and the
-        Studio state rows keep resolving a reference per state.
+        A prop's states are variations of a single object, so one grid keeps
+        them mutually consistent and collapses N provider calls into one.
+        There is no separate generated hero: every state records the SAME grid
+        path in ``reference_artifact_ids``, so frame packs and the Studio state
+        rows still resolve a reference per state.
+
+        The one exception is an operator upload. That image IS the prop's base
+        identity, so it is never redrawn — it ships as this render's
+        ``base_image`` and the grid is generated as an edit of it.
         """
         prop = next(
             (item for item in self._graph().props if item.prop_id == prop_id),
@@ -2546,14 +2467,20 @@ class EnsembleMediaRuntime:
         if prop is None:
             return
         states = list(getattr(prop, "states", None) or [])
-        # Only identified non-base states are drawn — the base has the hero
-        # render, and a blank state_id is skipped by the path digest too.
+        # A blank state_id is skipped by the path digest, so a prop with no
+        # identified state at all has nothing to draw.
         if not any(
-            str(getattr(item, "state_id", "") or "").strip() for item in states[1:]
+            str(getattr(item, "state_id", "") or "").strip() for item in states
         ):
             return
         media_style, style = self._style()
-        base = self.project_dir / prop_image_path(prop.prop_id)
+        # Only an operator upload conditions the grid; nothing else writes to
+        # the prop hero path any more.
+        base = (
+            self.project_dir / prop_image_path(prop.prop_id)
+            if self._prop_has_user_base_reference(prop)
+            else None
+        )
         grid_rel = prop_state_grid_path(
             prop.prop_id,
             [str(getattr(item, "state_id", "") or "") for item in states],
@@ -2564,13 +2491,13 @@ class EnsembleMediaRuntime:
             progress.start(kind="prop_state", item_id=item_id, action="reference")
         already_recorded = any(
             grid_rel in list(getattr(state, "reference_artifact_ids", None) or [])
-            for state in states[1:]
+            for state in states
         )
         if force or (not grid.exists() and not already_recorded):
             # Render to a staging path and only retire the current grid once
             # replacement bytes exist. Versioning it aside up front would, on
             # a forced rerun whose provider call comes back empty, leave every
-            # non-base state stamped with a grid_rel that has no artifact.
+            # state stamped with a grid_rel that has no artifact.
             staged = grid.with_name(f"{grid.stem}_incoming{grid.suffix}")
             output = await self._generate_reference(
                 "cast_image",
@@ -2579,7 +2506,7 @@ class EnsembleMediaRuntime:
                     prompt=self._prop_state_grid_prompt(prop, states, style),
                     media_style=media_style,
                     output_dir=self.project_dir,
-                    base_image=base if base.exists() else None,
+                    base_image=base if base is not None and base.exists() else None,
                     output_path=staged,
                 ),
                 lane="prop",
@@ -2616,7 +2543,7 @@ class EnsembleMediaRuntime:
             authored_rels.add(f"props/variants/{prop.prop_id}_{state_id}.jpg")
             authored_rels.add(prop_variant_path(prop.prop_id, state_id))
             authored_rels.add(prop_variant_path(prop.prop_id, state_id, ".jpg"))
-        for state in states[1:]:
+        for state in states:
             # Drop grids drawn for a superseded state set before stamping the
             # current one, so an edited prop's states never carry two grids.
             kept = [
@@ -2634,7 +2561,7 @@ class EnsembleMediaRuntime:
         )
         state_names = [
             name
-            for name in (self._state_label(state) for state in states[1:])
+            for name in (self._state_label(state) for state in states)
             if name
         ]
         self._tag_reference_image(
@@ -3530,45 +3457,44 @@ class EnsembleMediaRuntime:
                 binding = binding_by_entity.get(entity_id)
                 state_id = str(getattr(binding, "state_id", "") or "") if binding is not None else ""
                 prop = next(item for item in graph.props if item.prop_id == entity_id)
-                base = prop.states[0].state_id if prop.states else ""
-                if not state_id or state_id == base:
-                    rel = prop_image_path(entity_id)
-                else:
-                    # Non-base states resolve to the single all-states grid.
-                    # A legacy per-state variant still wins when one is on
-                    # disk, so projects rendered before the grid keep the
-                    # tighter single-state reference they already paid for.
-                    # Legacy/upload paths carry the RAW state_id (see
-                    # web/workspace_graph_v5), so probe that before the
-                    # sanitized helper — otherwise a state id with uppercase,
-                    # spaces, or punctuation misses its own uploaded image.
-                    # JPG is probed alongside PNG because the heal pass stamps
-                    # either; resolving only PNG here would ignore a legacy or
-                    # uploaded .jpg the graph already records for this state.
-                    legacy_candidates = [
-                        f"props/variants/{entity_id}_{state_id}.png",
-                        f"props/variants/{entity_id}_{state_id}.jpg",
-                        prop_variant_path(entity_id, state_id),
-                        prop_variant_path(entity_id, state_id, ".jpg"),
-                    ]
-                    grid_rel = prop_state_grid_path(
-                        entity_id,
-                        [str(getattr(item, "state_id", "") or "") for item in prop.states],
+                # EVERY state — base included — resolves to the prop's single
+                # all-states grid. A legacy per-state variant still wins when
+                # one is on disk, so projects rendered before the grid keep the
+                # tighter single-state reference they already paid for.
+                # Legacy/upload paths carry the RAW state_id (see
+                # web/workspace_graph_v5), so probe that before the sanitized
+                # helper — otherwise a state id with uppercase, spaces, or
+                # punctuation misses its own uploaded image. JPG is probed
+                # alongside PNG because the heal pass stamps either.
+                legacy_candidates = [
+                    f"props/variants/{entity_id}_{state_id}.png",
+                    f"props/variants/{entity_id}_{state_id}.jpg",
+                    prop_variant_path(entity_id, state_id),
+                    prop_variant_path(entity_id, state_id, ".jpg"),
+                ] if state_id else []
+                grid_rel = prop_state_grid_path(
+                    entity_id,
+                    [str(getattr(item, "state_id", "") or "") for item in prop.states],
+                )
+                rel = next(
+                    (
+                        candidate
+                        for candidate in legacy_candidates
+                        if (self.project_dir / candidate).is_file()
+                    ),
+                    "",
+                )
+                if not rel and (self.project_dir / grid_rel).is_file():
+                    rel = grid_rel
+                if not rel:
+                    # Grid absent: an operator upload is the only other real
+                    # prop artifact, and it still beats shipping nothing.
+                    upload_rel = prop_image_path(entity_id)
+                    rel = (
+                        upload_rel
+                        if (self.project_dir / upload_rel).is_file()
+                        else grid_rel
                     )
-                    rel = next(
-                        (
-                            candidate
-                            for candidate in legacy_candidates
-                            if (self.project_dir / candidate).is_file()
-                        ),
-                        "",
-                    )
-                    if not rel:
-                        rel = (
-                            grid_rel
-                            if (self.project_dir / grid_rel).is_file()
-                            else legacy_candidates[0]
-                        )
                 refs.append(self.project_dir / rel)
 
         # 5. Prior rendered frame (continuity). Opt-in only: canonical current

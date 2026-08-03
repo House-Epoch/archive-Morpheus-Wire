@@ -248,9 +248,10 @@ def _patch_direct_graph_asset(
                 )
             state_ids = [str(state.get("state_id") or "") for state in states]
             if logical_path == prop_state_grid_path(prop_id, state_ids):
-                # One grid covers every state, so it stamps onto all of them.
+                # The grid is the prop's one final image, so it stamps onto
+                # every state — base included.
                 changed = False
-                for state in states[1:]:
+                for state in states:
                     if _append_artifact(state, "reference_artifact_ids", logical_path):
                         changed = True
                 return changed, (
