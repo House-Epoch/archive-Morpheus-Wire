@@ -248,7 +248,10 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             bid = beat.get("id")
             tension = (beat.get("tension") or {}).get("emotional", "")
             tod = beat.get("time_of_day") or ""
-            loc = beat.get("location_id") or ""
+            # main_location_id is primary; location_id is the legacy alias.
+            # Normalization backfills the alias, so read the primary first for
+            # beats that reach the wiki without passing through it.
+            loc = beat.get("main_location_id") or beat.get("location_id") or ""
             header = f"Tension: {tension}. Time: {tod}. Location: {loc}."
             beat_atmos = beat.get("atmosphere")
             if isinstance(beat_atmos, dict):

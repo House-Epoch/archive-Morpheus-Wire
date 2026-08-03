@@ -42,13 +42,18 @@ changes pipeline behaviour, not just prompt text:
 
 | Knob | What it drives |
 |------|----------------|
-| `creative_freedom` | sampling temperature per phase (strict 0.35 → creative 0.85; structural phases run 0.15 cooler), density multiplier, invention permissions, how wide a source window each excerpt resolves |
+| `creative_freedom` | density multiplier, invention permissions, source authority, how wide a source window each excerpt resolves — and the directive text every agent reads |
 | `scope` | act shape, coverage mode, scene / beat / event **floors and ceilings**, continuation pass counts, per-scope role-prompt overlays |
 
 The resolved band is injected into every system prompt as a `RESOLVED RUN POLICY` block, so an
 agent sees the numbers it is held to. The ceilings are real: the scene and beat continuation loops
-stop at them, and source size can raise a floor but never a ceiling — a trailer cut from a long
-novel is still a trailer.
+stop at them, beats are trimmed to the beat ceiling and their events to the event ceiling (every
+event costs one frame call downstream), and source size can raise a floor but never a ceiling — a
+trailer cut from a long novel is still a trailer.
+
+**Freedom does not change sampling.** Every call runs at the same fixed temperature. Freedom is an
+instruction and these agents follow instructions; turning it into randomness would blur the
+directive rather than sharpen it.
 
 Scope is structural, not a token budget. The old `<100k tokens`-style guidance is gone; nothing
 measured it and no agent could act on it mid-scene.
@@ -95,9 +100,14 @@ Deterministic, no LLM. Flags land on `frame.continuity_flags` and roll up into `
 | Props | `prop_state_flicker` | scene |
 | Atmosphere | `atmosphere_time_of_day_jump`, `atmosphere_weather_jump`, `atmosphere_light_jump` | scene |
 
-A prop *changing* state between shots is the story happening; a prop oscillating is an error, so
-only reversion is flagged. A cast wardrobe change is legitimate when the beat declares it in
-`state_changes[]` — undeclared changes are flagged.
+Each check distinguishes intent from drift:
+
+- A prop *changing* state between shots is the story happening; a prop oscillating is an error, so
+  only reversion is flagged.
+- A cast wardrobe change is legitimate when the beat declares it in `state_changes[]`.
+- An atmosphere change is legitimate when the beat declares that channel in its own `atmosphere`
+  overlay (or its `time_of_day`) — the prompt asks beats to bend the register, so a declared bend is
+  intent. Only an undeclared change is flagged, which means the overlay silently lapsed.
 
 ## Setup
 

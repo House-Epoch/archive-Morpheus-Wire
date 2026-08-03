@@ -132,8 +132,8 @@ class AgentBase:
             return "xai"
         return req
 
-    # Fallback sampling when no policy is supplied. Live runs get their
-    # temperature from the resolved creative freedom instead.
+    # Fixed sampling for all primary + repair LLM calls. Creative freedom is
+    # carried by the prompt, not by randomness.
     TEMPERATURE = 0.65
 
     async def run_json(
@@ -154,7 +154,6 @@ class AgentBase:
         source_label: str = "SOURCE GRID",
         schema_example: str | None = None,
         policy: RunPolicy | None = None,
-        phase: str = "",
     ) -> dict[str, Any]:
         effective_policy = policy or resolve_policy(freedom, scope)
         role_prompt = self.read_role_prompt(role_prompt_file, scope)
@@ -193,18 +192,16 @@ class AgentBase:
             + "read-only binding context.\n"
         )
 
-        # Creative freedom sets the sampling temperature: strict samples cold so
-        # it stays on the source, creative samples hot so it actually invents.
-        # Structural phases (enrich, frames) run cooler at every level.
-        effective_temp = (
-            effective_policy.temperature_for(phase) if temperature is None else temperature
-        )
+        # Always 0.65 unless an explicit override is passed (tests only)
+        effective_temp = self.TEMPERATURE if temperature is None else temperature
 
         if phase_dir_rel:
             self.project.write_text(
                 f"{phase_dir_rel}/prompt_bundle.md",
                 f"# {role}\n\n"
                 f"- freedom: {effective_policy.freedom.key} · scope: {effective_policy.scope.key}\n"
+                f"- scenes: {effective_policy.scene_target()}-{effective_policy.scene_ceiling()} · "
+                f"beats/scene: {effective_policy.beat_target()}-{effective_policy.beat_ceiling()}\n"
                 f"- temperature: {effective_temp} · max_tokens: {max_tokens}\n\n"
                 f"## SYSTEM\n\n{system}\n\n## USER (head)\n\n{user[:20000]}\n",
             )
@@ -274,7 +271,6 @@ class AgentBase:
                 bad_content=result.content,
                 error=str(first_err),
                 max_tokens=max_tokens,
-                temperature=effective_temp,
             )
             self._record_usage(f"{role}_repair", repaired)
             data = parse_json_loose(repaired.content)
@@ -291,7 +287,6 @@ class AgentBase:
         bad_content: str,
         error: str,
         max_tokens: int,
-        temperature: float | None = None,
     ) -> LlmResult:
         repair_system = (
             f"You are a repair agent for {role}. Fix the JSON to be valid and complete. "
@@ -305,8 +300,7 @@ class AgentBase:
         return await client.chat_json(
             repair_system,
             repair_user,
-            # Repair is a structural task — never hotter than the call it fixes.
-            temperature=min(self.TEMPERATURE, temperature if temperature is not None else self.TEMPERATURE),
+            temperature=self.TEMPERATURE,
             max_tokens=max_tokens,
         )
 

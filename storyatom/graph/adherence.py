@@ -14,7 +14,12 @@ from typing import Any
 from storyatom.policy import RunPolicy
 
 
-def _band_state(value: int, floor: int, ceiling: int) -> str:
+def _band_state(value: float, floor: float, ceiling: float) -> str:
+    """Compare the real value, never a rounded one.
+
+    Rounding first misreports the band edges: 3 events across 2 beats is 1.5,
+    which `round()` turns into 2 and a floor of 2 then reads as in-band.
+    """
     if value < floor:
         return "under"
     if value > ceiling:
@@ -52,14 +57,14 @@ def scope_adherence(graph: dict[str, Any], policy: RunPolicy) -> dict[str, Any]:
             "value": beats_per_scene,
             "floor": beat_floor,
             "ceiling": beat_ceiling,
-            "state": _band_state(round(beats_per_scene), beat_floor, beat_ceiling),
+            "state": _band_state(beats_per_scene, beat_floor, beat_ceiling),
         },
         {
             "measure": "events_per_beat",
             "value": events_per_beat,
             "floor": event_floor,
             "ceiling": event_ceiling,
-            "state": _band_state(round(events_per_beat), event_floor, event_ceiling),
+            "state": _band_state(events_per_beat, event_floor, event_ceiling),
         },
     ]
     drift = [m for m in measures if m["state"] != "in_band"]

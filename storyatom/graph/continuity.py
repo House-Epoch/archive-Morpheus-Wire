@@ -160,31 +160,67 @@ def prop_continuity_flags(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return flags
 
 
-def atmosphere_continuity_flags(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Light, weather and time-of-day should not jump inside a scene.
+# Which beat field authors each resolved frame atmosphere channel.
+_BEAT_ATMOSPHERE_SOURCE = {
+    "time_of_day": "time_of_day",
+    "weather": "weather",
+    "light": "light_state",
+}
 
-    A scene shot at dusk in fog does not cut to a clear midday exterior. Since
-    frame atmosphere is resolved by cascade, a jump means two beats disagreed.
+
+def _beat_declares_atmosphere(beat: dict[str, Any] | None, field: str) -> bool:
+    """Did this beat deliberately author this channel?
+
+    The beat prompt asks for `atmosphere` exactly where a moment bends the
+    scene's register, so a declared bend is intent, not a break.
+    """
+    if not isinstance(beat, dict):
+        return False
+    key = _BEAT_ATMOSPHERE_SOURCE.get(field, field)
+    if key == "time_of_day":
+        return bool(str(beat.get("time_of_day") or "").strip())
+    overlay = beat.get("atmosphere") if isinstance(beat.get("atmosphere"), dict) else {}
+    return bool(str(overlay.get(key) or "").strip())
+
+
+def atmosphere_continuity_flags(
+    frames: list[dict[str, Any]],
+    *,
+    beats_by_id: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Light, weather and time-of-day should not drift inside a scene.
+
+    A scene shot at dusk in fog does not cut to a clear midday exterior. But a
+    beat is allowed to *bend* the register — lights failing, rain starting — and
+    the prompt asks it to. So a change is only a break when the beat it lands on
+    did not declare that channel: then the value moved because an overlay
+    silently lapsed, not because anyone chose it.
     """
     flags: list[dict[str, Any]] = []
-    watched = ("time_of_day", "weather", "light")
+    beats_by_id = beats_by_id or {}
     last: dict[str, tuple[str, str]] = {}
     for frame in frames:
         atmosphere = frame.get("atmosphere") if isinstance(frame.get("atmosphere"), dict) else {}
-        for field in watched:
+        beat = beats_by_id.get(_beat_of(frame))
+        for field in _BEAT_ATMOSPHERE_SOURCE:
             value = atmosphere.get(field) or (frame.get(field) if field == "time_of_day" else None)
             if not isinstance(value, str) or not value.strip():
                 continue
             value = value.strip()
             previous = last.get(field)
-            if previous and previous[0] != value:
+            if (
+                previous
+                and previous[0] != value
+                and not _beat_declares_atmosphere(beat, field)
+            ):
                 flags.append(
                     {
                         "code": f"atmosphere_{field}_jump",
                         "path": _path(frame),
                         "message": (
                             f"{field} changes from '{previous[0]}' ({previous[1]}) to "
-                            f"'{value}' inside one scene"
+                            f"'{value}' inside one scene, and {_beat_of(frame) or 'the beat'} "
+                            "does not declare it"
                         ),
                         "severity": _SEV,
                     }
@@ -263,7 +299,7 @@ def visual_continuity_flags(
         collected = (
             appearance_continuity_flags(scene_frames, beats_by_id=beats_by_id)
             + prop_continuity_flags(scene_frames)
-            + atmosphere_continuity_flags(scene_frames)
+            + atmosphere_continuity_flags(scene_frames, beats_by_id=beats_by_id)
             + wardrobe_reference_flags(scene_frames, enrichments=enrichments)
         )
         for flag in collected:

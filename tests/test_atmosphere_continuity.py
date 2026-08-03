@@ -185,10 +185,34 @@ class VisualContinuityTests(unittest.TestCase):
         flicker = progression + [_frame("e3", prop_state="state_phone_closed")]
         self.assertIn("prop_state_flicker", _codes(visual_continuity_flags(flicker)))
 
-    def test_atmosphere_jump_inside_a_scene_is_flagged(self) -> None:
-        frames = [_frame("e1"), _frame("e2", time_of_day="day", weather="clear")]
-        codes = _codes(visual_continuity_flags(frames))
+    def test_undeclared_atmosphere_drift_is_flagged(self) -> None:
+        # b2 declares nothing, so the overlay silently lapsed.
+        frames = [_frame("e1", "b1"), _frame("e2", "b2", time_of_day="day", weather="clear")]
+        codes = _codes(
+            visual_continuity_flags(frames, beats_by_id={"b1": {"id": "b1"}, "b2": {"id": "b2"}})
+        )
         self.assertIn("atmosphere_time_of_day_jump", codes)
+        self.assertIn("atmosphere_weather_jump", codes)
+
+    def test_beat_declared_atmosphere_change_is_not_flagged(self) -> None:
+        # The beat prompt asks for an overlay exactly where a moment bends the
+        # register — rain starting is intent, not a continuity break.
+        frames = [_frame("e1", "b1"), _frame("e2", "b2", time_of_day="dusk", weather="downpour")]
+        beats = {
+            "b1": {"id": "b1", "time_of_day": "night"},
+            "b2": {
+                "id": "b2",
+                "time_of_day": "dusk",
+                "atmosphere": {"weather": "downpour", "light_state": "lamps cut out"},
+            },
+        }
+        self.assertEqual(_codes(visual_continuity_flags(frames, beats_by_id=beats)), set())
+
+    def test_partially_declared_change_flags_only_the_undeclared_channel(self) -> None:
+        frames = [_frame("e1", "b1"), _frame("e2", "b2", time_of_day="day", weather="clear")]
+        beats = {"b1": {"id": "b1"}, "b2": {"id": "b2", "time_of_day": "day"}}
+        codes = _codes(visual_continuity_flags(frames, beats_by_id=beats))
+        self.assertNotIn("atmosphere_time_of_day_jump", codes)
         self.assertIn("atmosphere_weather_jump", codes)
 
     def test_scene_boundary_resets_every_check(self) -> None:

@@ -37,19 +37,29 @@ def _config(root: Path, freedom: str = "balanced", scope: str = "full-feature") 
 
 
 class FreedomAffectsBehaviourTests(unittest.TestCase):
-    def test_temperature_rises_with_freedom(self) -> None:
-        temps = [resolve_policy(f, "full-feature").temperature_for("story") for f in ("strict", "balanced", "creative")]
-        self.assertEqual(temps, sorted(temps))
-        self.assertLess(temps[0], temps[-1], "strict and creative must not sample identically")
+    def test_freedom_never_touches_sampling(self) -> None:
+        # Freedom is an instruction, not randomness. Every call samples at the
+        # same fixed temperature; the difference is carried by the prompt.
+        self.assertFalse(
+            hasattr(resolve_policy("creative", "full-feature"), "temperature_for"),
+            "run policy must not carry a sampling temperature",
+        )
+        self.assertFalse(hasattr(resolve_policy("creative", "full-feature").freedom, "temperature"))
 
-    def test_structural_phases_run_cooler_than_narrative_phases(self) -> None:
-        for freedom in ("strict", "balanced", "creative"):
-            policy = resolve_policy(freedom, "full-feature")
-            self.assertLess(
-                policy.temperature_for("frames"),
-                policy.temperature_for("scenes"),
-                msg=freedom,
-            )
+    def test_freedom_directive_is_distinct_in_the_prompt(self) -> None:
+        blocks = {
+            freedom: resolve_policy(freedom, "full-feature").directive_block()
+            for freedom in ("strict", "balanced", "creative")
+        }
+        self.assertEqual(len(set(blocks.values())), 3, "each freedom must brief differently")
+        self.assertIn("source is law", blocks["strict"])
+        self.assertIn("source is a seed", blocks["creative"])
+
+    def test_invention_permissions_are_stated_explicitly(self) -> None:
+        strict = resolve_policy("strict", "full-feature").directive_block()
+        creative = resolve_policy("creative", "full-feature").directive_block()
+        self.assertIn("forbidden", strict)
+        self.assertIn("allowed", creative)
 
     def test_freedom_scales_density_band(self) -> None:
         strict = resolve_policy("strict", "short-film", line_count=400)
@@ -160,6 +170,16 @@ class AdherenceTests(unittest.TestCase):
         report = scope_adherence(graph, policy)
         self.assertFalse(report["in_scope"])
         self.assertTrue(any("scenes" in d for d in report["drift"]))
+
+    def test_fractional_ratio_is_not_rounded_into_the_band(self) -> None:
+        # 3 events across 2 beats is 1.5. round(1.5) is 2, which would read as
+        # in-band against a floor of 2 while the run is genuinely under it.
+        policy = resolve_policy("balanced", "short-film", line_count=400)
+        self.assertEqual(policy.event_band()[0], 2)
+        graph = {"stats": {"scenes": 6, "beats": 2, "events": 3, "frames": 3}}
+        measures = {m["measure"]: m for m in scope_adherence(graph, policy)["measures"]}
+        self.assertEqual(measures["events_per_beat"]["value"], 1.5)
+        self.assertEqual(measures["events_per_beat"]["state"], "under")
 
     def test_in_band_run_reports_clean(self) -> None:
         policy = resolve_policy("balanced", "short-film", line_count=400)

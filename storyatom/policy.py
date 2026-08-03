@@ -7,15 +7,20 @@ beat density ignored scope entirely, and the scope files leaned on token-count
 
 Here both knobs become a resolved :class:`RunPolicy` that drives:
 
-* sampling temperature per phase
 * scene / beat / event floors **and** ceilings, which stop the continuation loops
 * how many continuation passes each phase is allowed
 * how much source context is padded around an excerpt
-* a directive block, carrying the resolved numbers, injected into every prompt
+* a directive block, carrying the resolved numbers and permissions, injected
+  into every prompt
 
 Scope is expressed as *narrative structure* (act shape, container sizes,
 coverage mode) rather than a token count, because a token count is not a
 decision an agent can make while writing one scene.
+
+Deliberately **not** here: sampling temperature. Freedom is an instruction, and
+these agents follow instructions; turning it into randomness would blur the
+directive rather than sharpen it. Every call samples at the same fixed
+temperature and the difference is carried entirely by the prompt.
 """
 
 from __future__ import annotations
@@ -28,14 +33,6 @@ SCOPE_KEYS = ("full-feature", "feature-length", "short-film", "comic", "trailer"
 DEFAULT_FREEDOM = "balanced"
 DEFAULT_SCOPE = "full-feature"
 
-# Phases whose job is structural resolution rather than invention. They run
-# cooler than the narrative phases at every freedom level.
-STRUCTURAL_PHASES = ("enrich", "frames")
-
-
-def _clamp(value: float, low: float, high: float) -> float:
-    return max(low, min(high, value))
-
 
 @dataclass(frozen=True)
 class FreedomPolicy:
@@ -43,7 +40,6 @@ class FreedomPolicy:
 
     key: str
     label: str
-    temperature: float
     # Multiplies scope floors/ceilings — creative writes a bigger piece than
     # the same scope under strict, from the same source.
     density_multiplier: float
@@ -55,13 +51,6 @@ class FreedomPolicy:
     may_author_dialogue: bool
     may_invent_atmosphere: bool
     directive: str
-
-    def temperature_for(self, phase: str) -> float:
-        """Structural phases sample cooler so geometry and pointers stay stable."""
-        base = self.temperature
-        if phase in STRUCTURAL_PHASES:
-            base -= 0.15
-        return round(_clamp(base, 0.15, 1.0), 2)
 
 
 @dataclass(frozen=True)
@@ -155,9 +144,6 @@ class RunPolicy:
     def beat_passes(self) -> int:
         return self.scope.beat_passes
 
-    def temperature_for(self, phase: str) -> float:
-        return self.freedom.temperature_for(phase)
-
     def excerpt_pad(self) -> int:
         return self.freedom.excerpt_pad
 
@@ -202,7 +188,6 @@ FREEDOMS: dict[str, FreedomPolicy] = {
     "strict": FreedomPolicy(
         key="strict",
         label="STRICT",
-        temperature=0.35,
         density_multiplier=0.8,
         excerpt_pad=3,
         source_authority="source is law — the graph extends it, never replaces it",
@@ -217,7 +202,6 @@ FREEDOMS: dict[str, FreedomPolicy] = {
     "balanced": FreedomPolicy(
         key="balanced",
         label="BALANCED",
-        temperature=0.65,
         density_multiplier=1.0,
         excerpt_pad=1,
         source_authority="source is scaffolding — expand around it without contradicting it",
@@ -232,7 +216,6 @@ FREEDOMS: dict[str, FreedomPolicy] = {
     "creative": FreedomPolicy(
         key="creative",
         label="CREATIVE",
-        temperature=0.85,
         density_multiplier=1.3,
         excerpt_pad=0,
         source_authority="source is a seed — you own the resulting work",

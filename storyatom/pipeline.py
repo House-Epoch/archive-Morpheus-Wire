@@ -324,7 +324,6 @@ class PipelineOrchestrator:
             max_tokens=self.TOK_WORLD,
             images=images or None,
             policy=self.policy(),
-            phase="world",
             phase_dir_rel=P.PHASE_DIRS["world"],
             schema_example="world_graph_example.json",
             extra_role_prompt=(
@@ -382,7 +381,6 @@ class PipelineOrchestrator:
             max_tokens=self.TOK_STORY,
             images=images or None,
             policy=self.policy(),
-            phase="story",
             phase_dir_rel=P.PHASE_DIRS["story"],
             schema_example="story_graph_example.json",
             extra_role_prompt=(
@@ -438,7 +436,6 @@ class PipelineOrchestrator:
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_CAST,
                     policy=self.policy(),
-                    phase="enrich",
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/cast",
                     schema_example="cast_graph_example.json",
                     extra_role_prompt=(
@@ -515,7 +512,6 @@ class PipelineOrchestrator:
                     scope=scope,
                     max_tokens=min(self.TOK_ENRICH_LOC, 6_000),
                     policy=self.policy(),
-                    phase="enrich",
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                     schema_example="location_graph_example.json",
                     extra_role_prompt=(
@@ -663,7 +659,6 @@ class PipelineOrchestrator:
                         scope=scope,
                         max_tokens=self.TOK_ENRICH_LOC,
                         policy=self.policy(),
-                    phase="enrich",
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                         schema_example="location_graph_example.json",
                         extra_role_prompt=(
@@ -702,7 +697,6 @@ class PipelineOrchestrator:
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_PROP,
                     policy=self.policy(),
-                    phase="enrich",
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/props",
                     schema_example="prop_graph_example.json",
                     extra_role_prompt=(
@@ -808,7 +802,6 @@ class PipelineOrchestrator:
                 max_tokens=self.TOK_SCENE,
                 images=images or None if pass_i == 0 else None,
                 policy=self.policy(),
-                phase="scenes",
                 phase_dir_rel=P.PHASE_DIRS["scenes"],
                 schema_example="scene_graph_example.json",
                 extra_role_prompt=(
@@ -974,7 +967,6 @@ class PipelineOrchestrator:
                         scope=scope,
                         max_tokens=self.TOK_BEAT,
                         policy=self.policy(),
-                        phase="beats",
                         phase_dir_rel=P.PHASE_DIRS["beats"],
                         schema_example="beat_graph_example.json",
                         extra_role_prompt=extra,
@@ -1003,9 +995,26 @@ class PipelineOrchestrator:
                     if not has_more and pass_i >= 1 and len(committed) >= max(2, target_beats // 2):
                         break
 
-                # Scope ceiling is a real bound: past it the scene is a different medium.
+                # Scope ceilings are real bounds: past them the scene is a
+                # different medium. The event cap matters for cost too — every
+                # event becomes one frame call downstream.
                 if len(committed) > beat_ceiling:
+                    log.info(
+                        "BEATS scene=%s trimmed %s beats to ceiling %s",
+                        sid, len(committed) - beat_ceiling, beat_ceiling,
+                    )
                     committed = committed[:beat_ceiling]
+                trimmed_events = 0
+                for beat in committed:
+                    events = beat.get("events")
+                    if isinstance(events, list) and len(events) > event_ceiling:
+                        trimmed_events += len(events) - event_ceiling
+                        beat["events"] = events[:event_ceiling]
+                if trimmed_events:
+                    log.info(
+                        "BEATS scene=%s trimmed %s events to ceiling %s per beat",
+                        sid, trimmed_events, event_ceiling,
+                    )
 
                 # re-normalize whole scene once for clean sequential ids
                 final_remarks: list = []
@@ -1196,7 +1205,6 @@ class PipelineOrchestrator:
                         scope=scope,
                         max_tokens=self.TOK_FRAME,
                         policy=self.policy(),
-                            phase="frames",
                             phase_dir_rel=P.PHASE_DIRS["frames"],
                         schema_example="frames_graph_example.json",
                         extra_role_prompt=(
