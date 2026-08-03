@@ -146,32 +146,56 @@ vocabulary on it. So every shot names the key event it was drawn from in `source
 the story's own opening raises `cut_hook_from_opening`. The judge reports both as
 `reorders_not_recounts` and `hook_not_from_opening` — real content checks rather than proxies.
 
-### Comic — the page is a physical object
+### Comic — the page is authored whole
 
-Beats are generated one scene per call, **in parallel**. For a comic that loses two things no
-prompt can give back, because each call is reasoning correctly in isolation:
+A comic page is composed as a unit: panel count, panel size and the page turn are one decision.
+None of them is decidable one panel at a time, and the old pipeline decided them exactly that way —
+the beat phase chose how many panels a page had, the frame phase chose each panel's shape in its own
+call, in parallel, blind to the others.
 
-1. **Page rhythm.** Every call varies its panel count; they just agree by accident. A live run
-   produced sequences of `[3,3,3,3]`, `[4,4,4,4,4]`, `[5,5,5,5]` — the scope's own pacing rule
-   already calls that "a storyboard, not a comic", and each individual call still obeyed it.
-2. **Where the page lands.** The reader sees page 1 alone, then spreads `(2,3)`, `(4,5)`. A turn
-   happens only after a **recto**. So a reveal printed on a recto is seen beside its own setup and
-   withholds nothing, while the same reveal one page later is invisible until the reader commits.
-   Which side a page falls on depends on every page before it, across the whole issue.
+The result was not uneven, it was **undrawable**. In a live issue, 22 of 45 pages claimed a full-page
+panel alongside other panels; one page claimed three splashes across three panels. A splash *is* the
+page.
 
-`RunPolicy.page_brief(index, total)` gives each beat call its estimated page range, the side its
-turn will land on, and the instruction that uniform pages are the *default* failure rather than a
-possible one. Then `layout` (`storyatom/graph/layout.py`, deterministic, no LLM) paginates the
-finished issue for real and stamps `beat.layout` — page, side, spread, panel count, whether the
-turn is protected. The frame phase reads it, so a panel is composed for the page it prints on
-rather than in the abstract.
+So one call lays out the whole issue and `storyatom/graph/pages.py` projects it — one beat per page,
+one event per panel, one frame per panel. A page authors at **concept** level rather than previz,
+which is what lets an issue fit in one response and why no frame pass follows: the panel's own visual
+is the shot.
+
+**Geometry is a template, not free-form sizes.** "Sizes that add up to about one page" is an
+arithmetic constraint, and it did not hold — three live runs returned pages summing to 1.33, 1.50 and
+2.00 of a page, the last with the fractions written into the prompt. A page now picks one of eight
+tilings and supplies exactly that many panels:
+
+| `layout` | panels | the page |
+|----------|--------|----------|
+| `splash` | 1 | the whole page — the reveal, the arrival |
+| `two_stack` | 2 | two half-page panels |
+| `three_tier` | 3 | three full-width bands — establish, act, react |
+| `feature_pair` | 3 | a half above two quarters |
+| `four_grid` | 4 | standard storytelling rhythm |
+| `feature_row` | 4 | a half above three sixths |
+| `six_grid` | 6 | rapid exchange, time passing |
+| `nine_grid` | 9 | relentless, or a held moment fragmented |
+
+Area comes from the template, so a page cannot claim room it does not have. The failure became
+*inexpressible* rather than discouraged, and the next run returned zero geometry remarks.
+
+Pagination is a plan, not a measurement. Page numbers are authored, so the call knows while composing
+whether its turn lands on a recto (seen beside its own setup — nothing withheld) or a verso (invisible
+until the reader commits). That is the difference between designing a turn and auditing one.
 
 | Flag | Meaning |
 |------|---------|
-| `layout_flat_grid` | 3+ consecutive pages on the same panel count — measured across scene boundaries, because the reader does not see scene boundaries |
-| `layout_turn_spent_on_recto` | a sequence-ending page facing its own setup |
-| `layout_empty_page` | a page with no panels |
-| `layout_off_signature` | total pages outside the issue's page band |
+| `page_template_unknown` / `page_panel_count_mismatch` | the page does not tile — an error |
+| `page_sequence_replayed` | pages returned to a sequence already told; dropped, and the issue renumbered |
+| `sequence_undrawn` | a sequence the scene phase authored that no page draws |
+| `page_rhythm_flat` | 3+ consecutive pages on the same panel count |
+
+**A page floor invites padding**, exactly as a shot floor did for the cut. One run covered every
+sequence across pages 1–13, reached the ending, then restarted at sequence 6 for pages 14–18. A
+sequence runs once, so the replay is dropped and the pages renumbered — the issue runs short, which
+is visible as drift rather than a band satisfied by repetition.
 
 ## Run policy — freedom and scope drive the pipeline
 

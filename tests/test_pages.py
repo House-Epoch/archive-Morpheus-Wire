@@ -271,23 +271,46 @@ class SequenceOrderTests(unittest.TestCase):
             ]
         }
 
-    def test_a_replayed_sequence_is_an_error(self):
-        _, _, _, remarks = synthesise_containers(
+    def test_a_replayed_sequence_is_dropped_not_shipped(self):
+        """Padding is removed and the issue runs short, visibly, as with a cut."""
+        _, beats, frames, remarks = synthesise_containers(
             self.issue(["scene_001", "scene_002", "scene_003", "scene_002"]), {}
         )
-        replays = [r for r in remarks if r["code"] == "page_sequence_revisited"]
+        replays = [r for r in remarks if r["code"] == "page_sequence_replayed"]
         self.assertEqual(len(replays), 1)
-        self.assertEqual(replays[0]["severity"], "error")
-        self.assertEqual(replays[0]["path"], "scene_002")
+        self.assertIn("scene_002", replays[0]["path"])
+        order = [
+            b["parent_scene_id"]
+            for b in sorted(
+                (b for v in beats["by_scene"].values() for b in v["beats"]),
+                key=lambda x: x["layout"]["page"],
+            )
+        ]
+        self.assertEqual(order, ["scene_001", "scene_002", "scene_003"])
+        self.assertEqual(len(frames["frames"]), 3)
+
+    def test_pages_are_renumbered_contiguously_after_a_drop(self):
+        """Dropping leaves gaps, and every turn decision depends on the parity."""
+        _, beats, _, _ = synthesise_containers(
+            self.issue(["scene_001", "scene_002", "scene_001", "scene_003"]), {}
+        )
+        pages = sorted(b["layout"]["page"] for v in beats["by_scene"].values() for b in v["beats"])
+        self.assertEqual(pages, [1, 2, 3])
+        sides = {
+            b["layout"]["page"]: b["layout"]["side"]
+            for v in beats["by_scene"].values()
+            for b in v["beats"]
+        }
+        self.assertEqual(sides, {1: "recto", 2: "verso", 3: "recto"})
 
     def test_consecutive_pages_in_one_sequence_are_fine(self):
         _, _, _, remarks = synthesise_containers(
             self.issue(["scene_001", "scene_001", "scene_001", "scene_002"]), {}
         )
-        self.assertNotIn("page_sequence_revisited", codes(remarks))
+        self.assertNotIn("page_sequence_replayed", codes(remarks))
 
     def test_sequences_running_once_in_order_are_clean(self):
         _, _, _, remarks = synthesise_containers(
             self.issue(["scene_001", "scene_002", "scene_003"]), {}
         )
-        self.assertNotIn("page_sequence_revisited", codes(remarks))
+        self.assertNotIn("page_sequence_replayed", codes(remarks))
