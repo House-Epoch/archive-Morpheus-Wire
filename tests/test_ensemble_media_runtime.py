@@ -258,9 +258,11 @@ def test_reference_render_parallelizes_independent_dependency_branches(
     )
     # Prop states render as ONE grid covering every state, conditioned on the
     # base hero — never one render per state.
+    # The grid renders to a staging name and is moved into place only once
+    # the provider returns bytes, so the handler sees the staged stem.
     grid_label = "image:" + Path(
         prop_state_grid_path(prop.prop_id, [state.state_id for state in prop.states])
-    ).stem
+    ).stem + "_incoming"
     assert _before(("finish", "image:prop_lantern"), ("start", grid_label))
     assert [
         label for kind, label in events
@@ -680,6 +682,65 @@ def test_prop_state_grid_failure_does_not_stamp_a_missing_grid(tmp_path: Path) -
     )
     for state in saved.states[1:]:
         assert grid_rel not in state.reference_artifact_ids
+    # No staging leftovers.
+    assert not list((pipeline.project_dir / "props" / "variants").glob("*_incoming.*"))
+
+
+def test_failed_forced_prop_grid_rerender_keeps_the_bound_grid(tmp_path: Path) -> None:
+    """A forced rerender must not destroy the grid its states point at.
+
+    Versioning the current artifact aside before the provider call would, on
+    an empty response, leave every non-base state stamped with a path that no
+    longer resolves.
+    """
+    from pipeline.ensemble.media_runtime import MediaRenderReport
+
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    prop = graph.props[0].model_copy(
+        update={
+            "states": [
+                EntityState(state_id="base"),
+                EntityState(state_id="state_lit", label="Lit", description="Lit."),
+            ]
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [prop]})
+    pipeline._save_graph()
+
+    assert not asyncio.run(_runtime(pipeline).render_references()).failures
+    grid_rel = prop_state_grid_path(prop.prop_id, ["base", "state_lit"])
+    grid = pipeline.project_dir / grid_rel
+    assert grid.is_file()
+    original = grid.read_bytes()
+
+    class _GridFailsHandler(_FakeHandler):
+        async def generate(self, inp):  # noqa: ANN001
+            return SimpleNamespace(image_path=None)
+
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=lambda name, **_kwargs: _GridFailsHandler(name),
+    )
+    report = MediaRenderReport(operation="reference_build")
+    asyncio.run(
+        runtime._render_prop_state_grid(
+            report, None, prop_id=prop.prop_id, force=True
+        )
+    )
+
+    assert f"prop:{prop.prop_id}:states" in report.failures
+    # The bound grid survives the failed replacement, bytes intact.
+    assert grid.is_file()
+    assert grid.read_bytes() == original
+    saved = next(
+        item for item in pipeline._graph().props if item.prop_id == prop.prop_id
+    )
+    for state in saved.states[1:]:
+        assert grid_rel in state.reference_artifact_ids
+    assert not list((pipeline.project_dir / "props" / "variants").glob("*_incoming.*"))
 
 
 def test_prop_state_grid_path_tracks_the_state_set_it_depicts() -> None:

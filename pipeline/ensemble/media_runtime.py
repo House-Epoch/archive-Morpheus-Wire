@@ -2562,13 +2562,16 @@ class EnsembleMediaRuntime:
         item_id = f"{prop.prop_id}:states"
         if progress:
             progress.start(kind="prop_state", item_id=item_id, action="reference")
-        if force:
-            self._version_aside(grid)
         already_recorded = any(
             grid_rel in list(getattr(state, "reference_artifact_ids", None) or [])
             for state in states[1:]
         )
         if force or (not grid.exists() and not already_recorded):
+            # Render to a staging path and only retire the current grid once
+            # replacement bytes exist. Versioning it aside up front would, on
+            # a forced rerun whose provider call comes back empty, leave every
+            # non-base state stamped with a grid_rel that has no artifact.
+            staged = grid.with_name(f"{grid.stem}_incoming{grid.suffix}")
             output = await self._generate_reference(
                 "cast_image",
                 CastImageInput(
@@ -2577,11 +2580,14 @@ class EnsembleMediaRuntime:
                     media_style=media_style,
                     output_dir=self.project_dir,
                     base_image=base if base.exists() else None,
-                    output_path=grid,
+                    output_path=staged,
                 ),
                 lane="prop",
             )
-            if not output.image_path:
+            produced = Path(output.image_path) if output.image_path else None
+            if produced is None or not produced.is_file():
+                if staged.is_file():
+                    staged.unlink()
                 report.failures.append(f"prop:{item_id}")
                 if progress:
                     progress.finish(
@@ -2591,8 +2597,10 @@ class EnsembleMediaRuntime:
                         error_type="empty_output",
                     )
                 return
-            if Path(output.image_path) != grid:
-                self._relocate(Path(output.image_path), grid)
+            if produced != grid:
+                # Superseded artifact is versioned, never deleted.
+                self._version_aside(grid)
+                self._relocate(produced, grid)
             report.rendered.append(grid_rel)
         else:
             report.skipped.append(grid_rel)
