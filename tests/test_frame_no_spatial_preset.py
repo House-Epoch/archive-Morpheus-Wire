@@ -34,6 +34,7 @@ def test_storyatom_shot_prompt_uses_no_spatial_lead() -> None:
             focal_length="35mm",
         ),
         time_of_day_note="dawn",
+        atmosphere="Ground crew carts rattle past the hangar mouth.",
         cast_blocking=[
             SimpleNamespace(
                 cast_id="cast_a",
@@ -65,6 +66,7 @@ def test_storyatom_shot_prompt_uses_no_spatial_lead() -> None:
     assert "anime cel-shaded film still" in prompt
     assert "Shot: Wide of the hangar doors opening" in prompt
     assert "Camera: low angle; doors; 35mm" in prompt
+    assert "Atmosphere: Ground crew carts rattle past the hangar mouth." in prompt
     assert "cast_a" not in prompt
     assert "adult" not in prompt
     assert "flight_suit" not in prompt

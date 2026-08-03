@@ -110,10 +110,11 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `a1c87243f55e96d563491205503203150a5f117b`
-  (*Merge pull request #6 from houseepoch/main* — northstar id/state contract +
-  invoice-style usage). Bump only via deliberate submodule update + MW
-  translate tests.
+- Branch pin: **`morpheus`** @ `e962bcf9f1d837fa04006b2077e13eb1acb4a2c5`
+  (*Add beat atmosphere field inherited by frames* — living-environment prose
+  on beats, mapped onto frames like `time_of_day`). Bump only via deliberate
+  submodule update + MW translate tests. Must match `STORY_ATOM_REF` in
+  `Dockerfile` and the default in `scripts/restore_story_atom.sh` for Railway.
 - **Runtime dependency for the default story engine:** the ensemble runner
   spawns ``python -m storyatom`` with ``cwd=vendors/story_atom`` (subprocess;
   no Python import of the package). Deploy images and local checkouts must
@@ -127,7 +128,8 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   project (`source/source_grid.json`).
 - Contracts MW must honor after this pin: speaker-blocked `dialogue_block`,
   nested `cast_age_state` / `prop_state`, hierarchical location
-  interior/exterior + scale, scene-scoped beat ids.
+  interior/exterior + scale, scene-scoped beat ids, beat-authored `atmosphere`
+  inherited onto frames and included in the Replicate still prompt slice.
 - Set `STORYATOM_SANDBOX_ROOT` to an **absolute path outside the submodule**
   so project sandboxes never pollute the vendored checkout.
 - Provide `XAI_API_KEY` (phases world/story/scenes/beats and DeepSeek
