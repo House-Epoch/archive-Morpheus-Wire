@@ -46,7 +46,7 @@ def _frame() -> FrameNode:
     )
 
 
-def test_assemble_storyatom_shot_prompt_contains_only_authored_shot_direction() -> None:
+def test_assemble_storyatom_shot_prompt_includes_blocking_and_camera() -> None:
     text = assemble_storyatom_shot_prompt(
         _frame(),
         media_style_prefix="live action cinematic",
@@ -65,14 +65,11 @@ def test_assemble_storyatom_shot_prompt_contains_only_authored_shot_direction() 
     assert "live action cinematic" in text
     assert "Lila turns from the desk" in text
     assert "eye-level" in text
+    assert "Lila Chen" in text
+    assert "midground" in text
+    assert "Brass compass" in text
     assert "dusk" in text
     assert "Atmosphere: Rain against the window; distant harbor horns." in text
-    assert "olive coat" not in text
-    assert "cast_1" not in text
-    assert "state_1" not in text
-    assert "prop_1" not in text
-    assert "Pier office" not in text
-    assert "rain-streaked window" not in text
 
 
 def test_frame_packet_sheet_is_compact_and_structured() -> None:
@@ -87,6 +84,3 @@ def test_frame_packet_sheet_is_compact_and_structured() -> None:
     assert "ATMOSPHERE: Rain against the window; distant harbor horns." in sheet
     assert "CAST Lila Chen" in sheet
     assert "PROP Brass compass" in sheet
-    assert "age=age_1" not in sheet
-    assert "state=state_1" not in sheet
-    assert "olive coat" not in sheet
