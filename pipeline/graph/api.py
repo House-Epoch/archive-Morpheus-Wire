@@ -928,7 +928,9 @@ def _build_prompt_cast_invariants(graph: NarrativeGraph, cast_ids: list[str]) ->
     """
     invariants: list[str] = []
     for cast_id in cast_ids:
-        bits = [f"cast_id {cast_id}"]
+        cast = graph.cast.get(cast_id)
+        display_name = str(getattr(cast, "name", "") or cast_id).strip() if cast is not None else cast_id
+        bits = [display_name, f"cast_id {cast_id}"]
         text = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
         if text:
             invariants.append(text)
@@ -937,26 +939,70 @@ def _build_prompt_cast_invariants(graph: NarrativeGraph, cast_ids: list[str]) ->
 
 def _build_prompt_prop_invariants(graph: NarrativeGraph, prop_ids: list[str]) -> list[str]:
     invariants: list[str] = []
+    prompt_nodes = getattr(graph, "prop_prompt_nodes", {}) or {}
     for prop_id in prop_ids:
-        invariants.append(f"prop_id {prop_id}")
+        prompt_node = prompt_nodes.get(prop_id)
+        text = str(getattr(prompt_node, "prompt_text", "") or "").strip() if prompt_node is not None else ""
+        if text:
+            invariants.append(text)
+            continue
+        prop = graph.props.get(prop_id)
+        if prop is not None:
+            text = " | ".join(
+                part
+                for part in [prop.name, prop.description, prop.appearance, prop.use]
+                if str(part).strip()
+            )
+            if text:
+                invariants.append(text)
     return invariants
 
 
 def _build_prompt_location_invariants(graph: NarrativeGraph, location_id: str) -> list[str]:
-    # Frame prompts may carry only the FrameNode location pointer. The matched
-    # location reference image supplies the visual location authority.
-    return [f"location_id {location_id}"] if str(location_id or "").strip() else []
+    if not location_id:
+        return []
+    prompt_node = (getattr(graph, "location_prompt_nodes", {}) or {}).get(location_id)
+    if prompt_node is not None and getattr(prompt_node, "prompt_text", ""):
+        return [str(getattr(prompt_node, "prompt_text", "")).strip()]
+    location = graph.locations.get(location_id)
+    if location is None:
+        location = (getattr(graph, "sublocations", {}) or {}).get(location_id)
+    if location is None:
+        return []
+    # Post-outline, the directional VIEW image (resolved per camera_facing) is the
+    # single source of truth for what is visible. The LLM-authored free-prose
+    # `description`/`appearance` ("what is visible" prose) is intentionally DROPPED
+    # here so it cannot conflict with the locked directional view; only the location
+    # identity (name), factual geometry (size/structures), and the engine's
+    # directional-view fields feed the frame prompt.
+    text = " | ".join(
+        str(part).strip()
+        for part in [
+            getattr(location, "name", ""),
+            getattr(location, "size", ""),
+            getattr(location, "structures", ""),
+            getattr(location, "northfacing", ""),
+            getattr(location, "southfacing", ""),
+            getattr(location, "eastfacing", ""),
+            getattr(location, "westfacing", ""),
+            getattr(location, "exterior_view", ""),
+        ]
+        if str(part).strip()
+    )
+    return [text] if text else []
 
 
 def _build_frame_visible_blocking(graph: NarrativeGraph, frame: FrameNode) -> list[str]:
     lines: list[str] = []
+    cast_lookup = {cast.cast_id: cast.name for cast in graph.cast.values()}
+    prop_lookup = {prop.prop_id: prop.name for prop in graph.props.values()}
 
     for item in getattr(frame, "cast_visible", []) or []:
         cast_id = str(getattr(item, "cast_id", "") or "").strip()
         if not cast_id:
             continue
         bits = [
-            cast_id,
+            cast_lookup.get(cast_id, cast_id),
             f"cast_id {cast_id}",
             f"at {getattr(item, 'position', '')}" if getattr(item, "position", "") else "",
             f"depth {getattr(item, 'depth', '')}" if getattr(item, "depth", "") else "",
@@ -975,8 +1021,8 @@ def _build_frame_visible_blocking(graph: NarrativeGraph, frame: FrameNode) -> li
             continue
         holder = str(getattr(item, "holder_cast_id", "") or "").strip()
         bits = [
-            prop_id,
-            f"held by {holder}" if holder and holder != "none" else "",
+            prop_lookup.get(prop_id, prop_id),
+            f"held by {cast_lookup.get(holder, holder)}" if holder and holder != "none" else "",
             getattr(item, "condition_or_action", ""),
         ]
         line = " | ".join(str(bit).strip() for bit in bits if str(bit).strip())
@@ -1320,15 +1366,19 @@ def _build_cast_invariants(graph: NarrativeGraph, cast_states: list[FrameCastVis
     """
     invariants: list[str] = []
     for state in cast_states:
-        invariants.append(f"cast_id {state.cast_id}")
+        cast = graph.cast.get(state.cast_id)
+        display_name = str(getattr(cast, "name", "") or state.cast_id).strip() if cast is not None else state.cast_id
+        invariants.append(" | ".join(bit for bit in [display_name, f"cast_id {state.cast_id}"] if bit))
     return invariants
 
 
 def _build_prop_invariants(graph: NarrativeGraph, prop_states: list[FramePropVisible]) -> list[str]:
     invariants: list[str] = []
     for state in prop_states:
+        prop = graph.props.get(state.prop_id)
+        name = prop.name if prop else state.prop_id
         active_state = getattr(state, "active_state_tag", "") or getattr(state, "state", "") or "base"
-        bits = [f"prop_id {state.prop_id}", f"state {active_state}", f"condition {state.condition}", f"visibility {state.visibility}"]
+        bits = [name, f"state {active_state}", f"condition {state.condition}", f"visibility {state.visibility}"]
         if state.holder_cast_id:
             bits.append(f"held by {state.holder_cast_id}")
         if state.spatial_position:
@@ -1343,12 +1393,26 @@ def _build_location_invariants(
     ctx: dict,
     location_state: Optional[dict[str, Any]],
 ) -> list[str]:
-    # Keep textual location context on the FrameNode only; the location image
-    # selected from the frame pointer is the visual location authority.
-    frame_location_id = str(getattr(frame, "location_id", "") or "").strip()
     invariants: list[str] = []
-    if frame_location_id:
-        invariants.append(f"location_id {frame_location_id}")
+    location = None
+    if frame.location_id:
+        location = graph.locations.get(frame.location_id) or (getattr(graph, "sublocations", {}) or {}).get(frame.location_id)
+    if location is not None:
+        invariants.append(location.name)
+        if location.description:
+            invariants.append(location.description)
+        for value in (
+            location.size,
+            location.structures,
+            location.appearance,
+            location.northfacing,
+            location.southfacing,
+            location.eastfacing,
+            location.westfacing,
+            location.exterior_view,
+        ):
+            if value:
+                invariants.append(value)
     if frame.time_of_day:
         time_of_day = getattr(frame.time_of_day, "value", frame.time_of_day)
         invariants.append(f"time_of_day {time_of_day}")
@@ -1358,8 +1422,20 @@ def _build_location_invariants(
     if frame.atmospheric_sound_description:
         invariants.append("atmosphere " + frame.atmospheric_sound_description)
 
-    # FrameNode background prose remains allowed because it is authored or
-    # inherited onto this frame; graph LocationNode prose is intentionally not.
+    if location_state:
+        condition_modifiers = list(location_state.get("condition_modifiers", []) or [])
+        atmosphere_override = str(location_state.get("atmosphere_override", "") or "")
+        lighting_override = str(location_state.get("lighting_override", "") or "")
+        if condition_modifiers:
+            invariants.append("location modifiers " + ", ".join(condition_modifiers))
+        if atmosphere_override:
+            invariants.append("location atmosphere " + atmosphere_override)
+        if lighting_override:
+            invariants.append("location lighting " + lighting_override)
+
+    # background_visual_description ships LAST: every other location invariant
+    # (geometry, time of day, lighting, atmosphere, state overrides) is
+    # established first, then the background description closes the list.
     if frame.background_visual_description:
         invariants.append(frame.background_visual_description)
 
@@ -1373,8 +1449,8 @@ def _build_blocking_lines(
     prop_states: Optional[list["FramePropVisible"]] = None,
 ) -> list[str]:
     blocking: list[str] = []
-    cast_lookup = {cast.cast_id: cast.cast_id for cast in graph.cast.values()}
-    prop_lookup = {prop.prop_id: prop.prop_id for prop in graph.props.values()}
+    cast_lookup = {cast.cast_id: cast.name for cast in graph.cast.values()}
+    prop_lookup = {prop.prop_id: prop.name for prop in graph.props.values()}
 
     # Collect every (cast_id, prop_id, verb) already emitted from the
     # cast-side blocking line so the reciprocal prop-side line does not

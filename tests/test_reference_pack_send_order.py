@@ -1,10 +1,10 @@
 """Northstar Stage-4 reference send order, end-to-end from a synthetic frame plan.
 
 The collection layer (``media_runtime._frame_reference_images``) gathers refs
-as previs -> location view -> cast state -> prop; the send layer
-(``build_reference_pack``) is the single ordering authority (REBUILD_PLAN
-Decision 5) and must ship previs -> location(s) -> cast_state -> prop ->
-prompt_sheet(s)
+as previs -> location view -> cast state -> prop and the continuity ladder
+appends prior frames; the send layer (``build_reference_pack``) is the single
+ordering authority (REBUILD_PLAN Decision 5) and must ship
+previs -> location(s) -> cast_state -> prop -> prior frames -> prompt_sheet(s)
 regardless of the order refs arrive in. These tests assert the shipped
 order through the provenance manifest — the same record the admin Debug View
 replays — instead of guessing from filenames.
@@ -51,8 +51,7 @@ def _synthetic_frame_plan(project_dir: Path) -> dict[str, list[Path]]:
     }
 
 
-def test_frame_send_order_never_ships_prior_frames(tmp_path: Path, monkeypatch) -> None:
-    # A stale Railway variable must not re-enable prior-frame image inputs.
+def test_send_order_matches_northstar_from_synthetic_frame_plan(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     plan = _synthetic_frame_plan(tmp_path / "proj")
     # Deliberately scrambled arrival order: the SEND layer owns the sequence.
@@ -84,6 +83,8 @@ def test_frame_send_order_never_ships_prior_frames(tmp_path: Path, monkeypatch) 
         "cast_02.jpg",
         "prop.jpg",
         "misc_1.jpg",
+        "previous_1.jpg",
+        "previous_2.jpg",
         "prompt_sheet_nodes.png",
     ]
     shipped = [entry for entry in packed.provenance if entry.get("packed")]
@@ -95,6 +96,8 @@ def test_frame_send_order_never_ships_prior_frames(tmp_path: Path, monkeypatch) 
         "cast",
         "prop",
         "misc",
+        "previous",
+        "previous",
         "prompt_sheet_nodes",
     ]
     # Within a bucket, slots keep arrival order (location_01 is the first
@@ -103,7 +106,10 @@ def test_frame_send_order_never_ships_prior_frames(tmp_path: Path, monkeypatch) 
         entry["sources"] for entry in shipped if entry["bucket"] == "location"
     ]
     assert location_sources == [[str(plan["locations"][0])], [str(plan["locations"][1])]]
-    assert not any(entry["bucket"] == "previous" for entry in shipped)
+    previous_sources = [
+        entry["sources"] for entry in shipped if entry["bucket"] == "previous"
+    ]
+    assert previous_sources == [[str(plan["previous"][0])], [str(plan["previous"][1])]]
 
     manifest = input_asset_manifest(packed.provenance)
     positioned = [item for item in manifest if not item.get("dropped")]
@@ -111,7 +117,7 @@ def test_frame_send_order_never_ships_prior_frames(tmp_path: Path, monkeypatch) 
     assert [item["kind"] for item in positioned] == [entry["bucket"] for entry in shipped]
 
 
-def test_protocol_preamble_names_only_current_frame_slots(tmp_path: Path, monkeypatch) -> None:
+def test_protocol_preamble_names_slots_in_send_order(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     plan = _synthetic_frame_plan(tmp_path / "proj")
     packed = build_reference_pack(
@@ -130,12 +136,13 @@ def test_protocol_preamble_names_only_current_frame_slots(tmp_path: Path, monkey
         "cast state reference 2",
         "prop reference",
         "additional context reference 1",
+        "previous-frame continuity guide (most recent",
+        "previous-frame continuity guide (2 back",
         "frame packet sheet",
     ]
     indexes = [protocol.find(marker) for marker in markers]
     assert all(index >= 0 for index in indexes), list(zip(markers, indexes))
     assert indexes == sorted(indexes)
-    assert "previous-frame continuity guide" not in protocol
     # Last numbered slot is the frame packet prompt sheet.
     assert f"  {len(markers)}. frame packet sheet" in protocol
 

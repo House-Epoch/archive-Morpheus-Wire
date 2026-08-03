@@ -101,7 +101,7 @@ def test_apply_frame_continuity_ladder_promotes_previous_frame_to_primary_input(
     assert "f_001" in updated["prompt"]
 
 
-def test_reference_pack_drops_prior_frames_even_when_enabled(tmp_path: Path, monkeypatch) -> None:
+def test_reference_pack_ships_prior_frames_last_behind_state_refs(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     refs: list[Path] = []
     for idx in range(4, 0, -1):
@@ -119,11 +119,20 @@ def test_reference_pack_drops_prior_frames_even_when_enabled(tmp_path: Path, mon
         reference_images=refs,
     )
 
-    # Still frames are independent generations. Prior-frame images are not
-    # shipped, even when the legacy continuity variable is enabled.
+    # Prior frames are soft continuity anchors: they ship LAST, after the
+    # canonical state refs, so they never own identity or positioning.
     packed_names = [path.name for path in packed.reference_images]
-    assert packed_names == ["cast.jpg"]
-    assert "previous-frame continuity guide" not in packed.prompt_text
+    assert packed_names[0] == "cast.jpg"
+    assert packed_names[-4:] == [
+        "previous_1.jpg",
+        "previous_2.jpg",
+        "previous_3.jpg",
+        "previous_4.jpg",
+    ]
+    assert 'previous-frame continuity guide (most recent, center-stamped "(prior frame)")' in packed.prompt_text
+    assert 'previous-frame continuity guide (4 back, center-stamped "(prior frame)")' in packed.prompt_text
+    assert "do NOT copy" in packed.prompt_text
+    assert "never render the stamp text" in packed.prompt_text
 
 
 def test_reference_pack_ships_directional_camera_view_first(tmp_path: Path, monkeypatch) -> None:
@@ -143,9 +152,10 @@ def test_reference_pack_ships_directional_camera_view_first(tmp_path: Path, monk
 
     packed_names = [path.name for path in packed.reference_images]
     assert packed_names[0] == "directional.jpg"
-    assert packed_names[-1] == "cast.jpg"
-    assert "clean native 3D camera POV" in packed.prompt_text
-    assert "previous-frame continuity guide" not in packed.prompt_text
+    assert packed_names[-1] == "previous_1.jpg"
+    assert 0 <= packed.prompt_text.find("clean native 3D camera POV") < packed.prompt_text.find(
+        "previous-frame continuity guide"
+    )
 
 
 def test_reference_pack_preserves_unified_spatial_identity_location_order(tmp_path: Path) -> None:
@@ -257,9 +267,9 @@ def test_non_frame_checkpoint_does_not_request_immediate_sync() -> None:
     assert state.sync_requested is False
 
 
-def test_apply_frame_continuity_ladder_never_attaches_prior_image(monkeypatch) -> None:
+def test_apply_frame_continuity_ladder_append_places_prior_frame_last(monkeypatch) -> None:
     # append=True keeps the canonical refs authoritative (first) and adds the
-    # A stale continuity variable must not add the prior generated frame.
+    # prior generated frame as the LAST reference when the experimental flag is on.
     monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
     prompt_data = {
         "prompt": "Generate one final cinematic frame.",
@@ -276,9 +286,12 @@ def test_apply_frame_continuity_ladder_never_attaches_prior_image(monkeypatch) -
     assert updated["reference_images"] == [
         "cast/composites/cast_nova_ref.png",
         "locations/variants/loc_main_hall_north.png",
+        "frames/composed/f_005_gen.png",
     ]
-    assert "last image input" not in updated["prompt"]
-    assert "no prior image is attached" in updated["prompt"]
+    assert "last image input" in updated["prompt"]
+    assert '(prior frame)' in updated["prompt"]
+    # The anti-copy mitigation for the test_37 composition lock must survive.
+    assert "Do NOT copy camera framing" in updated["prompt"]
 
 
 def test_prior_frame_ladder_same_scene_only_stops_at_scene_boundary(tmp_path: Path) -> None:
@@ -375,8 +388,8 @@ def test_apply_frame_continuity_ladder_prior_image_off_by_default(monkeypatch) -
     assert "EDIT (apply to this frame):" in out["prompt"]
 
 
-def test_apply_frame_continuity_ladder_ignores_opt_in_prior_image(monkeypatch) -> None:
-    """MORPHEUSWIRE_PRIOR_FRAME_REF cannot re-enable prior still texture."""
+def test_apply_frame_continuity_ladder_opt_in_attaches_prior_image(monkeypatch) -> None:
+    """MORPHEUSWIRE_PRIOR_FRAME_REF=1 re-enables experimental prior texture."""
     from pipeline.frame_continuity import apply_frame_continuity_ladder
 
     monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
@@ -390,15 +403,15 @@ def test_apply_frame_continuity_ladder_ignores_opt_in_prior_image(monkeypatch) -
         append=True,
         camera_text="wide; high",
     )
-    assert "frames/composed/f_001_gen.png" not in out["reference_images"]
+    assert out["reference_images"][-1] == "frames/composed/f_001_gen.png"
     assert out["reference_images"][0] == "frames/blocking/f_002_cam.png"
     assert out["continuity_ladder_references"][0]["frame_id"] == "f_001"
-    assert "no prior image is attached" in out["prompt"]
+    assert '(prior frame)' in out["prompt"]
     assert "EDIT (apply to this frame):" in out["prompt"]
 
 
 def test_apply_frame_continuity_ladder_env_gate_detaches_prior_image(monkeypatch) -> None:
-    """MORPHEUSWIRE_PRIOR_FRAME_REF=0 leaves the prior image detached."""
+    """MORPHEUSWIRE_PRIOR_FRAME_REF=0 detaches the prior-frame image."""
     from pipeline.frame_continuity import apply_frame_continuity_ladder
 
     monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "0")
@@ -419,7 +432,9 @@ def test_apply_frame_continuity_ladder_env_gate_detaches_prior_image(monkeypatch
 
 
 def test_apply_frame_continuity_ladder_never_attaches_same_view_anchor(monkeypatch) -> None:
-    """Neither a same-view anchor nor a prior frame is attached."""
+    """The same-view anchor stays retired: even when passed in, it is NOT
+    attached. Only the immediate prior frame(s) from prior_frames attach
+    when prior-frame texture is opted in."""
     from pipeline.frame_continuity import apply_frame_continuity_ladder
 
     monkeypatch.setenv("MORPHEUSWIRE_PRIOR_FRAME_REF", "1")
@@ -436,7 +451,7 @@ def test_apply_frame_continuity_ladder_never_attaches_same_view_anchor(monkeypat
     )
     refs = out["reference_images"]
     assert "frames/composed/f_001_gen.png" not in refs    # same-view anchor NOT attached
-    assert "frames/composed/f_003_gen.png" not in refs
+    assert refs[-1] == "frames/composed/f_003_gen.png"    # immediate prior attached LAST
     assert "THIS SAME VIEW" not in out["prompt"]
 
 
