@@ -27,7 +27,9 @@ log = logging.getLogger("storyatom.pipeline")
 class PipelineOrchestrator:
     """Completion budgets are intentionally large so agents are not silently truncated."""
 
-    PHASE_ORDER = ("world", "story", "enrich", "scenes", "beats", "frames", "package")
+    # Superset across every scope's phase_plan, in DAG order. `cut` is the
+    # trailer's replacement for scenes+beats, so it sits where those would.
+    PHASE_ORDER = ("world", "story", "enrich", "scenes", "cut", "beats", "frames", "package")
 
     # Phase completion ceilings (tokens) — not scope soft-mass guides
     TOK_WORLD = 48_000
@@ -38,6 +40,7 @@ class PipelineOrchestrator:
     TOK_SCENE = 65_536
     TOK_BEAT = 40_000
     TOK_FRAME = 8_192
+    TOK_CUT = 48_000
 
     def __init__(self, config: Config, project: SandboxProject):
         self.config = config
@@ -271,8 +274,11 @@ class PipelineOrchestrator:
             if key not in self.PHASE_ORDER:
                 raise ValueError(f"Unknown phase: {from_phase}")
             selected = list(self.PHASE_ORDER[self.PHASE_ORDER.index(key):])
-        else:
+        elif phases:
             selected = self.normalize_phase_plan(phases)
+        else:
+            # Each scope declares the pipeline its form needs.
+            selected = self.normalize_phase_plan(list(self.policy().scope.phase_plan))
         self.project.update_status(ordered_phases=selected)
 
         grid = load_grid(self.project)
@@ -290,6 +296,8 @@ class PipelineOrchestrator:
                 await self.phase_enrich(grid_text, freedom, scope)
             if "scenes" in selected:
                 await self.phase_scenes(grid_text, images, freedom, scope)
+            if "cut" in selected:
+                await self.phase_cut(grid_text, images, freedom, scope)
             if "beats" in selected:
                 await self.phase_beats(grid_text, freedom, scope)
             if "frames" in selected:
@@ -876,6 +884,130 @@ class PipelineOrchestrator:
         self.project.update_status(progress_pct=68)
         return out
 
+    @staticmethod
+    def _cut_shape_brief(policy, key_events: int = 0) -> str:
+        """State the cut's size in the unit the cut is actually authored in.
+
+        The movement count is not a density knob — the act shape names every
+        movement, so asking for "5-10 movements" against a four-name shape is a
+        contradiction the agent has to resolve on its own. Density in a cut is
+        carried by shots.
+        """
+        movement_floor, movement_ceiling = policy.movement_band()
+        shot_floor, shot_ceiling = policy.shot_band()
+        # A cut runs out of shots when the agent treats a key event as worth one
+        # image. There are only ever a handful of key events, so one-each lands
+        # far under the floor and the piece reads as a summary. Stating the ratio
+        # makes the floor reachable without inventing story.
+        per_event = ""
+        if key_events:
+            low = max(2, -(-shot_floor // key_events))
+            high = max(low, shot_ceiling // key_events)
+            per_event = (
+                f" You have {key_events} key events, so that is roughly {low}–{high} images drawn "
+                "from each one — a key event is a moment you take several fragments of, not a "
+                "single picture."
+            )
+        return (
+            "\n\n## SHAPE\n"
+            f"Movements: {' → '.join(policy.scope.act_shape)}. Run each one at least once, in "
+            f"that order, and repeat a movement when two consecutive runs share its job — "
+            f"{movement_floor}–{movement_ceiling} movements in total.\n"
+            f"Shots: {shot_floor}–{shot_ceiling} across the whole cut. This is where the size "
+            "of the piece lives, so spend it on the escalation: a montage run is several shots, "
+            "and a cut that holds one image per movement has no montage in it."
+            + per_event
+            + "\nChronology has no claim on the order.\n"
+        )
+
+    async def phase_cut(
+        self,
+        grid_text: str,
+        images: list[tuple[Path, str]],
+        freedom: str,
+        scope: str,
+    ) -> dict[str, Any]:
+        """Build a trailer directly from the graph, skipping scenes and beats.
+
+        The scene/beat cascade decomposes a story in order. A trailer is not a
+        decomposition — it selects images from anywhere in the graph and orders
+        them for effect. So this phase replaces both, then synthesises the scene
+        and beat containers the rest of the pipeline reads, because frames
+        inherit their location, dialogue, time of day, atmosphere and cast
+        blocking from a beat.
+        """
+        self.project.update_status(status="running", phase="cut", progress_pct=60)
+        world = self.project.read_json(P.GRAPH_WORLD)
+        story = self.project.read_json(P.GRAPH_STORY)
+        entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
+        policy = self.policy(story)
+        from storyatom.graph.slice import thin_cast_states, thin_location_enrichments
+
+        location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
+        ctx = (
+            atmosphere_prompt_block(world=self._atmosphere())
+            + "\n## WHOLE GRAPH — select from any of it, in any order\n"
+            + json.dumps(
+                {
+                    "logline": story.get("logline"),
+                    "narratives": story.get("narratives"),
+                    "key_events": story.get("key_events"),
+                    "cast": world.get("cast"),
+                    "locations": world.get("locations"),
+                    "props": world.get("props"),
+                },
+                ensure_ascii=False,
+            )[:110_000]
+            + "\n\n## CAST AGE / STATE POINTERS (binding — point at these)\n"
+            + json.dumps(thin_cast_states(entities), ensure_ascii=False)[:30_000]
+            + "\n\n## SUB_LOCATION GEOGRAPHY (stage against fixtures these views describe)\n"
+            + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
+            + self._cut_shape_brief(policy, len(story.get("key_events") or []))
+        )
+        data = await self.agents.run_json(
+            role="CUT",
+            provider="xai",
+            role_prompt_file="cut_agent.md",
+            source_grid=grid_text,
+            context_block=ctx,
+            freedom=freedom,
+            scope=scope,
+            max_tokens=self.TOK_CUT,
+            images=images or None,
+            policy=policy,
+            phase_dir_rel=P.PHASE_DIRS["cut"],
+        )
+
+        from storyatom.graph.cut import synthesise_containers
+
+        # Story order, so the projection can measure how far the cut departed
+        # from it. A trailer that walks the key events top to bottom passes every
+        # other check — act shape, acceleration, montage — while being a synopsis.
+        story_order = [
+            ev.get("id")
+            for ev in (story.get("key_events") or [])
+            if isinstance(ev, dict) and ev.get("id")
+        ]
+        scenes_doc, beats_doc, remarks = synthesise_containers(data, policy, story_order)
+        scenes_doc = self._harvest_excerpts(scenes_doc)
+        if remarks:
+            data["synthesis_remarks"] = remarks
+        self.agents.dump_phase("cut", data)
+        self.project.write_json(P.GRAPH_SCENES, scenes_doc)
+        self.project.write_json(P.GRAPH_BEATS, beats_doc)
+        for remark in remarks:
+            log.info("CUT %s: %s", remark.get("code"), remark.get("message"))
+        chronology = scenes_doc.get("chronology") or {}
+        log.info(
+            "CUT movements=%s shots=%s forward_ratio=%s hook_position=%s",
+            len(scenes_doc.get("scenes") or []),
+            sum(len(b.get("events") or []) for v in beats_doc.get("by_scene", {}).values() for b in v.get("beats") or []),
+            chronology.get("forward_ratio"),
+            chronology.get("hook_position"),
+        )
+        self.project.update_status(progress_pct=85)
+        return {"scenes": scenes_doc, "beats": beats_doc, "remarks": remarks}
+
     async def phase_beats(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
         self.project.update_status(status="running", phase="beats", progress_pct=72)
         world = self.project.read_json(P.GRAPH_WORLD)
@@ -1430,7 +1562,8 @@ class PipelineOrchestrator:
 
         story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
         policy = self.policy(story)
-        adherence = scope_adherence(graph, policy)
+        scenes_doc = self.project.read_json(P.GRAPH_SCENES) if self.project.exists(P.GRAPH_SCENES) else {}
+        adherence = scope_adherence(graph, policy, chronology=scenes_doc.get("chronology"))
         raw_frames = (
             self.project.read_json(P.GRAPH_FRAMES).get("frames") or []
             if self.project.exists(P.GRAPH_FRAMES)
@@ -1442,7 +1575,6 @@ class PipelineOrchestrator:
         # still be a flat line, so measure it separately.
         from storyatom.graph.pacing import pacing_flags, pacing_profile
 
-        scenes_doc = self.project.read_json(P.GRAPH_SCENES) if self.project.exists(P.GRAPH_SCENES) else {}
         beats_doc = self.project.read_json(P.GRAPH_BEATS) if self.project.exists(P.GRAPH_BEATS) else {}
         pacing = pacing_profile(scenes_doc.get("scenes") or [], beats_doc)
         pacing["flags"] = pacing_flags(pacing, policy.scope.key)

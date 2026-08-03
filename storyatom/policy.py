@@ -129,6 +129,40 @@ class ScopePolicy:
         "urgent",
         "breakneck",
     )
+    # The pipeline this scope actually runs.
+    #
+    # `scenes → beats → frames` is a *story-decomposition* shape: scenes segment
+    # the source in order, beats decompose scenes in order, frames render events
+    # in order. That cascade manufactures chronology, which is correct for a film
+    # and wrong for a trailer — a trailer is a selection and reordering of
+    # images, not a decomposition of a story. No amount of prompt text undoes a
+    # shape the pipeline imposes, so the shape itself is per-scope.
+    phase_plan: tuple[str, ...] = (
+        "world",
+        "story",
+        "enrich",
+        "scenes",
+        "beats",
+        "frames",
+        "package",
+    )
+    # How this scope's containers come to exist, which decides what a band can
+    # honestly measure.
+    #
+    # `cascade` — an agent authors scenes, then authors beats inside them, so
+    # scene count and beats-per-scene are both authorial choices and both worth
+    # holding to a band.
+    #
+    # `cut` — the containers are *synthesised* from a cut: a movement becomes a
+    # scene and a montage run becomes one beat. Beats-per-scene is then an
+    # artifact of how the montage grouped, not a decision anybody made, and
+    # movement count is fixed by the act shape. Measuring those is measuring the
+    # projection. The authored quantity is the shot, so that is what is banded.
+    container_mode: str = "cascade"
+    # Total shots the piece should carry, used only in `cut` mode. Zero means
+    # "derive it from the scene x beat bands".
+    shot_floor: int = 0
+    shot_ceiling: int = 0
     # Role prompt overlays live in agent_prompts/scope/<key>/<role_file>.
     prompt_overlay_dir: str = ""
 
@@ -179,6 +213,26 @@ class RunPolicy:
 
     def beat_ceiling(self) -> int:
         return max(1, int(round(self.scope.beat_ceiling * self.freedom.density_multiplier)))
+
+    def movement_band(self) -> tuple[int, int]:
+        """How many movements a cut runs.
+
+        The act shape names every movement the piece needs, so its length is the
+        floor — a cut missing one has skipped a job. A movement may repeat when
+        two consecutive runs share that job, which is what the headroom is for.
+        Freedom does not scale this: the act shape is the form, not the density.
+        """
+        floor = max(1, len(self.scope.act_shape))
+        return floor, floor * 2
+
+    def shot_band(self) -> tuple[int, int]:
+        """How many shots a cut carries — the authored density in `cut` mode."""
+        mult = self.freedom.density_multiplier
+        floor = self.scope.shot_floor or (self.scope.scene_floor * self.scope.beat_floor)
+        ceiling = self.scope.shot_ceiling or (self.scope.scene_ceiling * self.scope.beat_ceiling)
+        floor = max(1, int(round(floor * mult)))
+        ceiling = max(floor, int(round(ceiling * mult)))
+        return floor, ceiling
 
     def event_band(self) -> tuple[int, int]:
         mult = self.freedom.density_multiplier
@@ -605,6 +659,16 @@ SCOPES: dict[str, ScopePolicy] = {
             "images IS the montage, and a cut where every beat holds exactly one image has "
             "no montage and therefore no build."
         ),
+        # A trailer is a selection and reordering of images, not a decomposition
+        # of a story, so it skips the scene/beat cascade entirely. The `cut`
+        # phase chooses shots from the whole graph, orders them by trailer arc
+        # rather than chronology, and synthesises the containers frames inherit.
+        phase_plan=("world", "story", "enrich", "cut", "frames", "package"),
+        container_mode="cut",
+        # A trailer is measured in shots, not containers. Under twenty and the
+        # cut has no montage to compress; past forty it has stopped selecting.
+        shot_floor=20,
+        shot_ceiling=40,
     ),
 }
 

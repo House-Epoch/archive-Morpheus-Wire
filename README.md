@@ -35,6 +35,55 @@ scene/beat/frame timeline, story cells, pipeline status, and the wiki PDF.
 6. **Frames** per event (DeepSeek, parallel)
 7. **Package** → `project_graph.json` + `project_wiki.pdf`
 
+The list above is the **full-feature** pipeline. A scope may run a different one — see
+"Per-scope pipelines" below.
+
+## Per-scope pipelines
+
+`scenes → beats → frames` is a *story-decomposition* shape: scenes segment the source in order,
+beats decompose scenes in order, frames render events in order. That cascade manufactures
+chronology. For a film that is correct. For a trailer it is fatal, because a trailer is a selection
+and **reordering** of images, not a decomposition of a story — and no amount of prompt text undoes
+a shape the pipeline imposes. So the shape itself is per-scope, declared as `ScopePolicy.phase_plan`:
+
+| Scope | Pipeline |
+|-------|----------|
+| full-feature / feature-length / short-film / comic | world → story → enrich → **scenes → beats** → frames → package |
+| trailer | world → story → enrich → **cut** → frames → package |
+
+The `cut` phase (`agent_prompts/cut_agent.md`) sees the whole graph at once and chooses shots from
+anywhere in it, in any order. `storyatom/graph/cut.py` then projects the cut onto the scene/beat
+contract the rest of the pipeline reads — a movement becomes a scene, a montage run becomes a beat
+— so frames still inherit location, sub-location, dialogue, time of day, atmosphere and cast
+staging exactly as before. Nothing downstream knows the difference.
+
+A montage run breaks at a **change of tempo**. A beat carries one `tension.pace`, and a trailer's
+escalation is usually authored as one long montage that speeds up inside itself; collapsing it into
+a single beat would keep only the first term and delete the acceleration from the graph. An
+accelerating montage is a series of runs, each faster than the last.
+
+### Measuring a cut
+
+Cut-mode containers are *synthesised*, so cascade measures misread them: a movement became a scene
+because the act shape has that many movements, and a beat holds five events because a montage
+grouped five shots. `ScopePolicy.container_mode` switches `scope_adherence` onto what the agent
+actually chose — **movements** against the act shape and **shots** against a shot band.
+
+The harder problem is that a plain chronological retelling passes every other check. The act shape
+is there, the pace accelerates, a montage exists — and it is still a synopsis with trailer
+vocabulary on it. So every shot names the key event it was drawn from in `source_event_id`, and
+`graph/cut.py` measures the cut order against story order:
+
+| Field | Meaning |
+|-------|---------|
+| `forward_ratio` | share of consecutive shots that move forward through the story; 1.0 never looked back |
+| `hook_position` | where in the story the opening image came from, 0..1 |
+| `backward_jumps` | how many times the cut reached back |
+
+`forward_ratio ≥ 0.9` raises `cut_follows_chronology` and reads as scope drift; a hook drawn from
+the story's own opening raises `cut_hook_from_opening`. The judge reports both as
+`reorders_not_recounts` and `hook_not_from_opening` — real content checks rather than proxies.
+
 ## Run policy — freedom and scope drive the pipeline
 
 `creative_freedom` and `scope` are resolved into a `RunPolicy` (`storyatom/policy.py`) that
@@ -117,7 +166,7 @@ each scene onto its movement of the act shape and states the pace and event dens
 movement *relative to the rest of the piece* — a trailer's hook holds one image, its escalation
 compresses into montage runs, its button stops dead.
 
-```
+```bash
 python scripts/judge_scope_fitness.py sandboxes/<project>
 ```
 

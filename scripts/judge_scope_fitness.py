@@ -64,7 +64,7 @@ def _dialogue_lines(beats):
 # What makes a trailer a trailer
 # --------------------------------------------------------------------------
 
-def judge_trailer(scenes, beats, frames, world, profile) -> list[dict]:
+def judge_trailer(scenes, beats, frames, world, profile, scenes_doc) -> list[dict]:
     checks = []
     ev = profile.get("events_per_beat") or {}
     pace = profile.get("pace") or {}
@@ -112,13 +112,36 @@ def judge_trailer(scenes, beats, frames, world, profile) -> list[dict]:
         proxy=True,
     ))
 
-    # 6. Selection over coverage — a trailer is not a synopsis.
-    checks.append(_check(
-        "selects_not_covers",
-        PASS if len(scenes) <= 10 else WARN,
-        f"{len(scenes)} movements (a trailer selects; a synopsis enumerates)",
-        proxy=True,
-    ))
+    # 6. Reordering — the one property that separates a trailer from a synopsis.
+    #
+    # This used to count movements, which measured nothing: the movement count
+    # is fixed by the act shape, so it passed whatever the cut did. Every check
+    # above passes on a plain chronological retelling too — the act shape is
+    # there, the pace accelerates, a montage exists. Only the order tells them
+    # apart, so the cut records which key event each shot was drawn from.
+    chron = scenes_doc.get("chronology") or {}
+    forward = chron.get("forward_ratio")
+    traced, total = chron.get("shots_traced") or 0, chron.get("shots_total") or 0
+    if forward is None or (total and traced < total * 0.6):
+        state, detail = WARN, f"only {traced}/{total} shots name a source event — cannot judge order"
+    elif forward >= 0.9:
+        state, detail = FAIL, f"{forward:.0%} of consecutive shots move forward — this is the story in order"
+    elif forward >= 0.75:
+        state, detail = WARN, f"{forward:.0%} of consecutive shots move forward (want < 0.75)"
+    else:
+        state, detail = PASS, f"{forward:.0%} of consecutive shots move forward, {chron.get('backward_jumps')} jumps back"
+    checks.append(_check("reorders_not_recounts", state, detail))
+
+    # 7. The hook comes from somewhere unanswerable, not from the story's opening.
+    hook = chron.get("hook_position")
+    if hook is None:
+        checks.append(_check("hook_not_from_opening", WARN, "no traceable opening shot"))
+    else:
+        checks.append(_check(
+            "hook_not_from_opening",
+            PASS if hook > 0.15 else FAIL,
+            f"opening image drawn from {hook:.0%} through the story (want > 15%)",
+        ))
     return checks
 
 
@@ -201,7 +224,7 @@ def judge(project: Path) -> dict:
 
     checks: list[dict] = []
     if scope == "trailer":
-        checks = judge_trailer(scenes, beats, frames, world, profile)
+        checks = judge_trailer(scenes, beats, frames, world, profile, scenes_doc)
     elif scope == "short-film":
         checks = judge_short_film(scenes, beats, frames, world, profile, scenes_doc)
     else:

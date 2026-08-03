@@ -27,7 +27,11 @@ def _band_state(value: float, floor: float, ceiling: float) -> str:
     return "in_band"
 
 
-def scope_adherence(graph: dict[str, Any], policy: RunPolicy) -> dict[str, Any]:
+def scope_adherence(
+    graph: dict[str, Any],
+    policy: RunPolicy,
+    chronology: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Structural counts vs the policy band, plus a plain-language verdict."""
     stats = graph.get("stats") if isinstance(graph.get("stats"), dict) else {}
     scenes = int(stats.get("scenes") or 0)
@@ -44,29 +48,71 @@ def scope_adherence(graph: dict[str, Any], policy: RunPolicy) -> dict[str, Any]:
     beats_per_scene = round(beats / scenes, 2) if scenes else 0.0
     events_per_beat = round(events / beats, 2) if beats else 0.0
 
-    measures = [
-        {
-            "measure": "scenes",
-            "value": scenes,
-            "floor": scene_floor,
-            "ceiling": scene_ceiling,
-            "state": _band_state(scenes, scene_floor, scene_ceiling),
-        },
-        {
-            "measure": "beats_per_scene",
-            "value": beats_per_scene,
-            "floor": beat_floor,
-            "ceiling": beat_ceiling,
-            "state": _band_state(beats_per_scene, beat_floor, beat_ceiling),
-        },
-        {
-            "measure": "events_per_beat",
-            "value": events_per_beat,
-            "floor": event_floor,
-            "ceiling": event_ceiling,
-            "state": _band_state(events_per_beat, event_floor, event_ceiling),
-        },
-    ]
+    if policy.scope.container_mode == "cut":
+        # In cut mode the containers are synthesised, so measuring them measures
+        # the projection rather than the work: a movement became a scene because
+        # the act shape has that many movements, and a beat holds five events
+        # because a montage run grouped five shots. Both would read as drift
+        # while describing a perfectly good cut. What the agent actually chose is
+        # the movement sequence and the shots, so that is what is held to a band.
+        movement_floor, movement_ceiling = policy.movement_band()
+        shot_floor, shot_ceiling = policy.shot_band()
+        measures = [
+            {
+                "measure": "movements",
+                "value": scenes,
+                "floor": movement_floor,
+                "ceiling": movement_ceiling,
+                "state": _band_state(scenes, movement_floor, movement_ceiling),
+            },
+            {
+                "measure": "shots",
+                "value": events,
+                "floor": shot_floor,
+                "ceiling": shot_ceiling,
+                "state": _band_state(events, shot_floor, shot_ceiling),
+            },
+        ]
+        # Reordering is the one property that separates a trailer from a
+        # synopsis, and it is invisible to every count above. A cut whose shots
+        # walk the story forward every time is drift even when it sits perfectly
+        # inside both bands, so it is measured here rather than left to a reader.
+        forward = (chronology or {}).get("forward_ratio")
+        if forward is not None:
+            measures.append(
+                {
+                    "measure": "forward_ratio",
+                    "value": forward,
+                    "floor": 0.0,
+                    "ceiling": 0.9,
+                    "state": _band_state(forward, 0.0, 0.9),
+                    "note": "share of consecutive shots that move forward through the story",
+                }
+            )
+    else:
+        measures = [
+            {
+                "measure": "scenes",
+                "value": scenes,
+                "floor": scene_floor,
+                "ceiling": scene_ceiling,
+                "state": _band_state(scenes, scene_floor, scene_ceiling),
+            },
+            {
+                "measure": "beats_per_scene",
+                "value": beats_per_scene,
+                "floor": beat_floor,
+                "ceiling": beat_ceiling,
+                "state": _band_state(beats_per_scene, beat_floor, beat_ceiling),
+            },
+            {
+                "measure": "events_per_beat",
+                "value": events_per_beat,
+                "floor": event_floor,
+                "ceiling": event_ceiling,
+                "state": _band_state(events_per_beat, event_floor, event_ceiling),
+            },
+        ]
     # Every event should become exactly one frame. Only measured once frames
     # exist — a run stopped before the frames phase is not drifting, it is
     # unfinished.

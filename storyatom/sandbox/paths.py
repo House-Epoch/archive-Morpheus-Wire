@@ -34,6 +34,7 @@ PHASE_DIRS = {
     "story": "agents/phase_02_story",
     "enrich": "agents/phase_03_enrich",
     "scenes": "agents/phase_04_scenes",
+    "cut": "agents/phase_04_cut",
     "beats": "agents/phase_05_beats",
     "frames": "agents/phase_06_frames",
 }
