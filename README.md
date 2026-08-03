@@ -48,8 +48,14 @@ a shape the pipeline imposes. So the shape itself is per-scope, declared as `Sco
 
 | Scope | Pipeline |
 |-------|----------|
-| full-feature / feature-length / short-film / comic | world → story → enrich → **scenes → beats** → frames → package |
+| full-feature / feature-length / short-film | world → story → enrich → **scenes → beats** → frames → package |
 | trailer | world → story → enrich → **cut** → frames → package |
+| comic | world → story → enrich → scenes → beats → **layout** → frames → package |
+
+The two per-scope pipelines solve opposite problems. A trailer needs the cascade **replaced**,
+because the cascade manufactures the chronology a trailer exists to break. A comic *is*
+chronological, so it keeps the cascade and needs a step **added** — the whole-issue view the
+cascade cannot produce.
 
 The `cut` phase (`agent_prompts/cut_agent.md`) sees the whole graph at once and chooses shots from
 anywhere in it, in any order. `storyatom/graph/cut.py` then projects the cut onto the scene/beat
@@ -83,6 +89,33 @@ vocabulary on it. So every shot names the key event it was drawn from in `source
 `forward_ratio ≥ 0.9` raises `cut_follows_chronology` and reads as scope drift; a hook drawn from
 the story's own opening raises `cut_hook_from_opening`. The judge reports both as
 `reorders_not_recounts` and `hook_not_from_opening` — real content checks rather than proxies.
+
+### Comic — the page is a physical object
+
+Beats are generated one scene per call, **in parallel**. For a comic that loses two things no
+prompt can give back, because each call is reasoning correctly in isolation:
+
+1. **Page rhythm.** Every call varies its panel count; they just agree by accident. A live run
+   produced sequences of `[3,3,3,3]`, `[4,4,4,4,4]`, `[5,5,5,5]` — the scope's own pacing rule
+   already calls that "a storyboard, not a comic", and each individual call still obeyed it.
+2. **Where the page lands.** The reader sees page 1 alone, then spreads `(2,3)`, `(4,5)`. A turn
+   happens only after a **recto**. So a reveal printed on a recto is seen beside its own setup and
+   withholds nothing, while the same reveal one page later is invisible until the reader commits.
+   Which side a page falls on depends on every page before it, across the whole issue.
+
+`RunPolicy.page_brief(index, total)` gives each beat call its estimated page range, the side its
+turn will land on, and the instruction that uniform pages are the *default* failure rather than a
+possible one. Then `layout` (`storyatom/graph/layout.py`, deterministic, no LLM) paginates the
+finished issue for real and stamps `beat.layout` — page, side, spread, panel count, whether the
+turn is protected. The frame phase reads it, so a panel is composed for the page it prints on
+rather than in the abstract.
+
+| Flag | Meaning |
+|------|---------|
+| `layout_flat_grid` | 3+ consecutive pages on the same panel count — measured across scene boundaries, because the reader does not see scene boundaries |
+| `layout_turn_spent_on_recto` | a sequence-ending page facing its own setup |
+| `layout_empty_page` | a page with no panels |
+| `layout_off_signature` | total pages outside the issue's page band |
 
 ## Run policy — freedom and scope drive the pipeline
 

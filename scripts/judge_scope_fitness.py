@@ -204,7 +204,76 @@ def judge_short_film(scenes, beats, frames, world, profile, scenes_doc) -> list[
     return checks
 
 
-JUDGES = {"trailer": judge_trailer, "short-film": judge_short_film}
+
+# --------------------------------------------------------------------------
+# What makes a comic a comic
+# --------------------------------------------------------------------------
+
+def judge_comic(scenes, beats, frames, world, profile, beats_doc) -> list[dict]:
+    """A comic is read as a physical object, so its form checks are physical.
+
+    Everything here needs the whole issue at once, which is why none of it can
+    be judged from inside a single sequence — and why the `layout` phase exists.
+    """
+    checks = []
+    layout = beats_doc.get("layout") or {}
+    flags = {f.get("code") for f in (beats_doc.get("layout_flags") or [])}
+    counts = (layout.get("panels_per_page") or {}).get("values") or []
+
+    # 1. Page rhythm — the failure the scope names for itself.
+    runs = layout.get("flat_runs") or []
+    if not counts:
+        checks.append(_check("page_rhythm_varies", WARN, "no layout recorded; run the layout phase"))
+    else:
+        worst = max((r["to_page"] - r["from_page"] + 1 for r in runs), default=0)
+        checks.append(_check(
+            "page_rhythm_varies",
+            PASS if not runs else (WARN if worst <= 4 else FAIL),
+            f"{len(runs)} run(s) of identical pages, longest {worst} pages"
+            if runs else f"no page repeats a neighbour's panel count across {len(counts)} pages",
+        ))
+
+    # 2. The turn — a reveal on a recto faces its own setup and withholds nothing.
+    turns, protected = layout.get("turns") or 0, layout.get("turns_protected") or 0
+    checks.append(_check(
+        "turns_land_after_the_fold",
+        PASS if turns and protected == turns else (WARN if protected else FAIL),
+        f"{protected}/{turns} sequence-ending pages land on a verso (protected by the page turn)",
+    ))
+
+    # 3. Panel range — a comic that never opens up and never crowds is a grid.
+    lo, hi = min(counts, default=0), max(counts, default=0)
+    checks.append(_check(
+        "uses_the_page_as_a_unit",
+        PASS if lo <= 2 and hi >= 6 else WARN,
+        f"panels per page range {lo}-{hi} (want a near-splash at one end and a dense page at the other)",
+    ))
+
+    # 4. Page count — a printed issue has an extent, it is not an outcome.
+    budget = layout.get("page_budget")
+    if budget:
+        checks.append(_check(
+            "issue_length",
+            FAIL if "layout_off_signature" in flags else PASS,
+            f"{layout.get('pages')} pages against a {budget[0]}-{budget[1]} page issue",
+        ))
+
+    # 5. Lettering — a comic without captions or thoughts is a screenplay in boxes.
+    styles = {
+        str(line.get("style") or "").strip().lower()
+        for b in beats
+        for line in (b.get("dialogue_block") or [])
+        if isinstance(line, dict)
+    } - {""}
+    checks.append(_check(
+        "lettering_styles_used",
+        PASS if len(styles) >= 3 else (WARN if styles else FAIL),
+        f"styles in use: {sorted(styles) or 'none'} (balloon/caption/thought/whisper/burst/off_panel)",
+    ))
+    return checks
+
+
+JUDGES = {"trailer": judge_trailer, "short-film": judge_short_film, "comic": judge_comic}
 
 
 def judge(project: Path) -> dict:
@@ -227,6 +296,8 @@ def judge(project: Path) -> dict:
         checks = judge_trailer(scenes, beats, frames, world, profile, scenes_doc)
     elif scope == "short-film":
         checks = judge_short_film(scenes, beats, frames, world, profile, scenes_doc)
+    elif scope == "comic":
+        checks = judge_comic(scenes, beats, frames, world, profile, beats_doc)
     else:
         # Distinguish "no judge for this form" from a genuine 0-of-0 result.
         checks = [

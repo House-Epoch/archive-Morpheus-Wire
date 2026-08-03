@@ -29,7 +29,17 @@ class PipelineOrchestrator:
 
     # Superset across every scope's phase_plan, in DAG order. `cut` is the
     # trailer's replacement for scenes+beats, so it sits where those would.
-    PHASE_ORDER = ("world", "story", "enrich", "scenes", "cut", "beats", "frames", "package")
+    PHASE_ORDER = (
+        "world",
+        "story",
+        "enrich",
+        "scenes",
+        "cut",
+        "beats",
+        "layout",
+        "frames",
+        "package",
+    )
 
     # Phase completion ceilings (tokens) — not scope soft-mass guides
     TOK_WORLD = 48_000
@@ -300,6 +310,8 @@ class PipelineOrchestrator:
                 await self.phase_cut(grid_text, images, freedom, scope)
             if "beats" in selected:
                 await self.phase_beats(grid_text, freedom, scope)
+            if "layout" in selected:
+                self.phase_layout()
             if "frames" in selected:
                 await self.phase_frames(grid_text, freedom, scope)
             if "package" in selected:
@@ -1008,6 +1020,87 @@ class PipelineOrchestrator:
         self.project.update_status(progress_pct=85)
         return {"scenes": scenes_doc, "beats": beats_doc, "remarks": remarks}
 
+    @staticmethod
+    def _page_position_block(beat: dict[str, Any], event: dict[str, Any]) -> str:
+        """Where this panel prints, for formats laid out on physical pages.
+
+        A panel is not composed in the abstract: the reader's eye enters a page
+        from the outer edge, a panel on the last tier of a page carries the turn,
+        and a panel that shares a spread with another is read beside it. The
+        `layout` phase decided all of this over the whole issue; without it here,
+        the frame agent would compose every panel as if it were alone.
+        """
+        layout = beat.get("layout")
+        if not isinstance(layout, dict) or not layout.get("page"):
+            return ""
+        events = [e for e in (beat.get("events") or []) if isinstance(e, dict)]
+        position = next(
+            (i + 1 for i, e in enumerate(events) if e.get("id") == event.get("id")), 0
+        )
+        panels = layout.get("panels") or len(events)
+        last = position and position == panels
+        lines = [
+            "## PAGE POSITION (binding — this panel prints on a physical page)",
+            f"- Page **{layout['page']}**, a **{layout.get('side')}**"
+            + (f", read as part of the spread {tuple(layout['spread'])}" if layout.get("spread") else ", read alone")
+            + ".",
+            f"- Panel **{position} of {panels}** on that page.",
+            "- The eye enters a recto from its left edge and a verso from the gutter; compose the "
+            "first panel so it catches the eye where the eye arrives.",
+        ]
+        if last and layout.get("carries_turn"):
+            lines.append(
+                "- This is the **last panel of a sequence-ending page**: it carries the page turn. "
+                + (
+                    "The turn is protected here — the reader cannot see this until they commit, so "
+                    "it can hold the reveal outright."
+                    if layout.get("turn_protected")
+                    else "The turn is spent here — this page faces its own setup, so the reader sees "
+                    "both at once. Compose it to raise a question rather than to answer one."
+                )
+            )
+        elif last:
+            lines.append("- This is the last panel on the page; it sets up the page break.")
+        return "\n".join(lines) + "\n\n"
+
+    def phase_layout(self) -> dict[str, Any]:
+        """Number the issue's pages before anything is drawn. No LLM.
+
+        A comic keeps the scene/beat cascade — it is chronological, so it does
+        not need the trailer's reordering break. What it needs is the one thing
+        a per-scene call cannot have: the whole issue at once. Pages arrive in
+        spreads, a turn happens only after a recto, and both facts are invisible
+        from inside a single sequence.
+
+        The result is stamped onto each beat as `layout`, so the frame phase
+        composes for the page side the panel will actually print on.
+        """
+        self.project.update_status(status="running", phase="layout", progress_pct=80)
+        scenes_doc = self.project.read_json(P.GRAPH_SCENES)
+        beats_doc = self.project.read_json(P.GRAPH_BEATS)
+        story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
+        policy = self.policy(story)
+
+        from storyatom.graph.layout import paginate
+
+        profile, flags = paginate(scenes_doc.get("scenes") or [], beats_doc, policy)
+        beats_doc["layout"] = profile
+        if flags:
+            beats_doc["layout_flags"] = flags
+        self.project.write_json(P.GRAPH_BEATS, beats_doc)
+        for flag in flags:
+            log.info("LAYOUT %s: %s", flag.get("code"), flag.get("message"))
+        log.info(
+            "LAYOUT pages=%s panels=%s turns_protected=%s/%s flat_runs=%s",
+            profile["pages"],
+            profile["panels"],
+            profile["turns_protected"],
+            profile["turns"],
+            len(profile["flat_runs"]),
+        )
+        self.project.update_status(progress_pct=84)
+        return {"layout": profile, "flags": flags}
+
     async def phase_beats(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
         self.project.update_status(status="running", phase="beats", progress_pct=72)
         world = self.project.read_json(P.GRAPH_WORLD)
@@ -1112,6 +1205,11 @@ class PipelineOrchestrator:
                         # every scene runs the same little arc and the whole thing
                         # comes out flat.
                         policy.position_brief(scene_index, len(scenes))
+                        # And for a format with physical pages, where in the
+                        # object this sequence lands — a reveal's protection
+                        # depends on the page side it prints on, which is not
+                        # visible from inside one scene.
+                        + policy.page_brief(scene_index, len(scenes))
                         + atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
                         + f"\n## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
                         f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice, 'assumptions': graph_assumptions}, ensure_ascii=False)}\n\n"
@@ -1382,6 +1480,7 @@ class PipelineOrchestrator:
                         if staging_options
                         else ""
                     )
+                    + self._page_position_block(beat, ev)
                     + f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
                 )
                 source_excerpt = self._source_excerpt_grid(ev)
@@ -1581,9 +1680,21 @@ class PipelineOrchestrator:
         graph["meta"]["scope_adherence"] = adherence
         graph["meta"]["continuity"] = continuity
         graph["meta"]["pacing"] = pacing
+        # Page layout is a property of formats with a physical extent, so it is
+        # only present when the scope ran the layout phase.
+        layout = beats_doc.get("layout")
+        if layout:
+            layout = dict(layout)
+            layout["flags"] = beats_doc.get("layout_flags") or []
+            graph["meta"]["layout"] = layout
         self.project.write_json(P.PROJECT_GRAPH, graph)
         self.project.write_json(P.STORY_ATOM, graph)
-        self.project.update_status(scope_adherence=adherence, continuity=continuity, pacing=pacing)
+        self.project.update_status(
+            scope_adherence=adherence,
+            continuity=continuity,
+            pacing=pacing,
+            layout=graph["meta"].get("layout"),
+        )
 
         report_lines = [
             f"# Story Atom Report — {self.project.project_id}",

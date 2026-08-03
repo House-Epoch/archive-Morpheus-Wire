@@ -163,6 +163,11 @@ class ScopePolicy:
     # "derive it from the scene x beat bands".
     shot_floor: int = 0
     shot_ceiling: int = 0
+    # Physical page count, for formats that have one. A comic issue is 22 pages
+    # because that is what gets printed and bound — the page count is a
+    # constraint of the object, not an outcome of how much story there was.
+    # Zero means the format has no physical extent.
+    page_count: int = 0
     # Role prompt overlays live in agent_prompts/scope/<key>/<role_file>.
     prompt_overlay_dir: str = ""
 
@@ -224,6 +229,19 @@ class RunPolicy:
         """
         floor = max(1, len(self.scope.act_shape))
         return floor, floor * 2
+
+    def page_band(self) -> tuple[int, int]:
+        """Pages the issue runs, for formats with a physical extent.
+
+        Freedom scales this, because a longer book is a real editorial choice —
+        but a comic is still printed in signatures, so the band stays tight
+        around the declared count rather than opening up.
+        """
+        count = self.scope.page_count
+        if not count:
+            return 0, 0
+        mid = max(1, int(round(count * self.freedom.density_multiplier)))
+        return max(1, int(round(mid * 0.8))), int(round(mid * 1.5))
 
     def shot_band(self) -> tuple[int, int]:
         """How many shots a cut carries — the authored density in `cut` mode."""
@@ -310,6 +328,49 @@ class RunPolicy:
             f"Do not run a self-contained arc inside this scene. Your beats are a segment of one "
             f"larger rhythm; a scene that starts slow and ends fast regardless of where it sits "
             f"flattens the piece, because every other scene is doing the same thing.\n"
+        )
+
+    def page_brief(self, index: int, total: int) -> str:
+        """Which physical pages this sequence will occupy, and what that costs.
+
+        Beats are generated one scene per call, in parallel, so a call knows it
+        is writing four pages but not that they are pages 17-20 — and it cannot
+        see that the previous call just wrote four nine-panel grids. Live output
+        shows exactly that: panel counts identical down a whole sequence, which
+        the scope's own pacing rule already names as its failure mode. A prompt
+        that says "vary panel count" cannot fix it, because each call *is*
+        varying, independently, and they agree by accident.
+
+        The pagination is an estimate — the real numbering happens in `layout`
+        once the pages exist. An estimate is enough: what a call needs is to
+        know roughly where it sits and which side its turn will fall on.
+        """
+        if not self.scope.page_count or total <= 0:
+            return ""
+        per_scene = max(1, self.beat_target())
+        first = index * per_scene + 1
+        last = first + per_scene - 1
+        side = "recto (right-hand)" if last % 2 else "verso (left-hand)"
+        protected = last % 2 == 0
+        return (
+            "## PAGES THIS SEQUENCE OCCUPIES (binding — the issue is a physical object)\n"
+            f"Sequence {index + 1} of {total}, roughly **pages {first}–{last}** of a "
+            f"{self.scope.page_count}-page issue.\n"
+            "- The reader sees page 1 alone, then spreads: (2,3), (4,5). A page turn happens only "
+            "after a **recto** (odd page), so a reveal on a recto is seen beside its own setup and "
+            "withholds nothing. A reveal on a **verso** (even page) cannot be seen until the reader "
+            "commits to the turn.\n"
+            f"- Your final page lands around page {last}, a {side} — "
+            + (
+                "the turn is protected there, so put your strongest reveal on it.\n"
+                if protected
+                else "the turn is *spent* there. Either give this sequence one more page or one "
+                "fewer so the reveal falls on a verso, or hold the reveal and end on a question.\n"
+            )
+            + "- **Vary panel count page to page.** Every other sequence is being written at the "
+            "same time by a call that cannot see yours, so uniform pages are the default failure. "
+            "No two consecutive pages carry the same number of panels; a page that matters gets "
+            "fewer and larger panels, a page that covers ground gets more.\n"
         )
 
     # ---- prompt surface ------------------------------------------------
@@ -611,6 +672,23 @@ SCOPES: dict[str, ScopePolicy] = {
             "Vary panels per page deliberately: a splash is one, a grid is nine. Pages of "
             "identical panel count read as a storyboard, not a comic."
         ),
+        # A comic is chronological, so it keeps the scene/beat cascade — it does
+        # not need the trailer's reordering break. What it needs is the step the
+        # cascade cannot supply: a whole-issue view. Pages arrive in spreads and
+        # a turn only happens after a recto, so whether a reveal is protected
+        # depends on which physical page it lands on, which no per-scene call
+        # can know. `layout` paginates the finished issue before frames draw it.
+        phase_plan=(
+            "world",
+            "story",
+            "enrich",
+            "scenes",
+            "beats",
+            "layout",
+            "frames",
+            "package",
+        ),
+        page_count=22,
     ),
     "trailer": ScopePolicy(
         key="trailer",
