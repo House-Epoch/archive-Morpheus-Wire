@@ -1181,6 +1181,34 @@ class EnsembleMediaRuntime:
         "body portrait head to feet standing in front of a gradient grey "
         "background."
     )
+    # ...but "keep the FULL graph-derived prompt underneath it" turned out to be
+    # the identity leak itself. When the uploaded photograph IS the identity,
+    # every graph-derived physical descriptor is a competing instruction: the
+    # editor model reads "hair style: loose and flowing", "eyes: bright amber",
+    # "build: lean and agile", "Species: Lyran (erect ears, golden manes...)" as
+    # edits to PERFORM, and the render comes back as a different person wearing
+    # the right clothes (observed on every cast in the 2026-08-03
+    # reference_build — all five had uploaded_base_identity set). So an upload
+    # ships wardrobe and age difference only; the pictured anatomy is copied,
+    # never re-described.
+    _USER_REFERENCE_IDENTITY_LOCK = (
+        "Identity lock: the uploaded image is the ONLY source of truth for how "
+        "this entity looks. Copy the face, head shape, hair (style, length, "
+        "colour, texture), fur, skin, eye colour, markings, species features, "
+        "build, and height exactly as pictured — do not restyle, idealise, "
+        "correct, or re-interpret any of them. No physical description is "
+        "supplied on purpose; nothing about this entity's body is open to "
+        "invention."
+    )
+    # Wardrobe fields are authored free text and routinely smuggle anatomy in
+    # ("headware: bare head with dark hair swept by wind"). The wardrobe line is
+    # the one thing an upload is allowed to change, so it still ships — with an
+    # explicit instruction to read it as garments only.
+    _USER_REFERENCE_WARDROBE_GUARD = (
+        "Wardrobe means garments only: ignore any hair, fur, face, body, or "
+        "expression wording that appears in the wardrobe list and keep those "
+        "traits as pictured."
+    )
     # Same contract for props, where "full body portrait" and "outfit" have no
     # meaning: preserve the pictured object, replace everything around it.
     _USER_REFERENCE_PROP_EDIT_PREAMBLE = (
@@ -1326,10 +1354,14 @@ class EnsembleMediaRuntime:
         * ``state`` — wardrobe/look variant img2img from the age plate.
 
         When ``user_reference`` is set the prompt is an edit of the operator's
-        uploaded image: the same graph-derived text, led by
-        ``_USER_REFERENCE_EDIT_PREAMBLE``.
+        uploaded image, and every graph-derived physical descriptor is dropped —
+        see ``_user_reference_cast_prompt``.
         """
         _, style = self._style()
+        if user_reference:
+            return self._user_reference_cast_prompt(
+                cast, state, kind=kind, age=age, style=style
+            )
         world = self._graph().world
         identity = _fields_line(dict(cast.genotype or {}))
         phenotype = _fields_line(dict(cast.phenotype or {}))
@@ -1338,11 +1370,6 @@ class EnsembleMediaRuntime:
         if species:
             subject = f"{subject}; species={species}".strip(" ;")
         species_line = self._species_anatomy_line(cast)
-
-        def _assembled(lines: list[str]) -> str:
-            if user_reference:
-                return "\n".join([self._USER_REFERENCE_EDIT_PREAMBLE, *lines])
-            return "\n".join(lines)
 
         if kind == "base":
             lines = [
@@ -1363,7 +1390,7 @@ class EnsembleMediaRuntime:
                 "Single subject, head-to-toe, front three-quarter view, soft even lighting. "
                 "Must read clearly at small sizes."
             )
-            return _assembled(lines)
+            return "\n".join(lines)
 
         if kind == "age":
             age_label = ""
@@ -1396,7 +1423,7 @@ class EnsembleMediaRuntime:
                 "Show age-appropriate stature, face, and hair for this period only. "
                 "Neutral pose, full body, front three-quarter view, plain background."
             )
-            return _assembled(lines)
+            return "\n".join(lines)
 
         # State build — wardrobe/look, conditioned on the age plate.
         wardrobe = _fields_line(dict(state.wardrobe)) if state is not None else ""
@@ -1430,7 +1457,78 @@ class EnsembleMediaRuntime:
             "Neutral pose, full body, front three-quarter view, flat even lighting, "
             "plain neutral background. Must read clearly at small sizes."
         )
-        return _assembled(lines)
+        return "\n".join(lines)
+
+    def _user_reference_cast_prompt(
+        self,
+        cast: Any,
+        state: Any = None,
+        *,
+        kind: str = "base",
+        age: Any = None,
+        style: str = "",
+    ) -> str:
+        """Cast prompt for an operator-uploaded identity: wardrobe + age only.
+
+        The uploaded photograph already answers every question the graph's
+        genotype/phenotype/species blocks answer, so repeating them here does
+        not reinforce the identity — it overwrites it. Nothing physical about
+        the subject is described: no hair, eyes, skin/fur, facial structure,
+        stature, build, species anatomy, or per-state appearance delta. What
+        ships is the edit instruction, the identity lock, the wardrobe the
+        state authors, and the age period the plate is for.
+        """
+        name = str(getattr(cast, "name", "") or getattr(cast, "cast_id", "") or "").strip()
+        lines = [self._USER_REFERENCE_EDIT_PREAMBLE]
+        if style:
+            lines.append(f"{style}")
+        if name:
+            lines.append(f"Subject: {name} — exactly as pictured in the uploaded image.")
+        lines.append(self._USER_REFERENCE_IDENTITY_LOCK)
+
+        # Age difference: the one physical change an upload may take, and only
+        # as an age shift of the person pictured — never as a re-description.
+        # The authored ``physiological`` fields are deliberately NOT sent; they
+        # restate hair/face/stature and are the drift this branch exists to
+        # remove.
+        age_label = ""
+        years = ""
+        if age is not None:
+            age_label = str(
+                getattr(age, "label", "")
+                or getattr(age, "source_age_id", "")
+                or getattr(age, "age_id", "")
+                or ""
+            ).strip()
+            years = str(getattr(age, "years", "") or "").strip()
+        if age_label or years:
+            descriptor = age_label + (f" ({years})" if years else "") if age_label else years
+            lines.append(
+                f"Age period: {descriptor}. Show the SAME individual at this age — "
+                "apply only the ageing or de-ageing this age period implies, and "
+                "change nothing else about them."
+            )
+
+        if kind == "base":
+            lines.append(
+                "No wardrobe change beyond safe neutral undergarments; keep the "
+                "person pictured."
+            )
+        else:
+            wardrobe = _fields_line(dict(getattr(state, "wardrobe", None) or {})) if state is not None else ""
+            if wardrobe:
+                label = str(
+                    getattr(state, "label", "") or getattr(state, "state_id", "") or ""
+                ).strip()
+                lines.append(f'Wardrobe state "{label}": {wardrobe}.')
+                lines.append(self._USER_REFERENCE_WARDROBE_GUARD)
+
+        lines.append(
+            "Full body, head to feet, neutral pose, front three-quarter view, flat "
+            "even lighting, plain gradient grey background. Must read clearly at "
+            "small sizes."
+        )
+        return "\n".join(lines)
 
     def _cast_has_user_base_reference(self, cast: Any) -> bool:
         """Whether the cast base is an operator-supplied identity lock."""

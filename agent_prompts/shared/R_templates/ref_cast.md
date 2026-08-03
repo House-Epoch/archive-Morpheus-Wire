@@ -16,10 +16,23 @@ Neutral pose, full body, plain background. Must read clearly at small sizes.
 
 ## user_uploaded_base (any entity, any render kind off an operator upload)
 An uploaded reference is the identity source of truth, so the render is an EDIT
-of that image rather than a fresh interpretation. Lead with the edit instruction
-and keep the FULL graph-derived prompt above underneath it — the graph data is
-not cut down:
+of that image rather than a fresh interpretation. Lead with the edit instruction:
 "Edit image: get a new image of this entity, maintain its identity but replace
 background, outfit, pose and camera angle to set to a full body portrait head to
 feet standing in front of a gradient grey background."
-[insert rest of usual prompt]
+
+For cast, the graph-derived PHYSICAL description is then dropped, not appended.
+The uploaded image already answers what the genotype / phenotype / species /
+appearance-delta blocks answer, and the editor model performs those descriptors
+as edits — the render comes back as a different person wearing the right
+clothes. So the body of an uploaded-cast prompt is:
+- the edit instruction, then the style token
+- "Subject: {cast.name} — exactly as pictured in the uploaded image."
+- the identity lock (face, head shape, hair, fur/skin, eye colour, markings,
+  species features, build, height are COPIED, never re-described)
+- the age period only, as an ageing/de-ageing of the person pictured — the
+  authored `physiological` fields for that age are NOT sent
+- the wardrobe state, plus "wardrobe means garments only" so hair/body wording
+  smuggled into a wardrobe field is ignored
+- framing/background
+Wardrobe and the age difference are the only things an upload may change.

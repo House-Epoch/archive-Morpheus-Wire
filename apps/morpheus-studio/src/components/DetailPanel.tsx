@@ -2022,40 +2022,26 @@ export function DetailPanel() {
       }
 
       case 'props': {
-        const propStateCards: Array<{
-          prop: typeof props[number];
-          variant: { tag: string; status: 'ready' | 'pending' | 'skipped'; imageUrl?: string | null; description?: string | null } | null;
-        }> = [];
-        props.forEach((prop) => {
-          propStateCards.push({ prop, variant: null });
-          // State cards stay visible during the reference-upload window so
-          // the user can drop a reference per prop state; anything left
-          // empty is auto-generated after the entity gate is approved.
-          (prop.stateVariants || []).forEach((variant) => {
-            if (!variant.tag || variant.tag === 'base') return;
-            propStateCards.push({
-              prop,
-              variant: {
-                tag: variant.tag,
-                status: variant.status,
-                imageUrl: variant.imageUrl,
-                description: variant.description,
-              },
-            });
-          });
-        });
-        const propLightboxItems: LightboxItem[] = propStateCards.map(({ prop, variant }) => ({
-          id: variant ? `${prop.id}:${variant.tag}` : prop.id,
-          name: variant ? `${prop.name} — ${variant.tag.replace(/_/g, ' ')}` : prop.name,
-          imageUrl: variant ? variant.imageUrl : prop.thumbnailUrl || prop.imageUrl,
-          subtitle: variant ? `Prop state · ${variant.tag.replace(/_/g, ' ')}` : 'Prop',
+        // ONE card per prop — never one per state. A prop is a single object
+        // whose states are variations of it, so the renderer produces exactly
+        // one artifact: the all-states grid covering the base state and every
+        // authored variant in one image (media_runtime._render_prop_state_grid).
+        // Every prop state stamps that SAME grid path, so the old per-state
+        // cards showed the identical picture N+1 times and offered N dead
+        // upload slots. Cast keeps per-state cards because cast states really
+        // are separate renders; props do not.
+        const propLightboxItems: LightboxItem[] = props.map((prop) => ({
+          id: prop.id,
+          name: prop.name,
+          imageUrl: prop.thumbnailUrl || prop.imageUrl,
+          subtitle: 'Prop',
         }));
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="entity-grid">
-              {propStateCards.length > 0 ? (
-                propStateCards.map(({ prop, variant }, index) =>
-                  renderEntityCard(prop, 'Prop', index, variant, propLightboxItems, index),
+              {props.length > 0 ? (
+                props.map((prop, index) =>
+                  renderEntityCard(prop, 'Prop', index, null, propLightboxItems, index),
                 )
               ) : (
                 <div style={{ 

@@ -465,31 +465,62 @@ def test_cast_prompt_uses_story_atom_custom_species_anatomy(tmp_path: Path) -> N
     assert "Species: Dragonkin (Winged shoulders and heatproof scales.). Honor" in prompt
 
 
-def test_user_reference_state_prompt_leads_with_edit_preamble_and_keeps_graph_data(
+def _uploaded_identity_cast(graph: NarrativeGraphV5):
+    """A cast whose graph text describes every trait an upload already fixes."""
+    cast = graph.cast[0]
+    return cast.model_copy(
+        update={
+            "genotype": {
+                "species": "Lyran",
+                "gender": "female",
+                "color": "eyes bright amber, hair dark, skin fur-covered",
+            },
+            "phenotype": {
+                "hair": "style: loose and flowing, length: shoulder-length",
+                "facial": "head_shape: heart-shaped with high cheekbones",
+                "stature": "height: 5'6\", build: lean and agile",
+            },
+        }
+    )
+
+
+def test_user_reference_state_prompt_ships_wardrobe_and_drops_physical_description(
     tmp_path: Path,
 ) -> None:
     pipeline = _built_pipeline(tmp_path)
     graph = NarrativeGraphV5.model_validate_json(
         pipeline.graph_path.read_text(encoding="utf-8")
     )
-    cast = graph.cast[0]
+    cast = _uploaded_identity_cast(graph)
+    graph = graph.model_copy(
+        update={
+            "cast": [cast, *graph.cast[1:]],
+            "world": graph.world.model_copy(
+                update={
+                    "species_records": [
+                        {
+                            "name": "Lyran",
+                            "anatomy": "Erect ears, golden manes, retractable claws.",
+                        }
+                    ]
+                }
+            ),
+        }
+    )
+    pipeline.graph = graph
     state = cast.states[0].model_copy(
         update={
             "state_id": "ceremony",
             "label": "Ceremony",
             "wardrobe": {"top": "black silk coat", "footwear": "silver boots"},
+            "appearance_delta": "hair cropped short, fresh scar across the cheek",
         }
     )
     runtime = _runtime(pipeline)
-    prompt = runtime._cast_prompt(
-        cast,
-        state,
-        kind="state",
-        user_reference=True,
-    )
+    prompt = runtime._cast_prompt(cast, state, kind="state", user_reference=True)
 
     # An uploaded reference makes the render an EDIT of that image: the edit
-    # instruction leads, and the usual graph-derived prompt follows it intact.
+    # instruction leads and the wardrobe still applies...
     assert prompt.startswith(
         "Edit image: get a new image of this entity, maintain its identity but "
         "replace background, outfit, pose and camera angle to set to a full "
@@ -498,12 +529,76 @@ def test_user_reference_state_prompt_leads_with_edit_preamble_and_keeps_graph_da
     )
     assert "black silk coat" in prompt
     assert "silver boots" in prompt
-    assert prompt.split("\n", 1)[1] == runtime._cast_prompt(
-        cast,
-        state,
-        kind="state",
-        user_reference=False,
+    assert "Identity lock: the uploaded image is the ONLY source of truth" in prompt
+
+    # ...but NO graph-derived physical description ships, because the editor
+    # model performs those descriptors as edits and returns a different person.
+    for leaked in (
+        "loose and flowing",
+        "shoulder-length",
+        "heart-shaped",
+        "high cheekbones",
+        "lean and agile",
+        "5'6",
+        "bright amber",
+        "fur-covered",
+        "Erect ears",
+        "Honor this anatomy",
+        "fresh scar across the cheek",
+    ):
+        assert leaked not in prompt, leaked
+
+
+def test_user_reference_prompt_keeps_the_age_difference_only(tmp_path: Path) -> None:
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
     )
+    cast = _uploaded_identity_cast(graph)
+    pipeline.graph = graph.model_copy(update={"cast": [cast, *graph.cast[1:]]})
+    age = SimpleNamespace(
+        age_id="age_college",
+        source_age_id="age_college",
+        label="College",
+        years="19",
+        physiological={"hair": "dyed platinum", "stature": "still growing"},
+    )
+    state = cast.states[0].model_copy(
+        update={"label": "Cheer", "wardrobe": {"top": "cheer uniform"}}
+    )
+
+    prompt = _runtime(pipeline)._cast_prompt(
+        cast, state, kind="state", age=age, user_reference=True
+    )
+
+    assert "Age period: College (19)." in prompt
+    assert "Show the SAME individual at this age" in prompt
+    assert "cheer uniform" in prompt
+    # The authored physiology for the age period is a re-description, not an
+    # age difference — it must not reach the provider.
+    assert "dyed platinum" not in prompt
+    assert "still growing" not in prompt
+
+
+def test_non_uploaded_cast_prompt_still_carries_full_graph_description(
+    tmp_path: Path,
+) -> None:
+    """The identity strip is upload-only; generated casts keep their prompt."""
+    pipeline = _built_pipeline(tmp_path)
+    graph = NarrativeGraphV5.model_validate_json(
+        pipeline.graph_path.read_text(encoding="utf-8")
+    )
+    cast = _uploaded_identity_cast(graph)
+    pipeline.graph = graph.model_copy(update={"cast": [cast, *graph.cast[1:]]})
+    state = cast.states[0].model_copy(
+        update={"label": "Ceremony", "wardrobe": {"top": "black silk coat"}}
+    )
+
+    prompt = _runtime(pipeline)._cast_prompt(cast, state, kind="state")
+
+    assert "loose and flowing" in prompt
+    assert "lean and agile" in prompt
+    assert not prompt.startswith("Edit image:")
 
 
 def test_a_prop_is_one_render_one_progress_unit_and_one_artifact(
