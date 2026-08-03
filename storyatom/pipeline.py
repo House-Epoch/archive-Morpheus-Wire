@@ -11,9 +11,11 @@ from typing import Any
 
 from storyatom.agents.base import AgentBase
 from storyatom.config import Config
+from storyatom.graph.atmosphere import atmosphere_prompt_block, world_atmosphere
 from storyatom.graph.coalesce import coalesce
 from storyatom.ingest.grid import SourceGrid
 from storyatom.ingest.multi import load_grid
+from storyatom.policy import RunPolicy, resolve_policy
 from storyatom.sandbox import paths as P
 from storyatom.sandbox.project import SandboxProject
 from storyatom.wiki.model import build_wiki_model
@@ -43,6 +45,10 @@ class PipelineOrchestrator:
         self.agents = AgentBase(config, project)
         self.sem = asyncio.Semaphore(config.max_concurrency)
         self.source_grid: SourceGrid | None = None
+        self._policy: RunPolicy | None = None
+        # World-level aesthetic register, kept hot so every downstream phase can
+        # inherit it. Previously the world dossier stopped travelling after enrich.
+        self._world_atmosphere: dict[str, Any] = {}
 
     def _status(self) -> dict[str, Any]:
         return self.project.read_json(P.STATUS)
@@ -61,37 +67,36 @@ class PipelineOrchestrator:
         except Exception:
             return 0
 
+    def policy(self, story: dict[str, Any] | None = None) -> RunPolicy:
+        """Resolve freedom + scope into the band and permissions for this run.
+
+        Cached per run because it is read on every agent call. `story` only
+        sharpens the scene floor once key events exist.
+        """
+        if self._policy is None or story is not None:
+            freedom, scope = self._freedom_scope()
+            self._policy = resolve_policy(
+                freedom,
+                scope,
+                line_count=self._line_count(),
+                key_event_count=len((story or {}).get("key_events") or []),
+            )
+        return self._policy
+
     def _scene_target(self, freedom: str, scope: str, story: dict[str, Any]) -> int:
-        """Minimum scenes before we stop continuation (outside optional scope soft mass)."""
-        lines = self._line_count()
-        key_events = len(story.get("key_events") or [])
-        base = max(key_events, max(1, lines // 50), 8)
-        scope_l = (scope or "").lower()
-        if "trailer" in scope_l:
-            base = max(4, min(base, 12))
-        elif "short" in scope_l:
-            base = max(8, min(base, 40))
-        elif "comic" in scope_l:
-            base = max(12, base)
-        else:
-            # full-feature / feature-length: push high coverage
-            base = max(base, 16 if lines >= 200 else 10)
-            if lines >= 1500:
-                base = max(base, 40)
-            if lines >= 4000:
-                base = max(base, 80)
-        free = (freedom or "").lower()
-        if free == "creative":
-            base = int(base * 1.25)
-        elif free == "strict":
-            base = max(key_events, max(1, lines // 80), 6)
-        return base
+        return self.policy(story).scene_target()
 
     def _beat_target(self, scene: dict[str, Any], freedom: str) -> int:
-        summary = scene.get("summary") or ""
-        floor = 5 if (freedom or "").lower() != "strict" else 3
-        by_len = max(floor, len(summary) // 120)
-        return min(max(by_len, floor), 40)
+        return self.policy().beat_target(scene.get("summary") or "")
+
+    def _atmosphere(self) -> dict[str, Any]:
+        """World aesthetic register, loaded from disk on a partial phase plan."""
+        if not self._world_atmosphere and self.project.exists(P.GRAPH_WORLD):
+            try:
+                self._world_atmosphere = world_atmosphere(self.project.read_json(P.GRAPH_WORLD))
+            except Exception:
+                self._world_atmosphere = {}
+        return self._world_atmosphere
 
     def _images(self, grid: SourceGrid) -> list[tuple[Path, str]]:
         out: list[tuple[Path, str]] = []
@@ -109,8 +114,15 @@ class PipelineOrchestrator:
             self.source_grid = load_grid(self.project)
         return self.source_grid
 
-    def _source_excerpt_grid(self, *nodes: Any, pad: int = 1) -> str:
-        """Resolve only coordinate excerpts present in the supplied DAG slice."""
+    def _source_excerpt_grid(self, *nodes: Any, pad: int | None = None) -> str:
+        """Resolve only coordinate excerpts present in the supplied DAG slice.
+
+        The window widens under STRICT freedom, where the source is law and the
+        agent needs to see around what it was pointed at, and closes under
+        CREATIVE, where the source is a seed.
+        """
+        if pad is None:
+            pad = self.policy().excerpt_pad()
         grid = self._grid()
         bounds: list[tuple[int, int]] = []
 
@@ -311,13 +323,20 @@ class PipelineOrchestrator:
             scope=scope,
             max_tokens=self.TOK_WORLD,
             images=images or None,
+            policy=self.policy(),
+            phase="world",
             phase_dir_rel=P.PHASE_DIRS["world"],
             schema_example="world_graph_example.json",
             extra_role_prompt=(
                 self.agents.read_prompt("world_schema_directive.md")
                 + "\n\n"
                 + self.agents.read_prompt("species_enum.md")
-                + "\n\nExhaust entities. Never omit a character presented or implied by source — name or assign names. "
+                + "\n\nATMOSPHERE BASELINE (mandatory): fill world.atmosphere with genre, tone, "
+                "register, palette, light_signature, sound_signature, weather_baseline, season, "
+                "and sensory_motifs. This is the register the whole piece is shot in and every "
+                "downstream phase inherits it. Keep it out of location view prose — views stay "
+                "neutral base state. "
+                "\n\nExhaust entities. Never omit a character presented or implied by source — name or assign names. "
                 "Main locations: multi-sentence grounding description + scale. "
                 "Interior/exterior boolean: yes → sub_locations with **name and id only** "
                 "(listing only a name and id); no → null. "
@@ -337,6 +356,7 @@ class PipelineOrchestrator:
 
         data = normalize_world_doc(data)
         data = self._harvest_excerpts(data)
+        self._world_atmosphere = world_atmosphere(data)
         self.agents.dump_phase("world", data, P.GRAPH_WORLD)
         self.project.update_status(progress_pct=22)
         return data
@@ -361,6 +381,8 @@ class PipelineOrchestrator:
             scope=scope,
             max_tokens=self.TOK_STORY,
             images=images or None,
+            policy=self.policy(),
+            phase="story",
             phase_dir_rel=P.PHASE_DIRS["story"],
             schema_example="story_graph_example.json",
             extra_role_prompt=(
@@ -415,6 +437,8 @@ class PipelineOrchestrator:
                     freedom=freedom,
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_CAST,
+                    policy=self.policy(),
+                    phase="enrich",
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/cast",
                     schema_example="cast_graph_example.json",
                     extra_role_prompt=(
@@ -490,6 +514,8 @@ class PipelineOrchestrator:
                     freedom=freedom,
                     scope=scope,
                     max_tokens=min(self.TOK_ENRICH_LOC, 6_000),
+                    policy=self.policy(),
+                    phase="enrich",
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                     schema_example="location_graph_example.json",
                     extra_role_prompt=(
@@ -636,7 +662,9 @@ class PipelineOrchestrator:
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_ENRICH_LOC,
-                        phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
+                        policy=self.policy(),
+                    phase="enrich",
+                    phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                         schema_example="location_graph_example.json",
                         extra_role_prompt=(
                             "FALLBACK full main_location. Return hierarchical geography:\n"
@@ -673,6 +701,8 @@ class PipelineOrchestrator:
                     freedom=freedom,
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_PROP,
+                    policy=self.policy(),
+                    phase="enrich",
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/props",
                     schema_example="prop_graph_example.json",
                     extra_role_prompt=(
@@ -715,9 +745,14 @@ class PipelineOrchestrator:
         entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         from storyatom.graph.normalize import normalize_scene_ids
 
-        target = self._scene_target(freedom, scope, story)
+        policy = self.policy(story)
+        target = policy.scene_target()
+        ceiling = policy.scene_ceiling()
+        from storyatom.graph.slice import thin_cast_states
+
         base_ctx = (
-            "## WORLD (ids are binding)\n"
+            atmosphere_prompt_block(world=self._atmosphere())
+            + "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
                     "cast_ids": [c.get("id") for c in (world.get("cast") or [])],
@@ -731,18 +766,24 @@ class PipelineOrchestrator:
             )[:100_000]
             + "\n## STORY\n"
             + json.dumps(story, ensure_ascii=False)[:80_000]
+            # Cast age/state ids, not just enrichment key names. Scenes are required
+            # to emit cast_age_state pointers, so they need the states to point at.
+            + "\n## CAST AGE / STATE POINTERS (binding — point at these, do not mint)\n"
+            + json.dumps(thin_cast_states(entities), ensure_ascii=False)[:40_000]
             + "\n## ENRICHMENT KEYS\n"
             + json.dumps(
                 {k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)},
                 ensure_ascii=False,
             )
-            + f"\n## DENSITY TARGET\nPrefer at least ~{target} scenes for this manuscript "
+            + f"\n## DENSITY BAND\nThis manuscript takes **{target}–{ceiling} scenes** "
             f"(line_count={self._line_count()}, freedom={freedom}, scope={scope}). "
-            "Over-segment rather than mega-summarize.\n"
+            "Segment to fill the band — neither mega-summarize below the floor nor run past "
+            "the ceiling, which would make this a different scope.\n"
         )
 
         collected: list[dict[str, Any]] = []
-        max_passes = 10
+        max_passes = policy.scene_passes()
+        pass_i = 0
         for pass_i in range(max_passes):
             prior = "\n".join(
                 f"- {s.get('id')} #{s.get('number')} {s.get('title')}" for s in collected
@@ -766,6 +807,8 @@ class PipelineOrchestrator:
                 scope=scope,
                 max_tokens=self.TOK_SCENE,
                 images=images or None if pass_i == 0 else None,
+                policy=self.policy(),
+                phase="scenes",
                 phase_dir_rel=P.PHASE_DIRS["scenes"],
                 schema_example="scene_graph_example.json",
                 extra_role_prompt=(
@@ -789,18 +832,31 @@ class PipelineOrchestrator:
             collected.extend(batch)
             has_more = bool(data.get("has_more"))
             log.info(
-                "SCENES pass=%s +%s total=%s has_more=%s target=%s",
-                pass_i, len(batch), len(collected), has_more, target,
+                "SCENES pass=%s +%s total=%s has_more=%s band=%s-%s",
+                pass_i, len(batch), len(collected), has_more, target, ceiling,
             )
+            # The scope ceiling is the first real upper bound in this loop. Without
+            # it, has_more kept a full-feature run going until the pass cap.
+            if len(collected) >= ceiling:
+                log.info("SCENES ceiling reached for scope=%s at %s", scope, len(collected))
+                break
             if not has_more and len(collected) >= target:
                 break
-            if not has_more and pass_i >= 2 and len(collected) >= max(8, target // 2):
+            if not has_more and pass_i >= 2 and len(collected) >= max(2, target // 2):
                 break
             if len(batch) < 2 and pass_i > 0:
                 break
 
+        if len(collected) > ceiling:
+            collected = collected[:ceiling]
         collected = normalize_scene_ids(collected)
-        out = {"scenes": collected, "assumptions": [], "target_scenes": target, "passes": pass_i + 1}
+        out = {
+            "scenes": collected,
+            "assumptions": [],
+            "target_scenes": target,
+            "scene_ceiling": ceiling,
+            "passes": pass_i + 1,
+        }
         out = self._harvest_excerpts(out)
         self.agents.dump_phase("scenes", out, P.GRAPH_SCENES)
         self.project.update_status(progress_pct=68)
@@ -816,11 +872,14 @@ class PipelineOrchestrator:
         # sub_location id/name scaffolds and assigns events to spaces blind.
         enrichments = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         by_scene: dict[str, Any] = {}
+        policy = self.policy(story)
+        beat_ceiling = policy.beat_ceiling()
+        event_floor, event_ceiling = policy.event_band()
         from storyatom.graph.normalize import normalize_beats_for_scene
 
         async def one_scene(sc: dict[str, Any]) -> None:
             sid = sc.get("id") or "scene_unknown"
-            target_beats = self._beat_target(sc, freedom)
+            target_beats = policy.beat_target(sc.get("summary") or "")
             scene_index = next((i for i, item in enumerate(scenes) if item.get("id") == sid), 0)
             entity_edges = sc.get("entities") or {}
             narrative_ids = set(sc.get("narrative_edges") or [])
@@ -847,11 +906,14 @@ class PipelineOrchestrator:
             from storyatom.graph.slice import thin_location_enrichments
 
             edged_locations = [x for x in loc_ids if isinstance(x, str)]
+            # Beats are required to pick the right cast_age_state and prop_state per
+            # beat, so they need the enriched states — not just the world nodes.
             participants = self._world_participants(
                 world,
                 cast_ids=cast_ids,
                 location_ids=edged_locations,
                 prop_ids=prop_ids,
+                enrichments=enrichments,
             )
             # Six directional views for the edged locations — the geography the
             # beat must stage in. Trimmed to identity + views to bound tokens.
@@ -861,7 +923,8 @@ class PipelineOrchestrator:
             ]
             async with self.sem:
                 committed: list[dict[str, Any]] = []
-                max_passes = 4
+                max_passes = policy.beat_passes()
+                pass_i = 0
                 for pass_i in range(max_passes):
                     extra = (
                         f"parent_scene_id MUST be {sid}. Expand ONLY this scene. "
@@ -869,8 +932,12 @@ class PipelineOrchestrator:
                         "entities.present must use cast_age_state + prop_state pointers "
                         "({cast_id,age_id,state_id} / {prop_id,state_id}) — never mix prop ids into cast slots. "
                         "Each event sets interior OR exterior → sub_location under main_location_id. "
-                        f"Target at least ~{target_beats} beats for this scene with dense events. "
-                        "Prefer over-segmentation of moments. "
+                        f"This scene takes {target_beats}-{beat_ceiling} beats, "
+                        f"{event_floor}-{event_ceiling} events each. Write to the band. "
+                        "ATMOSPHERE: set beat.atmosphere (light_state, weather, sound, mood_shift) "
+                        "only where this moment bends the scene's register — omit a field to inherit it. "
+                        "Declare state_changes[] when a cast member's wardrobe or condition changes "
+                        "mid-scene, otherwise the change is flagged as a continuity break downstream. "
                         "MANDATORY: fully block dialogue by speaker on every beat "
                         "(dialogue_block with order, speaker_id cast_*, cast_age_state, speaker_name, full line). "
                         "Do not summarize speech — quote/block every spoken line for the beat."
@@ -882,7 +949,8 @@ class PipelineOrchestrator:
                             f"Set has_more if still incomplete."
                         )
                     ctx = (
-                        f"## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
+                        atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
+                        + f"\n## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
                         f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice}, ensure_ascii=False)}\n\n"
                         f"## PARTICIPATING ENTITIES\n{json.dumps(participants, ensure_ascii=False)}\n\n"
                         + (
@@ -905,6 +973,8 @@ class PipelineOrchestrator:
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_BEAT,
+                        policy=self.policy(),
+                        phase="beats",
                         phase_dir_rel=P.PHASE_DIRS["beats"],
                         schema_example="beat_graph_example.json",
                         extra_role_prompt=extra,
@@ -923,13 +993,19 @@ class PipelineOrchestrator:
                     committed.extend(new_beats)
                     has_more = bool(data.get("has_more"))
                     log.info(
-                        "BEATS scene=%s pass=%s +%s total=%s target=%s has_more=%s",
-                        sid, pass_i, len(new_beats), len(committed), target_beats, has_more,
+                        "BEATS scene=%s pass=%s +%s total=%s band=%s-%s has_more=%s",
+                        sid, pass_i, len(new_beats), len(committed), target_beats, beat_ceiling, has_more,
                     )
+                    if len(committed) >= beat_ceiling:
+                        break
                     if not has_more and len(committed) >= target_beats:
                         break
-                    if not has_more and pass_i >= 1 and len(committed) >= max(3, target_beats // 2):
+                    if not has_more and pass_i >= 1 and len(committed) >= max(2, target_beats // 2):
                         break
+
+                # Scope ceiling is a real bound: past it the scene is a different medium.
+                if len(committed) > beat_ceiling:
+                    committed = committed[:beat_ceiling]
 
                 # re-normalize whole scene once for clean sequential ids
                 final_remarks: list = []
@@ -1091,7 +1167,8 @@ class PipelineOrchestrator:
                     cast_ids=cast_ids or None,
                 )
                 ctx = (
-                    f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
+                    atmosphere_prompt_block(world=self._atmosphere(), scene=scene, beat=beat)
+                    + f"\n## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
                     f"## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n\n"
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
                     f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
@@ -1118,7 +1195,9 @@ class PipelineOrchestrator:
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_FRAME,
-                        phase_dir_rel=P.PHASE_DIRS["frames"],
+                        policy=self.policy(),
+                            phase="frames",
+                            phase_dir_rel=P.PHASE_DIRS["frames"],
                         schema_example="frames_graph_example.json",
                         extra_role_prompt=(
                             f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
@@ -1133,6 +1212,9 @@ class PipelineOrchestrator:
                                 "position.facing one of northwest|north|northeast|southeast|south|southwest, "
                                 "and position.pose as a fallback. "
                             )
+                            + "Do NOT author atmosphere: time_of_day, weather, light and palette are "
+                            "resolved by the pipeline from the beat/scene/world cascade supplied above. "
+                            "Describe the supplied register in the shot prose; never contradict it. "
                             + "camera.facing_direction MUST be one of the six — the pipeline edges it "
                             "to camera_facing_direction selecting the assigned sub_location's matching "
                             "*_view field (description from location enrich). "
@@ -1185,6 +1267,17 @@ class PipelineOrchestrator:
                     event_id=eid,
                     location_enrichment=loc_enrich if isinstance(loc_enrich, dict) else None,
                 )
+                # Atmosphere is inherited the same way camera facing is: resolved from
+                # the graph, not re-decided per shot. That is what keeps a scene's
+                # light, weather and time of day agreeing across its cuts.
+                from storyatom.graph.atmosphere import resolve_frame_atmosphere
+
+                data = resolve_frame_atmosphere(
+                    data,
+                    beat=beat,
+                    scene=scene,
+                    world=self._atmosphere(),
+                )
                 if remarks:
                     data["normalize_remarks"] = remarks
                 safe = eid.replace("/", "_").replace("\\", "_")
@@ -1201,28 +1294,41 @@ class PipelineOrchestrator:
             elif isinstance(r, Exception):
                 log.warning("Frame gather error: %s", r)
 
-        # 180-degree axis is only checkable once a beat's frames exist in order,
-        # so it runs here rather than inside the per-event resolve.
+        # Both continuity sweeps need frames in order, so they run here rather than
+        # inside the per-event resolve. Geometry checks per beat; the pictorial
+        # checks (appearance, props, atmosphere) run per scene, which is the window
+        # over which a look is expected to hold.
+        from storyatom.graph.continuity import visual_continuity_flags
         from storyatom.graph.staging import axis_flags
 
         frames.sort(key=lambda f: (str(f.get("parent_scene_id")), str(f.get("parent_beat_id")), str(f.get("event_id"))))
-        axis_by_event: dict[str, list[dict[str, Any]]] = {}
+        flags_by_event: dict[str, list[dict[str, Any]]] = {}
         by_beat: dict[str, list[dict[str, Any]]] = {}
+        beats_by_id: dict[str, dict[str, Any]] = {}
+        for scene_beats in by_scene.values():
+            for beat in scene_beats.get("beats") or []:
+                if isinstance(beat, dict) and beat.get("id"):
+                    beats_by_id[str(beat["id"])] = beat
         for frame in frames:
             by_beat.setdefault(str(frame.get("parent_beat_id")), []).append(frame)
         for beat_frames in by_beat.values():
             for flag in axis_flags(beat_frames):
                 if flag.get("path"):
-                    axis_by_event.setdefault(str(flag["path"]), []).append(flag)
+                    flags_by_event.setdefault(str(flag["path"]), []).append(flag)
+        for event_id, visual_flags in visual_continuity_flags(
+            frames, beats_by_id=beats_by_id, enrichments=enrichments
+        ).items():
+            flags_by_event.setdefault(event_id, []).extend(visual_flags)
+
         for frame in frames:
-            flags = axis_by_event.get(str(frame.get("event_id")))
+            flags = flags_by_event.get(str(frame.get("event_id")))
             if flags:
                 frame["continuity_flags"] = list(frame.get("continuity_flags") or []) + flags
                 safe = str(frame.get("event_id") or "").replace("/", "_").replace("\\", "_")
                 self.project.write_json(f"{P.PHASE_DIRS['frames']}/by_event/{safe}.json", frame)
-        axis_total = sum(len(v) for v in axis_by_event.values())
-        if axis_total:
-            log.info("FRAMES axis continuity flags: %s across %s frames", axis_total, len(axis_by_event))
+        flag_total = sum(len(v) for v in flags_by_event.values())
+        if flag_total:
+            log.info("FRAMES continuity flags: %s across %s frames", flag_total, len(flags_by_event))
 
         out = {"frames": frames}
         self.project.write_json(P.GRAPH_FRAMES, out)
@@ -1244,6 +1350,29 @@ class PipelineOrchestrator:
         from storyatom.usage.calculator import format_usage_summary
 
         stats = graph.get("stats") or {}
+
+        # Scope stops being a claim and becomes a measurement.
+        from storyatom.graph.adherence import (
+            continuity_summary,
+            format_adherence_lines,
+            scope_adherence,
+        )
+
+        story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
+        policy = self.policy(story)
+        adherence = scope_adherence(graph, policy)
+        raw_frames = (
+            self.project.read_json(P.GRAPH_FRAMES).get("frames") or []
+            if self.project.exists(P.GRAPH_FRAMES)
+            else []
+        )
+        continuity = continuity_summary(raw_frames)
+        graph["meta"]["scope_adherence"] = adherence
+        graph["meta"]["continuity"] = continuity
+        self.project.write_json(P.PROJECT_GRAPH, graph)
+        self.project.write_json(P.STORY_ATOM, graph)
+        self.project.update_status(scope_adherence=adherence, continuity=continuity)
+
         report_lines = [
             f"# Story Atom Report — {self.project.project_id}",
             "",
@@ -1254,6 +1383,8 @@ class PipelineOrchestrator:
             f"- Stats: {json.dumps(stats)}",
             "",
             "Packaging is deterministic from phase artifacts; wiki uses no LLM.",
+            "",
+            *format_adherence_lines(adherence, continuity),
             "",
             *format_usage_summary(usage_report),
         ]

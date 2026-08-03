@@ -3,39 +3,112 @@
   "$id": "https://storyatom.local/schemas/world.schema.json",
   "title": "Story Atom World Phase Output",
   "type": "object",
-  "required": ["world", "cast", "locations", "props"],
+  "required": [
+    "world",
+    "cast",
+    "locations",
+    "props"
+  ],
   "properties": {
     "world": {
       "type": "object",
-      "required": ["era", "advancements", "species"],
+      "required": [
+        "era",
+        "advancements",
+        "species"
+      ],
       "properties": {
-        "era": { "type": "string", "minLength": 1 },
-        "advancements": { "type": "string", "minLength": 1 },
+        "era": {
+          "type": "string",
+          "minLength": 1
+        },
+        "advancements": {
+          "type": "string",
+          "minLength": 1
+        },
         "principles": {
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["tag", "description"],
+            "required": [
+              "tag",
+              "description"
+            ],
             "properties": {
-              "tag": { "type": "string" },
-              "description": { "type": "string" }
+              "tag": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
             }
           }
         },
         "species": {
           "type": "object",
           "properties": {
-            "enum": { "type": "array", "items": { "type": "string" } },
+            "enum": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "custom": {
               "type": "array",
               "items": {
                 "type": "object",
-                "required": ["name", "description", "anatomy"],
+                "required": [
+                  "name",
+                  "description",
+                  "anatomy"
+                ],
                 "properties": {
-                  "name": { "type": "string" },
-                  "description": { "type": "string" },
-                  "anatomy": { "type": "string" }
+                  "name": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": "string"
+                  },
+                  "anatomy": {
+                    "type": "string"
+                  }
                 }
+              }
+            }
+          }
+        },
+        "atmosphere": {
+          "type": "object",
+          "description": "Aesthetic register the whole piece is shot in. Inherited by scenes, beats and frames. Never written into location descriptions or directional views, which stay neutral base state.",
+          "properties": {
+            "genre": {
+              "type": "string"
+            },
+            "tone": {
+              "type": "string"
+            },
+            "register": {
+              "type": "string"
+            },
+            "palette": {
+              "type": "string"
+            },
+            "light_signature": {
+              "type": "string"
+            },
+            "sound_signature": {
+              "type": "string"
+            },
+            "weather_baseline": {
+              "type": "string"
+            },
+            "season": {
+              "type": "string"
+            },
+            "sensory_motifs": {
+              "type": "array",
+              "items": {
+                "type": "string"
               }
             }
           }
@@ -46,23 +119,42 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "name", "description"],
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^loc_" },
-          "name": { "type": "string" },
-          "description": { "type": "string" },
+          "id": {
+            "type": "string",
+            "pattern": "^loc_"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
           "interior": {
             "description": "Phase 1: null/false when no interior; else {sub_locations:[{id,name}]} scaffolds only (views filled in Phase 3)",
             "oneOf": [
-              { "type": "null" },
-              { "type": "boolean" },
-              { "type": "string" },
+              {
+                "type": "null"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
               {
                 "type": "object",
                 "properties": {
                   "sub_locations": {
                     "type": "array",
-                    "items": { "$ref": "#/$defs/sub_location_scaffold" }
+                    "items": {
+                      "$ref": "#/$defs/sub_location_scaffold"
+                    }
                   }
                 }
               }
@@ -71,15 +163,23 @@
           "exterior": {
             "description": "Phase 1: null/false when no exterior; else {sub_locations:[{id,name}]} scaffolds only",
             "oneOf": [
-              { "type": "null" },
-              { "type": "boolean" },
-              { "type": "string" },
+              {
+                "type": "null"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
               {
                 "type": "object",
                 "properties": {
                   "sub_locations": {
                     "type": "array",
-                    "items": { "$ref": "#/$defs/sub_location_scaffold" }
+                    "items": {
+                      "$ref": "#/$defs/sub_location_scaffold"
+                    }
                   }
                 }
               }
@@ -89,24 +189,44 @@
             "type": "object",
             "properties": {
               "enum": {
-                "type": ["string", "null"],
-                "enum": ["world", "galaxy", "country", "building", "home", "city", "region", null]
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "world",
+                  "galaxy",
+                  "country",
+                  "building",
+                  "home",
+                  "city",
+                  "region",
+                  null
+                ]
               },
               "custom": {
                 "oneOf": [
-                  { "type": "null" },
+                  {
+                    "type": "null"
+                  },
                   {
                     "type": "object",
                     "properties": {
-                      "name": { "type": "string" },
-                      "description": { "type": "string" }
+                      "name": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      }
                     }
                   }
                 ]
               }
             }
           },
-          "source_excerpt": { "$ref": "#/$defs/excerpt" }
+          "source_excerpt": {
+            "$ref": "#/$defs/excerpt"
+          }
         }
       }
     },
@@ -114,22 +234,48 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "name", "description"],
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^fac_" },
-          "name": { "type": "string" },
-          "description": { "type": "string" },
-          "logo": { "type": ["string", "null"] },
+          "id": {
+            "type": "string",
+            "pattern": "^fac_"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "attire": {
             "oneOf": [
-              { "type": "null" },
+              {
+                "type": "null"
+              },
               {
                 "type": "object",
                 "properties": {
-                  "headware": { "type": "string" },
-                  "top": { "type": "string" },
-                  "bottoms": { "type": "string" },
-                  "footware": { "type": "string" }
+                  "headware": {
+                    "type": "string"
+                  },
+                  "top": {
+                    "type": "string"
+                  },
+                  "bottoms": {
+                    "type": "string"
+                  },
+                  "footware": {
+                    "type": "string"
+                  }
                 }
               }
             ]
@@ -141,26 +287,60 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "name", "genotype", "ages"],
+        "required": [
+          "id",
+          "name",
+          "genotype",
+          "ages"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^cast_" },
-          "name": { "type": "string" },
+          "id": {
+            "type": "string",
+            "pattern": "^cast_"
+          },
+          "name": {
+            "type": "string"
+          },
           "genotype": {
             "type": "object",
             "properties": {
-              "gender": { "type": "string", "enum": ["male", "female", "non_binary"] },
+              "gender": {
+                "type": "string",
+                "enum": [
+                  "male",
+                  "female",
+                  "non_binary"
+                ]
+              },
               "color": {
                 "type": "object",
                 "properties": {
-                  "eyes": { "type": "string" },
-                  "hair": { "type": "string" },
-                  "skin": { "type": "string" }
+                  "eyes": {
+                    "type": "string"
+                  },
+                  "hair": {
+                    "type": "string"
+                  },
+                  "skin": {
+                    "type": "string"
+                  }
                 }
               },
-              "eyes": { "type": "string", "description": "Legacy flat alias; prefer color.eyes" },
-              "hair": { "type": "string", "description": "Legacy flat alias; prefer color.hair" },
-              "skin": { "type": "string", "description": "Legacy flat alias; prefer color.skin" },
-              "species": { "type": "string" }
+              "eyes": {
+                "type": "string",
+                "description": "Legacy flat alias; prefer color.eyes"
+              },
+              "hair": {
+                "type": "string",
+                "description": "Legacy flat alias; prefer color.hair"
+              },
+              "skin": {
+                "type": "string",
+                "description": "Legacy flat alias; prefer color.skin"
+              },
+              "species": {
+                "type": "string"
+              }
             }
           },
           "ages": {
@@ -168,12 +348,27 @@
             "minItems": 1,
             "items": {
               "type": "object",
-              "required": ["id", "label"],
+              "required": [
+                "id",
+                "label"
+              ],
               "properties": {
-                "id": { "type": "string" },
-                "label": { "type": "string" },
-                "years": { "type": ["integer", "number", "null"] },
-                "approx": { "type": "string" }
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "years": {
+                  "type": [
+                    "integer",
+                    "number",
+                    "null"
+                  ]
+                },
+                "approx": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -182,13 +377,27 @@
             "items": {
               "type": "object",
               "properties": {
-                "entity_id": { "type": "string" },
-                "entity_type": { "type": "string", "enum": ["cast", "prop", "location", "faction"] },
-                "description": { "type": "string" }
+                "entity_id": {
+                  "type": "string"
+                },
+                "entity_type": {
+                  "type": "string",
+                  "enum": [
+                    "cast",
+                    "prop",
+                    "location",
+                    "faction"
+                  ]
+                },
+                "description": {
+                  "type": "string"
+                }
               }
             }
           },
-          "source_excerpt": { "$ref": "#/$defs/excerpt" }
+          "source_excerpt": {
+            "$ref": "#/$defs/excerpt"
+          }
         }
       }
     },
@@ -196,12 +405,24 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "name"],
+        "required": [
+          "id",
+          "name"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^prop_" },
-          "name": { "type": "string" },
-          "function": { "type": "string" },
-          "operation": { "type": "string" },
+          "id": {
+            "type": "string",
+            "pattern": "^prop_"
+          },
+          "name": {
+            "type": "string"
+          },
+          "function": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "string"
+          },
           "appearance": {
             "type": "object",
             "properties": {
@@ -210,36 +431,74 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "id": { "type": "string" },
-                    "label": { "type": "string" },
-                    "appearance": { "type": "string" },
-                    "operation": { "type": "string" },
-                    "function": { "type": "string" }
+                    "id": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "appearance": {
+                      "type": "string"
+                    },
+                    "operation": {
+                      "type": "string"
+                    },
+                    "function": {
+                      "type": "string"
+                    }
                   }
                 }
               }
             }
           },
-          "source_excerpt": { "$ref": "#/$defs/excerpt" }
+          "source_excerpt": {
+            "$ref": "#/$defs/excerpt"
+          }
         }
       }
     },
-    "assumptions": { "type": "array", "items": { "type": "string" } }
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
   },
   "$defs": {
     "excerpt": {
       "type": "object",
       "properties": {
-        "in": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 },
-        "out": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+        "in": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "out": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
       }
     },
     "sub_location_scaffold": {
       "type": "object",
-      "required": ["id", "name"],
+      "required": [
+        "id",
+        "name"
+      ],
       "properties": {
-        "id": { "type": "string" },
-        "name": { "type": "string" }
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
       },
       "description": "Phase 1 scaffold only — directional views are filled by Phase 3 Location enrich"
     }

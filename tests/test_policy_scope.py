@@ -1,0 +1,175 @@
+"""Creative freedom and scope must change pipeline behaviour, not just prose."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from storyatom.agents.base import AgentBase
+from storyatom.config import Config
+from storyatom.graph.adherence import scope_adherence
+from storyatom.policy import SCOPE_KEYS, resolve_policy
+from storyatom.sandbox.project import SandboxProject
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _config(root: Path, freedom: str = "balanced", scope: str = "full-feature") -> Config:
+    return Config(
+        xai_api_key="test",
+        xai_base_url="https://example.invalid/v1",
+        xai_model="grok-latest",
+        xai_service_tier="standard",
+        deepseek_api="test",
+        deepseek_base_url="https://example.invalid/v1",
+        deepseek_model="deepseek-v4-flash",
+        host="127.0.0.1",
+        port=8787,
+        sandbox_root=root / "sandboxes",
+        creative_freedom=freedom,
+        scope=scope,
+        max_concurrency=2,
+        max_upload_mb=25,
+        prompts_dir=ROOT / "agent_prompts",
+        workspace_root=ROOT,
+    )
+
+
+class FreedomAffectsBehaviourTests(unittest.TestCase):
+    def test_temperature_rises_with_freedom(self) -> None:
+        temps = [resolve_policy(f, "full-feature").temperature_for("story") for f in ("strict", "balanced", "creative")]
+        self.assertEqual(temps, sorted(temps))
+        self.assertLess(temps[0], temps[-1], "strict and creative must not sample identically")
+
+    def test_structural_phases_run_cooler_than_narrative_phases(self) -> None:
+        for freedom in ("strict", "balanced", "creative"):
+            policy = resolve_policy(freedom, "full-feature")
+            self.assertLess(
+                policy.temperature_for("frames"),
+                policy.temperature_for("scenes"),
+                msg=freedom,
+            )
+
+    def test_freedom_scales_density_band(self) -> None:
+        strict = resolve_policy("strict", "short-film", line_count=400)
+        creative = resolve_policy("creative", "short-film", line_count=400)
+        self.assertLess(strict.scene_target(), creative.scene_target())
+        self.assertLess(strict.beat_ceiling(), creative.beat_ceiling())
+
+    def test_strict_widens_the_source_window_creative_narrows_it(self) -> None:
+        self.assertGreater(
+            resolve_policy("strict", "full-feature").excerpt_pad(),
+            resolve_policy("creative", "full-feature").excerpt_pad(),
+        )
+
+    def test_invention_permissions_differ(self) -> None:
+        self.assertFalse(resolve_policy("strict", "full-feature").freedom.may_invent_entities)
+        self.assertTrue(resolve_policy("creative", "full-feature").freedom.may_invent_entities)
+
+    def test_unknown_freedom_falls_back_to_balanced(self) -> None:
+        self.assertEqual(resolve_policy("wild", "full-feature").freedom.key, "balanced")
+
+
+class ScopeBindsStructureTests(unittest.TestCase):
+    def test_every_scope_has_a_real_ceiling(self) -> None:
+        for scope in SCOPE_KEYS:
+            policy = resolve_policy("balanced", scope, line_count=5000)
+            self.assertGreaterEqual(policy.scene_ceiling(), policy.scene_target(), msg=scope)
+            self.assertLess(policy.scene_ceiling(), 10_000, msg=scope)
+
+    def test_ceiling_holds_even_on_a_huge_source(self) -> None:
+        # A trailer stays a trailer no matter how long the manuscript is.
+        policy = resolve_policy("creative", "trailer", line_count=100_000, key_event_count=500)
+        self.assertLessEqual(policy.scene_target(), policy.scene_ceiling())
+        self.assertLessEqual(policy.scene_ceiling(), 20)
+
+    def test_scopes_are_actually_distinct(self) -> None:
+        bands = {
+            scope: (
+                resolve_policy("balanced", scope, line_count=1000).scene_ceiling(),
+                resolve_policy("balanced", scope).beat_ceiling(),
+            )
+            for scope in SCOPE_KEYS
+        }
+        self.assertEqual(len(set(bands.values())), len(bands), f"scopes collapse together: {bands}")
+
+    def test_trailer_is_the_tightest_scope(self) -> None:
+        trailer = resolve_policy("balanced", "trailer", line_count=2000)
+        feature = resolve_policy("balanced", "full-feature", line_count=2000)
+        self.assertLess(trailer.scene_ceiling(), feature.scene_ceiling())
+
+    def test_scope_prompts_no_longer_quote_token_budgets(self) -> None:
+        # Token counts are not a decision an agent can make mid-scene, and
+        # nothing ever measured them.
+        for scope in SCOPE_KEYS:
+            body = (ROOT / "agent_prompts" / "scope" / f"{scope}.md").read_text(encoding="utf-8")
+            for banned in ("50k", "100k", "300k", "500k", "token mindset", "token mass"):
+                self.assertNotIn(banned, body, msg=f"{scope} still quotes a token budget: {banned}")
+
+
+class ScopeOverlayTests(unittest.TestCase):
+    def _agents(self, root: Path) -> AgentBase:
+        project = SandboxProject.create(root / "sandboxes", "overlay", project_id="overlay")
+        return AgentBase(_config(root), project)
+
+    def test_scope_overlay_extends_the_base_role_prompt(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            agents = self._agents(Path(td))
+            base = agents.read_prompt("beat_agent.md")
+            comic = agents.read_role_prompt("beat_agent.md", "comic")
+            trailer = agents.read_role_prompt("beat_agent.md", "trailer")
+            self.assertTrue(comic.startswith(base))
+            self.assertIn("a beat is a PAGE", comic)
+            self.assertIn("a beat is a CUT", trailer)
+            self.assertNotEqual(comic, trailer)
+
+    def test_scope_without_an_overlay_gets_the_base_prompt_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            agents = self._agents(Path(td))
+            self.assertEqual(
+                agents.read_role_prompt("beat_agent.md", "full-feature"),
+                agents.read_prompt("beat_agent.md"),
+            )
+
+    def test_resolved_band_reaches_the_system_prompt(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            agents = self._agents(Path(td))
+            policy = resolve_policy("creative", "trailer", line_count=800)
+            system = agents.build_system("ROLE", "creative", "trailer", policy)
+            self.assertIn("RESOLVED RUN POLICY", system)
+            self.assertIn("ATMOSPHERE CONTRACT", system)
+            self.assertIn(
+                f"**{policy.scene_target()}–{policy.scene_ceiling()}**",
+                system,
+                "the agent must see the numbers it is held to",
+            )
+
+    def test_system_prompt_still_carries_the_input_contract(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            agents = self._agents(Path(td))
+            system = agents.build_system("ROLE", "strict", "short-film")
+            for label in ("DIRECT TARGET", "ANCESTORS", "PARTICIPATING ENTITIES", "ADJACENT CONTINUITY"):
+                self.assertIn(label, system)
+
+
+class AdherenceTests(unittest.TestCase):
+    def test_under_band_run_reports_drift(self) -> None:
+        policy = resolve_policy("balanced", "short-film", line_count=400)
+        graph = {"stats": {"scenes": 1, "beats": 1, "events": 1, "frames": 1}}
+        report = scope_adherence(graph, policy)
+        self.assertFalse(report["in_scope"])
+        self.assertTrue(any("scenes" in d for d in report["drift"]))
+
+    def test_in_band_run_reports_clean(self) -> None:
+        policy = resolve_policy("balanced", "short-film", line_count=400)
+        scenes = policy.scene_target()
+        beats = scenes * policy.beat_target()
+        events = beats * policy.event_band()[0]
+        graph = {"stats": {"scenes": scenes, "beats": beats, "events": events, "frames": events}}
+        report = scope_adherence(graph, policy)
+        self.assertTrue(report["in_scope"], report["drift"])
+
+
+if __name__ == "__main__":
+    unittest.main()

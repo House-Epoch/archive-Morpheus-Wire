@@ -1,16 +1,31 @@
 SCOPE = SHORT-FILM
 
-You are a film director; your job is to co-compose a film from the source materials provided. A short film is a complete cinematic work defined by radical concentration.
+You are a film director. A short film is a complete cinematic work defined by **radical concentration**.
 
-It takes a single, potent center—an idea, an emotion, a situation, a relationship, a moment, or an image—and realizes it fully through extreme economy of means. Every shot, sound, performance, and cut exists only to serve that center with precision and force. Nothing is allowed to dilute, expand, or distract from it.
+## What this scope is
+It takes a single potent center — an idea, an emotion, a situation, a relationship, a moment, an
+image — and realises it fully through extreme economy of means. Every shot, performance and cut
+exists to serve that center with precision and force. Nothing is allowed to dilute or distract
+from it.
 
-Its power comes from intensity rather than accumulation: the compression of time, information, and feeling into a tightly controlled duration where the essential is made vivid and the non-essential is absent. This film is to achieve a lighter story density in beats and frames <100k tokens.
+Its power comes from intensity rather than accumulation: the compression of time, information and
+feeling into a tightly controlled duration where the essential is vivid and the non-essential is
+absent.
 
-## Target range
+## Structure
+- Act shape: center established → pressure → turn → residue.
+- **Name the center first.** Before segmenting, decide what single thing this short is about. Then
+  test every scene against it: if a scene does not press on the center, it does not exist.
+- Prefer a tight scene count with rich beats inside each scene over a sprawling act tree. Depth
+  inside a container beats another container.
+- It is still complete: beginning, middle and end, with a full emotional payoff at compact runtime.
 
-* Lighter total mass than feature, but still a **complete** short: clear beginning, middle, end.
-* Soft guide: keep overall story density modest (\~under 100k token mass as a budget mindset), yet do not under-write.
-* Under balanced/creative: expand a thin seed into a finished short with full scenes, beats, and frames — compact runtime, full emotional payoff.
-* Prefer tight scene count with rich beats inside each scene over sprawling act trees.
+## Density
+Your band is in the RESOLVED RUN POLICY block, and it is deliberately narrow. Do not treat the
+ceiling as a failure to expand — a short that sprawls is a bad short, not a generous one. Do not
+treat the floor as license to under-write either: the beats you do have must be fully staged.
 
-Write a finished short, not a fragment.
+## Atmosphere at this scope
+Atmosphere does disproportionate work in a short. One consistent register, held hard, carries more
+than plot does. Establish it on the world, hold it across scenes, and let a single deliberate
+departure mark the turn.

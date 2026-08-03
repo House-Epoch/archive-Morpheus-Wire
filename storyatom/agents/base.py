@@ -8,6 +8,7 @@ from typing import Any
 
 from storyatom.config import Config
 from storyatom.llm.xai_client import LlmError, LlmResult, OpenAICompatClient, parse_json_loose
+from storyatom.policy import RunPolicy, resolve_policy, resolve_scope
 from storyatom.sandbox.project import SandboxProject
 
 log = logging.getLogger("storyatom.agents")
@@ -48,6 +49,21 @@ class AgentBase:
             raise AgentError(f"Missing prompt file: {path}")
         return path.read_text(encoding="utf-8").strip()
 
+    def read_role_prompt(self, name: str, scope: str) -> str:
+        """Base role prompt, plus the scope's overlay when one exists.
+
+        A trailer beat and a comic beat are different jobs, not the same job at a
+        different token budget. `agent_prompts/scope/<scope>/<role>.md` lets a
+        scope re-brief an agent for its medium without forking the base prompt.
+        """
+        base = self.read_prompt(name)
+        overlay = self.prompts_dir / "scope" / resolve_scope(scope).overlay_dir() / name
+        if overlay.is_file():
+            body = overlay.read_text(encoding="utf-8").strip()
+            if body:
+                return base + "\n\n" + body
+        return base
+
     def read_schema_example(self, name: str) -> str:
         """Load a schemas/*_graph_example.json file as a shape contract for the call."""
         path = self.config.workspace_root / "schemas" / name
@@ -77,14 +93,25 @@ class AgentBase:
             return path.read_text(encoding="utf-8").strip()
         return self.read_prompt("scope/full-feature.md")
 
-    def build_system(self, role_prompt: str, freedom: str, scope: str) -> str:
+    def build_system(
+        self,
+        role_prompt: str,
+        freedom: str,
+        scope: str,
+        policy: RunPolicy | None = None,
+    ) -> str:
         from storyatom.ingest.excerpts import format_excerpt_system_help
 
+        effective = policy or resolve_policy(freedom, scope)
         return "\n\n".join(
             [
                 self.read_prompt("output_mandate.md"),
                 self.freedom_text(freedom),
                 self.scope_text(scope),
+                # The resolved band and permissions, as numbers the agent can act
+                # on while writing a single scene.
+                effective.directive_block(),
+                self.read_prompt("atmosphere_contract.md"),
                 self.read_prompt("context_contract.md"),
                 format_excerpt_system_help(),
                 role_prompt.strip(),
@@ -105,7 +132,8 @@ class AgentBase:
             return "xai"
         return req
 
-    # Fixed sampling for all primary + repair LLM calls
+    # Fallback sampling when no policy is supplied. Live runs get their
+    # temperature from the resolved creative freedom instead.
     TEMPERATURE = 0.65
 
     async def run_json(
@@ -125,8 +153,11 @@ class AgentBase:
         extra_role_prompt: str = "",
         source_label: str = "SOURCE GRID",
         schema_example: str | None = None,
+        policy: RunPolicy | None = None,
+        phase: str = "",
     ) -> dict[str, Any]:
-        role_prompt = self.read_prompt(role_prompt_file)
+        effective_policy = policy or resolve_policy(freedom, scope)
+        role_prompt = self.read_role_prompt(role_prompt_file, scope)
         if extra_role_prompt:
             role_prompt = role_prompt + "\n\n" + extra_role_prompt
         if schema_example:
@@ -146,7 +177,7 @@ class AgentBase:
                     + example_body
                     + "\n```\n"
                 )
-        system = self.build_system(role_prompt, freedom, scope)
+        system = self.build_system(role_prompt, freedom, scope, effective_policy)
         user = ""
         if context_block.strip():
             user += "## GRAPH / AGENT CONTEXT\n" + context_block.strip() + "\n\n"
@@ -162,13 +193,20 @@ class AgentBase:
             + "read-only binding context.\n"
         )
 
-        # Always 0.65 unless an explicit override is passed (tests only)
-        effective_temp = self.TEMPERATURE if temperature is None else temperature
+        # Creative freedom sets the sampling temperature: strict samples cold so
+        # it stays on the source, creative samples hot so it actually invents.
+        # Structural phases (enrich, frames) run cooler at every level.
+        effective_temp = (
+            effective_policy.temperature_for(phase) if temperature is None else temperature
+        )
 
         if phase_dir_rel:
             self.project.write_text(
                 f"{phase_dir_rel}/prompt_bundle.md",
-                f"# {role}\n\n## SYSTEM\n\n{system}\n\n## USER (head)\n\n{user[:20000]}\n",
+                f"# {role}\n\n"
+                f"- freedom: {effective_policy.freedom.key} · scope: {effective_policy.scope.key}\n"
+                f"- temperature: {effective_temp} · max_tokens: {max_tokens}\n\n"
+                f"## SYSTEM\n\n{system}\n\n## USER (head)\n\n{user[:20000]}\n",
             )
 
         effective_provider = self._resolve_provider(provider)
@@ -236,6 +274,7 @@ class AgentBase:
                 bad_content=result.content,
                 error=str(first_err),
                 max_tokens=max_tokens,
+                temperature=effective_temp,
             )
             self._record_usage(f"{role}_repair", repaired)
             data = parse_json_loose(repaired.content)
@@ -252,6 +291,7 @@ class AgentBase:
         bad_content: str,
         error: str,
         max_tokens: int,
+        temperature: float | None = None,
     ) -> LlmResult:
         repair_system = (
             f"You are a repair agent for {role}. Fix the JSON to be valid and complete. "
@@ -265,7 +305,8 @@ class AgentBase:
         return await client.chat_json(
             repair_system,
             repair_user,
-            temperature=self.TEMPERATURE,
+            # Repair is a structural task — never hotter than the call it fixes.
+            temperature=min(self.TEMPERATURE, temperature if temperature is not None else self.TEMPERATURE),
             max_tokens=max_tokens,
         )
 

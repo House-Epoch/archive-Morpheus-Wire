@@ -37,6 +37,31 @@
         <dt>Progress</dt><dd>{{ status.progress_pct }}%</dd>
         <dt>Freedom</dt><dd>{{ status.creative_freedom }}</dd>
         <dt>Scope</dt><dd>{{ status.scope }}</dd>
+        {% if status.scope_adherence %}
+        <dt>Scope adherence</dt>
+        <dd>
+          <strong>{{ 'in band' if status.scope_adherence.in_scope else 'drift' }}</strong>
+          {% for m in status.scope_adherence.measures %}
+          <div class="muted small">
+            {{ m.measure }}: {{ m.value }} · band {{ m.floor }}–{{ m.ceiling }} · {{ m.state }}
+          </div>
+          {% endfor %}
+        </dd>
+        {% endif %}
+        {% if status.continuity %}
+        <dt>Visual continuity</dt>
+        <dd>
+          {% if status.continuity.total %}
+          <strong>{{ status.continuity.total }}</strong> flags across
+          {{ status.continuity.flagged_frames }} frames
+          {% for code, count in (status.continuity.by_code or {}).items() %}
+          <div class="muted small">{{ code }} × {{ count }}</div>
+          {% endfor %}
+          {% else %}
+          <strong>clean</strong>
+          {% endif %}
+        </dd>
+        {% endif %}
         {% if status.usage_summary %}
         <dt>Tokens</dt>
         <dd>{{ status.usage_summary.total_tokens or 0 }}

@@ -18,6 +18,30 @@ Plan all actions of the story transposed or inferred from source materials under
 - Under balanced/creative: invent bridge scenes and expand coverage until the SCOPE density target is met while preserving story coherence.
 - If this call is a CONTINUATION, do not duplicate already-captured scene ids; continue numbering after the last scene.
 
+## Scene atmosphere (what this scene does to the world register)
+Set `atmosphere` on every scene. **Omit any field that simply inherits** — an omitted field falls
+through to the world baseline, and that inheritance is what keeps consecutive scenes coherent.
+
+```json
+"atmosphere": {
+  "mood": "what this scene feels like",
+  "weather": "only when it departs from the world baseline",
+  "light": "the scene's light state — dusk through blinds, sodium wash, single overhead",
+  "palette": "only when this scene's colour departs from the world",
+  "sound": "the scene's sonic bed",
+  "tone": "only when this scene shifts register",
+  "sensory_motifs": ["non-visual channels this scene runs on"]
+}
+```
+
+Rules:
+- Atmosphere never goes into location descriptions or directional views — those stay neutral base
+  state. This is the overlay layer.
+- Time of day belongs on beats (`time_of_day`), not here; a scene may span more than one.
+- A scene's light and weather are expected to **hold across its beats**. If the scene deliberately
+  changes them mid-scene, that change must be carried by a beat that declares it — otherwise
+  downstream continuity checks will flag every frame after the change.
+
 ## Entities present (binding pointers)
 Do **not** list bare cast/prop id strings alone for presence. Point into the graph:
 
@@ -61,6 +85,15 @@ OUTPUT JSON shape:
     "number": 1,
     "title": "string",
     "summary": "string (full debrief — required when no sn range)",
+    "atmosphere": {
+      "mood": "string",
+      "weather": "string (omit to inherit)",
+      "light": "string",
+      "palette": "string (omit to inherit)",
+      "sound": "string",
+      "tone": "string (omit to inherit)",
+      "sensory_motifs": ["string"]
+    },
     "narrative_edges": ["nar_*"],
     "entities": {
       "cast_age_state": [

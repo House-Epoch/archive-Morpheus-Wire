@@ -3,15 +3,26 @@
   "$id": "https://storyatom.local/schemas/frames.schema.json",
   "title": "Story Atom Frame (hybrid: DeepSeek shot prose + deterministic parent map + camera_facing_direction edge)",
   "type": "object",
-  "required": ["event_id", "parent_beat_id", "parent_scene_id", "shot_description"],
+  "required": [
+    "event_id",
+    "parent_beat_id",
+    "parent_scene_id",
+    "shot_description"
+  ],
   "properties": {
     "id": {
       "type": "string",
       "description": "frame_<event_id>_<nnn> (beat_id_frame_id lineage)"
     },
-    "event_id": { "type": "string" },
-    "parent_beat_id": { "type": "string" },
-    "parent_scene_id": { "type": "string" },
+    "event_id": {
+      "type": "string"
+    },
+    "parent_beat_id": {
+      "type": "string"
+    },
+    "parent_scene_id": {
+      "type": "string"
+    },
     "shot_description": {
       "type": "string",
       "minLength": 1,
@@ -24,12 +35,28 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["cast_id"],
+            "required": [
+              "cast_id"
+            ],
             "properties": {
-              "cast_id": { "type": "string" },
-              "age_id": { "type": ["string", "null"] },
-              "state_id": { "type": ["string", "null"] },
-              "action": { "type": "string" },
+              "cast_id": {
+                "type": "string"
+              },
+              "age_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "state_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "action": {
+                "type": "string"
+              },
               "position": {
                 "type": "object",
                 "properties": {
@@ -45,18 +72,34 @@
                     "type": "string",
                     "description": "Cast facing: northwest|north|northeast|southeast|south|southwest"
                   },
-                  "pose": { "type": "string" }
+                  "pose": {
+                    "type": "string"
+                  }
                 }
               },
               "interaction_with": {
                 "type": "object",
                 "properties": {
-                  "cast": { "type": "array", "items": { "type": "string" } },
-                  "environment": { "type": "string" },
-                  "prop": { "type": "array", "items": { "type": "string" } }
+                  "cast": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "environment": {
+                    "type": "string"
+                  },
+                  "prop": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
                 }
               },
-              "appearance_note": { "type": "string" }
+              "appearance_note": {
+                "type": "string"
+              }
             }
           }
         },
@@ -64,11 +107,22 @@
           "type": "array",
           "items": {
             "type": "object",
-            "required": ["prop_id"],
+            "required": [
+              "prop_id"
+            ],
             "properties": {
-              "prop_id": { "type": "string" },
-              "state_id": { "type": ["string", "null"] },
-              "note": { "type": "string" }
+              "prop_id": {
+                "type": "string"
+              },
+              "state_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "note": {
+                "type": "string"
+              }
             }
           }
         }
@@ -80,22 +134,50 @@
       "items": {
         "type": "object",
         "properties": {
-          "cast_id": { "type": "string" },
-          "age_id": { "type": ["string", "null"] },
-          "state_id": { "type": ["string", "null"] },
-          "action": { "type": "string" },
+          "cast_id": {
+            "type": "string"
+          },
+          "age_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
           "position": {
             "type": "object",
             "properties": {
-              "depth": { "type": "string" },
-              "ground_depth": { "type": "string" },
-              "facing": { "type": "string" },
-              "pose": { "type": "string" }
+              "depth": {
+                "type": "string"
+              },
+              "ground_depth": {
+                "type": "string"
+              },
+              "facing": {
+                "type": "string"
+              },
+              "pose": {
+                "type": "string"
+              }
             }
           },
-          "interaction_with": { "type": "object" },
-          "interactions": { "type": "object" },
-          "appearance_note": { "type": "string" }
+          "interaction_with": {
+            "type": "object"
+          },
+          "interactions": {
+            "type": "object"
+          },
+          "appearance_note": {
+            "type": "string"
+          }
         }
       }
     },
@@ -104,13 +186,24 @@
       "description": "Compatibility mirror of visible.prop_state",
       "items": {
         "oneOf": [
-          { "type": "string" },
+          {
+            "type": "string"
+          },
           {
             "type": "object",
             "properties": {
-              "prop_id": { "type": "string" },
-              "state_id": { "type": ["string", "null"] },
-              "note": { "type": "string" }
+              "prop_id": {
+                "type": "string"
+              },
+              "state_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "note": {
+                "type": "string"
+              }
             }
           }
         ]
@@ -120,9 +213,15 @@
       "type": "object",
       "description": "Shot tech only (angle/focus/focal_length). Optional facing_direction for wire compat; canonical graph edge is camera_facing_direction.",
       "properties": {
-        "angle": { "type": "string" },
-        "focus": { "type": "string" },
-        "focal_length": { "type": "string" },
+        "angle": {
+          "type": "string"
+        },
+        "focus": {
+          "type": "string"
+        },
+        "focal_length": {
+          "type": "string"
+        },
         "facing_direction": {
           "type": "string",
           "description": "Wire/compat facing enum: northwest|north|northeast|southeast|south|southwest — maps to camera_facing_direction"
@@ -146,9 +245,19 @@
               "type": "string",
               "description": "Resolved text of the edged sub_location view (pipeline-filled)"
             },
-            "sub_location_id": { "type": "string" },
-            "sub_location_name": { "type": "string" },
-            "zone": { "type": "string", "enum": ["interior", "exterior"] }
+            "sub_location_id": {
+              "type": "string"
+            },
+            "sub_location_name": {
+              "type": "string"
+            },
+            "zone": {
+              "type": "string",
+              "enum": [
+                "interior",
+                "exterior"
+              ]
+            }
           }
         }
       }
@@ -180,12 +289,24 @@
         "sub_location": {
           "type": "object",
           "properties": {
-            "id": { "type": "string" },
-            "name": { "type": "string" }
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
           }
         },
-        "zone": { "type": "string", "enum": ["interior", "exterior"] },
-        "main_location_id": { "type": "string" }
+        "zone": {
+          "type": "string",
+          "enum": [
+            "interior",
+            "exterior"
+          ]
+        },
+        "main_location_id": {
+          "type": "string"
+        }
       }
     },
     "edges": {
@@ -206,16 +327,113 @@
       "type": "object",
       "description": "Deterministic main_location + interior/exterior sub_location from beat event",
       "properties": {
-        "main_location_id": { "type": ["string", "null"] },
-        "interior": { "type": ["object", "null"] },
-        "exterior": { "type": ["object", "null"] }
+        "main_location_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interior": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "exterior": {
+          "type": [
+            "object",
+            "null"
+          ]
+        }
       }
     },
     "dialogue_block": {
       "type": "array",
       "description": "Deterministically copied from parent event/beat; edged to cast_age_state"
     },
-    "dialogue_edges": { "type": "array" },
-    "description_edges": { "type": "array" }
+    "dialogue_edges": {
+      "type": "array"
+    },
+    "description_edges": {
+      "type": "array"
+    },
+    "atmosphere": {
+      "type": "object",
+      "description": "RESOLVED BY THE PIPELINE from the beat -> scene -> world cascade. Never authored on a frame.",
+      "properties": {
+        "genre": {
+          "type": "string"
+        },
+        "tone": {
+          "type": "string"
+        },
+        "mood": {
+          "type": "string"
+        },
+        "time_of_day": {
+          "type": "string"
+        },
+        "weather": {
+          "type": "string"
+        },
+        "light": {
+          "type": "string"
+        },
+        "palette": {
+          "type": "string"
+        },
+        "sound": {
+          "type": "string"
+        },
+        "season": {
+          "type": "string"
+        },
+        "sensory_motifs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tension": {
+          "type": "object",
+          "properties": {
+            "emotional": {
+              "type": "string"
+            },
+            "pace": {
+              "type": "string"
+            }
+          }
+        },
+        "inherited_from": {
+          "type": "object",
+          "description": "Which layer supplied each channel: beat | scene | world | frame.",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "continuity_flags": {
+      "type": "array",
+      "description": "Geometric flags (eyeline_same_side, axis_crossed) plus pictorial flags (appearance_state_jump, appearance_age_jump, appearance_state_unknown, prop_state_flicker, atmosphere_time_of_day_jump, atmosphere_weather_jump, atmosphere_light_jump). Stamped by the pipeline, never authored.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 }

@@ -9,6 +9,19 @@
         "pace": "measured approach"
       },
       "time_of_day": "dusk, fog thickening",
+      "atmosphere": {
+        "light_state": "the overhead gutters once and steadies",
+        "sound": "rain, then the chair leg on tile",
+        "mood_shift": "from wary politeness to open accusation"
+      },
+      "state_changes": [
+        {
+          "cast_id": "cast_lena",
+          "from_state_id": "state_lena_coat_on",
+          "to_state_id": "state_lena_coat_off",
+          "reason": "she settles in — the coat comes off before the argument starts"
+        }
+      ],
       "main_location_id": "loc_3",
       "staging": {
         "sub_location_id": "subloc_pier_face",
@@ -58,7 +71,16 @@
           },
           "line": "It's pulling under the third piling.",
           "direction": "low, certain",
-          "excerpt": { "in": [12, 0], "out": [12, 48] }
+          "excerpt": {
+            "in": [
+              12,
+              0
+            ],
+            "out": [
+              12,
+              48
+            ]
+          }
         }
       ],
       "events": [
@@ -116,11 +138,29 @@
               },
               "line": "It's pulling under the third piling.",
               "direction": "low, certain",
-              "excerpt": { "in": [12, 0], "out": [12, 48] }
+              "excerpt": {
+                "in": [
+                  12,
+                  0
+                ],
+                "out": [
+                  12,
+                  48
+                ]
+              }
             }
           ],
           "edges": {
-            "description": { "in": [11, 0], "out": [11, 50] },
+            "description": {
+              "in": [
+                11,
+                0
+              ],
+              "out": [
+                11,
+                50
+              ]
+            },
             "dialogue": [
               {
                 "order": 1,
@@ -132,10 +172,21 @@
                   "state_id": "state_on_duty"
                 },
                 "line": "It's pulling under the third piling.",
-                "excerpt": { "in": [12, 0], "out": [12, 48] }
+                "excerpt": {
+                  "in": [
+                    12,
+                    0
+                  ],
+                  "out": [
+                    12,
+                    48
+                  ]
+                }
               }
             ],
-            "narratives": ["nar_1"]
+            "narratives": [
+              "nar_1"
+            ]
           }
         }
       ]

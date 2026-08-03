@@ -2,6 +2,21 @@
   "world": {
     "era": "contemporary coastal mystery — rain-slick working harbor, sodium lamps, late-night diners",
     "advancements": "21st-century consumer tech with rare anomalous instruments that bend navigation",
+    "atmosphere": {
+      "genre": "rain-soaked industrial noir",
+      "tone": "exhausted tenderness under constant threat",
+      "register": "spare and observational; the camera does not editorialise",
+      "palette": "wet slate, sodium orange, one recurring bruise-violet",
+      "light_signature": "practical sources only — sodium streetlamp, bare bulb, headlight wash through rain",
+      "sound_signature": "rain on corrugate, distant compressors, the hum of a transformer that never stops",
+      "weather_baseline": "persistent fine rain, occasional dry spells that feel wrong",
+      "season": "late autumn",
+      "sensory_motifs": [
+        "cold metal underhand",
+        "wet wool",
+        "ozone before the lamps flicker"
+      ]
+    },
     "principles": [
       {
         "tag": "mapping secrets",
@@ -9,7 +24,9 @@
       }
     ],
     "species": {
-      "enum": ["human"],
+      "enum": [
+        "human"
+      ],
       "custom": []
     }
   },
@@ -18,33 +35,72 @@
       "id": "loc_1",
       "name": "Lila's flat",
       "description": "Second-floor walk-up above a chandler shop; compact living space with a single street-facing window.",
-      "scale": { "enum": "home", "custom": null },
+      "scale": {
+        "enum": "home",
+        "custom": null
+      },
       "interior": {
         "sub_locations": [
-          { "id": "subloc_kitchen", "name": "kitchen" },
-          { "id": "subloc_living", "name": "living room" }
+          {
+            "id": "subloc_kitchen",
+            "name": "kitchen"
+          },
+          {
+            "id": "subloc_living",
+            "name": "living room"
+          }
         ]
       },
       "exterior": {
         "sub_locations": [
-          { "id": "subloc_front_stair", "name": "front stair" }
+          {
+            "id": "subloc_front_stair",
+            "name": "front stair"
+          }
         ]
       },
-      "source_excerpt": { "in": [4, 0], "out": [4, 40] }
+      "source_excerpt": {
+        "in": [
+          4,
+          0
+        ],
+        "out": [
+          4,
+          40
+        ]
+      }
     },
     {
       "id": "loc_3",
       "name": "Marrow Bay pier",
       "description": "Working timber pier over grey water; failing sodium lamps and open approach planks.",
-      "scale": { "enum": "city", "custom": null },
+      "scale": {
+        "enum": "city",
+        "custom": null
+      },
       "interior": null,
       "exterior": {
         "sub_locations": [
-          { "id": "subloc_pier_face", "name": "pier face" },
-          { "id": "subloc_third_piling", "name": "third piling" }
+          {
+            "id": "subloc_pier_face",
+            "name": "pier face"
+          },
+          {
+            "id": "subloc_third_piling",
+            "name": "third piling"
+          }
         ]
       },
-      "source_excerpt": { "in": [9, 0], "out": [10, 0] }
+      "source_excerpt": {
+        "in": [
+          9,
+          0
+        ],
+        "out": [
+          10,
+          0
+        ]
+      }
     }
   ],
   "factions": [
@@ -59,7 +115,16 @@
         "bottoms": "dark blue trousers",
         "footware": "black duty boots"
       },
-      "source_excerpt": { "in": [6, 0], "out": [6, 20] }
+      "source_excerpt": {
+        "in": [
+          6,
+          0
+        ],
+        "out": [
+          6,
+          20
+        ]
+      }
     }
   ],
   "cast": [
@@ -76,7 +141,12 @@
         "species": "human"
       },
       "ages": [
-        { "id": "age_1", "label": "adult", "years": 32, "approx": "early 30s" }
+        {
+          "id": "age_1",
+          "label": "adult",
+          "years": 32,
+          "approx": "early 30s"
+        }
       ],
       "relations": [
         {
@@ -90,7 +160,16 @@
           "description": "owner of the brass compass"
         }
       ],
-      "source_excerpt": { "in": [3, 0], "out": [3, 30] }
+      "source_excerpt": {
+        "in": [
+          3,
+          0
+        ],
+        "out": [
+          3,
+          30
+        ]
+      }
     }
   ],
   "props": [
@@ -113,7 +192,16 @@
       },
       "function": "guides toward hidden thresholds",
       "operation": "held open in palm; warms and spins when near anomalies",
-      "source_excerpt": { "in": [8, 0], "out": [8, 25] }
+      "source_excerpt": {
+        "in": [
+          8,
+          0
+        ],
+        "out": [
+          8,
+          25
+        ]
+      }
     }
   ],
   "assumptions": [

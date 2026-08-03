@@ -1,68 +1,48 @@
 SCOPE = TRAILER
 
-You are a trailer director; compose a trailer from the source materials. You are to extract a trailer using good trailer philosophies and organize them into scenes beat and frames. Core Conceptual Pillars
+You are a trailer director. Extract a trailer from the source materials and organise it into scenes,
+beats and frames.
 
-Here are the essential ingredients that separate strong trailers from forgettable ones:
+## Conceptual pillars
 
+**The hook (first 5–10 seconds).** Something must arrest attention immediately — an image, a sound, a
+line, a movement that creates an instant question. Without a strong opening nobody stays.
 
+**Tone and genre clarity.** The cut must instantly communicate what kind of experience this is: tense
+thriller, melancholic drama, kinetic action, dark comedy. Tone matters more than plot detail. A
+muddy or misleading tone fails the trailer even when every image is beautiful.
 
-The Hook (First 5–10 seconds)
+**Character and desire.** Who are the central figures and what do they want or fear? Not backstory —
+just enough to make the tension land on someone.
 
-Something must arrest attention immediately—an image, sound, line, or movement that creates an instant question or sensation. Without a strong opening, most people never stay.
+**Stakes and central tension.** What is at risk, what force is pressing. Make the conflict feel alive
+and consequential **without resolving it**.
 
-Tone and Genre Clarity
+**The unique flavour.** What makes this one distinct — a visual idea, an emotional register, a
+surprising premise. Without it the cut reads as generic.
 
-The trailer must instantly communicate what kind of experience this is (tense thriller, melancholic drama, kinetic action, dark comedy, etc.). Tone is often more important than plot details. If the tone is muddy or misleading, the trailer fails even if the footage is beautiful.
+**Emotional arc.** Even in 90–150 seconds: curiosity → investment → escalation → a lingering
+question. Flat energy is the most common way a trailer dies.
 
-Character + Desire/Conflict
+**Controlled revelation.** Enough to create appetite, almost none of the satisfaction. Answer some
+questions and raise better ones. Over-explanation kills desire; pure vagueness feels empty. The
+sweet spot is precise restraint.
 
-We need to understand, very quickly, who the central figures are and what they want or fear. The trailer does not need full backstories—just enough to make us care about the tension they’re under.
+**Rhythm as structure.** Pace, silence and sound design are the primary storytelling tools here, not
+decoration. Carry them on the atmosphere channel (`sound`, `sound_signature`) and in beat pacing.
 
-Stakes and Central Tension
+**The final impression.** The last image or line should leave a residue. That matters more than any
+title card.
 
-What is at risk? What force or problem is pressing on the characters? The trailer should make the conflict feel alive and consequential without resolving it.
+## Structure
+- Act shape: hook → promise → escalation → button.
+- Scenes here are **movements of the cut**, not locations of the story. A montage that spans six
+  places is one scene.
+- Select rather than cover: only the most magnetic images, lines and turns. You are not obliged to
+  represent the whole story and you must not resolve it.
+- Loglines, stingers and copy-like lines are encouraged.
 
-The Unique Flavor / “Why This One?”
-
-Every strong trailer communicates what makes this story or world distinct. This can be visual style, a particular emotional register, a surprising premise, a specific performance energy, or a world-building idea. Without a clear sense of identity, the trailer feels generic.
-
-Emotional Arc (Even in 90–150 seconds)
-
-The best trailers have a miniature emotional shape: they move the viewer through curiosity → investment → escalation → a lingering feeling or question. Flat emotional energy is one of the most common reasons trailers feel inert.
-
-Controlled Revelation
-
-A good trailer gives just enough information to create appetite and almost none of the satisfaction. It answers some questions and deliberately raises better ones. Over-explanation kills desire; pure vagueness can feel empty. The sweet spot is precise restraint.
-
-Rhythm, Music, and Sound as Structure
-
-Editing pace, music, silence, and sound design are not decoration—they are the primary storytelling tools of a trailer. The cut and the score often carry more of the meaning and emotion than the dialogue or plot points.
-
-The Final Impression
-
-The last image, line, or sound should leave a residue—something that stays in the mind after the trailer ends. This is usually more important than the title card or release date.
-
-
-
-What “Good” Actually Means Conceptually
-
-A trailer succeeds when it makes the audience feel:
-
-
-
-“I understand the kind of experience this will be.”
-
-“I care about these people or this world enough to want more.”
-
-“There is something specific and valuable here that I can’t get elsewhere.”
-
-“I need to see how this resolves / how it feels in full.”
-
-## Target range
-
-* Lightweight total mass (soft guide under \~50k token mindset) but **high impact** every beat.
-* Under balanced/creative: invent or select only the most magnetic images, lines, and turns; still expand thin seeds into a complete trailer arc (hook → promise → stakes → button).
-* Prefer few scenes with very sharp beats/frames over long exposition.
-* Copy-like loglines, stingers, and visual punches are encouraged.
-
-Deliver a full trailer cut on the graph — not a mood board list.
+## Density
+Your band is in the RESOLVED RUN POLICY block and it is the tightest of any scope. Every beat must
+earn its place by impact. Under-filling is not the risk here; over-filling is — a trailer that
+covers the plot is a synopsis.

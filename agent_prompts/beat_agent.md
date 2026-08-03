@@ -58,6 +58,37 @@ For **every beat** that contains any spoken language (source or authored under f
 6. Speech present: `"dialogue_present": true` and never leave `dialogue_block` empty.
 7. Cover **all** speakers in the beat.
 
+## ATMOSPHERE + STATE CHANGES (per beat)
+
+### `time_of_day` is required on every beat
+It is inherited by every frame of the beat. Leaving it off makes the whole beat default to `"day"`,
+silently, which is how a night scene ends up shot at noon.
+
+### `atmosphere` — only what this moment bends
+```json
+"atmosphere": {
+  "light_state": "how the light reads right now (a lamp snapped on, cloud crossing the sun)",
+  "weather": "only when it changes within the scene",
+  "sound": "the sonic bed of this moment",
+  "mood_shift": "how the emotional register moves across this beat"
+}
+```
+Omit a field to inherit it from the scene. Do not restate the scene's atmosphere on every beat —
+inheritance is what makes consecutive shots agree; restating it is how they drift apart.
+
+### `state_changes[]` — declare wardrobe and condition changes
+A cast member's `state_id` is expected to hold across a scene. When the story genuinely changes it —
+they change clothes, get soaked, get injured, take off the coat — **declare it**:
+
+```json
+"state_changes": [
+  {"cast_id": "cast_*", "from_state_id": "state_*", "to_state_id": "state_*", "reason": "string"}
+]
+```
+
+An undeclared state change between two consecutive frames is a continuity break, and downstream
+checks flag it on the frame. Declaring it makes it intentional.
+
 ## STAGING (mandatory — authored once per beat)
 Cast position belongs to the **beat**, not to the frame. Frames downstream inherit it and never
 re-author it: the camera moving is not the cast moving.
@@ -132,7 +163,16 @@ OUTPUT JSON shape:
     "id": "beat_scene_001_001",
     "order": 1,
     "tension": {"emotional": "string", "pace": "string"},
-    "time_of_day": "string",
+    "time_of_day": "string (required — frames inherit it)",
+    "atmosphere": {
+      "light_state": "string",
+      "weather": "string (omit to inherit)",
+      "sound": "string",
+      "mood_shift": "string"
+    },
+    "state_changes": [
+      {"cast_id": "cast_*", "from_state_id": "state_*", "to_state_id": "state_*", "reason": "string"}
+    ],
     "main_location_id": "loc_*",
     "staging": {
       "sub_location_id": "subloc_*",

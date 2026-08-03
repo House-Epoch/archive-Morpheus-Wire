@@ -1,0 +1,230 @@
+"""Atmosphere as a first-class graph channel, resolved like camera facing.
+
+Atmosphere used to exist only as prose advice. The graph carried `time_of_day`
+and `beat.tension` and nothing else — no genre, tone, weather, light state,
+palette, or sound — and the world's aesthetic register (`era`, `advancements`,
+`principles`) stopped travelling after the enrich phase, so the half of the
+pipeline that actually writes shots never saw it.
+
+Two rules make this work without breaking the existing design:
+
+1. **Location views stay neutral base state.** A sub_location's six directional
+   views describe permanent fixtures and lasting geography. Atmosphere is an
+   *overlay* applied per frame, never baked into the set description.
+2. **Frames inherit, they do not invent.** Exactly like `camera_facing_direction`,
+   a frame's atmosphere is resolved by cascade — beat, then scene, then world
+   baseline — so consecutive shots agree by construction rather than by luck.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# The world-level aesthetic register, authored once in phase 1.
+WORLD_ATMOSPHERE_FIELDS = (
+    "genre",
+    "tone",
+    "register",
+    "palette",
+    "light_signature",
+    "sound_signature",
+    "weather_baseline",
+    "season",
+)
+
+# Per-scene overlay. Absent keys fall through to the world baseline.
+SCENE_ATMOSPHERE_FIELDS = ("mood", "weather", "light", "palette", "sound", "tone")
+
+# Per-beat overlay. Absent keys fall through to the scene.
+BEAT_ATMOSPHERE_FIELDS = ("light_state", "weather", "sound", "mood_shift")
+
+# What a resolved frame carries.
+FRAME_ATMOSPHERE_FIELDS = (
+    "genre",
+    "tone",
+    "mood",
+    "time_of_day",
+    "weather",
+    "light",
+    "palette",
+    "sound",
+    "season",
+)
+
+_PLACEHOLDERS = {"", "unknown", "n/a", "na", "none", "tbd", "unspecified", "null"}
+
+
+def _clean(value: Any) -> str | None:
+    """Reject the placeholder strings the output mandate already forbids."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or text.lower() in _PLACEHOLDERS:
+        return None
+    return text
+
+
+def _clean_list(value: Any) -> list[str]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    out: list[str] = []
+    for item in value:
+        text = _clean(item)
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def normalize_atmosphere(raw: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    """Keep the known fields plus `sensory_motifs`, dropping placeholders."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for key in fields:
+        text = _clean(raw.get(key))
+        if text:
+            out[key] = text
+    motifs = _clean_list(raw.get("sensory_motifs") or raw.get("sensory"))
+    if motifs:
+        out["sensory_motifs"] = motifs
+    return out
+
+
+def world_atmosphere(world_doc: dict[str, Any] | None) -> dict[str, Any]:
+    """Pull the baseline out of a world doc, tolerating both nestings."""
+    if not isinstance(world_doc, dict):
+        return {}
+    inner = world_doc.get("world") if isinstance(world_doc.get("world"), dict) else {}
+    raw = inner.get("atmosphere") if isinstance(inner.get("atmosphere"), dict) else None
+    if raw is None and isinstance(world_doc.get("atmosphere"), dict):
+        raw = world_doc.get("atmosphere")
+    resolved = normalize_atmosphere(raw, WORLD_ATMOSPHERE_FIELDS)
+    # `era` and `advancements` are aesthetic register too — carry them so the
+    # back half of the pipeline stops flying blind on period and texture.
+    for key in ("era", "advancements"):
+        text = _clean(inner.get(key) if inner else world_doc.get(key))
+        if text:
+            resolved.setdefault(key, text)
+    return resolved
+
+
+def scene_atmosphere(scene: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(scene, dict):
+        return {}
+    return normalize_atmosphere(scene.get("atmosphere"), SCENE_ATMOSPHERE_FIELDS)
+
+
+def beat_atmosphere(beat: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(beat, dict):
+        return {}
+    return normalize_atmosphere(beat.get("atmosphere"), BEAT_ATMOSPHERE_FIELDS)
+
+
+def _first(*candidates: Any) -> str | None:
+    for candidate in candidates:
+        text = _clean(candidate)
+        if text:
+            return text
+    return None
+
+
+def resolve_frame_atmosphere(
+    frame: dict[str, Any],
+    *,
+    beat: dict[str, Any] | None,
+    scene: dict[str, Any] | None,
+    world: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Cascade beat → scene → world onto one frame.
+
+    Returns the frame with `atmosphere` set. `inherited_from` records which
+    level supplied each channel so a reviewer can see whether a shot's light is
+    a deliberate beat choice or a world default.
+    """
+    wa = world if isinstance(world, dict) else {}
+    sa = scene_atmosphere(scene)
+    ba = beat_atmosphere(beat)
+
+    beat_tod = _clean((beat or {}).get("time_of_day"))
+    frame_tod = _clean(frame.get("time_of_day"))
+
+    resolved: dict[str, Any] = {}
+    sources: dict[str, str] = {}
+
+    def take(field: str, *pairs: tuple[str, Any]) -> None:
+        for level, value in pairs:
+            text = _clean(value)
+            if text:
+                resolved[field] = text
+                sources[field] = level
+                return
+
+    take("time_of_day", ("beat", beat_tod), ("frame", frame_tod))
+    take("weather", ("beat", ba.get("weather")), ("scene", sa.get("weather")), ("world", wa.get("weather_baseline")))
+    take("light", ("beat", ba.get("light_state")), ("scene", sa.get("light")), ("world", wa.get("light_signature")))
+    take("sound", ("beat", ba.get("sound")), ("scene", sa.get("sound")), ("world", wa.get("sound_signature")))
+    take("mood", ("beat", ba.get("mood_shift")), ("scene", sa.get("mood")), ("world", wa.get("tone")))
+    take("palette", ("scene", sa.get("palette")), ("world", wa.get("palette")))
+    take("tone", ("scene", sa.get("tone")), ("world", wa.get("tone")))
+    take("genre", ("world", wa.get("genre")))
+    take("season", ("world", wa.get("season")))
+
+    motifs = _clean_list(sa.get("sensory_motifs")) or _clean_list(wa.get("sensory_motifs"))
+    if motifs:
+        resolved["sensory_motifs"] = motifs
+        sources["sensory_motifs"] = "scene" if sa.get("sensory_motifs") else "world"
+
+    tension = (beat or {}).get("tension")
+    if isinstance(tension, dict):
+        emotional = _clean(tension.get("emotional"))
+        pace = _clean(tension.get("pace"))
+        if emotional or pace:
+            resolved["tension"] = {
+                key: value
+                for key, value in (("emotional", emotional), ("pace", pace))
+                if value
+            }
+            sources["tension"] = "beat"
+
+    if resolved:
+        resolved["inherited_from"] = sources
+        frame["atmosphere"] = resolved
+        # Keep the legacy scalar in step so existing consumers stay correct.
+        if resolved.get("time_of_day"):
+            frame["time_of_day"] = resolved["time_of_day"]
+    return frame
+
+
+def atmosphere_prompt_block(
+    *,
+    world: dict[str, Any] | None,
+    scene: dict[str, Any] | None = None,
+    beat: dict[str, Any] | None = None,
+) -> str:
+    """Render the inherited atmosphere for a prompt slice.
+
+    This is what closes the leak: the aesthetic register now travels all the
+    way to the phases that write shots.
+    """
+    import json
+
+    layers: dict[str, Any] = {}
+    wa = world if isinstance(world, dict) else {}
+    if wa:
+        layers["world_baseline"] = wa
+    sa = scene_atmosphere(scene)
+    if sa:
+        layers["scene_overlay"] = sa
+    ba = beat_atmosphere(beat)
+    if ba:
+        layers["beat_overlay"] = ba
+    if not layers:
+        return ""
+    return (
+        "## ATMOSPHERE (inherited — overlay, never re-baseline)\n"
+        + json.dumps(layers, ensure_ascii=False)
+        + "\nNarrower layers win. Describe this register; do not replace it, and do not "
+        "write it into location view prose (views stay neutral base state).\n"
+    )

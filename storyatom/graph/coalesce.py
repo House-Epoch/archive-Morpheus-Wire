@@ -301,6 +301,8 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
         "world": {
             "era": (world.get("world") or {}).get("era"),
             "advancements": (world.get("world") or {}).get("advancements"),
+            # The aesthetic register every scene, beat and frame inherited.
+            "atmosphere": (world.get("world") or {}).get("atmosphere") or {},
             "principles": (world.get("world") or {}).get("principles") or [],
             "species": (world.get("world") or {}).get("species") or {},
             "locations": locations,

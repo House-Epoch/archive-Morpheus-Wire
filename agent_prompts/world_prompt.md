@@ -23,6 +23,25 @@ Define and provide the overall reality of the story's world:
 - **advancements** — aesthetic description of technology / civilization capability (primitive? advanced?) and how that reflects visually in locations, cast, and props
 - **principles** — defining characteristics of the world: powers, forces, daydreaming, luxuries, deities, traditions, and cultures
 
+## World atmosphere (mandatory — the register the whole piece is shot in)
+`world.atmosphere` is the baseline every downstream phase inherits. Scenes overlay it, beats bend it,
+frames resolve it. Get it wrong here and every shot in the graph is wrong.
+
+- **genre** — the kind of experience this is (tense thriller, melancholic drama, kinetic action…)
+- **tone** — the emotional register it is held in
+- **register** — how the piece speaks: austere, baroque, deadpan, lyrical, documentary
+- **palette** — the colour world, concretely enough that a colourist could work from it
+- **light_signature** — how this world is lit as a rule: hard noon shadow, perpetual overcast,
+  sodium streetlight, candle and firelight
+- **sound_signature** — what this world sounds like when nothing is happening in it
+- **weather_baseline** — the ordinary weather, which scenes may depart from
+- **season**
+- **sensory_motifs** — the non-visual channels a shot list usually drops: texture, air, smell,
+  temperature, the recurring sensations that mark this world
+
+Keep all of this **out of location descriptions and views** — those stay neutral base state.
+Atmosphere overlays the set at frame time; it is never baked into the set.
+
 You believe a story can be told through richness defined by expressions of theme and character-to-character interactions that convey relationship through shared grounds and values.
 
 ## Geography (Phase 1 scaffold — binding)

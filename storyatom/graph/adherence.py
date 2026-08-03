@@ -1,0 +1,145 @@
+"""Measure a finished graph against the run policy it was built under.
+
+Scope used to be unmeasurable: the scope files quoted token budgets that nothing
+counted, and a run reported `completed` whether it produced four scenes or four
+hundred. This compares the real structural counts against the resolved policy
+band and reports drift, so scope adherence is visible in `status.json` and
+`REPORT.md` instead of being asserted in prose.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from storyatom.policy import RunPolicy
+
+
+def _band_state(value: int, floor: int, ceiling: int) -> str:
+    if value < floor:
+        return "under"
+    if value > ceiling:
+        return "over"
+    return "in_band"
+
+
+def scope_adherence(graph: dict[str, Any], policy: RunPolicy) -> dict[str, Any]:
+    """Structural counts vs the policy band, plus a plain-language verdict."""
+    stats = graph.get("stats") if isinstance(graph.get("stats"), dict) else {}
+    scenes = int(stats.get("scenes") or 0)
+    beats = int(stats.get("beats") or 0)
+    events = int(stats.get("events") or 0)
+    frames = int(stats.get("frames") or 0)
+
+    scene_floor = policy.scene_target()
+    scene_ceiling = policy.scene_ceiling()
+    beat_floor = policy.beat_target()
+    beat_ceiling = policy.beat_ceiling()
+    event_floor, event_ceiling = policy.event_band()
+
+    beats_per_scene = round(beats / scenes, 2) if scenes else 0.0
+    events_per_beat = round(events / beats, 2) if beats else 0.0
+
+    measures = [
+        {
+            "measure": "scenes",
+            "value": scenes,
+            "floor": scene_floor,
+            "ceiling": scene_ceiling,
+            "state": _band_state(scenes, scene_floor, scene_ceiling),
+        },
+        {
+            "measure": "beats_per_scene",
+            "value": beats_per_scene,
+            "floor": beat_floor,
+            "ceiling": beat_ceiling,
+            "state": _band_state(round(beats_per_scene), beat_floor, beat_ceiling),
+        },
+        {
+            "measure": "events_per_beat",
+            "value": events_per_beat,
+            "floor": event_floor,
+            "ceiling": event_ceiling,
+            "state": _band_state(round(events_per_beat), event_floor, event_ceiling),
+        },
+    ]
+    drift = [m for m in measures if m["state"] != "in_band"]
+
+    return {
+        "scope": policy.scope.key,
+        "creative_freedom": policy.freedom.key,
+        "coverage_mode": policy.scope.coverage_mode,
+        "act_shape": list(policy.scope.act_shape),
+        "totals": {"scenes": scenes, "beats": beats, "events": events, "frames": frames},
+        "measures": measures,
+        "drift": [f"{m['measure']}={m['value']} ({m['state']} {m['floor']}–{m['ceiling']})" for m in drift],
+        "in_scope": not drift,
+    }
+
+
+def continuity_summary(frames: list[dict[str, Any]]) -> dict[str, Any]:
+    """Roll up every continuity flag stamped on frames, by code and severity."""
+    by_code: dict[str, int] = {}
+    by_severity: dict[str, int] = {}
+    total = 0
+    flagged_frames = 0
+    for frame in frames:
+        flags = frame.get("continuity_flags")
+        if not isinstance(flags, list) or not flags:
+            continue
+        flagged_frames += 1
+        for flag in flags:
+            if not isinstance(flag, dict):
+                continue
+            total += 1
+            code = str(flag.get("code") or "unknown")
+            severity = str(flag.get("severity") or "info")
+            by_code[code] = by_code.get(code, 0) + 1
+            by_severity[severity] = by_severity.get(severity, 0) + 1
+    return {
+        "total": total,
+        "flagged_frames": flagged_frames,
+        "by_code": by_code,
+        "by_severity": by_severity,
+    }
+
+
+def format_adherence_lines(adherence: dict[str, Any], continuity: dict[str, Any]) -> list[str]:
+    """Markdown block for REPORT.md."""
+    totals = adherence.get("totals") or {}
+    lines = [
+        "## Scope adherence",
+        "",
+        f"- Scope: `{adherence.get('scope')}` · freedom: `{adherence.get('creative_freedom')}`",
+        f"- Coverage mode: {adherence.get('coverage_mode')}",
+        f"- Act shape: {' → '.join(adherence.get('act_shape') or [])}",
+        "",
+        "| Measure | Value | Band | State |",
+        "|---------|-------|------|-------|",
+    ]
+    for measure in adherence.get("measures") or []:
+        lines.append(
+            f"| {measure['measure']} | {measure['value']} | "
+            f"{measure['floor']}–{measure['ceiling']} | {measure['state']} |"
+        )
+    lines += [
+        "",
+        f"- Totals: {totals.get('scenes', 0)} scenes · {totals.get('beats', 0)} beats · "
+        f"{totals.get('events', 0)} events · {totals.get('frames', 0)} frames",
+        f"- In scope: **{'yes' if adherence.get('in_scope') else 'no'}**",
+    ]
+    if adherence.get("drift"):
+        lines.append(f"- Drift: {', '.join(adherence['drift'])}")
+
+    lines += [
+        "",
+        "## Visual continuity",
+        "",
+        f"- Flags: {continuity.get('total', 0)} across {continuity.get('flagged_frames', 0)} frames",
+    ]
+    by_code = continuity.get("by_code") or {}
+    if by_code:
+        for code, count in sorted(by_code.items(), key=lambda kv: -kv[1]):
+            lines.append(f"  - `{code}` × {count}")
+    else:
+        lines.append("  - none")
+    return lines

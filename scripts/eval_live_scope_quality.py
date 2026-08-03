@@ -151,6 +151,52 @@ def scene_beat_counts(project: Path) -> dict:
     return {"scenes": sc_n, "beats": beat_n, "events": event_n}
 
 
+def band_check(project: Path, st: dict, counts: dict) -> dict:
+    """Structural counts vs the run's resolved policy band.
+
+    Previously this script grouped by scope but never checked anything against
+    it, because the scope files only quoted token budgets nobody counted.
+    """
+    try:
+        from storyatom.policy import resolve_policy
+    except Exception:
+        return {}
+    grid = load(project / "source" / "source_grid.json") or {}
+    story = load(project / "graph" / "story.json") or {}
+    policy = resolve_policy(
+        st.get("creative_freedom"),
+        st.get("scope"),
+        line_count=int(grid.get("line_count") or 0),
+        key_event_count=len(story.get("key_events") or []),
+    )
+    scenes = counts["scenes"]
+    beats_per_scene = round(counts["beats"] / scenes, 2) if scenes else 0.0
+    events_per_beat = round(counts["events"] / counts["beats"], 2) if counts["beats"] else 0.0
+    return {
+        "scene_band": [policy.scene_target(), policy.scene_ceiling()],
+        "beat_band": [policy.beat_target(), policy.beat_ceiling()],
+        "event_band": list(policy.event_band()),
+        "beats_per_scene": beats_per_scene,
+        "events_per_beat": events_per_beat,
+        "scenes_state": (
+            "under" if scenes < policy.scene_target()
+            else "over" if scenes > policy.scene_ceiling()
+            else "in_band"
+        ),
+    }
+
+
+def continuity_counts(frames_doc: dict | None) -> dict:
+    """Pictorial + geometric continuity flags stamped on frames."""
+    by_code: dict[str, int] = {}
+    for fr in (frames_doc or {}).get("frames") or []:
+        for flag in (fr.get("continuity_flags") or []) if isinstance(fr, dict) else []:
+            if isinstance(flag, dict):
+                code = str(flag.get("code") or "unknown")
+                by_code[code] = by_code.get(code, 0) + 1
+    return {"total": sum(by_code.values()), "by_code": by_code}
+
+
 def evaluate(project: Path) -> dict:
     st = load(project / "status.json") or {}
     entities = load(project / "graph" / "entities.json") or {}
@@ -180,13 +226,25 @@ def evaluate(project: Path) -> dict:
         drops.append(f"short_shots={fr['short_shot_pct']}%")
     if fr["errors"]:
         drops.append(f"frame_errors={fr['errors']}")
+    bands = band_check(project, st, counts)
+    if bands.get("scenes_state") not in (None, "in_band"):
+        drops.append(
+            f"scene_band={counts['scenes']} {bands['scenes_state']} "
+            f"{bands['scene_band'][0]}-{bands['scene_band'][1]}"
+        )
+    continuity = continuity_counts(frames if isinstance(frames, dict) else None)
+    if continuity["total"]:
+        drops.append(f"continuity_flags={continuity['total']}")
     return {
         "project_id": project.name,
         "scope": st.get("scope"),
+        "creative_freedom": st.get("creative_freedom"),
         "status": st.get("status"),
         "phase": st.get("phase"),
         "progress_pct": st.get("progress_pct"),
         "counts": counts,
+        "bands": bands,
+        "continuity": continuity,
         "views": views,
         "frames": fr,
         "total_usd": cost,
@@ -223,11 +281,16 @@ def main(argv: list[str] | None = None) -> int:
         c = r["counts"]
         v = r["views"]
         f = r["frames"]
+        b = r.get("bands") or {}
+        band = f"{b['scene_band'][0]}-{b['scene_band'][1]}" if b.get("scene_band") else "?"
         print(
-            f"{r['project_id']}: scope={r['scope']} status={r['status']} phase={r['phase']} "
-            f"pct={r['progress_pct']} scenes={c['scenes']} beats={c['beats']} events={c['events']} "
+            f"{r['project_id']}: scope={r['scope']}/{r.get('creative_freedom')} "
+            f"status={r['status']} phase={r['phase']} "
+            f"pct={r['progress_pct']} scenes={c['scenes']} (band {band}) "
+            f"beats={c['beats']} events={c['events']} "
             f"frames={f['frames']} view_fill={v['fill_pct']}% facing={f['facing_pct']}% "
-            f"edge_desc={f['view_desc_pct']}% drops={r['drops'] or 'none'} cost={r['total_usd']}"
+            f"edge_desc={f['view_desc_pct']}% continuity={(r.get('continuity') or {}).get('total', 0)} "
+            f"drops={r['drops'] or 'none'} cost={r['total_usd']}"
         )
     return 0
 

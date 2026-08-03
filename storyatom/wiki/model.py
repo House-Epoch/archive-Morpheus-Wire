@@ -65,6 +65,38 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         }
     )
 
+    atmosphere = world.get("atmosphere")
+    if isinstance(atmosphere, dict) and atmosphere:
+        labels = (
+            ("genre", "Genre"),
+            ("tone", "Tone"),
+            ("register", "Register"),
+            ("palette", "Palette"),
+            ("light_signature", "Light"),
+            ("sound_signature", "Sound"),
+            ("weather_baseline", "Weather"),
+            ("season", "Season"),
+        )
+        atmosphere_items = [
+            {"title": label, "text": atmosphere[key]}
+            for key, label in labels
+            if isinstance(atmosphere.get(key), str) and atmosphere[key].strip()
+        ]
+        motifs = atmosphere.get("sensory_motifs")
+        if isinstance(motifs, list) and motifs:
+            atmosphere_items.append(
+                {"title": "Sensory motifs", "text": ", ".join(str(m) for m in motifs)}
+            )
+        if atmosphere_items:
+            sections.append(
+                {
+                    "id": "atmosphere",
+                    "heading": "Atmosphere",
+                    "part": "world_dossier",
+                    "items": atmosphere_items,
+                }
+            )
+
     sections.append(
         {
             "id": "world",
@@ -217,10 +249,25 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             tension = (beat.get("tension") or {}).get("emotional", "")
             tod = beat.get("time_of_day") or ""
             loc = beat.get("location_id") or ""
+            header = f"Tension: {tension}. Time: {tod}. Location: {loc}."
+            beat_atmos = beat.get("atmosphere")
+            if isinstance(beat_atmos, dict):
+                overlay = " ".join(
+                    f"{label}: {beat_atmos[key]}."
+                    for key, label in (
+                        ("light_state", "Light"),
+                        ("weather", "Weather"),
+                        ("sound", "Sound"),
+                        ("mood_shift", "Mood"),
+                    )
+                    if isinstance(beat_atmos.get(key), str) and beat_atmos[key].strip()
+                )
+                if overlay:
+                    header = f"{header} {overlay}"
             scene_items.append(
                 {
                     "title": f"Beat {order}: {bid}",
-                    "text": f"Tension: {tension}. Time: {tod}. Location: {loc}.",
+                    "text": header,
                     "kind": "beat_header",
                 }
             )

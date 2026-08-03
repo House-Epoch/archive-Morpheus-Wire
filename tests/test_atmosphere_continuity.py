@@ -1,0 +1,220 @@
+"""Atmosphere cascade + pictorial continuity across frames."""
+
+from __future__ import annotations
+
+import unittest
+
+from storyatom.graph.atmosphere import (
+    atmosphere_prompt_block,
+    resolve_frame_atmosphere,
+    world_atmosphere,
+)
+from storyatom.graph.continuity import visual_continuity_flags
+
+WORLD_DOC = {
+    "world": {
+        "era": "late industrial",
+        "atmosphere": {
+            "genre": "industrial noir",
+            "tone": "exhausted tenderness",
+            "palette": "wet slate, sodium orange",
+            "light_signature": "practicals only",
+            "sound_signature": "rain on corrugate",
+            "weather_baseline": "fine rain",
+            "season": "late autumn",
+            "sensory_motifs": ["cold metal", "wet wool"],
+        },
+    }
+}
+
+SCENE = {
+    "id": "scene_001",
+    "atmosphere": {"mood": "held breath", "light": "single overhead"},
+}
+
+BEAT = {
+    "id": "beat_scene_001_001",
+    "time_of_day": "night",
+    "atmosphere": {"light_state": "the overhead gutters once", "sound": "chair leg on tile"},
+    "tension": {"emotional": "wary", "pace": "slow"},
+}
+
+
+def _frame(
+    event_id: str,
+    beat_id: str = "b1",
+    *,
+    scene_id: str = "scene_001",
+    cast_state: str = "state_coat_on",
+    prop_state: str = "state_phone_closed",
+    time_of_day: str = "night",
+    weather: str = "fine rain",
+) -> dict:
+    return {
+        "event_id": event_id,
+        "parent_beat_id": beat_id,
+        "parent_scene_id": scene_id,
+        "visible": {
+            "cast_age_state": [
+                {"cast_id": "cast_lena", "age_id": "age_now", "state_id": cast_state}
+            ],
+            "prop_state": [{"prop_id": "prop_phone", "state_id": prop_state}],
+        },
+        "atmosphere": {"time_of_day": time_of_day, "weather": weather},
+    }
+
+
+ENRICH = {
+    "cast": {
+        "cast_lena": {
+            "ages": [
+                {
+                    "age_id": "age_now",
+                    "states": [{"id": "state_coat_on"}, {"id": "state_coat_off"}],
+                }
+            ]
+        }
+    }
+}
+
+
+def _codes(flags: dict) -> set[str]:
+    return {flag["code"] for rows in flags.values() for flag in rows}
+
+
+class AtmosphereCascadeTests(unittest.TestCase):
+    def test_world_atmosphere_survives_both_nestings(self) -> None:
+        nested = world_atmosphere(WORLD_DOC)
+        flat = world_atmosphere({"atmosphere": WORLD_DOC["world"]["atmosphere"]})
+        self.assertEqual(nested["genre"], "industrial noir")
+        self.assertEqual(flat["genre"], "industrial noir")
+        # era is aesthetic register too, and used to stop travelling after enrich
+        self.assertEqual(nested["era"], "late industrial")
+
+    def test_narrower_layer_wins(self) -> None:
+        frame = resolve_frame_atmosphere(
+            {"event_id": "e1"}, beat=BEAT, scene=SCENE, world=world_atmosphere(WORLD_DOC)
+        )
+        atmosphere = frame["atmosphere"]
+        self.assertEqual(atmosphere["light"], "the overhead gutters once")  # beat over scene
+        self.assertEqual(atmosphere["mood"], "held breath")  # scene over world
+        self.assertEqual(atmosphere["palette"], "wet slate, sodium orange")  # world fallback
+        self.assertEqual(atmosphere["inherited_from"]["light"], "beat")
+        self.assertEqual(atmosphere["inherited_from"]["mood"], "scene")
+        self.assertEqual(atmosphere["inherited_from"]["palette"], "world")
+
+    def test_time_of_day_comes_from_the_beat_not_a_silent_default(self) -> None:
+        frame = resolve_frame_atmosphere(
+            {"event_id": "e1", "time_of_day": "day"},
+            beat=BEAT,
+            scene=SCENE,
+            world=world_atmosphere(WORLD_DOC),
+        )
+        self.assertEqual(frame["atmosphere"]["time_of_day"], "night")
+        self.assertEqual(frame["time_of_day"], "night", "legacy scalar must stay in step")
+
+    def test_placeholder_values_are_dropped_not_inherited(self) -> None:
+        beat = {"time_of_day": "night", "atmosphere": {"weather": "none", "sound": "  "}}
+        frame = resolve_frame_atmosphere(
+            {"event_id": "e1"}, beat=beat, scene={}, world=world_atmosphere(WORLD_DOC)
+        )
+        # falls through to the world baseline rather than carrying "none"
+        self.assertEqual(frame["atmosphere"]["weather"], "fine rain")
+        self.assertEqual(frame["atmosphere"]["sound"], "rain on corrugate")
+
+    def test_empty_graph_yields_no_atmosphere_key(self) -> None:
+        frame = resolve_frame_atmosphere({"event_id": "e1"}, beat={}, scene={}, world={})
+        self.assertNotIn("atmosphere", frame)
+
+    def test_prompt_block_carries_every_layer(self) -> None:
+        block = atmosphere_prompt_block(
+            world=world_atmosphere(WORLD_DOC), scene=SCENE, beat=BEAT
+        )
+        self.assertIn("world_baseline", block)
+        self.assertIn("scene_overlay", block)
+        self.assertIn("beat_overlay", block)
+        self.assertIn("neutral base state", block)
+
+
+class VisualContinuityTests(unittest.TestCase):
+    def test_stable_scene_is_clean(self) -> None:
+        frames = [_frame("e1"), _frame("e2"), _frame("e3")]
+        self.assertEqual(visual_continuity_flags(frames, enrichments=ENRICH), {})
+
+    def test_undeclared_wardrobe_change_is_flagged(self) -> None:
+        frames = [_frame("e1", "b1"), _frame("e2", "b2", cast_state="state_coat_off")]
+        flags = visual_continuity_flags(
+            frames, beats_by_id={"b1": {"id": "b1"}, "b2": {"id": "b2"}}, enrichments=ENRICH
+        )
+        self.assertIn("appearance_state_jump", _codes(flags))
+
+    def test_declared_wardrobe_change_is_not_flagged(self) -> None:
+        frames = [_frame("e1", "b1"), _frame("e2", "b2", cast_state="state_coat_off")]
+        beats = {
+            "b1": {"id": "b1"},
+            "b2": {
+                "id": "b2",
+                "state_changes": [
+                    {
+                        "cast_id": "cast_lena",
+                        "from_state_id": "state_coat_on",
+                        "to_state_id": "state_coat_off",
+                        "reason": "she settles in",
+                    }
+                ],
+            },
+        }
+        flags = visual_continuity_flags(frames, beats_by_id=beats, enrichments=ENRICH)
+        self.assertNotIn("appearance_state_jump", _codes(flags))
+
+    def test_age_jump_inside_a_scene_is_an_error(self) -> None:
+        frames = [_frame("e1"), _frame("e2")]
+        frames[1]["visible"]["cast_age_state"][0]["age_id"] = "age_child"
+        flags = visual_continuity_flags(frames, enrichments=ENRICH)
+        self.assertIn("appearance_age_jump", _codes(flags))
+        severities = {f["severity"] for rows in flags.values() for f in rows}
+        self.assertIn("error", severities)
+
+    def test_prop_progression_is_allowed_but_flicker_is_not(self) -> None:
+        progression = [
+            _frame("e1", prop_state="state_phone_closed"),
+            _frame("e2", prop_state="state_phone_open"),
+        ]
+        self.assertNotIn("prop_state_flicker", _codes(visual_continuity_flags(progression)))
+
+        flicker = progression + [_frame("e3", prop_state="state_phone_closed")]
+        self.assertIn("prop_state_flicker", _codes(visual_continuity_flags(flicker)))
+
+    def test_atmosphere_jump_inside_a_scene_is_flagged(self) -> None:
+        frames = [_frame("e1"), _frame("e2", time_of_day="day", weather="clear")]
+        codes = _codes(visual_continuity_flags(frames))
+        self.assertIn("atmosphere_time_of_day_jump", codes)
+        self.assertIn("atmosphere_weather_jump", codes)
+
+    def test_scene_boundary_resets_every_check(self) -> None:
+        frames = [
+            _frame("e1", "b1"),
+            _frame(
+                "e2",
+                "b2",
+                scene_id="scene_002",
+                cast_state="state_coat_off",
+                time_of_day="day",
+                weather="clear",
+            ),
+        ]
+        self.assertEqual(visual_continuity_flags(frames, enrichments=ENRICH), {})
+
+    def test_state_absent_from_the_character_sheet_is_flagged(self) -> None:
+        frames = [_frame("e1", cast_state="state_invented")]
+        self.assertIn(
+            "appearance_state_unknown", _codes(visual_continuity_flags(frames, enrichments=ENRICH))
+        )
+
+    def test_no_enrichment_means_no_reference_check(self) -> None:
+        frames = [_frame("e1", cast_state="state_invented")]
+        self.assertNotIn("appearance_state_unknown", _codes(visual_continuity_flags(frames)))
+
+
+if __name__ == "__main__":
+    unittest.main()

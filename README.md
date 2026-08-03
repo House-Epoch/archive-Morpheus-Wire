@@ -27,13 +27,77 @@ scene/beat/frame timeline, story cells, pipeline status, and the wiki PDF.
 
 ## Pipeline
 
-1. **World** (xAI Grok)
+1. **World** (xAI Grok) — entities + `world.atmosphere` baseline
 2. **Story** (xAI Grok)
 3. **Entity enrich** cast/location/prop (DeepSeek, parallel)
 4. **Scenes** (xAI Grok)
 5. **Beats** per scene (xAI Grok, parallel)
 6. **Frames** per event (DeepSeek, parallel)
 7. **Package** → `project_graph.json` + `project_wiki.pdf`
+
+## Run policy — freedom and scope drive the pipeline
+
+`creative_freedom` and `scope` are resolved into a `RunPolicy` (`storyatom/policy.py`) that
+changes pipeline behaviour, not just prompt text:
+
+| Knob | What it drives |
+|------|----------------|
+| `creative_freedom` | sampling temperature per phase (strict 0.35 → creative 0.85; structural phases run 0.15 cooler), density multiplier, invention permissions, how wide a source window each excerpt resolves |
+| `scope` | act shape, coverage mode, scene / beat / event **floors and ceilings**, continuation pass counts, per-scope role-prompt overlays |
+
+The resolved band is injected into every system prompt as a `RESOLVED RUN POLICY` block, so an
+agent sees the numbers it is held to. The ceilings are real: the scene and beat continuation loops
+stop at them, and source size can raise a floor but never a ceiling — a trailer cut from a long
+novel is still a trailer.
+
+Scope is structural, not a token budget. The old `<100k tokens`-style guidance is gone; nothing
+measured it and no agent could act on it mid-scene.
+
+### Scope-specific prompt sets
+
+A scope may re-brief any agent for its medium via `agent_prompts/scope/<scope>/<role>.md`, appended
+to the base role prompt. Shipped overlays:
+
+- `comic/` — beat = page, event = panel, page-turn discipline, lettering and SFX
+- `trailer/` — scene = movement of the cut, beat = cut, withholding over coverage
+- `short-film/` — name the center, test every scene against it
+
+### Adherence
+
+`package` measures the finished graph against the band and writes `meta.scope_adherence` +
+`meta.continuity` into the graph, `status.json` (shown in the local UI), and `REPORT.md`.
+
+## Atmosphere
+
+Atmosphere is a first-class channel that cascades down the DAG (`agent_prompts/atmosphere_contract.md`):
+
+```
+world.atmosphere    genre, tone, register, palette, light_signature,
+                    sound_signature, weather_baseline, season, sensory_motifs
+  scene.atmosphere  mood, weather, light, palette, sound, tone
+    beat.atmosphere light_state, weather, sound, mood_shift  (+ time_of_day)
+      frame.atmosphere  RESOLVED BY THE PIPELINE — narrower layer wins,
+                        with `inherited_from` recording which layer supplied each channel
+```
+
+Frames never author atmosphere, exactly as they never author cast blocking — that is what makes
+consecutive shots agree. Location descriptions and directional views stay a **neutral base state**;
+atmosphere overlays the set at frame time rather than being baked into it.
+
+## Continuity checks
+
+Deterministic, no LLM. Flags land on `frame.continuity_flags` and roll up into `meta.continuity`.
+
+| Kind | Codes | Window |
+|------|-------|--------|
+| Geometric (`graph/staging.py`) | `eyeline_same_side`, `axis_crossed` | beat |
+| Appearance (`graph/continuity.py`) | `appearance_state_jump`, `appearance_age_jump`, `appearance_state_unknown` | scene |
+| Props | `prop_state_flicker` | scene |
+| Atmosphere | `atmosphere_time_of_day_jump`, `atmosphere_weather_jump`, `atmosphere_light_jump` | scene |
+
+A prop *changing* state between shots is the story happening; a prop oscillating is an error, so
+only reversion is flagged. A cast wardrobe change is legitimate when the beat declares it in
+`state_changes[]` — undeclared changes are flagged.
 
 ## Setup
 

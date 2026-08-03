@@ -5,7 +5,18 @@
       "number": 1,
       "title": "Pier approach at dusk",
       "summary": "Lila and Marco meet on the fogged pier. The compass activates; they find the blue door under the third piling and decide to enter.",
-      "narrative_edges": ["nar_1"],
+      "atmosphere": {
+        "mood": "held breath; nobody wants to be the one who speaks first",
+        "light": "single overhead throwing hard shadow under the eyes",
+        "sound": "rain on the roof, the room otherwise dead quiet",
+        "sensory_motifs": [
+          "wet wool drying too slowly",
+          "cold enamel"
+        ]
+      },
+      "narrative_edges": [
+        "nar_1"
+      ],
       "entities": {
         "cast_age_state": [
           {
@@ -19,7 +30,9 @@
             "state_id": "state_on_duty"
           }
         ],
-        "main_locations": ["loc_3"],
+        "main_locations": [
+          "loc_3"
+        ],
         "sub_locations": [
           {
             "main_location_id": "loc_3",
@@ -38,18 +51,54 @@
         ]
       },
       "excerpts": {
-        "scene": { "in": [9, 0], "out": [14, 0] },
+        "scene": {
+          "in": [
+            9,
+            0
+          ],
+          "out": [
+            14,
+            0
+          ]
+        },
         "dialogue": [
-          { "in": [12, 0], "out": [12, 48] }
+          {
+            "in": [
+              12,
+              0
+            ],
+            "out": [
+              12,
+              48
+            ]
+          }
         ],
         "lore": [],
         "description": [
-          { "in": [9, 0], "out": [9, 60] }
+          {
+            "in": [
+              9,
+              0
+            ],
+            "out": [
+              9,
+              60
+            ]
+          }
         ]
       },
       "dialogue": [
         {
-          "excerpt": { "in": [12, 0], "out": [12, 48] },
+          "excerpt": {
+            "in": [
+              12,
+              0
+            ],
+            "out": [
+              12,
+              48
+            ]
+          },
           "cast_age_state": {
             "cast_id": "cast_1",
             "age_id": "age_1",
