@@ -23,6 +23,7 @@ from media.paths import (
     cast_age_identity_path,
     cast_composite_path,
     cast_state_variant_rel,
+    is_cast_state_reference_path,
     location_primary_path,
     reference_category_for_path,
 )
@@ -46,6 +47,7 @@ from pipeline.graph.progress_markers import (
     emit_checkpoint,
     emit_substage,
 )
+from pipeline.graph.reference_collector import resolve_cast_state_reference_path
 from pipeline.graph.v5.invalidation import (
     clear_legacy_rows,
     dirty_targets,
@@ -58,6 +60,7 @@ from pipeline.graph.v5.models import (
     VideoClipNode,
 )
 from pipeline.handlers import get_handler
+from pipeline.handlers._placeholders import log_missing_reference
 from pipeline.handlers.models import (
     CastImageInput,
     FrameInput,
@@ -722,6 +725,48 @@ class EnsembleMediaRuntime:
             except Exception:
                 return False
         return True
+
+    def _materialize_base_state_variant(
+        self,
+        cast: Any,
+        state: Any,
+        *,
+        source_age: str,
+        composite_rel: str,
+    ) -> str:
+        """Copy a sole-identity cast composite into its ``cast/variants/`` slot.
+
+        A cast whose only state is a wardrobe-less base placeholder never gets a
+        wardrobe plate rendered -- the composite already IS that identity, so
+        spending a generation on an identical image is waste. But the frame
+        reference pack only accepts cast references that live under
+        ``cast/variants/``/``cast/states/`` (the no-composites contract in
+        ``pipeline/handlers/reference_pack.py``), so stamping the composite
+        alone left those cast with NO identity reference in the request at all:
+        the pack dropped it on the floor and the frame model invented a face.
+
+        Copying (not generating) keeps the spend saving that the sole-identity
+        shortcut exists for while giving the state a real state image on disk.
+        Returns the variant path, or "" when the composite is not available.
+        """
+        variant_rel = cast_state_variant_rel(
+            cast.cast_id,
+            state,
+            age_id=source_age if source_age != "default" else "",
+        )
+        if not variant_rel:
+            return ""
+        if not self._media_file_ready(variant_rel):
+            if not self._media_file_ready(composite_rel):
+                return ""
+            variant = self.project_dir / variant_rel
+            variant.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                shutil.copyfile(self.project_dir / composite_rel, variant)
+            except OSError:
+                return ""
+        self._append_reference_artifact(state, variant_rel)
+        return variant_rel
 
     def _existing_location_media_for_heal(self, location_id: str) -> tuple[list[str], str]:
         """Discover local tour grid + cut cells for stamp recovery.
@@ -1689,7 +1734,17 @@ class EnsembleMediaRuntime:
         ):
             if composite_rel not in state.reference_artifact_ids:
                 state.reference_artifact_ids.append(composite_rel)
-            self._publish_live_media(composite_rel)
+            # Mirror the composite into cast/variants/ so the frame pack has a
+            # state image to ship — see _materialize_base_state_variant.
+            base_variant_rel = self._materialize_base_state_variant(
+                cast,
+                state,
+                source_age=source_age,
+                composite_rel=composite_rel,
+            )
+            self._publish_live_media(
+                *(rel for rel in (composite_rel, base_variant_rel) if rel)
+            )
             return
 
         media_style, _ = self._style()
@@ -2124,6 +2179,16 @@ class EnsembleMediaRuntime:
                     ):
                         if composite_rel not in state.reference_artifact_ids:
                             state.reference_artifact_ids.append(composite_rel)
+                        # Give the frame pack a cast/variants/ state image to
+                        # ship — see _materialize_base_state_variant.
+                        base_variant_rel = self._materialize_base_state_variant(
+                            cast,
+                            state,
+                            source_age=source_age,
+                            composite_rel=composite_rel,
+                        )
+                        if base_variant_rel:
+                            live_paths.append(base_variant_rel)
                         continue
                     variant_rel = cast_state_variant_rel(
                         cast.cast_id,
@@ -3316,24 +3381,66 @@ class EnsembleMediaRuntime:
                     matched = self._match_cast_state(
                         cast, state_id=state_id, age_id=age_id
                     )
+                # Every candidate here must be a cast STATE image
+                # (cast/variants/ or cast/states/). build_reference_pack drops
+                # anything else in the cast bucket outright, so falling back to
+                # cast/composites/ -- as this cascade used to -- shipped the
+                # frame with no cast identity reference at all and left only a
+                # log line behind. The fallbacks below mirror
+                # resolve_cast_state_reference_path, which is the contract the
+                # collector path has always honored.
                 candidates: list[str] = []
                 if matched is not None and state_id:
-                    candidates.append(
-                        cast_state_variant_rel(
-                            entity_id, matched, age_id=age_id or getattr(matched, "age_id", "")
+                    # Exact binding age token first, then the matched state's
+                    # own token: the renderer writes the variant using the AGE
+                    # node's source_age_id, which is not always the token the
+                    # frame binding carries, and the mismatch silently missed.
+                    for age_token in (
+                        age_id or getattr(matched, "age_id", ""),
+                        getattr(matched, "age_id", ""),
+                        "",
+                    ):
+                        rel = cast_state_variant_rel(
+                            entity_id, matched, age_id=age_token
                         )
-                    )
-                if age_id:
-                    candidates.append(cast_age_identity_path(entity_id, age_id))
-                candidates.append(cast_composite_path(entity_id))
+                        if rel and rel not in candidates:
+                            candidates.append(rel)
+                # Recorded state stamps (non-composite only).
+                for stamp in list(getattr(matched, "reference_artifact_ids", None) or []):
+                    rel = str(stamp or "").strip().replace("\\", "/")
+                    if rel and is_cast_state_reference_path(rel) and rel not in candidates:
+                        candidates.append(rel)
                 chosen = next(
-                    (
-                        rel
-                        for rel in candidates
-                        if (self.project_dir / rel).exists()
-                    ),
-                    candidates[-1],
+                    (rel for rel in candidates if (self.project_dir / rel).exists()),
+                    "",
                 )
+                if not chosen:
+                    # Shared resolver: covers alternate suffixes, age_variants /
+                    # state_variants media stamps, and the base-state fallback.
+                    chosen = resolve_cast_state_reference_path(
+                        cast,
+                        None,
+                        state_tag=state_id,
+                        age_tag=age_id,
+                        project_dir=self.project_dir,
+                    )
+                if not chosen:
+                    # Nothing on disk honors the contract. Ship the composite so
+                    # the drop is recorded in pack provenance (and caught by the
+                    # strict cast guard) instead of vanishing before the pack
+                    # ever sees it -- the pack still refuses to send it.
+                    chosen = cast_composite_path(entity_id)
+                    log_missing_reference(
+                        "cast",
+                        chosen,
+                        context=f"frame:{frame.frame_id}",
+                        reason="cast_state_reference_unresolved",
+                        extra_meta={
+                            "cast_id": entity_id,
+                            "state_id": state_id,
+                            "age_id": age_id,
+                        },
+                    )
                 refs.append(self.project_dir / chosen)
             elif entity_id in prop_ids:
                 binding = binding_by_entity.get(entity_id)

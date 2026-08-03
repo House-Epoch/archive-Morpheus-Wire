@@ -213,6 +213,39 @@ def _assert_location_ref_strict(inp: FrameInput, pack) -> None:
             )
 
 
+def _assert_cast_ref_strict(inp: FrameInput, pack) -> None:
+    """Harness assertion at the API boundary (MORPHEUSWIRE_DIRECTIONAL_STRICT):
+    every cast reference the resolver handed us must actually ship.
+
+    The pack refuses cast references that are not state images (identity
+    composites are Phase 4 source assets). A resolver that falls back to one
+    therefore produces a frame with NO cast identity reference, which the model
+    answers by inventing a face — the failure this guard exists to make loud.
+    Page-composition packs are exempt: panel artwork carries cast continuity
+    and composites ship there by design."""
+    import os
+
+    if getattr(inp, "reference_mode", "frame") == "page_panels":
+        return
+    if os.getenv("MORPHEUSWIRE_DIRECTIONAL_STRICT", "").strip().lower() not in {
+        "1", "true", "yes", "on",
+    }:
+        return
+    dropped = [
+        e
+        for e in (getattr(pack, "provenance", None) or [])
+        if e.get("bucket") == "cast" and not e.get("packed")
+    ]
+    sources = [str(s) for entry in dropped for s in (entry.get("sources") or [])]
+    if sources:
+        raise RuntimeError(
+            f"frame {inp.frame_id}: strict cast check — {len(sources)} cast "
+            f"reference(s) refused by the state-image contract and shipped no "
+            f"identity image ({', '.join(sources)}); expected a cast/variants/ "
+            "or cast/states/ plate"
+        )
+
+
 class FrameHandler(BaseHandler):
     """
     Generate composed frame images with reference-guided generation.
@@ -278,6 +311,7 @@ class FrameHandler(BaseHandler):
         )
         upload_paths: list[Path] = list(packed_refs.reference_images)
         _assert_location_ref_strict(inp, packed_refs)
+        _assert_cast_ref_strict(inp, packed_refs)
         _record_ref_provenance(inp, packed_refs, stage="initial")
 
         # Upload references as data URIs
