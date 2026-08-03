@@ -78,6 +78,21 @@ def legacy_cast_composite_path(cast_id: str, suffix: str = ".png") -> str:
     return f"cast/composites/{cast_id}{suffix}"
 
 
+def is_cast_state_reference_path(path_value: str | Path) -> bool:
+    """True when a path is a cast STATE image.
+
+    State images (``cast/variants/``, ``cast/states/``) are the only cast
+    reference class a frame pack accepts — identity composites are Phase 4
+    source assets, not frame-render references. Both the resolver side and
+    ``build_reference_pack`` gate on this, so they share one definition.
+    """
+    text = str(path_value or "").replace("\\", "/").lstrip("/")
+    return (
+        ("cast/variants/" in text or "cast/states/" in text)
+        and "cast/composites/" not in text
+    )
+
+
 def cast_variant_path(cast_id: str, state_tag: str, suffix: str = ".png", *, age_tag: str = "") -> str:
     state = safe_state_tag(state_tag)
     raw_age = str(age_tag or "").strip()
