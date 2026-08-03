@@ -269,3 +269,37 @@ class MalformedModelOutputTests(unittest.TestCase):
             self.assertTrue(all(isinstance(s, dict) for s in scenes))
             self.assertIn("bare string", scenes[0]["title"])
             self.assertEqual(scenes[0]["id"], "scene_001")
+
+
+class ComicFormTests(unittest.TestCase):
+    def test_uniform_panel_counts_are_flagged(self) -> None:
+        profile = pacing_profile(SCENES, _beats([(4, "measured"), (4, "building"), (4, "quick")]))
+        codes = {f["code"] for f in pacing_flags(profile, "comic")}
+        self.assertIn("comic_uniform_panel_count", codes)
+
+    def test_too_few_pages_to_judge_panel_variety(self) -> None:
+        # One page is trivially "uniform" — there is nothing to compare it to.
+        profile = pacing_profile(SCENES, _beats([(4, "measured")]))
+        codes = {f["code"] for f in pacing_flags(profile, "comic")}
+        self.assertNotIn("comic_uniform_panel_count", codes)
+
+    def test_varied_panel_counts_pass(self) -> None:
+        profile = pacing_profile(SCENES, _beats([(1, "measured"), (6, "building"), (3, "quick")]))
+        codes = {f["code"] for f in pacing_flags(profile, "comic")}
+        self.assertNotIn("comic_uniform_panel_count", codes)
+
+
+class UnreadablePaceTests(unittest.TestCase):
+    def test_all_unlabelled_pace_is_unmeasurable_not_flat(self) -> None:
+        # An empty set of pace terms is trivially "uniform"; reporting that as a
+        # flat line at error severity would fail content that simply used prose
+        # the scale cannot read.
+        profile = pacing_profile(SCENES, _beats([(2, "tense arrival")] * 4))
+        self.assertFalse(profile["flatline"])
+        codes = {f["code"] for f in pacing_flags(profile, "full-feature")}
+        self.assertNotIn("pacing_flatline", codes)
+        self.assertIn("pacing_pace_unreadable", codes)
+
+    def test_genuinely_uniform_labelled_pace_still_flags(self) -> None:
+        profile = pacing_profile(SCENES, _beats([(2, "measured")] * 4))
+        self.assertTrue(profile["flatline"])

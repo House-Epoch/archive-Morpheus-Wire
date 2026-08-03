@@ -101,7 +101,9 @@ def pacing_profile(
 
     distinct_pace_terms = {w for w in weights if w is not None}
     uniform_events = len(set(events)) <= 1
-    uniform_pace = len(distinct_pace_terms) <= 1
+    # `len(set()) <= 1` is True for an empty set, so a run whose pace labels are
+    # all unreadable would report as a flat line rather than as unmeasurable.
+    uniform_pace = bool(known) and len(distinct_pace_terms) <= 1
 
     return {
         "beats": len(beats),
@@ -207,7 +209,7 @@ def pacing_flags(profile: dict[str, Any], scope_key: str) -> list[dict[str, Any]
                 }
             )
 
-    if scope_key == "comic" and ev.get("uniform"):
+    if scope_key == "comic" and profile.get("beats", 0) >= 3 and ev.get("uniform"):
         flags.append(
             {
                 "code": "comic_uniform_panel_count",

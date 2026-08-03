@@ -36,7 +36,10 @@ def load(path: Path):
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
+    except (OSError, json.JSONDecodeError) as exc:
+        # A corrupt file must not read as an absent one — that would show up as
+        # "no atmosphere" rather than "could not load".
+        print(f"warning: failed to load {path}: {exc}", file=sys.stderr)
         return None
 
 
@@ -201,6 +204,16 @@ def judge(project: Path) -> dict:
         checks = judge_trailer(scenes, beats, frames, world, profile)
     elif scope == "short-film":
         checks = judge_short_film(scenes, beats, frames, world, profile, scenes_doc)
+    else:
+        # Distinguish "no judge for this form" from a genuine 0-of-0 result.
+        checks = [
+            _check(
+                "scope_form_judge",
+                WARN,
+                f"no form judge implemented for scope={scope!r}; only pacing was measured",
+                proxy=True,
+            )
+        ]
 
     pflags = pacing_flags(profile, str(scope))
     verdicts = [c["verdict"] for c in checks if not c["proxy"]]

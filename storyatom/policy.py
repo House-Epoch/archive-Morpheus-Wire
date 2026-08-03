@@ -25,7 +25,8 @@ temperature and the difference is carried entirely by the prompt.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from typing import ClassVar
 
 FREEDOM_KEYS = ("strict", "balanced", "creative")
 SCOPE_KEYS = ("full-feature", "feature-length", "short-film", "comic", "trailer")
@@ -203,8 +204,7 @@ class RunPolicy:
     # no idea whether it is writing the hook or the button unless it is told.
     # Without this every scene independently runs the same little arc and the
     # piece as a whole never accelerates.
-    _MOVEMENT_BRIEFS: dict[str, tuple[tuple[str, str, int], ...]] = field(
-        default_factory=lambda: {
+    _MOVEMENT_BRIEFS: ClassVar[dict[str, tuple[tuple[str, str, int], ...]]] = {
             "trailer": (
                 ("still / slow", "hold one arresting image and let it sit — do not cut yet", 1),
                 ("measured / deliberate", "state the world and the want; still mostly single images", 1),
@@ -223,8 +223,7 @@ class RunPolicy:
                 ("quick / urgent", "the page-turn reveal lands here", 7),
                 ("suspended", "cliffhanger — end on the held panel", 3),
             ),
-        }
-    )
+    }
 
     def movement_for(self, index: int, total: int) -> tuple[str, str, str, int] | None:
         """Which movement of the act shape a scene at `index` belongs to.
