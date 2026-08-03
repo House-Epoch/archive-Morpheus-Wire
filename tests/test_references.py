@@ -1,0 +1,123 @@
+"""Reference images as graph nodes.
+
+An image is a source, not a prompt attachment. It is read once by the phases
+that turn source into graph, becomes a node naming what it shows and which
+entities it depicts, and travels from there as text — so it reaches the agent
+that needs it, on any provider, without a pixel being re-sent.
+"""
+
+import unittest
+
+from storyatom.graph.references import (
+    index_references,
+    normalize_references,
+    reference_block,
+)
+
+WORLD = {
+    "cast": [{"id": "cast_mei"}, {"id": "cast_lin"}],
+    "locations": [{"id": "loc_shop"}],
+    "props": [{"id": "prop_board"}],
+    "references": [
+        {
+            "id": "ref_001",
+            "asset": "mei.png",
+            "depicts": ["cast_mei"],
+            "kind": "cast",
+            "description": "red satin qipao, gold crane embroidery, long straight black hair",
+        },
+        {
+            "id": "ref_002",
+            "asset": "mood.jpg",
+            "depicts": [],
+            "kind": "style",
+            "description": "lantern gold against night indigo",
+        },
+    ],
+}
+
+
+class NormalizeTests(unittest.TestCase):
+    def test_a_reference_becomes_a_node(self):
+        nodes, remarks = normalize_references(WORLD["references"], {"cast_mei"})
+        self.assertEqual(nodes[0]["id"], "ref_001")
+        self.assertEqual(nodes[0]["depicts"], ["cast_mei"])
+        self.assertEqual(nodes[0]["kind"], "cast")
+        self.assertEqual(remarks, [])
+
+    def test_kind_is_inferred_from_the_id_it_names(self):
+        nodes, _ = normalize_references(
+            [{"depicts": ["prop_board"], "description": "a mahogany board"}], {"prop_board"}
+        )
+        self.assertEqual(nodes[0]["kind"], "prop")
+
+    def test_an_unknown_node_is_unlinked_not_discarded(self):
+        """The observation is still true; it just has nothing to attach to."""
+        nodes, remarks = normalize_references(
+            [{"depicts": ["cast_ghost"], "description": "a woman in red"}], {"cast_mei"}
+        )
+        self.assertEqual(nodes[0]["depicts"], [])
+        self.assertEqual([r["code"] for r in remarks], ["reference_unknown_node", "reference_unassigned"])
+        self.assertEqual(nodes[0]["description"], "a woman in red")
+
+    def test_a_reference_naming_nothing_is_flagged(self):
+        _, remarks = normalize_references([{"description": "something"}], set())
+        self.assertIn("reference_unassigned", [r["code"] for r in remarks])
+
+    def test_a_style_reference_naming_nothing_is_fine(self):
+        nodes, remarks = normalize_references(
+            [{"kind": "style", "description": "lantern gold"}], set()
+        )
+        self.assertEqual(nodes[0]["kind"], "style")
+        self.assertEqual(remarks, [])
+
+    def test_an_empty_description_is_dropped(self):
+        nodes, _ = normalize_references([{"depicts": ["cast_mei"], "description": "  "}], None)
+        self.assertEqual(nodes, [])
+
+    def test_ids_are_assigned_when_missing(self):
+        nodes, _ = normalize_references(
+            [{"description": "a"}, {"description": "b"}], None
+        )
+        self.assertEqual([n["id"] for n in nodes], ["ref_001", "ref_002"])
+
+
+class RoutingTests(unittest.TestCase):
+    """The point of the node is that it reaches the right agent and no other."""
+
+    def setUp(self):
+        self.index = index_references(WORLD)
+
+    def test_a_reference_reaches_the_entity_it_depicts(self):
+        block = reference_block(self.index, "cast_mei")
+        self.assertIn("qipao", block)
+        self.assertIn("cast_mei", block)
+
+    def test_it_does_not_reach_an_unrelated_entity(self):
+        """A call about a go board is never handed a description of a dress."""
+        self.assertEqual(reference_block(self.index, "prop_board"), "")
+
+    def test_style_references_are_opt_in(self):
+        self.assertEqual(reference_block(self.index, "cast_lin"), "")
+        self.assertIn("lantern gold", reference_block(self.index, "cast_lin", include_style=True))
+
+    def test_a_reference_is_not_repeated_when_two_targets_share_it(self):
+        world = dict(WORLD)
+        world["references"] = [
+            {"id": "ref_x", "depicts": ["cast_mei", "cast_lin"], "description": "two figures"}
+        ]
+        block = reference_block(index_references(world), "cast_mei", "cast_lin")
+        self.assertEqual(block.count("two figures"), 1)
+
+    def test_the_block_states_a_reference_is_one_state(self):
+        """Taken as the whole character it collapsed every other state in live output."""
+        block = reference_block(self.index, "cast_mei")
+        self.assertIn("ONE state", block)
+        self.assertIn("Observed, not inferred", block)
+
+    def test_nothing_depicted_produces_no_block(self):
+        self.assertEqual(reference_block({}, "cast_mei"), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

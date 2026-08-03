@@ -7,35 +7,60 @@ Built from the northstar mind map (`Story Atom.mmap` / `Story Atom.md`) in this 
 Plan model aliases: **grok-latest** (world / story / entity enrich / scenes / cut / beats via
 `XAI_MODEL`, default `grok-4.3`) and **deepseek v4 flash** (frames via `DEEPSEEK_MODEL`).
 
+## Reference images are graph nodes
+
+An image is a source, not a prompt attachment. Attaching the file to every call that might care
+about it is wrong twice over: it costs an image payload per call whether or not that call has
+anything to do with the picture, and it only works on a provider that can see images at all —
+`deepseek-v4-flash` rejects image parts outright (`HTTP 400: unknown variant image_url`), and frames
+is the phase that writes what a shot looks like.
+
+So the picture is read **once**, by world and story, the phases that turn source into graph. They
+say what it shows and which node it depicts, and the result is a node like any other:
+
+```json
+{"id": "ref_001", "asset": "mei.png", "depicts": ["cast_mei"], "kind": "cast",
+ "description": "form-fitting red satin qipao with white crane embroidery, high collar, …"}
+```
+
+`storyatom/graph/references.py` then resolves it per entity, so every later phase receives the
+reference the same way it receives atmosphere or staging — as text, on any provider, and only where
+it bears. A cast reference never reaches a prop call. `kind: style` is the one broadcast form, for
+an image that sets the look of the piece without picturing any single node, and it is only ever a
+deliberate declaration: a reference that names nothing is `unassigned` and reaches nobody, because
+letting it drift into `style` would push one character's dress into every shot in the piece.
+
+Measured on one source with one reference photo:
+
+| | states | image tokens | cost | frames naming the garment |
+|---|---|---|---|---|
+| enrich on DeepSeek, no vision anywhere | 16 | 7,134 | $0.150 | 0 |
+| enrich on grok, image attached to every enrich call | 8 | 49,938 | $0.286 | 0 |
+| enrich on grok, image attached to cast calls only | 12 | 21,402 | $0.254 | 0 |
+| **reference nodes, image read only by world and story** | 10 | **4,756** | **$0.208** | **9 / 17** |
+
+The last row is the point. Frames runs on DeepSeek and cannot see a picture under any arrangement,
+yet its shot descriptions now carry the observed garment — because it is reading the graph, not the
+image. Broadcasting the file instead cost ten times the image tokens *and* collapsed the appearance
+states, because a model handed a photograph tends to return the one state in the photograph.
+
+**A reference is one state, not the whole character.** It fixes what is constant — build, face, hair,
+and the culture and register the wardrobe belongs to — and the single state it shows. Every other
+state the story implies is still required, dressed consistently with it rather than copied from it.
+
 ### Why frames is the only DeepSeek phase
 
-Images are a first-class input, and `deepseek-v4-flash` is text-only — it rejects image parts
-outright (`HTTP 400: unknown variant image_url`). Any phase that reasons about what something
-*looks like* therefore has to run on the vision model, so everything except frames is on grok-4.3.
+Every phase that reasons about what something *looks like* now reads reference nodes rather than
+pixels, so vision is not what decides the split. Frames stays on DeepSeek because it is one call per
+event and by far the largest generation in the pipeline — every call writes a full previz paragraph,
+so it is the one place output throughput and price dominate.
 
-**Frames stays on DeepSeek for its output rate.** Frames is one call per event and by far the
-largest generation in the pipeline — every call writes a full previz paragraph. It is the one place
-where output token throughput and price dominate, and it inherits appearance from the enriched
-graph rather than deciding it, so it never needs to see a picture.
-
-**Entity enrich moved because of what it decides.** It authors wardrobe, physiology and every
-appearance state, so on a text-only model a supplied reference could shape the world register and
-the cut's chosen images while the wardrobe was invented from prose alone. Live proof: against a
-Chinese setting with a photo of a red embroidered qipao, it produced a *kimono* with tabi socks,
-geta and hakama — internally consistent, faithful to the prose's one loose use of "kimono", and
-contradicted by the picture in front of it. On grok-4.3 the same source returns "form-fitting red
-satin qipao with gold crane and floral embroidery" and "long straight black hair". A reference is
-observed rather than inferred, so the phase that renders appearance has to be able to see it.
-
-Two things that move with it, both learned from live runs:
-
-- **Only the cast calls get the images.** Sending them to location, sub-location and prop calls too
-  took image tokens from 7k to 50k for a single reference and nearly doubled run cost, to tell a
-  model about a go board using a photograph of a person.
-- **A reference is one state, not the whole character.** Taken as the character it collapses every
-  other state — live output went from four states to one, the one in the photograph, leaving the
-  rest of the story unclothed. It fixes what is constant and the single state it shows; the others
-  are still required, dressed consistently with it rather than copied from it.
+Entity enrich moved to grok-4.3 because it authors wardrobe, physiology and every appearance state.
+Live proof of what it was getting wrong: on a Chinese setting with a photograph of a red
+crane-embroidered qipao, it returned a *kimono* with tabi socks, geta and hakama, embroidered with
+peonies — internally consistent, faithful to the prose's one loose use of "kimono", and contradicted
+by the picture. It now returns the qipao, and still returns a blue kimono for the state where the
+prose itself says kimono, which is the correct resolution of the two inputs.
 
 ## Outputs (service contract)
 
