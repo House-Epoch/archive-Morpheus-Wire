@@ -151,7 +151,7 @@ class OpenAICompatClient:
             content = "".join(
                 part.get("text", "") for part in content if isinstance(part, dict)
             )
-        cleaned = extract_json_object(str(content))
+        raw_content = str(content).strip()
         usage = data.get("usage") or {}
         # Prefer OpenAI-style fields; keep entire block for cost calculator
         usage_raw = dict(usage) if isinstance(usage, dict) else {}
@@ -161,7 +161,7 @@ class OpenAICompatClient:
         elif self.service_tier:
             usage_raw.setdefault("requested_service_tier", self.service_tier)
         return LlmResult(
-            content=cleaned,
+            content=raw_content,
             model=data.get("model") or self.model,
             finish_reason=choice.get("finish_reason"),
             input_tokens=usage_raw.get("prompt_tokens") or usage_raw.get("input_tokens"),

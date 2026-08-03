@@ -42,6 +42,10 @@ class SandboxProject:
         *,
         creative_freedom: str = "balanced",
         scope: str = "full-feature",
+        project_mode: str = "extraction",
+        target_length: dict[str, Any] | None = None,
+        density: str = "standard",
+        advanced: dict[str, Any] | None = None,
         ordered_phases: list[str] | None = None,
         project_id: str | None = None,
     ) -> "SandboxProject":
@@ -53,6 +57,26 @@ class SandboxProject:
             raise SandboxError(f"Project already exists: {pid}")
         root.mkdir(parents=True)
         proj = cls(root, pid)
+        from storyatom.v12.contracts import compile_project_contract
+
+        advanced = dict(advanced or {})
+        scope_input = dict(advanced.get("scope") or {})
+        scope_input.setdefault("deliverable", scope)
+        scope_input.setdefault("story_density", density)
+        if target_length is not None:
+            scope_input["target_length"] = target_length
+        contract = compile_project_contract(
+            pid,
+            project_mode=project_mode,
+            creative_freedom=creative_freedom,
+            creative_overrides=advanced.get("creative_overrides"),
+            mandatory_anchor_ids=advanced.get("mandatory_anchor_ids"),
+            locks=advanced.get("locks"),
+            scope=scope_input,
+        )
+        proj.write_json("graph/project_contract.json", contract)
+        proj.write_json("graph/scope_plan.json", contract["scope_plan"])
+        proj.write_json("graph/budget_ledger.json", contract["budget_ledger"])
         proj.write_json(
             P.STATUS,
             {
@@ -63,6 +87,26 @@ class SandboxProject:
                 "progress_pct": 0,
                 "creative_freedom": creative_freedom,
                 "scope": scope,
+                "project_mode": project_mode,
+                "project_contract_hash": contract["contract_hash"],
+                "compiled_contract_summary": {
+                    "project_mode": project_mode,
+                    "creative_policy": {
+                        "preset": contract["creative_policy"]["preset"],
+                        "customized": contract["creative_policy"]["customized"],
+                    },
+                    "scope": {
+                        "narrative_span": contract["scope_contract"]["narrative_span"],
+                        "deliverable": contract["scope_contract"]["deliverable"],
+                        "medium": contract["scope_contract"]["medium"],
+                        "target_length": contract["scope_contract"]["target_length"],
+                    },
+                    # Structural planning units only. Dollar cost is LLM usage only
+                    # (see usage_summary / usage.json after provider calls).
+                    "planning_nodes": contract["scope_contract"]["generation_budget"]["nodes"],
+                    "frame_allocation": (contract.get("budget_ledger") or {}).get("allocations", {}).get("frame", {}).get("allocated"),
+                    "cost_model": "llm_usage_only",
+                },
                 "ordered_phases": ordered_phases or ["world", "story", "enrich", "scenes", "beats", "frames", "package"],
                 "created_at": _now(),
                 "updated_at": _now(),
@@ -147,9 +191,11 @@ class SandboxProject:
                     "creative_freedom": status.get("creative_freedom"),
                     "scope": status.get("scope"),
                     "updated_at": status.get("updated_at"),
-                    "has_graph": (path / "graph" / "project_graph.json").is_file()
-                    or (path / "graph" / "story_atom.json").is_file(),
-                    "has_wiki": (path / "wiki" / "project_wiki.pdf").is_file(),
+                    "has_graph": bool((status.get("package_publication") or {}).get("allowed"))
+                    and ((path / "graph" / "project_graph.json").is_file()
+                    or (path / "graph" / "story_atom.json").is_file()),
+                    "has_wiki": bool((status.get("package_publication") or {}).get("allowed"))
+                    and (path / "wiki" / "project_wiki.pdf").is_file(),
                 }
             )
         return rows

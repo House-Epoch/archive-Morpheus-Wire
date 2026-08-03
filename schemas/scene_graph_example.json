@@ -1,68 +1,10 @@
 {
-  "scenes": [
-    {
-      "id": "scene_001",
-      "number": 1,
-      "title": "Pier approach at dusk",
-      "summary": "Lila and Marco meet on the fogged pier. The compass activates; they find the blue door under the third piling and decide to enter.",
-      "narrative_edges": ["nar_1"],
-      "entities": {
-        "cast_age_state": [
-          {
-            "cast_id": "cast_1",
-            "age_id": "age_1",
-            "state_id": "state_on_duty"
-          },
-          {
-            "cast_id": "cast_2",
-            "age_id": "age_2",
-            "state_id": "state_on_duty"
-          }
-        ],
-        "main_locations": ["loc_3"],
-        "sub_locations": [
-          {
-            "main_location_id": "loc_3",
-            "zone": "exterior",
-            "sub_location": {
-              "id": "subloc_pier_face",
-              "name": "pier face"
-            }
-          }
-        ],
-        "prop_state": [
-          {
-            "prop_id": "prop_1",
-            "state_id": "state_compass_active"
-          }
-        ]
-      },
-      "excerpts": {
-        "scene": { "in": [9, 0], "out": [14, 0] },
-        "dialogue": [
-          { "in": [12, 0], "out": [12, 48] }
-        ],
-        "lore": [],
-        "description": [
-          { "in": [9, 0], "out": [9, 60] }
-        ]
-      },
-      "dialogue": [
-        {
-          "excerpt": { "in": [12, 0], "out": [12, 48] },
-          "cast_age_state": {
-            "cast_id": "cast_1",
-            "age_id": "age_1",
-            "state_id": "state_on_duty"
-          },
-          "line": "It's pulling under the third piling."
-        }
-      ]
-    }
-  ],
-  "assumptions": [
-    "When sn scene range is supplied, summary may still debrief; when sn is absent, summary is required",
-    "When dg dialogue is not supplied, write dialogue under creative freedom and edge speakers to cast_age_state"
-  ],
-  "has_more": false
+  "scenes": [{
+    "id": "scene_001", "order": 1, "number": 1, "title": "The handoff", "summary": "Mara transfers the lantern.",
+    "dramatic_purpose": "Transfer responsibility", "narrative_ids": ["nar_duty"], "location_id": "loc_watchhouse", "sub_location_id": "subloc_hall",
+    "participants": [{"cast_id": "cast_mara"}, {"cast_id": "cast_ivo"}], "ordered_action_summary": ["Mara warns Ivo", "Mara transfers the lantern"],
+    "dialogue_turn_ids": ["dlg_014"], "visual_obligations": ["show the transfer"], "continuity_risks": ["lantern holder"]
+  }],
+  "has_more": false,
+  "assumptions": []
 }

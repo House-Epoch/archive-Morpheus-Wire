@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from storyatom.config import Config
-from storyatom.llm.xai_client import LlmError, LlmResult, OpenAICompatClient, parse_json_loose
+from storyatom.llm.xai_client import LlmError, LlmResult, OpenAICompatClient
 from storyatom.sandbox.project import SandboxProject
+from storyatom.v12.findings import ContractError
+from storyatom.v12.schema_registry import SchemaRegistry, parse_and_validate_model_wire
 
 log = logging.getLogger("storyatom.agents")
 
@@ -22,6 +24,7 @@ class AgentBase:
         self.config = config
         self.project = project
         self.prompts_dir = config.prompts_dir
+        self.schema_registry = SchemaRegistry(config.workspace_root)
         # Once DeepSeek reports insufficient balance, skip it for the rest of the job.
         self._deepseek_disabled_reason: str | None = None
         # Stable conv id per project → better xAI prompt-cache hit rates (accurate cache billing)
@@ -67,24 +70,61 @@ class AgentBase:
             "balanced": "creative/balanced.md",
             "creative": "creative/creative.md",
         }
-        return self.read_prompt(mapping.get(key, "creative/balanced.md"))
+        if key not in mapping:
+            raise AgentError(f"Unknown creative freedom {freedom!r}; expected strict|balanced|creative")
+        return self.read_prompt(mapping[key])
 
     def scope_text(self, scope: str) -> str:
-        key = scope.strip().lower().replace("_", "-")
-        fname = f"scope/{key}.md"
-        path = self.prompts_dir / fname
-        if path.is_file():
-            return path.read_text(encoding="utf-8").strip()
-        return self.read_prompt("scope/full-feature.md")
+        from storyatom.v12.scope import LEGACY_DELIVERABLES, DELIVERABLES
+
+        key = scope.strip().lower().replace(" ", "_").replace("-", "_")
+        key = LEGACY_DELIVERABLES.get(key, key)
+        # Prompt files use hyphenated legacy names where present.
+        candidates = [f"scope/{key.replace('_', '-')}.md", f"scope/{key}.md"]
+        if key == "feature_film":
+            candidates.extend(["scope/full-feature.md", "scope/feature-length.md"])
+        if key == "comic_issue":
+            candidates.append("scope/comic.md")
+        if key == "short_film":
+            candidates.append("scope/short-film.md")
+        for fname in candidates:
+            path = self.prompts_dir / fname
+            if path.is_file():
+                return path.read_text(encoding="utf-8").strip()
+        if key not in DELIVERABLES:
+            raise AgentError(f"Unknown deliverable/scope {scope!r}; expected one of {sorted(DELIVERABLES)}")
+        # Deliverable is valid but has no dedicated prompt flavor file; use the compiled
+        # contract object (injected separately) rather than a silent wrong preset.
+        return f"(scope deliverable={key}; agents must obey compiled scope_contract, not this stub)"
 
     def build_system(self, role_prompt: str, freedom: str, scope: str) -> str:
         from storyatom.ingest.excerpts import format_excerpt_system_help
+        import json
+
+        compiled = {}
+        if self.project.exists("graph/project_contract.json"):
+            contract = self.project.read_json("graph/project_contract.json")
+            compiled = {
+                "contract_hash": contract.get("contract_hash"),
+                "project_mode": contract.get("project_mode"),
+                "creative_policy": contract.get("creative_policy"),
+                "scope_contract": contract.get("scope_contract"),
+                "scope_plan": contract.get("scope_plan"),
+                "budget_ledger": contract.get("budget_ledger"),
+                "mandatory_anchor_ids": contract.get("mandatory_anchor_ids"),
+                "locks": contract.get("locks"),
+            }
+            if self.project.exists("graph/scope_plan.json"):
+                compiled["scope_plan"] = self.project.read_json("graph/scope_plan.json")
+            if self.project.exists("graph/budget_ledger.json"):
+                compiled["budget_ledger"] = self.project.read_json("graph/budget_ledger.json")
 
         return "\n\n".join(
             [
                 self.read_prompt("output_mandate.md"),
                 self.freedom_text(freedom),
                 self.scope_text(scope),
+                "## COMPILED IMMUTABLE PROJECT CONTRACT\n" + json.dumps(compiled, sort_keys=True, ensure_ascii=False),
                 self.read_prompt("context_contract.md"),
                 format_excerpt_system_help(),
                 role_prompt.strip(),
@@ -125,6 +165,7 @@ class AgentBase:
         extra_role_prompt: str = "",
         source_label: str = "SOURCE GRID",
         schema_example: str | None = None,
+        payload_schema: str,
     ) -> dict[str, Any]:
         role_prompt = self.read_prompt(role_prompt_file)
         if extra_role_prompt:
@@ -155,7 +196,10 @@ class AgentBase:
             + source_grid
             + "\n\n"
             + "## OUTPUT INSTRUCTION\n"
-            + "Return ONE complete JSON object now. Prefer fuller lists and richer prose fields "
+            + "Return ONE complete JSON object now using this exact v1.2 wire envelope: "
+            + '{"schema_version":"1.2","producer_version":"<your model/agent version>",'
+            + f'"phase":"{role}","payload":{{...the requested phase object...}}}}. '
+            + "Do not add fields beside those four envelope fields. Prefer fuller lists and richer prose fields "
             + "over short stubs when creative freedom/scope allow. Close all brackets.\n"
             + "Honor DIRECT TARGET only when a slice is provided; use ANCESTORS / "
             + "PARTICIPATING ENTITIES / ADJACENT CONTINUITY / ORIGINAL SOURCE EXCERPT GRID as "
@@ -223,12 +267,21 @@ class AgentBase:
 
         self._record_usage(role, result)
 
+        if phase_dir_rel:
+            safe_role = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in role)[:120]
+            self.project.write_text(
+                f"{phase_dir_rel}/raw/{safe_role}.json",
+                result.content,
+            )
+
         try:
-            data = parse_json_loose(result.content)
-            if not isinstance(data, dict):
-                raise AgentError("Top-level JSON must be an object")
-            return data
-        except Exception as first_err:
+            return parse_and_validate_model_wire(
+                result.content,
+                payload_schema=payload_schema,
+                phase_owner=role,
+                registry=self.schema_registry,
+            )
+        except ContractError as first_err:
             repaired = await self._repair(
                 client,
                 role=role,
@@ -238,10 +291,18 @@ class AgentBase:
                 max_tokens=max_tokens,
             )
             self._record_usage(f"{role}_repair", repaired)
-            data = parse_json_loose(repaired.content)
-            if not isinstance(data, dict):
-                raise AgentError(f"{role}: repair still not an object") from first_err
-            return data
+            if phase_dir_rel:
+                safe_role = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in role)[:120]
+                self.project.write_text(
+                    f"{phase_dir_rel}/raw/{safe_role}.repair.json",
+                    repaired.content,
+                )
+            return parse_and_validate_model_wire(
+                repaired.content,
+                payload_schema=payload_schema,
+                phase_owner=role,
+                registry=self.schema_registry,
+            )
 
     async def _repair(
         self,
@@ -254,13 +315,18 @@ class AgentBase:
         max_tokens: int,
     ) -> LlmResult:
         repair_system = (
-            f"You are a repair agent for {role}. Fix the JSON to be valid and complete. "
-            "Return ONLY a JSON object. Do not omit required fields."
+            f"You are a wire-envelope repair agent for {role}. "
+            "Return ONLY one top-level JSON object with exactly four keys: "
+            "schema_version (must be the string '1.2'), producer_version, phase, payload. "
+            "Never put schema_version, producer_version, or phase inside payload. "
+            "If payload.dialogue_turns exists: each turn needs schema_version '1.2'; "
+            "speaker_cast_id must never appear in listener_cast_ids; "
+            "do not paraphrase dialogue text. Fix only what the validation error names."
         )
         repair_user = (
-            f"Parse/validation error:\n{error}\n\n"
+            f"Parse/validation error (fix only the cited paths):\n{error}\n\n"
             f"Broken content (may be truncated):\n{bad_content[:60000]}\n\n"
-            "Return corrected JSON only."
+            "Return corrected wire envelope JSON only."
         )
         return await client.chat_json(
             repair_system,

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/project-graph.schema.json",
+  "title": "Story Atom v1.2 coalesced project graph boundary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format", "schema_version", "producer_version", "project_id", "source_manifest",
+    "project_contract", "creative_policy", "scope_contract", "scope_plan", "budget_ledger",
+    "evidence_graph", "canon_graph", "cinematic_graph", "validation_findings", "package_acceptance", "build_manifest", "compatibility_projection"
+  ],
+  "properties": {
+    "format": {"const": "storyatom.project_graph/v1.2"},
+    "schema_version": {"const": "1.2"},
+    "producer_version": {"type": "string", "minLength": 1},
+    "project_id": {"type": "string", "minLength": 1},
+    "source_manifest": {"type": "object"},
+    "project_contract": {"type": "object", "required": ["schema_version", "project_id", "project_mode", "creative_policy", "scope_contract", "scope_plan", "budget_ledger", "contract_hash"]},
+    "creative_policy": {"type": "object", "required": ["preset", "customized", "permissions", "mandatory_anchor_ids", "locks"]},
+    "scope_contract": {"type": "object", "required": ["narrative_span", "deliverable", "medium", "target_length", "grammar"]},
+    "scope_plan": {"type": "object", "required": ["selected_anchor_ids", "selected_moment_ids", "omitted_content", "structural_sections"]},
+    "budget_ledger": {"type": "object", "required": ["total", "remaining", "allocations", "transfers", "expansion_requests"]},
+    "evidence_graph": {"type": "object", "required": ["schema_version", "sources", "evidence"]},
+    "canon_graph": {"type": "object", "required": ["schema_version", "canon_version", "frozen", "canon_hash", "facts", "evidence_ids", "accepted_delta_ids", "creative_deltas", "world", "story", "scenes"]},
+    "cinematic_graph": {"type": "object", "required": ["schema_version", "scene_shot_plans", "coverage_slots", "coverage_obligations", "coverage_waivers", "state_checkpoints", "frames", "rep_states", "prompt_projections"]},
+    "validation_findings": {"type": "array", "items": {"type": "object"}},
+    "package_acceptance": {"type": "object"},
+    "build_manifest": {"type": "object", "required": ["schema_version", "contract_hash", "content_sha256", "artifact_hashes", "counts"]},
+    "compatibility_projection": {"type": "object", "required": ["format", "meta", "world", "story", "scenes", "stats", "remarks"]}
+  }
+}

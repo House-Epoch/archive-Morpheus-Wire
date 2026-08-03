@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import re
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -47,6 +48,15 @@ class PipelineOrchestrator:
     def _status(self) -> dict[str, Any]:
         return self.project.read_json(P.STATUS)
 
+    def _stamp_artifact(self, data: dict[str, Any], phase: str) -> dict[str, Any]:
+        stamped = dict(data)
+        stamped["schema_version"] = "1.2"
+        stamped["producer_version"] = "storyatom-v1.2"
+        stamped["wire_phase"] = phase
+        if phase in {"enrich", "scenes", "beats", "frames"} and self.project.exists("graph/canon.json"):
+            stamped["canon_hash"] = self.project.read_json("graph/canon.json")["canon_hash"]
+        return stamped
+
     def _freedom_scope(self) -> tuple[str, str]:
         st = self._status()
         return (
@@ -60,6 +70,272 @@ class PipelineOrchestrator:
             return int(grid.get("line_count") or len(grid.get("lines") or []))
         except Exception:
             return 0
+
+    def _route_project_mode(self, source_text: str = "") -> dict[str, Any]:
+        from storyatom.v12.canon import make_evidence, route_project_mode
+
+        contract = self.project.read_json("graph/project_contract.json")
+        manifest = self.project.read_json(P.INTAKE_MANIFEST) if self.project.exists(P.INTAKE_MANIFEST) else {}
+        source_rows = [item for item in (manifest.get("files") or []) if item]
+        source_ids = [str(item.get("sha256") or item.get("source_id") or item.get("original_name")) for item in source_rows]
+        route = route_project_mode(contract["project_mode"], source_ids=source_ids, original_brief=(self._status().get("original_brief") or None))
+        evidence_content = source_text or (self._status().get("original_brief") or "Authoritative project source")
+        route["evidence"] = [make_evidence(source_id, "project_source", {"source_id": source_id, "file": row.get("original_name")}, evidence_content) for source_id, row in zip(source_ids, source_rows)]
+        if route["project_mode"] in {"adaptation", "original_authoring"}:
+            route["routed_delta_id"] = "delta_adaptation_001" if route["project_mode"] == "adaptation" else "delta_original_brief_001"
+        self.project.write_json("graph/mode_route.json", route)
+        return route
+
+    def _reserve_phase_budget(self, phase: str, amount: int = 1) -> None:
+        from storyatom.v12.budget import reserve
+
+        owner = {"world": "evidence", "story": "canon", "enrich": "canon", "scenes": "scene", "beats": "state", "frames": "frame", "package": "package"}[phase]
+        ledger = self.project.read_json("graph/budget_ledger.json")
+        self.project.write_json("graph/budget_ledger.json", reserve(ledger, owner, amount))
+
+    def _compile_scope_selection(self, story: dict[str, Any]) -> None:
+        from storyatom.v12.scope import compile_narrative_selection, require_selected_entity_fidelity
+
+        contract = self.project.read_json("graph/project_contract.json")
+        rows = []
+        for index, item in enumerate((story.get("narratives") or []) + (story.get("key_events") or [])):
+            if isinstance(item, dict) and item.get("id"):
+                rows.append({"id": item["id"], "order": item.get("order", index), "priority": item.get("priority", 0), "entity_ids": item.get("entity_ids") or [], "is_resolution": bool(item.get("is_resolution")), "structural_role": item.get("structural_role")})
+        plan = compile_narrative_selection(contract["scope_contract"], rows, mandatory_anchor_ids=contract.get("mandatory_anchor_ids"))
+        selected_rows = [row for row in rows if row["id"] in set(plan["selected_moment_ids"])]
+        world = self.project.read_json(P.GRAPH_WORLD)
+        entity_bible = {item["id"]: item for key in ("cast", "locations", "props", "factions") for item in (world.get(key) or []) if isinstance(item, dict) and item.get("id")}
+        require_selected_entity_fidelity(selected_rows, entity_bible)
+        self.project.write_json("graph/scope_plan.json", plan)
+        selected = set(plan["selected_moment_ids"])
+        selected_story = dict(story)
+        selected_story["narratives"] = [item for item in (story.get("narratives") or []) if item.get("id") in selected]
+        selected_story["key_events"] = [item for item in (story.get("key_events") or []) if item.get("id") in selected]
+        self.project.write_json("graph/selected_story.json", selected_story)
+
+    def _freeze_pipeline_canon(self) -> None:
+        from storyatom.v12.canon import freeze_pipeline_canon, install_frozen_canon
+
+        route = self.project.read_json("graph/mode_route.json")
+        contract = self.project.read_json("graph/project_contract.json")
+        previous = self.project.read_json("graph/canon.json") if self.project.exists("graph/canon.json") else {}
+        story = self.project.read_json("graph/selected_story.json") if self.project.exists("graph/selected_story.json") else self.project.read_json(P.GRAPH_STORY)
+        canon = freeze_pipeline_canon(
+            route,
+            self.project.read_json(P.GRAPH_WORLD),
+            story,
+            creative_policy=contract["creative_policy"],
+            prior_version=int(previous.get("canon_version", 0)),
+        )
+        install_frozen_canon(self.project, canon, self._canon_dependency_index())
+
+    def _canon_dependency_index(self) -> dict[str, list[str]]:
+        """Build target-id → dependent-node edges from persisted phase artifacts."""
+        documents = []
+        for path in (P.GRAPH_SCENES, P.GRAPH_BEATS, "graph/coverage.json", P.GRAPH_FRAMES, "graph/prompt_projections.json"):
+            if self.project.exists(path):
+                documents.append(self.project.read_json(path))
+        index: dict[str, set[str]] = {}
+
+        def visit(value: Any, owner_id: str | None = None) -> None:
+            if isinstance(value, dict):
+                current = value.get("id") if isinstance(value.get("id"), str) else owner_id
+                for key, child in value.items():
+                    if current and key.endswith("_id") and isinstance(child, str):
+                        index.setdefault(child, set()).add(current)
+                    elif current and key.endswith("_ids") and isinstance(child, list):
+                        for target in child:
+                            if isinstance(target, str):
+                                index.setdefault(target, set()).add(current)
+                    visit(child, current)
+            elif isinstance(value, list):
+                for child in value:
+                    visit(child, owner_id)
+
+        for document in documents:
+            visit(document)
+        index.setdefault("canon", set()).update({"scenes", "beats", "state", "coverage", "frames", "rep", "prompts", "package"})
+        return {key: sorted(values) for key, values in index.items()}
+
+    def _frozen_world_story(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        from storyatom.v12.canon import verify_frozen_canon
+
+        if not self.project.exists("graph/canon.json"):
+            raise ValueError("Downstream phase requires frozen canon; rerun through story/canon")
+        canon = self.project.read_json("graph/canon.json")
+        verify_frozen_canon(canon)
+        return deepcopy(canon["world"]), deepcopy(canon["story"])
+
+    def _validate_scope_output(self) -> None:
+        from storyatom.v12.scope import estimate_scope, reconcile_scope, validate_scope_estimate
+
+        full_contract = self.project.read_json("graph/project_contract.json")
+        contract = full_contract["scope_contract"]
+        frames = self.project.read_json(P.GRAPH_FRAMES).get("frames", []) if self.project.exists(P.GRAPH_FRAMES) else []
+        story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
+        turn_by_id = {row["id"]: row for row in (story.get("dialogue_turns") or []) if isinstance(row, dict) and row.get("id")}
+        dialogue_words = 0
+        for frame in frames:
+            turn = turn_by_id.get(frame.get("dialogue_turn_id"))
+            if turn and frame.get("dialogue_role") == "speaker":
+                dialogue_words += len(str(turn.get("text") or "").split())
+        reaction_ids = [frame["id"] for frame in frames if frame.get("dialogue_role") == "listener"]
+        transition_ids = [frame["id"] for frame in frames if "transition" in str(frame.get("coverage_slot_id") or "")]
+        if self.project.exists("graph/coverage.json"):
+            slots = {row["id"]: row for row in self.project.read_json("graph/coverage.json").get("coverage_slots") or []}
+            transition_ids = [frame["id"] for frame in frames if (slots.get(frame.get("coverage_slot_id")) or {}).get("slot_type") == "transition"]
+            reaction_ids = [frame["id"] for frame in frames if (slots.get(frame.get("coverage_slot_id")) or {}).get("slot_type") == "listener_reaction"]
+        estimate = estimate_scope(
+            contract,
+            counts={
+                "action_units": len(frames),
+                "dialogue_words": dialogue_words,
+                "panels": len(frames),
+                "words": sum(len(str(frame.get("shot_description", "")).split()) for frame in frames),
+                "transitions": len(transition_ids),
+                "holds": 0,
+                "titles": 0,
+            },
+        )
+        findings = validate_scope_estimate(contract, estimate)
+        reconciliation = reconcile_scope(
+            contract,
+            estimate,
+            removable={
+                "redundant_frames": [frame["id"] for frame in frames if frame.get("decision_confidence", 1) < 0.4],
+                "compatible_slots": [],
+                "nonessential_reactions": reaction_ids,
+                "minor_events": [],
+                "low_priority_beats": [],
+                "low_priority_scenes": [],
+            },
+            restorable={
+                "required_moments": list(full_contract.get("mandatory_anchor_ids") or []),
+                "causes_reactions_consequences": [],
+                "geography_transitions": [],
+                "dialogue_coverage": [turn_id for turn_id in turn_by_id if not any(frame.get("dialogue_turn_id") == turn_id and frame.get("dialogue_role") == "speaker" for frame in frames)],
+                "purposeful_atmosphere": [],
+            },
+        )
+        self.project.write_json("graph/scope_reconciliation.json", reconciliation)
+        self.project.write_json("graph/scope_estimate.json", {"schema_version": "1.2", **estimate, "findings": [item.to_dict() for item in findings], "reconciliation_action_count": len(reconciliation.get("actions") or [])})
+        if any(item.is_hard for item in findings) and not reconciliation.get("actions"):
+            codes = sorted({item.code for item in findings if item.is_hard})
+            raise ValueError(f"Generated output violates deliverable hard bounds with no legal reconciliation candidates: {codes}")
+
+    def _compile_cinematic_plans(self, beats_doc: dict[str, Any]) -> None:
+        from storyatom.v12.coverage import direct_scene, plan_coverage
+        from storyatom.v12.state import initial_timeline, reduce_event, scene_checkpoint
+
+        world, _ = self._frozen_world_story()
+        scenes = self.project.read_json(P.GRAPH_SCENES).get("scenes", [])
+        scene_by_id = {row["id"]: row for row in scenes}
+        cast_initial = []
+        for cast in world.get("cast", []):
+            age = (cast.get("ages") or [{}])[0]
+            state = (age.get("states") or [{}])[0]
+            cast_initial.append({"cast_id": cast["id"], "age_id": age.get("id") or age.get("age_id"), "wardrobe_state_id": state.get("wardrobe_state_id") or state.get("id"), "condition_state_id": state.get("condition_state_id"), "grooming_state_id": state.get("grooming_state_id"), "transformation_state_id": state.get("transformation_state_id")})
+        prop_initial = [{"prop_id": prop["id"], "holder_id": prop.get("holder_id"), "condition_state_id": prop.get("condition_state_id") or ((prop.get("appearance") or {}).get("active_state_id")), "location_id": prop.get("location_id"), "container_id": prop.get("container_id"), "visible": prop.get("visible", True)} for prop in world.get("props", [])]
+        timeline = initial_timeline(timeline_id="main", cast=cast_initial, props=prop_initial)
+        ledger = self.project.read_json("graph/budget_ledger.json")
+        all_checkpoints: list[dict[str, Any]] = []
+        all_slots: list[dict[str, Any]] = []
+        all_obligations: list[dict[str, Any]] = []
+        all_waivers: list[dict[str, Any]] = []
+        scene_plans: list[dict[str, Any]] = []
+        contract = self.project.read_json("graph/project_contract.json")["scope_contract"]
+        scene_order = {row["id"]: int(row.get("order") or row.get("number") or index + 1) for index, row in enumerate(scenes)}
+        for scene_id, scene_beats in sorted((beats_doc.get("by_scene") or {}).items(), key=lambda item: (scene_order.get(item[0], 10**9), item[0])):
+            events = [event for beat in (scene_beats.get("beats") or []) for event in (beat.get("events") or [])]
+            all_checkpoints.append(scene_checkpoint(timeline, scene_id, "scene_entry"))
+            by_event: dict[str, list[dict[str, Any]]] = {}
+            for event in events:
+                reducer_event = {"id": event["id"], "preconditions": event.get("preconditions") or [], "mutations": event.get("state_mutations") or event.get("mutations") or [], "postconditions": event.get("postconditions") or []}
+                timeline, checkpoints = reduce_event(timeline, reducer_event)
+                by_event[event["id"]] = checkpoints
+                all_checkpoints.extend(checkpoints)
+            all_checkpoints.append(scene_checkpoint(timeline, scene_id, "scene_exit"))
+            scene = {**(scene_by_id.get(scene_id) or {"id": scene_id}), "beats": scene_beats.get("beats") or []}
+            sector = next((row["relevant_sectors"][0] for row in events if row.get("relevant_sectors")), None)
+            if sector is None:
+                raise ValueError(f"Scene {scene_id} has no explicit six-sector event geography")
+            scene_plan = direct_scene(scene, [row for rows in by_event.values() for row in rows], six_sector_geography={"sectors": [0, 60, 120, 180, 240, 300], "establishing_sector": sector})
+            coverage, ledger = plan_coverage(scene_plan, events, by_event, dialogue_coverage=contract["dialogue_coverage"], ledger=ledger, deliverable=contract["deliverable"])
+            scene_plans.append(scene_plan); all_slots.extend(coverage["coverage_slots"]); all_obligations.extend(coverage["obligations"]); all_waivers.extend(coverage["waivers"])
+        canon_hash = self.project.read_json("graph/canon.json")["canon_hash"]
+        self.project.write_json("graph/state_timeline.json", {**timeline, "canon_hash": canon_hash})
+        self.project.write_json("graph/state_checkpoints.json", {"schema_version": "1.2", "canon_hash": canon_hash, "checkpoints": all_checkpoints})
+        self.project.write_json("graph/scene_shot_plans.json", {"schema_version": "1.2", "canon_hash": canon_hash, "scene_shot_plans": scene_plans})
+        self.project.write_json("graph/coverage.json", {"schema_version": "1.2", "canon_hash": canon_hash, "sealed": True, "coverage_slots": all_slots, "obligations": all_obligations, "waivers": all_waivers})
+        self.project.write_json("graph/budget_ledger.json", ledger)
+
+    def _coordinate_and_project(self, frames: list[dict[str, Any]], world: dict[str, Any], story: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        from storyatom.v12.contracts import stable_hash
+        from storyatom.v12.prompts import canonical_prompt_input, project_prompt, validate_prompt_projection
+        from storyatom.v12.rep import PATCH_ALLOWLIST, build_coordination_graph, coordinate, rep_message
+
+        adjacency = build_coordination_graph(frames)
+        def message_builder(frame: dict[str, Any], neighbors: list[dict[str, Any]], round_number: int) -> dict[str, Any]:
+            sensitivities = []
+            for row in frame.get("sensitivities") or []:
+                if isinstance(row, dict) and row.get("coordination_variable") in PATCH_ALLOWLIST and "preferred_adjustment" in row:
+                    sensitivities.append({**row, "affected_neighbor_ids": row.get("affected_neighbor_ids") or [item["id"] for item in neighbors]})
+            return rep_message(frame["id"], {"summary": frame.get("decision_summary", "")}, sensitivities, confidence=float(frame.get("decision_confidence", 0)))
+        locks = self.project.read_json("graph/project_contract.json").get("locks", {})
+        rep_state = coordinate(frames, adjacency, message_builder, locks_by_frame={frame["id"]: locks for frame in frames}, max_rounds=4) if frames else {"schema_version": "1.2", "state": {}, "lineage": [], "rounds": 0, "exit_reason": "converged", "converged": True, "coordination_hash": "empty"}
+        if frames:
+            frames[:] = [rep_state["state"][frame["id"]] for frame in frames]
+            from storyatom.v12.validation import repair_soft_sequence, soft_cinematic_findings
+
+            before_repairs = soft_cinematic_findings(frames)
+            repaired, repair_lineage, remaining_soft = repair_soft_sequence(frames)
+            frames[:] = repaired
+            self.project.write_json("graph/validation_repairs.json", {"schema_version": "1.2", "canon_hash": self.project.read_json("graph/canon.json")["canon_hash"], "before": [row.to_dict() for row in before_repairs], "repairs": repair_lineage, "remaining": [row.to_dict() for row in remaining_soft]})
+        cast_by_id = {row["id"]: row for row in world.get("cast", [])}
+        prop_by_id = {row["id"]: row for row in world.get("props", [])}
+        dialogue_by_id = {row["id"]: row for row in story.get("dialogue_turns", []) if row.get("id")}
+        locations = world.get("locations", [])
+        scope = self.project.read_json("graph/project_contract.json")["scope_contract"]
+        canon = self.project.read_json("graph/canon.json")
+        coverage = self.project.read_json("graph/coverage.json")
+        slot_by_id = {row["id"]: row for row in coverage.get("coverage_slots") or []}
+        projections = []
+        sector_by_name = {"north": 0, "northeast": 60, "southeast": 120, "south": 180, "southwest": 240, "northwest": 300}
+        for frame in frames:
+            camera = frame.get("camera") or {}
+            sector = camera.get("view_sector")
+            if sector is None:
+                sector = sector_by_name.get(camera.get("facing_direction"))
+            if sector is None:
+                raise ValueError("Prompt projection requires a resolved six-sector camera")
+            visible = frame.get("visible") or {}
+            cast_rows = []
+            for pointer in visible.get("cast_age_state") or []:
+                identity = cast_by_id[pointer["cast_id"]]
+                cast_rows.append({"name": identity.get("name") or identity["id"], "appearance": f"identity={identity.get('genotype')}; age={pointer.get('age_id')}; wardrobe={pointer.get('wardrobe_state_id')}; condition={pointer.get('condition_state_id')}; grooming={pointer.get('grooming_state_id')}; transformation={pointer.get('transformation_state_id')}"})
+            prop_rows = []
+            for pointer in visible.get("prop_state") or []:
+                identity = prop_by_id[pointer["prop_id"]]
+                prop_rows.append({"name": identity.get("name") or identity["id"], "state": pointer.get("condition_state_id"), "holder_id": pointer.get("holder_id"), "location_id": pointer.get("location_id"), "container_id": pointer.get("container_id")})
+            event_location = None
+            beats_doc = self.project.read_json(P.GRAPH_BEATS)
+            for scene_doc in (beats_doc.get("by_scene") or {}).values():
+                for beat in scene_doc.get("beats") or []:
+                    for event in beat.get("events") or []:
+                        if event.get("id") == frame.get("event_id"):
+                            event_location = event.get("location_id")
+            location = next((row for row in locations if row.get("id") == event_location), None)
+            if not location:
+                raise ValueError(f"Prompt projection cannot resolve event location for {frame.get('id')}")
+            slot = slot_by_id[frame["coverage_slot_id"]]
+            context_path = f"agents/frames/context/{frame['coverage_slot_id']}.json"
+            context_packet = self.project.read_json(context_path)
+            lineage = {"canon_hash": canon["canon_hash"], "evidence_ids": canon.get("evidence_ids") or [], "coverage_slot_id": slot["id"], "checkpoint_before_id": slot["checkpoint_before_id"], "checkpoint_after_id": slot["checkpoint_after_id"], "context_packet_hash": context_packet["packet_hash"], "rep_coordination_hash": rep_state["coordination_hash"], "validation_repairs_hash": stable_hash(self.project.read_json("graph/validation_repairs.json")) if self.project.exists("graph/validation_repairs.json") else None}
+            canonical = canonical_prompt_input(frame, medium=scope["medium"], style="source-authorized", location={"name": location.get("name") or location.get("id"), "view_sector": sector, "view_description": (frame.get("camera_facing_direction") or {}).get("description") or "declared six-sector view"}, time_weather_light={"time": frame.get("time_of_day"), "weather": frame.get("weather"), "light": frame.get("lighting")}, cast=cast_rows, props=prop_rows, continuity_carry=frame.get("continuity_carry") or [], current_delta=[frame.get("shot_description")], asset_refs=frame.get("asset_refs") or [], dialogue_turn=dialogue_by_id.get(frame.get("dialogue_turn_id")), lineage=lineage)
+            projection = project_prompt(canonical)
+            validate_prompt_projection(projection, canonical)
+            projections.append(projection)
+        return rep_state, projections
 
     def _scene_target(self, freedom: str, scope: str, story: dict[str, Any]) -> int:
         """Minimum scenes before we stop continuation (outside optional scope soft mass)."""
@@ -264,27 +540,40 @@ class PipelineOrchestrator:
         else:
             selected = self.normalize_phase_plan(phases)
         self.project.update_status(ordered_phases=selected)
-
         grid = load_grid(self.project)
         self.source_grid = grid
         grid_text = grid.format_for_prompt()
+        self._route_project_mode(grid_text)
         images = self._images(grid)
         freedom, scope = self._freedom_scope()
 
         try:
             if "world" in selected:
-                await self.phase_world(grid_text, images, freedom, scope)
+                world_doc = await self.phase_world(grid_text, images, freedom, scope)
+                self._reserve_phase_budget("world", max(1, len(world_doc.get("cast", [])) + len(world_doc.get("locations", [])) + len(world_doc.get("props", []))))
             if "story" in selected:
-                await self.phase_story(grid_text, images, freedom, scope)
+                story_doc = await self.phase_story(grid_text, images, freedom, scope)
+                self._compile_scope_selection(story_doc)
+                self._reserve_phase_budget("story", max(1, len(story_doc.get("narratives", [])) + len(story_doc.get("key_events", []))))
+                self._freeze_pipeline_canon()
             if "enrich" in selected:
-                await self.phase_enrich(grid_text, freedom, scope)
+                enrich_doc = await self.phase_enrich(grid_text, freedom, scope)
+                self._reserve_phase_budget("enrich", max(1, sum(len(enrich_doc.get(key, {})) for key in ("cast", "locations", "props"))))
             if "scenes" in selected:
-                await self.phase_scenes(grid_text, images, freedom, scope)
+                scene_doc = await self.phase_scenes(grid_text, images, freedom, scope)
+                self._reserve_phase_budget("scenes", max(1, len(scene_doc.get("scenes", []))))
             if "beats" in selected:
-                await self.phase_beats(grid_text, freedom, scope)
+                beat_doc = await self.phase_beats(grid_text, freedom, scope)
+                self._reserve_phase_budget("beats", max(1, sum(len(row.get("beats", [])) for row in beat_doc.get("by_scene", {}).values())))
+                self._compile_cinematic_plans(beat_doc)
             if "frames" in selected:
-                await self.phase_frames(grid_text, freedom, scope)
+                frame_doc = await self.phase_frames(grid_text, freedom, scope)
+                reserved = len(self.project.read_json("graph/coverage.json")["coverage_slots"])
+                if len(frame_doc.get("frames", [])) != reserved:
+                    raise ValueError("Generated frame count does not match sealed coverage reservation")
+                self._validate_scope_output()
             if "package" in selected:
+                self._reserve_phase_budget("package", 1)
                 self.package()
 
             self.project.update_status(status="completed", phase=selected[-1], progress_pct=100, error=None)
@@ -313,6 +602,7 @@ class PipelineOrchestrator:
             images=images or None,
             phase_dir_rel=P.PHASE_DIRS["world"],
             schema_example="world_graph_example.json",
+            payload_schema="world.schema.json",
             extra_role_prompt=(
                 self.agents.read_prompt("world_schema_directive.md")
                 + "\n\n"
@@ -335,7 +625,7 @@ class PipelineOrchestrator:
         )
         from storyatom.graph.normalize import normalize_world_doc
 
-        data = normalize_world_doc(data)
+        data = self._stamp_artifact(normalize_world_doc(data), "world")
         data = self._harvest_excerpts(data)
         self.agents.dump_phase("world", data, P.GRAPH_WORLD)
         self.project.update_status(progress_pct=22)
@@ -350,7 +640,12 @@ class PipelineOrchestrator:
     ) -> dict[str, Any]:
         self.project.update_status(status="running", phase="story", progress_pct=28)
         world = self.project.read_json(P.GRAPH_WORLD)
-        ctx = "## UPSTREAM WORLD\n" + json.dumps(world, ensure_ascii=False)[:120_000]
+        route = self.project.read_json("graph/mode_route.json")
+        ctx = (
+            "## UPSTREAM WORLD\n" + json.dumps(world, ensure_ascii=False)[:120_000]
+            + "\n\n## EVIDENCE REGISTRY (binding ids)\n" + json.dumps(route.get("evidence") or [], ensure_ascii=False)
+            + "\n\n## ROUTED AUTHORED DIALOGUE DELTA\n" + json.dumps({"creative_delta_id": route.get("routed_delta_id")}, ensure_ascii=False)
+        )
         data = await self.agents.run_json(
             role="STORY",
             provider="xai",
@@ -363,18 +658,48 @@ class PipelineOrchestrator:
             images=images or None,
             phase_dir_rel=P.PHASE_DIRS["story"],
             schema_example="story_graph_example.json",
+            payload_schema="story.schema.json",
             extra_role_prompt=(
                 "High key_event density. Multiple narratives. Stage dialogue thoroughly. "
                 "Edge dialogue and narrative cast via cast_age_state pointers (age_id from world-declared ages). "
                 "Narrative edges use main_locations, main_factions, and excerpt sides "
                 "(dialogue/lore/scene/description) as coordinate objects or short tokens "
                 "(dg:L12-L14, sn:L1-L40). "
-                "Do not collapse acts into single events."
+                "Do not collapse acts into single events. "
+                "dialogue_turns: schema_version '1.2', stable dlg_* ids, speaker_cast_id, listeners, text."
             ),
         )
         from storyatom.graph.normalize import normalize_story_doc
+        from storyatom.v12.canon import make_evidence
+        from storyatom.v12.dialogue import normalize_dialogue_orthography, validate_dialogue
 
-        data = normalize_story_doc(data)
+        # Agents own dialogue wording. No mechanical source-substring / span-text gates.
+        cast_ids = {row["id"] for row in world.get("cast", []) if isinstance(row, dict) and row.get("id")}
+        turns = data.get("dialogue_turns") or []
+        for turn in turns:
+            if isinstance(turn.get("text"), str):
+                turn["text"] = normalize_dialogue_orthography(turn["text"]).strip()
+        validate_dialogue(turns, cast_ids=cast_ids)
+        evidence_by_id = {row["id"]: row for row in route.get("evidence") or []}
+        dialogue_evidence = []
+        if self.source_grid is None:
+            raise ValueError("Dialogue evidence binding requires the loaded source grid")
+        for turn in turns:
+            if turn.get("origin") != "source":
+                continue
+            # Prefer agent-cited evidence when present and resolvable; otherwise mint a turn-bound record.
+            cited = [evidence_by_id.get(evidence_id) for evidence_id in (turn.get("evidence_ids") or [])]
+            cited = [row for row in cited if row is not None]
+            span = turn.get("source_span") if isinstance(turn.get("source_span"), dict) else {"line_start": 1, "line_end": 1}
+            source_id = (cited[0].get("source_id") if cited else None) or "source_dialogue"
+            quote_evidence = make_evidence(source_id, "dialogue", span, turn["text"])
+            dialogue_evidence.append(quote_evidence)
+            turn["evidence_ids"] = [quote_evidence["id"]]
+        route["evidence"] = list(evidence_by_id.values()) + dialogue_evidence
+        self.project.write_json("graph/mode_route.json", route)
+        self.project.write_json("graph/dialogue_evidence.json", {"schema_version": "1.2", "evidence": dialogue_evidence})
+
+        data = self._stamp_artifact(normalize_story_doc(data), "story")
         data = self._harvest_excerpts(data)
         self.agents.dump_phase("story", data, P.GRAPH_STORY)
         self.project.update_status(progress_pct=38)
@@ -382,14 +707,15 @@ class PipelineOrchestrator:
 
     async def phase_enrich(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
         self.project.update_status(status="running", phase="enrich", progress_pct=42)
-        world = self.project.read_json(P.GRAPH_WORLD)
+        world, story = self._frozen_world_story()
         cast = world.get("cast") or []
         locations = world.get("locations") or []
         props = world.get("props") or []
 
-        entities: dict[str, Any] = {"cast": {}, "locations": {}, "props": {}}
-
-        story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
+        entities: dict[str, Any] = self._stamp_artifact(
+            {"cast": {}, "locations": {}, "props": {}},
+            "enrich",
+        )
 
         async def one_cast(c: dict[str, Any]) -> None:
             cid = c.get("id") or "cast_unknown"
@@ -417,6 +743,7 @@ class PipelineOrchestrator:
                     max_tokens=self.TOK_ENRICH_CAST,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/cast",
                     schema_example="cast_graph_example.json",
+                    payload_schema="entity_enrich.schema.json",
                     extra_role_prompt=(
                         "BINDING: output ages[].age_id is a FK to world cast.ages[].id — "
                         "values MUST match world-declared age ids exactly (world uses field id; "
@@ -492,6 +819,7 @@ class PipelineOrchestrator:
                     max_tokens=min(self.TOK_ENRICH_LOC, 6_000),
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                     schema_example="location_graph_example.json",
+                    payload_schema="entity_enrich.schema.json",
                     extra_role_prompt=(
                         "PRIMARY PATH — ONE SUB_LOCATION ONLY (northstar Phase 3). "
                         "Zone boolean is YES for this zone. Return JSON:\n"
@@ -638,6 +966,7 @@ class PipelineOrchestrator:
                         max_tokens=self.TOK_ENRICH_LOC,
                         phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                         schema_example="location_graph_example.json",
+                        payload_schema="entity_enrich.schema.json",
                         extra_role_prompt=(
                             "FALLBACK full main_location. Return hierarchical geography:\n"
                             "scale + interior/exterior null OR "
@@ -675,6 +1004,7 @@ class PipelineOrchestrator:
                     max_tokens=self.TOK_ENRICH_PROP,
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/props",
                     schema_example="prop_graph_example.json",
+                    payload_schema="entity_enrich.schema.json",
                     extra_role_prompt=(
                         "Expand every prop appearance state. If world listed draft states, keep their ids "
                         "and deepen appearance/operation/function. Add states only when the story needs "
@@ -710,8 +1040,7 @@ class PipelineOrchestrator:
         scope: str,
     ) -> dict[str, Any]:
         self.project.update_status(status="running", phase="scenes", progress_pct=58)
-        world = self.project.read_json(P.GRAPH_WORLD)
-        story = self.project.read_json(P.GRAPH_STORY)
+        world, story = self._frozen_world_story()
         entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         from storyatom.graph.normalize import normalize_scene_ids
 
@@ -768,6 +1097,7 @@ class PipelineOrchestrator:
                 images=images or None if pass_i == 0 else None,
                 phase_dir_rel=P.PHASE_DIRS["scenes"],
                 schema_example="scene_graph_example.json",
+                payload_schema="scenes.schema.json",
                 extra_role_prompt=(
                     "Full scene debriefs. Prefer over-segmentation. "
                     "If sn scene range is missing, create a summary. "
@@ -800,7 +1130,10 @@ class PipelineOrchestrator:
                 break
 
         collected = normalize_scene_ids(collected)
-        out = {"scenes": collected, "assumptions": [], "target_scenes": target, "passes": pass_i + 1}
+        out = self._stamp_artifact(
+            {"scenes": collected, "assumptions": [], "target_scenes": target, "passes": pass_i + 1},
+            "scenes",
+        )
         out = self._harvest_excerpts(out)
         self.agents.dump_phase("scenes", out, P.GRAPH_SCENES)
         self.project.update_status(progress_pct=68)
@@ -808,8 +1141,7 @@ class PipelineOrchestrator:
 
     async def phase_beats(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
         self.project.update_status(status="running", phase="beats", progress_pct=72)
-        world = self.project.read_json(P.GRAPH_WORLD)
-        story = self.project.read_json(P.GRAPH_STORY)
+        world, story = self._frozen_world_story()
         scenes_doc = self.project.read_json(P.GRAPH_SCENES)
         scenes = scenes_doc.get("scenes") or []
         # Phase 3 geography: without this the Beat Agent sees only Phase 1
@@ -871,9 +1203,8 @@ class PipelineOrchestrator:
                         "Each event sets interior OR exterior → sub_location under main_location_id. "
                         f"Target at least ~{target_beats} beats for this scene with dense events. "
                         "Prefer over-segmentation of moments. "
-                        "MANDATORY: fully block dialogue by speaker on every beat "
-                        "(dialogue_block with order, speaker_id cast_*, cast_age_state, speaker_name, full line). "
-                        "Do not summarize speech — quote/block every spoken line for the beat."
+                        "MANDATORY: assign every applicable canonical dialogue_turn_id to its exact event. "
+                        "Never copy dialogue wording and never emit dialogue_block or dialogue fields."
                     )
                     if committed:
                         extra += (
@@ -907,6 +1238,7 @@ class PipelineOrchestrator:
                         max_tokens=self.TOK_BEAT,
                         phase_dir_rel=P.PHASE_DIRS["beats"],
                         schema_example="beat_graph_example.json",
+                        payload_schema="beats.schema.json",
                         extra_role_prompt=extra,
                     )
                     remarks: list = []
@@ -938,6 +1270,7 @@ class PipelineOrchestrator:
                 final = normalize_beats_for_scene(
                     sid, {"beats": committed, "parent_scene_id": sid}, final_remarks
                 )
+                final = self._stamp_artifact(final, "beats")
                 if final_remarks:
                     final["normalize_remarks"] = final_remarks
                 self.project.write_json(f"{P.PHASE_DIRS['beats']}/by_scene/{sid}.json", final)
@@ -953,7 +1286,7 @@ class PipelineOrchestrator:
                 if first_err:
                     raise first_err
 
-        out = {"by_scene": by_scene}
+        out = self._stamp_artifact({"by_scene": by_scene}, "beats")
         self.project.write_json(P.GRAPH_BEATS, out)
         self.project.write_json(P.phase_output("beats"), out)
         self.project.update_status(progress_pct=85)
@@ -961,8 +1294,7 @@ class PipelineOrchestrator:
 
     async def phase_frames(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
         self.project.update_status(status="running", phase="frames", progress_pct=88)
-        world = self.project.read_json(P.GRAPH_WORLD)
-        story = self.project.read_json(P.GRAPH_STORY)
+        world, story = self._frozen_world_story()
         scenes_doc = self.project.read_json(P.GRAPH_SCENES)
         scenes = scenes_doc.get("scenes") or []
         scene_by_id = {scene.get("id"): scene for scene in scenes}
@@ -970,9 +1302,21 @@ class PipelineOrchestrator:
         beats_doc = self.project.read_json(P.GRAPH_BEATS)
         by_scene = beats_doc.get("by_scene") or {}
         frames: list[dict[str, Any]] = []
+        if not self.project.exists("graph/coverage.json"):
+            raise ValueError("Frame generation requires sealed coverage")
+        coverage_doc = self.project.read_json("graph/coverage.json")
+        if not coverage_doc.get("sealed"):
+            raise ValueError("Coverage is not sealed")
+        slots_by_event: dict[str, list[dict[str, Any]]] = {}
+        for slot in coverage_doc.get("coverage_slots") or []:
+            slots_by_event.setdefault(str(slot.get("event_id")), []).append(slot)
+        ordered_slots = list(coverage_doc.get("coverage_slots") or [])
+        checkpoint_by_id = {row["id"]: row for row in self.project.read_json("graph/state_checkpoints.json").get("checkpoints", [])}
+        scene_plan_by_scene = {row["scene_id"]: row for row in self.project.read_json("graph/scene_shot_plans.json").get("scene_shot_plans", [])}
+        dialogue_by_id = {row["id"]: row for row in story.get("dialogue_turns", []) if isinstance(row, dict) and row.get("id")}
 
         # Collect events
-        jobs: list[tuple[str, str, dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any] | None, dict[str, Any] | None]] = []
+        jobs: list[tuple[str, str, dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any] | None, dict[str, Any] | None, dict[str, Any]]] = []
         for sid, scene_beats in by_scene.items():
             ordered: list[tuple[dict[str, Any], dict[str, Any]]] = []
             for beat in scene_beats.get("beats") or []:
@@ -980,30 +1324,8 @@ class PipelineOrchestrator:
                     ordered.append((beat, ev))
             for index, (beat, ev) in enumerate(ordered):
                 bid = beat.get("id") or ""
-                jobs.append(
-                    (
-                        sid,
-                        bid,
-                        beat,
-                        ev,
-                        scene_by_id.get(sid) or {"id": sid},
-                        ordered[index - 1][1] if index > 0 else None,
-                        ordered[index + 1][1] if index + 1 < len(ordered) else None,
-                    )
-                )
-
-        # If no structured events, synthesize one event per beat
-        if not jobs:
-            for sid, scene_beats in by_scene.items():
-                for beat in scene_beats.get("beats") or []:
-                    bid = beat.get("id") or ""
-                    synthetic = {
-                        "id": f"evt_{bid}_01",
-                        "description": f"Visual moment for {bid}",
-                        "entities": {},
-                        "edges": {},
-                    }
-                    jobs.append((sid, bid, beat, synthetic, scene_by_id.get(sid) or {"id": sid}, None, None))
+                for slot in sorted(slots_by_event.get(str(ev.get("id")), []), key=lambda row: row.get("order", 0)):
+                    jobs.append((sid, bid, beat, ev, scene_by_id.get(sid) or {"id": sid}, ordered[index - 1][1] if index > 0 else None, ordered[index + 1][1] if index + 1 < len(ordered) else None, slot))
 
         async def one_event(
             sid: str,
@@ -1013,6 +1335,7 @@ class PipelineOrchestrator:
             scene: dict[str, Any],
             previous_event: dict[str, Any] | None,
             next_event: dict[str, Any] | None,
+            coverage_slot: dict[str, Any],
         ) -> dict[str, Any] | None:
             eid = ev.get("id") or f"evt_{bid}_001"
             async with self.sem:
@@ -1090,8 +1413,44 @@ class PipelineOrchestrator:
                     focal_length=None,
                     cast_ids=cast_ids or None,
                 )
+                from storyatom.v12.context import compile_frame_context
+
+                before = checkpoint_by_id[coverage_slot["checkpoint_before_id"]]
+                after = checkpoint_by_id[coverage_slot["checkpoint_after_id"]]
+                transition_ids = set(coverage_slot.get("transition_ids") or [])
+                during = next((row for row in checkpoint_by_id.values() if row.get("event_id") == eid and row.get("moment") == "during" and (not transition_ids or transition_ids.intersection(row.get("transition_ids") or []))), None)
+                state_checkpoint = before if before["id"] == after["id"] or coverage_slot.get("moment_within_event") == "before" else after if coverage_slot.get("moment_within_event") == "after" else (during or before)
+                shot_plan = scene_plan_by_scene[sid]
+                from storyatom.v12.dialogue import frame_dialogue_binding
+
+                turn_id = coverage_slot.get("dialogue_turn_id")
+                canonical_turn = dialogue_by_id.get(turn_id) if turn_id else None
+                role = coverage_slot.get("dialogue_role") or "none"
+                phase = "speaking" if role in {"speaker", "shared"} else "response" if role == "listener" else "aftermath"
+                expected_dialogue = frame_dialogue_binding(canonical_turn, role, phase)
+                target_ids = {"scene_id": sid, "beat_id": bid, "event_id": eid}
+                registry = {sid: scene, bid: beat, eid: ev, coverage_slot["id"]: coverage_slot, before["id"]: before, after["id"]: after, shot_plan["id"]: shot_plan}
+                if canonical_turn:
+                    registry[canonical_turn["id"]] = canonical_turn
+                from storyatom.v12.state import resolve_frame_state
+
+                resolved = resolve_frame_state(state_checkpoint, visible_cast_ids=[cast_id for cast_id in cast_ids if cast_id in state_checkpoint.get("cast", {})], visible_prop_ids=[prop_id for prop_id in prop_ids if prop_id in state_checkpoint.get("props", {})])
+                frame_packet = compile_frame_context(
+                    target_ids=target_ids, ancestry={"scene": scene, "beat": beat_parent, "narratives": narratives},
+                    evidence_excerpt={"text": self._source_excerpt_grid(ev)}, coverage_slot=coverage_slot,
+                    checkpoint_before=before, checkpoint_after=after, resolved_appearances=resolved,
+                    prop_ledger_state=before.get("props", {}), location_view={"view_sector": coverage_slot["view_sector"], "view_description": stage_space},
+                    staging_preview=staging_options or {}, scene_shot_plan=shot_plan, previous_frames=frames[-2:],
+                    next_slots=ordered_slots[ordered_slots.index(coverage_slot) + 1:ordered_slots.index(coverage_slot) + 3], shot_signature_history=[str(item.get("shot_signature")) for item in frames if item.get("shot_signature")], locks=self.project.read_json("graph/project_contract.json").get("locks", {}),
+                    writable_fields=["shot_description", "camera", "staging", "performance", "pose", "decision_summary", "decision_confidence", "sensitivities", "prose_entity_ids"],
+                    scope_obligation={"ids": coverage_slot.get("obligation_ids") or []}, validation_findings=[], immutable_registry=registry,
+                )
+                self.project.write_json(f"agents/frames/context/{coverage_slot['id']}.json", frame_packet)
                 ctx = (
                     f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
+                    f"## SEALED COVERAGE SLOT\n{json.dumps(coverage_slot, ensure_ascii=False)}\n\n"
+                    f"## FRAME CONTEXT PACKET (binding)\n{json.dumps(frame_packet, ensure_ascii=False)}\n\n"
+                    f"## CANONICAL DIALOGUE BINDING (copy references exactly; never include text)\n{json.dumps(expected_dialogue, ensure_ascii=False)}\n\n"
                     f"## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n\n"
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
                     f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
@@ -1102,14 +1461,14 @@ class PipelineOrchestrator:
                         if staging_options
                         else ""
                     )
-                    + f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
+                    + f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\ncoverage_slot_id={coverage_slot['id']}\n"
                 )
                 source_excerpt = self._source_excerpt_grid(ev)
                 if source_excerpt.startswith("(no coordinate excerpt"):
                     source_excerpt = self._source_excerpt_grid(scene)
                 try:
                     data = await self.agents.run_json(
-                        role=f"FRAME:{eid}",
+                        role=f"FRAME:{coverage_slot['id']}",
                         provider="deepseek",
                         role_prompt_file="frame_agent.md",
                         source_grid=source_excerpt,
@@ -1120,8 +1479,10 @@ class PipelineOrchestrator:
                         max_tokens=self.TOK_FRAME,
                         phase_dir_rel=P.PHASE_DIRS["frames"],
                         schema_example="frames_graph_example.json",
+                        payload_schema="frames.schema.json",
                         extra_role_prompt=(
-                            f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
+                            f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}, coverage_slot_id={coverage_slot['id']}. "
+                            f"You MUST copy the supplied canonical dialogue binding fields exactly. Never emit dialogue text. "
                             "visible uses cast_age_state + prop_state pointers "
                             "(entities_visible cast-only; props_visible as prop_state). "
                             + (
@@ -1143,67 +1504,40 @@ class PipelineOrchestrator:
                             "shot_description when it belongs in frame."
                         ),
                     )
-                except Exception as e:
-                    log.warning("Frame failed %s: %s", eid, e)
-                    data = {
-                        "event_id": eid,
-                        "parent_beat_id": bid,
-                        "parent_scene_id": sid,
-                        "shot_description": ev.get("description") or f"Shot for {eid}",
-                        "entities_visible": [],
-                        "props_visible": [],
-                        "camera": {
-                            "angle": "eye level",
-                            "focus": "primary action",
-                            "facing_direction": "north",
-                        },
-                        "time_of_day": beat.get("time_of_day") or "day",
-                        "dialogue_edges": list((ev.get("edges") or {}).get("dialogue") or []),
-                        "description_edges": (
-                            [(ev.get("edges") or {}).get("description")]
-                            if (ev.get("edges") or {}).get("description")
-                            else []
-                        ),
-                        "error": str(e)[:500],
-                    }
-                    if isinstance(beat.get("atmosphere"), str) and beat.get("atmosphere").strip():
-                        data["atmosphere"] = beat["atmosphere"].strip()
-                from storyatom.graph.normalize import normalize_frame
-                from storyatom.graph.slice import map_frame_from_parents
-
-                remarks: list = []
-                data = normalize_frame(
-                    data,
-                    parent_scene_id=sid,
-                    parent_beat_id=bid,
-                    event_id_str=eid,
-                    remarks=remarks,
-                )
-                # Hybrid: DeepSeek visual fields + deterministic parent dialogue / tod / space / camera edge
-                data = map_frame_from_parents(
-                    data,
-                    event=ev,
-                    beat=beat,
-                    parent_scene_id=sid,
-                    parent_beat_id=bid,
-                    event_id=eid,
-                    location_enrichment=loc_enrich if isinstance(loc_enrich, dict) else None,
-                )
-                if remarks:
-                    data["normalize_remarks"] = remarks
-                safe = eid.replace("/", "_").replace("\\", "_")
+                except Exception:
+                    log.exception("Frame failed %s; no fallback frame will be fabricated", eid)
+                    raise
+                for field, expected in expected_dialogue.items():
+                    if data.get(field) != expected:
+                        raise ValueError(f"Frame dialogue binding drift at {coverage_slot['id']}.{field}")
+                if (data.get("camera") or {}).get("view_sector") != coverage_slot["view_sector"]:
+                    raise ValueError(f"Frame camera sector drift at {coverage_slot['id']}")
+                actual_cast = {row.get("cast_id"): row for row in (data.get("visible") or {}).get("cast_age_state") or []}
+                actual_props = {row.get("prop_id"): row for row in (data.get("visible") or {}).get("prop_state") or []}
+                for expected in resolved["cast"]:
+                    actual = actual_cast.get(expected["cast_id"])
+                    for key in ("age_id", "wardrobe_state_id", "condition_state_id", "grooming_state_id", "transformation_state_id"):
+                        if not actual or actual.get(key) != expected.get(key):
+                            raise ValueError(f"Frame cast state drift at {coverage_slot['id']}.{expected['cast_id']}.{key}")
+                for expected in resolved["props"]:
+                    actual = actual_props.get(expected["prop_id"])
+                    for key in ("holder_id", "condition_state_id", "location_id", "container_id", "visible"):
+                        if not actual or actual.get(key) != expected.get(key):
+                            raise ValueError(f"Frame prop state drift at {coverage_slot['id']}.{expected['prop_id']}.{key}")
+                # The raw v1.2 frame is already schema-valid. Preserve the
+                # canonical decision surface exactly; only the deterministic
+                # owner ID is assigned after validation.
+                data = dict(data)
+                data["coverage_slot_id"] = coverage_slot["id"]
+                data["id"] = f"frame_{coverage_slot['id']}"
+                safe = str(coverage_slot["id"]).replace("/", "_").replace("\\", "_")
                 self.project.write_json(f"{P.PHASE_DIRS['frames']}/by_event/{safe}.json", data)
                 return data
 
-        results = await asyncio.gather(
-            *[one_event(sid, bid, beat, ev, scene, previous_event, next_event) for sid, bid, beat, ev, scene, previous_event, next_event in jobs],
-            return_exceptions=True,
-        )
-        for r in results:
-            if isinstance(r, dict):
-                frames.append(r)
-            elif isinstance(r, Exception):
-                log.warning("Frame gather error: %s", r)
+        for sid, bid, beat, ev, scene, previous_event, next_event, coverage_slot in jobs:
+            result = await one_event(sid, bid, beat, ev, scene, previous_event, next_event, coverage_slot)
+            if isinstance(result, dict):
+                frames.append(result)
 
         # 180-degree axis is only checkable once a beat's frames exist in order,
         # so it runs here rather than inside the per-event resolve.
@@ -1228,7 +1562,11 @@ class PipelineOrchestrator:
         if axis_total:
             log.info("FRAMES axis continuity flags: %s across %s frames", axis_total, len(axis_by_event))
 
-        out = {"frames": frames}
+        rep_state, projections = self._coordinate_and_project(frames, world, story)
+        canon_hash = self.project.read_json("graph/canon.json")["canon_hash"]
+        self.project.write_json("graph/rep_state.json", {**rep_state, "canon_hash": canon_hash})
+        self.project.write_json("graph/prompt_projections.json", {"schema_version": "1.2", "canon_hash": canon_hash, "prompt_projections": projections})
+        out = self._stamp_artifact({"frames": frames, "coverage_slots": coverage_doc.get("coverage_slots") or [], "scene_shot_plans": self.project.read_json("graph/scene_shot_plans.json").get("scene_shot_plans", []), "rep_states": [rep_state], "prompt_projections": projections}, "frames")
         self.project.write_json(P.GRAPH_FRAMES, out)
         self.project.write_json(P.phase_output("frames"), out)
         self.project.update_status(progress_pct=94)

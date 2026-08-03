@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/frames.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "coverage_slot_id", "event_id", "parent_beat_id", "parent_scene_id", "shot_description", "visible", "camera", "dialogue_turn_id", "dialogue_role", "dialogue_phase", "speaker_cast_id", "listener_cast_ids", "decision_summary", "decision_confidence", "sensitivities"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^frame_"}, "coverage_slot_id": {"type": "string", "pattern": "^cov_"}, "event_id": {"type": "string"}, "parent_beat_id": {"type": "string"}, "parent_scene_id": {"type": "string"}, "shot_description": {"type": "string", "minLength": 1}, "visible": {"$ref": "#/$defs/visible"}, "entities_visible": {"type": "array"}, "props_visible": {"type": "array"}, "camera": {"$ref": "#/$defs/camera"}, "staging": {"type": "object"}, "performance": {"type": "object"}, "pose": {"type": "object"}, "continuity_flags": {"type": "array"}, "dialogue_turn_id": {"type": ["string", "null"]}, "dialogue_role": {"enum": ["speaker", "listener", "shared", "none"]}, "dialogue_phase": {"enum": ["anticipation", "speaking", "interruption", "response", "aftermath"]}, "speaker_cast_id": {"type": ["string", "null"]}, "listener_cast_ids": {"type": "array"}, "decision_summary": {"type": "string"}, "decision_confidence": {"type": "number", "minimum": 0, "maximum": 1}, "sensitivities": {"type": "array", "items": {"type": "object"}
+    }
+  },
+  "$defs": {
+    "visible": {"type": "object", "additionalProperties": false, "required": ["cast_age_state", "prop_state"], "properties": {
+      "cast_age_state": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["cast_id", "age_id", "wardrobe_state_id", "condition_state_id", "grooming_state_id", "transformation_state_id"], "properties": {"cast_id": {"type": "string"}, "age_id": {"type": ["string", "null"]}, "wardrobe_state_id": {"type": ["string", "null"]}, "condition_state_id": {"type": ["string", "null"]}, "grooming_state_id": {"type": ["string", "null"]}, "transformation_state_id": {"type": ["string", "null"]}}}},
+      "prop_state": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["prop_id", "holder_id", "condition_state_id", "location_id", "container_id", "visible"], "properties": {"prop_id": {"type": "string"}, "holder_id": {"type": ["string", "null"]}, "condition_state_id": {"type": ["string", "null"]}, "location_id": {"type": ["string", "null"]}, "container_id": {"type": ["string", "null"]}, "visible": {"type": "boolean"}}}}
+    }},
+    "camera": {"type": "object", "additionalProperties": false, "required": ["angle", "focus", "focal_length", "view_sector"], "properties": {"angle": {"type": "string"}, "focus": {"type": "string"}, "focal_length": {"type": "string"}, "view_sector": {"enum": [0,60,120,180,240,300]}, "facing_direction": {"enum": ["north","northeast","southeast","south","southwest","northwest"]}, "position_sector": {"enum": ["north","northeast","southeast","south","southwest","northwest"]}, "shot_scale": {"type": "string"}, "movement": {"type": "string"}}}
+  }
+}

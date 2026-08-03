@@ -6,6 +6,8 @@ import argparse
 import asyncio
 import logging
 import sys
+import json
+import tempfile
 from pathlib import Path
 
 from storyatom.config import load_config
@@ -24,10 +26,16 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_intake = sub.add_parser("intake", help="Create project and ingest multi-format sources")
-    p_intake.add_argument("files", nargs="+", type=Path, help="Source files")
+    p_intake.add_argument("files", nargs="*", type=Path, help="Source files")
     p_intake.add_argument("--name", required=True, help="Project display name")
     p_intake.add_argument("--freedom", default=None, choices=["strict", "balanced", "creative"])
-    p_intake.add_argument("--scope", default=None, choices=["full-feature", "feature-length", "short-film", "comic", "trailer"])
+    p_intake.add_argument("--scope", "--deliverable", dest="scope", default=None, choices=["feature_film", "short_film", "cinematic_sequence", "episode", "comic_issue", "short_story", "trailer", "full-feature", "feature-length", "short-film", "comic"])
+    p_intake.add_argument("--project-mode", default="extraction", choices=["extraction", "adaptation", "original_authoring"])
+    p_intake.add_argument("--target-length", type=float, default=None)
+    p_intake.add_argument("--target-unit", default=None, choices=["seconds", "minutes", "pages", "words"])
+    p_intake.add_argument("--density", default="standard", choices=["sparse", "standard", "dense", "custom"])
+    p_intake.add_argument("--advanced-json", default=None, help="Creative overrides, anchors, locks, and advanced scope as JSON")
+    p_intake.add_argument("--original-brief", default=None, help="Brief/outline for original_authoring mode")
     p_intake.add_argument("--project-id", default=None)
 
     p_run = sub.add_parser("run", help="Run pipeline on an existing or new project")
@@ -35,7 +43,13 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--name", default=None)
     p_run.add_argument("--project", "--project-id", dest="project_id", default=None)
     p_run.add_argument("--freedom", default=None, choices=["strict", "balanced", "creative"])
-    p_run.add_argument("--scope", default=None, choices=["full-feature", "feature-length", "short-film", "comic", "trailer"])
+    p_run.add_argument("--scope", "--deliverable", dest="scope", default=None, choices=["feature_film", "short_film", "cinematic_sequence", "episode", "comic_issue", "short_story", "trailer", "full-feature", "feature-length", "short-film", "comic"])
+    p_run.add_argument("--project-mode", default="extraction", choices=["extraction", "adaptation", "original_authoring"])
+    p_run.add_argument("--target-length", type=float, default=None)
+    p_run.add_argument("--target-unit", default=None, choices=["seconds", "minutes", "pages", "words"])
+    p_run.add_argument("--density", default="standard", choices=["sparse", "standard", "dense", "custom"])
+    p_run.add_argument("--advanced-json", default=None)
+    p_run.add_argument("--original-brief", default=None)
     phase_group = p_run.add_mutually_exclusive_group()
     phase_group.add_argument(
         "--from-phase",
@@ -105,16 +119,25 @@ def cmd_intake(cfg, args) -> int:
     if existing is not None:
         project = existing
     else:
+        target = _target_length(args)
         project = SandboxProject.create(
             cfg.sandbox_root,
             args.name,
             creative_freedom=freedom,
             scope=scope,
             project_id=args.project_id,
+            project_mode=args.project_mode,
+            target_length=target,
+            density=args.density,
+            advanced=_advanced(args),
         )
-    ingest_files(project, list(args.files), max_bytes=cfg.max_upload_bytes)
+    _ingest_inputs(project, args, cfg)
+    if args.original_brief:
+        project.update_status(original_brief=args.original_brief)
     print(f"Project: {project.project_id}")
     print(f"Sandbox: {project.root}")
+    print("Compiled contract:")
+    print(json.dumps(project.read_json(P.STATUS)["compiled_contract_summary"], indent=2))
     return 0
 
 
@@ -123,20 +146,29 @@ def cmd_run(cfg, args) -> int:
     scope = args.scope or cfg.scope
     if args.project_id and not args.files:
         project = SandboxProject.open(cfg.sandbox_root, args.project_id)
-    elif args.files:
-        name = args.name or Path(args.files[0]).stem
+    elif args.files or args.original_brief:
+        name = args.name or (Path(args.files[0]).stem if args.files else "original-story")
+        target = _target_length(args)
         project = SandboxProject.create(
             cfg.sandbox_root,
             name,
             creative_freedom=freedom,
             scope=scope,
             project_id=args.project_id,
+            project_mode=args.project_mode,
+            target_length=target,
+            density=args.density,
+            advanced=_advanced(args),
         )
-        ingest_files(project, list(args.files), max_bytes=cfg.max_upload_bytes)
+        _ingest_inputs(project, args, cfg)
+        if args.original_brief:
+            project.update_status(original_brief=args.original_brief)
     else:
         print("Provide files and/or --project", file=sys.stderr)
         return 2
 
+    print("Compiled contract:")
+    print(json.dumps(project.read_json(P.STATUS)["compiled_contract_summary"], indent=2))
     if args.from_phase:
         start = PipelineOrchestrator.PHASE_ORDER.index(args.from_phase)
         selected_phases = list(PipelineOrchestrator.PHASE_ORDER[start:])
@@ -158,6 +190,37 @@ def cmd_run(cfg, args) -> int:
     print(f"Story atom: {project.resolve(P.STORY_ATOM)}")
     print(f"Wiki:  {project.resolve(P.PROJECT_WIKI_PDF)}")
     return 0
+
+
+def _target_length(args) -> dict[str, object] | None:
+    value = getattr(args, "target_length", None)
+    unit = getattr(args, "target_unit", None)
+    if (value is None) != (unit is None):
+        raise ValueError("--target-length and --target-unit must be supplied together")
+    return {"value": value, "unit": unit} if value is not None else None
+
+
+def _advanced(args) -> dict[str, object] | None:
+    raw = getattr(args, "advanced_json", None)
+    if not raw:
+        return None
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise ValueError("--advanced-json must decode to an object")
+    return value
+
+
+def _ingest_inputs(project, args, cfg) -> None:
+    paths = list(args.files)
+    if not paths and not getattr(args, "original_brief", None):
+        raise ValueError("Source files are required unless --original-brief is supplied")
+    if paths:
+        ingest_files(project, paths, max_bytes=cfg.max_upload_bytes)
+        return
+    with tempfile.TemporaryDirectory() as td:
+        path = Path(td) / "original_brief.md"
+        path.write_text(args.original_brief, encoding="utf-8")
+        ingest_files(project, [path], max_bytes=cfg.max_upload_bytes)
 
 
 def cmd_package(cfg, args) -> int:

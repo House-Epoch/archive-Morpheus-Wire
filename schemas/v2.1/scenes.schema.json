@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/scenes.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scenes", "has_more", "assumptions"],
+  "properties": {
+    "scenes": {"type": "array", "items": {"$ref": "#/$defs/scene"}},
+    "has_more": {"type": "boolean"},
+    "assumptions": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "scene": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "order", "title", "dramatic_purpose", "narrative_ids", "location_id", "sub_location_id", "participants", "ordered_action_summary", "dialogue_turn_ids", "visual_obligations", "continuity_risks"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^scene_"}, "order": {"type": "integer", "minimum": 1}, "number": {"type": "integer", "minimum": 1}, "title": {"type": "string"}, "summary": {"type": "string"}, "dramatic_purpose": {"type": "string"}, "narrative_ids": {"type": "array", "items": {"type": "string"}}, "narrative_edges": {"type": "array", "items": {"type": "string"}}, "source_range": {"type": "object"}, "location_id": {"type": "string"}, "sub_location_id": {"type": "string"}, "interior_exterior": {"enum": ["interior", "exterior"]}, "start_time": {"type": "string"}, "end_time": {"type": "string"}, "participants": {"type": "array", "items": {"type": "object"}}, "prop_ids": {"type": "array", "items": {"type": "string"}}, "entry_situation": {"type": "string"}, "ordered_action_summary": {"type": "array", "items": {"type": "string"}}, "dialogue_turn_ids": {"type": "array", "items": {"type": "string"}}, "emotional_movement": {"type": "string"}, "information_delta": {"type": "string"}, "visual_obligations": {"type": "array", "items": {"type": "string"}}, "exit_situation": {"type": "string"}, "continuity_risks": {"type": "array", "items": {"type": "string"}}, "scope_obligation_ids": {"type": "array", "items": {"type": "string"}}, "budget_allocation_id": {"type": "string"}, "entities": {"type": "object"}, "excerpts": {"type": "object"}, "source_excerpt": {}
+      }
+    }
+  }
+}

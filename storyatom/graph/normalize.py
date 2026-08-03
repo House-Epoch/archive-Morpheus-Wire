@@ -1191,8 +1191,22 @@ def normalize_beats_for_scene(
         b = dict(beat)
         order = int(b.get("order") or i)
         b["order"] = order
-        bid = beat_id(parent_scene_id, order)
         old_id = b.get("id")
+        generated = beat_id(parent_scene_id, order)
+        # Preserve intentional stable beat ids (beat_handoff). Rewrite bare model
+        # ids like beat_1 / beat_001 so multi-scene packages stay unique.
+        if isinstance(old_id, str) and old_id == generated and old_id not in seen_beat_ids:
+            bid = old_id
+        elif (
+            isinstance(old_id, str)
+            and old_id not in seen_beat_ids
+            and old_id.startswith("beat_")
+            and not old_id[5:].isdigit()
+            and any(ch.isalpha() for ch in old_id[5:])
+        ):
+            bid = old_id
+        else:
+            bid = generated
         if old_id and old_id != bid:
             id_map[str(old_id)] = bid
             # Scoped legacy keys: "scene_x::beat_1" for ambiguous bare ids
@@ -1244,10 +1258,24 @@ def normalize_beats_for_scene(
 
         events_out: list[dict[str, Any]] = []
         event_dg_accum: list[dict[str, Any]] = []
+        seen_event_ids: set[str] = set()
         for j, ev in enumerate(b.get("events") or [], start=1):
             e = dict(ev)
-            eid = event_id(bid, j)
             old_eid = e.get("id")
+            generated_eid = event_id(bid, j)
+            # Preserve intentional event_* ids (event_handoff). Rewrite bare
+            # model ids such as evt_1 so package ownership remains unique.
+            if isinstance(old_eid, str) and old_eid == generated_eid and old_eid not in seen_event_ids:
+                eid = old_eid
+            elif (
+                isinstance(old_eid, str)
+                and old_eid not in seen_event_ids
+                and old_eid.startswith("event_")
+                and any(ch.isalpha() for ch in old_eid[6:])
+            ):
+                eid = old_eid
+            else:
+                eid = generated_eid
             if old_eid and old_eid != eid:
                 id_map[str(old_eid)] = eid
                 id_map[f"{parent_scene_id}::{old_eid}"] = eid
@@ -1265,6 +1293,7 @@ def normalize_beats_for_scene(
                     }
                 )
             id_map[eid] = eid
+            seen_event_ids.add(eid)
             e["id"] = eid
             e["parent_beat_id"] = bid
             e["parent_scene_id"] = parent_scene_id
@@ -1502,13 +1531,23 @@ def normalize_frame(
         view_field = cfd_raw.get("view").strip()
         if not facing_canon:
             facing_canon = normalize_facing_direction(view_field)
+        if not facing_canon:
+            remarks.append(
+                {
+                    "code": "camera_sector_unresolved",
+                    "path": f"frame.{event_id_str}.camera_facing_direction.view",
+                    "message": f"View {view_field!r} does not select one of the six legal sectors",
+                    "severity": "error",
+                }
+            )
+            view_field = None
     if facing_canon:
         cam["facing_direction"] = facing_canon
         view_field = view_field or direction_to_view_field(facing_canon)
     if view_field:
         # Skeleton edge — resolve_frame_camera_sublocation_view fills description + space
         edge: dict[str, Any] = {
-            "direction": facing_canon or normalize_facing_direction(view_field) or "north",
+            "direction": facing_canon,
             "view": view_field,
         }
         # Preserve agent-supplied independent space pointer if present
@@ -2456,7 +2495,7 @@ def resolve_frame_camera_sublocation_view(
     frame: dict[str, Any],
     *,
     location_enrichment: dict[str, Any] | None = None,
-    default_facing: str = "north",
+    default_facing: str | None = None,
 ) -> dict[str, Any]:
     """First-class edge: frame.camera_facing_direction → sub_location.*_view.
 
@@ -2465,6 +2504,7 @@ def resolve_frame_camera_sublocation_view(
     description resolved from location enrich (edge to sublocation view description).
 
     Also mirrors under camera.sublocation_view and edges.camera_facing_direction.
+    Does not invent a sector: missing facing stays unresolved for fail-closed packaging.
     """
     f = dict(frame or {})
     cam = dict(f.get("camera") or {}) if isinstance(f.get("camera"), dict) else {}
@@ -2474,21 +2514,26 @@ def resolve_frame_camera_sublocation_view(
         if isinstance(maybe, dict):
             cfd = dict(maybe)
 
-    facing = normalize_facing_direction(
+    raw_facing = (
         cfd.get("direction")
         or cfd.get("facing_direction")
         or cfd.get("view")
         or cam.get("facing_direction")
         or cam.get("facing")
         or cam.get("direction")
+        or cam.get("view_sector")
         or default_facing
-    ) or default_facing
+    )
+    facing = normalize_facing_direction(raw_facing)
     view_field = None
     if isinstance(cfd.get("view"), str) and str(cfd.get("view")).endswith("_view"):
         view_field = str(cfd.get("view")).strip()
-    view_field = view_field or direction_to_view_field(facing) or "north_view"
-    facing = normalize_facing_direction(view_field) or facing
-    cam["facing_direction"] = facing
+    if facing:
+        view_field = view_field or direction_to_view_field(facing)
+    if view_field:
+        facing = normalize_facing_direction(view_field) or facing
+    if facing:
+        cam["facing_direction"] = facing
 
     # Space for the edge: prefer explicit camera_facing_direction pointer (independent),
     # else fall back to assigned_by_beat / frame interior|exterior.
@@ -2536,11 +2581,11 @@ def resolve_frame_camera_sublocation_view(
     description = ""
     if isinstance(cfd.get("description"), str) and cfd.get("description").strip():
         description = cfd.get("description").strip()
-    if isinstance(sub_meta, dict) and isinstance(sub_meta.get(view_field), str) and sub_meta.get(view_field).strip():
+    if view_field and isinstance(sub_meta, dict) and isinstance(sub_meta.get(view_field), str) and sub_meta.get(view_field).strip():
         description = description or str(sub_meta.get(view_field)).strip()
 
     enr = location_enrichment if isinstance(location_enrichment, dict) else {}
-    if enr:
+    if enr and view_field:
         matched_zone, match = _match_enriched_sub_location(
             enr, zone=zone, sub_id=str(sub_id) if sub_id else None, sub_name=str(sub_name) if sub_name else None
         )

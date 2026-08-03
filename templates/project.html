@@ -35,8 +35,24 @@
         <dt>Status</dt><dd>{{ status.status }}</dd>
         <dt>Phase</dt><dd>{{ status.phase }}</dd>
         <dt>Progress</dt><dd>{{ status.progress_pct }}%</dd>
+        {% if status.compiled_contract_summary %}
+        <dt>Mode</dt><dd>{{ status.compiled_contract_summary.project_mode }}</dd>
+        <dt>Creative policy</dt><dd>{{ status.compiled_contract_summary.creative_policy.preset }}{% if status.compiled_contract_summary.creative_policy.customized %} (customized){% endif %}</dd>
+        <dt>Deliverable</dt><dd>{{ status.compiled_contract_summary.scope.deliverable }}</dd>
+        <dt>Medium</dt><dd>{{ status.compiled_contract_summary.scope.medium }}</dd>
+        <dt>Target</dt><dd>{{ status.compiled_contract_summary.scope.target_length.value }} {{ status.compiled_contract_summary.scope.target_length.unit }}</dd>
+        <dt>Planning budget</dt>
+        <dd>
+          {{ status.compiled_contract_summary.planning_nodes or status.compiled_contract_summary.estimated_nodes or '—' }} phase nodes
+          {% if status.compiled_contract_summary.frame_allocation is not none %}
+          · {{ status.compiled_contract_summary.frame_allocation }} frame units
+          {% endif %}
+          <div class="muted small">Structural limits only — dollar cost is LLM usage below</div>
+        </dd>
+        {% else %}
         <dt>Freedom</dt><dd>{{ status.creative_freedom }}</dd>
         <dt>Scope</dt><dd>{{ status.scope }}</dd>
+        {% endif %}
         {% if status.usage_summary %}
         <dt>Tokens</dt>
         <dd>{{ status.usage_summary.total_tokens or 0 }}

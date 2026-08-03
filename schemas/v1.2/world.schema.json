@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/world.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["world", "cast", "locations", "props"],
+  "properties": {
+    "world": {"type": "object", "additionalProperties": false, "required": ["era", "advancements", "species"], "properties": {"id": {"type": "string"}, "era": {"type": "string"}, "advancements": {"type": "string"}, "principles": {"type": "array"}, "species": {"type": "object"}}},
+    "cast": {"type": "array", "items": {"$ref": "#/$defs/cast"}},
+    "locations": {"type": "array", "items": {"$ref": "#/$defs/location"}},
+    "props": {"type": "array", "items": {"$ref": "#/$defs/prop"}},
+    "factions": {"type": "array", "items": {"type": "object"}},
+    "assumptions": {"type": "array", "items": {"type": "string"}},
+    "has_more": {"type": "boolean"}
+  },
+  "$defs": {
+    "cast": {"type": "object", "additionalProperties": false, "required": ["id", "name", "genotype", "ages"], "properties": {"id": {"type": "string", "pattern": "^cast_"}, "name": {"type": "string"}, "genotype": {"type": "object"}, "ages": {"type": "array"}, "relations": {"type": "array"}, "source_excerpt": {}, "evidence_ids": {"type": "array"}, "inference": {"type": "object"}}},
+    "location": {"type": "object", "additionalProperties": false, "required": ["id", "name", "description"], "properties": {"id": {"type": "string", "pattern": "^loc_"}, "name": {"type": "string"}, "description": {"type": "string"}, "interior": {}, "exterior": {}, "scale": {"type": "object"}, "source_excerpt": {}, "evidence_ids": {"type": "array"}, "inference": {"type": "object"}}},
+    "prop": {"type": "object", "additionalProperties": false, "required": ["id", "name"], "properties": {"id": {"type": "string", "pattern": "^prop_"}, "name": {"type": "string"}, "function": {"type": "string"}, "operation": {"type": "string"}, "appearance": {"type": "object"}, "source_excerpt": {}, "evidence_ids": {"type": "array"}, "inference": {"type": "object"}}}
+  }
+}

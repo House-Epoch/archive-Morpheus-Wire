@@ -1,0 +1,9 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object", "additionalProperties":false,
+  "required":["schema_version","deliverable","scene_plan_id","scene_id","sealed","coverage_slots","obligations","waivers"],
+  "properties":{
+    "schema_version":{"const":"1.2"}, "deliverable":{"type":"string"}, "scene_plan_id":{"type":"string"}, "scene_id":{"type":"string"}, "sealed":{"const":true},
+    "coverage_slots":{"type":"array","items":{"type":"object"}}, "obligations":{"type":"array","items":{"type":"object"}}, "waivers":{"type":"array","items":{"type":"object"}}
+  }
+}

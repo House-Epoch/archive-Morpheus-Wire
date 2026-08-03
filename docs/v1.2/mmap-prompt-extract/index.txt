@@ -1,0 +1,56 @@
+topics=1948
+system_prompt_blocks=19
+named_keys=['Beat_Agent.md', 'Frame_Agent.md', 'Scene_Agent.md', 'beat_agent.md', 'cast_agent.md', 'comic-issue.md', 'continuity_repair_agent.md', 'coverage_planner.md', 'episode.md', 'event_state_inference_agent.md', 'feature-film.md', 'frame_agent.md', 'full-source.md', 'location_agent.md', 'location_prompt.md', 'output_mandate.md', 'project_contract_resolver.md', 'prompt_projector.md', 'prop_agent.md', 'rep_textual_aggregator.md', 'scene_agent.md', 'scene_cinematography_director.md', 'scope_planner.md', 'scope_reconciler.md', 'short-film.md', 'short-story.md', 'source_evidence_agent.md', 'story_agent.md', 'trailer.md', 'world_prompt.md']
+
+LONG TOPICS (>500 chars) heads:
+ 2082 | SYSTEM PROMPT — WORLD AGENT  MISSION: Build the stable world bible and entity registry required to interpret the story. 
+ 1317 | SYSTEM PROMPT — STORY AGENT  MISSION: Convert the complete source into the story-level spine used to partition later sce
+ 1339 | SYSTEM PROMPT — CAST ENRICHMENT AGENT  MISSION: Complete one supplied cast age node and its allowed visual state variant
+ 1442 | SYSTEM PROMPT — LOCATION ENRICHMENT AGENT  MISSION: Turn one main_location/sub_location scaffold into a neutral coarse 3
+ 1237 | SYSTEM PROMPT — PROP ENRICHMENT AGENT  MISSION: Complete one registered prop as a stable visual identity with allowed st
+ 1608 | SYSTEM PROMPT — SCENE AGENT  MISSION: Partition ordered story evidence into coherent scenes that give downstream agents 
+ 1795 | SYSTEM PROMPT — BEAT AND EVENT AGENT  MISSION: Expand one scene into ordered beats and atomic events. Events define stor
+ 2274 | SYSTEM PROMPT — FRAME DRAFT AGENT  MISSION: Realize exactly one supplied coverage_slot as a canonical cinematic frame de
+ 1152 | {   "schema_version": "2.0",   "location_id": "loc_watchhouse",   "sub_location": {     "id": "sub_entry_hall",     "nam
+ 1531 | {   "schema_version": "2.0",   "parent_scene_id": "scene_001",   "beats": [     {       "id": "beat_001",       "order":
+ 1017 | {   "event_id": "event_001",   "entry_snapshot": {     "id": "snap_event_001_entry",     "cast": [       {         "cast
+  674 | {   "schema_version": "2.0",   "scene_id": "scene_001",   "master_axis": "Mara-left ↔ Ivo-right across the hall",   "scr
+  755 | {   "scene_id": "scene_001",   "coverage_slots": [     {       "id": "cov_001",       "order": 1,       "event_id": "eve
+ 1656 | {   "schema_version": "2.0",   "frame_id": "frame_003",   "coverage_slot_id": "cov_003",   "event_id": "event_001",   "e
+ 1080 | {   "frame_id": "frame_003",   "canonical_frame_hash": "sha256:example",   "provider": "generic_image_model",   "adapter
+ 1610 | {   "schema_version": "2.0",   "scenes": [     {       "id": "scene_001",       "narrative_ids": [         "narrative_du
+ 4666 | {   "project_id": "project_001",   "schema_version": "2.1",   "source_manifest": {     "source_ids": [       "src_001"  
+ 1983 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+ 2124 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+ 3184 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+ 1086 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+ 1200 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+ 1549 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+ 2365 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+  818 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+ 1265 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+  976 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+ 1007 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+ 2362 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+  896 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+  720 | {   "$schema": "https://json-schema.org/draft/2020-12/schema",   "type": "object",   "additionalProperties": false,   "r
+  710 | {   "id": "creative_policy_001",   "preset": "balanced",   "customized": false,   "permissions": {     "descriptive_infe
+  961 | {   "id": "scope_contract_trailer_90s",   "narrative_span": "complete_source",   "deliverable": "trailer",   "medium": "
+  886 | {   "id": "scope_contract_comic_issue",   "narrative_span": "selected_arc",   "deliverable": "comic_issue",   "medium": 
+  864 | {   "id": "scope_contract_short_film",   "narrative_span": "selected_arc",   "deliverable": "short_film",   "medium": "c
+  511 | {   "id": "budget_ledger_001",   "scope_contract_id": "scope_contract_trailer_90s",   "resources": {     "scenes": {    
+  864 | {   "id": "scope_contract_short_film",   "narrative_span": "selected_arc",   "deliverable": "short_film",   "medium": "c
+  886 | {   "id": "scope_contract_comic_issue",   "narrative_span": "selected_arc",   "deliverable": "comic_issue",   "medium": 
+  961 | {   "id": "scope_contract_trailer_90s",   "narrative_span": "complete_source",   "deliverable": "trailer",   "medium": "
+ 2578 | SYSTEM PROMPT — GLOBAL OUTPUT AND AUTHORITY MANDATE  You transform a supplied narrative source into a cinematic Story At
+  573 | coordinate based system that allows the selection of an in and out range of text directly from the story input or graph 
+  657 | SYSTEM PROMPT — SOURCE EVIDENCE AGENT  MISSION: Convert supplied source inputs into a modality-neutral evidence graph wi
+  526 | SYSTEM PROMPT — EVENT STATE INFERENCE AGENT  MISSION: Review one ordered event sequence and propose explicit state mutat
+ 1090 | SYSTEM PROMPT — SCENE CINEMATOGRAPHY DIRECTOR  MISSION: Plan the complete ordered visual strategy for one scene after ev
+ 1072 | SYSTEM PROMPT — COVERAGE PLANNER  MISSION: Convert ordered events plus scene_shot_plan into the minimum sufficient order
+  953 | SYSTEM PROMPT — REP TEXTUAL SENSITIVITY AGGREGATOR  MISSION: Synthesize one frame agent's current coordination state wit
+  558 | SYSTEM PROMPT — CONTINUITY REPAIR AGENT  MISSION: Repair only the writable fields named by validation findings after REP
+ 1188 | SYSTEM PROMPT — HERMETIC PROMPT PROJECTOR  MISSION: Compile one accepted canonical frame into a complete provider-ready 
+  729 | SYSTEM PROMPT — PROJECT CONTRACT RESOLVER  MISSION: Convert simple user selections into a complete project_contract with
+  831 | SYSTEM PROMPT — NARRATIVE SCOPE PLANNER  MISSION: Select and allocate story content before Scene generation. Use the com
+  825 | SYSTEM PROMPT — SCOPE RECONCILER  MISSION: Repair a scope validation failure with the smallest change that restores comp

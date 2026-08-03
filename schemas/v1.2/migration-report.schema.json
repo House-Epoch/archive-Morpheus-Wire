@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/migration-report.schema.json",
+  "title": "Story Atom v1.2 migration report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "producer_version", "source_format", "target_format", "artifact_kind", "status", "findings"],
+  "properties": {
+    "schema_version": {"const": "1.2"},
+    "producer_version": {"type": "string", "minLength": 1},
+    "source_format": {"type": "string"},
+    "target_format": {"const": "storyatom.project_graph/v1.2"},
+    "artifact_kind": {"type": "string"},
+    "status": {"enum": ["migrated", "rejected"]},
+    "findings": {"type": "array", "items": {"type": "object"}}
+  }
+}

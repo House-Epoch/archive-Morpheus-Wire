@@ -70,6 +70,14 @@
           <input type="text" name="name" required placeholder="my-story" />
         </label>
         <label>
+          Project mode
+          <select name="project_mode">
+            <option value="extraction" selected>Extraction</option>
+            <option value="adaptation">Adaptation</option>
+            <option value="original_authoring">Original authoring</option>
+          </select>
+        </label>
+        <label>
           Creative freedom
           <select name="creative_freedom">
             <option value="strict">Strict</option>
@@ -78,14 +86,42 @@
           </select>
         </label>
         <label>
-          Scope
+          Deliverable
           <select name="scope">
-            <option value="full-feature" selected>Full feature</option>
-            <option value="feature-length">Feature length</option>
-            <option value="short-film">Short film</option>
+            <option value="feature_film" selected>Feature film</option>
+            <option value="short_film">Short film</option>
+            <option value="cinematic_sequence">Cinematic sequence</option>
+            <option value="episode">Episode</option>
             <option value="trailer">Trailer</option>
-            <option value="comic">Comic</option>
+            <option value="comic_issue">Comic issue</option>
+            <option value="short_story">Short story</option>
           </select>
+        </label>
+        <label>
+          Target length (optional; required for cinematic sequence)
+          <input type="number" name="target_length" min="0.1" step="0.1" placeholder="Uses deliverable default" />
+        </label>
+        <label>
+          Target unit
+          <select name="target_unit">
+            <option value="">Use deliverable default</option>
+            <option value="seconds">Seconds</option>
+            <option value="minutes">Minutes</option>
+            <option value="pages">Pages</option>
+            <option value="words">Words</option>
+          </select>
+        </label>
+        <label>
+          Story density
+          <select name="density"><option>sparse</option><option selected>standard</option><option>dense</option><option>custom</option></select>
+        </label>
+        <details>
+          <summary>Advanced policy and scope overrides</summary>
+          <label>Advanced JSON <textarea name="advanced_json" rows="5" placeholder='{"creative_overrides":{"dialogue_invention":"forbidden"}}'></textarea></label>
+        </details>
+        <label>
+          Original-authoring brief (may replace source files in Original authoring mode)
+          <textarea name="original_brief" rows="5" placeholder="Premise, characters, constraints, and intended arc"></textarea>
         </label>
         <label>
           Ordered phase plan
@@ -101,7 +137,7 @@
         </label>
         <label>
           Source files (txt, md/markdown, json, pdf, docx, png, jpeg, webp)
-          <input type="file" name="files" multiple required accept=".txt,.md,.markdown,.json,.pdf,.docx,.png,.jpg,.jpeg,.webp" />
+          <input type="file" name="files" multiple accept=".txt,.md,.markdown,.json,.pdf,.docx,.png,.jpg,.jpeg,.webp" />
         </label>
         <button type="submit">Start pipeline</button>
       </form>

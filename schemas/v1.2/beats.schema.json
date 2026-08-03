@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/beats.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["parent_scene_id", "beats", "has_more"],
+  "properties": {
+    "parent_scene_id": {"type": "string", "pattern": "^scene_"},
+    "beats": {"type": "array", "items": {"$ref": "#/$defs/beat"}},
+    "has_more": {"type": "boolean"},
+    "assumptions": {"type": "array"}
+  },
+  "$defs": {
+    "beat": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "order", "purpose", "tension", "pace", "events"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^beat_"}, "order": {"type": "integer", "minimum": 1},
+        "purpose": {"type": "string"}, "tension": {}, "pace": {"type": "string"}, "time_of_day": {"type": "string"},
+        "atmosphere": {"type": "string"}, "main_location_id": {"type": "string"}, "staging": {"type": "object"},
+        "dialogue_present": {"type": "boolean"},
+        "events": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/event"}},
+        "scope_obligation_ids": {"type": "array"}, "budget_allocation_id": {"type": "string"}
+      }
+    },
+    "event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "order", "description", "location_id", "sub_location_id", "relevant_sectors", "participants", "preconditions", "state_mutations", "postconditions", "dialogue_turn_ids", "visual_obligations", "continuity_risk_tags", "evidence_ids"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^(event_|evt_)"}, "order": {"type": "integer", "minimum": 1},
+        "description": {"type": "string"}, "location_id": {"type": "string"}, "sub_location_id": {"type": "string"},
+        "relevant_sectors": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": [0,60,120,180,240,300]}},
+        "participants": {"type": "array"}, "preconditions": {"type": "array", "items": {"$ref": "#/$defs/assertion"}},
+        "state_mutations": {"type": "array", "items": {"$ref": "#/$defs/mutation"}}, "postconditions": {"type": "array", "items": {"$ref": "#/$defs/assertion"}},
+        "dialogue_turn_ids": {"type": "array", "items": {"type": "string"}}, "dialogue_phases": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^(before|after|during:.+)$"}}, "information_delta": {}, "emotional_delta": {},
+        "visual_obligations": {"type": "array"}, "continuity_risk_tags": {"type": "array"}, "evidence_ids": {"type": "array"},
+        "entities": {"type": "object"}, "edges": {"type": "object"}, "interior": {}, "exterior": {},
+        "scope_obligation_ids": {"type": "array"}, "budget_allocation_id": {"type": "string"}
+      }
+    },
+    "assertion": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "equals"],
+      "properties": {"kind": {"enum": ["cast_axis", "prop_field"]}, "cast_id": {"type": "string"}, "axis": {"enum": ["age_id", "wardrobe_state_id", "condition_state_id", "grooming_state_id", "transformation_state_id"]}, "prop_id": {"type": "string"}, "field": {"enum": ["holder_id", "condition_state_id", "location_id", "container_id", "visible"]}, "equals": {}},
+      "oneOf": [{"required": ["cast_id", "axis"]}, {"required": ["prop_id", "field"]}]
+    },
+    "mutation": {
+      "type": "object", "additionalProperties": false, "required": ["id", "kind", "trigger"],
+      "properties": {"id": {"type": "string"}, "kind": {"enum": ["cast_axis", "prop_transfer", "prop_condition", "prop_location", "prop_containment", "prop_visibility"]}, "trigger": {"type": "string", "minLength": 1}, "trigger_type": {"type": "string"}, "cast_id": {"type": "string"}, "axis": {"type": "string"}, "prop_id": {"type": "string"}, "from_holder_id": {"type": ["string", "null"]}, "to_holder_id": {"type": ["string", "null"]}, "from_sector": {"enum": [0,60,120,180,240,300]}, "to_sector": {"enum": [0,60,120,180,240,300]}, "value": {}},
+      "oneOf": [{"required": ["cast_id", "axis", "value"]}, {"required": ["prop_id", "from_holder_id", "to_holder_id", "from_sector", "to_sector"]}, {"required": ["prop_id", "value"]}]
+    }
+  }
+}

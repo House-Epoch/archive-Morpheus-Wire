@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/finding.schema.json",
+  "title": "Story Atom v1.2 validation finding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "severity", "code", "phase_owner", "path", "affected_ids", "evidence", "repair_route", "allowed_patch_fields", "message"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^finding_"},
+    "severity": {"enum": ["info", "warning", "error"]},
+    "code": {"type": "string", "minLength": 1},
+    "phase_owner": {"type": "string", "minLength": 1},
+    "path": {"type": "string", "minLength": 1},
+    "affected_ids": {"type": "array", "items": {"type": "string"}},
+    "evidence": {},
+    "repair_route": {"type": "string", "minLength": 1},
+    "allowed_patch_fields": {"type": "array", "items": {"type": "string"}},
+    "message": {"type": "string"}
+  }
+}

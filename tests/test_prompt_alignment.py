@@ -89,33 +89,41 @@ class PromptAlignmentTests(unittest.TestCase):
                 self.assertIn("SCHEMA EXAMPLE", f"SCHEMA EXAMPLE ({name})")
 
     def test_location_agent_prompt_alias_and_northstar_fields(self) -> None:
+        """Agent prompts must match Story Atom.mmap SYSTEM PROMPT topics (installed verbatim)."""
         root = Path(__file__).resolve().parents[1]
         prompts = root / "agent_prompts"
         self.assertTrue((prompts / "location_agent.md").is_file())
         self.assertTrue((prompts / "location_prompt.md").is_file())
+        # location_agent and location_prompt are aliases of the same map topic
+        self.assertEqual(
+            (prompts / "location_agent.md").read_text(encoding="utf-8"),
+            (prompts / "location_prompt.md").read_text(encoding="utf-8"),
+        )
         story_prompt = (prompts / "story_agent.md").read_text(encoding="utf-8")
-        self.assertIn("main_factions", story_prompt)
+        self.assertIn("SYSTEM PROMPT — STORY AGENT", story_prompt)
+        self.assertIn("source-explicit dialogue turn exactly", story_prompt)
+        self.assertIn("story.v2.schema", story_prompt)
         scene_prompt = (prompts / "scene_agent.md").read_text(encoding="utf-8")
-        self.assertIn("If no sn range is supplied", scene_prompt)
-        self.assertIn("write compelling dialogue", scene_prompt)
-        self.assertIn("sub_locations", scene_prompt)
+        self.assertIn("SYSTEM PROMPT — SCENE AGENT", scene_prompt)
+        self.assertIn("dialogue_turn_ids", scene_prompt)
         frame_prompt = (prompts / "frame_agent.md").read_text(encoding="utf-8")
-        self.assertIn("interaction_with", frame_prompt)
-        self.assertIn("focal_length", frame_prompt)
+        self.assertIn("SYSTEM PROMPT — FRAME DRAFT AGENT", frame_prompt)
+        self.assertIn("coverage_slot", frame_prompt)
+        self.assertIn("sensitivities", frame_prompt)
+        cast_prompt = (prompts / "cast_agent.md").read_text(encoding="utf-8")
+        self.assertIn("SYSTEM PROMPT — CAST ENRICHMENT AGENT", cast_prompt)
+        prop_prompt = (prompts / "prop_agent.md").read_text(encoding="utf-8")
+        self.assertIn("SYSTEM PROMPT — PROP ENRICHMENT AGENT", prop_prompt)
+        world_prompt = (prompts / "world_prompt.md").read_text(encoding="utf-8")
+        self.assertIn("SYSTEM PROMPT — WORLD AGENT", world_prompt)
+        self.assertIn("root siblings", world_prompt)
+        self.assertIn("Do not author directional sector views", world_prompt)
+        mandate = (prompts / "output_mandate.md").read_text(encoding="utf-8")
+        self.assertIn("GLOBAL OUTPUT AND AUTHORITY MANDATE", mandate)
+        self.assertIn("creative_policy", mandate)
+        # Schema examples remain map-aligned shapes for wire contracts
         story_example = (root / "schemas" / "story_graph_example.json").read_text(encoding="utf-8")
         self.assertIn("main_factions", story_example)
-        cast_prompt = (prompts / "cast_agent.md").read_text(encoding="utf-8")
-        self.assertIn("declared age", cast_prompt.lower())
-        prop_prompt = (prompts / "prop_agent.md").read_text(encoding="utf-8")
-        self.assertIn("prop_state", prop_prompt)
-        self.assertNotIn("need help", prop_prompt.lower())
-        world_prompt = (prompts / "world_prompt.md").read_text(encoding="utf-8")
-        self.assertIn("declared age", world_prompt.lower())
-        self.assertIn("only `name` and `id`", world_prompt)
-        self.assertIn("Do NOT write", world_prompt)
-        plan = (root / "Story Atom.md").read_text(encoding="utf-8")
-        self.assertIn("per sub_location", plan)
-        self.assertIn("listing only a name and id", plan)
 
     def test_supported_inputs_match_directive(self) -> None:
         self.assertEqual(

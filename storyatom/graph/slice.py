@@ -307,11 +307,7 @@ def map_frame_from_parents(
     this step deterministically inherits parent dialogue/time_of_day/atmosphere/assigned sub_location
     and builds first-class camera_facing_direction → sub_location.*_view (description from enrich).
     """
-    from storyatom.graph.normalize import (
-        normalize_dialogue_block,
-        normalize_event_space,
-        resolve_frame_camera_sublocation_view,
-    )
+    from storyatom.graph.normalize import normalize_event_space, resolve_frame_camera_sublocation_view
 
     out = dict(visual or {})
     out["event_id"] = event_id
@@ -330,15 +326,8 @@ def map_frame_from_parents(
         out["shot_description"] = shot or event.get("description") or f"Shot for {event_id}"
 
     edges = event.get("edges") or {}
-    if not out.get("dialogue_block"):
-        src_dg = (
-            event.get("dialogue_block")
-            or edges.get("dialogue")
-            or beat.get("dialogue_block")
-            or []
-        )
-        out["dialogue_block"] = normalize_dialogue_block(src_dg)
-    out["dialogue_edges"] = out.get("dialogue_block") or []
+    out.pop("dialogue_block", None)
+    out.pop("dialogue_edges", None)
 
     if not out.get("description_edges") and edges.get("description"):
         out["description_edges"] = [edges["description"]]

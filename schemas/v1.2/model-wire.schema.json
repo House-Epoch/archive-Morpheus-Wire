@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/model-wire.schema.json",
+  "title": "Story Atom v1.2 raw model wire envelope",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "producer_version", "phase", "payload"],
+  "properties": {
+    "schema_version": {"const": "1.2"},
+    "producer_version": {"type": "string", "minLength": 1},
+    "phase": {"type": "string", "minLength": 1},
+    "payload": {"type": "object"}
+  }
+}

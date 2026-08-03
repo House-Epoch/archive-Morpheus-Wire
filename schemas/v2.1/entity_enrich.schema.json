@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/entity_enrich.schema.json",
+  "oneOf": [
+    {"$ref": "#/$defs/cast"}, {"$ref": "#/$defs/location"}, {"$ref": "#/$defs/sub_location"}, {"$ref": "#/$defs/prop"}
+  ],
+  "$defs": {
+    "cast": {"type": "object", "additionalProperties": false, "required": ["cast_id", "ages"], "properties": {"cast_id": {"type": "string"}, "ages": {"type": "array"}, "voice": {}, "assumptions": {"type": "array"}}},
+    "location": {"type": "object", "additionalProperties": false, "required": ["location_id"], "anyOf": [{"required": ["interior"]}, {"required": ["exterior"]}, {"required": ["scale"]}], "properties": {"location_id": {"type": "string"}, "zone": {"enum": ["interior", "exterior"]}, "sub_location": {"type": "object"}, "interior": {}, "exterior": {}, "scale": {"type": "object"}, "assumptions": {"type": "array"}}},
+    "sub_location": {"type": "object", "additionalProperties": false, "required": ["location_id", "zone", "sub_location"], "properties": {"location_id": {"type": "string"}, "zone": {"enum": ["interior", "exterior"]}, "sub_location": {"type": "object"}}},
+    "prop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prop_id"],
+      "properties": {
+        "prop_id": {"type": "string"},
+        "name": {"type": "string"},
+        "category": {"type": "string"},
+        "scale": {},
+        "materials": {},
+        "colors": {},
+        "construction": {},
+        "identifying_marks": {},
+        "function": {},
+        "handling_affordances": {},
+        "default_state_id": {"type": "string"},
+        "appearance": {},
+        "states": {"type": "array"},
+        "operation": {"type": "string"},
+        "assumptions": {"type": "array"},
+        "evidence_ids": {"type": "array"},
+        "inference": {}
+      }
+    }
+  }
+}

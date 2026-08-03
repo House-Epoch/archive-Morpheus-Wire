@@ -8,6 +8,8 @@ from storyatom.graph.normalize import format_dialogue_block_text, normalize_dial
 
 
 def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
+    if graph.get("format") in {"storyatom.project_graph/v1.2", "storyatom.project_graph/v2.1"}:
+        graph = graph.get("compatibility_projection") or {}
     meta = graph.get("meta") or {}
     world = graph.get("world") or {}
     story = graph.get("story") or {}
@@ -180,16 +182,18 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         }
     )
 
-    # Story-level dialogue index (speaker-blocked when possible)
+    # Canonical dialogue index. Native v1.2 never reads mutable scene/beat/frame
+    # dialogue copies; wording comes from story.dialogue_turns exactly once.
     story_dg = normalize_dialogue_block(
         [
             {
-                "speaker_id": d.get("cast_id") or d.get("speaker_id"),
-                "speaker_name": cast_name_by_id.get(str(d.get("cast_id") or ""), d.get("speaker_name")),
-                "line": d.get("line") or d.get("note") or "",
-                "excerpt": d.get("excerpt"),
+                "speaker_id": d.get("speaker_cast_id"),
+                "speaker_name": cast_name_by_id.get(str(d.get("speaker_cast_id") or ""), d.get("speaker_cast_id")),
+                "line": d.get("text") or "",
+                "order": d.get("order"),
+                "dialogue_turn_id": d.get("id"),
             }
-            for d in (story.get("dialogue") or [])
+            for d in (story.get("dialogue_turns") or [])
         ],
         cast_name_by_id=cast_name_by_id,
     )

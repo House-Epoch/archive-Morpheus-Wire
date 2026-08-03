@@ -475,17 +475,27 @@ class CoalesceFrameNestingTests(unittest.TestCase):
                 "graph/world.json",
                 {
                     "world": {"era": "now", "advancements": "low", "principles": [], "species": {}},
-                    "cast": [],
+                    "cast": [
+                        {
+                            "id": "cast_1",
+                            "name": "Resident",
+                            "genotype": {},
+                            "ages": [{"id": "age_1", "label": "adult", "states": [{"id": "state_1"}]}],
+                        }
+                    ],
                     "locations": [
                         {"id": "loc_1", "name": "Pier", "description": "wood"},
                     ],
-                    "props": [],
+                    "props": [{"id": "prop_1", "name": "Knocker"}],
                     "factions": [],
                 },
             )
             proj.write_json(
                 "graph/entities.json",
                 {
+                    "schema_version": "1.2",
+                    "producer_version": "storyatom-v1.2",
+                    "wire_phase": "enrich",
                     "locations": {
                         "loc_1": {
                             "location_id": "loc_1",
@@ -509,7 +519,7 @@ class CoalesceFrameNestingTests(unittest.TestCase):
                     "props": {},
                 },
             )
-            proj.write_json("graph/story.json", {"logline": "x", "narratives": [], "dialogue": [], "key_events": []})
+            proj.write_json("graph/story.json", {"logline": "x", "time_span": "day", "narratives": [{"id": "nar_1", "title": "X", "synopsis": "x"}], "dialogue": [], "key_events": []})
             proj.write_json(
                 "graph/scenes.json",
                 {
@@ -527,18 +537,12 @@ class CoalesceFrameNestingTests(unittest.TestCase):
                         "scene_1": {
                             "beats": [
                                 {
-                                    "id": "beat_1",
+                                    "id": "beat_scene_1_001",
                                     "order": 1,
                                     "events": [
                                         {
-                                            "id": "evt_1",
+                                            "id": "evt_beat_scene_1_001_001",
                                             "description": "flat knock",
-                                            "entities": {
-                                                "present": [
-                                                    {"cast_id": "cast_1"},
-                                                    {"cast_id": "prop_1"},
-                                                ]
-                                            },
                                         }
                                     ],
                                 }
@@ -547,9 +551,9 @@ class CoalesceFrameNestingTests(unittest.TestCase):
                         "scene_2": {
                             "beats": [
                                 {
-                                    "id": "beat_1",
+                                    "id": "beat_scene_2_001",
                                     "order": 1,
-                                    "events": [{"id": "evt_1", "description": "door", "entities": {"present": []}}],
+                                    "events": [{"id": "evt_beat_scene_2_001_001", "description": "door"}],
                                 }
                             ]
                         },
@@ -561,26 +565,29 @@ class CoalesceFrameNestingTests(unittest.TestCase):
                 {
                     "frames": [
                         {
-                            "event_id": "evt_1",
-                            "parent_beat_id": "beat_1",
+                            "event_id": "evt_beat_scene_1_001_001",
+                            "parent_beat_id": "beat_scene_1_001",
                             "parent_scene_id": "scene_1",
                             "shot_description": "Interior flat",
+                            "camera": {"facing_direction": "north"},
                         },
                         {
-                            "event_id": "evt_1",
-                            "parent_beat_id": "beat_1",
+                            "event_id": "evt_beat_scene_2_001_001",
+                            "parent_beat_id": "beat_scene_2_001",
                             "parent_scene_id": "scene_2",
                             "shot_description": "Blue door exterior",
+                            "camera": {"facing_direction": "north"},
                         },
                     ]
                 },
             )
             graph = coalesce(proj)
-            self.assertEqual(graph["stats"]["frames"], 2)
-            self.assertEqual(graph["stats"]["orphan_frames"], 0)
+            legacy = graph["compatibility_projection"]
+            self.assertEqual(legacy["stats"]["frames"], 2)
+            self.assertEqual(legacy["stats"]["orphan_frames"], 0)
             # each scene gets exactly one frame
-            s1 = graph["scenes"][0]
-            s2 = graph["scenes"][1]
+            s1 = legacy["scenes"][0]
+            s2 = legacy["scenes"][1]
             f1 = s1["beats"][0]["frames"]
             f2 = s2["beats"][0]["frames"]
             self.assertEqual(len(f1), 1)
@@ -589,11 +596,7 @@ class CoalesceFrameNestingTests(unittest.TestCase):
             self.assertIn("Blue door", f2[0]["shot_description"])
             # unique beat ids after normalize
             self.assertNotEqual(s1["beats"][0]["id"], s2["beats"][0]["id"])
-            # prop moved out of cast present
-            present = s1["beats"][0]["events"][0]["entities"]["present"]
-            self.assertTrue(all(p.get("cast_id") != "prop_1" for p in present))
-            # remarks present
-            self.assertTrue(any(r["code"] == "prop_in_cast_slot" for r in graph["remarks"]))
+            # Target-authored ids remain stable; invalid cross-owner pointers fail before normalization.
             self.assertTrue((proj.resolve("graph/remarks.json")).is_file())
 
 

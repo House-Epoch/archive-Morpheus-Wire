@@ -1,17 +1,34 @@
 {
   "logline": "A cartographer and a harbor cop chase vanishments through Marrow Bay until a blue door under the pier opens a dry starlit corridor.",
   "time_span": "three rainy nights in late autumn",
-  "dialogue": [
+  "dialogue_turns": [
     {
-      "excerpt": { "in": [12, 0], "out": [12, 48] },
-      "cast_age_state": {
-        "cast_id": "cast_1",
-        "age_id": "age_1",
-        "state_id": null
-      },
-      "cast_id": "cast_1",
-      "narrative_ids": ["nar_1"],
-      "note": "Lila names the blue door"
+      "id": "dlg_001",
+      "schema_version": "1.2",
+      "speaker_cast_id": "cast_1",
+      "listener_cast_ids": ["cast_2"],
+      "text": "The blue door is under the pier.",
+      "order": 0,
+      "source_lock": "verbatim",
+      "evidence_ids": ["evidence_replace_with_supplied_registry_id"],
+      "source_span": {"line_start": 12, "line_end": 12},
+      "origin": "source",
+      "creative_delta_id": null,
+      "delivery": {"emotion": "guarded", "volume": "quiet", "pace": "measured", "interruption": null}
+    },
+    {
+      "id": "dlg_002",
+      "schema_version": "1.2",
+      "speaker_cast_id": "cast_2",
+      "listener_cast_ids": ["cast_1"],
+      "text": "You got me!",
+      "order": 1,
+      "source_lock": "verbatim",
+      "evidence_ids": ["evidence_replace_with_supplied_registry_id"],
+      "source_span": {"line_start": 16, "line_end": 16},
+      "origin": "source",
+      "creative_delta_id": null,
+      "delivery": {"emotion": null, "volume": null, "pace": null, "interruption": null}
     }
   ],
   "narratives": [
@@ -51,6 +68,8 @@
   "assumptions": [
     "state_id filled after cast/prop enrich when wardrobe/prop mode is known",
     "main_locations reference world main location loc_* ids",
-    "main_factions is the northstar field; factions is accepted as a legacy alias"
+    "main_factions is the northstar field; factions is accepted as a legacy alias",
+    "source dialogue text is the spoken words only (exact source substring); speaker labels like LYRA: are not part of text",
+    "speaker_cast_id never appears in listener_cast_ids"
   ]
 }

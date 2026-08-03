@@ -63,7 +63,7 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in sliced["locations"]], ["loc_1"])
         self.assertEqual(sliced["props"], [])
 
-    def test_map_frame_from_parents_copies_dialogue(self) -> None:
+    def test_map_frame_from_parents_does_not_copy_dialogue(self) -> None:
         event = {
             "id": "evt_1",
             "description": "They speak",
@@ -98,7 +98,8 @@ class PlanAlignmentTests(unittest.TestCase):
             out["atmosphere"],
             "Gulls wheel over the channel; joggers pass on the pier walk.",
         )
-        self.assertEqual(out["dialogue_block"][0]["line"], "The compass spun.")
+        self.assertNotIn("dialogue_block", out)
+        self.assertNotIn("dialogue_edges", out)
         self.assertEqual(out["description_edges"][0]["in"], [1, 0])
         self.assertIn("pier fog", out["shot_description"])
 
@@ -161,8 +162,9 @@ class PlanAlignmentTests(unittest.TestCase):
             )
             project.write_json(
                 P.GRAPH_STORY,
-                {"logline": "x", "time_span": "day", "narratives": [], "dialogue": []},
+                {"logline": "x", "time_span": "day", "narratives": [{"id": "nar_1", "title": "X", "synopsis": "x"}], "dialogue": []},
             )
+            project.write_json(P.GRAPH_ENTITIES, {"cast": {}, "locations": {}, "props": {}})
             project.write_json(P.GRAPH_SCENES, {"scenes": []})
             project.write_json(P.GRAPH_BEATS, {"by_scene": {}})
             project.write_json(P.GRAPH_FRAMES, {"frames": []})
@@ -173,7 +175,7 @@ class PlanAlignmentTests(unittest.TestCase):
             self.assertTrue(project.exists(P.STORY_ATOM))
             a = project.read_json(P.PROJECT_GRAPH)
             b = project.read_json(P.STORY_ATOM)
-            self.assertEqual(a["meta"]["content_sha256"], b["meta"]["content_sha256"])
+            self.assertEqual(a["build_manifest"]["content_sha256"], b["build_manifest"]["content_sha256"])
             self.assertTrue(str(graph.get("format", "")).startswith("storyatom."))
 
     def test_slice_for_beat_shape(self) -> None:
@@ -261,20 +263,16 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertIsNone(enr_false["exterior"])
 
     def test_phase3_location_prompt_is_per_sublocation(self) -> None:
+        """Location enrich prompt is the mmap SYSTEM PROMPT — LOCATION ENRICHMENT AGENT."""
         root = Path(__file__).resolve().parents[1]
         prompt = (root / "agent_prompts" / "location_prompt.md").read_text(encoding="utf-8")
-        self.assertIn("per sub_location", prompt.lower())
-        self.assertIn("north_view", prompt)
-        self.assertIn("south_view", prompt)
-        self.assertIn("northwest_view", prompt)
-        self.assertIn("northeast_view", prompt)
-        self.assertIn("visual objective", prompt.lower())
+        self.assertIn("SYSTEM PROMPT — LOCATION ENRICHMENT AGENT", prompt)
+        self.assertIn("sector_0_view", prompt)
+        self.assertIn("sector_60_view", prompt)
+        self.assertIn("sector_300", prompt)
+        self.assertIn("sub_location", prompt)
         agent = (root / "agent_prompts" / "location_agent.md").read_text(encoding="utf-8")
         self.assertEqual(prompt, agent)
-        plan = (root / "Story Atom.md").read_text(encoding="utf-8")
-        self.assertIn("per sub_location", plan)
-        self.assertIn("north_view", plan)
-        self.assertIn("northwest_view", plan)
 
     def test_frame_interaction_with_and_focal_length(self) -> None:
         frame = normalize_frame(
@@ -750,11 +748,13 @@ class PlanAlignmentTests(unittest.TestCase):
         self.assertEqual(inner.get("era"), "now")
 
     def test_world_prompt_matches_northstar_scaffold(self) -> None:
+        """World prompt is the mmap SYSTEM PROMPT — WORLD AGENT (scaffold views deferred to Phase 3)."""
         root = Path(__file__).resolve().parents[1]
         prompt = (root / "agent_prompts" / "world_prompt.md").read_text(encoding="utf-8")
-        self.assertIn("only `name` and `id`", prompt)
-        self.assertIn("Do NOT write", prompt)
-        self.assertIn("north_view", prompt)
+        self.assertIn("SYSTEM PROMPT — WORLD AGENT", prompt)
+        self.assertIn("root siblings", prompt)
+        self.assertIn("Do not author directional sector views", prompt)
+        self.assertIn("Location Agent owns those in Phase 3", prompt)
         example = (root / "schemas" / "world_graph_example.json").read_text(encoding="utf-8")
         self.assertIn("subloc_kitchen", example)
         self.assertNotIn("north_view", example)

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/package-acceptance.schema.json",
+  "title": "Story Atom v1.2 package acceptance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "producer_version", "hard_error_count", "soft_finding_count", "package_allowed", "finding_ids"],
+  "properties": {
+    "schema_version": {"const": "1.2"},
+    "producer_version": {"type": "string", "minLength": 1},
+    "hard_error_count": {"type": "integer", "minimum": 0},
+    "soft_finding_count": {"type": "integer", "minimum": 0},
+    "package_allowed": {"type": "boolean"},
+    "finding_ids": {"type": "array", "items": {"type": "string", "pattern": "^finding_"}},
+    "project_graph_hash": {"type": "string"},
+    "scope_validation_hash": {"type": "string"},
+    "budget_ledger_hash": {"type": "string"}
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyatom.local/schemas/v1.2/story.schema.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["logline", "time_span", "narratives", "dialogue_turns"],
+  "properties": {
+    "logline": {"type": "string", "minLength": 1},
+    "time_span": {"type": "string", "minLength": 1},
+    "narratives": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/narrative"}},
+    "dialogue_turns": {"type": "array", "items": {"$ref": "#/$defs/dialogue_turn"}},
+    "dialogue": {"type": "array"},
+    "key_events": {"type": "array", "items": {"$ref": "#/$defs/selection_row"}},
+    "assumptions": {"type": "array", "items": {"type": "string"}},
+    "has_more": {"type": "boolean"}
+  },
+  "$defs": {
+    "dialogue_turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "schema_version", "speaker_cast_id", "listener_cast_ids", "text", "order", "source_lock", "evidence_ids", "source_span", "origin", "creative_delta_id", "delivery"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^dlg_"},
+        "schema_version": {"const": "1.2"},
+        "speaker_cast_id": {"type": "string", "pattern": "^cast_"},
+        "listener_cast_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^cast_"}},
+        "text": {"type": "string", "minLength": 1},
+        "order": {"type": "integer", "minimum": 0},
+        "source_lock": {"enum": ["verbatim", "authored_locked"]},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^evidence_"}},
+        "source_span": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["line_start", "line_end"], "properties": {"line_start": {"type": "integer", "minimum": 1}, "line_end": {"type": "integer", "minimum": 1}}}, {"type": "null"}]},
+        "origin": {"enum": ["source", "authored"]},
+        "creative_delta_id": {"type": ["string", "null"]},
+        "delivery": {"type": "object", "additionalProperties": false, "required": ["emotion", "volume", "pace", "interruption"], "properties": {"emotion": {"type": ["string", "null"]}, "volume": {"type": ["string", "null"]}, "pace": {"type": ["string", "null"]}, "interruption": {"type": ["string", "null"]}}}
+      }
+    },
+    "selection_row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "title": {"type": "string"},
+        "synopsis": {"type": "string"},
+        "summary": {"type": "string"},
+        "description": {"type": "string"},
+        "order": {"type": "integer", "minimum": 0},
+        "priority": {"type": "integer"},
+        "entity_ids": {"type": "array", "items": {"type": "string"}},
+        "structural_role": {"type": "string"},
+        "is_resolution": {"type": "boolean"},
+        "edges": {"type": "object"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "source_excerpt": {},
+        "excerpts": {"type": "object"}
+      }
+    },
+    "narrative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "synopsis"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^(nar_|narrative_)"},
+        "title": {"type": "string", "minLength": 1},
+        "synopsis": {"type": "string", "minLength": 1},
+        "order": {"type": "integer", "minimum": 0},
+        "priority": {"type": "integer"},
+        "entity_ids": {"type": "array", "items": {"type": "string"}},
+        "structural_role": {"type": "string"},
+        "is_resolution": {"type": "boolean"},
+        "edges": {"type": "object"},
+        "evidence_ids": {"type": "array", "items": {"type": "string"}},
+        "inference": {"type": "object"},
+        "scope_obligation_ids": {"type": "array", "items": {"type": "string"}},
+        "budget_allocation_id": {"type": "string"}
+      }
+    }
+  }
+}

@@ -110,7 +110,6 @@ class SandboxTests(unittest.TestCase):
                                         {
                                             "id": "evt_1",
                                             "description": "Ada speaks",
-                                            "entities": {"present": [], "interactions": ""},
                                             "edges": {},
                                         }
                                     ],
@@ -129,13 +128,13 @@ class SandboxTests(unittest.TestCase):
                             "parent_beat_id": "beat_scene_001_001",
                             "parent_scene_id": "scene_001",
                             "shot_description": "Medium shot of Ada greeting.",
-                            "camera": {"angle": "eye level", "focus": "Ada"},
+                            "camera": {"angle": "eye level", "focus": "Ada", "facing_direction": "north"},
                         }
                     ]
                 },
             )
             graph = coalesce(proj)
-            self.assertEqual(graph["format"], "storyatom.story_atom/v1")
+            self.assertEqual(graph["format"], "storyatom.project_graph/v1.2")
             self.assertTrue(proj.exists("graph/project_graph.json"))
             self.assertTrue(proj.exists("graph/story_atom.json"))
             wiki = build_wiki_model(graph)
