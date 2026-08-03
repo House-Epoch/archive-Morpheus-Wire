@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from typing import ClassVar
 
 from storyatom.graph.atmosphere import (
     atmosphere_prompt_block,
@@ -80,6 +81,18 @@ ENRICH = {
 
 def _codes(flags: dict) -> set[str]:
     return {flag["code"] for rows in flags.values() for flag in rows}
+
+
+def _change(*, during: str | None = None) -> dict:
+    entry = {
+        "cast_id": "cast_lena",
+        "from_state_id": "state_coat_on",
+        "to_state_id": "state_coat_off",
+        "reason": "she settles in",
+    }
+    if during:
+        entry["during_event_id"] = during
+    return entry
 
 
 class AtmosphereCascadeTests(unittest.TestCase):
@@ -166,6 +179,40 @@ class VisualContinuityTests(unittest.TestCase):
         }
         flags = visual_continuity_flags(frames, beats_by_id=beats, enrichments=ENRICH)
         self.assertNotIn("appearance_state_jump", _codes(flags))
+
+    def test_a_declared_change_lands_on_the_event_it_names(self) -> None:
+        # One beat, three panels, the coat coming off on the second. The
+        # declaration alone would license the flip anywhere in the beat.
+        frames = [
+            _frame("e1", "b1"),
+            _frame("e2", "b1", cast_state="state_coat_off"),
+            _frame("e3", "b1", cast_state="state_coat_off"),
+        ]
+        beats = {"b1": {"id": "b1", "state_changes": [_change(during="e2")]}}
+        flags = visual_continuity_flags(frames, beats_by_id=beats, enrichments=ENRICH)
+        self.assertEqual(_codes(flags), set())
+
+    def test_a_change_on_the_wrong_event_is_flagged_as_misplaced(self) -> None:
+        # The beat says the coat comes off on e3; the frames take it off on e2.
+        frames = [
+            _frame("e1", "b1"),
+            _frame("e2", "b1", cast_state="state_coat_off"),
+            _frame("e3", "b1", cast_state="state_coat_off"),
+        ]
+        beats = {"b1": {"id": "b1", "state_changes": [_change(during="e3")]}}
+        codes = _codes(visual_continuity_flags(frames, beats_by_id=beats, enrichments=ENRICH))
+        self.assertIn("appearance_state_change_misplaced", codes)
+        self.assertNotIn("appearance_state_jump", codes)
+
+    def test_a_boundaryless_declaration_still_covers_the_whole_beat(self) -> None:
+        # Single-event beats have nowhere else to put the change, so a
+        # declaration without a boundary stays a whole-beat licence.
+        frames = [_frame("e1", "b1"), _frame("e2", "b1", cast_state="state_coat_off")]
+        beats = {"b1": {"id": "b1", "state_changes": [_change()]}}
+        self.assertEqual(
+            _codes(visual_continuity_flags(frames, beats_by_id=beats, enrichments=ENRICH)),
+            set(),
+        )
 
     def test_age_jump_inside_a_scene_is_an_error(self) -> None:
         frames = [_frame("e1"), _frame("e2")]
@@ -277,10 +324,6 @@ class VisualContinuityTests(unittest.TestCase):
         self.assertNotIn("appearance_cast_unknown", codes)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LifeChannelTests(unittest.TestCase):
     """Who else is in the room.
 
@@ -289,8 +332,13 @@ class LifeChannelTests(unittest.TestCase):
     channel a party renders as two people standing in an empty hall.
     """
 
-    WORLD = {"population": "streets busy at all hours; no room is ever private", "tone": "noir"}
-    SCENE = {"atmosphere": {"life": "the party at full volume — thirty guests, a quartet, servers"}}
+    WORLD: ClassVar[dict] = {
+        "population": "streets busy at all hours; no room is ever private",
+        "tone": "noir",
+    }
+    SCENE: ClassVar[dict] = {
+        "atmosphere": {"life": "the party at full volume — thirty guests, a quartet, servers"}
+    }
 
     def resolved(self, scene, beat):
         return resolve_frame_atmosphere(world=self.WORLD, scene=scene, beat=beat, frame={})["atmosphere"]
@@ -318,3 +366,7 @@ class LifeChannelTests(unittest.TestCase):
         from storyatom.graph.atmosphere import FRAME_ATMOSPHERE_FIELDS
 
         self.assertIn("life", FRAME_ATMOSPHERE_FIELDS)
+
+
+if __name__ == "__main__":
+    unittest.main()

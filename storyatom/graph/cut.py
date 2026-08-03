@@ -22,6 +22,7 @@ Nothing here calls a model.
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import Any
 
 from storyatom.graph.pacing import PACE_SCALE
@@ -129,6 +130,29 @@ _STATIC_VERBS = frozenset(
         "winding",
     )
 )
+# Finite verbs that put something in motion. A static verb loses to any of
+# these — the shot is moving, whatever else is merely standing there.
+_ACTIVE_VERBS = frozenset(
+    (
+        "accelerate", "accelerates", "break", "breaks", "burst", "bursts",
+        "charge", "charges", "chase", "chases", "climb", "climbs",
+        "collapse", "collapses", "crash", "crashes", "cut", "cuts",
+        "dive", "dives", "dodge", "dodges", "drag", "drags", "drive", "drives",
+        "drop", "drops", "erupt", "erupts", "explode", "explodes",
+        "fall", "falls", "fire", "fires", "flee", "flees", "grab", "grabs",
+        "grip", "grips", "hit", "hits", "hurl", "hurls", "jump", "jumps",
+        "kick", "kicks", "launch", "launches", "leap", "leaps",
+        "lunge", "lunges", "plunge", "plunges", "pull", "pulls",
+        "push", "pushes", "race", "races", "reach", "reaches", "rip", "rips",
+        "roll", "rolls", "run", "runs", "shatter", "shatters",
+        "shoot", "shoots", "skid", "skids", "slam", "slams", "slide", "slides",
+        "smash", "smashes", "spin", "spins", "sprint", "sprints",
+        "step", "steps", "strike", "strikes", "surge", "surges",
+        "swerve", "swerves", "swing", "swings", "tear", "tears",
+        "throw", "throws", "tumble", "tumbles", "turn", "turns",
+        "veer", "veers", "walk", "walks",
+    )
+)
 # The half of the pace scale that is a claim about motion.
 _FAST_PACES = frozenset(("quick", "urgent", "breakneck"))
 
@@ -138,14 +162,19 @@ def _is_static_image(image: str) -> bool:
     words = "".join(c if c.isalnum() else " " for c in image.lower()).split()
     if not words:
         return False
-    verbs = [w for w in words if w in _STATIC_VERBS]
-    if not verbs:
+    if not any(w in _STATIC_VERBS for w in words):
         return False
     # A static verb alongside an active one is fine — "she runs as the tower
     # rises behind her" is a moving shot. Only flag when static is all there is.
+    #
+    # Recognising the active half by suffix alone does not work: an -ing test
+    # cannot see a finite verb, and widening it to -s or -ed would read every
+    # plural noun in the sentence as motion and the check would never fire. So
+    # the active half is a named set, in the same base/-s pairs as the static
+    # one, and -ing participles stay a general rescue.
     return not any(
-        w.endswith("ing") and w not in _STATIC_VERBS for w in words
-    ) and len(verbs) >= 1
+        w in _ACTIVE_VERBS or (w.endswith("ing") and w not in _STATIC_VERBS) for w in words
+    )
 
 
 def _is_function_title(title: str) -> bool:
@@ -366,7 +395,7 @@ def chronology_profile(
     """
     rank = {event_id: i for i, event_id in enumerate(story_order) if event_id}
     ranks = [rank[s] for s in source_ids if s in rank]
-    pairs = list(zip(ranks, ranks[1:]))
+    pairs = list(pairwise(ranks))
     forward = sum(1 for a, b in pairs if b > a)
     span = max(1, len(story_order) - 1)
     return {

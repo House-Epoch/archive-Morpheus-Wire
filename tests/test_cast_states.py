@@ -134,10 +134,6 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(summary["states"], 1)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class WardrobeIsTheGarmentTests(unittest.TestCase):
     """A wardrobe slot describes one thing worn, not the person wearing it.
 
@@ -255,3 +251,7 @@ class PermanentFeatureTests(unittest.TestCase):
         }
         self.assertEqual(settle_permanent_features(c), [])
         self.assertEqual(c["ages"][1]["states"][0]["physiological"]["stature"]["height"], "5'11\"")
+
+
+if __name__ == "__main__":
+    unittest.main()

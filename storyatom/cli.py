@@ -142,7 +142,10 @@ def cmd_run(cfg, args) -> int:
         selected_phases = list(PipelineOrchestrator.PHASE_ORDER[start:])
     else:
         selected_phases = PipelineOrchestrator.normalize_phase_plan(args.phases)
-    xai_phases = {"world", "story", "scenes", "beats"}
+    # Every phase that calls xAI, so a missing key is reported here rather than
+    # thrown from the orchestrator's constructor. `cut` and `pages` belong to it
+    # for the same reason the others do: both run `run_json(provider="xai")`.
+    xai_phases = {"world", "story", "scenes", "beats", "cut", "pages"}
     deepseek_phases = {"enrich", "frames"}
     if xai_phases.intersection(selected_phases) and not cfg.xai_api_key:
         print("XAI_API_KEY is not set in .env", file=sys.stderr)

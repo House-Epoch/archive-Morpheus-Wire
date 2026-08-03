@@ -171,6 +171,30 @@ class ScopeOverlayTests(unittest.TestCase):
                 phase = role_phase.get(overlay.name)
                 self.assertIn(phase, plan, f"{scope}/{overlay.name} overlays a phase {scope} never runs")
 
+    def test_a_resumed_run_stays_inside_its_scope_pipeline(self) -> None:
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        comic = resolve_policy("balanced", "comic").scope
+        # Not beats, not frames — pages writes the same graph paths and would be
+        # overwritten by the cascade phases that sit after it in PHASE_ORDER.
+        self.assertEqual(
+            P.resume_plan("scenes", comic), ["scenes", "pages", "package"]
+        )
+        trailer = resolve_policy("balanced", "trailer").scope
+        self.assertEqual(
+            P.resume_plan("enrich", trailer), ["enrich", "cut", "frames", "package"]
+        )
+        feature = resolve_policy("balanced", "full-feature").scope
+        self.assertEqual(P.resume_plan("beats", feature), ["beats", "frames", "package"])
+
+    def test_resuming_at_a_phase_the_scope_never_runs_is_refused(self) -> None:
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        with self.assertRaises(ValueError):
+            P.resume_plan("cut", resolve_policy("balanced", "comic").scope)
+        with self.assertRaises(ValueError):
+            P.resume_plan("nonsense", resolve_policy("balanced", "comic").scope)
+
     def test_scope_without_an_overlay_gets_the_base_prompt_unchanged(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             agents = self._agents(Path(td))

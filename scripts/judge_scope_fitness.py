@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from itertools import pairwise
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -37,7 +38,7 @@ def load(path: Path):
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         # A corrupt file must not read as an absent one — that would show up as
         # "no atmosphere" rather than "could not load".
         print(f"warning: failed to load {path}: {exc}", file=sys.stderr)
@@ -248,7 +249,7 @@ def judge_comic(scenes, beats, frames, world, profile, beats_doc) -> list[dict]:
 
     # 1. Page rhythm — the failure the scope names for itself.
     runs, run = [], 1
-    for a, b in zip(counts, counts[1:]):
+    for a, b in pairwise(counts):
         run = run + 1 if a == b else 1
         runs.append(run)
     longest = max(runs, default=1)

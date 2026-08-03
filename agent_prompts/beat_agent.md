@@ -132,12 +132,20 @@ they change clothes, get soaked, get injured, take off the coat — **declare it
 
 ```json
 "state_changes": [
-  {"cast_id": "cast_*", "from_state_id": "state_*", "to_state_id": "state_*", "reason": "string"}
+  {"cast_id": "cast_*", "from_state_id": "state_*", "to_state_id": "state_*",
+   "during_event_id": "evt_*", "reason": "string"}
 ]
 ```
 
 An undeclared state change between two consecutive frames is a continuity break, and downstream
 checks flag it on the frame. Declaring it makes it intentional.
+
+**`during_event_id` says which event the change lands on.** A declaration alone licenses the change
+but does not place it, and a beat of five events has five places to put it — so on a beat with more
+than one event, name the event where the coat actually comes off. Every event before it still shows
+`from_state_id`, every event from it on shows `to_state_id`, and a frame that flips early or late is
+flagged as misplaced rather than passed. Omit it only when the beat has a single event, where there
+is nowhere else for the change to be.
 
 ## STAGING (mandatory — authored once per beat)
 Cast position belongs to the **beat**, not to the frame. Frames downstream inherit it and never

@@ -154,9 +154,15 @@ def reference_block(
     rows: list[dict[str, Any]] = []
     for entity_id in list(entity_ids) + (["*"] if include_style else []):
         for node in index.get(entity_id) or []:
-            if node["id"] in seen:
+            # `index_references` admits a node on a non-empty description alone,
+            # so an id is not guaranteed — a hand-edited world graph, or one
+            # written by an earlier run, reaches here without one. Falling back
+            # to the description still deduplicates the reference; raising would
+            # take down the whole phase over a missing label.
+            key = _clean(node.get("id")) or _clean(node.get("description"))
+            if key in seen:
                 continue
-            seen.add(node["id"])
+            seen.add(key)
             rows.append(node)
     if not rows:
         return ""

@@ -15,7 +15,7 @@ from storyatom.graph.atmosphere import atmosphere_prompt_block, world_atmosphere
 from storyatom.graph.coalesce import coalesce
 from storyatom.ingest.grid import SourceGrid
 from storyatom.ingest.multi import load_grid
-from storyatom.policy import RunPolicy, resolve_policy
+from storyatom.policy import RunPolicy, ScopePolicy, resolve_policy
 from storyatom.sandbox import paths as P
 from storyatom.sandbox.project import SandboxProject
 from storyatom.wiki.model import build_wiki_model
@@ -304,6 +304,29 @@ class PipelineOrchestrator:
             raise ValueError("Phase plan must follow DAG order: " + ", ".join(cls.PHASE_ORDER))
         return plan
 
+    @classmethod
+    def resume_plan(cls, from_phase: str, scope: ScopePolicy) -> list[str]:
+        """The phases a resumed run should execute, inside this scope's pipeline.
+
+        `PHASE_ORDER` is the superset across every scope, so a suffix of it is
+        not a plan — `pages` replaces beats and frames, `cut` replaces scenes and
+        beats, and all of them write the same graph paths. A comic resumed at
+        `scenes` would therefore run beats and frames *after* pages and overwrite
+        the issue it had just synthesised.
+        """
+        key = from_phase.strip().lower()
+        if key not in cls.PHASE_ORDER:
+            raise ValueError(f"Unknown phase: {from_phase}")
+        plan = cls.normalize_phase_plan(list(scope.phase_plan))
+        if key not in plan:
+            # Silently resuming from the next phase this scope *does* run would
+            # start somewhere the caller did not ask for. Asking a comic to
+            # resume at `cut` is a mistake worth reporting, not interpreting.
+            raise ValueError(
+                f"Phase {key!r} is not part of scope {scope.key!r}: " + ", ".join(plan)
+            )
+        return [p for p in cls.PHASE_ORDER[cls.PHASE_ORDER.index(key):] if p in plan]
+
     async def run(
         self,
         *,
@@ -313,10 +336,7 @@ class PipelineOrchestrator:
         if from_phase and phases:
             raise ValueError("Use either from_phase or phases, not both")
         if from_phase:
-            key = from_phase.strip().lower()
-            if key not in self.PHASE_ORDER:
-                raise ValueError(f"Unknown phase: {from_phase}")
-            selected = list(self.PHASE_ORDER[self.PHASE_ORDER.index(key):])
+            selected = self.resume_plan(from_phase, self.policy().scope)
         elif phases:
             selected = self.normalize_phase_plan(phases)
         else:
@@ -336,7 +356,7 @@ class PipelineOrchestrator:
             if "story" in selected:
                 await self.phase_story(grid_text, images, freedom, scope)
             if "enrich" in selected:
-                await self.phase_enrich(grid_text, images, freedom, scope)
+                await self.phase_enrich(grid_text, freedom, scope)
             if "scenes" in selected:
                 await self.phase_scenes(grid_text, images, freedom, scope)
             if "cut" in selected:
@@ -520,7 +540,6 @@ class PipelineOrchestrator:
     async def phase_enrich(
         self,
         grid_text: str,
-        images: list[tuple[Path, str]],
         freedom: str,
         scope: str,
     ) -> dict[str, Any]:
@@ -1177,7 +1196,7 @@ class PipelineOrchestrator:
                     "Spend the new shots in the escalation, where a trailer spends them. The "
                     "button stays one image.\n"
                 )
-            data = await self.agents.run_json(
+            revised = await self.agents.run_json(
                 role="CUT" if not pass_i else f"CUT:revise_{pass_i}",
                 provider="xai",
                 role_prompt_file="cut_agent.md",
@@ -1191,9 +1210,24 @@ class PipelineOrchestrator:
                 schema_example="cut_graph_example.json",
                 extra_role_prompt=extra,
             )
-            data, dropped = dedupe_shots(data)
+            revised, dropped = dedupe_shots(revised)
             if dropped:
                 log.info("CUT dropped %s shot(s) that restated another", dropped)
+            # A revision *replaces* the cut, so it only replaces it when it is
+            # not thinner. Assigning first would let a short or empty response
+            # delete a good cut and leave the run reporting `cut_empty`.
+            revised_shots = sum(
+                len(m.get("shots") or [])
+                for m in (revised.get("movements") or [])
+                if isinstance(m, dict)
+            )
+            if pass_i and revised_shots <= shots:
+                log.info(
+                    "CUT revision %s returned %s shots against %s — keeping the earlier cut",
+                    pass_i, revised_shots, shots,
+                )
+                break
+            data = revised
             if not (data.get("movements") or []):
                 break
         data["movements"] = order_movements(data.get("movements") or [])
@@ -1234,8 +1268,9 @@ class PipelineOrchestrator:
 
         A panel is not composed in the abstract: the reader's eye enters a page
         from the outer edge, a panel on the last tier of a page carries the turn,
-        and a panel that shares a spread with another is read beside it. The
-        `layout` phase decided all of this over the whole issue; without it here,
+        and a panel that shares a spread with another is read beside it.
+        `phase_pages` decided all of this over the whole issue and stamped it on
+        `beat["layout"]`; this block carries it into `phase_frames`, without which
         the frame agent would compose every panel as if it were alone.
         """
         layout = beat.get("layout")
@@ -1391,7 +1426,7 @@ class PipelineOrchestrator:
                     "repeating yourself, return fewer pages.\n"
                     "Keep varying panel count page to page.\n"
                 )
-            data = await self.agents.run_json(
+            revised = await self.agents.run_json(
                 role="PAGES" if not pass_i else f"PAGES:revise_{pass_i}",
                 provider="xai",
                 role_prompt_file="page_agent.md",
@@ -1400,13 +1435,31 @@ class PipelineOrchestrator:
                 freedom=freedom,
                 scope=scope,
                 max_tokens=self.TOK_PAGES,
-                images=images or None if pass_i == 0 else None,
+                images=(images or None) if pass_i == 0 else None,
                 policy=policy,
                 phase_dir_rel=P.PHASE_DIRS["pages"],
                 schema_example="pages_graph_example.json",
                 extra_role_prompt=extra,
             )
-            if not (data.get("pages") or []):
+            # As with the cut: a revision replaces the issue, so it has to be at
+            # least as complete as what it replaces. An empty or shorter response
+            # would otherwise be written straight over the scenes, beats and
+            # frames the previous pass produced.
+            revised_pages = [p for p in (revised.get("pages") or []) if isinstance(p, dict)]
+            revised_covered = {
+                str(p.get("scene_id") or "").strip() for p in revised_pages
+            }
+            if pass_i and (
+                len(revised_pages) < drawn or not revised_covered >= (covered - {""})
+            ):
+                log.info(
+                    "PAGES revision %s returned %s pages over %s sequence(s) against %s/%s "
+                    "— keeping the earlier issue",
+                    pass_i, len(revised_pages), len(revised_covered), drawn, len(covered),
+                )
+                break
+            data = revised
+            if not revised_pages:
                 break
 
         from storyatom.graph.pages import synthesise_containers
@@ -1515,7 +1568,9 @@ class PipelineOrchestrator:
                         "ATMOSPHERE: set beat.atmosphere (light_state, weather, sound, mood_shift) "
                         "only where this moment bends the scene's register — omit a field to inherit it. "
                         "Declare state_changes[] when a cast member's wardrobe or condition changes "
-                        "mid-scene, otherwise the change is flagged as a continuity break downstream. "
+                        "mid-scene, otherwise the change is flagged as a continuity break downstream; "
+                        "name the event it lands on in during_event_id whenever the beat has more "
+                        "than one event, since a declaration alone does not say where the change happens. "
                         # Dialogue coverage is scope's call too: blocking every spoken
                         # line is right for a feature and wrong for a trailer, where a
                         # line is a stinger.

@@ -197,5 +197,25 @@ class LocationScaffoldSurvivalTests(unittest.TestCase):
         self.assertIsNone(out["interior"])
         self.assertEqual(self.sub_ids(out["exterior"]), ["subloc_007"])
 
+    def test_the_singular_and_bare_string_shapes_survive_too(self):
+        # The world phase writes `sub_locations` or `sub_location`, one dict or a
+        # list, and bare strings. A rescue that reads only the list-of-dicts shape
+        # erases the zone in exactly the cases it exists to save.
+        from storyatom.graph.normalize import normalize_location_enrichment
+
+        house = {
+            "id": "loc_002",
+            "name": "tea house",
+            "interior": {"sub_location": {"id": "subloc_010", "name": "back room"}},
+            "exterior": {"sub_locations": ["the lane outside"]},
+        }
+        out = normalize_location_enrichment(
+            {"location_id": "loc_002", "interior": None, "exterior": None}, house
+        )
+        self.assertEqual(self.sub_ids(out["interior"]), ["subloc_010"])
+        self.assertEqual(
+            [s["name"] for s in out["exterior"]["sub_locations"]], ["the lane outside"]
+        )
+
 if __name__ == "__main__":
     unittest.main()

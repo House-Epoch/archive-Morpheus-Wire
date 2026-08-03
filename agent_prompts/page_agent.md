@@ -31,7 +31,7 @@ between — everything that happens *in the gutter* is imagined, and imagined is
 - **Cut the connective tissue.** A character does not walk to the door, open it and step through.
   They reach for the handle, and then they are inside. The reader crosses that gap for free.
 - **Show the moments either side of the event, not the event.** The blade raised, then the face
-  after, is worse — better — than the blow.
+  after, is stronger than the blow itself.
 - **Trust the jump.** A panel of a full teacup and a panel of an empty one is an evening.
 
 ## Panel count is pace

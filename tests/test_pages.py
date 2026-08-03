@@ -8,6 +8,7 @@ claiming three splashes across three panels. A splash *is* the page.
 
 import json
 import unittest
+from itertools import pairwise
 from pathlib import Path
 
 from storyatom.graph.pages import (
@@ -166,7 +167,7 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(self.scenes["assumptions"], ["the storm is stated; the year is not"])
 
     def test_an_empty_issue_is_an_error_not_a_crash(self):
-        scenes, beats, frames, remarks = synthesise_containers({"pages": []}, {})
+        scenes, _beats, frames, remarks = synthesise_containers({"pages": []}, {})
         self.assertEqual(scenes["scenes"], [])
         self.assertEqual(frames["frames"], [])
         self.assertEqual(remarks[0]["code"], "issue_empty")
@@ -241,7 +242,7 @@ class ShippedExampleTests(unittest.TestCase):
             for v in beats["by_scene"].values()
             for b in sorted(v["beats"], key=lambda x: x["layout"]["page"])
         ]
-        self.assertFalse(any(a == b for a, b in zip(counts, counts[1:])), counts)
+        self.assertFalse(any(a == b for a, b in pairwise(counts)), counts)
 
 
 class ComicPipelineShapeTests(unittest.TestCase):
@@ -261,10 +262,6 @@ class ComicPipelineShapeTests(unittest.TestCase):
         for scope in SCOPE_KEYS:
             plan = resolve_policy("balanced", scope).scope.phase_plan
             self.assertEqual("pages" in plan, scope == "comic", scope)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class SequenceOrderTests(unittest.TestCase):
@@ -371,6 +368,65 @@ class SpreadTests(unittest.TestCase):
     def test_a_spread_opening_on_a_verso_is_clean(self):
         self.assertEqual(codes(geometry_flags({"layout": "spread", "panels": [panel()]}, 4)), [])
 
+    def test_a_dropped_page_that_moves_a_spread_across_the_fold_is_reported(self):
+        # `geometry_flags` checked the fold before the replayed page was
+        # dropped. Dropping it moves the spread from page 4 to page 3, and a
+        # spread on a recto is the one thing this whole arithmetic exists for.
+        _, beats, _, remarks = synthesise_containers(
+            {
+                "pages": [
+                    page(1, panel(), scene_id="scene_001", layout="splash"),
+                    page(2, panel(), scene_id="scene_002", layout="splash"),
+                    page(3, panel(), scene_id="scene_001", layout="splash"),
+                    page(4, panel(), scene_id="scene_003", layout="spread"),
+                ]
+            },
+            {},
+        )
+        spread = next(
+            b["layout"]
+            for v in beats["by_scene"].values()
+            for b in v["beats"]
+            if b["layout"]["template"] == "spread"
+        )
+        self.assertEqual(spread["page"], 3)
+        self.assertIn("page_spread_off_fold", codes(remarks))
+
+    def test_an_empty_page_still_consumes_its_spread(self):
+        # A spread that carries no panels is already an error, but if it does not
+        # consume both its pages every page after it flips recto to verso.
+        _, beats, _, remarks = synthesise_containers(
+            {
+                "pages": [
+                    page(1, panel(), layout="splash"),
+                    {"page": 2, "layout": "spread", "scene_id": "scene_001", "panels": []},
+                    page(4, panel(), layout="splash"),
+                ]
+            },
+            {},
+        )
+        pages = sorted(b["layout"]["page"] for v in beats["by_scene"].values() for b in v["beats"])
+        self.assertEqual(pages, [1, 4])
+        self.assertIn("page_empty", codes(remarks))
+
+    def test_a_flat_run_names_the_pages_it_means(self):
+        # Positions and page numbers diverge the moment a spread exists, and the
+        # remark names pages, so it has to be read back through the layout.
+        _, _, _, remarks = synthesise_containers(
+            {
+                "pages": [
+                    page(1, panel(), panel(), layout="two_stack"),
+                    page(2, panel(), layout="spread"),
+                    page(4, panel(), panel(), layout="two_stack"),
+                    page(5, panel(), panel(), layout="two_stack"),
+                    page(6, panel(), panel(), layout="two_stack"),
+                ]
+            },
+            {},
+        )
+        flat = [r for r in remarks if r["code"] == "page_rhythm_flat"]
+        self.assertEqual([r["path"] for r in flat], ["pages 4-6"])
+
 
 class PageBandTests(unittest.TestCase):
     """A floor the source cannot fill is a floor that gets padded.
@@ -445,3 +501,7 @@ class FrameAtmosphereTests(unittest.TestCase):
     def test_time_of_day_comes_from_the_page(self):
         a = self.frame({"mood": "quiet"}, time_of_day="night")
         self.assertEqual(a["time_of_day"], "night")
+
+
+if __name__ == "__main__":
+    unittest.main()

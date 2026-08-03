@@ -42,22 +42,41 @@ def _beat_of(frame: dict[str, Any]) -> str:
     return str(frame.get("parent_beat_id") or "")
 
 
-def _wardrobe_change_declared(beat: dict[str, Any] | None, cast_id: str) -> bool:
-    """A beat may legitimately change a cast state — but it has to say so.
+def _declared_state_change(
+    beat: dict[str, Any] | None, cast_id: str, event_id: str
+) -> str:
+    """Where a beat licenses a cast state change, relative to this frame.
 
-    A staging transition or an explicit `state_changes` entry naming the cast
-    counts as a declaration.
+    A beat may legitimately change a cast state — but it has to say so, and on a
+    beat carrying several events it has to say *where*. A declaration alone is
+    not enough to place the change: "she takes the coat off" licenses one flip,
+    and a beat of five panels has five places to put it. `during_event_id` is
+    that boundary, so the four frames on the wrong side of it are still held to
+    the state they were in.
+
+    Returns `"beat"` when the declaration covers the whole beat (a staging
+    transition, or a `state_changes` entry with no boundary — the honest reading
+    when a beat has one event), `"event"` when a boundary names this very event,
+    `"elsewhere"` when every declaration for this cast names a different one, and
+    `""` when nothing declares a change at all.
     """
     if not isinstance(beat, dict):
-        return False
-    for entry in beat.get("state_changes") or []:
-        if isinstance(entry, dict) and str(entry.get("cast_id")) == cast_id:
-            return True
+        return ""
     staging = beat.get("staging") if isinstance(beat.get("staging"), dict) else {}
     for transition in staging.get("transitions") or []:
         if isinstance(transition, dict) and str(transition.get("cast_id")) == cast_id:
-            return True
-    return False
+            return "beat"
+    misplaced = ""
+    for entry in beat.get("state_changes") or []:
+        if not isinstance(entry, dict) or str(entry.get("cast_id")) != cast_id:
+            continue
+        boundary = str(entry.get("during_event_id") or "")
+        if not boundary:
+            return "beat"
+        if event_id and boundary == event_id:
+            return "event"
+        misplaced = "elsewhere"
+    return misplaced
 
 
 def appearance_continuity_flags(
@@ -96,23 +115,40 @@ def appearance_continuity_flags(
                             "severity": "error",
                         }
                     )
-                elif (
-                    state_id
-                    and prev_state
-                    and state_id != prev_state
-                    and not _wardrobe_change_declared(beat, cast_id)
-                ):
-                    flags.append(
-                        {
-                            "code": "appearance_state_jump",
-                            "path": _path(frame),
-                            "message": (
-                                f"{cast_id} changes from {prev_state} to {state_id} "
-                                f"since {prev_path} with no declared state change on {beat_id or 'the beat'}"
-                            ),
-                            "severity": _SEV,
-                        }
+                elif state_id and prev_state and state_id != prev_state:
+                    declared = _declared_state_change(
+                        beat, cast_id, str(frame.get("event_id") or "")
                     )
+                    if declared == "elsewhere":
+                        # The intent is on the graph and only its position is
+                        # wrong, which is a different repair from an undeclared
+                        # flip: the beat says where the change lands, and the
+                        # frames disagree. Naming that separately keeps a
+                        # mis-stamped boundary from reading as no boundary.
+                        flags.append(
+                            {
+                                "code": "appearance_state_change_misplaced",
+                                "path": _path(frame),
+                                "message": (
+                                    f"{cast_id} changes from {prev_state} to {state_id} "
+                                    f"since {prev_path}, but {beat_id or 'the beat'} declares "
+                                    f"that change on a different event"
+                                ),
+                                "severity": _SEV,
+                            }
+                        )
+                    elif not declared:
+                        flags.append(
+                            {
+                                "code": "appearance_state_jump",
+                                "path": _path(frame),
+                                "message": (
+                                    f"{cast_id} changes from {prev_state} to {state_id} "
+                                    f"since {prev_path} with no declared state change on {beat_id or 'the beat'}"
+                                ),
+                                "severity": _SEV,
+                            }
+                        )
             last[cast_id] = (
                 age_id or (previous[0] if previous else ""),
                 state_id or (previous[1] if previous else ""),

@@ -209,10 +209,10 @@ class RunPolicy:
         a 900-page novel is still a trailer.
         """
         mult = self.freedom.density_multiplier
-        ceiling = max(1, int(round(self.scope.scene_ceiling * mult)))
-        by_source = int(round(self.line_count * self.scope.scenes_per_100_lines / 100.0))
+        ceiling = max(1, round(self.scope.scene_ceiling * mult))
+        by_source = round(self.line_count * self.scope.scenes_per_100_lines / 100.0)
         floor = max(self.scope.scene_floor, by_source, self.key_event_count)
-        floor = max(1, int(round(floor * mult)))
+        floor = max(1, round(floor * mult))
         return min(floor, ceiling), ceiling
 
     def beat_target(self, scene_summary: str = "") -> int:
@@ -220,12 +220,12 @@ class RunPolicy:
         mult = self.freedom.density_multiplier
         by_len = len(scene_summary or "") // 120
         floor = max(self.scope.beat_floor, by_len)
-        floor = int(round(floor * mult))
+        floor = round(floor * mult)
         return max(1, min(floor, self.beat_ceiling()))
 
     def beat_ceiling(self) -> int:
         """Upper bound on beats in one scene; the continuation loop stops here."""
-        return max(1, int(round(self.scope.beat_ceiling * self.freedom.density_multiplier)))
+        return max(1, round(self.scope.beat_ceiling * self.freedom.density_multiplier))
 
     def movement_band(self) -> tuple[int, int]:
         """How many movements a cut runs.
@@ -268,15 +268,15 @@ class RunPolicy:
         mult = self.freedom.density_multiplier
         floor = self.scope.shot_floor or (self.scope.scene_floor * self.scope.beat_floor)
         ceiling = self.scope.shot_ceiling or (self.scope.scene_ceiling * self.scope.beat_ceiling)
-        floor = max(1, int(round(floor * mult)))
-        ceiling = max(floor, int(round(ceiling * mult)))
+        floor = max(1, round(floor * mult))
+        ceiling = max(floor, round(ceiling * mult))
         return floor, ceiling
 
     def event_band(self) -> tuple[int, int]:
         """Floor and ceiling for events on a single beat."""
         mult = self.freedom.density_multiplier
-        floor = max(1, int(round(self.scope.event_floor * mult)))
-        ceiling = max(floor, int(round(self.scope.event_ceiling * mult)))
+        floor = max(1, round(self.scope.event_floor * mult))
+        ceiling = max(floor, round(self.scope.event_ceiling * mult))
         return floor, ceiling
 
     # ---- loop control --------------------------------------------------

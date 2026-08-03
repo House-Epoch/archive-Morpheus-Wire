@@ -1761,8 +1761,20 @@ def _scaffold_only_zone(raw: Any, zone: str) -> dict[str, Any] | None:
     """
     if _zone_absent(raw) or not isinstance(raw, dict):
         return None
+    # Read the zone exactly as widely as the phase that wrote it does
+    # (`PipelineOrchestrator._iter_location_sublocs`): `sub_locations` or the
+    # singular `sub_location`, one dict or a list, and bare strings. Reading it
+    # any narrower is how the rescue erases the zone it exists to save.
+    declared = raw.get("sub_locations")
+    if declared is None:
+        declared = raw.get("sub_location")
+    if isinstance(declared, dict):
+        declared = [declared]
+    if not isinstance(declared, list):
+        return None
     subs: list[dict[str, Any]] = []
-    for index, item in enumerate(raw.get("sub_locations") or []):
+    for index, entry in enumerate(declared):
+        item = {"name": entry.strip()} if isinstance(entry, str) and entry.strip() else entry
         if not isinstance(item, dict):
             continue
         sid = str(item.get("id") or "").strip()

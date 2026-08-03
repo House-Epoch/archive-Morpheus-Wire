@@ -7,6 +7,10 @@
   "required": ["movements", "assumptions"],
   "additionalProperties": false,
   "properties": {
+    "_note": {
+      "type": "string",
+      "description": "Shipped on the worked example only, to say in the document itself that it is a shape contract and not content to be lifted. A returned cut has no reason to carry it."
+    },
     "movements": {
       "type": "array",
       "minItems": 1,
@@ -57,7 +61,11 @@
           "properties": {
             "mood": {"type": "string"},
             "light": {"type": "string"},
-            "sound": {"type": "string"}
+            "sound": {"type": "string"},
+            "life": {
+              "type": "string",
+              "description": "Who else is present and what they are doing, and what the place is doing on its own. \"Empty\" is a valid answer; a blank field is not."
+            }
           }
         },
         "shots": {

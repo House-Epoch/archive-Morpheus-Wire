@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Any
 
 from storyatom.graph.atmosphere import resolve_frame_atmosphere
-from storyatom.graph.layout import FLAT_RUN, flat_runs, page_side, spread_of
+from storyatom.graph.layout import FLAT_RUN, RECTO, flat_runs, page_side, spread_of
 
 # A page is tiled from a template, not from free-form sizes. Asking for sizes
 # that "add up to about one page" is an arithmetic constraint, and three live
@@ -197,7 +197,7 @@ def synthesise_containers(
     """Project an authored issue onto `(scenes, beats, frames, remarks)`.
 
     Scenes come from the scene phase when it ran; otherwise a page's declared
-    `sequence` groups pages into scenes, so the graph always has the container
+    `scene_id` groups pages into scenes, so the graph always has the container
     the wiki and coalesce expect.
     """
     remarks: list[dict[str, Any]] = []
@@ -225,15 +225,40 @@ def synthesise_containers(
     scene_order: list[str] = []
 
     number = 0
+    misnumbered = False
     for page in pages:
         number += 1
         remarks.extend(geometry_flags(page, number))
+        # The projection paginates positionally, so an authored gap or a page
+        # number that ignores a spread's second side is absorbed silently and the
+        # issue reads as if it had been numbered correctly. Say so once — a run
+        # of these is one authoring fault, not one per page.
+        authored = page.get("page")
+        if isinstance(authored, int) and authored != number and not misnumbered:
+            misnumbered = True
+            remarks.append(
+                {
+                    "code": "page_number_renumbered",
+                    "path": f"page_{number:03d}",
+                    "message": (
+                        f"the issue numbers this page {authored} and it paginates to {number} — "
+                        "pagination follows position and spread span, so the authored numbers "
+                        "were not used"
+                    ),
+                    "severity": "warning",
+                }
+            )
         panels = [p for p in (page.get("panels") or []) if isinstance(p, dict)]
         if not panels:
+            # An empty page still occupies its template's span. Skipping without
+            # advancing would shift every page after it, and a page moving by one
+            # flips recto to verso — the whole issue's turn arithmetic, thrown off
+            # by a page that only failed to carry panels.
+            number += template_span(page) - 1
             continue
         # Panel area comes from the template, never from the panel, so a page
         # cannot claim more room than it has.
-        slots = template_slots(page) or (DEFAULT_TEMPLATE and PAGE_TEMPLATES[DEFAULT_TEMPLATE])
+        slots = template_slots(page) or PAGE_TEMPLATES[DEFAULT_TEMPLATE]
         sizes = [
             slots[i] if i < len(slots) else slots[-1] for i in range(len(panels))
         ]
@@ -265,6 +290,9 @@ def synthesise_containers(
                     "interior": {"sub_location": sub} if sub else None,
                     "exterior": None,
                     "entities": {"present": _present(panel)},
+                    # Each consumer gets its own lines rather than a shared list:
+                    # `beat_dialogue` renumbers `order` in place across the page,
+                    # so an alias here would rewrite the panel's own lettering.
                     "dialogue_block": _dialogue(panel),
                     "edges": {"dialogue": _dialogue(panel)},
                 }
@@ -276,6 +304,10 @@ def synthesise_containers(
             # so the atmosphere cascade has to be run here too — otherwise a
             # comic is the one format whose shots carry no resolved register at
             # all, and the `life` a page authored never reaches its panels.
+            #
+            # Resolved per panel although the inputs are per page: the result is
+            # spread into the frame, and its nested `atmosphere` would otherwise
+            # be one object shared by every panel on the page.
             resolved = resolve_frame_atmosphere(
                 world=world_atmosphere or {},
                 scene=scene_for_atmosphere,
@@ -410,7 +442,11 @@ def synthesise_containers(
                 "severity": "warning",
             }
         )
-        keep = {id(b) for b in ordered if b not in dropped}
+        # By identity, not equality: two beats can be structurally equal — the
+        # same panel count on the same sequence — and `b not in dropped` would
+        # then discard the one that was kept.
+        dropped_ids = {id(b) for b in dropped}
+        keep = {id(b) for b in ordered if id(b) not in dropped_ids}
         for sid, v in list(by_scene.items()):
             v["beats"] = [b for b in v["beats"] if id(b) in keep]
             if not v["beats"]:
@@ -442,26 +478,45 @@ def synthesise_containers(
                     and page_side(renumbered) == "verso",
                 }
             )
+            # `geometry_flags` checked the fold against the page number the issue
+            # was authored with. Dropping a page moves everything after it by one,
+            # which is exactly the move that puts a spread on a recto — so the
+            # spread is checked again against the number it actually prints on.
+            if span > 1 and page_side(renumbered) == RECTO:
+                remarks.append(
+                    {
+                        "code": "page_spread_off_fold",
+                        "path": f"page_{renumbered:03d}",
+                        "message": (
+                            f"dropping a replayed page moved this spread onto page {renumbered}, "
+                            "a recto — a spread must open on a verso to be seen as one image"
+                        ),
+                        "severity": "error",
+                    }
+                )
             renumbered += span - 1
 
     # Page rhythm is a property of consecutive pages, which is exactly what one
     # pass over the whole issue can see and a per-scene call could not. A run of
     # identical pages reads as a storyboard rather than a comic — the scope's own
     # pacing rule already says so, and live output produced eleven in a row.
-    counts = [
-        b["layout"]["panels"]
-        for b in sorted(
-            (b for v in by_scene.values() for b in v["beats"]),
-            key=lambda x: x["layout"]["page"],
-        )
-    ]
+    laid_out = sorted(
+        (b for v in by_scene.values() for b in v["beats"]),
+        key=lambda x: x["layout"]["page"],
+    )
+    counts = [b["layout"]["panels"] for b in laid_out]
+    # `flat_runs` counts positions in that list, and a spread occupies two page
+    # numbers from one position — so the run has to be read back through the
+    # pages themselves or the remark names pages that carry other counts.
+    numbers = [b["layout"]["page"] for b in laid_out]
     for run in flat_runs(counts):
+        first, last = numbers[run["from_page"] - 1], numbers[run["to_page"] - 1]
         remarks.append(
             {
                 "code": "page_rhythm_flat",
-                "path": f"pages {run['from_page']}-{run['to_page']}",
+                "path": f"pages {first}-{last}",
                 "message": (
-                    f"pages {run['from_page']}–{run['to_page']} all carry {run['panels']} panels — "
+                    f"pages {first}-{last} all carry {run['panels']} panels - "
                     f"{FLAT_RUN}+ identical pages in a row read as a storyboard, not a comic"
                 ),
                 "severity": "warning",
