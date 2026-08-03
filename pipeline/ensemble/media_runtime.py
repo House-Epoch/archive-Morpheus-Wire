@@ -1445,19 +1445,28 @@ class EnsembleMediaRuntime:
             )
         )
 
-    def _prop_has_user_base_reference(self, prop: Any) -> bool:
-        """Whether the prop base is an operator-supplied identity lock."""
+    def _prop_user_base_reference(self, prop: Any) -> str:
+        """The operator-uploaded prop image's project-relative path, if any.
+
+        Resolves the DECLARED ``uploaded_base_identity`` before the canonical
+        ``props/generated/{prop_id}.png``: an upload may sit at another path or
+        carry a ``.jpg`` suffix, and the grid render has to send the file that
+        actually exists — the prompt asks the provider to edit it.
+        """
         declared = str(getattr(prop, "uploaded_base_identity", "") or "").strip()
         if declared and self._media_file_ready(declared):
-            return True
+            return declared.replace("\\", "/")
+        prop_id = str(getattr(prop, "prop_id", "") or "")
         states = list(getattr(prop, "states", None) or [])
-        return bool(
-            states
-            and getattr(states[0], "user_uploaded_reference", False)
-            and self._media_file_ready(
-                prop_image_path(str(getattr(prop, "prop_id", "") or ""))
-            )
-        )
+        if states and getattr(states[0], "user_uploaded_reference", False):
+            for rel in (prop_image_path(prop_id), prop_image_path(prop_id, ".jpg")):
+                if self._media_file_ready(rel):
+                    return rel
+        return ""
+
+    def _prop_has_user_base_reference(self, prop: Any) -> bool:
+        """Whether the prop base is an operator-supplied identity lock."""
+        return bool(self._prop_user_base_reference(prop))
 
     def _prop_state_grid_prompt(self, prop: Any, states: list[Any], style: str) -> str:
         """One prompt covering EVERY authored prop state, base included.
@@ -2475,20 +2484,22 @@ class EnsembleMediaRuntime:
             return
         media_style, style = self._style()
         # Only an operator upload conditions the grid; nothing else writes to
-        # the prop hero path any more.
-        base = (
-            self.project_dir / prop_image_path(prop.prop_id)
-            if self._prop_has_user_base_reference(prop)
-            else None
-        )
+        # the prop hero path any more. Resolve the file the upload actually
+        # lives at — declared path first, canonical second — because the
+        # prompt asks the provider to edit that exact image.
+        upload_rel = self._prop_user_base_reference(prop)
+        base = self.project_dir / upload_rel if upload_rel else None
         grid_rel = prop_state_grid_path(
             prop.prop_id,
             [str(getattr(item, "state_id", "") or "") for item in states],
         )
         grid = self.project_dir / grid_rel
-        item_id = f"{prop.prop_id}:states"
+        # One render operation per prop, so ONE progress unit keyed on the prop
+        # itself — not a per-state row. Tracker rows, completion counts, and
+        # retries all count props, never states.
+        item_id = prop.prop_id
         if progress:
-            progress.start(kind="prop_state", item_id=item_id, action="reference")
+            progress.start(kind="prop", item_id=item_id, action="reference")
         already_recorded = any(
             grid_rel in list(getattr(state, "reference_artifact_ids", None) or [])
             for state in states
@@ -2518,7 +2529,7 @@ class EnsembleMediaRuntime:
                 report.failures.append(f"prop:{item_id}")
                 if progress:
                     progress.finish(
-                        kind="prop_state",
+                        kind="prop",
                         item_id=item_id,
                         status="failed",
                         error_type="empty_output",
@@ -2572,7 +2583,7 @@ class EnsembleMediaRuntime:
         self._publish_live_media(grid_rel)
         if progress:
             progress.finish(
-                kind="prop_state",
+                kind="prop",
                 item_id=item_id,
                 status="succeeded",
                 path=grid_rel,

@@ -506,7 +506,71 @@ def test_user_reference_state_prompt_leads_with_edit_preamble_and_keeps_graph_da
     )
 
 
+def test_a_prop_is_one_render_one_progress_unit_and_one_artifact(
+    tmp_path: Path, capsys
+) -> None:
+    """The whole prop lifecycle is one operation, whatever the state count.
+
+    One provider call, one progress unit keyed on the prop (never a per-state
+    row), one tracker completion, one canonical artifact.
+    """
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    prop = graph.props[0].model_copy(
+        update={
+            "states": [
+                EntityState(state_id="base"),
+                EntityState(state_id="state_lit", label="Lit", description="Lit."),
+                EntityState(state_id="state_dim", label="Dim", description="Dim."),
+                EntityState(state_id="state_broken", label="Broken", description="Broken."),
+            ]
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [prop]})
+    pipeline._save_graph()
+
+    calls: list[str] = []
+
+    class _CountingHandler(_FakeHandler):
+        async def generate(self, inp):  # noqa: ANN001
+            if self.name == "cast_image" and inp.cast_id == prop.prop_id:
+                calls.append(str(getattr(inp, "output_path", "") or ""))
+            return await super().generate(inp)
+
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=lambda name, **_kwargs: _CountingHandler(name),
+    )
+    report = asyncio.run(runtime.render_references())
+    output = capsys.readouterr().out
+
+    assert not report.failures
+    # One provider call for a four-state prop.
+    assert len(calls) == 1
+    # One progress unit, keyed on the prop — no per-state rows.
+    assert output.count(f"[ACTIVITY] kind=prop id={prop.prop_id} ") == 1
+    assert output.count(f"[CHECKPOINT] kind=prop id={prop.prop_id} ") == 1
+    assert "kind=prop_state" not in output
+    # One canonical artifact under props/, and every state resolves to it.
+    grid_rel = prop_state_grid_path(
+        prop.prop_id, [state.state_id for state in prop.states]
+    )
+    written = sorted(
+        path.relative_to(pipeline.project_dir).as_posix()
+        for path in (pipeline.project_dir / "props").rglob("*.png")
+    )
+    assert written == [grid_rel]
+    saved = next(
+        item for item in pipeline._graph().props if item.prop_id == prop.prop_id
+    )
+    for state in saved.states:
+        assert state.reference_artifact_ids == [grid_rel]
+
+
 def test_prop_states_render_one_grid_bound_to_every_state(tmp_path: Path) -> None:
+    """One grid covers every state, and each state binds to that one path."""
     pipeline = _built_pipeline(tmp_path)
     graph = pipeline._graph()
     prop = graph.props[0].model_copy(
@@ -569,6 +633,7 @@ def test_prop_states_render_one_grid_bound_to_every_state(tmp_path: Path) -> Non
 def test_prop_state_grid_prompt_covers_every_state_including_base(
     tmp_path: Path,
 ) -> None:
+    """Every authored state gets a cell, base included."""
     pipeline = _built_pipeline(tmp_path)
     graph = pipeline._graph()
     prop = graph.props[0].model_copy(
@@ -639,6 +704,7 @@ def test_uploaded_prop_base_conditions_the_grid_and_is_not_redrawn(
     # Exactly one prop render, and it consumed the upload as its base.
     assert len(base_images) == 1
     assert base_images[0].endswith(upload_rel)
+    assert base_images[0] != ""
     # The upload survives untouched — no generated hero replaced it.
     assert upload.read_bytes() == b"png:operator-upload"
 
@@ -651,7 +717,56 @@ def test_uploaded_prop_base_conditions_the_grid_and_is_not_redrawn(
         assert grid_rel in state.reference_artifact_ids
 
 
+def test_prop_upload_at_a_declared_path_still_conditions_the_grid(
+    tmp_path: Path,
+) -> None:
+    """An upload need not sit at props/generated/{prop_id}.png.
+
+    ``uploaded_base_identity`` may point elsewhere, or carry a .jpg suffix.
+    Sending the canonical path regardless would hand the provider nothing
+    while the prompt still asks it to edit the pictured object.
+    """
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    declared_rel = "props/uploads/lantern_from_operator.jpg"
+    upload = pipeline.project_dir / declared_rel
+    upload.parent.mkdir(parents=True, exist_ok=True)
+    upload.write_bytes(b"jpg:operator-upload")
+    prop = graph.props[0].model_copy(
+        update={
+            "uploaded_base_identity": declared_rel,
+            "states": [
+                EntityState(state_id="base"),
+                EntityState(state_id="state_lit", label="Lit", description="Lit."),
+            ],
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [prop]})
+    pipeline._save_graph()
+
+    base_images: list[str] = []
+
+    class _BaseCapturingHandler(_FakeHandler):
+        async def generate(self, inp):  # noqa: ANN001
+            if self.name == "cast_image" and inp.cast_id == prop.prop_id:
+                base_images.append(str(getattr(inp, "base_image", "") or ""))
+            return await super().generate(inp)
+
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=lambda name, **_kwargs: _BaseCapturingHandler(name),
+    )
+    assert not asyncio.run(runtime.render_references()).failures
+
+    assert len(base_images) == 1
+    assert base_images[0].endswith(declared_rel)
+    assert upload.read_bytes() == b"jpg:operator-upload"
+
+
 def test_base_only_prop_still_renders_one_grid(tmp_path: Path) -> None:
+    """A prop with no alternate states still gets its one grid, not a hero."""
     pipeline = _built_pipeline(tmp_path)
     graph = pipeline._graph()
     prop = graph.props[0].model_copy(
@@ -722,6 +837,7 @@ def test_prop_state_grid_keeps_authored_state_ids_that_mimic_the_grid_tag(
 
 
 def test_prop_state_grid_failure_does_not_stamp_a_missing_grid(tmp_path: Path) -> None:
+    """An empty provider response must leave no stamp and no file behind."""
     pipeline = _built_pipeline(tmp_path)
     graph = pipeline._graph()
     prop = graph.props[0].model_copy(
@@ -755,7 +871,7 @@ def test_prop_state_grid_failure_does_not_stamp_a_missing_grid(tmp_path: Path) -
     )
 
     grid_rel = prop_state_grid_path(prop.prop_id, ["base", "state_lit"])
-    assert f"prop:{prop.prop_id}:states" in report.failures
+    assert f"prop:{prop.prop_id}" in report.failures
     assert not (pipeline.project_dir / grid_rel).is_file()
     # An empty provider output must not stamp a path that has no bytes behind
     # it — a state pointing at a missing file is worse than no reference.
@@ -813,7 +929,7 @@ def test_failed_forced_prop_grid_rerender_keeps_the_bound_grid(tmp_path: Path) -
         )
     )
 
-    assert f"prop:{prop.prop_id}:states" in report.failures
+    assert f"prop:{prop.prop_id}" in report.failures
     # The bound grid survives the failed replacement, bytes intact.
     assert grid.is_file()
     assert grid.read_bytes() == original
