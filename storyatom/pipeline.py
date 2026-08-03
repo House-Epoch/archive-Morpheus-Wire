@@ -576,6 +576,14 @@ class PipelineOrchestrator:
                 from storyatom.graph.normalize import normalize_cast_enrichment
 
                 data = normalize_cast_enrichment(data)
+                # A state has to earn its place: caused by a story moment, and
+                # visibly different from the others. Neither is visible in a
+                # count — inventing appearances the story never shows raises the
+                # state total while describing less of the actual piece.
+                from storyatom.graph.cast_states import state_flags
+
+                for flag in state_flags(data):
+                    log.info("CAST_ENRICH %s: %s", flag["code"], flag["path"])
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/cast/{cid}.json", data)
                 entities["cast"][cid] = data
 
@@ -1873,6 +1881,18 @@ class PipelineOrchestrator:
         graph["meta"]["scope_adherence"] = adherence
         graph["meta"]["continuity"] = continuity
         graph["meta"]["pacing"] = pacing
+        # How many appearance states the cast carries, and how many of them name
+        # the story moment that produces them. The bare count is not a quality
+        # signal on its own — a run can raise it by inventing appearances the
+        # story never shows — so `caused` is reported beside it.
+        from storyatom.graph.cast_states import state_summary
+
+        enriched = (
+            self.project.read_json(P.GRAPH_ENTITIES).get("cast") or {}
+            if self.project.exists(P.GRAPH_ENTITIES)
+            else {}
+        )
+        graph["meta"]["cast_states"] = state_summary(enriched)
         # Page layout is a property of formats with a physical extent, so it is
         # only present when the scope ran the layout phase.
         layout = beats_doc.get("layout")

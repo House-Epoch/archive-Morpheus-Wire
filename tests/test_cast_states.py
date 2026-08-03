@@ -1,0 +1,134 @@
+"""Whether appearance states earn their place.
+
+A state answers one question: where in this story would this person visibly look
+different, and why? Both failure modes are invisible to a count — inventing
+appearances the story never shows *raises* the state total while describing less
+of the piece, and two states carrying one wardrobe are two rows and one drawing.
+"""
+
+import unittest
+
+from storyatom.graph.cast_states import state_flags, state_summary
+
+
+def state(sid, top, cause="runs barefoot across the road after buying her freedom", **kw):
+    node = {
+        "id": sid,
+        "name": sid.replace("state_", "").replace("_", " "),
+        "cause": cause,
+        "physiological": {"hair": {"style": kw.get("hair", "tied back with cloth ribbon"),
+                                   "length": "long"}},
+        "wardrobe": {
+            "custom": {
+                "headware": kw.get("headware", "bare head"),
+                "top": top,
+                "bottoms": kw.get("bottoms", "matching silk skirt"),
+                "footware": kw.get("footware", "bare feet"),
+            },
+            "faction_attire": False,
+        },
+    }
+    if kw.get("no_cause"):
+        node.pop("cause")
+    return node
+
+
+def cast(*states, cast_id="cast_mei"):
+    return {"cast_id": cast_id, "ages": [{"age_id": "age_adult", "states": list(states)}]}
+
+
+class CauseTests(unittest.TestCase):
+    def test_a_state_naming_no_story_moment_is_flagged(self):
+        flags = state_flags(cast(state("state_a", "red qipao", no_cause=True)))
+        self.assertEqual([f["code"] for f in flags], ["cast_state_uncaused"])
+        self.assertEqual(flags[0]["path"], "cast_mei/age_adult/state_a")
+
+    def test_a_caused_state_passes(self):
+        self.assertEqual(state_flags(cast(state("state_a", "red qipao"))), [])
+
+    def test_an_empty_cause_counts_as_none(self):
+        node = state("state_a", "red qipao")
+        node["cause"] = "   "
+        self.assertEqual([f["code"] for f in state_flags(cast(node))], ["cast_state_uncaused"])
+
+
+class DuplicateAppearanceTests(unittest.TestCase):
+    """Two states that would be drawn identically are one state."""
+
+    def test_the_live_case_is_caught(self):
+        """Real output: one character, two states, one outfit, different names."""
+        flags = state_flags(
+            cast(
+                state("state_tending", "simple cream linen tunic with rolled sleeves"),
+                state("state_reading", "simple cream linen tunic with rolled sleeves"),
+            )
+        )
+        self.assertEqual([f["code"] for f in flags], ["cast_state_duplicate_appearance"])
+        self.assertIn("state_tending", flags[0]["message"])
+
+    def test_a_real_progression_survives(self):
+        """Work clothes, evening robe, the same robe re-tied — genuinely different."""
+        flags = state_flags(
+            cast(
+                state("state_work", "plain undyed cotton work shirt, sleeves rolled to the elbow"),
+                state("state_evening", "soft grey linen robe, loosely belted, open at the collar"),
+                state("state_startled", "grey linen robe hastily re-tied, collar askew and rumpled"),
+            )
+        )
+        self.assertEqual([f["code"] for f in flags], [])
+
+    def test_a_near_reword_is_still_one_outfit(self):
+        flags = state_flags(
+            cast(
+                state("state_a", "form-fitting red satin qipao with white crane embroidery"),
+                state("state_b", "red satin qipao, form-fitting, white crane embroidery"),
+            )
+        )
+        self.assertEqual([f["code"] for f in flags], ["cast_state_duplicate_appearance"])
+
+    def test_the_same_clothes_with_different_hair_are_different_states(self):
+        """The pivotal image of the live source: same qipao, ribbon untied."""
+        flags = state_flags(
+            cast(
+                state("state_game", "form-fitting red silk qipao with golden cranes",
+                      hair="long straight black hair secured by ribbon"),
+                state("state_ploy", "form-fitting red silk qipao with golden cranes",
+                      hair="long straight black hair cascading loose over shoulder"),
+            )
+        )
+        self.assertEqual([f["code"] for f in flags], [])
+
+    def test_wardrobes_are_compared_within_an_age_not_across_cast(self):
+        one = state_flags(cast(state("state_a", "grey robe"), cast_id="cast_lin"))
+        two = state_flags(cast(state("state_b", "grey robe"), cast_id="cast_min"))
+        self.assertEqual(one + two, [])
+
+
+class SummaryTests(unittest.TestCase):
+    def test_caused_is_reported_beside_the_bare_count(self):
+        """A count alone is not a quality signal; the cheapest way up is invention."""
+        summary = state_summary(
+            {
+                "cast_mei": cast(
+                    state("state_a", "red qipao"),
+                    state("state_b", "blue robe", no_cause=True),
+                ),
+                "cast_lin": cast(state("state_c", "cream tunic"), cast_id="cast_lin"),
+            }
+        )
+        self.assertEqual(summary["cast"], 2)
+        self.assertEqual(summary["states"], 3)
+        self.assertEqual(summary["caused"], 2)
+        self.assertEqual(summary["by_code"]["cast_state_uncaused"], 1)
+
+    def test_an_empty_cast_does_not_crash(self):
+        summary = state_summary({})
+        self.assertEqual((summary["cast"], summary["states"], summary["caused"]), (0, 0, 0))
+
+    def test_malformed_entries_are_skipped(self):
+        summary = state_summary({"cast_x": "not a dict", "cast_y": cast(state("state_a", "robe"))})
+        self.assertEqual(summary["states"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

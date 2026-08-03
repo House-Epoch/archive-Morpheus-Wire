@@ -75,7 +75,29 @@ If no enum species fit, define custom ones from source: name, description (lore;
 Any grouping of members — job, team, government, or label — that appears and affects the world. Define operations/summary, optional logo, and attire when a uniform/mandate exists (headware, top, bottoms, footware). Omit attire when there is none.
 
 ## Cast
-**Never omit a character** presented by the story or reasonably implied by source details. Name them, or assign stable names when unnamed. Infer permanent appearance from contextual cues:
+
+**A cast member is anyone who interacts with the story.** Not just the people it is about — anyone
+who acts in it, is acted upon, is spoken to, is spoken about as a present party, delivers something,
+owns something, blocks something, or is waited on. A servant who carries one note is cast. A rival
+who is named but never appears on the page is cast. A crowd is not cast, but a named person in it is.
+
+**Never omit a cast member. This is the one rule with no exception.** You are the only phase that
+declares them: every later phase can only enrich, stage and shoot the cast you name here, so a
+character you leave out cannot be recovered downstream — they simply vanish from the finished piece,
+along with every moment that needed them. If a person is doing anything in this story, declare them,
+even when the source gives them one clause and no name. Assign a stable name when unnamed
+("Servant Girl", "The Ferryman") rather than dropping them.
+
+Before you close the JSON, walk the source once more and count the people in it against your cast
+list. A named or acting person missing from that list is an error, not a compression choice — there
+is no scope, density band or coverage rule that permits dropping one. Scope governs how much of the
+story is *shown*, never who exists in it.
+
+Adding is the only direction that is bounded: you may introduce a character the source does not
+imply **only if the creative-freedom tier permits invention**. Omitting is never permitted at any
+tier.
+
+Name them, or assign stable names when unnamed. Infer permanent appearance from contextual cues:
 - stature / build, hair color, skin color, eye color, gender, species (`genotype.color` + species)
 - At least **one declared age** per cast; a separate age for every appearance across extensive time gaps if implied or shown (`ages[].id`, `label`, optional `years`/`approx`)
 - Age field is **`id`** on the world node (not `age_id` — that name is for Phase 3 enrich FK + `cast_age_state` pointers, same string value)

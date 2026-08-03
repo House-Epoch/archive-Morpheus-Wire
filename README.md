@@ -264,6 +264,43 @@ Scope adherence asks "is this the right size?". The judge asks "is this the righ
 concentration and contrast for a short. Checks that can only approximate the real property are
 marked `proxy` and reported as evidence rather than verdict.
 
+## Appearance states
+
+A state answers one question: **where in this story would this person visibly look different, and
+why?** It is not a wardrobe catalogue, and its count is not a quality signal — the cheapest way to
+raise "states per cast" is to invent appearances the story never shows.
+
+Both failure modes are invisible to a count, so each state now carries a **`cause`**: the story
+moment that produces it. An event, a need, weather, a new day, a change in standing. If no moment
+can be named, the state does not exist.
+
+| Flag | Meaning |
+|------|---------|
+| `cast_state_uncaused` | no story moment named — a wardrobe idea, not an appearance the piece will use |
+| `cast_state_duplicate_appearance` | wardrobe *and* hair match another state — two rows, one drawing |
+
+Hair counts as much as clothing: the pivotal image of one live source was the same qipao with the
+ribbon untied, which is a different drawing and a different beat. Comparing garments alone called
+that a duplicate.
+
+Measured on one source, before and after:
+
+| | cast | states | caused | notes |
+|---|---|---|---|---|
+| before | 6 | 16 | 0 | an unseen suitor in armour, court robes *and* a private-chambers robe; a servant "at rest" |
+| after | 6 | 8 | **8** | one state per character per moment the story actually shows |
+
+Sixteen states described *less* of the story than eight, because two thirds of them were dressing
+characters for scenes that do not exist.
+
+**Cast is never omitted.** The world phase is the only one that declares cast, so a character left
+out cannot be recovered downstream — they vanish from the finished piece along with every moment
+that needed them. A cast member is anyone who *interacts with the story*: acts, is acted upon, is
+spoken to, delivers something, owns something, blocks something. A servant who carries one note is
+cast; a rival named but never seen is cast. Scope governs how much of the story is shown, never who
+exists in it — so no density band permits dropping one. Adding is the bounded direction: a character
+the source does not imply may be introduced only where the creative-freedom tier allows invention.
+
 ## Continuity checks
 
 Deterministic, no LLM. Flags land on `frame.continuity_flags` and roll up into `meta.continuity`.
