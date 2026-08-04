@@ -6,7 +6,7 @@ import { Check, ChevronDown, Focus, MessageSquarePlus, Pencil, RefreshCw, Rotate
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
-import { checkpointLabelForGate } from '../lib/pipelineDisplay';
+import { gateLabelForScopes } from '../lib/pipelineDisplay';
 
 const ACTIVE_CONV_STORAGE_PREFIX = 'morpheus:active-conv:';
 
@@ -569,7 +569,7 @@ export function AgentChat() {
 
   const checkpointLabel = (message: AgentMessage) => {
     if (!message.checkpoint) return '';
-    return checkpointLabelForGate(message.checkpoint.gate);
+    return gateLabelForScopes(message.checkpoint.gate, currentProject?.projectScopes);
   };
 
   // AUDIT-2 follow-up: when schemaUpdate.stale, the user has opened a

@@ -38,9 +38,20 @@ export interface ProjectTabDef {
 }
 
 // Scopes whose deliverable is rendered video. Mirrors
-// pipeline/ensemble/media_plan.VIDEO_RENDER_SCOPES — comic reuses already
-// rendered beat frames as page panels and never renders a clip.
+// pipeline/ensemble/media_plan.VIDEO_RENDER_SCOPES — a comic's deliverable is
+// the printed page, so it never renders a clip.
 const VIDEO_RENDER_SCOPES: ReadonlySet<string> = new Set([
+  'film',
+  'short_story',
+  'trailer',
+  'music_video',
+]);
+
+// Scopes that render individual frame images. Mirrors
+// pipeline/ensemble/media_plan.FRAME_RENDER_SCOPES — a comic draws each page
+// whole from its authored panel prose, so it renders no frames and the Frames
+// tab would sit permanently empty.
+const FRAME_RENDER_SCOPES: ReadonlySet<string> = new Set([
   'film',
   'short_story',
   'trailer',
@@ -91,6 +102,11 @@ export function projectTabsForScopes(scopes: readonly ProjectScope[] | null | un
     ...(authorsScript ? [SCRIPT_TAB] : []),
     ...(authorsCut ? [CUT_TAB] : []),
   ];
+  // A comic-only project renders no frames — pages are drawn whole — so the
+  // Frames tab would never populate. Unknown scopes keep it, same reasoning as
+  // the stage tabs below.
+  const rendersFrames = active.size === 0
+    || [...active].some((scope) => FRAME_RENDER_SCOPES.has(scope));
   // No scope information (legacy rows, cold summaries) keeps the film-shaped
   // strip rather than hiding a tab the project may well need.
   const stageTabs = active.size === 0
@@ -99,7 +115,7 @@ export function projectTabsForScopes(scopes: readonly ProjectScope[] | null | un
   return [
     ...BASE_TABS,
     ...authoringTabs,
-    STORYBOARD_TAB,
+    ...(rendersFrames ? [STORYBOARD_TAB] : []),
     ...(stageTabs.length ? stageTabs : [VIDEO_TAB]),
     OUTPUT_TAB,
   ];

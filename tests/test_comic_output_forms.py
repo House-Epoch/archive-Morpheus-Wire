@@ -12,6 +12,7 @@ import pytest
 from PIL import Image
 
 from pipeline.ensemble.media_plan import comic_page_render_set, page_panel_frame_ids
+from pipeline.media_style import resolve_media_style_prefix
 from pipeline.ensemble.media_runtime import (
     RENDER_OPERATIONS,
     EnsembleMediaRuntime,
@@ -225,14 +226,19 @@ def test_render_pages_renders_planned_pages_without_network(tmp_path: Path) -> N
         (tmp_path / "reports" / "media_plans" / "pages.json").read_text(encoding="utf-8")
     )
     assert persisted["expectedItems"] == [f"page:{item}" for item in EXPECTED_PAGE_IDS]
-    # Prompts consumed comic_page.md with every placeholder substituted.
+    # A page is drawn in one call from the fixed lead, the media style and the
+    # page's own panel prose — it is not assembled from rendered panels.
     assert len(factory.inputs) == 3
     for inp in factory.inputs:
         for placeholder in ("{n}", "{beat_ids}", "{style_token_qualities}", "{compositor_layout}", "{speaker -> line}"):
             assert placeholder not in inp.prompt
-        assert "comic page" in inp.prompt
-        assert "1 panels in a balanced left-to-right grid" in inp.prompt
-        assert inp.reference_images, "page render must ship its panel frame references"
+        assert inp.prompt.startswith(EnsembleMediaRuntime.COMIC_PAGE_LEAD)
+        # The media-style prefix leads the body, directly after the lead.
+        assert inp.prompt[len(EnsembleMediaRuntime.COMIC_PAGE_LEAD):].startswith(
+            resolve_media_style_prefix("", graph.project.media_style)
+        )
+        assert "Reading order left-right, top-bottom." in inp.prompt
+        assert inp.reference_mode == "page_panels"
         assert all(path.exists() for path in inp.reference_images)
     # Graph checkpoint contract: page media write-backs restamp stable.
     stamped = stamp_content_hash(graph)
@@ -255,17 +261,41 @@ def test_render_pages_is_idempotent(tmp_path: Path) -> None:
     assert [item for item in second.skipped if item.startswith("comic/pages/")]
 
 
-def test_render_pages_fails_loudly_without_rendered_frames(tmp_path: Path) -> None:
+def test_render_pages_draws_the_page_without_any_rendered_frames(tmp_path: Path) -> None:
+    # Pages replaced frames as the comic render unit: Story Atom's `pages`
+    # phase authors the panels as prose and the page is drawn from that in one
+    # call, so a project with no frame renders on disk is the normal case
+    # rather than the failure it used to be.
     graph = _story_order_graph("comic")  # no frame renders on disk
+    factory = _PageFactory()
+    runtime = _runtime(tmp_path, graph, factory)
+
+    report = asyncio.run(runtime.render_pages())
+
+    assert report.complete
+    assert not report.failures
+    assert factory.inputs, "the page still has to reach the handler"
+    for inp in factory.inputs:
+        assert inp.prompt.startswith(EnsembleMediaRuntime.COMIC_PAGE_LEAD)
+
+
+def test_render_pages_plans_nothing_when_no_page_declares_a_panel(tmp_path: Path) -> None:
+    graph = _story_order_graph("comic")
+    # Strip the panels every page would otherwise inherit from its beats.
+    for beat in graph.beats:
+        beat.timeline_slot.frames = []
+        beat.timeline_slot.frame_ids = []
+    for page in graph.pages:
+        page.frame_ids = []
+        page.beat_ids = []
     runtime = _runtime(tmp_path, graph)
 
     report = asyncio.run(runtime.render_pages())
 
+    # comic_page_render_set drops panel-less pages before the render set, so
+    # the plan is empty rather than each page failing individually.
     assert not report.complete
-    assert set(report.failures) == {f"page:{item}" for item in EXPECTED_PAGE_IDS}
-    assert all(
-        "no rendered beat frames" in report.item_errors[item] for item in report.failures
-    )
+    assert report.failures == ["pages:plan"]
 
 
 def test_render_pages_rejects_inactive_comic_scope(tmp_path: Path) -> None:
@@ -385,11 +415,16 @@ def test_render_pages_real_frame_handler_ships_panel_semantics(
         assert all(
             _is_cast_state_ref(Path(entry["sources"][0])) for entry in cast_entries
         )
-        # The prompt's panel count matches exactly what shipped, and the
-        # preamble names each panel slot.
-        assert f"Input: {len(panel_sources)} frames" in call["prompt"]
+        # The pack preamble still names each panel slot for whatever panel
+        # artwork ships; the prompt itself is the authored page, not a count of
+        # input frames.
         assert "panel 1 source frame" in call["prompt"]
+        assert EnsembleMediaRuntime.COMIC_PAGE_LEAD in call["prompt"]
         assert len(call["image_input"]) == len(shipped)
+        # A page is the deliverable, drawn at print proportions and the top
+        # tier — not the 1K a frame is capped to for r2v conditioning.
+        assert call["aspect_ratio"] == "9:16"
+        assert call["resolution"] == "4K"
 
 
 def test_run_render_operation_dispatches_pages(monkeypatch, tmp_path: Path) -> None:

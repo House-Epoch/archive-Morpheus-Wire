@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from pipeline.ensemble.media_plan import (
+    FRAME_RENDER_SCOPES,
     comic_render_scope_active,
     comic_page_render_set,
     narrative_beat_order,
@@ -252,6 +253,16 @@ def _expected(
             ]
         )
     if stage == "frames":
+        # A comic-only mix draws each page whole and never renders panels, so
+        # there is nothing here to price — the spend lands on `pages` instead.
+        # Priced before the frame/beat fallback below, which would otherwise
+        # invent a provisional slot per beat for a stage that will not run.
+        # `_clip_scopes` returns None for "caller named none and there is no
+        # project dir to read"; the graph's scalar scope is the answer then,
+        # exactly as comic_page_render_set resolves it.
+        frame_scopes = _clip_scopes(graph, scopes, project_dir) or (graph.project.scope,)
+        if not (FRAME_RENDER_SCOPES & set(frame_scopes)):
+            return ()
         # After stage-4 frame authoring, price by frame ids. At the script
         # approval gate frames do not exist yet (stage 4 runs inside
         # frame_generation after approval) — fall back to one provisional
@@ -350,7 +361,12 @@ def stage_spend_required(
     scopes: Sequence[str] | None = None,
     project_dir: Path | str | None = None,
 ) -> bool:
-    """Whether the stage has payable items; comic-only clips legitimately do not."""
+    """Whether the stage has payable items.
+
+    A comic-only mix legitimately has none for `clips` (no video deliverable)
+    or `frames` (pages are drawn whole), so an empty plan for those is a skip
+    rather than a misconfiguration.
+    """
     return bool(
         _expected(
             graph,

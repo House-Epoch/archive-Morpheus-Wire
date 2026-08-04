@@ -59,6 +59,10 @@ logger = logging.getLogger("pipeline.handlers.frame")
 LOCAL_FRAME_RENDER_SIZES = {
     ("16:9", "4K"): (3840, 2160),
     ("16:9", "2K"): (2048, 1152),
+    # Comic pages render portrait; without an entry the local sentinel path
+    # would silently fall back to a landscape frame size.
+    ("9:16", "4K"): (2160, 3840),
+    ("9:16", "2K"): (1152, 2048),
 }
 
 
@@ -260,7 +264,12 @@ class FrameHandler(BaseHandler):
 
     async def generate(self, inp: FrameInput) -> FrameOutput:
         t0 = time.monotonic()
-        spec = RESOLUTION_SPECS[self.handler_name]
+        # A comic page is not a frame: it is the deliverable itself, drawn at
+        # print proportions and the highest tier, and nothing downstream
+        # conditions on it (which is what caps frames at 1K).
+        spec = RESOLUTION_SPECS[
+            "comic_page" if inp.reference_mode == "page_panels" else self.handler_name
+        ]
 
         # Build output path
         output_path = inp.output_dir / frame_image_path(inp.frame_id, f".{inp.output_format}")

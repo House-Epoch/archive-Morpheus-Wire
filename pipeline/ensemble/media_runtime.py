@@ -32,6 +32,7 @@ from media.paths import (
     reference_category_for_path,
 )
 from pipeline.ensemble.media_plan import (
+    FRAME_RENDER_SCOPES,
     Phase5Plan,
     comic_page_render_set,
     narrative_beat_order,
@@ -3829,6 +3830,15 @@ class EnsembleMediaRuntime:
     async def render_frames(self, *, dirty_only: bool = False) -> MediaRenderReport:
         report = MediaRenderReport(operation="frame_generation")
         graph = self._graph()
+        scopes = self._active_scopes()
+        if not (FRAME_RENDER_SCOPES & set(scopes)):
+            # Comic-only: the page is the render unit. The frame records still
+            # exist — they carry the panel prose render_pages draws from — but
+            # rendering them as images would pay for pictures nothing reads.
+            report.notes.append(
+                f"scopes {list(scopes)!r} draw pages whole; no frame images to render"
+            )
+            return report
         dirty_frames, degrade = self._resolve_dirty_scope(
             report, graph, operation="frames", kind="frame", dirty_only=dirty_only
         )
@@ -3840,11 +3850,16 @@ class EnsembleMediaRuntime:
 
     # ── comic pages (Stage 6 comic scope: composed page renders) ────────
 
-    def _page_prompt(self, graph: NarrativeGraphV5, page: Any, panel_count: int) -> str:
-        # comic_page.md placeholders are prose tokens ("{speaker -> line}") that
-        # str.format cannot parse, so substitution is explicit replace calls.
-        template = read_prompt_module("shared/R_templates/comic_page.md")
-        _, style = self._style()
+    # Leads every comic page render. The page is drawn as a whole rather than
+    # assembled from separately rendered panels, so the instruction has to ask
+    # for the finished object — a page — not a grid to be filled in.
+    COMIC_PAGE_LEAD = (
+        "Get a new image of a comic book page well orchestrated to "
+        "demonstrated desired scene in full. "
+    )
+
+    def _page_dialogue_lines(self, graph: NarrativeGraphV5, page: Any) -> list[str]:
+        """Speaker-attributed lines for one page, in reading order."""
         cast_names = {item.cast_id: item.name or item.cast_id for item in graph.cast}
         lines: list[str] = []
         for entry in page.dialogue_map:
@@ -3854,32 +3869,79 @@ class EnsembleMediaRuntime:
             text = str(entry.get("line") or entry.get("text") or "").strip()
             if text:
                 lines.append(f"{cast_names.get(speaker, speaker) or 'voice'}: {text}")
-        if not lines:
-            dialogue = {item.dialogue_id: item for item in graph.dialogue}
-            beats = {item.beat_id: item for item in graph.beats}
-            for beat_id in page.beat_ids:
-                beat = beats.get(beat_id)
-                for dialogue_id in beat.dialogue_ids if beat else []:
-                    line = dialogue.get(dialogue_id)
-                    if line and line.text:
-                        speaker = cast_names.get(line.speaker_id, line.speaker_id) or "voice"
-                        lines.append(f"{speaker}: {line.text}")
-        prompt = (
-            template.replace("{n}", str(panel_count))
-            .replace("{beat_ids}", ", ".join(page.beat_ids) or "the approved page beats")
-            .replace("{style_token_qualities}", style)
-            .replace(
-                "{compositor_layout}",
-                f"{panel_count} panels in a balanced left-to-right grid",
+        if lines:
+            return lines
+        dialogue = {item.dialogue_id: item for item in graph.dialogue}
+        beats = {item.beat_id: item for item in graph.beats}
+        for beat_id in page.beat_ids:
+            beat = beats.get(beat_id)
+            for dialogue_id in beat.dialogue_ids if beat else []:
+                line = dialogue.get(dialogue_id)
+                if line and line.text:
+                    speaker = cast_names.get(line.speaker_id, line.speaker_id) or "voice"
+                    lines.append(f"{speaker}: {line.text}")
+        return lines
+
+    def _page_panel_prose(self, graph: NarrativeGraphV5, page: Any) -> str:
+        """What the page shows, panel by panel, in reading order.
+
+        Story Atom's `pages` phase authors each panel's image as prose and
+        writes it to the frame records; those records are never rendered for a
+        comic, they are the page's own description. `atmosphere` rides along
+        because the register is what makes a page read as one drawing rather
+        than a strip of unrelated pictures.
+        """
+        frames = {frame.frame_id: frame for frame in graph.frames}
+        parts: list[str] = []
+        for position, frame_id in enumerate(page_panel_frame_ids(graph, page), 1):
+            frame = frames.get(frame_id)
+            if frame is None:
+                continue
+            shot = str(frame.image_prompt or "").strip()
+            if not shot:
+                continue
+            detail = f"Panel {position}: {shot}"
+            atmosphere = str(frame.atmosphere or "").strip()
+            if atmosphere:
+                detail += f" ({atmosphere})"
+            parts.append(detail)
+        return " ".join(parts)
+
+    def _page_prompt(self, graph: NarrativeGraphV5, page: Any, panel_count: int) -> str:
+        """``<lead><media style><page prose>`` plus dialogue and cues.
+
+        The media-style prefix must lead every image prompt this runtime
+        assembles (see :meth:`_style`); here it sits directly after the fixed
+        page instruction so the two read as one directive.
+        """
+        _, style = self._style()
+        body = self._page_panel_prose(graph, page)
+        if not body:
+            # No authored panel prose: fall back to naming the beats so the
+            # page still describes something rather than rendering blank.
+            body = (
+                f"{panel_count} panels drawn from beats "
+                f"{', '.join(page.beat_ids) or 'on this page'}, in reading order."
             )
-            .replace("{speaker -> line}", "; ".join(lines) or "none")
-        )
+        prompt = f"{self.COMIC_PAGE_LEAD}{style}{body}"
+        lines = self._page_dialogue_lines(graph, page)
+        if lines:
+            prompt += (
+                "\nDialogue as lettered balloons, in reading order: "
+                + "; ".join(lines)
+                + "."
+            )
         if page.onomatopoeia_cues:
             prompt += (
                 "\nOnomatopoeia cues: "
                 + ", ".join(str(cue) for cue in page.onomatopoeia_cues)
                 + "."
             )
+        prompt += (
+            "\nReading order left-right, top-bottom. Keep character appearance "
+            "consistent with the supplied references across every panel. "
+            "No annotation text in the output."
+        )
         return prompt
 
     def _page_cast_references(self, graph: NarrativeGraphV5, frame_ids: tuple[str, ...]) -> list[Path]:
@@ -3888,7 +3950,7 @@ class EnsembleMediaRuntime:
         Mirrors the frame-render resolution (:meth:`_frame_reference_images`):
         non-base bound states resolve to their ``cast/variants/`` state image;
         the base state only exists as the identity composite, which page-mode
-        packs accept (the panels themselves carry state continuity).
+        packs accept (the page itself carries state continuity).
         """
         frames = {frame.frame_id: frame for frame in graph.frames}
         cast_by_id = {item.cast_id: item for item in graph.cast}
@@ -3920,6 +3982,53 @@ class EnsembleMediaRuntime:
                 path = self.project_dir / rel
                 if path.exists():
                     refs.append(path)
+        return list(dict.fromkeys(refs))
+
+    def _page_setting_references(
+        self, graph: NarrativeGraphV5, frame_ids: tuple[str, ...]
+    ) -> list[Path]:
+        """Location plates and prop state images the page's panels sit in.
+
+        Nothing composes a page out of rendered panels any more, so the sets
+        and objects have to reach the page render the same way the cast does —
+        as references. One plate per location the page touches (a page rarely
+        spans many) and one image per bound prop state.
+        """
+        frames = {frame.frame_id: frame for frame in graph.frames}
+        props_by_id = {item.prop_id: item for item in graph.props}
+        refs: list[Path] = []
+        for frame_id in frame_ids:
+            frame = frames.get(frame_id)
+            if frame is None:
+                continue
+            for location_id in (
+                str(getattr(frame, "sublocation_id", "") or "").strip(),
+                str(getattr(frame, "location_id", "") or "").strip(),
+            ):
+                if not location_id:
+                    continue
+                plate = self.project_dir / f"locations/primary/{location_id}.png"
+                if plate.exists():
+                    refs.append(plate)
+                    break
+            binding_by_entity = {
+                binding.entity_id: binding for binding in frame.bound_states
+            }
+            for entity_id in frame.visible_entity_ids:
+                prop = props_by_id.get(entity_id)
+                if prop is None:
+                    continue
+                binding = binding_by_entity.get(entity_id)
+                state_id = str(getattr(binding, "state_id", "") or "").strip()
+                candidates = []
+                if state_id:
+                    candidates.append(f"props/variants/{entity_id}_{state_id}.png")
+                candidates.append(f"props/composites/{entity_id}_ref.png")
+                for rel in candidates:
+                    path = self.project_dir / rel
+                    if path.exists():
+                        refs.append(path)
+                        break
         return list(dict.fromkeys(refs))
 
     async def render_pages(self, *, dirty_only: bool = False) -> MediaRenderReport:
@@ -3987,24 +4096,30 @@ class EnsembleMediaRuntime:
                 report.skipped.append(target_rel)
             else:
                 panel_frame_ids = page_panel_frame_ids(graph, page)
+                if not panel_frame_ids:
+                    report.fail(f"page:{page.page_id}", "page declares no panels")
+                    progress.finish(
+                        kind="page",
+                        item_id=page.page_id,
+                        status="failed",
+                        error_type="missing_panels",
+                    )
+                    continue
+                # A page is drawn in one call from its own panel prose plus the
+                # entity references, so panels are no longer rendered first. A
+                # project carrying frame renders from an earlier run still
+                # ships them as panel artwork — they only help — but their
+                # absence is the normal case, not a failure.
                 frame_refs = [
                     self.project_dir / frames[frame_id].image_artifact_id
                     for frame_id in panel_frame_ids
                     if frame_id in frames and frames[frame_id].image_artifact_id
                 ]
                 frame_refs = [item for item in frame_refs if item.exists()]
-                if not frame_refs:
-                    report.fail(f"page:{page.page_id}", "no rendered beat frames available")
-                    progress.finish(
-                        kind="page",
-                        item_id=page.page_id,
-                        status="failed",
-                        error_type="missing_frames",
-                    )
-                    continue
                 references = [
                     *frame_refs,
                     *self._page_cast_references(graph, panel_frame_ids),
+                    *self._page_setting_references(graph, panel_frame_ids),
                 ]
                 handler = self._handler("frame")
                 try:
@@ -4012,10 +4127,12 @@ class EnsembleMediaRuntime:
                         output = await handler.generate(
                             FrameInput(
                                 frame_id=f"{page.page_id}_page",
-                                # Panel count tracks the refs that actually
-                                # ship: page_panels packs every panel frame
-                                # uncapped, so prompt and pack stay in sync.
-                                prompt=self._page_prompt(graph, page, len(frame_refs)),
+                                # Panel count is what the page declares, not
+                                # how many stray frame renders happened to
+                                # exist — the page is authored, not assembled.
+                                prompt=self._page_prompt(
+                                    graph, page, len(panel_frame_ids)
+                                ),
                                 reference_images=list(dict.fromkeys(references)),
                                 output_dir=self.project_dir,
                                 reference_mode="page_panels",

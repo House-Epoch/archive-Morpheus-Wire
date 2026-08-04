@@ -167,6 +167,17 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   Comic page geometry (`beat.layout.page`) is translated into `graph.pages`,
   which `media_plan.comic_page_render_set` prefers over its mechanical scene
   buckets.
+- **Because `pages` replaced beats *and* frames, a comic renders differently.**
+  The page is the render unit, not a composite of separately rendered panels:
+  `media_runtime.render_pages` draws each page in one call from the panel prose
+  Story Atom authored onto the frame records, plus the cast / location / prop
+  references, at the `comic_page` spec (9:16, 4K — a page is the deliverable
+  and nothing conditions on it, which is what caps a frame at 1K). A
+  comic-only mix therefore renders no frame images at all
+  (`media_plan.FRAME_RENDER_SCOPES`), spends nothing on the `frames` stage,
+  and shows neither a Frames tab nor a Video tab in Studio. A mix that also
+  ships film or a trailer still renders frames for those lanes, and the pages
+  pick that panel artwork up as extra references.
 - Set `STORYATOM_SANDBOX_ROOT` to an **absolute path outside the submodule**
   so project sandboxes never pollute the vendored checkout.
 - Provide `XAI_API_KEY` (phases world/story/scenes/beats/cut/pages, plus the

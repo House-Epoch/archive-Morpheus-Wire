@@ -94,17 +94,37 @@ describe('projectTabsForScopes', () => {
   });
 
   it('always keeps the shared authoring tabs and ends on Output', () => {
-    for (const scopes of [['comic'], ['film'], ['comic', 'film']] as ProjectScope[][]) {
+    for (const scopes of [['comic'], ['film'], ['comic', 'film'], ['trailer']] as ProjectScope[][]) {
       const tabs = ids(scopes);
-      expect(tabs.slice(0, 6)).toEqual([
-        'outline',
-        'cast',
-        'props',
-        'locations',
-        'script',
-        'storyboard',
-      ]);
+      // The source and the entities are shared by every scope. What comes
+      // after them is not: the authoring slot is Script or Cut, and Frames
+      // only exists for a scope that renders frames.
+      expect(tabs.slice(0, 4)).toEqual(['outline', 'cast', 'props', 'locations']);
       expect(tabs[tabs.length - 1]).toBe('output');
     }
   });
+
+  // A comic draws each page whole from its authored panel prose, so nothing
+  // ever renders into a Frames tab — it used to sit there permanently empty.
+  it('gives a comic-only project no Frames tab', () => {
+    const tabs = ids(['comic']);
+    expect(tabs).not.toContain('storyboard');
+    expect(tabs).toContain('pages');
+    expect(tabs).toEqual([
+      'outline', 'cast', 'props', 'locations', 'script', 'pages', 'output',
+    ]);
+  });
+
+  it('keeps Frames for a mix that also renders film', () => {
+    // The film lane still renders frames; the comic pages simply gain that
+    // panel artwork as extra references.
+    expect(ids(['comic', 'film'])).toContain('storyboard');
+  });
+
+  it.each<[ProjectScope]>([['film'], ['short_story'], ['trailer']])(
+    'keeps Frames for %s',
+    (scope) => {
+      expect(ids([scope])).toContain('storyboard');
+    },
+  );
 });

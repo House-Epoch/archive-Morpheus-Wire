@@ -5,7 +5,7 @@ import { Check, Film, PanelLeft, Pencil, RefreshCw, RotateCcw, XCircle } from 'l
 import type { AgentMessage } from '../types';
 import { ChatVisualAttachments } from './ChatVisualAttachments';
 import { useCheckpointActions, type CheckpointAction } from '../hooks/useCheckpointActions';
-import { checkpointLabelForGate } from '../lib/pipelineDisplay';
+import { gateLabelForScopes } from '../lib/pipelineDisplay';
 
 const CHECKPOINT_ACTION_LABEL: Record<CheckpointAction, string> = {
   new_seed: 'New Seed',
@@ -291,7 +291,7 @@ export function MobileAgentChat() {
 
   const checkpointLabel = (message: AgentMessage) => {
     if (!message.checkpoint) return '';
-    return checkpointLabelForGate(message.checkpoint.gate);
+    return gateLabelForScopes(message.checkpoint.gate, currentProject?.projectScopes);
   };
 
   return (
