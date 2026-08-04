@@ -15,7 +15,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pipeline.storyatom.adapter as adapter
+import core.vendor_pins as vendor_pins
+from core.vendor_pins import (
+    STORY_ATOM_PINNED_REF,
+    story_atom_installed_ref,
+    story_vendor_status,
+    vendor_lineage_summary,
+)
 from pipeline.ensemble.runner import _vendor_context
 from pipeline.storyatom.adapter import StoryAtomRunResult, installed_story_atom_ref
 
@@ -41,40 +47,71 @@ def _result(returncode: int, stderr_tail: str) -> StoryAtomRunResult:
 # --------------------------------------------------------------------------
 
 
+def _fake_vendor(tmp_path: Path, monkeypatch, stamp: str | None) -> Path:
+    vendor = tmp_path / "vendors" / vendor_pins.STORY_SUBMODULE
+    (vendor / "storyatom").mkdir(parents=True)
+    (vendor / "storyatom" / "__init__.py").write_text("", encoding="utf-8")
+    if stamp is not None:
+        (vendor / vendor_pins.STORY_ATOM_REF_STAMP).write_text(stamp, encoding="utf-8")
+    monkeypatch.setattr(vendor_pins, "vendors_root", lambda _app=None: tmp_path / "vendors")
+    return vendor
+
+
 def test_the_stamp_file_is_the_authority(tmp_path: Path, monkeypatch) -> None:
     # The runtime image strips `.git`, so the stamp is all a deployed container
-    # has. It must win even when something else is readable.
-    vendor = tmp_path / "vendors" / adapter.STORY_SUBMODULE
-    vendor.mkdir(parents=True)
-    (vendor / ".story_atom_ref").write_text("abc123\n", encoding="utf-8")
-    installed_story_atom_ref.cache_clear()
-    monkeypatch.setattr(adapter, "vendors_root", lambda _app=None: tmp_path / "vendors")
-    try:
-        assert installed_story_atom_ref() == "abc123"
-    finally:
-        installed_story_atom_ref.cache_clear()
+    # has to answer with.
+    _fake_vendor(tmp_path, monkeypatch, "a" * 40 + "\n")
+    assert story_atom_installed_ref() == "a" * 40
+
+
+def test_a_junk_stamp_is_not_mistaken_for_a_commit(tmp_path: Path, monkeypatch) -> None:
+    _fake_vendor(tmp_path, monkeypatch, "not-a-sha\n")
+    assert story_atom_installed_ref() == ""
 
 
 def test_an_unknowable_ref_is_empty_not_a_crash(tmp_path: Path, monkeypatch) -> None:
-    vendor = tmp_path / "vendors" / adapter.STORY_SUBMODULE
-    vendor.mkdir(parents=True)
-    installed_story_atom_ref.cache_clear()
-    monkeypatch.setattr(adapter, "vendors_root", lambda _app=None: tmp_path / "vendors")
-    try:
-        assert installed_story_atom_ref() == ""
-    finally:
-        installed_story_atom_ref.cache_clear()
+    _fake_vendor(tmp_path, monkeypatch, None)
+    assert story_atom_installed_ref() == ""
 
 
 def test_this_checkout_reports_its_own_submodule_commit() -> None:
-    # A real submodule keeps a gitlink *file*, not a `.git` directory; reading
-    # `.git/HEAD` returned "" here and made the diagnostic useless.
-    installed_story_atom_ref.cache_clear()
-    try:
-        ref = installed_story_atom_ref()
-    finally:
-        installed_story_atom_ref.cache_clear()
+    # A real submodule keeps a gitlink *file*, not a `.git` directory.
+    ref = story_atom_installed_ref()
     assert re.fullmatch(r"[0-9a-f]{40}", ref), f"expected a commit sha, got {ref!r}"
+    # The adapter alias must agree; runner diagnostics go through it.
+    assert installed_story_atom_ref() == ref
+
+
+# --------------------------------------------------------------------------
+# Drift must fail the lineage check, not merely be reported
+# --------------------------------------------------------------------------
+
+
+def test_a_vendor_that_disagrees_with_the_pin_fails_lineage(tmp_path: Path, monkeypatch) -> None:
+    # The live outage: the image carried e56ba2ee (2026-07-31), four days older
+    # than the pin and with neither `cut` nor `pages` in its PHASE_ORDER, while
+    # every check reported "story_atom package present".
+    _fake_vendor(tmp_path, monkeypatch, "e56ba2eea066d749908d46a27bc54484d698ff6e")
+    status = story_vendor_status()
+    assert status["pinMatches"] is False
+    passed, detail = vendor_lineage_summary()
+    assert passed is False
+    assert "story_atom drift" in detail
+    assert "STORY_ATOM_REF" in detail
+
+
+def test_a_matching_vendor_reports_aligned(tmp_path: Path, monkeypatch) -> None:
+    _fake_vendor(tmp_path, monkeypatch, STORY_ATOM_PINNED_REF)
+    status = story_vendor_status()
+    assert status["pinMatches"] is True
+    assert status["installedRef"] == STORY_ATOM_PINNED_REF
+
+
+def test_an_unreadable_ref_is_not_reported_as_matching(tmp_path: Path, monkeypatch) -> None:
+    # "Unknown" must never be folded into "aligned" -- that is how a stale
+    # vendor passed every check it had.
+    _fake_vendor(tmp_path, monkeypatch, None)
+    assert story_vendor_status()["pinMatches"] is None
 
 
 # --------------------------------------------------------------------------
@@ -120,17 +157,16 @@ def test_restore_script_fails_rather_than_shipping_an_unpinned_tip() -> None:
     assert re.search(r'expected pin \$\{story_atom_ref\}.*\n\s*exit 1', script)
 
 
-def test_the_dockerfile_pin_matches_the_submodule() -> None:
+def test_the_dockerfile_pin_matches_the_submodule_and_the_constant() -> None:
     # The image restores from STORY_ATOM_REF, not from the submodule, so these
-    # two drifting is the whole failure mode.
+    # drifting apart is the whole failure mode. Three places must agree: the
+    # Dockerfile the image builds from, the submodule this repo is written
+    # against, and the constant runtime compares to.
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     match = re.search(r"ARG STORY_ATOM_REF=([0-9a-f]{40})", dockerfile)
     assert match, "Dockerfile must pin STORY_ATOM_REF to a full sha"
-    installed_story_atom_ref.cache_clear()
-    try:
-        assert match.group(1) == installed_story_atom_ref()
-    finally:
-        installed_story_atom_ref.cache_clear()
+    assert match.group(1) == story_atom_installed_ref()
+    assert match.group(1) == STORY_ATOM_PINNED_REF
 
 
 def test_the_restore_script_default_matches_the_dockerfile_pin() -> None:

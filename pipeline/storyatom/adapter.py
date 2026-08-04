@@ -33,11 +33,15 @@ import subprocess
 import sys
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
-from functools import lru_cache
 from pathlib import Path
 from typing import Sequence
 
-from core.vendor_pins import STORY_SUBMODULE, submodule_initialized, vendors_root
+from core.vendor_pins import (
+    STORY_SUBMODULE,
+    story_atom_installed_ref,
+    submodule_initialized,
+    vendors_root,
+)
 from pipeline.project_runtime_config import read_onboarding_config
 
 
@@ -88,77 +92,17 @@ def stage_phases(storyatom_scope: str) -> tuple[tuple[str, ...], tuple[str, ...]
     )
 
 
-@lru_cache(maxsize=4)
 def installed_story_atom_ref(app_dir: Path | None = None) -> str:
     """The Story Atom commit actually present in this tree, or ``""``.
 
-    ``scripts/restore_story_atom.sh`` strips ``.git`` from the runtime image, so
-    it stamps the ref it installed into ``vendors/story_atom/.story_atom_ref``;
-    that stamp is the authority in a deployed container. A local checkout is a
-    real submodule instead, whose ``.git`` is a gitlink *file* rather than a
-    directory — asking git is more reliable than reimplementing its layout.
-
-    This exists because a version mismatch between the wire and the vendor is
-    otherwise invisible: the wire sends a phase name, the vendor's argparse
-    rejects it, and the only evidence is a truncated usage string. Live on
-    2026-08-04 a stale image failed every trailer `cut` and comic `pages` that
-    way. Cached because it cannot change within a process.
+    Thin alias for :func:`core.vendor_pins.story_atom_installed_ref` so callers
+    in this package need not reach across to the pin module. Exposed because a
+    version mismatch between the wire and the vendor is otherwise invisible: the
+    wire sends a phase name, the vendor's argparse rejects it, and the only
+    evidence is a truncated usage string. Live on 2026-08-04 a stale image
+    failed every trailer `cut` and comic `pages` exactly that way.
     """
-    vendor = vendors_root(app_dir) / STORY_SUBMODULE
-    stamp = vendor / ".story_atom_ref"
-    try:
-        if stamp.is_file():
-            value = stamp.read_text(encoding="utf-8").strip()
-            if value:
-                return value
-    except OSError:
-        pass
-    return _git_head_commit(vendor)
-
-
-def _read_text(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8").strip()
-    except (OSError, UnicodeError):
-        return ""
-
-
-def _git_head_commit(repo: Path) -> str:
-    """HEAD's commit for a work tree, read from git's files — never a subprocess.
-
-    Diagnostics must not spawn processes: the story-atom fixture lanes assert
-    that nothing in this module shells out (tests/test_storyatom_runner_switch),
-    and a `git` binary is not guaranteed at runtime anyway.
-
-    A submodule's ``.git`` is a *gitlink file* (``gitdir: <path>``), not a
-    directory, which is why reading ``<repo>/.git/HEAD`` found nothing here.
-    """
-    marker = repo / ".git"
-    if marker.is_dir():
-        git_dir = marker
-    elif marker.is_file():
-        pointer = _read_text(marker)
-        if not pointer.startswith("gitdir:"):
-            return ""
-        git_dir = (repo / pointer.split(":", 1)[1].strip()).resolve()
-    else:
-        return ""
-
-    head = _read_text(git_dir / "HEAD")
-    if not head:
-        return ""
-    if not head.startswith("ref:"):
-        # Detached HEAD — a checked-out submodule pin is the usual case.
-        return head
-    ref_name = head.split(":", 1)[1].strip()
-    direct = _read_text(git_dir / ref_name)
-    if direct:
-        return direct
-    for line in _read_text(git_dir / "packed-refs").splitlines():
-        parts = line.split()
-        if len(parts) == 2 and parts[1] == ref_name:
-            return parts[0]
-    return ""
+    return story_atom_installed_ref(app_dir)
 
 
 def stage1_authors_scenes(wire_scope: str) -> bool:

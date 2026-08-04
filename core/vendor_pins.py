@@ -29,6 +29,21 @@ from typing import Any
 SPATIAL_SUBMODULE = "spatial_lang"
 STORY_SUBMODULE = "story_atom"
 
+# The Story Atom commit this checkout is written against. SpatialLang records
+# its pin in an inline VENDOR.md manifest; story_atom had no equivalent, so
+# nothing at runtime could tell a correct vendor from a stale one.
+#
+# That gap cost four days: a deploy variable pinned the image to a Story Atom
+# from before the per-scope pipelines existed, so every trailer `cut` and comic
+# `pages` job died on an argparse usage string while the repo, the submodule and
+# the Dockerfile all agreed on a vendor that had them. Keep this equal to the
+# submodule pin and to Dockerfile ARG STORY_ATOM_REF; tests enforce all three.
+STORY_ATOM_PINNED_REF = "e6a6cb29248b3ad342dd94db49607780c2c68e89"
+
+# Written by scripts/restore_story_atom.sh, which strips .git from the runtime
+# image; in a container it is the only record of what was installed.
+STORY_ATOM_REF_STAMP = ".story_atom_ref"
+
 _INLINE_BOUNDARY = "pipeline/spatial/spatiallang"
 _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
@@ -232,15 +247,41 @@ def spatial_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
     }
 
 
+def story_atom_installed_ref(app_dir: Path | None = None) -> str:
+    """The Story Atom commit actually present, or ``""`` when unknowable.
+
+    The image build stamps the ref it installed because it strips ``.git``; a
+    local checkout is a real submodule instead. Try the stamp first — in a
+    container it is the only answer that exists.
+    """
+    base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
+    submodule = vendors_root(base) / STORY_SUBMODULE
+    try:
+        stamp = submodule / STORY_ATOM_REF_STAMP
+        if stamp.is_file():
+            value = stamp.read_text(encoding="utf-8", errors="replace").strip()
+            if _COMMIT_RE.fullmatch(value):
+                return value
+    except OSError:
+        pass
+    return read_submodule_head(submodule)
+
+
 def story_vendor_status(app_dir: Path | None = None) -> dict[str, Any]:
     base = Path(app_dir).resolve() if app_dir is not None else default_app_dir()
     submodule = vendors_root(base) / STORY_SUBMODULE
     package_present = (submodule / "storyatom" / "__init__.py").is_file()
     initialized = submodule_initialized(submodule)
+    installed = story_atom_installed_ref(base)
     return {
         "path": submodule.as_posix(),
         "initialized": initialized,
-        "head": read_submodule_head(submodule) if (submodule / ".git").exists() else "",
+        "head": installed,
+        "installedRef": installed,
+        "pinnedRef": STORY_ATOM_PINNED_REF,
+        # None when the ref cannot be read at all, which is not the same claim
+        # as "it matches" — an unknown vendor must never look aligned.
+        "pinMatches": (installed == STORY_ATOM_PINNED_REF) if installed else None,
         "packagePresent": package_present,
         "promptLibraryPresent": (submodule / "agent_prompts").is_dir() if package_present else False,
     }
@@ -297,10 +338,20 @@ def vendor_lineage_summary(app_dir: Path | None = None) -> tuple[bool, str]:
         )
 
     if story["packagePresent"]:
-        head = story.get("head") or ""
-        parts.append(
-            f"story_atom pin {head[:12]} present" if head else "story_atom package present"
-        )
+        installed = story.get("installedRef") or ""
+        if story["pinMatches"] is False:
+            # A vendor older than the pin does not know the phases this wire
+            # sends it. Silence here is what let that ship for four days.
+            passed = False
+            parts.append(
+                "story_atom drift: installed=%s expected=%s"
+                " (check Dockerfile ARG STORY_ATOM_REF and any deploy override)"
+                % (installed[:12] or "?", STORY_ATOM_PINNED_REF[:12])
+            )
+        elif story["pinMatches"]:
+            parts.append(f"story_atom pin {installed[:12]} aligned")
+        else:
+            parts.append("story_atom package present (pin unreadable)")
     elif not story["initialized"]:
         parts.append("story_atom not initialized")
     else:
@@ -313,8 +364,11 @@ __all__ = [
     "SPATIAL_PINNED_ARTIFACTS",
     "SPATIAL_PROMPT_COPIES",
     "SPATIAL_SUBMODULE",
+    "STORY_ATOM_PINNED_REF",
+    "STORY_ATOM_REF_STAMP",
     "STORY_SUBMODULE",
     "default_app_dir",
+    "story_atom_installed_ref",
     "lf_sha256",
     "parse_spatial_manifest",
     "read_submodule_head",

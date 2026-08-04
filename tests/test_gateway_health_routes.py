@@ -44,7 +44,11 @@ def test_gateway_health_and_version_routes() -> None:
     # does not imply the Story Atom commit and drift between them is invisible
     # from outside unless /version publishes it.
     story_atom_ref = version.pop("storyAtomRef")
+    story_atom_pinned = version.pop("storyAtomPinnedRef")
     assert re.fullmatch(r"[0-9a-f]{40}|unknown", story_atom_ref), story_atom_ref
+    assert re.fullmatch(r"[0-9a-f]{40}", story_atom_pinned), story_atom_pinned
+    # A drifted image must say so here rather than only when a job dies.
+    assert version.pop("storyAtomPinMatches") is (story_atom_ref == story_atom_pinned)
     assert version == {
         "commit": "abc123",
         "builtAt": "deploy-1",

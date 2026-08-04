@@ -68,7 +68,10 @@ def _fake_app(tmp_path: Path, *, commit: str = "a" * 40) -> Path:
     story = app / "vendors" / "story_atom"
     _write(story / "storyatom" / "__init__.py", b"")
     (story / "agent_prompts").mkdir(parents=True, exist_ok=True)
-    _fake_submodule_git(story, "b" * 40, packed=True)
+    # A "consistent tree" now means the story_atom checkout is at the pin the
+    # repo is written against, the same way spatial_lang must match its
+    # manifest commit. An arbitrary sha here is drift, and drift must fail.
+    _fake_submodule_git(story, vendor_pins.STORY_ATOM_PINNED_REF, packed=True)
     return app
 
 
@@ -111,7 +114,8 @@ def test_vendor_status_aligned_on_consistent_tree(tmp_path: Path) -> None:
 
     story = status["storyAtom"]
     assert story["initialized"] is True
-    assert story["head"] == "b" * 40
+    assert story["head"] == vendor_pins.STORY_ATOM_PINNED_REF
+    assert story["pinMatches"] is True
     assert story["packagePresent"] is True
 
     passed, detail = vendor_pins.vendor_lineage_summary(app)
