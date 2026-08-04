@@ -572,6 +572,24 @@ class ViewMonotonyTests(unittest.TestCase):
         _, _, _, remarks = synthesise_containers(self._issue(views), {})
         self.assertNotIn("issue_view_monotone", codes(remarks))
 
+    def test_a_camera_that_barely_turns_is_still_reported(self):
+        """Checking for a *single* direction let 93% through.
+
+        A live issue used three directions and still faced north on 62 of its 66
+        panels, so the uniqueness test reported clean on a camera that had
+        effectively stopped moving. The issue that varied honestly ran 35% on its
+        most-used direction.
+        """
+        views = ["north"] * 14 + ["south", "northeast"]
+        _, _, _, remarks = synthesise_containers(self._issue(views), {})
+        self.assertIn("issue_view_monotone", codes(remarks))
+
+    def test_a_dominant_but_reasonable_direction_is_not_reported(self):
+        # 8 of 16 north — a scene weighted toward one wall, still composed.
+        views = ["north"] * 8 + ["south"] * 4 + ["east"] * 2 + ["west"] * 2
+        _, _, _, remarks = synthesise_containers(self._issue(views), {})
+        self.assertNotIn("issue_view_monotone", codes(remarks))
+
     def test_a_short_sequence_may_honestly_hold_one_angle(self):
         _, _, _, remarks = synthesise_containers(self._issue(["north"] * 3), {})
         self.assertNotIn("issue_view_monotone", codes(remarks))

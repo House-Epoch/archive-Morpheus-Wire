@@ -24,6 +24,7 @@ Nothing here calls a model.
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 from storyatom.graph.atmosphere import resolve_frame_atmosphere
@@ -68,6 +69,13 @@ LETTERING_STYLES = ("balloon", "caption", "thought", "whisper", "burst", "off_pa
 # Below this an issue is too short for one direction to mean anything: a
 # four-panel sequence can honestly hold a single angle.
 VIEW_MONOTONY_FLOOR = 8
+
+# Share of panels one direction may hold before the camera has stopped turning.
+# Six directions spread evenly is 17% each; an issue that varied its angles
+# honestly ran 35% on its most-used one. Checking for a *single* direction
+# instead let 93% through — three directions used, 62 of 66 panels facing north,
+# and a check that reported clean.
+VIEW_DOMINANCE_MAX = 0.70
 
 
 def _clean(value: Any) -> str:
@@ -932,19 +940,22 @@ def synthesise_containers(
         for panel in (page.get("panels") or [])
         if isinstance(panel, dict) and normalize_facing_direction(_clean(panel.get("view")))
     ]
-    if len(views) >= VIEW_MONOTONY_FLOOR and len(set(views)) == 1:
-        remarks.append(
-            {
-                "code": "issue_view_monotone",
-                "path": "issue",
-                "message": (
-                    f"all {len(views)} panels look {views[0]} — the camera never turns, so the "
-                    "other five directional views of every sub_location are never drawn from and "
-                    "the geography is decorative rather than composed"
-                ),
-                "severity": "warning",
-            }
-        )
+    if len(views) >= VIEW_MONOTONY_FLOOR:
+        direction, held = Counter(views).most_common(1)[0]
+        share = held / len(views)
+        if share > VIEW_DOMINANCE_MAX:
+            remarks.append(
+                {
+                    "code": "issue_view_monotone",
+                    "path": "issue",
+                    "message": (
+                        f"{held} of {len(views)} panels look {direction} ({share:.0%}) — the camera "
+                        "barely turns, so the other directional views of every sub_location are "
+                        "hardly drawn from and the geography is decorative rather than composed"
+                    ),
+                    "severity": "warning",
+                }
+            )
 
     for run in flat_runs(counts):
         first, last = numbers[run["from_page"] - 1], numbers[run["to_page"] - 1]
