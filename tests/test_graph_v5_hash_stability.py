@@ -1,32 +1,139 @@
 """Frozen-graph hash stability: serialized graph-v5 checkpoints must keep verifying.
 
 The fixture is a frozen phase-5 graph-v5 checkpoint (historically produced by
-the retired deterministic testbed lane) serialized by the models as they stood
-when multi-scope onboarding landed. The 'graph content hash' check reloads a
-stored checkpoint, restamps it, and compares hashes — so ANY model change that alters
-``model_dump`` output for previously stored graphs (for example adding a new
-defaulted field, which pydantic includes in dumps) breaks every existing
-project. That is why ``ProjectNode`` keeps a scalar ``scope`` and the full
-multi-scope list lives only in onboarding_config: a measured ``scopes`` field
-with a default changed the restamped hash of exactly this fixture.
+the retired deterministic testbed lane). The 'graph content hash' check reloads
+a stored checkpoint, restamps it, and compares hashes — so ANY model change
+that alters ``model_dump`` output for previously stored graphs (for example
+adding a new defaulted field, which pydantic includes in dumps) shifts the hash
+of every graph already on disk. That is why ``ProjectNode`` keeps a scalar
+``scope`` and the full multi-scope list lives only in onboarding_config: a
+measured ``scopes`` field with a default changed the restamped hash of exactly
+this fixture.
+
+What that costs in production: ``content_hash`` is provenance — recorded in
+reports and plan evidence — but ``authoring_hash`` comes from the same dump and
+gates spend-plan idempotency (``pipeline/ensemble/spend.py``
+``_stage_authoring_hash``), so a drift invalidates already-approved plans and
+forces re-approval.
+
+**Re-stamping the fixture is the deliberate signal.** A model change that
+shifts the hash is allowed; it just has to be a decision somebody made, and
+updating this file is how that decision gets recorded. What is not allowed is
+leaving the check red, because a red guard protects nothing.
+
+It had gone red for exactly that reason: the assertion printed two
+64-character hashes and nothing else, so there was no way to see WHAT had
+drifted, and these fields accumulated unnoticed across several changes —
+
+    beats[].atmosphere                          cast[].uploaded_base_identity
+    frames[].atmosphere                         cast[].states[].user_uploaded_reference
+    frames[].authored_camera.facing_view        props[].uploaded_base_identity
+    frames[].authored_camera.facing_direction   props[].states[].user_uploaded_reference
+    frames[].authored_camera.facing_description story.narratives[].title
+
+    pre-drift content_hash:   4ec51565d7e7d084677d54bbd1de1f9f25e6622f55e3f91db37427996f45d581
+    pre-drift authoring_hash: d2ba6ad44a6d7c9d2ba8e546043f3b63d20f1da92db8e76d1cc2b4d1f61467c8
+
+:func:`describe_model_dump_drift` now names the paths, so the next change says
+which field moved instead of only that something did.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
 
 from pipeline.graph.v5.models import NarrativeGraphV5, ProjectNode, stamp_content_hash
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "graph_v5" / "smoke_project_graph.v5.json"
 
 
+def describe_model_dump_drift(stored: Any, current: Any, path: str = "") -> list[str]:
+    """Field-level differences between a stored payload and today's dump.
+
+    List entries collapse to one report per path: a field added to a model
+    shows up on every element, and thirty identical lines say no more than one.
+    """
+    out: list[str] = []
+    if isinstance(stored, dict) and isinstance(current, dict):
+        for key in sorted(set(stored) | set(current)):
+            here = f"{path}.{key}" if path else key
+            if key not in stored:
+                out.append(f"ADDED   {here} = {json.dumps(current[key])[:80]}")
+            elif key not in current:
+                out.append(f"REMOVED {here}")
+            else:
+                out.extend(describe_model_dump_drift(stored[key], current[key], here))
+    elif isinstance(stored, list) and isinstance(current, list):
+        if len(stored) != len(current):
+            out.append(f"LENGTH  {path}: {len(stored)} -> {len(current)}")
+        for item_stored, item_current in zip(stored, current):
+            out.extend(describe_model_dump_drift(item_stored, item_current, f"{path}[]"))
+    elif stored != current:
+        out.append(f"CHANGED {path}: {json.dumps(stored)[:60]} -> {json.dumps(current)[:60]}")
+    return list(dict.fromkeys(out))
+
+
+_RESTAMP_HINT = (
+    "python -c \"import json,pathlib;"
+    "from pipeline.graph.v5.models import NarrativeGraphV5,stamp_content_hash;"
+    "p=pathlib.Path('tests/fixtures/graph_v5/smoke_project_graph.v5.json');"
+    "g=stamp_content_hash(NarrativeGraphV5.model_validate_json(p.read_text()));"
+    "p.write_text(json.dumps(json.loads(g.model_dump_json()),indent=2,ensure_ascii=False)+chr(10))\""
+)
+
+
 def test_frozen_smoke_graph_loads_and_content_hash_verifies_after_restamp() -> None:
-    graph = NarrativeGraphV5.model_validate_json(FIXTURE.read_text(encoding="utf-8"))
+    raw = FIXTURE.read_text(encoding="utf-8")
+    graph = NarrativeGraphV5.model_validate_json(raw)
 
     restamped = stamp_content_hash(graph)
 
     assert graph.content_hash, "fixture must carry a stored content hash"
-    assert restamped.content_hash == graph.content_hash
+
+    drift = describe_model_dump_drift(
+        json.loads(raw), json.loads(restamped.model_dump_json())
+    )
+    assert restamped.content_hash == graph.content_hash, (
+        "The models no longer dump previously stored graphs byte-for-byte, so every "
+        "graph on disk now hashes differently than when it was saved — which "
+        "invalidates approved spend plans (spend.py _stage_authoring_hash).\n\n"
+        "If the model change is intended, re-stamp the fixture and record why in "
+        "this module's docstring:\n  " + _RESTAMP_HINT + "\n\n"
+        "What drifted:\n  "
+        + "\n  ".join(drift or ["(nothing in the dump — check content_hash_payload)"])
+    )
     assert restamped.authoring_hash == graph.authoring_hash
+
+
+def test_restamping_is_idempotent() -> None:
+    # A second stamp over the first must not move the hash. If it does, the
+    # hashed payload includes something the stamp itself writes, and then no
+    # stored graph could ever verify — the failure mode the check above would
+    # report as permanent drift with nothing to point at.
+    graph = NarrativeGraphV5.model_validate_json(FIXTURE.read_text(encoding="utf-8"))
+
+    once = stamp_content_hash(graph)
+    twice = stamp_content_hash(once)
+
+    assert twice.content_hash == once.content_hash
+    assert twice.authoring_hash == once.authoring_hash
+
+
+def test_drift_reporter_names_the_field_that_moved() -> None:
+    # The reporter is what makes a future failure actionable, so it is covered
+    # rather than trusted.
+    assert describe_model_dump_drift({"a": 1}, {"a": 1}) == []
+    assert describe_model_dump_drift({}, {"atmosphere": ""}) == ['ADDED   atmosphere = ""']
+    assert describe_model_dump_drift({"gone": 1}, {}) == ["REMOVED gone"]
+    assert describe_model_dump_drift({"n": 1}, {"n": 2}) == ["CHANGED n: 1 -> 2"]
+    # One report per path, not one per list element.
+    assert describe_model_dump_drift(
+        {"beats": [{}, {}, {}]}, {"beats": [{"atmosphere": ""}] * 3}
+    ) == ['ADDED   beats[].atmosphere = ""']
+    assert describe_model_dump_drift({"beats": []}, {"beats": [{}]}) == [
+        "LENGTH  beats: 0 -> 1"
+    ]
 
 
 def test_project_node_keeps_scalar_scope_only() -> None:
