@@ -505,6 +505,7 @@ export function LeftPanel() {
           // current view doesn't visually flicker.
           const populated = isTabPopulated(tab.id, {
             projectStatus: currentProject?.status,
+            scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
             cast,

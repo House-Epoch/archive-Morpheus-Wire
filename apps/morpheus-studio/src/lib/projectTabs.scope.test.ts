@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { projectTabsForScopes } from './projectTabs';
+import { isTabPopulated, projectTabsForScopes, stage1AuthorsScenes } from './projectTabs';
 import type { ProjectScope } from '../types';
 
 // A comic-only project renders no clips: stage 6 produces pages, and the Video
@@ -127,4 +127,74 @@ describe('projectTabsForScopes', () => {
       expect(ids([scope])).toContain('storyboard');
     },
   );
+});
+
+// A trailer's Story Atom stage 1 runs world/story/enrich and stops: the `cut`
+// phase builds its containers at stage 3. Gating its Outline tab on scenes left
+// the tab permanently muted on a pass that had done everything it owed.
+
+describe('stage1AuthorsScenes', () => {
+  it('is false only for a trailer-only project', () => {
+    expect(stage1AuthorsScenes(['trailer'])).toBe(false);
+    expect(stage1AuthorsScenes([' Trailer ' as ProjectScope])).toBe(false);
+    for (const scopes of [['film'], ['short_story'], ['comic']] as ProjectScope[][]) {
+      expect(stage1AuthorsScenes(scopes)).toBe(true);
+    }
+  });
+
+  it('keeps the scene-shaped answer for a mix or an unknown scope', () => {
+    // The other lane does author scenes, so the film-shaped test is right.
+    expect(stage1AuthorsScenes(['trailer', 'film'])).toBe(true);
+    expect(stage1AuthorsScenes([])).toBe(true);
+    expect(stage1AuthorsScenes(null)).toBe(true);
+  });
+});
+
+describe('isTabPopulated: outline', () => {
+  const ctx = (over: Record<string, unknown> = {}) => ({
+    projectStatus: 'skeleton_review',
+    skeletonPlan: { scenes: [] },
+    scriptText: '',
+    cast: [],
+    locations: [],
+    props: [],
+    storyboardFrames: [],
+    timelineFrames: [],
+    finalExport: null,
+    ...over,
+  }) as Parameters<typeof isTabPopulated>[1];
+
+  it('populates a trailer outline from its world, not from scenes', () => {
+    expect(
+      isTabPopulated('outline', ctx({ scopes: ['trailer'], cast: [{}], locations: [{}] })),
+    ).toBe(true);
+  });
+
+  it('leaves a trailer outline empty until the world lands', () => {
+    expect(isTabPopulated('outline', ctx({ scopes: ['trailer'], cast: [{}] }))).toBe(false);
+    expect(isTabPopulated('outline', ctx({ scopes: ['trailer'] }))).toBe(false);
+  });
+
+  it('still requires scenes for every scope that authors them at stage 1', () => {
+    expect(isTabPopulated('outline', ctx({ scopes: ['film'], cast: [{}], locations: [{}] }))).toBe(
+      false,
+    );
+    expect(
+      isTabPopulated('outline', ctx({ scopes: ['film'], skeletonPlan: { scenes: [{}] } })),
+    ).toBe(true);
+  });
+
+  it('stays empty while the outline job is still running', () => {
+    expect(
+      isTabPopulated(
+        'outline',
+        ctx({
+          scopes: ['trailer'],
+          projectStatus: 'generating_assets',
+          cast: [{}],
+          locations: [{}],
+        }),
+      ),
+    ).toBe(false);
+  });
 });

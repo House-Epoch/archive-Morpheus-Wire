@@ -2410,6 +2410,7 @@ export function DetailPanel() {
           // de-populates (e.g. mid-resync).
           const populated = isTabPopulated(tab.id, {
             projectStatus: currentProject?.status,
+            scopes: currentProject?.projectScopes,
             skeletonPlan,
             scriptText,
             cast: entities.filter(
