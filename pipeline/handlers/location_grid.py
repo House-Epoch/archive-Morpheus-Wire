@@ -2110,7 +2110,7 @@ def build_spectrum_grid_prompt(
             "FULL set-dressing density. "
             "CRITICAL — RETURN a 3x3 grid that PRESERVES the skeleton structure: "
             "same nine cells, same positions, same bold separators, same rotating "
-            "facings. Re-render only photographic content INSIDE each cell. The result "
+            "facings. Re-render only image content INSIDE each cell. The result "
             "is mechanically cut along those separators, so no landmark may cross a "
             "cell boundary. Do not paint yellow glyphs or the "
             "bottom text strip into final art."
@@ -2663,7 +2663,7 @@ def build_spatial_tour_grid_prompt(
         "view right must match what is seen in east identity, southern view left "
         "must also match eastern identity.] "
         "If a white grid-guide or previs grid is attached, preserve its 21:9 2x3 "
-        "even cell layout exactly; only generate photographic content inside the "
+        "even cell layout exactly; only generate image content inside the "
         "cells. Empty of people."
     )
 
@@ -2735,7 +2735,7 @@ def build_spatial_bypass_grid_prompt(
         f"{mandates} "
         "If a white grid-guide image is attached, it is the FIXED layout template: "
         "preserve its 21:9 aspect and even 2x3 (3 columns × 2 rows) cell positions "
-        "exactly; only generate photographic content inside the cells. Empty of people."
+        "exactly; only generate image content inside the cells. Empty of people."
     )
 
 
@@ -2845,7 +2845,7 @@ def build_grid_prompt(
             "CRITICAL — you MUST RETURN a 2x2 grid that PRESERVES the skeleton's "
             "exact structure: the same four cells in the same positions, the same "
             "BOLD separator bars between and around the cells at the same locations, "
-            "and the same N/E/W/S corner labels. Re-render only the photographic "
+            "and the same N/E/W/S corner labels. Re-render only the image "
             "content INSIDE each cell. The returned grid is mechanically cut along "
             "those separator bars, so no subject or landmark may cross a boundary. "
             "Do not paint the yellow label glyphs into "
