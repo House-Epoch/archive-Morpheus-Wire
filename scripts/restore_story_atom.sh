@@ -3,13 +3,36 @@ set -eu
 
 story_atom_ref="${STORY_ATOM_REF:-e6a6cb29248b3ad342dd94db49607780c2c68e89}"
 story_atom_dir="/app/vendors/story_atom"
+ref_stamp="${story_atom_dir}/.story_atom_ref"
 
-if [ -f "${story_atom_dir}/storyatom/__init__.py" ]; then
-  echo "story_atom submodule already present"
+# The installed ref, however this tree got here. `.git` is stripped after a
+# clone (below) to keep the runtime image small, so the stamp file is the only
+# durable record; a real submodule checkout still has `.git` to ask.
+installed_ref=""
+if [ -f "${ref_stamp}" ]; then
+  installed_ref="$(cat "${ref_stamp}" 2>/dev/null || echo "")"
+elif [ -d "${story_atom_dir}/.git" ]; then
+  installed_ref="$(git -C "${story_atom_dir}" rev-parse HEAD 2>/dev/null || echo "")"
+fi
+
+# "The package exists" is NOT "the pinned version exists". Treating it as such
+# let a stale vendor tree -- a Railway checkout that did populate the submodule,
+# a cached layer, an older STORY_ATOM_REF build arg -- survive every rebuild
+# while the wire went on sending it phase names it had never heard of. Live on
+# 2026-08-04: stage 3 died with `argparse` exit 2 on `--phases cut` and
+# `--phases pages` because the image still carried a pre-per-scope Story Atom
+# whose PHASE_ORDER had neither.
+if [ -f "${story_atom_dir}/storyatom/__init__.py" ] \
+  && [ "${installed_ref}" = "${story_atom_ref}" ]; then
+  echo "story_atom present at pinned ref ${story_atom_ref}"
   exit 0
 fi
 
-echo "story_atom submodule missing; cloning morpheus @ ${story_atom_ref}"
+if [ -f "${story_atom_dir}/storyatom/__init__.py" ]; then
+  echo "story_atom present at '${installed_ref:-unknown}' but pin is ${story_atom_ref}; re-cloning"
+else
+  echo "story_atom submodule missing; cloning morpheus @ ${story_atom_ref}"
+fi
 rm -rf "${story_atom_dir}"
 
 # Railway Metal builders expose service variables as build arguments. Keep the
@@ -27,10 +50,23 @@ git clone --depth 1 -b morpheus \
   "${story_atom_dir}"
 unset token
 
-git -C "${story_atom_dir}" fetch --depth 1 origin "${story_atom_ref}" \
-  && git -C "${story_atom_dir}" checkout -q "${story_atom_ref}" \
-  || echo "warn: using morpheus tip (pin checkout failed)"
+# The pin may already be the morpheus tip, in which case the explicit fetch is
+# redundant and may fail harmlessly. What matters is where HEAD ends up.
+git -C "${story_atom_dir}" fetch --depth 1 origin "${story_atom_ref}" 2>/dev/null \
+  && git -C "${story_atom_dir}" checkout -q "${story_atom_ref}" 2>/dev/null \
+  || echo "warn: direct pin fetch failed; checking whether the clone tip is the pin"
+
+head_ref="$(git -C "${story_atom_dir}" rev-parse HEAD 2>/dev/null || echo "")"
+if [ "${head_ref}" != "${story_atom_ref}" ]; then
+  # Shipping the morpheus tip when the pin is unreachable is exactly the silent
+  # version drift this script exists to prevent. Fail the build instead.
+  echo "FATAL: story_atom is at '${head_ref:-unknown}', expected pin ${story_atom_ref}." >&2
+  exit 1
+fi
+
+printf '%s\n' "${story_atom_ref}" > "${ref_stamp}"
 rm -rf "${story_atom_dir}/.git"
 
 test -f "${story_atom_dir}/storyatom/__init__.py" \
   || { echo "FATAL: vendors/story_atom still missing after fetch" >&2; exit 1; }
+echo "story_atom installed at ${story_atom_ref}"
