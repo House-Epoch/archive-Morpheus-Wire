@@ -41,32 +41,37 @@ def _dialogue_id_of(record: dict[str, Any]) -> str:
 
 
 def dedupe_dialogue_records(records: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """Collapse duplicate dialogue for Outline/Script rendering.
+    """Collapse duplicate dialogue for Outline/Script/timeline rendering.
 
-    Prefer unique dialogue ids, then fall back to normalized speaker+text so
-    re-linked beat/scene copies of the same line do not paint twice.
+    Keyed on the dialogue id, so a re-linked beat/scene copy of one line does
+    not paint twice.
+
+    It used to fall back to a normalized speaker+text key for records carrying
+    no id. That dropped real dialogue: a character who says "No." twice in a
+    scene, or two characters sharing a short line, lost every occurrence after
+    the first — a line vanishing from the script with nothing to explain it.
+    The duplicate records that key compensated for are now collapsed where
+    they were created (``translate._speaker_blocked_lines``), so an id-less
+    record is treated as its own line.
+
+    ``"no"`` is deliberately NOT in the sentinel list below: it is a word a
+    character says. Only the machine placeholders are dropped.
     """
     if not records:
         return []
     out: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
-    seen_bodies: set[str] = set()
     for record in records:
         if not isinstance(record, dict):
             continue
         text = _dialogue_text_of(record)
-        if not text or text.lower() in {"none", "false", "0", "no", "silent"}:
+        if not text or text.lower() in {"none", "false", "0", "silent"}:
             continue
         dialogue_id = _dialogue_id_of(record)
         if dialogue_id:
             if dialogue_id in seen_ids:
                 continue
             seen_ids.add(dialogue_id)
-        speaker = _dialogue_speaker_of(record)
-        body_key = f"{speaker.casefold()}|{text.casefold()}"
-        if body_key in seen_bodies:
-            continue
-        seen_bodies.add(body_key)
         out.append(record)
     return out
 

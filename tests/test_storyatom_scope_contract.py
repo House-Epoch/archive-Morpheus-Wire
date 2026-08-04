@@ -184,9 +184,10 @@ def test_atmosphere_object_renders_without_a_dict_repr() -> None:
     # The failure this guards against is `str(dict)` reaching the prompt.
     for token in ("{", "}", "'", "inherited_from", "dusk"):
         assert token not in rendered, rendered
-    # `life` leads and carries no label: it is the whole of what the old prose
-    # string meant, so an existing prompt keeps opening the same way.
-    assert rendered.startswith("gulls blown sideways past the rail")
+    # `life` leads, and is labelled like every other channel: it decides
+    # whether a shot is populated or empty, so the frame prompt has to say
+    # which clause it is rather than gluing it on anonymously.
+    assert rendered.startswith("life: gulls blown sideways past the rail")
     assert "mood: waiting for something already decided" in rendered
     assert "light: last grey daylight" in rendered
 

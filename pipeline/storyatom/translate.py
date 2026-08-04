@@ -203,8 +203,13 @@ def _str_map(value: Any) -> dict[str, str]:
 
 # Story Atom widened `atmosphere` from a prose string to an object of named
 # channels, resolved down the world -> scene -> beat -> frame cascade. The old
-# free-prose string is now the `life` channel, so `life` leads here to keep the
-# rendered text opening the way the pinned prose used to.
+# free-prose string is now the `life` channel — who else is present, what they
+# are doing, and what the place is doing on its own — so `life` leads here.
+#
+# Every channel is labelled, including `life`. Leading with it unlabelled read
+# as one anonymous clause glued to the labelled ones, and `life` is the channel
+# that decides whether a shot is populated or empty; the frame prompt has to
+# say which part of the line that is.
 #
 # Order is fixed rather than dict order so the same atmosphere always renders
 # the same string — the graph content hash is computed over this text.
@@ -275,7 +280,7 @@ def _atmosphere_text(value: Any) -> str:
                 continue
             text = _atmosphere_clause(value.get(key))
             if text:
-                clauses.append(text if label == "life" else f"{label}: {text}")
+                clauses.append(f"{label}: {text}")
                 break
 
     # A channel the vendor adds after this pin still reaches the prompt rather
@@ -940,15 +945,32 @@ def _speaker_blocked_lines(
     beat_id: str,
     cast_ids: set[str],
     existing_ids: set[str],
+    cast_by_name: dict[str, str] | None = None,
+    seen_bodies: set[str] | None = None,
 ) -> list[DialogueLine]:
     """Materialize Story Atom speaker-blocked ``dialogue_block`` rows.
 
     Northstar Stage 3 / SA tip require full spoken lines per speaker on beats
     (not only story-level excerpt dialogue). Accepts list of dicts or legacy
     ``"NAME: line"`` strings.
+
+    ``cast_by_name`` resolves a speaker the vendor identified by name rather
+    than id. Story Atom always writes ``speaker_name`` and only sometimes
+    writes a ``speaker_id`` that matches a cast node, so without the name pass
+    those lines reached the UI with a blank speaker and rendered as "**:**
+    line" in the script.
+
+    ``seen_bodies`` is shared across one beat's event-level and beat-level
+    blocks: Story Atom rolls the same spoken line up to the beat when its
+    events already carry it, and materializing both produced two records with
+    different ids for one line. That duplication is why the display layers
+    deduped by speaker+text — which in turn silently dropped a line a
+    character legitimately says twice. Collapsing here lets those layers key
+    on the id alone.
     """
     if not isinstance(blocks, list):
         return []
+    cast_by_name = cast_by_name or {}
     out: list[DialogueLine] = []
     for index, raw in enumerate(blocks):
         speaker = ""
@@ -958,9 +980,13 @@ def _speaker_blocked_lines(
             text = raw.strip()
             if ":" in text:
                 head, tail = text.split(":", 1)
-                speaker_guess = _safe_id(head.strip(), "cast_")
+                name = head.strip()
+                speaker_guess = _safe_id(name, "cast_")
                 if speaker_guess in cast_ids:
                     speaker = speaker_guess
+                    text = tail.strip()
+                elif name.casefold() in cast_by_name:
+                    speaker = cast_by_name[name.casefold()]
                     text = tail.strip()
         elif isinstance(raw, dict):
             text = str(raw.get("line") or raw.get("text") or "").strip()
@@ -971,18 +997,28 @@ def _speaker_blocked_lines(
                     if candidate in cast_ids:
                         speaker = candidate
                         break
-            if not speaker and raw.get("speaker_name"):
-                # Name-only: leave speaker empty but keep the spoken line.
-                pass
             cas = raw.get("cast_age_state")
             if not speaker and isinstance(cas, dict) and cas.get("cast_id"):
                 candidate = _safe_id(cas.get("cast_id"), "cast_")
                 if candidate in cast_ids:
                     speaker = candidate
+            if not speaker:
+                # Name-only speaker: match the vendor's display name against
+                # the cast rather than dropping the attribution.
+                for key in ("speaker_name", "speaker", "name"):
+                    name = str(raw.get(key) or "").strip().casefold()
+                    if name and name in cast_by_name:
+                        speaker = cast_by_name[name]
+                        break
         else:
             continue
         if not text:
             continue
+        if seen_bodies is not None:
+            body_key = f"{speaker}|{text.casefold()}"
+            if body_key in seen_bodies:
+                continue
+            seen_bodies.add(body_key)
         dialogue_id = f"dlg_{beat_id}_{index + 1:03d}"
         serial = 2
         while dialogue_id in existing_ids:
@@ -1298,6 +1334,14 @@ def translate_stage3(
     story = load_story(sandbox)
 
     cast_ids = {item.cast_id for item in graph.cast}
+    # Display name -> cast id, for the speaker Story Atom names but does not
+    # always give a matching id. First writer wins so a duplicated name cannot
+    # silently re-point earlier lines at a later character.
+    cast_by_name: dict[str, str] = {}
+    for member in graph.cast:
+        key = str(member.name or "").strip().casefold()
+        if key:
+            cast_by_name.setdefault(key, member.cast_id)
     prop_ids = {item.prop_id for item in graph.props}
     location_ids = {item.location_id for item in graph.locations}
     dialogue_ids = {item.dialogue_id for item in graph.dialogue}
@@ -1398,6 +1442,11 @@ def translate_stage3(
                         elif isinstance(entry, str):
                             _ingest_present({"cast_id": entry} if key in {"cast", "cast_age_state"} else {"prop_id": entry})
 
+            # One beat's spoken lines, whether the vendor put them on the
+            # events or rolled them up to the beat. Shared so the same line
+            # arriving both ways is materialized once, with one id.
+            beat_line_bodies: set[str] = set()
+
             for event in events:
                 _ingest_entity_bag(event.get("entities") or {})
                 for span in ((event.get("edges") or {}).get("dialogue") or []):
@@ -1415,6 +1464,8 @@ def translate_stage3(
                     beat_id=beat_id,
                     cast_ids=cast_ids,
                     existing_ids=dialogue_ids,
+                    cast_by_name=cast_by_name,
+                    seen_bodies=beat_line_bodies,
                 ):
                     extra_dialogue.append(line)
                     beat_dialogue.append(line.dialogue_id)
@@ -1424,6 +1475,8 @@ def translate_stage3(
                 beat_id=beat_id,
                 cast_ids=cast_ids,
                 existing_ids=dialogue_ids,
+                cast_by_name=cast_by_name,
+                seen_bodies=beat_line_bodies,
             ):
                 if line.dialogue_id not in beat_dialogue:
                     extra_dialogue.append(line)
