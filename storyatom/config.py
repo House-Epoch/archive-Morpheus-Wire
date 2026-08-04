@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def _int(name: str, default: int) -> int:
     return int(raw)
 
 
-def _env(name: str, default: str = "") -> str:
+def _env(name: str, default: str = "", env: Mapping[str, str] | None = None) -> str:
     """Read an env var, tolerating case variants of its name.
 
     Environment variables are case-sensitive on Linux, so a key exported as
@@ -28,12 +29,17 @@ def _env(name: str, default: str = "") -> str:
     silent and expensive: a missing provider key does not stop the run, it
     quietly routes every phase to the other provider. Exact match wins; a
     case-insensitive scan is the fallback.
+
+    `env` exists so the collision cases stay testable on Windows, where the
+    process environment is itself case-insensitive and two spellings of one name
+    cannot coexist to be told apart.
     """
-    value = os.getenv(name)
+    source: Mapping[str, str] = os.environ if env is None else env
+    value = source.get(name)
     if value is not None and value.strip():
         return value
     target = name.lower()
-    for key, candidate in os.environ.items():
+    for key, candidate in source.items():
         if key.lower() == target and candidate.strip():
             return candidate
     return default

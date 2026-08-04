@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from storyatom.policy import resolve_policy
 from storyatom.sandbox import paths as P
 
 
@@ -63,7 +64,11 @@ class SandboxProject:
                 "progress_pct": 0,
                 "creative_freedom": creative_freedom,
                 "scope": scope,
-                "ordered_phases": ordered_phases or ["world", "story", "enrich", "scenes", "beats", "frames", "package"],
+                # Each scope declares the pipeline its form needs. Hardcoding the
+                # film plan here stamped every comic and trailer with
+                # `scenes>beats>frames` at intake, so status and the UI reported
+                # a pipeline the run would never execute.
+                "ordered_phases": ordered_phases or list(resolve_policy(creative_freedom, scope).scope.phase_plan),
                 "created_at": _now(),
                 "updated_at": _now(),
                 "error": None,
