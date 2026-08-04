@@ -8,10 +8,6 @@ import {
   Lock,
   Scale,
   Zap,
-  Film,
-  BookText,
-  BookOpen,
-  Clapperboard,
   Check,
   Upload,
   FileText,
@@ -23,6 +19,7 @@ import {
 import type { CreativityLevel, MediaStyle, ProjectScope, SourceDocument, VisualReferenceSeed, VisualReferenceType } from '../types';
 import { MEDIA_STYLES } from '../types';
 import { PIPELINE_WORKER_NAMES } from '../lib/pipelineDisplay';
+import { PROJECT_SCOPE_OPTIONS } from '../lib/projectScopes';
 import { getPaymentConfigQuiet } from '../lib/economyApi';
 
 const creativityLevels: { 
@@ -83,37 +80,6 @@ const creativityLevels: {
   },
 ];
 
-const PROJECT_SCOPE_OPTIONS: Array<{
-  id: ProjectScope;
-  name: string;
-  description: string;
-  icon: React.ElementType;
-}> = [
-  {
-    id: 'film',
-    name: 'Film',
-    description: 'Spatial previs, final frames, motion, and an assembled film.',
-    icon: Film,
-  },
-  {
-    id: 'short_story',
-    name: 'Short Story',
-    description: 'A concise short-film story with a tighter scene and beat plan.',
-    icon: BookText,
-  },
-  {
-    id: 'comic',
-    name: 'Comic',
-    description: 'Frames become designed 2–4 page scene batches and PDF/PNG exports.',
-    icon: BookOpen,
-  },
-  {
-    id: 'trailer',
-    name: 'Trailer',
-    description: 'A standalone short-form cut with narration-ready beat slots.',
-    icon: Clapperboard,
-  },
-];
 
 const ALLOWED_FILE_TYPES = [
   'application/pdf',
@@ -193,7 +159,8 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
   // overwrites this with the real concept text.
   const [ideaText, setIdeaText] = useState(() => currentProject?.description ?? '');
   const [selectedMediaStyle, setSelectedMediaStyle] = useState<MediaStyle>('live_clear');
-  // Ordered multi-select; the first entry is the primary scope.
+  // A project is one scope. Stored as a list because legacy rows carry
+  // several and every backend reader is written against a list.
   const [projectScopes, setProjectScopes] = useState<ProjectScope[]>(() =>
     currentProject?.projectScopes?.length
       ? currentProject.projectScopes
@@ -343,25 +310,18 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
     ));
   };
 
-  const toggleProjectScope = (scopeId: ProjectScope) => {
-    setProjectScopes((current) => {
-      if (current.includes(scopeId)) {
-        // At least one scope must stay selected.
-        return current.length > 1 ? current.filter((item) => item !== scopeId) : current;
-      }
-      // Film and Short Story are alternate Story Atom length scopes, not
-      // separate deliverables. Selecting one replaces the other in place.
-      const alternateLengthScope = scopeId === 'film'
-        ? 'short_story'
-        : scopeId === 'short_story'
-          ? 'film'
-          : null;
-      if (alternateLengthScope && current.includes(alternateLengthScope)) {
-        return current.map((item) => item === alternateLengthScope ? scopeId : item);
-      }
-      // Selection order is meaningful: the first selected scope is primary.
-      return [...current, scopeId];
-    });
+  // A project has one scope. Story Atom runs a different pipeline per scope —
+  // a comic authors pages, a trailer authors a cut, a film authors beats and
+  // frames — so "film and comic at once" was never one project; it was two
+  // pipelines sharing a graph, and the deliverable, the tab strip and the
+  // spend plan all had to guess which one the user meant.
+  //
+  // The wire keeps `projectScopes` as a list because projects created while
+  // the multi-select existed still carry several, and every backend reader
+  // (active_project_scopes, media_plan, spend) is written against a list.
+  // Selection just stops producing more than one.
+  const selectProjectScope = (scopeId: ProjectScope) => {
+    setProjectScopes([scopeId]);
   };
 
   const handleNext = async () => {
@@ -832,35 +792,32 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
              </p>
 
             <div className="scope-section" data-testid="onboarding-scope-selector">
-              <span className="wizard-field-label">Production scope</span>
-              <div className="scope-grid">
+              <span className="wizard-field-label" id="onboarding-scope-label">Production scope</span>
+              <div className="scope-grid" role="radiogroup" aria-labelledby="onboarding-scope-label">
                 {PROJECT_SCOPE_OPTIONS.map((scope) => {
                   const Icon = scope.icon;
-                  const selected = projectScopes.includes(scope.id);
-                  const isPrimary = projectScopes[0] === scope.id;
+                  const selected = projectScopes[0] === scope.id;
                   return (
                     <button
                       key={scope.id}
                       type="button"
                       className={`scope-card ${selected ? 'selected' : ''}`.trim()}
-                      aria-pressed={selected}
+                      role="radio"
+                      aria-checked={selected}
                       data-testid={`onboarding-scope-${scope.id}`}
-                      onClick={() => toggleProjectScope(scope.id)}
+                      onClick={() => selectProjectScope(scope.id)}
                     >
                       <span className="scope-card-icon"><Icon size={17} /></span>
                       <span className="scope-card-copy">
                         <strong>{scope.name}</strong>
                         <small>{scope.description}</small>
                       </span>
-                      {isPrimary && projectScopes.length > 1 ? (
-                        <span className="scope-primary-badge">Primary</span>
-                      ) : null}
                     </button>
                   );
                 })}
               </div>
               <p className="wizard-note">
-                Pick every deliverable you want. The first selection is the primary scope; the rest render as additional passes.
+                Pick the deliverable this project makes. Each scope runs its own pipeline, so a project is one of them.
               </p>
             </div>
             
