@@ -20,6 +20,71 @@ xAI responses expose exact cost as `usage.cost_in_usd_ticks` where
 xAI invoices are fetched from its Management API using a separate management
 key.
 
+### xAI video has no rung-2 source (open vendor ask)
+
+The text and image endpoints carry `usage.cost_in_usd_ticks`; **the video
+endpoints (`/v1/videos/generations`, `/v1/videos/{id}`) return no `usage`
+object and no cost field** — verified against docs.x.ai on 2026-08-04. Nor can
+rung 1 close the gap: `parse_xai_invoice` records that xAI's invoice lines are
+aggregate (model/unit) control totals, and aggregate lines must never be
+allocated across projects.
+
+So a video job cannot reach `provider_reported_cost_usd` or
+`invoice_reconciled_cost_usd`, and its canonical cost stays
+`rate_card_estimate_usd`. What makes that estimate trustworthy rather than a
+guess is that both of its factors are the provider's own: the flat published
+rate ($0.080/sec, no resolution or mode tier) and the duration the provider
+reports it delivered. `handlers/base._provider_reported_video_seconds` prefers
+that delivered duration over the requested one — xAI's docs show a 10s request
+answered with `"duration": 8`, and pricing the request overstates every
+truncated clip.
+
+Nothing on our side can synthesise a cost the provider does not return. Closing
+this properly requires xAI to expose `usage.cost_in_usd_ticks` on the video
+endpoints as it already does elsewhere.
+
+#### The ask to send xAI
+
+> We generate video through `POST /v1/videos/generations` and poll
+> `GET /v1/videos/{request_id}` with `grok-imagine-video-1.5` in
+> reference-to-video mode.
+>
+> Please include the same `usage` object with `cost_in_usd_ticks` on the video
+> endpoints that the text and image endpoints already return.
+>
+> We attribute provider cost per customer job. Your chat and image responses let
+> us record the exact charge at the moment of the call, which is what we settle
+> against. The video responses carry no `usage` object, so a video job is the
+> only spend in our system we cannot price from the provider's own answer. The
+> Management API invoice does not close the gap either: its lines are aggregate
+> per model/unit, so they are a control total rather than something we can
+> attribute back to the job that incurred them.
+>
+> Today we multiply the published flat rate ($0.080/sec) by the `video.duration`
+> your polling response reports — which works because the rate has no resolution
+> or mode tier, and because you return the duration actually delivered (a 10s
+> request can come back as 8s, and we bill the 8). But it is an inference from
+> two published facts rather than your figure, and it breaks silently the day
+> pricing gains a tier or a promotional rate.
+>
+> Either would fully resolve it: (1) `usage.cost_in_usd_ticks` on the
+> `GET /v1/videos/{request_id}` response when `status` is `done` — ideal, and
+> consistent with your other endpoints; or (2) request-level invoice lines keyed
+> by `request_id`. Option 1 is the one we would use.
+>
+> Smaller adjacent request: the video docs do not state pricing. We had to take
+> $0.080/sec from the models/pricing pages and confirm separately that it does
+> not vary by resolution or mode. Stating that on the video generation page
+> would remove a real ambiguity — several of our assumptions were wrong before
+> we checked, including that 480p would be cheaper than 1080p.
+
+If xAI ships option 1 the work here is small: route the native video handler's
+completed response through `core/cost_tracking.py`, which already harvests
+`usage.cost_in_usd_ticks` into `provider_reported_cost_usd`. Option 2 would
+instead need request-level line support in `parse_xai_invoice`; the precedence
+policy above already permits a per-request update when provider plus request id
+resolves to exactly one usage row.
+
 Replicate's public API does not expose invoices. Download JSON from
 Billing -> Monthly usage and put it in the configured import directory. The
 reconciler requires an explicit `cost_usd`, `amount_usd`, or `total_usd` on a
