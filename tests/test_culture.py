@@ -327,6 +327,49 @@ class PipelinePlumbingTests(unittest.TestCase):
         self.assertIn("wardrobe.culture_id", contract)
 
 
+class EnrichmentPromptTests(unittest.TestCase):
+    """The block reaching the call is half of it; being *spent* is the other half.
+
+    An agent handed a culture it reads as background writes the same generic
+    period vocabulary it would have written without one, and nothing about the
+    output looks wrong — so the enrichment prompts have to say it is input, and
+    say what part of a description it decides.
+    """
+
+    PROMPTS = Path(__file__).resolve().parents[1] / "agent_prompts"
+
+    def _read(self, name: str) -> str:
+        return (self.PROMPTS / name).read_text(encoding="utf-8")
+
+    def test_the_cast_prompt_names_culture_as_input_and_says_what_it_dictates(self):
+        text = self._read("cast_agent.md")
+        self.assertIn("INPUT", text)
+        self.assertIn("culture supplies", text.lower())
+        # The split that decides the prose: idiom from the culture, condition
+        # from the moment.
+        self.assertIn("Comes from the CULTURE block", text)
+        self.assertIn("Comes from this state's `cause`", text)
+        for register in ("everyday", "labor", "formal", "ceremonial"):
+            self.assertIn(register, text)
+
+    def test_the_set_and_prop_prompts_take_materials_and_leave_the_dress(self):
+        for name in ("location_agent.md", "location_prompt.md", "prop_agent.md"):
+            with self.subTest(prompt=name):
+                text = self._read(name)
+                self.assertIn("## CULTURE", text)
+                self.assertIn("supplied input", text)
+                self.assertIn("**Dress is not yours**", text)
+
+    def test_the_two_location_prompts_stay_identical(self):
+        """They are duplicates kept in sync; an edit to one is an edit to both."""
+        self.assertEqual(self._read("location_agent.md"), self._read("location_prompt.md"))
+
+    def test_the_contract_says_how_phase_3_spends_it(self):
+        text = self._read("culture_contract.md")
+        self.assertIn("How phase 3 spends it", text)
+        self.assertIn("From the moment", text)
+
+
 class WikiTests(unittest.TestCase):
     GRAPH = {
         "meta": {"name": "Harbor", "project_id": "harbor"},

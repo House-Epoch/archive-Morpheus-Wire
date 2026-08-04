@@ -342,15 +342,18 @@ def culture_prompt_block(
     if not rows:
         return ""
     lines = [
-        "\n## CULTURE (inherited — the idiom this is cut in)",
+        "\n## CULTURE (INPUT — supplied and binding: the idiom this is cut in)",
         (
-            "Authored in phase 1 and binding here. Dress in this idiom rather than a generic "
-            "one, and name a garment or ornament by this culture's own name — never a lookalike "
-            "from a neighbouring one."
+            "This is input to this call, not background. Phase 1 authored it; you spend it. Its "
+            "materials, cut, fastenings, motifs and palette are the vocabulary every wardrobe "
+            "slot below is written in — a garment described without them is a placeholder in the "
+            "right shape. Name a garment or ornament by this culture's own name; never substitute "
+            "a lookalike from a neighbouring one."
             if dresses
-            else "Authored in phase 1 and binding here. Build in this idiom rather than a "
-            "generic one, and name a fixture, material or ornament by this culture's own name — "
-            "never a lookalike from a neighbouring one."
+            else "This is input to this call, not background. Phase 1 authored it; you spend it. "
+            "Its materials, craft, motifs and palette are the vocabulary this place is described "
+            "in. Name a fixture, material or ornament by this culture's own name; never "
+            "substitute a lookalike from a neighbouring one."
         ),
     ]
     for culture in rows:
@@ -382,9 +385,11 @@ def culture_prompt_block(
         for custom in culture.get("customs") or []:
             lines.append(f"  - custom: {custom}")
     lines.append(
-        "A register is a starting point, not an outfit: cut the actual garment for the moment "
-        "from it. Wardrobe still describes the garment alone — culture supplies the idiom, not "
-        "the body."
+        "A register is a rule, not an outfit: cut the actual garment for the moment out of it. "
+        "Each slot joins two things — the culture supplies what the garment IS (material, cut, "
+        "closure, motif, colour), the moment supplies its condition (open, soaked, mended, "
+        "hastily tied). The idiom holds across a character's states while the condition moves. "
+        "Wardrobe still describes the garment alone — culture supplies the idiom, not the body."
         if dresses
         else "Take the materials, craft, motifs and architecture; leave the dress to the "
         "wardrobe phase. Culture is lasting, so it belongs in neutral base state — it is what "

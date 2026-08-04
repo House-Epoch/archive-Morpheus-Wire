@@ -34,6 +34,27 @@ Phase 3 **dresses in** a culture; it never decides what the culture is. If the w
 declare one, every character downstream is dressed from era prose alone and a village comes back in
 three unrelated looks.
 
+## How phase 3 spends it
+
+The culture block is **input** to the enrichment calls, not background. Every wardrobe slot it
+writes joins two sources, and nothing in the slot comes from anywhere else:
+
+| From the culture | From the moment |
+|------------------|-----------------|
+| what the garment is, and its own name | how it is worn right now — open, pinned back, hastily tied |
+| material and weave | condition — soaked, scorched, mended, new, borrowed |
+| cut, line, closure, fastening | what the moment added or took away |
+| ornament, motif, palette | |
+
+The idiom holds across a character's states while the condition moves; that is what keeps a person
+recognisably *of somewhere* from their first shot to their last. Location and prop enrichment
+receive the same block minus the dress: materials, craft, motifs and architecture are what their
+sets and objects are made of.
+
+Write this into the world phase so it can be spent: a `dress` register of one vague line, or an
+`aesthetic` with two fields filled, gives phase 3 nothing to write with, and it will fall back to
+generic period vocabulary — which is the failure this whole channel exists to prevent.
+
 ## Dress registers
 
 `dress` is keyed by occasion and fills the same four slots the wardrobe phase fills, so it reads

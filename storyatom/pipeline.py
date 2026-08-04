@@ -743,10 +743,13 @@ class PipelineOrchestrator:
                         "Do not invent new ages unless a declared age list was empty. "
                         "Fully fill facial/voice/wardrobe prose for every state. "
                         "Each state uses id (state node); pointers use state_id. "
-                        "When a CULTURE block is supplied, cut every wardrobe from it and set "
-                        "wardrobe.culture_id (plus culture_register: everyday|labor|formal|"
-                        "ceremonial) on each state — another culture's id only when the story "
-                        "puts them in it."
+                        "The CULTURE block, when present, is INPUT to this call and is the "
+                        "vocabulary every wardrobe slot is written in: the culture supplies what "
+                        "the garment is (material, cut, closure, motif, colour), the moment "
+                        "supplies its condition. A slot that could belong to any world has not "
+                        "used it. Set wardrobe.culture_id (plus culture_register: everyday|labor|"
+                        "formal|ceremonial) on each state — another culture's id only when the "
+                        "story puts them in it."
                     ),
                 )
                 from storyatom.graph.normalize import normalize_cast_enrichment
