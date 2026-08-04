@@ -523,7 +523,7 @@ def test_user_reference_state_prompt_ships_wardrobe_and_drops_physical_descripti
     # instruction leads and the wardrobe still applies...
     assert prompt.startswith(
         "Edit image: get a new image of this entity, maintain its identity but "
-        "replace background, outfit, pose and camera angle to set to a full "
+        "replace background, outfit, pose and get new angle to set to a full "
         "body portrait head to feet standing in front of a gradient grey "
         "background."
     )

@@ -1207,7 +1207,7 @@ class EnsembleMediaRuntime:
     # dropped species anatomy, age, and appearance deltas from the render.
     _USER_REFERENCE_EDIT_PREAMBLE = (
         "Edit image: get a new image of this entity, maintain its identity but "
-        "replace background, outfit, pose and camera angle to set to a full "
+        "replace background, outfit, pose and get new angle to set to a full "
         "body portrait head to feet standing in front of a gradient grey "
         "background."
     )
