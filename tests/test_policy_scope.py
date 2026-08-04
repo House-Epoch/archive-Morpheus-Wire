@@ -171,6 +171,38 @@ class ScopeOverlayTests(unittest.TestCase):
                 phase = role_phase.get(overlay.name)
                 self.assertIn(phase, plan, f"{scope}/{overlay.name} overlays a phase {scope} never runs")
 
+    def test_the_dialogue_directive_does_not_contradict_itself(self) -> None:
+        """Two permissions, two questions, printed as one flat contradiction.
+
+        "add new lines: **no**" sat under Dialogue policy and "authoring dialogue
+        not present in source: **allowed**" two sections below it under Invention.
+        On a prose source with nothing to reword, a model resolving that takes the
+        bolded prohibition — which is how a 43-panel comic came back with two
+        lines in it, both captions. Each permission now carries the case it
+        governs.
+        """
+        for freedom in ("strict", "balanced", "creative"):
+            block = resolve_policy(freedom, "comic").directive_block()
+            self.assertIn("Where the source supplies the lines", block, freedom)
+            self.assertIn("Where the source supplies no lines at all", block, freedom)
+            # The authoring permission must no longer sit under invention, where
+            # it read as a blanket override of the matrix above it.
+            invention = block[block.find("## Invention permissions"):]
+            self.assertNotIn("Authoring dialogue", invention, freedom)
+
+    def test_a_prose_source_can_still_be_given_dialogue_at_balanced(self) -> None:
+        policy = resolve_policy("balanced", "comic")
+        self.assertTrue(policy.freedom.may_author_dialogue)
+        self.assertFalse(policy.freedom.dialogue_may_add)
+        block = policy.directive_block()
+        narrated = block[block.find("Where the source supplies no lines at all"):]
+        self.assertIn("**allowed**", narrated.split("##")[0])
+
+    def test_strict_still_leaves_a_narrated_moment_unspoken(self) -> None:
+        block = resolve_policy("strict", "comic").directive_block()
+        narrated = block[block.find("Where the source supplies no lines at all"):]
+        self.assertIn("forbidden", narrated.split("##")[0])
+
     def test_a_resumed_run_stays_inside_its_scope_pipeline(self) -> None:
         from storyatom.pipeline import PipelineOrchestrator as P
 

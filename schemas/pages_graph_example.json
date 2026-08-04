@@ -80,7 +80,16 @@
               "state_id": "state_lit"
             }
           ],
-          "dialogue": []
+          "dialogue": [
+            {
+              "speaker_id": "cast_1",
+              "speaker_name": "Aud",
+              "age_id": "age_1",
+              "state_id": "state_oilskin",
+              "line": "Nils? The lamp's been dark two hours.",
+              "style": "balloon"
+            }
+          ]
         },
         {
           "shape_note": "left of the middle tier",
@@ -165,7 +174,16 @@
             }
           ],
           "props": [],
-          "dialogue": []
+          "dialogue": [
+            {
+              "speaker_id": "cast_1",
+              "speaker_name": "Aud",
+              "age_id": "age_1",
+              "state_id": "state_oilskin",
+              "line": "Nils.",
+              "style": "whisper"
+            }
+          ]
         },
         {
           "shape_note": "lower half, the last thing seen before the turn",
@@ -178,7 +196,16 @@
           "cast": [],
           "props": [],
           "sfx": "a slow metal scrape",
-          "dialogue": []
+          "dialogue": [
+            {
+              "speaker_id": "cast_2",
+              "speaker_name": "Nils",
+              "age_id": "age_2",
+              "state_id": "state_keeper",
+              "line": "Don't come up.",
+              "style": "off_panel"
+            }
+          ]
         }
       ],
       "layout": "two_stack"

@@ -173,11 +173,26 @@ background: these people have no names, no lines and no ids. The moment one matt
 
 You are the only phase that places a line. A line you leave out is not spoken in the finished issue.
 
+**A source with no quoted dialogue is not a story with no dialogue.** Pitches, synopses and prose
+summaries narrate what people said instead of quoting it — "she refuses him", "they argue about the
+price" — and the scenes you are given will carry that same narration with empty `dialogue`. That is
+the raw material, not a verdict. Unless your freedom tier forbids authoring dialogue, those moments
+are yours to write: characters who negotiate, refuse, plead and lie in summary must do it out loud
+on the page, because a comic has no narrator to do it for them.
+
+Measured on live issues, this is the single largest gap in the output: **43 panels with 2 lines,
+73 panels with 3, 62 panels with 2** — and every one of those lines a `caption`. That is not a
+restrained comic, it is a silent film with title cards.
+
+- **A caption is not a substitute for speech.** It is narration and time cards. Reaching for it when
+  a scene needs an argument is how a page ends up describing a conversation nobody has.
+- Use the register the moment wants: `balloon` for speech, `thought` for what is not said,
+  `whisper`, `burst` for a shout, `off_panel` for a voice from outside the frame, `caption` for
+  narration and time.
 - Roughly 3–5 balloons per panel is the ceiling, fewer on a big panel — a balloon covers drawing.
 - Order lines top-left to bottom-right so a letterer can place tails without crossing them.
-- Every line takes a `style`: `balloon` for speech, `caption` for narration and time cards, `thought`,
-  `whisper`, `burst` for a shout, `off_panel` for a speaker outside the frame.
 - **A silent panel is a tool, not a gap.** The panel after a revelation usually carries nothing.
+  Silence works because the pages around it are not silent.
 - Sound is drawn. Put SFX on the panel that makes the noise.
 
 ## Panels are concepts, not camera setups
@@ -275,6 +290,17 @@ more room than it has.
 **`panels` must hold exactly as many entries as the template has slots**, in reading order, left to
 right and top to bottom. A `two_stack` with three panels does not tile and is rejected. Seven panels
 is the ceiling — past that a page reads as a contact sheet.
+
+**That table is the whole list.** `layout` must be one of those ten strings exactly; anything else is
+rejected as an unknown template and the page falls back to a four-grid it was not designed as. Live
+runs have invented `nine_grid` — there is no nine-panel tiling, and the page that wanted one wanted
+two pages.
+
+**Use the `spread`.** It is the one instrument on this list that live issues never reach for: across
+eleven issues and roughly two hundred pages, it was used zero times. An issue with a real apex — the
+reveal the whole thing is built toward — and no spread has left its biggest moment the same size as
+its establishing shots. It must open on an even page, and it consumes that page and the recto beside
+it, so plan it where the reader turns into it.
 
 ## Binding rules
 

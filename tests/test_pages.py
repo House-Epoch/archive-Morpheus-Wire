@@ -507,6 +507,46 @@ class ShippedExampleTests(unittest.TestCase):
         ]
         self.assertFalse(any(a == b for a, b in pairwise(counts)), counts)
 
+    def test_the_example_speaks(self):
+        """The example used to model the failure it is supposed to prevent.
+
+        Live issues came back with 2 lines across 43 panels, 3 across 73, all of
+        them captions. The example was teaching exactly that: two lines in seven
+        panels, neither of them speech.
+        """
+        panels = [p for page in self.example["pages"] for p in page["panels"]]
+        lines = [line for p in panels for line in (p.get("dialogue") or [])]
+        self.assertGreaterEqual(len(lines), len(panels) / 2)
+        styles = {line["style"] for line in lines}
+        self.assertIn("balloon", styles, "a caption is not a substitute for speech")
+        self.assertGreaterEqual(len(styles), 4, f"only {styles} demonstrated")
+
+    def test_the_example_uses_every_template_it_asks_for(self):
+        # The spread is the instrument live runs never reach for — zero uses
+        # across eleven issues — so the contract has to show one.
+        layouts = {page["layout"] for page in self.example["pages"]}
+        self.assertIn("spread", layouts)
+        self.assertTrue(layouts <= set(PAGE_TEMPLATES), layouts - set(PAGE_TEMPLATES))
+
+    def test_a_voice_from_off_panel_is_not_on_the_roster(self):
+        # Heard, not seen. The roster is who is drawn, so an off_panel speaker
+        # belongs to the lettering and not to the page's cast.
+        _, beats, _, remarks = synthesise_containers(self.example, {})
+        placed = {
+            r["cast_id"]
+            for v in beats["by_scene"].values()
+            for b in v["beats"]
+            for r in b["staging"]["placements"]
+        }
+        speakers = {
+            line["speaker_id"]
+            for page in self.example["pages"]
+            for p in page["panels"]
+            for line in (p.get("dialogue") or [])
+        }
+        self.assertTrue(speakers - placed, "no off-panel voice demonstrated")
+        self.assertEqual(codes(remarks), [])
+
 
 class ComicPipelineShapeTests(unittest.TestCase):
     def test_comic_runs_pages_instead_of_beats_and_frames(self):

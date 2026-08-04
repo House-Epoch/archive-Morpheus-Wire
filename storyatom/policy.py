@@ -412,11 +412,33 @@ class RunPolicy:
                 f"- Prevention: {self.freedom.prevention}",
                 "",
                 "## Dialogue policy for this tier",
+                # The two permissions answer different questions and used to be
+                # printed as bare absolutes two sections apart: "add new lines:
+                # **no**" here and "authoring dialogue not present in source:
+                # **allowed**" under invention. On a source that is pure prose
+                # that reads as a flat contradiction, and a model resolving it
+                # takes the bolded prohibition — which is how a 43-panel comic
+                # came back with two lines in it, both of them captions.
+                #
+                # So each is stated with the case it governs attached.
+                "**Where the source supplies the lines** — an exchange already "
+                "written, quoted or transcribed:",
                 f"- {self.freedom.dialogue_matrix()}",
+                "",
+                "**Where the source supplies no lines at all** — a moment given as "
+                "narration, summary or synopsis:",
+                f"- Writing the dialogue that moment implies: **{'allowed' if self.freedom.may_author_dialogue else 'forbidden — leave the moment unspoken'}**"
+                + (
+                    ". This is not covered by the rule above: there is no exchange "
+                    "to add to, so nothing here is an addition. A scene the source "
+                    "narrates in prose is a scene whose dialogue has not been "
+                    "written down yet, not a scene that is silent."
+                    if self.freedom.may_author_dialogue
+                    else "."
+                ),
                 "",
                 "## Invention permissions",
                 f"- New cast / locations / props / factions: **{'allowed' if self.freedom.may_invent_entities else 'forbidden'}**",
-                f"- Authoring dialogue not present in source: **{'allowed' if self.freedom.may_author_dialogue else 'forbidden'}**",
                 f"- Authoring atmosphere not evidenced in source: **{'allowed' if self.freedom.may_invent_atmosphere else 'forbidden — infer only from source evidence'}**",
             ]
         )
