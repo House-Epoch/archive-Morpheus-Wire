@@ -43,13 +43,57 @@ from pipeline.project_runtime_config import read_onboarding_config
 logger = logging.getLogger(__name__)
 
 # Ordered story-atom phase plans for the wire's stage delegation.
-# atom_outline / stage 1 = Story Atom phases 1–4 (world → story → enrich → scenes).
-# stage 3 = beats (post-reference script authoring).
-# stage 4 = frames (post-script-approval frame authoring).
+# atom_outline / stage 1 = the container pass, before the reference gate.
+# stage 3 = post-reference script authoring.
+# stage 4 = post-script-approval frame authoring.
+#
+# Story Atom no longer runs one phase list for every scope: `PHASE_ORDER` is a
+# superset and each scope declares the plan its form needs
+# (``storyatom/policy.py`` ``SCOPES[<key>].phase_plan``). A trailer replaces
+# scenes+beats with `cut`; a comic replaces beats+frames with `pages`. The
+# vendor validates ``--phases`` for membership and DAG order but does **not**
+# filter it against the scope, so asking a trailer for `scenes` runs the film
+# cascade and silently returns a chronological synopsis instead of a cut. The
+# per-scope split therefore has to happen here.
+#
+# The replacements still write the graph paths they replace — `cut` writes
+# ``graph/scenes.json`` and ``graph/beats.json``, `pages` writes those plus
+# ``graph/frames.json`` — so the file contract translate.py reads is unchanged
+# and only the stage boundaries move.
 STAGE1_PHASES: tuple[str, ...] = ("world", "story", "enrich", "scenes")
 ATOM_OUTLINE_PHASES: tuple[str, ...] = STAGE1_PHASES
 STAGE3_PHASES: tuple[str, ...] = ("beats",)
 STAGE4_PHASES: tuple[str, ...] = ("frames",)
+
+# story-atom scope -> (stage 1, stage 3, stage 4) phase plans.
+#
+# trailer: `cut` selects and reorders shots from the whole graph, so it cannot
+#   run until the graph exists and there is nothing for stage 1 to segment. It
+#   sits at stage 3, where the film scope authors beats, and stage 1 stops
+#   after `enrich`.
+# comic: `pages` authors the whole issue in one pass — panels *are* the frames —
+#   so it stands in for stage 3 and leaves stage 4 with nothing to run.
+_SCOPE_STAGE_PHASES: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
+    "trailer": (("world", "story", "enrich"), ("cut",), ("frames",)),
+    "comic": (("world", "story", "enrich", "scenes"), ("pages",), ()),
+}
+
+
+def stage_phases(storyatom_scope: str) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """The (stage 1, stage 3, stage 4) plans for one story-atom scope."""
+    return _SCOPE_STAGE_PHASES.get(
+        str(storyatom_scope or "").strip().lower(),
+        (STAGE1_PHASES, STAGE3_PHASES, STAGE4_PHASES),
+    )
+
+
+def project_scope(project_dir: Path | str, config: dict | None = None) -> str:
+    """The story-atom scope one wire project runs under."""
+    resolved = Path(project_dir)
+    if config is None:
+        config = read_onboarding_config(resolved)
+    return map_scope(str(config.get("projectScope") or ""))
+
 
 # Wire onboarding vocabulary -> story-atom CLI vocabulary.  The wire's "film"
 # scope maps to story-atom's "feature-length" by default, while the onboarding
@@ -400,10 +444,13 @@ def run_stage1(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
 ) -> StoryAtomRunResult:
-    """Atom outline / stage 1: intake (idempotent) + Story Atom phases 1–4.
+    """Atom outline / stage 1: intake (idempotent) + the scope's container pass.
 
     Phases: ``world``, ``story``, ``enrich``, ``scenes``
-    (:data:`ATOM_OUTLINE_PHASES` / :data:`STAGE1_PHASES`).
+    (:data:`ATOM_OUTLINE_PHASES` / :data:`STAGE1_PHASES`) for film, short-film
+    and comic. A trailer stops after ``enrich`` — its containers come from the
+    ``cut`` phase at stage 3, which selects across the whole graph and so has
+    nothing to segment beforehand.
 
     Intake is skipped when the sandbox already holds
     ``source/source_grid.json`` — the vendor's own once-per-project intake
@@ -415,6 +462,7 @@ def run_stage1(
     project_id = storyatom_project_id(root, config)
     sandbox = sandbox_root(root)
     sandbox_dir = sandbox / project_id
+    scope = project_scope(root, config)
     if not (sandbox_dir / "source" / "source_grid.json").is_file():
         files = select_intake_files(root)
         if not files:
@@ -427,12 +475,12 @@ def run_stage1(
             name=str(config.get("projectName") or root.name),
             files=files,
             freedom=map_creative_freedom(str(config.get("creativeFreedom") or "")),
-            scope=map_scope(str(config.get("projectScope") or "")),
+            scope=scope,
         )
         if not intake_result.ok:
             return intake_result
     return engine.run_phases(
-        sandbox_root=sandbox, project_id=project_id, phases=ATOM_OUTLINE_PHASES
+        sandbox_root=sandbox, project_id=project_id, phases=stage_phases(scope)[0]
     )
 
 
@@ -448,24 +496,34 @@ def run_stage3(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
 ) -> StoryAtomRunResult:
-    """Stage 3: ``beats`` against an existing stage-1 sandbox."""
+    """Stage 3 against an existing stage-1 sandbox.
+
+    ``beats`` for film and short-film, ``cut`` for a trailer, ``pages`` for a
+    comic. The required stage-1 artifact differs with the plan: `cut` builds
+    its own containers from the enriched graph, so it needs
+    ``graph/entities.json`` rather than the scenes a trailer never authors.
+    """
     root = Path(project_dir).resolve()
     engine = engine or SubprocessStoryAtomEngine()
-    project_id = storyatom_project_id(root)
+    config = read_onboarding_config(root)
+    project_id = storyatom_project_id(root, config)
     sandbox = sandbox_root(root)
     sandbox_dir = sandbox / project_id
+    scope = project_scope(root, config)
+    phases = stage_phases(scope)[1]
     if not (sandbox_dir / "source" / "source_grid.json").is_file():
         raise StoryAtomStageError(
             f"stage 3 requires the intaken story-atom sandbox at {sandbox_dir}; "
             "run stage 1 first"
         )
-    if not (sandbox_dir / "graph" / "scenes.json").is_file():
+    required = "graph/entities.json" if "cut" in phases else "graph/scenes.json"
+    if not (sandbox_dir / required).is_file():
         raise StoryAtomStageError(
-            f"stage 3 requires stage-1 scene output at {sandbox_dir / 'graph' / 'scenes.json'}; "
-            "run stage 1 first"
+            f"stage 3 ({', '.join(phases)}) requires stage-1 output at "
+            f"{sandbox_dir / required}; run stage 1 first"
         )
     return engine.run_phases(
-        sandbox_root=sandbox, project_id=project_id, phases=STAGE3_PHASES
+        sandbox_root=sandbox, project_id=project_id, phases=phases
     )
 
 
@@ -473,12 +531,21 @@ def run_stage4(
     project_dir: Path | str,
     engine: StoryAtomEngine | None = None,
 ) -> StoryAtomRunResult:
-    """Stage 4: ``frames`` after the script/beat approval gate."""
+    """Stage 4: ``frames`` after the script/beat approval gate.
+
+    A comic has no stage 4 — its ``pages`` pass already authored the panels and
+    wrote ``graph/frames.json``, so re-running `frames` would overwrite the
+    issue with per-event shots. The call is a no-op that reports the frames
+    stage-3 produced.
+    """
     root = Path(project_dir).resolve()
     engine = engine or SubprocessStoryAtomEngine()
-    project_id = storyatom_project_id(root)
+    config = read_onboarding_config(root)
+    project_id = storyatom_project_id(root, config)
     sandbox = sandbox_root(root)
     sandbox_dir = sandbox / project_id
+    scope = project_scope(root, config)
+    phases = stage_phases(scope)[2]
     if not (sandbox_dir / "source" / "source_grid.json").is_file():
         raise StoryAtomStageError(
             f"stage 4 requires the intaken story-atom sandbox at {sandbox_dir}; "
@@ -489,8 +556,20 @@ def run_stage4(
             f"stage 4 requires stage-3 beat output at {sandbox_dir / 'graph' / 'beats.json'}; "
             "run stage 3 first"
         )
+    if not phases:
+        return StoryAtomRunResult(
+            ok=True,
+            returncode=0,
+            phases=(),
+            sandbox_dir=sandbox_dir,
+            project_id=project_id,
+            stdout_tail=(
+                f"scope {scope!r} authors frames in its stage-3 phase; "
+                "stage 4 has nothing to run"
+            ),
+        )
     return engine.run_phases(
-        sandbox_root=sandbox, project_id=project_id, phases=STAGE4_PHASES
+        sandbox_root=sandbox, project_id=project_id, phases=phases
     )
 
 
@@ -537,7 +616,9 @@ __all__ = [
     "map_creative_freedom",
     "map_scope",
     "package_wiki",
+    "project_scope",
     "project_wiki_slug",
+    "stage_phases",
     "run_stage1",
     "run_stage3",
     "run_stage4",

@@ -110,11 +110,12 @@ Rolling back is the same flow with an older `<sha>` in step 2.
 
 ### story-atom (`vendors/story_atom`, Python >= 3.10)
 
-- Branch pin: **`morpheus`** @ `e962bcf9f1d837fa04006b2077e13eb1acb4a2c5`
-  (*Add beat atmosphere field inherited by frames* — living-environment prose
-  on beats, mapped onto frames like `time_of_day`). Bump only via deliberate
-  submodule update + MW translate tests. Must match `STORY_ATOM_REF` in
-  `Dockerfile` and the default in `scripts/restore_story_atom.sh` for Railway.
+- Branch pin: **`morpheus`** @ `e6a6cb29248b3ad342dd94db49607780c2c68e89`
+  (*Merge morpheus into main* — per-scope phase plans, the trailer `cut` phase,
+  the comic `pages` phase, reference images as graph nodes, and `atmosphere`
+  widened from prose to a channel object). Bump only via deliberate submodule
+  update + MW translate tests. Must match `STORY_ATOM_REF` in `Dockerfile` and
+  the default in `scripts/restore_story_atom.sh` for Railway.
 - **Runtime dependency for the default story engine:** the ensemble runner
   spawns ``python -m storyatom`` with ``cwd=vendors/story_atom`` (subprocess;
   no Python import of the package). Deploy images and local checkouts must
@@ -122,18 +123,68 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   fails with ``StoryAtomUnavailableError``.
 - Script-driven, not pip-installable: run `python -m storyatom ...` with
   `cwd=vendors/story_atom` (or put the submodule root on `PYTHONPATH`).
-- Phases: `world story enrich scenes beats frames package` — full runs,
-  ordered partial plans (`--phases`), and resume (`--from-phase`) against an
-  existing project id are supported; intake must have happened once per
-  project (`source/source_grid.json`).
+- Phases are **per scope**, not one list. `PHASE_ORDER`
+  (`world story enrich scenes cut beats pages frames package`) is the superset
+  across every scope; the plan a run actually executes is
+  `policy.SCOPES[<scope>].phase_plan`:
+  - film / short-film: `world story enrich scenes beats frames package`
+  - comic: `world story enrich scenes pages package` — `pages` replaces **beats
+    and frames**, authoring the whole issue in one pass
+  - trailer: `world story enrich cut frames package` — `cut` replaces **scenes
+    and beats**, selecting and reordering shots instead of decomposing a story
+  `cut` and `pages` both write the same graph paths their replaced phases did
+  (`graph/scenes.json`, `graph/beats.json`, and for `pages` also
+  `graph/frames.json`), so the file contract MW reads is unchanged.
+  `--phases` is validated for membership and DAG order but is **not** filtered
+  against the scope, so asking a trailer for `scenes` silently runs the wrong
+  pipeline. `--from-phase` *is* scope-checked and raises. Intake must have
+  happened once per project (`source/source_grid.json`).
 - Contracts MW must honor after this pin: speaker-blocked `dialogue_block`,
   nested `cast_age_state` / `prop_state`, hierarchical location
-  interior/exterior + scale, scene-scoped beat ids, beat-authored `atmosphere`
-  inherited onto frames and included in the Replicate still prompt slice.
+  interior/exterior + scale, scene-scoped beat ids, and `atmosphere` as an
+  **object** of named channels (`mood`, `light`, `sound`, `life`, `palette`,
+  `weather`, `tone`, …) resolved down the world → scene → beat → frame cascade.
+  The old free-prose `atmosphere` string is now the `life` channel; a
+  translator that stringifies the object emits a dict repr into the prompt.
+  `pipeline/storyatom/translate._atmosphere_text` renders the object to the
+  prose slot `BeatNode.atmosphere` / `FrameNode.atmosphere` still hold, in a
+  fixed channel order because the graph content hash covers that text.
+- **How MW splits the plan across its three delegation stages**
+  (`pipeline/storyatom/adapter._SCOPE_STAGE_PHASES`, asserted against the
+  vendor's own `policy.SCOPES` by `tests/test_storyatom_scope_contract.py`):
+
+  | scope | stage 1 (atom outline) | stage 3 (post-reference) | stage 4 (post-script) |
+  | --- | --- | --- | --- |
+  | film / short-film | `world story enrich scenes` | `beats` | `frames` |
+  | comic | `world story enrich scenes` | `pages` | — |
+  | trailer | `world story enrich` | `cut` | `frames` |
+
+  A trailer's stage 1 stops after `enrich` because `cut` selects across the
+  whole graph and has nothing to segment beforehand; its stage-3 precondition
+  is therefore `graph/entities.json` rather than the scenes it never authors.
+  A comic has no stage 4 — re-running `frames` would overwrite the authored
+  issue with per-event shots — so `run_stage4` reports a no-op result.
+  Comic page geometry (`beat.layout.page`) is translated into `graph.pages`,
+  which `media_plan.comic_page_render_set` prefers over its mechanical scene
+  buckets.
+- **Because `pages` replaced beats *and* frames, a comic renders differently.**
+  The page is the render unit, not a composite of separately rendered panels:
+  `media_runtime.render_pages` draws each page in one call from the panel prose
+  Story Atom authored onto the frame records, plus the cast / location / prop
+  references, at the `comic_page` spec (9:16, 4K — a page is the deliverable
+  and nothing conditions on it, which is what caps a frame at 1K). A
+  comic-only mix therefore renders no frame images at all
+  (`media_plan.FRAME_RENDER_SCOPES`), spends nothing on the `frames` stage,
+  and shows neither a Frames tab nor a Video tab in Studio. A mix that also
+  ships film or a trailer still renders frames for those lanes, and the pages
+  pick that panel artwork up as extra references.
 - Set `STORYATOM_SANDBOX_ROOT` to an **absolute path outside the submodule**
   so project sandboxes never pollute the vendored checkout.
-- Provide `XAI_API_KEY` (phases world/story/scenes/beats and DeepSeek
-  fallback) and `DEEPSEEK_API` (enrich/frames) through the parent process
+- Provide `XAI_API_KEY` (phases world/story/scenes/beats/cut/pages, plus the
+  DeepSeek fallback) and `DEEPSEEK_API` (frames) through the parent process
   environment — the submodule ships no `.env`, and values are referenced by
-  key name only, never copied into configs or logs.
+  key name only, never copied into configs or logs. As of this pin `enrich`
+  routes to xAI rather than DeepSeek, xAI takes over any call DeepSeek cannot
+  serve, and provider key names are resolved case-insensitively, so a variant
+  spelling like `Deepseek_api` no longer silently reroutes a whole phase.
 - `package`, `status`, and `usage` subcommands are offline and safe anywhere.

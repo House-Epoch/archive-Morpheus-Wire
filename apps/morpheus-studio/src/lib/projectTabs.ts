@@ -27,6 +27,7 @@ import {
   LayoutGrid,
   Play,
   Download,
+  Scissors,
 } from 'lucide-react';
 import type { ProjectScope, ProjectStatus, TabType } from '../types';
 
@@ -37,8 +38,8 @@ export interface ProjectTabDef {
 }
 
 // Scopes whose deliverable is rendered video. Mirrors
-// pipeline/ensemble/media_plan.VIDEO_RENDER_SCOPES — comic reuses already
-// rendered beat frames as page panels and never renders a clip.
+// pipeline/ensemble/media_plan.VIDEO_RENDER_SCOPES — a comic's deliverable is
+// the printed page, so it never renders a clip.
 const VIDEO_RENDER_SCOPES: ReadonlySet<string> = new Set([
   'film',
   'short_story',
@@ -46,14 +47,33 @@ const VIDEO_RENDER_SCOPES: ReadonlySet<string> = new Set([
   'music_video',
 ]);
 
+// Scopes that render individual frame images. Mirrors
+// pipeline/ensemble/media_plan.FRAME_RENDER_SCOPES — a comic draws each page
+// whole from its authored panel prose, so it renders no frames and the Frames
+// tab would sit permanently empty.
+const FRAME_RENDER_SCOPES: ReadonlySet<string> = new Set([
+  'film',
+  'short_story',
+  'trailer',
+  'music_video',
+]);
+
+// Shared across every scope: the source, the entities, and the drawn shots.
 const BASE_TABS: ProjectTabDef[] = [
   { id: 'outline', label: 'Outline', icon: FileText },
   { id: 'cast', label: 'Cast', icon: Users },
   { id: 'props', label: 'Props', icon: Package },
   { id: 'locations', label: 'Locations', icon: MapPin },
-  { id: 'script', label: 'Script', icon: Scroll },
-  { id: 'storyboard', label: 'Frames', icon: LayoutGrid },
 ];
+
+// The authoring surface between entities and frames. Story Atom runs a
+// different phase here per scope: film and short-film author `beats` (Script),
+// a trailer authors a `cut` instead — it selects images from the whole graph
+// and orders them for effect rather than decomposing a story in sequence.
+// Both land in the same graph containers, so this is one slot with two names.
+const SCRIPT_TAB: ProjectTabDef = { id: 'script', label: 'Script', icon: Scroll };
+const CUT_TAB: ProjectTabDef = { id: 'cut', label: 'Cut', icon: Scissors };
+const STORYBOARD_TAB: ProjectTabDef = { id: 'storyboard', label: 'Frames', icon: LayoutGrid };
 
 const VIDEO_TAB: ProjectTabDef = { id: 'video', label: 'Video', icon: Play };
 const PAGES_TAB: ProjectTabDef = { id: 'pages', label: 'Pages', icon: BookOpen };
@@ -67,17 +87,38 @@ const OUTPUT_TAB: ProjectTabDef = { id: 'output', label: 'Output', icon: Downloa
  * project never populates. It used to render a Video tab with a play button
  * over a permanently empty stage. Comic gets a Pages tab instead; a mix that
  * renders both keeps both.
+ *
+ * The authoring slot follows the same rule: a trailer authors a cut, every
+ * other scope authors a script, and a mix that runs both pipelines shows both
+ * rather than hiding whichever lane it was not named for.
  */
 export function projectTabsForScopes(scopes: readonly ProjectScope[] | null | undefined): ProjectTabDef[] {
   const active = new Set((scopes || []).map((scope) => String(scope || '').trim().toLowerCase()).filter(Boolean));
   const rendersVideo = [...active].some((scope) => VIDEO_RENDER_SCOPES.has(scope));
   const rendersPages = active.has('comic');
+  const authorsCut = active.has('trailer');
+  const authorsScript = active.size === 0 || [...active].some((scope) => scope !== 'trailer');
+  const authoringTabs = [
+    ...(authorsScript ? [SCRIPT_TAB] : []),
+    ...(authorsCut ? [CUT_TAB] : []),
+  ];
+  // A comic-only project renders no frames — pages are drawn whole — so the
+  // Frames tab would never populate. Unknown scopes keep it, same reasoning as
+  // the stage tabs below.
+  const rendersFrames = active.size === 0
+    || [...active].some((scope) => FRAME_RENDER_SCOPES.has(scope));
   // No scope information (legacy rows, cold summaries) keeps the film-shaped
   // strip rather than hiding a tab the project may well need.
   const stageTabs = active.size === 0
     ? [VIDEO_TAB]
     : [...(rendersVideo ? [VIDEO_TAB] : []), ...(rendersPages ? [PAGES_TAB] : [])];
-  return [...BASE_TABS, ...(stageTabs.length ? stageTabs : [VIDEO_TAB]), OUTPUT_TAB];
+  return [
+    ...BASE_TABS,
+    ...authoringTabs,
+    ...(rendersFrames ? [STORYBOARD_TAB] : []),
+    ...(stageTabs.length ? stageTabs : [VIDEO_TAB]),
+    OUTPUT_TAB,
+  ];
 }
 
 /** Film-shaped default. Prefer projectTabsForScopes when scopes are known. */
@@ -184,7 +225,9 @@ export function isTabUnlocked(tabId: TabType, status?: ProjectStatus | null): bo
   if (tabId === 'cast' || tabId === 'props' || tabId === 'locations') {
     return OUTLINE_APPROVED_STATUSES.has(status);
   }
-  if (tabId === 'script') return SCRIPT_UNLOCKED_STATUSES.has(status);
+  // Cut is the trailer's authoring phase and runs in the same stage-3 slot as
+  // beats, so it opens on the same gate.
+  if (tabId === 'script' || tabId === 'cut') return SCRIPT_UNLOCKED_STATUSES.has(status);
   if (tabId === 'storyboard') return STORYBOARD_UNLOCKED_STATUSES.has(status);
   // Output shares the video unlock window: Stage 6 deliverables (final
   // video, zips, comic pages/PDF) only start existing once media
@@ -236,6 +279,10 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
       return Boolean(ctx.skeletonPlan?.scenes?.length);
     }
     case 'script':
+    case 'cut':
+      // The cut phase writes the same scene and beat containers beats does —
+      // a movement becomes a scene, a montage run becomes a beat — so the
+      // authored text is the same signal for both.
       return Boolean((ctx.scriptText ?? '').trim());
     case 'cast':
       return ctx.cast.length > 0;
@@ -273,6 +320,8 @@ export function tabUnlockHint(tabId: TabType): string {
       return 'Outline stays empty for about five minutes while the atom outline job runs, then scene cards appear.';
     case 'script':
       return 'Script unlocks after entity approval and reference generation.';
+    case 'cut':
+      return 'Cut unlocks after entity approval and reference generation.';
     case 'cast':
       return 'Cast unlocks after Outline approval. Optional reference upload is available during Entity Review.';
     case 'locations':

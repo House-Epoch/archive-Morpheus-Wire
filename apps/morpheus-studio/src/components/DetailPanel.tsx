@@ -1626,7 +1626,11 @@ export function DetailPanel() {
       case 'outline':
         return <OutlineReview />;
 
-      case 'script': {
+      // A trailer's cut phase writes the same scene and beat containers the
+      // beat phase does — a movement becomes a scene, a montage run becomes a
+      // beat — so both tabs review the same shot list.
+      case 'script':
+      case 'cut': {
         const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ));

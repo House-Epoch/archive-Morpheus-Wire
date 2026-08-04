@@ -35,6 +35,7 @@ function isMobileTabPopulated(tabId: TabType, ctx: TabPopCtx): boolean {
       return true;
     }
     case 'script':
+    case 'cut':
       return Boolean((ctx.scriptText ?? '').trim()) ||
         Boolean(ctx.skeletonPlan?.outlineSections?.some((section) =>
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
@@ -373,7 +374,8 @@ export function MobileDetailView() {
           </div>
         );
 
-      case 'script': {
+      case 'script':
+      case 'cut': {
         const hasShotListFrames = Boolean(skeletonPlan?.outlineSections?.some((section) =>
           section.kind === 'beats' && Array.isArray(section.items) && section.items.length > 0,
         ));

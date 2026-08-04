@@ -19,7 +19,7 @@ import { MediaImage } from './MediaImage';
 import { bridgeService } from '../services';
 import { withBridgeAccessToken } from '../services/bridge';
 import type { Project } from '../types';
-import { PROJECT_STATUS_LABELS } from '../lib/pipelineDisplay';
+import { statusLabelForScopes } from '../lib/pipelineDisplay';
 import { projectDisplayName } from '../lib/projectDisplay';
 import { projectPipelineAttention } from '../lib/projectPipelineState';
 
@@ -761,7 +761,7 @@ export function HomeScreen() {
           disabled={(Boolean(openingProjectId) && !isOpening) || isDeletingThis}
           aria-busy={isOpening || isDeletingThis}
           title={[
-            `${PROJECT_STATUS_LABELS[project.status]} · ${project.progress}%`,
+            `${statusLabelForScopes(project.status, project.projectScopes)} · ${project.progress}%`,
             pipelineAttention ? `${pipelineAttention.label}: ${pipelineAttention.detail}` : '',
           ].filter(Boolean).join(' · ')}
         >
@@ -1035,7 +1035,7 @@ export function HomeScreen() {
                         onClick={() => void handleProjectClick(p)}
                         disabled={Boolean(openingProjectId) && openingProjectId !== p.id}
                         title={[
-                          `${PROJECT_STATUS_LABELS[p.status]} · ${p.progress}%`,
+                          `${statusLabelForScopes(p.status, p.projectScopes)} · ${p.progress}%`,
                           pipelineAttention ? `${pipelineAttention.label}: ${pipelineAttention.detail}` : '',
                         ].filter(Boolean).join(' · ')}
                       >

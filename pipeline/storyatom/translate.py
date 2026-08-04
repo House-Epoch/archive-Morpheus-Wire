@@ -55,6 +55,7 @@ from pipeline.graph.v5.models import (
     LocationSpatialSpec,
     NarrativeGraphV5,
     NarrativeNode,
+    PageNode,
     ProjectNode,
     PropNode,
     SceneNode,
@@ -198,6 +199,100 @@ def _str_map(value: Any) -> dict[str, str]:
     if not isinstance(value, dict):
         return {}
     return {str(key): str(item) for key, item in value.items() if item not in (None, "")}
+
+
+# Story Atom widened `atmosphere` from a prose string to an object of named
+# channels, resolved down the world -> scene -> beat -> frame cascade. The old
+# free-prose string is now the `life` channel — who else is present, what they
+# are doing, and what the place is doing on its own — so `life` leads here.
+#
+# Every channel is labelled, including `life`. Leading with it unlabelled read
+# as one anonymous clause glued to the labelled ones, and `life` is the channel
+# that decides whether a shot is populated or empty; the frame prompt has to
+# say which part of the line that is.
+#
+# Order is fixed rather than dict order so the same atmosphere always renders
+# the same string — the graph content hash is computed over this text.
+#
+# Beat overlays spell two channels differently (`light_state`, `mood_shift`)
+# because a beat states a *change*; they fold onto the same labels as the
+# resolved frame object rather than surfacing as separate clauses.
+_ATMOSPHERE_CHANNELS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("life", ("life",)),
+    ("mood", ("mood", "mood_shift")),
+    ("light", ("light", "light_state")),
+    ("weather", ("weather",)),
+    ("sound", ("sound",)),
+    ("palette", ("palette",)),
+    ("tone", ("tone",)),
+    ("register", ("register",)),
+    ("genre", ("genre",)),
+    ("season", ("season",)),
+    ("sensory motifs", ("sensory_motifs",)),
+    ("tension", ("tension",)),
+)
+
+# `time_of_day` is dropped because MW renders it in its own labeled slot
+# directly above the atmosphere line (frame_prompt._frame_slice_body), and
+# `inherited_from` is cascade bookkeeping — which layer supplied each channel —
+# not anything a prompt should carry.
+_ATMOSPHERE_SKIP: frozenset[str] = frozenset({"time_of_day", "inherited_from"})
+
+
+def _atmosphere_clause(value: Any) -> str:
+    """Flatten one atmosphere channel to prose, or "" when it says nothing."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (list, tuple)):
+        parts = [str(item).strip() for item in value if str(item or "").strip()]
+        return ", ".join(parts)
+    if isinstance(value, dict):
+        # `tension` is {emotional, pace}; keep the sub-keys visible so "pace"
+        # is not mistaken for the emotional reading.
+        parts = [
+            f"{key} {str(item).strip()}"
+            for key, item in value.items()
+            if str(item or "").strip()
+        ]
+        return ", ".join(parts)
+    return str(value or "").strip()
+
+
+def _atmosphere_text(value: Any) -> str:
+    """Render Story Atom `atmosphere` as the prose slot MW's prompts expect.
+
+    Accepts both shapes: the pre-`e6a6cb2` prose string is returned as-is, so a
+    sandbox authored against the older pin still translates, and the current
+    channel object renders as ``life; mood: …; light: …`` in a fixed order.
+
+    The leading `life` clause carries no label — it is the whole of what the
+    old string meant, and labelling it would change every existing prompt.
+    """
+    if isinstance(value, str):
+        return value.strip()
+    if not isinstance(value, dict):
+        return str(value or "").strip()
+
+    clauses: list[str] = []
+    for label, keys in _ATMOSPHERE_CHANNELS:
+        for key in keys:
+            if key in _ATMOSPHERE_SKIP:
+                continue
+            text = _atmosphere_clause(value.get(key))
+            if text:
+                clauses.append(f"{label}: {text}")
+                break
+
+    # A channel the vendor adds after this pin still reaches the prompt rather
+    # than being silently dropped, labelled by its own key.
+    known = {key for _, keys in _ATMOSPHERE_CHANNELS for key in keys}
+    for key in sorted(value):
+        if key in known or key in _ATMOSPHERE_SKIP:
+            continue
+        text = _atmosphere_clause(value.get(key))
+        if text:
+            clauses.append(f"{key.replace('_', ' ')}: {text}")
+    return "; ".join(clauses)
 
 
 def _time_of_day(value: Any) -> str:
@@ -850,15 +945,32 @@ def _speaker_blocked_lines(
     beat_id: str,
     cast_ids: set[str],
     existing_ids: set[str],
+    cast_by_name: dict[str, str] | None = None,
+    seen_bodies: set[str] | None = None,
 ) -> list[DialogueLine]:
     """Materialize Story Atom speaker-blocked ``dialogue_block`` rows.
 
     Northstar Stage 3 / SA tip require full spoken lines per speaker on beats
     (not only story-level excerpt dialogue). Accepts list of dicts or legacy
     ``"NAME: line"`` strings.
+
+    ``cast_by_name`` resolves a speaker the vendor identified by name rather
+    than id. Story Atom always writes ``speaker_name`` and only sometimes
+    writes a ``speaker_id`` that matches a cast node, so without the name pass
+    those lines reached the UI with a blank speaker and rendered as "**:**
+    line" in the script.
+
+    ``seen_bodies`` is shared across one beat's event-level and beat-level
+    blocks: Story Atom rolls the same spoken line up to the beat when its
+    events already carry it, and materializing both produced two records with
+    different ids for one line. That duplication is why the display layers
+    deduped by speaker+text — which in turn silently dropped a line a
+    character legitimately says twice. Collapsing here lets those layers key
+    on the id alone.
     """
     if not isinstance(blocks, list):
         return []
+    cast_by_name = cast_by_name or {}
     out: list[DialogueLine] = []
     for index, raw in enumerate(blocks):
         speaker = ""
@@ -868,9 +980,13 @@ def _speaker_blocked_lines(
             text = raw.strip()
             if ":" in text:
                 head, tail = text.split(":", 1)
-                speaker_guess = _safe_id(head.strip(), "cast_")
+                name = head.strip()
+                speaker_guess = _safe_id(name, "cast_")
                 if speaker_guess in cast_ids:
                     speaker = speaker_guess
+                    text = tail.strip()
+                elif name.casefold() in cast_by_name:
+                    speaker = cast_by_name[name.casefold()]
                     text = tail.strip()
         elif isinstance(raw, dict):
             text = str(raw.get("line") or raw.get("text") or "").strip()
@@ -881,18 +997,28 @@ def _speaker_blocked_lines(
                     if candidate in cast_ids:
                         speaker = candidate
                         break
-            if not speaker and raw.get("speaker_name"):
-                # Name-only: leave speaker empty but keep the spoken line.
-                pass
             cas = raw.get("cast_age_state")
             if not speaker and isinstance(cas, dict) and cas.get("cast_id"):
                 candidate = _safe_id(cas.get("cast_id"), "cast_")
                 if candidate in cast_ids:
                     speaker = candidate
+            if not speaker:
+                # Name-only speaker: match the vendor's display name against
+                # the cast rather than dropping the attribution.
+                for key in ("speaker_name", "speaker", "name"):
+                    name = str(raw.get(key) or "").strip().casefold()
+                    if name and name in cast_by_name:
+                        speaker = cast_by_name[name]
+                        break
         else:
             continue
         if not text:
             continue
+        if seen_bodies is not None:
+            body_key = f"{speaker}|{text.casefold()}"
+            if body_key in seen_bodies:
+                continue
+            seen_bodies.add(body_key)
         dialogue_id = f"dlg_{beat_id}_{index + 1:03d}"
         serial = 2
         while dialogue_id in existing_ids:
@@ -1208,6 +1334,14 @@ def translate_stage3(
     story = load_story(sandbox)
 
     cast_ids = {item.cast_id for item in graph.cast}
+    # Display name -> cast id, for the speaker Story Atom names but does not
+    # always give a matching id. First writer wins so a duplicated name cannot
+    # silently re-point earlier lines at a later character.
+    cast_by_name: dict[str, str] = {}
+    for member in graph.cast:
+        key = str(member.name or "").strip().casefold()
+        if key:
+            cast_by_name.setdefault(key, member.cast_id)
     prop_ids = {item.prop_id for item in graph.props}
     location_ids = {item.location_id for item in graph.locations}
     dialogue_ids = {item.dialogue_id for item in graph.dialogue}
@@ -1217,6 +1351,7 @@ def translate_stage3(
     scene_order = {item.scene_id: item.ordinal for item in graph.scenes}
     beats: list[BeatNode] = []
     frames: list[FrameNode] = []
+    page_records: list[PageNode] = []
 
     for raw_scene_id in sorted(by_scene, key=lambda key: scene_order.get(_safe_id(key, "scene_"), 10**6)):
         scene_id = _safe_id(raw_scene_id, "scene_")
@@ -1307,6 +1442,11 @@ def translate_stage3(
                         elif isinstance(entry, str):
                             _ingest_present({"cast_id": entry} if key in {"cast", "cast_age_state"} else {"prop_id": entry})
 
+            # One beat's spoken lines, whether the vendor put them on the
+            # events or rolled them up to the beat. Shared so the same line
+            # arriving both ways is materialized once, with one id.
+            beat_line_bodies: set[str] = set()
+
             for event in events:
                 _ingest_entity_bag(event.get("entities") or {})
                 for span in ((event.get("edges") or {}).get("dialogue") or []):
@@ -1324,6 +1464,8 @@ def translate_stage3(
                     beat_id=beat_id,
                     cast_ids=cast_ids,
                     existing_ids=dialogue_ids,
+                    cast_by_name=cast_by_name,
+                    seen_bodies=beat_line_bodies,
                 ):
                     extra_dialogue.append(line)
                     beat_dialogue.append(line.dialogue_id)
@@ -1333,6 +1475,8 @@ def translate_stage3(
                 beat_id=beat_id,
                 cast_ids=cast_ids,
                 existing_ids=dialogue_ids,
+                cast_by_name=cast_by_name,
+                seen_bodies=beat_line_bodies,
             ):
                 if line.dialogue_id not in beat_dialogue:
                     extra_dialogue.append(line)
@@ -1480,12 +1624,13 @@ def translate_stage3(
                     cfd_sub = cfd.get("sub_location") if isinstance(cfd.get("sub_location"), dict) else {}
                     if cfd_sub.get("id"):
                         frame_sublocation_id = _safe_id(cfd_sub.get("id"), "subloc_")
-                    # Atmosphere is beat-authored living-world prose; frames
-                    # inherit it when the shot omits its own (same rule as SA
-                    # map_frame_from_parents / time_of_day).
-                    frame_atmosphere = str(
+                    # Story Atom resolves the world -> scene -> beat cascade
+                    # onto the frame, so a shot's own atmosphere is already the
+                    # full register; the beat overlay is the fallback for a
+                    # sandbox authored before frames carried one.
+                    frame_atmosphere = _atmosphere_text(
                         shot.get("atmosphere") or item.get("atmosphere") or ""
-                    ).strip()
+                    )
                     beat_frames.append(
                         FrameNode(
                             frame_id=frame_id,
@@ -1512,6 +1657,27 @@ def translate_stage3(
                     )
             frames.extend(beat_frames)
 
+            # A comic's `pages` phase authors the whole issue at once and
+            # projects each page onto one beat, carrying the page geometry in
+            # `layout`. Panel count, panel size and the page turn are one
+            # decision made with every page in view, which is exactly what the
+            # mechanical scene-bucket fallback in media_plan._comic_pages
+            # cannot reproduce — so keep the authored numbering when it is
+            # there. Scopes that never run `pages` carry no `layout` and leave
+            # graph.pages empty, as before.
+            layout = item.get("layout") if isinstance(item.get("layout"), dict) else {}
+            page_number = layout.get("page")
+            if isinstance(page_number, int) and page_number >= 1:
+                page_records.append(
+                    PageNode(
+                        page_id=f"page_{page_number:03d}",
+                        scene_id=scene_id,
+                        number=page_number,
+                        beat_ids=[beat_id],
+                        frame_ids=[frame.frame_id for frame in beat_frames],
+                    )
+                )
+
             beats.append(
                 BeatNode(
                     beat_id=beat_id,
@@ -1520,7 +1686,7 @@ def translate_stage3(
                     location_id=location_id,
                     sublocation_id=sublocation_id,
                     time_of_day=_time_of_day(item.get("time_of_day")),  # type: ignore[arg-type]
-                    atmosphere=str(item.get("atmosphere") or "").strip(),
+                    atmosphere=_atmosphere_text(item.get("atmosphere") or ""),
                     initial_action=descriptions[0] if descriptions else "",
                     resolving_action=descriptions[-1] if descriptions else "",
                     dialogue_ids=beat_dialogue,
@@ -1581,7 +1747,7 @@ def translate_stage3(
             "frames": frames,
             "dialogue": dialogue,
             "video_clips": [],
-            "pages": [],
+            "pages": sorted(page_records, key=lambda page: page.number),
             "dirty": [],
         }
     )

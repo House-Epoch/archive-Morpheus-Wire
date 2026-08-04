@@ -49,18 +49,82 @@ describe('projectTabsForScopes', () => {
     }
   });
 
+  // Story Atom gives a trailer its own pipeline: `cut` replaces the scene/beat
+  // cascade, selecting images from the whole graph and ordering them for
+  // effect. The authoring slot is named for the phase that fills it.
+  it('gives a trailer a Cut tab in place of Script', () => {
+    const tabs = ids(['trailer']);
+    expect(tabs).toContain('cut');
+    expect(tabs).not.toContain('script');
+    // Cut replaces scenes and beats, not frames — the trailer still draws its
+    // shots, so Frames stays.
+    expect(tabs).toContain('storyboard');
+    expect(tabs.indexOf('cut')).toBeLessThan(tabs.indexOf('storyboard'));
+  });
+
+  it('labels it Cut, not Script', () => {
+    const cut = projectTabsForScopes(['trailer']).find((tab) => tab.id === 'cut');
+    expect(cut?.label).toBe('Cut');
+  });
+
+  it.each<[ProjectScope]>([['film'], ['short_story'], ['comic']])(
+    'keeps Script and omits Cut for %s',
+    (scope) => {
+      const tabs = ids([scope]);
+      expect(tabs).toContain('script');
+      expect(tabs).not.toContain('cut');
+    },
+  );
+
+  it('shows both authoring tabs when a mix runs both pipelines', () => {
+    const tabs = ids(['film', 'trailer']);
+    expect(tabs).toContain('script');
+    expect(tabs).toContain('cut');
+    // Script first: it is the film-lane phase the mix inherits.
+    expect(tabs.indexOf('script')).toBeLessThan(tabs.indexOf('cut'));
+  });
+
+  it('keeps Script when scopes are unknown', () => {
+    // A legacy row that turns out to be a trailer is better off with a Script
+    // tab holding the same containers than with no authoring tab at all.
+    for (const scopes of [null, [] as ProjectScope[]]) {
+      expect(ids(scopes)).toContain('script');
+      expect(ids(scopes)).not.toContain('cut');
+    }
+  });
+
   it('always keeps the shared authoring tabs and ends on Output', () => {
-    for (const scopes of [['comic'], ['film'], ['comic', 'film']] as ProjectScope[][]) {
+    for (const scopes of [['comic'], ['film'], ['comic', 'film'], ['trailer']] as ProjectScope[][]) {
       const tabs = ids(scopes);
-      expect(tabs.slice(0, 6)).toEqual([
-        'outline',
-        'cast',
-        'props',
-        'locations',
-        'script',
-        'storyboard',
-      ]);
+      // The source and the entities are shared by every scope. What comes
+      // after them is not: the authoring slot is Script or Cut, and Frames
+      // only exists for a scope that renders frames.
+      expect(tabs.slice(0, 4)).toEqual(['outline', 'cast', 'props', 'locations']);
       expect(tabs[tabs.length - 1]).toBe('output');
     }
   });
+
+  // A comic draws each page whole from its authored panel prose, so nothing
+  // ever renders into a Frames tab — it used to sit there permanently empty.
+  it('gives a comic-only project no Frames tab', () => {
+    const tabs = ids(['comic']);
+    expect(tabs).not.toContain('storyboard');
+    expect(tabs).toContain('pages');
+    expect(tabs).toEqual([
+      'outline', 'cast', 'props', 'locations', 'script', 'pages', 'output',
+    ]);
+  });
+
+  it('keeps Frames for a mix that also renders film', () => {
+    // The film lane still renders frames; the comic pages simply gain that
+    // panel artwork as extra references.
+    expect(ids(['comic', 'film'])).toContain('storyboard');
+  });
+
+  it.each<[ProjectScope]>([['film'], ['short_story'], ['trailer']])(
+    'keeps Frames for %s',
+    (scope) => {
+      expect(ids([scope])).toContain('storyboard');
+    },
+  );
 });

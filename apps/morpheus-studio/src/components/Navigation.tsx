@@ -26,7 +26,7 @@ import { isStatusUnavailableWorker, workerStatusUnavailable } from './workerActi
 import { getEconomyBalance, type EconomyBalance } from '../lib/economyApi';
 import type { AuthViewerState, UserProfile } from '../types/auth';
 import {
-  checkpointLabelForGate,
+  gateLabelForScopes,
   continueTitleForGate,
   type WorkflowGate,
 } from '../lib/pipelineDisplay';
@@ -313,7 +313,7 @@ export function Navigation({ viewer, profile, onOpenAdminConsole, onOpenLanding,
       console.error(`Failed to continue ${continueGate}:`, error);
       const message = errorMessageFromUnknown(error, 'Failed to continue the pipeline.');
       setContinueError(message);
-      showFullErrorToast(`Could not continue from ${checkpointLabelForGate(continueGate)}`, message, {
+      showFullErrorToast(`Could not continue from ${gateLabelForScopes(continueGate, currentProject?.projectScopes)}`, message, {
         id: `continue-gate:${currentProject.id}:${continueGate}`,
       });
     } finally {

@@ -38,6 +38,67 @@ export const WORKFLOW_GATE_LABELS: Record<WorkflowGate, string> = {
   video: 'Film Review',
 };
 
+/**
+ * Scope overrides for the two places the film vocabulary is actively wrong.
+ *
+ * A comic renders pages, not clips, and its final gate approves an issue; a
+ * trailer renders a cut. Every other stage is shared and keeps its label, so
+ * this deliberately covers the render stage and the final gate only rather
+ * than forking the whole ladder.
+ *
+ * Keys are wire `projectScope` values. A scope with no entry, or a mix that
+ * spans several, falls through to the film-shaped defaults above — a mix does
+ * render film clips, so the default is correct for it.
+ */
+const SCOPE_STATUS_LABELS: Record<string, Partial<Record<ProjectStatus, string>>> = {
+  comic: {
+    generating_frames: 'Authoring the Issue',
+    generating_video: 'Rendering Comic Pages',
+    video_review: 'Page Approval',
+  },
+  trailer: {
+    generating_script: 'Building the Cut',
+    script_review: 'Cut Approval',
+    generating_video: 'Rendering the Trailer',
+    video_review: 'Trailer Review',
+  },
+};
+
+const SCOPE_GATE_LABELS: Record<string, Partial<Record<WorkflowGate, string>>> = {
+  comic: {
+    video: 'Page Review',
+  },
+  trailer: {
+    script: 'Cut Approval',
+    video: 'Trailer Review',
+  },
+};
+
+/** The single scope driving shell copy, or null when a mix has no single answer. */
+function soleScope(scopes: readonly string[] | null | undefined): string | null {
+  const active = [...new Set((scopes || []).map((scope) => String(scope || '').trim().toLowerCase()).filter(Boolean))];
+  return active.length === 1 ? active[0] : null;
+}
+
+/** Status label for a project, in the vocabulary of the scope it ships. */
+export function statusLabelForScopes(
+  status: ProjectStatus,
+  scopes?: readonly string[] | null,
+): string {
+  const scope = soleScope(scopes);
+  return (scope && SCOPE_STATUS_LABELS[scope]?.[status]) || PROJECT_STATUS_LABELS[status];
+}
+
+/** Gate label for a project, in the vocabulary of the scope it ships. */
+export function gateLabelForScopes(
+  gate: WorkflowGate | string,
+  scopes?: readonly string[] | null,
+): string {
+  const scope = soleScope(scopes);
+  const override = scope && SCOPE_GATE_LABELS[scope]?.[gate as WorkflowGate];
+  return override || checkpointLabelForGate(gate);
+}
+
 export const PIPELINE_WORKER_NAMES = {
   /** Story Atom stages 1–4 (world → story → enrich → scenes). */
   creativeOutline: 'Atom Outline',

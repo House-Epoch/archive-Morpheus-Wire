@@ -945,7 +945,9 @@ class EnsemblePipeline:
         result = run_stage1(self.project_dir, self._storyatom_engine())
         if not result.ok:
             raise StoryAtomError(
-                "story-atom stage 1 (atom_outline: world/story/enrich/scenes) failed "
+                # The plan is per-scope now (a trailer stops after `enrich`),
+                # so name the phases that actually ran rather than the film one.
+                "story-atom stage 1 (atom_outline) failed "
                 f"with returncode {result.returncode} "
                 f"(phases: {', '.join(result.phases) or 'intake'}); "
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"

@@ -16979,12 +16979,6 @@ button.outline-section-item {
   font-size: 14px;
 }
 
-.scope-card-copy small {
-  color: var(--text-muted);
-  font-size: 10px;
-  line-height: 1.35;
-}
-
 .scope-coming-soon {
   position: absolute;
   top: 8px;
@@ -16992,20 +16986,6 @@ button.outline-section-item {
   padding: 3px 6px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.08);
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 8px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.scope-primary-badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 3px 6px;
-  border-radius: 999px;
-  background: var(--accent-dim);
-  color: var(--accent);
   font-family: 'IBM Plex Mono', monospace;
   font-size: 8px;
   letter-spacing: 0.08em;

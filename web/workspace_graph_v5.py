@@ -847,9 +847,13 @@ def render_script_markdown(graph: dict[str, Any]) -> str:
     for scene in scenes:
         scene_id = str(scene.get("scene_id") or "")
         lines.extend([f"## Scene {scene.get('ordinal')}: {scene.get('title') or scene_id}", ""])
-        # One paint per dialogue line per scene — re-linked beat copies stay silent.
+        # One paint per dialogue line per scene — re-linked beat copies stay
+        # silent. Keyed on the dialogue id ALONE: a body-text key also silenced
+        # a line a character legitimately says twice in a scene, and any short
+        # line two characters share ("No." / "Wait."). The duplicate records
+        # that key was really compensating for are now collapsed where they
+        # were created, in pipeline.storyatom.translate._speaker_blocked_lines.
         seen_scene_dialogue: set[str] = set()
-        seen_scene_bodies: set[str] = set()
         for beat in sorted(beats_by_scene.get(scene_id, []), key=lambda item: int(item.get("ordinal") or 0)):
             lines.extend(
                 [
@@ -868,16 +872,14 @@ def render_script_markdown(graph: dict[str, Any]) -> str:
                 text = str(item.get("text") or "").strip()
                 if not text:
                     continue
-                speaker = cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or "")
-                body_key = f"{str(speaker).casefold()}|{text.casefold()}"
                 if normalized_id and normalized_id in seen_scene_dialogue:
-                    continue
-                if body_key in seen_scene_bodies:
                     continue
                 if normalized_id:
                     seen_scene_dialogue.add(normalized_id)
-                seen_scene_bodies.add(body_key)
-                lines.append(f"**{speaker}:** {text}")
+                speaker = cast_names.get(str(item.get("speaker_id") or ""), item.get("speaker_id") or "")
+                # An unattributed line is still a spoken line: label it rather
+                # than painting "**:** …" and leaving the reader to guess.
+                lines.append(f"**{speaker or 'SPEAKER'}:** {text}")
             act_lines = (beat.get("act") or {}).get("lines") or []
             if act_lines:
                 lines.extend(["", "```spatial", *[str(line) for line in act_lines], "```", ""])

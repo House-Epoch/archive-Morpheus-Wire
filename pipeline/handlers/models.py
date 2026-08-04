@@ -111,6 +111,12 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # Call site may still override for legacy spectrum/cardinal modes.
     "location_grid": ResolutionSpec(aspect_ratio="21:9", resolution="1K"),
     "frame": ResolutionSpec(aspect_ratio="16:9", resolution="1K"),
+    # A comic page is the render unit, not a composite of rendered panels, so
+    # it is the one image in the pipeline nothing downstream conditions on —
+    # the 1K cap above exists to keep frames inside the r2v payload limit, and
+    # a page is never sent to r2v. It is also the only output a reader looks at
+    # directly, at print proportions rather than screen ones.
+    "comic_page": ResolutionSpec(aspect_ratio="9:16", resolution="4K"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
 }
@@ -319,9 +325,15 @@ class FrameInput(HandlerInput):
     output_dir: Path
     # Reference-pack semantics. "frame" is the Stage-4 contract: frames/ refs
     # are capped, stamped prior-frame continuity guides and a location plate
-    # must ship. "page_panels" is comic page composition: every frames/ ref is
-    # panel artwork to reproduce — shipped first, in order, unstamped and
-    # uncapped — and there is no location plate contract.
+    # must ship.
+    #
+    # "page_panels" is a whole comic page, drawn in one call from the page's
+    # own prose and the cast/location/prop references — panels are not rendered
+    # separately and then assembled. Any frames/ ref that does ship is panel
+    # artwork rather than a continuity guide, so it goes first, in order,
+    # unstamped and uncapped; identity composites are allowed because the page
+    # carries its own state continuity; and there is no location plate
+    # contract. The render also switches to the "comic_page" resolution spec.
     reference_mode: Literal["frame", "page_panels"] = "frame"
 
 
