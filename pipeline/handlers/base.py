@@ -157,7 +157,49 @@ def _video_resolution_is_tiered(model: str) -> bool:
     return False
 
 
-def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
+def _provider_reported_video_seconds(completed: Any) -> float | None:
+    """Seconds of video the provider says it produced, or None.
+
+    A video model may return a clip SHORTER than the duration requested —
+    xAI's own docs show a 10s request answered with ``"duration": 8`` — and a
+    per-second SKU bills the seconds delivered, not the seconds asked for.
+    Pricing the request therefore overstates cost on every truncated clip.
+
+    Only fields that unambiguously mean *video length* are accepted. Replicate's
+    ``metrics.predict_time`` is wall-clock generation time and is deliberately
+    NOT consulted: billing a 90-second render as 90 seconds of footage would be
+    far worse than falling back to the requested duration.
+    """
+    if not isinstance(completed, dict):
+        return None
+    candidates: list[Any] = []
+    video = completed.get("video")
+    if isinstance(video, dict):
+        candidates.append(video.get("duration"))
+    output = completed.get("output")
+    if isinstance(output, dict):
+        candidates.append(output.get("duration"))
+        inner = output.get("video")
+        if isinstance(inner, dict):
+            candidates.append(inner.get("duration"))
+    candidates.append(completed.get("duration"))
+    for raw in candidates:
+        if raw is None or isinstance(raw, bool):
+            continue
+        try:
+            seconds = float(raw)
+        except (TypeError, ValueError):
+            continue
+        if seconds > 0:
+            return seconds
+    return None
+
+
+def _replicate_cost_shape(
+    model: str,
+    adapted_input: dict[str, Any],
+    completed: Any = None,
+) -> tuple[float, str]:
     """Return (per_call_multiplier, request_kind) for cost tracking.
 
     Maps the handler's adapted input onto the pricing table's per-unit
@@ -171,9 +213,12 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
     lowered = (model or "").lower()
 
     if "video" in lowered or "r2v" in lowered:
-        # Grok Imagine video bills per second. Duration comes in as seconds
-        # (R2V range 1–10 per the model card); default to 5s when the caller
-        # did not specify.
+        # Grok Imagine video bills per second. Prefer the seconds the provider
+        # says it DELIVERED over the seconds we asked for: a per-second SKU
+        # bills the footage returned, and a truncated clip priced on the
+        # request is recorded dearer than it was charged. xAI's own docs show a
+        # 10s request answered with "duration": 8. Falls back to the requested
+        # duration, then to 5s.
         #
         # Resolution tiering is a *Replicate* SKU property, not a property of
         # the model: the Replicate rows seed a 480p base of $0.05/sec and 720p
@@ -181,11 +226,13 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
         # (docs.x.ai) is a FLAT $0.080/sec with no resolution and no mode tier,
         # so applying the 1.4x to the native SKU would over-bill it by 40% at
         # 720p while its rate-card row already carries the full price.
-        duration_raw = adapted_input.get("duration")
-        try:
-            duration = float(duration_raw) if duration_raw is not None else 5.0
-        except (TypeError, ValueError):
-            duration = 5.0
+        duration = _provider_reported_video_seconds(completed)
+        if duration is None:
+            duration_raw = adapted_input.get("duration")
+            try:
+                duration = float(duration_raw) if duration_raw is not None else 5.0
+            except (TypeError, ValueError):
+                duration = 5.0
         multiplier = max(1.0, duration)
         if (
             _video_resolution_is_tiered(model)

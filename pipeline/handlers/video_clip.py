@@ -516,7 +516,10 @@ class VideoClipHandler(BaseHandler):
                 elapsed_s=time.monotonic() - t0,
             )
 
-        multiplier, kind = _replicate_cost_shape(model, pred_input)
+        # Price the clip the provider actually returned, not the one requested:
+        # the completed prediction is the nearest thing to a per-job invoice
+        # this SKU offers, and a truncated clip bills short.
+        multiplier, kind = _replicate_cost_shape(model, pred_input, prediction)
         self._track_replicate_cost(
             model=model,
             prediction=prediction,
