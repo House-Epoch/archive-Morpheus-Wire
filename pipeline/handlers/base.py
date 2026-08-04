@@ -141,6 +141,22 @@ def _safe_response_json(response: httpx.Response) -> Any:
         return {"text": _tail_text(getattr(response, "text", ""))}
 
 
+def _video_resolution_is_tiered(model: str) -> bool:
+    """Whether this video SKU prices 720p above its seeded base rate.
+
+    True for the Replicate-proxied Grok Imagine rows, whose rate card seeds a
+    480p base. False for xAI's native video models, which publish one flat
+    per-second price across 480p / 720p / 1080p — their rate-card row already
+    IS the full price, so scaling it would over-bill.
+    """
+    lowered = (model or "").lower()
+    if lowered.startswith("xai/") or "/" in lowered:
+        # Provider-prefixed slug ⇒ routed through Replicate's SKU pricing.
+        return True
+    # Bare xAI model id (e.g. "grok-imagine-video-1.5") ⇒ native flat rate.
+    return False
+
+
 def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[float, str]:
     """Return (per_call_multiplier, request_kind) for cost tracking.
 
@@ -155,20 +171,26 @@ def _replicate_cost_shape(model: str, adapted_input: dict[str, Any]) -> tuple[fl
     lowered = (model or "").lower()
 
     if "video" in lowered or "r2v" in lowered:
-        # Grok Imagine video family bills per second: $0.05/sec at 480p
-        # (the seeded base rate), $0.07/sec at 720p. Duration comes in as
-        # seconds (R2V range 1–10 per the model card). Default to 5s when
-        # the caller didn't specify. The video clip handler
-        # (xai/grok-imagine-r2v) runs at 720p, so the per-second base is
-        # additionally scaled by 1.4 — keep in sync with the rate notes in
-        # 20260609230000_media_model_pricing.sql.
+        # Grok Imagine video bills per second. Duration comes in as seconds
+        # (R2V range 1–10 per the model card); default to 5s when the caller
+        # did not specify.
+        #
+        # Resolution tiering is a *Replicate* SKU property, not a property of
+        # the model: the Replicate rows seed a 480p base of $0.05/sec and 720p
+        # bills 1.4x ($0.07/sec). xAI's own card for the native video API
+        # (docs.x.ai) is a FLAT $0.080/sec with no resolution and no mode tier,
+        # so applying the 1.4x to the native SKU would over-bill it by 40% at
+        # 720p while its rate-card row already carries the full price.
         duration_raw = adapted_input.get("duration")
         try:
             duration = float(duration_raw) if duration_raw is not None else 5.0
         except (TypeError, ValueError):
             duration = 5.0
         multiplier = max(1.0, duration)
-        if str(adapted_input.get("resolution") or "").strip().lower() == "720p":
+        if (
+            _video_resolution_is_tiered(model)
+            and str(adapted_input.get("resolution") or "").strip().lower() == "720p"
+        ):
             multiplier *= 1.4
         return multiplier, "video"
 

@@ -168,9 +168,14 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     # Alias of quality — same $0.05 (see normalize_pricing_model).
     ("xai", "grok-imagine-image-pro"):        PricingRow("xai", "grok-imagine-image-pro",        per_call_usd=0.05, unit="image"),
     ("xai", "grok-imagine-image-quality"):    PricingRow("xai", "grok-imagine-image-quality",    per_call_usd=0.05, unit="image"),
-    # Native video SKUs (if called outside Replicate). 480p base; handlers
-    # scale 720p. Official: $0.05/s 480p, $0.07/s 720p (ratio 1.4).
+    # Native video SKUs (api.x.ai/v1/videos, called outside Replicate).
+    # docs.x.ai lists ONE flat per-second price per model, with no resolution
+    # tier (480p / 720p / 1080p all bill the same) and no mode tier
+    # (text-, image- and reference-to-video alike). These rows are therefore
+    # the FULL price, not a 480p base: handlers must not apply the Replicate
+    # rows' 1.4x 720p scaling to them (see handlers/base._video_resolution_is_tiered).
     ("xai", "grok-imagine-video"):            PricingRow("xai", "grok-imagine-video",            per_call_usd=0.05, unit="second"),
+    # docs.x.ai, verified 2026-08-04: "grok-imagine-video-1.5 | $0.080 / sec".
     ("xai", "grok-imagine-video-1.5"):        PricingRow("xai", "grok-imagine-video-1.5",        per_call_usd=0.08, unit="second"),
 
     # ── Replicate flat-rate generation ─────────────────────────────────────
@@ -182,7 +187,9 @@ FALLBACK_PRICING: dict[tuple[str, str], PricingRow] = {
     ("replicate", "google/nano-banana-pro"):   PricingRow("replicate", "google/nano-banana-pro",   per_call_usd=0.15,  unit="image"),
     ("replicate", "bytedance/seedream-4.5"):   PricingRow("replicate", "bytedance/seedream-4.5",   per_call_usd=0.04,  unit="image"),
     ("replicate", "xai/grok-imagine-video"):   PricingRow("replicate", "xai/grok-imagine-video",   per_call_usd=0.05,  unit="second"),
-    # 480p base $0.05/s; handlers scale 1.4x for 720p ($0.07/s).
+    # Replicate SKU pricing: 480p base $0.05/s; handlers scale 1.4x for 720p
+    # ($0.07/s). This tiering is Replicate's, not the model's — the native xAI
+    # rows above are flat.
     ("replicate", "xai/grok-imagine-r2v"):     PricingRow("replicate", "xai/grok-imagine-r2v",     per_call_usd=0.05,  unit="second"),
     ("replicate", "xai/grok-imagine-video-extension"): PricingRow("replicate", "xai/grok-imagine-video-extension", per_call_usd=0.05, unit="second"),
     ("replicate", "bytedance/seedance-2.0-fast"): PricingRow("replicate", "bytedance/seedance-2.0-fast", per_call_usd=0.022, unit="second"),
