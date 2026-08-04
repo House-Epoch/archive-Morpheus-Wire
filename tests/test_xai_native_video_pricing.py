@@ -96,3 +96,61 @@ def test_duration_still_drives_the_native_multiplier() -> None:
 def test_a_missing_duration_falls_back_without_a_resolution_scale() -> None:
     multiplier, _ = _replicate_cost_shape(NATIVE_MODEL, {"resolution": "720p"})
     assert multiplier == pytest.approx(5.0)
+
+# ---------------------------------------------------------------------------
+# Billable quantity: what the provider delivered, not what we asked for
+# ---------------------------------------------------------------------------
+
+
+def test_the_delivered_duration_wins_over_the_requested_one() -> None:
+    # xAI's own docs show a 10s request answered with "duration": 8. A
+    # per-second SKU bills the footage returned; pricing the request records
+    # the job dearer than it was charged.
+    multiplier, _ = _replicate_cost_shape(
+        NATIVE_MODEL, {"duration": 10, "resolution": "480p"}, {"video": {"duration": 8}}
+    )
+    assert multiplier == pytest.approx(8.0)
+
+
+def test_a_replicate_prediction_output_duration_is_honoured_too() -> None:
+    multiplier, _ = _replicate_cost_shape(
+        REPLICATE_MODEL,
+        {"duration": 10, "resolution": "480p"},
+        {"status": "succeeded", "output": {"duration": 6}},
+    )
+    assert multiplier == pytest.approx(6.0)
+
+
+def test_wall_clock_generation_time_is_never_billed_as_footage() -> None:
+    # Replicate's metrics.predict_time is how long the render took. Billing a
+    # 90-second render as 90 seconds of video would be catastrophic, so only
+    # unambiguous video-duration fields are read.
+    multiplier, _ = _replicate_cost_shape(
+        REPLICATE_MODEL,
+        {"duration": 5, "resolution": "480p"},
+        {"status": "succeeded", "metrics": {"predict_time": 90.0}},
+    )
+    assert multiplier == pytest.approx(5.0)
+
+
+def test_a_response_without_a_duration_falls_back_to_the_request() -> None:
+    multiplier, _ = _replicate_cost_shape(
+        NATIVE_MODEL, {"duration": 7, "resolution": "480p"}, {"status": "done"}
+    )
+    assert multiplier == pytest.approx(7.0)
+
+
+def test_a_nonsense_delivered_duration_is_ignored() -> None:
+    for bad in ({"video": {"duration": 0}}, {"video": {"duration": -3}}, {"video": {"duration": "n/a"}}):
+        multiplier, _ = _replicate_cost_shape(
+            NATIVE_MODEL, {"duration": 4, "resolution": "480p"}, bad
+        )
+        assert multiplier == pytest.approx(4.0)
+
+
+def test_the_delivered_duration_still_takes_the_replicate_720p_tier() -> None:
+    # Quantity comes from the response; the SKU's resolution tier still applies.
+    multiplier, _ = _replicate_cost_shape(
+        REPLICATE_MODEL, {"duration": 10, "resolution": "720p"}, {"video": {"duration": 8}}
+    )
+    assert multiplier == pytest.approx(8.0 * 1.4)
