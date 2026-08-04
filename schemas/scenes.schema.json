@@ -231,6 +231,10 @@
               "sound": {
                 "type": "string"
               },
+              "life": {
+                "type": "string",
+                "description": "Who else is in this space and what they are doing, and what the place is doing on its own: thirty guests and a quartet, a hawker and a child underfoot, steam off a grill. Empty is a real answer and should be stated rather than left blank."
+              },
               "tone": {
                 "type": "string"
               },

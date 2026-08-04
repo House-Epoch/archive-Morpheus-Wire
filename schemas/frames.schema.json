@@ -388,6 +388,10 @@
         "sound": {
           "type": "string"
         },
+        "life": {
+          "type": "string",
+          "description": "RESOLVED BY THE PIPELINE from the beat -> scene -> world cascade. Never authored on a frame."
+        },
         "season": {
           "type": "string"
         },
