@@ -25,7 +25,7 @@ export type BeatBudget = 'auto' | number;
 
 export type EntityType = 'cast' | 'cast_variant' | 'location' | 'prop';
 
-export type TabType = 'outline' | 'script' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video' | 'pages' | 'output';
+export type TabType = 'outline' | 'script' | 'cut' | 'cast' | 'locations' | 'props' | 'storyboard' | 'video' | 'pages' | 'output';
 
 /** A rendered comic page (graph-v5 PageNode) as the studio sees it. */
 export interface ComicPage {

@@ -146,6 +146,27 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   `weather`, `tone`, …) resolved down the world → scene → beat → frame cascade.
   The old free-prose `atmosphere` string is now the `life` channel; a
   translator that stringifies the object emits a dict repr into the prompt.
+  `pipeline/storyatom/translate._atmosphere_text` renders the object to the
+  prose slot `BeatNode.atmosphere` / `FrameNode.atmosphere` still hold, in a
+  fixed channel order because the graph content hash covers that text.
+- **How MW splits the plan across its three delegation stages**
+  (`pipeline/storyatom/adapter._SCOPE_STAGE_PHASES`, asserted against the
+  vendor's own `policy.SCOPES` by `tests/test_storyatom_scope_contract.py`):
+
+  | scope | stage 1 (atom outline) | stage 3 (post-reference) | stage 4 (post-script) |
+  | --- | --- | --- | --- |
+  | film / short-film | `world story enrich scenes` | `beats` | `frames` |
+  | comic | `world story enrich scenes` | `pages` | — |
+  | trailer | `world story enrich` | `cut` | `frames` |
+
+  A trailer's stage 1 stops after `enrich` because `cut` selects across the
+  whole graph and has nothing to segment beforehand; its stage-3 precondition
+  is therefore `graph/entities.json` rather than the scenes it never authors.
+  A comic has no stage 4 — re-running `frames` would overwrite the authored
+  issue with per-event shots — so `run_stage4` reports a no-op result.
+  Comic page geometry (`beat.layout.page`) is translated into `graph.pages`,
+  which `media_plan.comic_page_render_set` prefers over its mechanical scene
+  buckets.
 - Set `STORYATOM_SANDBOX_ROOT` to an **absolute path outside the submodule**
   so project sandboxes never pollute the vendored checkout.
 - Provide `XAI_API_KEY` (phases world/story/scenes/beats/cut/pages, plus the

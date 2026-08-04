@@ -55,6 +55,7 @@ from pipeline.graph.v5.models import (
     LocationSpatialSpec,
     NarrativeGraphV5,
     NarrativeNode,
+    PageNode,
     ProjectNode,
     PropNode,
     SceneNode,
@@ -198,6 +199,95 @@ def _str_map(value: Any) -> dict[str, str]:
     if not isinstance(value, dict):
         return {}
     return {str(key): str(item) for key, item in value.items() if item not in (None, "")}
+
+
+# Story Atom widened `atmosphere` from a prose string to an object of named
+# channels, resolved down the world -> scene -> beat -> frame cascade. The old
+# free-prose string is now the `life` channel, so `life` leads here to keep the
+# rendered text opening the way the pinned prose used to.
+#
+# Order is fixed rather than dict order so the same atmosphere always renders
+# the same string — the graph content hash is computed over this text.
+#
+# Beat overlays spell two channels differently (`light_state`, `mood_shift`)
+# because a beat states a *change*; they fold onto the same labels as the
+# resolved frame object rather than surfacing as separate clauses.
+_ATMOSPHERE_CHANNELS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("life", ("life",)),
+    ("mood", ("mood", "mood_shift")),
+    ("light", ("light", "light_state")),
+    ("weather", ("weather",)),
+    ("sound", ("sound",)),
+    ("palette", ("palette",)),
+    ("tone", ("tone",)),
+    ("register", ("register",)),
+    ("genre", ("genre",)),
+    ("season", ("season",)),
+    ("sensory motifs", ("sensory_motifs",)),
+    ("tension", ("tension",)),
+)
+
+# `time_of_day` is dropped because MW renders it in its own labeled slot
+# directly above the atmosphere line (frame_prompt._frame_slice_body), and
+# `inherited_from` is cascade bookkeeping — which layer supplied each channel —
+# not anything a prompt should carry.
+_ATMOSPHERE_SKIP: frozenset[str] = frozenset({"time_of_day", "inherited_from"})
+
+
+def _atmosphere_clause(value: Any) -> str:
+    """Flatten one atmosphere channel to prose, or "" when it says nothing."""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (list, tuple)):
+        parts = [str(item).strip() for item in value if str(item or "").strip()]
+        return ", ".join(parts)
+    if isinstance(value, dict):
+        # `tension` is {emotional, pace}; keep the sub-keys visible so "pace"
+        # is not mistaken for the emotional reading.
+        parts = [
+            f"{key} {str(item).strip()}"
+            for key, item in value.items()
+            if str(item or "").strip()
+        ]
+        return ", ".join(parts)
+    return str(value or "").strip()
+
+
+def _atmosphere_text(value: Any) -> str:
+    """Render Story Atom `atmosphere` as the prose slot MW's prompts expect.
+
+    Accepts both shapes: the pre-`e6a6cb2` prose string is returned as-is, so a
+    sandbox authored against the older pin still translates, and the current
+    channel object renders as ``life; mood: …; light: …`` in a fixed order.
+
+    The leading `life` clause carries no label — it is the whole of what the
+    old string meant, and labelling it would change every existing prompt.
+    """
+    if isinstance(value, str):
+        return value.strip()
+    if not isinstance(value, dict):
+        return str(value or "").strip()
+
+    clauses: list[str] = []
+    for label, keys in _ATMOSPHERE_CHANNELS:
+        for key in keys:
+            if key in _ATMOSPHERE_SKIP:
+                continue
+            text = _atmosphere_clause(value.get(key))
+            if text:
+                clauses.append(text if label == "life" else f"{label}: {text}")
+                break
+
+    # A channel the vendor adds after this pin still reaches the prompt rather
+    # than being silently dropped, labelled by its own key.
+    known = {key for _, keys in _ATMOSPHERE_CHANNELS for key in keys}
+    for key in sorted(value):
+        if key in known or key in _ATMOSPHERE_SKIP:
+            continue
+        text = _atmosphere_clause(value.get(key))
+        if text:
+            clauses.append(f"{key.replace('_', ' ')}: {text}")
+    return "; ".join(clauses)
 
 
 def _time_of_day(value: Any) -> str:
@@ -1217,6 +1307,7 @@ def translate_stage3(
     scene_order = {item.scene_id: item.ordinal for item in graph.scenes}
     beats: list[BeatNode] = []
     frames: list[FrameNode] = []
+    page_records: list[PageNode] = []
 
     for raw_scene_id in sorted(by_scene, key=lambda key: scene_order.get(_safe_id(key, "scene_"), 10**6)):
         scene_id = _safe_id(raw_scene_id, "scene_")
@@ -1480,12 +1571,13 @@ def translate_stage3(
                     cfd_sub = cfd.get("sub_location") if isinstance(cfd.get("sub_location"), dict) else {}
                     if cfd_sub.get("id"):
                         frame_sublocation_id = _safe_id(cfd_sub.get("id"), "subloc_")
-                    # Atmosphere is beat-authored living-world prose; frames
-                    # inherit it when the shot omits its own (same rule as SA
-                    # map_frame_from_parents / time_of_day).
-                    frame_atmosphere = str(
+                    # Story Atom resolves the world -> scene -> beat cascade
+                    # onto the frame, so a shot's own atmosphere is already the
+                    # full register; the beat overlay is the fallback for a
+                    # sandbox authored before frames carried one.
+                    frame_atmosphere = _atmosphere_text(
                         shot.get("atmosphere") or item.get("atmosphere") or ""
-                    ).strip()
+                    )
                     beat_frames.append(
                         FrameNode(
                             frame_id=frame_id,
@@ -1512,6 +1604,27 @@ def translate_stage3(
                     )
             frames.extend(beat_frames)
 
+            # A comic's `pages` phase authors the whole issue at once and
+            # projects each page onto one beat, carrying the page geometry in
+            # `layout`. Panel count, panel size and the page turn are one
+            # decision made with every page in view, which is exactly what the
+            # mechanical scene-bucket fallback in media_plan._comic_pages
+            # cannot reproduce — so keep the authored numbering when it is
+            # there. Scopes that never run `pages` carry no `layout` and leave
+            # graph.pages empty, as before.
+            layout = item.get("layout") if isinstance(item.get("layout"), dict) else {}
+            page_number = layout.get("page")
+            if isinstance(page_number, int) and page_number >= 1:
+                page_records.append(
+                    PageNode(
+                        page_id=f"page_{page_number:03d}",
+                        scene_id=scene_id,
+                        number=page_number,
+                        beat_ids=[beat_id],
+                        frame_ids=[frame.frame_id for frame in beat_frames],
+                    )
+                )
+
             beats.append(
                 BeatNode(
                     beat_id=beat_id,
@@ -1520,7 +1633,7 @@ def translate_stage3(
                     location_id=location_id,
                     sublocation_id=sublocation_id,
                     time_of_day=_time_of_day(item.get("time_of_day")),  # type: ignore[arg-type]
-                    atmosphere=str(item.get("atmosphere") or "").strip(),
+                    atmosphere=_atmosphere_text(item.get("atmosphere") or ""),
                     initial_action=descriptions[0] if descriptions else "",
                     resolving_action=descriptions[-1] if descriptions else "",
                     dialogue_ids=beat_dialogue,
@@ -1581,7 +1694,7 @@ def translate_stage3(
             "frames": frames,
             "dialogue": dialogue,
             "video_clips": [],
-            "pages": [],
+            "pages": sorted(page_records, key=lambda page: page.number),
             "dirty": [],
         }
     )

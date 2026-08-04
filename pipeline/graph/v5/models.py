@@ -444,9 +444,11 @@ class BeatNode(_Strict):
     location_id: str = ""
     sublocation_id: str = ""
     time_of_day: Literal["dawn", "day", "dusk", "night"] = "day"
-    # Living-environment prose authored once on the beat (NPCs, traffic, birds,
-    # ambient world life). Frames inherit this for still prompts when they do
-    # not carry their own atmosphere string.
+    # The beat's register, rendered to prose by
+    # pipeline.storyatom.translate._atmosphere_text. Story Atom authors this as
+    # an overlay of named channels (life, mood, light, weather, sound) on the
+    # scene register; `life` is the living-world detail this field used to hold
+    # on its own. Frames inherit it when they carry no resolved register.
     atmosphere: str = ""
     initial_action: str = ""
     resolving_action: str = ""
@@ -565,8 +567,11 @@ class FrameNode(_Strict):
     cast_blocking: list[FrameCastBlocking] = Field(default_factory=list)
     prop_blocking: list[FramePropBlocking] = Field(default_factory=list)
     time_of_day_note: str = ""
-    # Living-environment prose for the still (usually inherited from the parent
-    # beat). Included in the Replicate frame prompt slice next to time of day.
+    # The shot's register, rendered to prose by
+    # pipeline.storyatom.translate._atmosphere_text. Story Atom resolves the
+    # world -> scene -> beat cascade onto the frame, so this is the full
+    # register rather than an overlay. Included in the Replicate frame prompt
+    # slice next to time of day.
     atmosphere: str = ""
     annotations: list[FrameAnnotation] = Field(default_factory=list)
     selected_location_view_ids: list[str] = Field(default_factory=list, max_length=4)
