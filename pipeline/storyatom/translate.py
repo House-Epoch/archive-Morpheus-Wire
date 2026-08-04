@@ -1348,7 +1348,30 @@ def translate_stage3(
     dialogue_spans = [(dialogue_id, span) for dialogue_id, span, _ in _dialogue_ranges(story)]
     extra_dialogue: list[DialogueLine] = []
 
-    scene_order = {item.scene_id: item.ordinal for item in graph.scenes}
+    # A trailer's containers are authored HERE, not at stage 1. Its `cut` phase
+    # selects across the finished world rather than segmenting a story in
+    # sequence, so it writes graph/scenes.json beside beats.json and stage 1
+    # stops after `enrich` with no scenes at all.
+    #
+    # Stage 3 has always assumed the scenes already existed on the graph. The
+    # scene_order guard below therefore dropped every beat the cut had just
+    # authored, the graph never gained the cut's scenes either, and the trailer
+    # arrived at its script gate with zero beats: "beats_compiled is still false
+    # after script_generation -- no beat carries a compiled act", live
+    # 2026-08-04. Adopt the sandbox's scenes when the graph carries none.
+    scenes: list[SceneNode] = list(graph.scenes)
+    if not scenes:
+        scenes = _scene_nodes(
+            load_scenes(sandbox),
+            story,
+            list(graph.events),
+            cast_ids=cast_ids,
+            location_ids=location_ids,
+            prop_ids=prop_ids,
+            dialogue_ids=dialogue_ids,
+            narrative_ids={item.narrative_id for item in graph.story.narratives},
+        )
+    scene_order = {item.scene_id: item.ordinal for item in scenes}
     beats: list[BeatNode] = []
     frames: list[FrameNode] = []
     page_records: list[PageNode] = []
@@ -1357,7 +1380,7 @@ def translate_stage3(
         scene_id = _safe_id(raw_scene_id, "scene_")
         if scene_id not in scene_order:
             continue
-        scene = next(item for item in graph.scenes if item.scene_id == scene_id)
+        scene = next(item for item in scenes if item.scene_id == scene_id)
         doc = by_scene.get(raw_scene_id) or {}
         raw_beats = [item for item in doc.get("beats") or [] if isinstance(item, dict)]
         ordered = sorted(
@@ -1743,6 +1766,9 @@ def translate_stage3(
             "locations": locations,
             "sublocations": list(graph.sublocations) + extra_subs,
             "spatial_world": spatial_world,
+            # Identical to graph.scenes for every scope that segments at stage 1;
+            # for a trailer this is where the cut's containers land.
+            "scenes": scenes,
             "beats": beats,
             "frames": frames,
             "dialogue": dialogue,
