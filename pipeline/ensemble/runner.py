@@ -107,7 +107,9 @@ from pipeline.project_runtime_config import (
 from pipeline.storyatom.adapter import (
     StoryAtomEngine,
     StoryAtomError,
+    StoryAtomRunResult,
     SubprocessStoryAtomEngine,
+    installed_story_atom_ref,
     package_wiki,
     run_stage1,
     run_stage3,
@@ -160,6 +162,26 @@ from pipeline.llm.xai_client import StructuredOutputValidationError
 
 
 logger = logging.getLogger(__name__)
+
+
+def _vendor_context(result: StoryAtomRunResult) -> str:
+    """Vendor provenance to prefix a Story Atom stage failure with.
+
+    A wire/vendor version mismatch is otherwise invisible in the failure: the
+    wire sends a phase name, the vendor's argparse rejects it with exit 2, and
+    the operator sees a truncated `usage:` string with nothing saying which
+    Story Atom produced it. Naming the installed commit -- and calling out the
+    argparse signature explicitly -- turns that into a one-line diagnosis.
+    """
+    ref = installed_story_atom_ref() or "unknown"
+    prefix = f"story_atom ref {ref}; "
+    if result.returncode == 2 and "usage:" in (result.stderr_tail or ""):
+        prefix += (
+            "the vendor rejected the arguments the wire sent, which means this "
+            "image's Story Atom does not know these phases -- check the pin "
+            "against Dockerfile STORY_ATOM_REF; "
+        )
+    return prefix
 
 
 class StructuredClient(Protocol):
@@ -951,6 +973,7 @@ class EnsemblePipeline:
                 "story-atom stage 1 (atom_outline) failed "
                 f"with returncode {result.returncode} "
                 f"(phases: {', '.join(result.phases) or 'intake'}); "
+                f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
         translated = translate_stage1(
@@ -984,6 +1007,7 @@ class EnsemblePipeline:
             raise StoryAtomError(
                 "story-atom stage 3 failed with returncode "
                 f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
+                f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
         translated = translate_stage3(result.sandbox_dir, graph)
@@ -1023,6 +1047,7 @@ class EnsemblePipeline:
             raise StoryAtomError(
                 "story-atom stage 4 failed with returncode "
                 f"{result.returncode} (phases: {', '.join(result.phases) or 'run'}); "
+                f"{_vendor_context(result)}"
                 f"stderr tail: {result.stderr_tail.strip() or '(empty)'}"
             )
         translated = translate_stage4(result.sandbox_dir, graph)

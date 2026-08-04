@@ -26,11 +26,24 @@ class GatewayHealthDependencies:
 
 
 def version_payload(deps: GatewayHealthDependencies) -> dict[str, str]:
+    # storyAtomRef is the vendored Story Atom commit this image actually
+    # carries, which is NOT implied by the app commit: the image restores the
+    # vendor separately (scripts/restore_story_atom.sh). When the two drift the
+    # wire sends phase names the vendor has never heard of and stage 3 dies on
+    # an argparse usage string -- unreadable from outside unless the ref is
+    # published here.
+    try:
+        from pipeline.storyatom.adapter import installed_story_atom_ref
+
+        story_atom_ref = installed_story_atom_ref() or "unknown"
+    except Exception:  # noqa: BLE001 - /version must never fail
+        story_atom_ref = "unknown"
     return {
         "commit": deps.version_commit,
         "builtAt": deps.version_built_at,
         "service": "morpheuswire-gateway",
         "apiVersion": deps.api_version,
+        "storyAtomRef": story_atom_ref,
     }
 
 

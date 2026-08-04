@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -38,6 +39,12 @@ def test_gateway_health_and_version_routes() -> None:
     health = client.get("/health").json()
     ready = client.get("/ready")
 
+    # storyAtomRef is read from the tree, not from the injected deps: the image
+    # restores the vendor separately from the app checkout, so the app commit
+    # does not imply the Story Atom commit and drift between them is invisible
+    # from outside unless /version publishes it.
+    story_atom_ref = version.pop("storyAtomRef")
+    assert re.fullmatch(r"[0-9a-f]{40}|unknown", story_atom_ref), story_atom_ref
     assert version == {
         "commit": "abc123",
         "builtAt": "deploy-1",
