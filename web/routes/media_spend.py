@@ -10,7 +10,11 @@ from typing import Any, Literal
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from pipeline.ensemble.media_plan import comic_render_scope_active, video_render_scope_active
+from pipeline.ensemble.media_plan import (
+    comic_render_scope_active,
+    frame_render_scope_active,
+    video_render_scope_active,
+)
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     authorization_database_row,
@@ -175,6 +179,17 @@ def create_media_spend_router(deps: MediaSpendRouteDependencies) -> APIRouter:
             if stage == "pages" and not comic_render_scope_active(graph, project_dir):
                 # Symmetric skip: page renders only exist for comic scopes. An
                 # ACTIVE comic scope with no pageable content still 409s below.
+                return {"plan": None, "spendRequired": False}
+            if stage == "frames" and not frame_render_scope_active(graph, project_dir):
+                # Third symmetric skip, and the one that was missing. A comic
+                # draws each page whole from its authored panel prose, so it
+                # renders no frames and `_expected` returns () for the stage --
+                # which build_spend_plan turns into "frames plan has no payable
+                # items" and this route into a 409. The Studio surfaces that as
+                # a failed Accept, so a comic could never leave Script Approval
+                # no matter how many times it was clicked (live 2026-08-04).
+                # An ACTIVE frame-rendering scope with nothing to price still
+                # 409s below, exactly as the two skips above intend.
                 return {"plan": None, "spendRequired": False}
             only: tuple[str, ...] | None = None
             if dirty_only:
