@@ -16,38 +16,21 @@ import { BookOpen, BookText, Clapperboard, Film } from 'lucide-react';
 
 import type { ProjectScope } from '../types';
 
+// The card carries the scope name and nothing else. The blurbs that used to
+// sit under each name described pipeline internals — panel batching, beat
+// slots — which went stale the moment the pipelines changed, and none of it
+// helped anyone pick.
 export interface ProjectScopeOption {
   id: ProjectScope;
   name: string;
-  description: string;
   icon: React.ElementType;
 }
 
 export const PROJECT_SCOPE_OPTIONS: ProjectScopeOption[] = [
-  {
-    id: 'film',
-    name: 'Film',
-    description: 'Spatial previs, final frames, motion, and an assembled film.',
-    icon: Film,
-  },
-  {
-    id: 'short_story',
-    name: 'Short Story',
-    description: 'A concise short-film story with a tighter scene and beat plan.',
-    icon: BookText,
-  },
-  {
-    id: 'comic',
-    name: 'Comic',
-    description: 'A whole issue authored as pages, drawn at print proportions, with a PDF and PNG export.',
-    icon: BookOpen,
-  },
-  {
-    id: 'trailer',
-    name: 'Trailer',
-    description: 'A cut: the strongest images selected from the story and ordered for impact, not chronology.',
-    icon: Clapperboard,
-  },
+  { id: 'film', name: 'Film', icon: Film },
+  { id: 'short_story', name: 'Short Story', icon: BookText },
+  { id: 'comic', name: 'Comic', icon: BookOpen },
+  { id: 'trailer', name: 'Trailer', icon: Clapperboard },
 ];
 
 /** Every scope the selector offers, for coverage checks. */

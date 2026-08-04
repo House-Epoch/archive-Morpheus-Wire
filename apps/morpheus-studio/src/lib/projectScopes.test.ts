@@ -21,10 +21,9 @@ describe('PROJECT_SCOPE_OPTIONS', () => {
     expect(SELECTABLE_PROJECT_SCOPES).toContain('comic');
   });
 
-  it('gives every option a name and a description', () => {
+  it('gives every option a name and an icon — the card carries nothing else', () => {
     for (const option of PROJECT_SCOPE_OPTIONS) {
       expect(option.name.trim()).not.toBe('');
-      expect(option.description.trim()).not.toBe('');
       expect(option.icon).toBeTruthy();
     }
   });

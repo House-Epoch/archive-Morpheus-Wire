@@ -810,7 +810,6 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
                       <span className="scope-card-icon"><Icon size={17} /></span>
                       <span className="scope-card-copy">
                         <strong>{scope.name}</strong>
-                        <small>{scope.description}</small>
                       </span>
                     </button>
                   );
