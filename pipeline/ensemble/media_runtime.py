@@ -1417,7 +1417,7 @@ class EnsembleMediaRuntime:
             lines.append(
                 "Identity pass only: no authored wardrobe state, costume variant, "
                 "injury, dirt, wetness, blood, carried prop, held object, or scene action. "
-                "Single subject, head-to-toe, front three-quarter view, soft even lighting. "
+                "Single subject, head-to-toe, front three-quarter view, even lighting. "
                 "Must read clearly at small sizes."
             )
             return "\n".join(lines)
@@ -1451,7 +1451,8 @@ class EnsembleMediaRuntime:
             lines.append(
                 "No costume wardrobe beyond safe neutral undergarments. "
                 "Show age-appropriate stature, face, and hair for this period only. "
-                "Neutral pose, full body, front three-quarter view, plain background."
+                "Neutral pose, full body, front three-quarter view, even lighting, "
+                "plain background."
             )
             return "\n".join(lines)
 
@@ -1484,7 +1485,7 @@ class EnsembleMediaRuntime:
             if trigger:
                 lines.append(f"State trigger: {trigger}.")
         lines.append(
-            "Neutral pose, full body, front three-quarter view, flat even lighting, "
+            "Neutral pose, full body, front three-quarter view, even lighting, "
             "plain neutral background. Must read clearly at small sizes."
         )
         return "\n".join(lines)
