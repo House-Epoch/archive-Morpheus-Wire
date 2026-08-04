@@ -2284,12 +2284,14 @@ def _hoist_world_entity_lists(doc: dict[str, Any]) -> dict[str, Any]:
         "cast": [...],
         "locations": [...],
         "props": [...],
-        "factions": [...]
+        "factions": [...],
+        "cultures": [...]
       }
 
-    Models often nest cast/locations/props/factions *inside* ``world``. If top-level
-    lists are empty/missing, hoist nested lists so enrich + coalesce + wiki do not
-    drop every entity (dashboard Cast/Props/Locations → 0).
+    Models often nest cast/locations/props/factions/cultures *inside* ``world``. If
+    top-level lists are empty/missing, hoist nested lists so enrich + coalesce +
+    wiki do not drop every entity (dashboard Cast/Props/Locations → 0) — and, for
+    cultures, so every character is not dressed from era prose alone.
     """
     out = dict(doc)
     inner = out.get("world")
@@ -2300,7 +2302,7 @@ def _hoist_world_entity_lists(doc: dict[str, Any]) -> dict[str, Any]:
         inner = dict(inner)
         out["world"] = inner
 
-    for key in ("cast", "locations", "props", "factions"):
+    for key in ("cast", "locations", "props", "factions", "cultures"):
         top = _as_entity_list(out.get(key))
         nested = _as_entity_list(inner.get(key))
         if top:
@@ -2371,6 +2373,14 @@ def normalize_world_doc(world_doc: dict[str, Any]) -> dict[str, Any]:
     # Ensure props/factions are always lists of objects (already hoisted)
     doc["props"] = _as_entity_list(doc.get("props"))
     doc["factions"] = _as_entity_list(doc.get("factions"))
+    # Cultures carry the dress idiom every wardrobe is cut in, so they are
+    # canonicalized here rather than read raw downstream: ids get their `cul_`
+    # prefix, an outfit written without a register becomes everyday wear, and a
+    # culture that is only a name is dropped instead of reaching the cast agent
+    # as an instruction to dress somebody in nothing in particular.
+    from storyatom.graph.culture import normalize_cultures
+
+    doc["cultures"] = normalize_cultures(doc.get("cultures"))
     return doc
 
 

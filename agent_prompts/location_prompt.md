@@ -19,6 +19,25 @@ Describe the place as neutrally as possible as a **base state**:
 - Permanent fixtures, architecture, materials, typical light, lasting geography only
 - Aim for established, well thought-out set design that complements the world's era and advancements
 
+## Culture is an input, and it supplies what this place is made of
+
+When your context carries a **`## CULTURE`** block, it is **supplied input** — phase 1 authored it,
+you spend it. It names the people who built and keep this place, and their materials, craft, motifs
+and palette are the vocabulary these views are written in.
+
+Use it the way you use the era: a view that could belong to any world has not used it. Take
+`aesthetic.materials`, `craft`, `motifs`, `ornament`, `palette` and `architecture` and put them into
+the fixtures — what the walls are made of and how they are joined, what the fastenings and tools
+are, what is carved or woven or painted into the surfaces, what colours the made things are. Name a
+fixture, material or ornament by that culture's own name rather than the nearest lookalike from a
+neighbouring one.
+
+Culture is **lasting**, so it belongs in a neutral base state exactly as the architecture does —
+this is what the place is built and ornamented from, not what is happening in it today. Weather,
+light state, mood and story events are still forbidden here; those are atmosphere and overlay at
+frame time. **Dress is not yours** — the culture's `dress` registers belong to the cast phase; take
+its materials and craft, not its clothing.
+
 ## Zone boolean (binding)
 - Interior / exterior **yes** → that zone is applicable; every sub_location in it must have:
   - `northwest_view`, `north_view`, `northeast_view`, `southeast_view`, `south_view`, `southwest_view` — multi-sentence **visual objective description**

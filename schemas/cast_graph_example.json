@@ -15,7 +15,9 @@
               "bottoms": "dark jeans",
               "footware": "scuffed waterproof boots"
             },
-            "faction_attire": false
+            "faction_attire": false,
+            "culture_id": "cul_harbor",
+            "culture_register": "labor"
           },
           "physiological": {
             "hair": { "style": "tucked behind ears", "length": "shoulder" },
@@ -44,7 +46,9 @@
               "bottoms": "black leggings",
               "footware": "wool socks"
             },
-            "faction_attire": false
+            "faction_attire": false,
+            "culture_id": "cul_harbor",
+            "culture_register": "everyday"
           },
           "physiological": {
             "hair": { "style": "loose", "length": "shoulder" },

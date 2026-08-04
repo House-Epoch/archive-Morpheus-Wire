@@ -20,6 +20,21 @@ Each state must include:
 - `operation` — how it is used / manipulated / behaves in this state
 - `function` — narrative or practical purpose in this state (what it does for the story/world)
 
+## Culture is an input, and it supplies what this object is made of
+
+When your context carries a **`## CULTURE`** block, it is **supplied input** — phase 1 authored it,
+you spend it. A made object carries the marks of whoever made it, so its `appearance` is written in
+that culture's vocabulary: the material it is worked from, how it is joined and fastened, the motif
+cut or inlaid or painted into it, its colour range, and what it is called.
+
+An `appearance` that could belong to any world has not used the input. Name the object and its parts
+by that culture's own names rather than the nearest lookalike from a neighbouring one. `operation`
+follows from the same place — how a thing is held, opened and worked is a habit of the people who
+made it.
+
+**Dress is not yours** — the culture's `dress` registers belong to the cast phase. Take its
+materials, craft, motifs and ornament, not its clothing.
+
 ## Completeness
 - At least one state. Multiple states when source or staging needs appearance/operation changes.
 - Never use "unknown", "n/a", "none", or empty required strings.

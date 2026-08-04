@@ -102,6 +102,10 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
     locations = [dict(loc) for loc in (world.get("locations") or [])]
     props = [dict(p) for p in (world.get("props") or [])]
     factions = [dict(f) if isinstance(f, dict) else f for f in (world.get("factions") or [])]
+    # The dress idiom every wardrobe in the graph was cut from. It ships with the
+    # package for the same reason the atmosphere register does: without it the
+    # finished graph cannot say where its clothes came from.
+    cultures = [dict(c) for c in (world.get("cultures") or []) if isinstance(c, dict)]
     if not cast and not locations and not props:
         remarks.append(
             {
@@ -316,6 +320,7 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
             "species": (world.get("world") or {}).get("species") or {},
             "locations": locations,
             "factions": factions,
+            "cultures": cultures,
             "cast": cast,
             "props": props,
             "assumptions": world.get("assumptions") or [],
@@ -369,6 +374,7 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
             "locations": len(locations),
             "props": len(props),
             "factions": len(factions),
+            "cultures": len(cultures),
             "scenes": len(nested_scenes),
             "beats": total_beats,
             "events": total_events,

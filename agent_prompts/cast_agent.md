@@ -54,6 +54,9 @@ draw — a child and an adult do not share a build, a face or a voice — and ea
 - wardrobe
   - custom: headware, top, bottoms, footware
   - faction_attire: boolean (true when wearing faction uniform/mandate attire)
+  - culture_id: `cul_*` — whose idiom these clothes are cut in
+  - culture_register: which of that culture's dress registers this moment calls for
+    (`everyday` | `labor` | `formal` | `ceremonial`)
 - physiological
   - hair: style, length
   - stature: height, build
@@ -120,6 +123,90 @@ part belongs in `physiological` or `genotype` and must come out.
 The slot names the garment. `headware` is a hat or a pin or a bare head, and stops there; the hair
 under it is `physiological.hair` and saying it twice is how the two end up disagreeing.
 
+## Culture is an INPUT to this call, and it dictates how you describe the clothing
+
+Your context carries a **`## CULTURE`** block whenever this character belongs to one. **It is
+supplied input, exactly like DIRECT TARGET and the source excerpt — not a suggestion, not
+background colour, and not something you decide.** Phase 1 authored it; you consume it. Read it
+before you write a single wardrobe slot.
+
+### Why it is here
+
+You are the only phase that writes what anybody wears. Everything downstream — beats, frames,
+panels, the finished piece — reads these four slot strings and nothing else. So the world's look
+exists **only to the extent that it is in the strings you write here.** If you dress this character
+out of generic period vocabulary while the culture block sits unread in your context, the piece has
+no visual culture at all, and nothing later can put one back.
+
+Two specific failures this input exists to prevent, both of which have happened:
+
+- **The unrelated-village problem.** Each character is enriched by a separate call. Without a shared
+  idiom, three people from one village come back in three unrelated looks — a wool coat, a silk
+  wrap, a leather jerkin — because each call reached for era prose on its own. They are supposed to
+  look like they are from the same place. The culture block is what makes parallel calls agree.
+- **The lookalike substitution.** Reaching for the nearest familiar garment — writing "kimono" for a
+  robe that is not one, "sari" for a wrap that is not one, "tunic" for anything unfamiliar — puts a
+  different people's clothes on this character. It reads as harmless and it is not: it is the single
+  most common way a specific world turns generic on the page.
+
+### How the input dictates the description
+
+Every wardrobe slot you write is **two things joined**: the culture supplies the garment, the
+moment supplies its condition. Nothing in a slot should come from anywhere else.
+
+| Comes from the CULTURE block | Comes from this state's `cause` |
+|------------------------------|----------------------------------|
+| what the garment *is*, and its own name | how it is worn right now — open, pinned back, hastily tied |
+| material and weave (`aesthetic.materials`) | its condition — soaked, scorched, mended, new, borrowed |
+| cut and line (`aesthetic.silhouette`, the register) | what the moment added or took away — a hood up, boots off |
+| closure and fastening | how long it has been on |
+| ornament, motif, embroidery (`aesthetic.motifs`, `ornament`) | |
+| colour range (`aesthetic.palette`) | |
+| what a marker on it *says* (`codes`) | |
+
+So the procedure per state is:
+
+1. **Pick the register** the moment calls for — `everyday`, `labor`, `formal`, `ceremonial` — from
+   the `cause` you already wrote. A day's work is `labor`; a summons to the hall is `formal`.
+2. **Cut the garment from that register.** The register is a rule, not an outfit: "undyed linen,
+   wrapped and pinned at the left shoulder, hem to mid-calf" is the rule. Your slot is *this person,
+   in this moment, inside that rule* — their pin, their wear, the hem soaked to the knee from the
+   crossing.
+3. **Spend the culture's specific vocabulary.** Its materials, motifs, fastenings and palette are
+   what make the slot concrete. A garment described without them is a placeholder wearing the right
+   shape.
+4. **Record the idiom**: `wardrobe.culture_id` and `wardrobe.culture_register`.
+
+Worked, from one culture (`waxed canvas and boiled wool; knotwork at cuff and hem; oiled brown and
+rope grey; a patch set square and shown, never hidden`):
+
+> ✗ `"top": "a heavy raincoat, worn open"`
+> — could be any world, any century. The culture block was in context and none of it landed.
+> ✓ `"top": "full oilskin coat buckled at the throat, cuffs whipped with cord in the family's
+> knotwork, one square patch shown at the shoulder — buckles undone and hanging open"`
+> — material, closure, motif and palette are the culture's; open and undone are the moment's.
+
+The same character at a different moment changes only the right-hand column: `"the same oilskin,
+buckled to the throat, hood drawn, salt-stiff across the shoulders"`. **The idiom holds while the
+condition moves.** That is how a character stays recognisably of somewhere across the whole piece.
+
+### Rules
+
+- **Name the garment by that culture's own name for it.** If the block names a garment, use that
+  word. Where it does not, describe by material and cut rather than borrowing an outside label.
+- **A character may wear another culture's dress** — a disguise, an exile, a marriage, a gift, a
+  uniform issued by somebody else's army. That is a real story move and the field is how you say it:
+  set `culture_id` to the culture actually being worn, and let the `cause` say why. What is never
+  right is dressing them in no idiom at all.
+- **Faction and culture stack rather than compete.** A guard wearing the mandate still wears it cut
+  by their own culture's hands: `faction_attire: true` says the uniform is on today, `culture_id`
+  says whose idiom it is made in.
+- **`taboos` and `codes` are binding too.** Do not dress a character in what their culture never
+  wears without a cause that explains it, and do not spend a marker casually — if a turned-out
+  collar lining means mourning, it means mourning in every state you write it into.
+- **When no CULTURE block is supplied**, dress from era and world prose as before — but do not
+  invent a culture node or a `culture_id`; phase 1 owns that.
+
 ## Wardrobe absence language
 - If a character wears no hat, write `"headware": "bare head"` or `"no headwear"` — never the bare
   word `"none"`, and nothing about the hair that head carries.
@@ -130,6 +217,7 @@ under it is `physiological.hair` and saying it twice is how the two end up disag
 - Every state needs both **id** and **name** (name is the human label; id is the machine key).
 - Every state must fully fill wardrobe custom + physiological hair/stature/facial/voice.
 - Wardrobe slots name the garment only. Hair, skin, figure and features live in `physiological` and `genotype`; repeating them in wardrobe is checked and reported.
+- Every state whose context carried a CULTURE block names the idiom it is dressed in (`culture_id` + `culture_register`). A `culture_id` no declared culture matches is checked and reported.
 - Every state must carry a **cause** naming the story moment that produces it.
 - No two states on one age may describe the same wardrobe. If the clothes are the same, it is the same state.
 - Facial and voice fields are all concrete prose, not stubs.
@@ -147,7 +235,9 @@ OUTPUT JSON shape:
       "cause": "the story moment that makes this appearance different, and what it changes",
       "wardrobe": {
         "custom": {"headware": "", "top": "", "bottoms": "", "footware": ""},
-        "faction_attire": false
+        "faction_attire": false,
+        "culture_id": "cul_* (when a CULTURE block was supplied)",
+        "culture_register": "everyday|labor|formal|ceremonial"
       },
       "physiological": {
         "hair": {"style": "", "length": ""},

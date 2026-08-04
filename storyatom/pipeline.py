@@ -68,6 +68,9 @@ class PipelineOrchestrator:
         self._world_atmosphere: dict[str, Any] = {}
         # Separate flag: an empty atmosphere is a valid answer, not "unloaded".
         self._world_atmosphere_loaded = False
+        # The dress idiom every wardrobe is cut in. None means "not yet read";
+        # an empty list is a world that declared no cultures.
+        self._world_cultures: list[dict[str, Any]] | None = None
         self._references: dict[str, list[dict[str, Any]]] | None = None
 
     def _status(self) -> dict[str, Any]:
@@ -113,6 +116,30 @@ class PipelineOrchestrator:
                 self._world_atmosphere = {}
             self._world_atmosphere_loaded = True
         return self._world_atmosphere
+
+    def _cultures(self) -> list[dict[str, Any]]:
+        """The world's cultures, cached like the atmosphere register.
+
+        Wardrobe is cut from these, so a partial phase plan that starts at enrich
+        has to be able to load them from disk rather than dressing everybody from
+        era prose alone.
+        """
+        if self._world_cultures is None:
+            from storyatom.graph.culture import world_cultures
+
+            try:
+                world = self.project.read_json(P.GRAPH_WORLD) if self.project.exists(P.GRAPH_WORLD) else {}
+                self._world_cultures = world_cultures(world)
+            except Exception:
+                log.warning("Could not load world cultures from %s", P.GRAPH_WORLD, exc_info=True)
+                self._world_cultures = []
+        return self._world_cultures
+
+    def _culture_block(self, node: dict[str, Any] | None, *, dresses: bool = True) -> str:
+        """The cultures this entity belongs to, as a prompt block."""
+        from storyatom.graph.culture import culture_prompt_block, cultures_for
+
+        return culture_prompt_block(cultures_for(self._cultures(), node), dresses=dresses)
 
     def _reference_index(self) -> dict[str, list[dict[str, Any]]]:
         """Entity id → the reference images that depict it.
@@ -257,6 +284,7 @@ class PipelineOrchestrator:
         location_ids: list[str] | None = None,
         prop_ids: list[str] | None = None,
         faction_ids: list[str] | None = None,
+        culture_ids: list[str] | None = None,
         enrichments: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         wanted = {
@@ -264,6 +292,7 @@ class PipelineOrchestrator:
             "locations": set(location_ids or []),
             "props": set(prop_ids or []),
             "factions": set(faction_ids or []),
+            "cultures": set(culture_ids or []),
         }
         sliced = {
             key: [node for node in (world.get(key) or []) if node.get("id") in ids]
@@ -515,6 +544,16 @@ class PipelineOrchestrator:
                     if images
                     else ""
                 )
+                + "\n\n"
+                + self.agents.read_prompt("culture_contract.md")
+                + "\n\nCULTURES (mandatory when people wear anything): emit a top-level `cultures` "
+                "array — siblings of `world`, exactly like cast and factions. One entry per people "
+                "whose look the piece will show, each with `dress` filled in the same four slots "
+                "the wardrobe phase fills (headware/top/bottoms/footware) for the registers the "
+                "story visits: everyday, labor, formal, ceremonial. Edge every cast member to "
+                "theirs with `culture_ids` (or `members` on the culture). This is the only phase "
+                "that declares them; Phase 3 dresses each character in the idiom you write here "
+                "and can invent nothing to replace it. A world with one culture still declares it."
                 + "\n\nATMOSPHERE BASELINE (mandatory): fill world.atmosphere with genre, tone, "
                 "register, palette, light_signature, sound_signature, weather_baseline, season, "
                 "and sensory_motifs. This is the register the whole piece is shot in and every "
@@ -542,6 +581,26 @@ class PipelineOrchestrator:
         data = self._harvest_excerpts(data)
         self._world_atmosphere = world_atmosphere(data)
         self._world_atmosphere_loaded = True
+
+        # Culture is the dress idiom the whole back half of the pipeline cuts
+        # from, and this is the only phase that can author it. A culture with no
+        # dress, or a character in no culture, is a wardrobe that will be written
+        # from era prose alone — report it here where it is still fixable.
+        from storyatom.graph.culture import culture_flags, culture_summary, world_cultures
+
+        self._world_cultures = world_cultures(data)
+        if self._world_cultures or data.get("cast"):
+            summary = culture_summary(self._world_cultures, data.get("cast"))
+            log.info(
+                "WORLD cultures=%s dressed=%s worn=%s cast_placed=%s/%s",
+                summary["cultures"],
+                summary["dressed"],
+                summary["worn"],
+                summary["cast_placed"],
+                summary["cast"],
+            )
+        for flag in culture_flags(self._world_cultures, data.get("cast")):
+            log.info("WORLD %s: %s — %s", flag["code"], flag["path"], flag["message"])
 
         # A supplied image becomes a node here and travels as graph data from
         # now on, resolved per entity, so no later call needs to carry pixels.
@@ -651,6 +710,11 @@ class PipelineOrchestrator:
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=[x for x in relation_ids if x.startswith('cast_')], location_ids=[x for x in relation_ids if x.startswith('loc_')], prop_ids=[x for x in relation_ids if x.startswith('prop_')], faction_ids=[x for x in relation_ids if x.startswith('fac_')]), ensure_ascii=False)}\n\n"
                     "## ADJACENT CONTINUITY\nWorld-declared ages and relations are binding. "
                     "Invent wardrobe/condition **states** implied by the story for each declared age only."
+                    # The idiom this person's clothes are cut in. This is the
+                    # call that writes wardrobe, so it is the call that needs it:
+                    # without it three people from one village come back in three
+                    # unrelated looks assembled from era prose.
+                    + self._culture_block(c)
                     # Whatever a supplied image showed about THIS character,
                     # resolved from the reference nodes the world phase wrote.
                     # Enrich authors wardrobe and physiology, so this is the
@@ -678,7 +742,14 @@ class PipelineOrchestrator:
                         "(on duty, at home, injured, formal, etc.). "
                         "Do not invent new ages unless a declared age list was empty. "
                         "Fully fill facial/voice/wardrobe prose for every state. "
-                        "Each state uses id (state node); pointers use state_id."
+                        "Each state uses id (state node); pointers use state_id. "
+                        "The CULTURE block, when present, is INPUT to this call and is the "
+                        "vocabulary every wardrobe slot is written in: the culture supplies what "
+                        "the garment is (material, cut, closure, motif, colour), the moment "
+                        "supplies its condition. A slot that could belong to any world has not "
+                        "used it. Set wardrobe.culture_id (plus culture_register: everyday|labor|"
+                        "formal|ceremonial) on each state — another culture's id only when the "
+                        "story puts them in it."
                     ),
                 )
                 from storyatom.graph.normalize import normalize_cast_enrichment
@@ -700,6 +771,15 @@ class PipelineOrchestrator:
                 for flag in settle_permanent_features(data):
                     log.info("CAST_ENRICH %s: %s", flag["code"], flag["path"])
                 for flag in state_flags(data):
+                    log.info("CAST_ENRICH %s: %s", flag["code"], flag["path"])
+                # The culture was handed to this call; whether the clothes were
+                # actually cut from it is what decides if the world's look
+                # reaches the page.
+                from storyatom.graph.culture import wardrobe_culture_flags
+
+                for flag in wardrobe_culture_flags(
+                    data, cultures=self._cultures(), cast_node=c
+                ):
                     log.info("CAST_ENRICH %s: %s", flag["code"], flag["path"])
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/cast/{cid}.json", data)
                 entities["cast"][cid] = data
@@ -749,6 +829,10 @@ class PipelineOrchestrator:
                     "## ADJACENT CONTINUITY\nWorld scaffolded this sub_location name/id. "
                     "Zone is applicable (boolean yes). Fill six directional visual objective views "
                     "(NW/N/NE/SE/S/SW). Neutral base state only — no cast, temporary props, or story events."
+                    # Who built this place decides what it is made of and how it
+                    # is ornamented. That is lasting fabric, so it belongs in a
+                    # neutral view exactly as the architecture does.
+                    + self._culture_block(loc, dresses=False)
                     + self._reference_block(sid, lid)
                 )
                 data = await self.agents.run_json(
@@ -897,6 +981,7 @@ class PipelineOrchestrator:
                         "## PARTICIPATING ENTITIES\nNo entity edges on this location node.\n\n"
                         "## ADJACENT CONTINUITY\nInvent rational sub_locations; complete six "
                         "directional visual objective views (NW/N/NE/SE/S/SW). Zone boolean no → null."
+                        + self._culture_block(loc, dresses=False)
                         + self._reference_block(lid)
                     )
                     data = await self.agents.run_json(
@@ -936,6 +1021,9 @@ class PipelineOrchestrator:
                     f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}}, ensure_ascii=False)}\n\n"
                     "## PARTICIPATING ENTITIES\nUse only entity ids already present in the target state/function context.\n\n"
                     "## ADJACENT CONTINUITY\nTreat existing appearance states as the ordered physical continuity."
+                    # A made object carries the marks of whoever made it, so the
+                    # craft and motifs travel here too — the dress does not.
+                    + self._culture_block(p, dresses=False)
                     + self._reference_block(pid)
                 )
                 data = await self.agents.run_json(

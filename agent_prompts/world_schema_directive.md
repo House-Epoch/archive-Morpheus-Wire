@@ -5,12 +5,12 @@ Note: the top-level **Schema Graph** in the northstar is the **final coalesced g
 
 ## CRITICAL PLACEMENT (entities are siblings of `world`, not children)
 
-`cast`, `locations`, `props`, and `factions` MUST be **top-level arrays** next to `"world"`.  
+`cast`, `locations`, `props`, `factions`, and `cultures` MUST be **top-level arrays** next to `"world"`.  
 **Do NOT nest them inside `"world"`.** If you nest them, enrich + wiki will drop every entity (dashboard Cast/Props/Locations = 0).
 
 Correct:
 ```json
-{ "world": { "era": "...", "advancements": "...", "principles": [], "species": {} }, "cast": [...], "locations": [...], "props": [...], "factions": [...] }
+{ "world": { "era": "...", "advancements": "...", "principles": [], "species": {} }, "cast": [...], "locations": [...], "props": [...], "factions": [...], "cultures": [...] }
 ```
 
 Wrong (entities will be lost):
@@ -61,6 +61,28 @@ Wrong (entities will be lost):
     "description": "string (organizations: work, teams, armies, labels, etc.)",
     "logo": "optional visual description or null",
     "attire": null | {"headware": "", "top": "", "bottoms": "", "footware": ""},
+    "culture_ids": ["cul_* whose hands cut this mandate"],
+    "source_excerpt": {"in": [line, indent], "out": [line, indent]}
+  }],
+  "cultures": [{
+    "id": "cul_*",
+    "name": "string",
+    "description": "string (who these people are and what they value, in terms that show)",
+    "aesthetic": {
+      "silhouette": "", "palette": "", "materials": "", "motifs": "",
+      "ornament": "", "craft": "", "grooming": "", "architecture": ""
+    },
+    "dress": {
+      "everyday":   {"headware": "", "top": "", "bottoms": "", "footware": ""},
+      "labor":      {"headware": "", "top": "", "bottoms": "", "footware": ""},
+      "formal":     {"headware": "", "top": "", "bottoms": "", "footware": ""},
+      "ceremonial": {"headware": "", "top": "", "bottoms": "", "footware": ""}
+    },
+    "codes": [{"marker": "what is worn", "meaning": "what it says"}],
+    "customs": ["string"],
+    "taboos": ["what is never worn, uncovered or shown"],
+    "members": ["cast_*"],
+    "locations": ["loc_*"],
     "source_excerpt": {"in": [line, indent], "out": [line, indent]}
   }],
   "cast": [{
@@ -72,9 +94,10 @@ Wrong (entities will be lost):
       "species": ""
     },
     "ages": [{"id": "age_*", "label": "string", "years": 0, "approx": "string"}],
+    "culture_ids": ["cul_* this person is of — their wardrobe is cut in this idiom at Phase 3"],
     "relations": [{
       "entity_id": "string",
-      "entity_type": "cast|prop|location|faction",
+      "entity_type": "cast|prop|location|faction|culture",
       "description": "how this cast relates/edges to the other entity"
     }],
     "source_excerpt": {"in": [line, indent], "out": [line, indent]}
@@ -112,5 +135,11 @@ Wrong (entities will be lost):
 ## Species
 - Prefer common single-word enum values from the SPECIES ENUM directive.
 - Use `custom[]` only when no enum word fits.
+
+## Cultures (binding)
+- Declare one per people whose look the piece shows; a world with a single culture still declares it.
+- `dress` is the field the channel exists for — a culture without it reaches no shot. Fill only the registers the story visits, and write each as a rule rather than one person's outfit.
+- Edge membership: `cast.culture_ids[]` or `cultures[].members[]` (either direction is accepted).
+- Ids are `cul_*` and stable; Phase 3 wardrobe points at them via `wardrobe.culture_id`.
 
 All ids are stable graph ids. Source-grounded nodes carry coordinate excerpts (or short tokens `dg:L12-L14`) so downstream enrichment can receive only its original evidence.

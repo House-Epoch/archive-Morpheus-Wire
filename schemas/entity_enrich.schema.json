@@ -50,7 +50,15 @@
                             "footware": { "type": "string" }
                           }
                         },
-                        "faction_attire": { "type": ["boolean", "string"] }
+                        "faction_attire": { "type": ["boolean", "string"] },
+                        "culture_id": {
+                          "type": "string",
+                          "description": "cul_* the dress of this state is cut in — usually the character's own culture, another one only when the story dresses them in it (disguise, exile, marriage)"
+                        },
+                        "culture_register": {
+                          "type": "string",
+                          "description": "Which of that culture's dress registers this moment calls for: everyday | labor | formal | ceremonial"
+                        }
                       }
                     },
                     "physiological": {
