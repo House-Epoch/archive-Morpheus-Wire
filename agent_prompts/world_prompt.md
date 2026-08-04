@@ -93,6 +93,42 @@ If no enum species fit, define custom ones from source: name, description (lore;
 ## Factions (optional when present)
 Any grouping of members — job, team, government, or label — that appears and affects the world. Define operations/summary, optional logo, and attire when a uniform/mandate exists (headware, top, bottoms, footware). Omit attire when there is none.
 
+## Cultures and aesthetics (mandatory wherever people wear anything)
+
+`principles` says what is *true* of this world. **Cultures say what it looks like on a body.** They
+are the shared idiom a people dress, build and ornament in, and they are the largest visual channel
+in the finished piece after the set itself — most of what a viewer sees is somebody wearing
+something. You are the only phase that can declare them. Phase 3 dresses each character in the
+idiom you write here and has nothing to invent in its place, so a world without cultures produces a
+village whose three inhabitants come back in three unrelated looks assembled from era prose.
+
+A culture is not a faction and not the atmosphere:
+- a **faction** is a body you can be *in*, and issues attire as a mandate;
+- a **culture** is a world you are *from*, and supplies the cut and material of everything you own,
+  the faction's uniform included;
+- **atmosphere** is how the piece is shot — light, palette, weather — and overlays both.
+
+For each people the story shows, declare:
+- **description** — who they are and what they value, in terms that show on the body or in a room
+- **aesthetic** — the visual grammar: `silhouette`, `palette`, `materials`, `motifs`, `ornament`,
+  `craft`, `grooming`, `architecture`. What a thing these people made looks like before you know
+  what it is for.
+- **dress** — by register, in the same four slots the wardrobe phase fills:
+  `everyday`, `labor`, `formal`, `ceremonial` → each `{headware, top, bottoms, footware}`.
+  Write only the registers the story visits. A register is a **rule, not one person's outfit**:
+  "undyed linen, wrapped and pinned at the left shoulder, hem to mid-calf" — phase 3 cuts the
+  specific garment for a specific moment out of it.
+- **codes** — what dress says out loud: `{marker, meaning}`. A white cord for a year of mourning, a
+  pinned braid for a married woman. This is how a shot conveys standing without a line of dialogue.
+- **customs / taboos** — what is done, and what is never worn, uncovered or shown. Taboos are as
+  visual as dress; they decide how a character stands in a room.
+- **members** (`cast_*`) and **locations** (`loc_*`) — who is of this culture and where it builds.
+
+Then edge every cast member to theirs with `culture_ids`. A world with one culture may leave the
+edges off — everyone inherits it — but the culture itself is still declared. Name every garment,
+ornament, fixture and dish by that culture's own name, never the nearest lookalike from a
+neighbouring one: that substitution is the most common way a specific world turns generic.
+
 ## Cast
 
 **A cast member is anyone who interacts with the story.** Not just the people it is about — anyone
@@ -121,7 +157,8 @@ Name them, or assign stable names when unnamed. Infer permanent appearance from 
 - At least **one declared age** per cast; a separate age for every appearance across extensive time gaps if implied or shown (`ages[].id`, `label`, optional `years`/`approx`)
 - Age field is **`id`** on the world node (not `age_id` — that name is for Phase 3 enrich FK + `cast_age_state` pointers, same string value)
 - All cast details here are **permanent** features only — maximum coverage of permanent templates. Wardrobe/condition **states** are Phase 3 (hang under each age).
-- Relations: edge each cast to other cast / props / locations / factions with a relationship description
+- `culture_ids`: which declared culture(s) this person is of. Their whole wardrobe is cut in that idiom at Phase 3, so an unedged character in a multi-culture world is dressed from nothing.
+- Relations: edge each cast to other cast / props / locations / factions / cultures with a relationship description
 
 ## Props
 Define every prop a cast interacts with (items, vehicles, furniture, named objects). Declare states for any physical change of appearance (e.g. phone open / phone closed). Fill function and operation fully.
@@ -130,5 +167,5 @@ Define every prop a cast interacts with (items, vehicles, furniture, named objec
 Disclose every implied or surfaced location from source — complete lists with grounding descriptions. Exhaust entities. Use excerpt coordinate objects or short tokens (`ds:L4`) for source pointers. The WORLD SCHEMA DIRECTIVE is the binding Phase 1 output contract.
 
 ## Output placement (binding)
-Return top-level keys: `world`, `cast`, `locations`, `props`, `factions` (and optional `assumptions`).  
-`cast` / `locations` / `props` / `factions` are **siblings of `world`**, never nested inside `world`. Nesting them inside `world` causes the wiki dashboard to drop every entity.
+Return top-level keys: `world`, `cast`, `locations`, `props`, `factions`, `cultures` (and optional `assumptions`).  
+`cast` / `locations` / `props` / `factions` / `cultures` are **siblings of `world`**, never nested inside `world`. Nesting them inside `world` causes the wiki dashboard to drop every entity.

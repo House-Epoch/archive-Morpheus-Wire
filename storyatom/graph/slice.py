@@ -24,6 +24,7 @@ def world_participants(
     location_ids: list[str] | None = None,
     prop_ids: list[str] | None = None,
     faction_ids: list[str] | None = None,
+    culture_ids: list[str] | None = None,
     enrichments: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     wanted = {
@@ -31,6 +32,7 @@ def world_participants(
         "locations": set(location_ids or []),
         "props": set(prop_ids or []),
         "factions": set(faction_ids or []),
+        "cultures": set(culture_ids or []),
     }
     sliced: dict[str, Any] = {
         key: [node for node in (world.get(key) or []) if node.get("id") in ids]
@@ -222,11 +224,16 @@ def slice_for_cast(
     *,
     enrichments: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    from storyatom.graph.culture import cultures_for, world_cultures
+
     relation_ids = [
         str(r.get("entity_id"))
         for r in (cast.get("relations") or [])
         if isinstance(r, dict) and r.get("entity_id")
     ]
+    # Membership is edged either way round and a single-culture world edges
+    # neither, so resolve it rather than filtering the relation ids.
+    cultures = cultures_for(world_cultures(world), cast)
     return {
         "direct_target": cast,
         "ancestors": {
@@ -243,6 +250,7 @@ def slice_for_cast(
             location_ids=[x for x in relation_ids if x.startswith("loc_")],
             prop_ids=[x for x in relation_ids if x.startswith("prop_")],
             faction_ids=[x for x in relation_ids if x.startswith("fac_")],
+            culture_ids=[c["id"] for c in cultures],
             enrichments=enrichments,
         ),
         "adjacent_continuity": {},
@@ -250,6 +258,11 @@ def slice_for_cast(
 
 
 def slice_for_location(world: dict[str, Any], loc: dict[str, Any]) -> dict[str, Any]:
+    from storyatom.graph.culture import cultures_for, world_cultures
+
+    # The people who built this place decide what it is made of and how it is
+    # ornamented, the same way they decide how its inhabitants are dressed.
+    cultures = cultures_for(world_cultures(world), loc)
     return {
         "direct_target": loc,
         "ancestors": {
@@ -257,12 +270,17 @@ def slice_for_location(world: dict[str, Any], loc: dict[str, Any]) -> dict[str, 
             if isinstance(world.get("world"), dict)
             else world.get("era"),
         },
-        "participating_entities": {},
+        "participating_entities": (
+            world_participants(world, culture_ids=[c["id"] for c in cultures]) if cultures else {}
+        ),
         "adjacent_continuity": {},
     }
 
 
 def slice_for_prop(world: dict[str, Any], prop: dict[str, Any]) -> dict[str, Any]:
+    from storyatom.graph.culture import cultures_for, world_cultures
+
+    cultures = cultures_for(world_cultures(world), prop)
     return {
         "direct_target": prop,
         "ancestors": {
@@ -270,7 +288,9 @@ def slice_for_prop(world: dict[str, Any], prop: dict[str, Any]) -> dict[str, Any
             if isinstance(world.get("world"), dict)
             else world.get("era"),
         },
-        "participating_entities": {},
+        "participating_entities": (
+            world_participants(world, culture_ids=[c["id"] for c in cultures]) if cultures else {}
+        ),
         "adjacent_continuity": {},
     }
 

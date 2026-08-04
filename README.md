@@ -83,7 +83,7 @@ scene/beat/frame timeline, story cells, pipeline status, and the wiki PDF.
 
 ## Pipeline
 
-1. **World** (xAI Grok) — entities + `world.atmosphere` baseline
+1. **World** (xAI Grok) — entities + `world.atmosphere` baseline + `cultures[]` dress idiom
 2. **Story** (xAI Grok)
 3. **Entity enrich** cast/location/prop (xAI Grok, parallel — needs vision for reference images)
 4. **Scenes** (xAI Grok)
@@ -374,6 +374,59 @@ Scope adherence asks "is this the right size?". The judge asks "is this the righ
 — tone clarity, acceleration, montage, withholding and residue for a trailer; a declared center,
 concentration and contrast for a short. Checks that can only approximate the real property are
 marked `proxy` and reported as evidence rather than verdict.
+
+## Culture and dress
+
+Most of what a viewer sees is somebody wearing something, and until now the graph had nowhere to
+say what. The world phase could write an era, an atmosphere and a faction uniform; everything else
+a person had on was decided per character at enrich time out of era prose, so three people from one
+village came back in three unrelated idioms and a garment named in the source turned into the
+nearest lookalike from a neighbouring culture.
+
+`cultures[]` is a first-class entity list beside `factions` (`agent_prompts/culture_contract.md`,
+`storyatom/graph/culture.py`). The distinction is the useful part:
+
+| Channel | Answers | Example |
+|---------|---------|---------|
+| `culture` | what world you are **from** | waxed canvas, knotwork at cuff and hem, deck boots turned down |
+| `faction` | what body you are **in** | navy patrol cap, badge, duty boots — a mandate, issued |
+| `atmosphere` | how the piece is **shot** | sodium light, wet slate palette, late autumn |
+
+They stack: a guard wears the mandate cut by their own culture's hands, so `faction_attire` says
+the uniform is on today and `wardrobe.culture_id` says whose idiom it is made in.
+
+```
+world.cultures[]        description, aesthetic{silhouette, palette, materials, motifs,
+                        ornament, craft, grooming, architecture},
+                        dress{everyday|labor|formal|ceremonial → the four wardrobe slots},
+                        codes[{marker, meaning}], customs[], taboos[]
+  cast.culture_ids[]    which of them this character is of
+    wardrobe.culture_id + culture_register   the idiom THIS state is dressed in
+```
+
+`dress` uses the same four slots the cast agent fills (`headware`/`top`/`bottoms`/`footware`), so a
+register reads into a state without translation. A register is a **rule, not an outfit** — "undyed
+linen, wrapped and pinned at the left shoulder, hem to mid-calf" — and phase 3 cuts the specific
+garment for a specific moment out of it. Membership is edged either way round (`cast.culture_ids`
+or `cultures[].members`), and a world declaring a single culture needs no edges at all: everyone
+inherits it.
+
+The block reaches the calls that need it — cast enrich, where wardrobe is actually written, and
+location/prop enrich in a variant that carries materials, craft and architecture and none of the
+dress instruction. Culture is lasting, so it belongs in a location's neutral base state exactly as
+the architecture does; weather and light still do not.
+
+| Flag | Meaning |
+|------|---------|
+| `culture_without_dress` | values and history, no dress — worldbuilding no frame will show |
+| `culture_unworn` | no cast member belongs to it, so the piece never shows it |
+| `cast_without_culture` | in a multi-culture world, this character is dressed from era prose alone |
+| `wardrobe_culture_unknown` | a state points at a `cul_*` the world never declared |
+| `wardrobe_without_culture` | the idiom was supplied to the call and not used |
+
+Wearing **another** culture's dress is a story move, not an error — a disguise, an exile, a
+marriage, a uniform issued by somebody else's army — so a foreign `culture_id` passes and the
+state's `cause` says why.
 
 ## Appearance states
 

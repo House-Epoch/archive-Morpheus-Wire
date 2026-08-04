@@ -54,6 +54,9 @@ draw — a child and an adult do not share a build, a face or a voice — and ea
 - wardrobe
   - custom: headware, top, bottoms, footware
   - faction_attire: boolean (true when wearing faction uniform/mandate attire)
+  - culture_id: `cul_*` — whose idiom these clothes are cut in
+  - culture_register: which of that culture's dress registers this moment calls for
+    (`everyday` | `labor` | `formal` | `ceremonial`)
 - physiological
   - hair: style, length
   - stature: height, build
@@ -120,6 +123,34 @@ part belongs in `physiological` or `genotype` and must come out.
 The slot names the garment. `headware` is a hat or a pin or a bare head, and stops there; the hair
 under it is `physiological.hair` and saying it twice is how the two end up disagreeing.
 
+## Wardrobe is cut from a culture, not from nowhere
+
+When the context carries a **CULTURE** block, that is the idiom this person's clothes are made in,
+authored in phase 1 and binding here. Every garment you write comes out of it:
+
+1. Pick the **register** the moment calls for — `everyday`, `labor`, `formal`, `ceremonial` — from
+   the cause you already wrote. A day's work is `labor`; a summons to the hall is `formal`.
+2. **Cut the garment from the register.** The register is the rule ("undyed linen, wrapped and
+   pinned at the left shoulder, hem to mid-calf"); the slot is this person, in this moment, in that
+   rule — their size, their wear, their pin, the hem soaked to the knee from the crossing.
+3. Record which idiom it was: `wardrobe.culture_id` and `wardrobe.culture_register`.
+
+Name the garment by **that culture's own name for it**. Substituting the nearest lookalike from a
+neighbouring culture is the single most common way a specific world turns generic on the page, and
+it is not a small error: it puts a different people's clothes on this character.
+
+A character may wear **another** culture's dress — a disguise, an exile, a marriage, a gift, a
+uniform issued by somebody else's army. That is a real story move and the field is how you say it:
+set `culture_id` to the culture actually being worn, and let the `cause` say why. What is never
+right is dressing them in no idiom at all.
+
+Faction and culture stack rather than compete. A guard wearing the mandate still wears it cut by
+their own culture's hands: `faction_attire: true` says the uniform is on today, `culture_id` says
+whose idiom it is made in.
+
+When no CULTURE block is supplied, dress from era and world prose as before — but do not invent a
+culture node or a `culture_id`; phase 1 owns that.
+
 ## Wardrobe absence language
 - If a character wears no hat, write `"headware": "bare head"` or `"no headwear"` — never the bare
   word `"none"`, and nothing about the hair that head carries.
@@ -130,6 +161,7 @@ under it is `physiological.hair` and saying it twice is how the two end up disag
 - Every state needs both **id** and **name** (name is the human label; id is the machine key).
 - Every state must fully fill wardrobe custom + physiological hair/stature/facial/voice.
 - Wardrobe slots name the garment only. Hair, skin, figure and features live in `physiological` and `genotype`; repeating them in wardrobe is checked and reported.
+- Every state whose context carried a CULTURE block names the idiom it is dressed in (`culture_id` + `culture_register`). A `culture_id` no declared culture matches is checked and reported.
 - Every state must carry a **cause** naming the story moment that produces it.
 - No two states on one age may describe the same wardrobe. If the clothes are the same, it is the same state.
 - Facial and voice fields are all concrete prose, not stubs.
@@ -147,7 +179,9 @@ OUTPUT JSON shape:
       "cause": "the story moment that makes this appearance different, and what it changes",
       "wardrobe": {
         "custom": {"headware": "", "top": "", "bottoms": "", "footware": ""},
-        "faction_attire": false
+        "faction_attire": false,
+        "culture_id": "cul_* (when a CULTURE block was supplied)",
+        "culture_register": "everyday|labor|formal|ceremonial"
       },
       "physiological": {
         "hair": {"style": "", "length": ""},

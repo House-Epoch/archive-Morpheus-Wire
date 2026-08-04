@@ -127,10 +127,66 @@
       }
     }
   ],
+  "cultures": [
+    {
+      "id": "cul_harbor",
+      "name": "Marrow Bay harbor families",
+      "description": "Third-generation dock and chandler families who read weather off the water and dress for it before anything else; thrift is a virtue and a mended coat is worn with pride.",
+      "aesthetic": {
+        "silhouette": "layered and loose over the shoulders, cinched at the waist, everything cut to move in wet",
+        "palette": "oiled brown, salt-bleached navy, rope grey, one inherited colour per family",
+        "materials": "waxed canvas, oilskin, boiled wool, brass fastenings that survive salt",
+        "motifs": "knotwork at cuff and hem, the family's rope figure worked into the collar lining",
+        "craft": "hand-mended rather than replaced; a patch is set square and shown, never hidden",
+        "grooming": "hair bound back off the face in any weather"
+      },
+      "dress": {
+        "everyday": {
+          "headware": "knitted watch cap, rolled once",
+          "top": "boiled wool jumper under an open oilskin",
+          "bottoms": "canvas trousers, knee patched",
+          "footware": "rubber deck boots, tops turned down"
+        },
+        "labor": {
+          "headware": "hood up, drawn tight",
+          "top": "full oilskin coat buckled at the throat, cuffs whipped with cord",
+          "bottoms": "waxed bib over-trousers",
+          "footware": "steel-toed deck boots, laced high"
+        },
+        "formal": {
+          "headware": "bare head, cap held in the hand",
+          "top": "the family's inherited navy coat, brass fastened to the collar",
+          "bottoms": "pressed dark wool trousers",
+          "footware": "polished low boots kept for shore"
+        }
+      },
+      "codes": [
+        {
+          "marker": "collar lining turned out",
+          "meaning": "in mourning for someone lost to the water"
+        },
+        {
+          "marker": "cord whipped at both cuffs",
+          "meaning": "keeps a boat of their own"
+        }
+      ],
+      "taboos": [
+        "never wear another family's rope figure",
+        "never step off the pier in bare feet"
+      ],
+      "members": ["cast_1"],
+      "locations": ["loc_3"],
+      "source_excerpt": {
+        "in": [3, 0],
+        "out": [3, 30]
+      }
+    }
+  ],
   "cast": [
     {
       "id": "cast_1",
       "name": "Lila Chen",
+      "culture_ids": ["cul_harbor"],
       "genotype": {
         "gender": "female",
         "color": {

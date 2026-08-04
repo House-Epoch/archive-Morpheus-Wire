@@ -34,21 +34,27 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
         }
     )
 
+    dashboard_stats = [
+        {"label": "Cast", "value": len(world.get("cast") or [])},
+        {"label": "Props", "value": len(world.get("props") or [])},
+        {"label": "Locations", "value": len(world.get("locations") or [])},
+        {"label": "Principles", "value": len(world.get("principles") or [])},
+        {"label": "Narratives", "value": len(story.get("narratives") or [])},
+        {"label": "Scenes", "value": stats.get("scenes", len(scenes))},
+        {"label": "Beats", "value": stats.get("beats", 0)},
+        {"label": "Frames", "value": stats.get("frames", 0)},
+    ]
+    # Only when the world has any: the grid is one row divided by its cell count,
+    # so a column of zeros costs every other column width for nothing.
+    if world.get("cultures"):
+        dashboard_stats.insert(4, {"label": "Cultures", "value": len(world.get("cultures") or [])})
+
     sections.append(
         {
             "id": "dashboard",
             "heading": "Dashboard",
             "kind": "stats_grid",
-            "stats": [
-                {"label": "Cast", "value": len(world.get("cast") or [])},
-                {"label": "Props", "value": len(world.get("props") or [])},
-                {"label": "Locations", "value": len(world.get("locations") or [])},
-                {"label": "Principles", "value": len(world.get("principles") or [])},
-                {"label": "Narratives", "value": len(story.get("narratives") or [])},
-                {"label": "Scenes", "value": stats.get("scenes", len(scenes))},
-                {"label": "Beats", "value": stats.get("beats", 0)},
-                {"label": "Frames", "value": stats.get("frames", 0)},
-            ],
+            "stats": dashboard_stats,
         }
     )
 
@@ -108,6 +114,17 @@ def build_wiki_model(graph: dict[str, Any]) -> dict[str, Any]:
             ],
         }
     )
+
+    culture_items = _culture_items(world.get("cultures"))
+    if culture_items:
+        sections.append(
+            {
+                "id": "cultures",
+                "heading": "Cultures",
+                "part": "world_dossier",
+                "items": culture_items,
+            }
+        )
 
     species_items = _species_items(world.get("species"))
     if species_items:
@@ -477,6 +494,58 @@ def _enrich_loc(loc: dict[str, Any]) -> str:
                 f"Scale custom: {custom.get('name') or ''} — {custom.get('description') or ''}".strip(" —")
             )
     return " / ".join(b for b in bits if b)
+
+
+def _culture_items(cultures: Any) -> list[dict[str, str]]:
+    """Cultures as wiki items: who they are, then how they dress.
+
+    Dress is the reason this section exists — a culture read on the page without
+    its registers is a paragraph of worldbuilding, and the wardrobe of every
+    character in the piece was cut from these lines.
+    """
+    from storyatom.graph.culture import AESTHETIC_FIELDS, WARDROBE_SLOTS
+
+    if not isinstance(cultures, list):
+        return []
+    items: list[dict[str, str]] = []
+    for culture in cultures:
+        if not isinstance(culture, dict):
+            continue
+        parts: list[str] = []
+        description = str(culture.get("description") or "").strip()
+        if description:
+            parts.append(description)
+        aesthetic = culture.get("aesthetic") if isinstance(culture.get("aesthetic"), dict) else {}
+        aesthetic_text = "; ".join(
+            f"{field} {aesthetic[field]}"
+            for field in AESTHETIC_FIELDS
+            if str(aesthetic.get(field) or "").strip()
+        )
+        if aesthetic_text:
+            parts.append(f"Aesthetic — {aesthetic_text}")
+        dress = culture.get("dress") if isinstance(culture.get("dress"), dict) else {}
+        for register, slots in dress.items():
+            if not isinstance(slots, dict):
+                continue
+            worn = " | ".join(
+                f"{slot} {slots[slot]}" for slot in WARDROBE_SLOTS if str(slots.get(slot) or "").strip()
+            ) or str(slots.get("summary") or "").strip()
+            if worn:
+                parts.append(f"{str(register).replace('_', ' ').title()} — {worn}")
+        for code in culture.get("codes") or []:
+            if isinstance(code, dict) and str(code.get("marker") or "").strip():
+                meaning = str(code.get("meaning") or "").strip()
+                parts.append(f"Reads as: {code['marker']}" + (f" — {meaning}" if meaning else ""))
+        taboos = [str(t).strip() for t in (culture.get("taboos") or []) if str(t).strip()]
+        if taboos:
+            parts.append("Never: " + ", ".join(taboos))
+        items.append(
+            {
+                "title": str(culture.get("name") or culture.get("id") or "culture"),
+                "text": " | ".join(parts),
+            }
+        )
+    return items
 
 
 def _species_items(species: Any) -> list[dict[str, str]]:

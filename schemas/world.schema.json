@@ -262,23 +262,141 @@
                 "type": "null"
               },
               {
-                "type": "object",
-                "properties": {
-                  "headware": {
-                    "type": "string"
-                  },
-                  "top": {
-                    "type": "string"
-                  },
-                  "bottoms": {
-                    "type": "string"
-                  },
-                  "footware": {
-                    "type": "string"
-                  }
-                }
+                "$ref": "#/$defs/attire_slots"
               }
             ]
+          },
+          "culture_ids": {
+            "type": "array",
+            "description": "Cultures this faction draws its look from; its mandate is cut in their idiom",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "cultures": {
+      "type": "array",
+      "description": "How the peoples of this world dress, make and ornament. A faction is a body you can be in and issues attire as a mandate; a culture is a world you are from and supplies the cut and material of everything you own, uniform included.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^cul_"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "Who these people are and what they value, in terms that show"
+          },
+          "aesthetic": {
+            "type": "object",
+            "description": "The visual grammar: what a thing these people made looks like before you know what it is for",
+            "properties": {
+              "silhouette": {
+                "type": "string"
+              },
+              "palette": {
+                "type": "string"
+              },
+              "materials": {
+                "type": "string"
+              },
+              "motifs": {
+                "type": "string"
+              },
+              "ornament": {
+                "type": "string"
+              },
+              "craft": {
+                "type": "string"
+              },
+              "grooming": {
+                "type": "string"
+              },
+              "architecture": {
+                "type": "string"
+              }
+            }
+          },
+          "dress": {
+            "type": "object",
+            "description": "Dress by occasion, in the same four slots the cast agent fills. Registers, not outfits — Phase 3 cuts the garment for a moment from these.",
+            "properties": {
+              "everyday": {
+                "$ref": "#/$defs/attire_slots"
+              },
+              "labor": {
+                "$ref": "#/$defs/attire_slots"
+              },
+              "formal": {
+                "$ref": "#/$defs/attire_slots"
+              },
+              "ceremonial": {
+                "$ref": "#/$defs/attire_slots"
+              }
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/attire_slots"
+            }
+          },
+          "codes": {
+            "type": "array",
+            "description": "What a garment says here — a white cord at the wrist, a pinned braid",
+            "items": {
+              "type": "object",
+              "required": [
+                "marker",
+                "meaning"
+              ],
+              "properties": {
+                "marker": {
+                  "type": "string"
+                },
+                "meaning": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "customs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "taboos": {
+            "type": "array",
+            "description": "What is never worn or shown, and what covering means",
+            "items": {
+              "type": "string"
+            }
+          },
+          "members": {
+            "type": "array",
+            "description": "cast_* ids of this culture (membership may also be declared on the cast node)",
+            "items": {
+              "type": "string"
+            }
+          },
+          "locations": {
+            "type": "array",
+            "description": "loc_* ids this culture builds and inhabits",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source_excerpt": {
+            "$ref": "#/$defs/excerpt"
           }
         }
       }
@@ -372,6 +490,14 @@
               }
             }
           },
+          "culture_ids": {
+            "type": "array",
+            "description": "Cultures this person is of. Their wardrobe is cut in this idiom at Phase 3. Omit only when the world declares a single culture, which everyone inherits.",
+            "items": {
+              "type": "string",
+              "pattern": "^cul_"
+            }
+          },
           "relations": {
             "type": "array",
             "items": {
@@ -386,7 +512,8 @@
                     "cast",
                     "prop",
                     "location",
-                    "faction"
+                    "faction",
+                    "culture"
                   ]
                 },
                 "description": {
@@ -465,6 +592,28 @@
     }
   },
   "$defs": {
+    "attire_slots": {
+      "type": "object",
+      "description": "The four wardrobe slots the cast agent fills, so attire reads straight into a state's wardrobe without translation",
+      "properties": {
+        "headware": {
+          "type": "string"
+        },
+        "top": {
+          "type": "string"
+        },
+        "bottoms": {
+          "type": "string"
+        },
+        "footware": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string",
+          "description": "Optional one-line description of the register as a whole"
+        }
+      }
+    },
     "excerpt": {
       "type": "object",
       "properties": {

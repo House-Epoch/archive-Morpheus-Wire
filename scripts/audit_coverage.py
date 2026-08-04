@@ -79,6 +79,7 @@ def main() -> int:
         "location_count": len(world.get("locations") or []),
         "prop_count": len(world.get("props") or []),
         "faction_count": len(world.get("factions") or []),
+        "culture_count": len(world.get("cultures") or []),
         "story.logline": not emptyish(story.get("logline")),
         "story.time_span": not emptyish(story.get("time_span")),
         "story.narratives": len(story.get("narratives") or []),
@@ -125,6 +126,25 @@ def main() -> int:
             f"enrich={'yes' if enr else 'NO'} states={state_n} "
             f"state_fill={state_fields_ok}/{state_fields_total}"
         )
+
+    cultures = world.get("cultures") or []
+    if cultures:
+        # Declared is not the number that matters: a culture with no dress, or one
+        # nobody belongs to, reaches no shot in the finished piece.
+        from storyatom.graph.culture import culture_flags, members_of
+
+        print("\n=== CULTURE COVERAGE ===")
+        for culture in cultures:
+            registers = list((culture.get("dress") or {}).keys())
+            print(
+                f"- {culture.get('id')} {culture.get('name')!r} "
+                f"dress={registers or 'NO'} "
+                f"aesthetic={len(culture.get('aesthetic') or {})} fields "
+                f"codes={len(culture.get('codes') or [])} "
+                f"worn_by={len(members_of(culture, world.get('cast') or []))}"
+            )
+        for flag in culture_flags(cultures, world.get("cast") or []):
+            print(f"  ! {flag['code']}: {flag['path']}")
 
     print("\n=== LOCATION COVERAGE ===")
     for loc in world.get("locations") or []:
