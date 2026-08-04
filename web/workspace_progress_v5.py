@@ -110,6 +110,35 @@ def spatial_bypassed() -> bool:
         return True
 
 
+def _renders_frame_images(
+    graph: dict[str, Any],
+    project_dir: Path | None,
+) -> bool:
+    """Whether the active scope mix renders frame images, or only authors them.
+
+    Phase 5 has two jobs, and only one of them is universal. Every scope
+    *authors* frames -- the panel/shot records Story Atom writes to
+    ``graph/frames.json``. Only a frame-rendering scope then draws each one as
+    an image: ``MediaRuntime.render_frames`` returns early for a comic-only mix
+    ("scopes draw pages whole; no frame images to render") because a comic's
+    render unit is the page, composed from the panel prose rather than from
+    separately rendered panels.
+
+    Same shape as :func:`ensemble_renders_video` / :func:`ensemble_renders_comic`,
+    with a short-circuit on the graph's scalar primary scope first: this runs on
+    every status poll, and only a comic-primary project reaches the config read.
+    """
+    from pipeline.ensemble.media_plan import FRAME_RENDER_SCOPES
+    from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+
+    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+    primary = str(project.get("scope") or "").strip().lower() or "film"
+    if primary in FRAME_RENDER_SCOPES:
+        return True
+    config = read_onboarding_config(Path(project_dir)) if project_dir is not None else {}
+    return bool(FRAME_RENDER_SCOPES & set(active_project_scopes(config, primary)))
+
+
 def _clip_selection_beat_ids(
     graph: dict[str, Any],
     project_dir: Path | None,
@@ -267,10 +296,26 @@ def _graph_facts(
     # Frame readiness is per authored Story Atom frame. Timeline/hero
     # selection is a downstream editorial choice and must not hide missing
     # frame images or imply a fixed count per beat.
-    frames_rendered = bool(frames) and all(
-        str(item.get("image_artifact_id") or "").strip()
-        for item in frames.values()
-        if isinstance(item, dict)
+    #
+    # The image stamp is only owed by a scope that renders frame images. A
+    # comic's phase 5 *authors* its panels (translate_stage4 lifts the
+    # graph/frames.json its `pages` phase already wrote) and renders nothing --
+    # render_frames returns early for the scope. Requiring the stamp anyway made
+    # frames_rendered unreachable for every comic: the frame_generation job
+    # failed its own gate contract ("frames_rendered is still false after
+    # frame_generation"), ensemble_next_operation re-queued the same job
+    # forever, and the ladder could never reach the timeline gate. Live on
+    # `Interknotted ep 1`, 2026-08-04.
+    #
+    # `bool(frames)` still gates both lanes: an empty frame set means phase 5
+    # has not authored yet, which is exactly what re-queues frame_generation.
+    frames_rendered = bool(frames) and (
+        not _renders_frame_images(graph, project_dir)
+        or all(
+            str(item.get("image_artifact_id") or "").strip()
+            for item in frames.values()
+            if isinstance(item, dict)
+        )
     )
 
     # Clip readiness is per beat the deliverable actually renders, not per
