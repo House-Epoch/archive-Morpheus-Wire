@@ -5,6 +5,7 @@ import {
   outlineWaitLabel,
   phasePanelState,
 } from '../lib/pipelineDisplay';
+import { stage1AuthorsScenes } from '../lib/projectTabs';
 import { SceneOutlineCard } from './SceneOutlineCard';
 
 function sectionCount(
@@ -87,6 +88,16 @@ export function OutlineReview() {
   const { skeletonPlan, entities, currentProject, workers } = useMorpheusStore();
   const status = currentProject?.status;
   const committedScenes = skeletonPlan?.scenes ?? [];
+  // A trailer's stage 1 authors the world and stops -- the `cut` phase builds
+  // its containers at stage 3 -- so scenes are the wrong emptiness test for it.
+  // Treating "no scenes" as "no outline" left a finished trailer stage 1
+  // rendering a stale "Outline failed" card next to an open World Approval
+  // gate, with the world it had just authored nowhere on screen.
+  const authorsScenes = stage1AuthorsScenes(currentProject?.projectScopes);
+  const worldLanded =
+    entities.some((entity) => entity.type === 'cast' || entity.type === 'cast_variant') &&
+    entities.some((entity) => entity.type === 'location');
+  const hasOutlineContent = authorsScenes ? committedScenes.length > 0 : worldLanded;
   // The atom-outline job row -- not project.status -- decides what this panel
   // says. A failed outline leaves the project at `generating_assets`, so
   // deriving from status alone rendered "generating, ~5min" forever while the
@@ -95,7 +106,7 @@ export function OutlineReview() {
     status,
     workers,
     jobKeys: OUTLINE_JOB_KEYS,
-    hasContent: committedScenes.length > 0,
+    hasContent: hasOutlineContent,
   });
   const outlinePending = panel.kind === 'pending';
   // Keep the tab empty while atom outline is running (~5 min). Do not
@@ -104,9 +115,11 @@ export function OutlineReview() {
   const summary = skeletonPlan?.summary ?? skeletonPlan?.bible?.summary;
   const bible = skeletonPlan?.bible;
 
-  if (panel.kind !== 'ready' || scenes.length === 0) {
+  if (panel.kind !== 'ready' || !hasOutlineContent) {
     const waitCopy = outlineWaitLabel(OUTLINE_WAIT_MINUTES);
     const failed = panel.kind === 'failed';
+    // A trailer's first rung approves a world, so name what is missing.
+    const subject = authorsScenes ? 'Scene cards' : 'The world';
     const title = failed
       ? 'Outline failed'
       : outlinePending
@@ -115,8 +128,8 @@ export function OutlineReview() {
     const copy = failed
       ? `${panel.reason} Use retry in the header to run the outline again.`
       : outlinePending
-        ? `Scene cards stay empty until the atom outline job finishes. Typical wait is about ${OUTLINE_WAIT_MINUTES} minutes.`
-        : 'Scene cards appear here once the outline job commits the graph pack.';
+        ? `${subject} stays empty until the atom outline job finishes. Typical wait is about ${OUTLINE_WAIT_MINUTES} minutes.`
+        : `${subject} appears here once the outline job commits the graph pack.`;
     return (
       <div
         className={`outline-artifact-review outline-artifact-review--empty${
@@ -155,7 +168,13 @@ export function OutlineReview() {
         </div>
         <span className="outline-summary-span">{span}</span>
         <div className="outline-artifact-counts">
-          <span><strong>{scenes.length}</strong> scenes</span>
+          {/* A trailer has no scene count to report until the cut runs; "0
+              scenes" next to a real cast and location list reads as a failure. */}
+          {authorsScenes || scenes.length > 0 ? (
+            <span><strong>{scenes.length}</strong> scenes</span>
+          ) : (
+            <span>shots chosen by the cut</span>
+          )}
           <span><strong>{castCount}</strong> cast</span>
           <span><strong>{locationCount}</strong> locations</span>
           <span><strong>{propCount}</strong> props</span>

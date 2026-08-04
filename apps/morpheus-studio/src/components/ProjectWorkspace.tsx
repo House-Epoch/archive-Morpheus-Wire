@@ -15,6 +15,7 @@ import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
 import { showsComicPageStrip } from '../lib/projectScopes';
+import { stage1AuthorsScenes } from '../lib/projectTabs';
 import { projectDisplayName } from '../lib/projectDisplay';
 import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
@@ -113,6 +114,7 @@ export function ProjectWorkspace() {
   const { isMobile } = useWindowSize();
   const projectId = currentProject?.id ?? null;
   const projectStatus = currentProject?.status ?? null;
+  const projectScopes = currentProject?.projectScopes ?? null;
   const hasInFlightWorker = workers.some(
     (worker) => worker.status === 'queued' || worker.status === 'running' || worker.status === 'idle',
   );
@@ -178,7 +180,12 @@ export function ProjectWorkspace() {
     }>> = {
       skeleton_review: {
         gate: 'skeleton',
-        content: 'Outline is ready. Review the scenes, present entities, dialogue excerpts, and scene flow on the Outline tab, request changes, or accept it to continue.',
+        // A trailer's stage 1 authors the world and stops -- the `cut` phase
+        // chooses its shots at stage 3 -- so there is no scene flow to review
+        // at this rung. Asking for one describes a pass the scope never runs.
+        content: stage1AuthorsScenes(projectScopes)
+          ? 'Outline is ready. Review the scenes, present entities, dialogue excerpts, and scene flow on the Outline tab, request changes, or accept it to continue.'
+          : 'The world is ready. Review the cast, locations, and props on the Outline tab, request changes, or accept it so the cut can choose its shots.',
         actions: ['new_seed', 'edit', 'accept'],
       },
 	      reference_review: {
@@ -225,7 +232,7 @@ export function ProjectWorkspace() {
         projectId,
       },
     });
-  }, [projectId, projectStatus, addMessage]);
+  }, [projectId, projectStatus, projectScopes, addMessage]);
 
   const refreshWorkspace = useCallback(async () => {
     if (!projectId) {
