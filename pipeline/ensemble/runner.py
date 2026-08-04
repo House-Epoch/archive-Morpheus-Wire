@@ -2307,7 +2307,7 @@ class EnsemblePipeline:
         if "comic" in scopes:
             plan = replace(plan, pages=self._phase5_comic_pass(graph, authoring))
         if "trailer" in scopes:
-            selected_beats = self._phase5_trailer_pass(graph, authoring)
+            selected_beats = self._trailer_selected_beats(graph, authoring)
             clips_by_beat = {item.beat_id: item for item in plan.clips}
             trailer_clips = tuple(clips_by_beat[beat_id] for beat_id in selected_beats)
             plan = replace(plan, trailer_clips=trailer_clips)
@@ -2382,6 +2382,37 @@ class EnsemblePipeline:
             ))
             for page in self._page_nodes_from_output(output)
         )
+
+    def _trailer_selected_beats(
+        self, graph: NarrativeGraphV5, authoring: dict[str, Any]
+    ) -> tuple[str, ...]:
+        """The beats a trailer renders clips for.
+
+        Story Atom's `cut` phase IS the trailer's editorial pass: at stage 3 it
+        selects shots across the finished graph and orders them for effect,
+        writing the result as the very scenes and beats the trailer is made of.
+
+        The wire's own `trailer_cut` agent predates that — it was the selection
+        back when the wire authored its own story — so running it afterwards cut
+        the piece twice: it threw away what the vendor had chosen and capped
+        every trailer at exactly three clips, because
+        :meth:`_validate_trailer_cut_output` requires one hook, one escalation
+        and one button and nothing else. Live 2026-08-04: a cut of 12 beats and
+        19 frames rendered 3 clips.
+
+        Under the Story Atom engine the authored beat order IS the selection.
+        The retained in-process ensemble lane keeps its own trailer_cut pass,
+        which is still the right answer when the wire did the authoring.
+
+        Leaving ``authoring`` without a "trailer" key is deliberate: every
+        reader of ``reports/scope_authoring.json`` treats an absent selection as
+        "no narrowing applies" and falls back to the full beat set — which is
+        now exactly the truth (media_plan.scoped_render_plan returns the plan
+        unchanged; workspace_progress_v5._clip_selection_beat_ids returns None).
+        """
+        if self._story_engine() == STORY_ENGINE_STORYATOM:
+            return tuple(beat.beat_id for beat in narrative_beat_order(graph))
+        return self._phase5_trailer_pass(graph, authoring)
 
     def _phase5_trailer_pass(
         self, graph: NarrativeGraphV5, authoring: dict[str, Any]
