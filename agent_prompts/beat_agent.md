@@ -58,6 +58,103 @@ For **every beat** that contains any spoken language (source or authored under f
 6. Speech present: `"dialogue_present": true` and never leave `dialogue_block` empty.
 7. Cover **all** speakers in the beat.
 
+## PACING (`tension.pace` — measured, not decorative)
+
+`tension.pace` is read back numerically to check the piece's rhythm, so it must be
+comparable beat to beat. Start the value with **one term from this scale**, slowest to
+fastest:
+
+`still · suspended · slow · measured · deliberate · building · quick · urgent · breakneck`
+
+You may add a short qualifier after the term ("building, cuts tightening"), but the
+first word must be on the scale. A pace of "tense arrival" or "abrupt halt" cannot be
+placed on the scale and will not count.
+
+**The failure to avoid is uniformity.** A run of beats that all carry the same pace and
+the same number of events is a flat line — the reader cannot tell one moment from the
+next. Rhythm comes from the *difference* between adjacent beats, not from any single
+beat's value. Before you close the JSON, look down your beat list: if the pace column
+reads the same all the way down, you have not paced the scene, you have only filled it.
+
+Match the shape the RESOLVED RUN POLICY names for this scope — an accelerating cut, a
+wave, or held stillness broken by compression.
+
+## ATMOSPHERE + STATE CHANGES (per beat)
+
+### `time_of_day` is required on every beat
+It is inherited by every frame of the beat. Leaving it off makes the whole beat default to `"day"`,
+silently, which is how a night scene ends up shot at noon.
+
+### `atmosphere` — only what this moment bends
+```json
+"atmosphere": {
+  "light_state": "how the light reads right now (a lamp snapped on, cloud crossing the sun)",
+  "weather": "only when it changes within the scene",
+  "sound": "the sonic bed of this moment",
+  "mood_shift": "how the emotional register moves across this beat",
+  "life": "who else is here and what they are doing; how the space itself is behaving"
+}
+```
+Omit a field to inherit it from the scene. Do not restate the scene's atmosphere on every beat —
+inheritance is what makes consecutive shots agree; restating it is how they drift apart.
+
+## The space is not empty
+
+A shot that contains only the named cast is a set with the extras sent home. The graph tracks named
+people and story props — nobody else is in it — so unless you put the rest of the world into the
+`life` channel, every location renders as a room with the leads standing in it and nothing behind
+them.
+
+**`atmosphere.life` is what else is happening here.** Who else is present, what they are doing, and
+what the space is doing on its own:
+
+- **People who are not cast.** A party has thirty guests dancing, a quartet, servers cutting through
+  with trays. A market has hawkers, a butcher, a child underfoot. A police station at 2am has one
+  desk sergeant and a drunk asleep on a bench. Name what they are *doing*, not that they exist.
+- **The place working.** Steam off a grill, laundry moving on a line, a fire burning down, rain
+  finding a gutter, a machine that has been running since before the scene started.
+- **Animals and traffic.** Gulls, a dog under a table, carts, a tram going past the window.
+
+Two rules keep it honest:
+
+1. **Density belongs to the place and the hour.** Empty is a legitimate answer and often the stronger
+   one — a cathedral at 4am, a road with nobody on it. Say so explicitly rather than leaving the
+   field blank, because blank reads as "not considered" and renders the same as empty either way.
+2. **Background stays background.** These people have no names, no lines and no ids. The moment one
+   of them matters to the story, they are cast and belong in the world graph.
+
+Inherit like every other atmosphere channel: state `life` when this moment changes it, leave it off
+when it holds. A room the scene filled can be emptied by the beat that clears it.
+
+### `state_changes[]` — declare wardrobe and condition changes
+
+**First, a state belongs to one character.** Point at ids on the sheet of the character you are
+staging, never at another character's. States are named for *moments* and characters share moments,
+so the same scene produces a similarly-named state on several sheets with different ids — and the
+name that best fits the moment is very often on somebody else's list. Where your character has no
+state for this moment, use their nearest listed one; borrowing an id that reads better resolves to
+nothing downstream, and every frame in the beat inherits the broken pointer.
+
+A cast member's `state_id` is expected to hold across a scene. When the story genuinely changes it —
+they change clothes, get soaked, get injured, take off the coat — **declare it**:
+
+```json
+"state_changes": [
+  {"cast_id": "cast_*", "from_state_id": "state_*", "to_state_id": "state_*",
+   "during_event_id": "evt_*", "reason": "string"}
+]
+```
+
+An undeclared state change between two consecutive frames is a continuity break, and downstream
+checks flag it on the frame. Declaring it makes it intentional.
+
+**`during_event_id` says which event the change lands on.** A declaration alone licenses the change
+but does not place it, and a beat of five events has five places to put it — so on a beat with more
+than one event, name the event where the coat actually comes off. Every event before it still shows
+`from_state_id`, every event from it on shows `to_state_id`, and a frame that flips early or late is
+flagged as misplaced rather than passed. Omit it only when the beat has a single event, where there
+is nowhere else for the change to be.
+
 ## STAGING (mandatory — authored once per beat)
 Cast position belongs to the **beat**, not to the frame. Frames downstream inherit it and never
 re-author it: the camera moving is not the cast moving.
@@ -132,7 +229,16 @@ OUTPUT JSON shape:
     "id": "beat_scene_001_001",
     "order": 1,
     "tension": {"emotional": "string", "pace": "string"},
-    "time_of_day": "string",
+    "time_of_day": "string (required — frames inherit it)",
+    "atmosphere": {
+      "light_state": "string",
+      "weather": "string (omit to inherit)",
+      "sound": "string",
+      "mood_shift": "string"
+    },
+    "state_changes": [
+      {"cast_id": "cast_*", "from_state_id": "state_*", "to_state_id": "state_*", "reason": "string"}
+    ],
     "main_location_id": "loc_*",
     "staging": {
       "sub_location_id": "subloc_*",

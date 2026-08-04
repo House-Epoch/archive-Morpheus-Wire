@@ -16,10 +16,30 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from storyatom.config import Config, load_config
 from storyatom.ingest.multi import ingest_files
 from storyatom.pipeline import PipelineOrchestrator
+from storyatom.policy import resolve_policy
 from storyatom.sandbox import paths as P
 from storyatom.sandbox.project import SandboxError, SandboxProject
 
 log = logging.getLogger("storyatom.serve")
+
+
+def phase_plan_for(raw: str, scope: str) -> list[str]:
+    """"full" means this scope's pipeline, not every phase that exists.
+
+    `PHASE_ORDER` is the superset across scopes, so normalising `["full"]`
+    against it hands back a plan no scope wants: a trailer would run `cut` *and*
+    the scenes/beats cascade `cut` exists to replace, and a comic would run
+    `pages` *and* `frames`. Every project created through this service takes the
+    default, so the superset was the common path — paying for two pipelines and
+    letting the second overwrite the first.
+    """
+    values = [part.strip() for part in (raw or "full").split(",") if part.strip()]
+    if values == ["full"]:
+        values = list(resolve_policy(None, scope).scope.phase_plan)
+    try:
+        return PipelineOrchestrator.normalize_phase_plan(values)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 def create_app(config: Config | None = None) -> FastAPI:
@@ -148,13 +168,6 @@ def create_app(config: Config | None = None) -> FastAPI:
                 report = project.recompute_usage()
         return JSONResponse(report)
 
-    def _phase_plan(raw: str) -> list[str]:
-        values = [part.strip() for part in (raw or "full").split(",") if part.strip()]
-        try:
-            return PipelineOrchestrator.normalize_phase_plan(values)
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from e
-
     async def _run_job(project_id: str, phases: list[str]) -> None:
         running.add(project_id)
         try:
@@ -181,7 +194,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             raise HTTPException(400, "Invalid creative_freedom")
         if scope not in ("full-feature", "feature-length", "short-film", "comic", "trailer"):
             raise HTTPException(400, "Invalid scope")
-        ordered_phases = _phase_plan(phases)
+        ordered_phases = phase_plan_for(phases, scope)
 
         project = SandboxProject.create(
             cfg.sandbox_root,

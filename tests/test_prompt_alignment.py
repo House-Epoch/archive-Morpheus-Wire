@@ -124,9 +124,13 @@ class PromptAlignmentTests(unittest.TestCase):
         )
 
     def test_ordered_full_and_partial_phase_plans(self) -> None:
+        # `normalize_phase_plan` is a scope-blind validator, so "full" can only
+        # mean the superset across scopes. That plan is not runnable by anyone —
+        # it holds `cut` beside the cascade `cut` replaces — so no caller may
+        # hand it to the orchestrator. The two that used to are covered below.
         self.assertEqual(
             PipelineOrchestrator.normalize_phase_plan(["full"]),
-            ["world", "story", "enrich", "scenes", "beats", "frames", "package"],
+            list(PipelineOrchestrator.PHASE_ORDER),
         )
         self.assertEqual(
             PipelineOrchestrator.normalize_phase_plan(["world", "story", "scenes"]),
@@ -134,6 +138,40 @@ class PromptAlignmentTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "DAG order"):
             PipelineOrchestrator.normalize_phase_plan(["story", "world"])
+
+    def test_a_new_project_is_stamped_with_its_own_scope_pipeline(self) -> None:
+        """Intake used to stamp the film plan on every scope.
+
+        `status.json` is what the UI reads before a run starts, so a comic
+        advertised `scenes>beats>frames` — a pipeline it would never execute.
+        """
+        from storyatom.policy import resolve_policy
+        from storyatom.sandbox.project import SandboxProject
+
+        expected = {
+            "comic": ["world", "story", "enrich", "scenes", "pages", "package"],
+            "trailer": ["world", "story", "enrich", "cut", "frames", "package"],
+            "full-feature": ["world", "story", "enrich", "scenes", "beats", "frames", "package"],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            for scope, plan in expected.items():
+                project = SandboxProject.create(Path(td), f"p-{scope}", scope=scope)
+                self.assertEqual(project.read_json(P.STATUS)["ordered_phases"], plan)
+                # and the stamped plan is exactly what the scope declares
+                self.assertEqual(list(resolve_policy(None, scope).scope.phase_plan), plan)
+
+    def test_no_scope_plan_mixes_mutually_exclusive_phases(self) -> None:
+        """`cut` replaces the scenes/beats cascade; `pages` replaces `frames`.
+
+        Any plan holding both sides pays for two pipelines and lets the second
+        overwrite the first, which is what "full" did on every served project.
+        """
+        from storyatom.policy import SCOPE_KEYS, resolve_policy
+
+        for scope in SCOPE_KEYS:
+            plan = set(resolve_policy(None, scope).scope.phase_plan)
+            self.assertFalse(plan & {"cut"} and plan & {"beats"}, f"{scope}: cut beside beats")
+            self.assertFalse(plan & {"pages"} and plan & {"frames"}, f"{scope}: pages beside frames")
 
     def test_unsupported_input_is_rejected_before_copy(self) -> None:
         with tempfile.TemporaryDirectory() as td:

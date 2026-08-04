@@ -731,8 +731,17 @@ def normalize_dialogue_block(
 ) -> list[dict[str, Any]]:
     """
     Normalize dialogue into ordered speaker-blocked lines:
-      {order, speaker_id, speaker_name, line, direction?, excerpt?}
+      {order, speaker_id, speaker_name, line, direction?, excerpt?, style?,
+       cast_age_state?}
     Accepts legacy shapes: plain strings, {speaker,line}, {speaker_id,line}, etc.
+
+    `style` and `cast_age_state` are carried through rather than rebuilt. This
+    used to emit a fixed six-key line, which silently discarded both: a comic
+    panel's lettering register — the whole `balloon | caption | thought |
+    whisper | burst | off_panel` vocabulary `pages.py` assigns — never survived
+    into the graph, and neither did the speaker's appearance pointer. The page
+    phase validates `style` against `LETTERING_STYLES` before writing it, so
+    the contract here is only not to destroy it.
     """
     remarks = remarks if remarks is not None else []
     cast_name_by_id = cast_name_by_id or {}
@@ -848,16 +857,21 @@ def normalize_dialogue_block(
         except (TypeError, ValueError):
             order_i = i
 
-        out.append(
-            {
-                "order": order_i,
-                "speaker_id": speaker_id if is_cast_id(speaker_id) else speaker_id,
-                "speaker_name": speaker_name or (speaker_id if speaker_id else "UNKNOWN"),
-                "line": line,
-                "direction": direction,
-                "excerpt": excerpt,
-            }
-        )
+        row = {
+            "order": order_i,
+            "speaker_id": speaker_id if is_cast_id(speaker_id) else speaker_id,
+            "speaker_name": speaker_name or (speaker_id if speaker_id else "UNKNOWN"),
+            "line": line,
+            "direction": direction,
+            "excerpt": excerpt,
+        }
+        style = str(entry.get("style") or "").strip().lower()
+        if style:
+            row["style"] = style
+        appearance = entry.get("cast_age_state")
+        if isinstance(appearance, dict) and appearance.get("cast_id"):
+            row["cast_age_state"] = appearance
+        out.append(row)
 
     out.sort(key=lambda x: int(x.get("order") or 0))
     for i, row in enumerate(out, start=1):
@@ -1751,6 +1765,55 @@ def _normalize_zone(raw: Any, zone: str) -> dict[str, Any] | None:
     return out
 
 
+def _scaffold_only_zone(raw: Any, zone: str) -> dict[str, Any] | None:
+    """Rebuild a zone from world scaffolds alone, views unfilled.
+
+    Used only when enrichment produced nothing for a zone the world phase did
+    declare. The spaces keep their declared ids and names and carry explicit
+    "not detailed" views, so the gap is legible to a reader and to the wiki
+    rather than looking like a location that simply has no inside.
+    """
+    if _zone_absent(raw) or not isinstance(raw, dict):
+        return None
+    # Read the zone exactly as widely as the phase that wrote it does
+    # (`PipelineOrchestrator._iter_location_sublocs`): `sub_locations` or the
+    # singular `sub_location`, one dict or a list, and bare strings. Reading it
+    # any narrower is how the rescue erases the zone it exists to save.
+    declared = raw.get("sub_locations")
+    if declared is None:
+        declared = raw.get("sub_location")
+    if isinstance(declared, dict):
+        declared = [declared]
+    if not isinstance(declared, list):
+        return None
+    subs: list[dict[str, Any]] = []
+    for index, entry in enumerate(declared):
+        item = {"name": entry.strip()} if isinstance(entry, str) and entry.strip() else entry
+        if not isinstance(item, dict):
+            continue
+        sid = str(item.get("id") or "").strip()
+        name = str(item.get("name") or item.get("label") or "").strip()
+        if not sid and not name:
+            continue
+        name = name or sid
+        subs.append(
+            {
+                "id": sid or f"subloc_{zone}_{_slug_token(name)}_{index + 1:03d}",
+                "name": name,
+                **{
+                    view: f"[{name} — {view.replace('_view', '')} view not detailed]"
+                    for view in DIRECTIONAL_VIEWS
+                },
+            }
+        )
+    if not subs:
+        return None
+    return {
+        "description": "Visual set: " + ", ".join(s["name"] for s in subs) + ".",
+        "sub_locations": subs,
+    }
+
+
 def normalize_location_enrichment(enr: dict[str, Any], location: dict[str, Any] | None = None) -> dict[str, Any]:
     """Normalize hierarchical location geography (interior/exterior sub_locations + scale).
 
@@ -1772,6 +1835,16 @@ def normalize_location_enrichment(enr: dict[str, Any], location: dict[str, Any] 
 
     interior = _normalize_zone(interior_raw, "interior")
     exterior = _normalize_zone(exterior_raw, "exterior")
+
+    # A sub_location with no views at all is dropped as an empty shell, which is
+    # right when an agent half-filled one. It is wrong when the enrich phase
+    # deliberately seeded id/name so that a *failed* sub_location call still
+    # leaves the space on the graph: the drop then erases the whole zone,
+    # including the ids the world phase declared, and every downstream call is
+    # left staging against a location with no geography. Losing the views to a
+    # failure is expected; losing the identity of the room is not.
+    interior = interior or _scaffold_only_zone(loc.get("interior"), "interior")
+    exterior = exterior or _scaffold_only_zone(loc.get("exterior"), "exterior")
 
     has_i = interior is not None
     has_e = exterior is not None

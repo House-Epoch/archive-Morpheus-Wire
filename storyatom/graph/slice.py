@@ -117,6 +117,93 @@ def thin_location_enrichments(
     return {"locations": sliced} if sliced else {}
 
 
+def thin_cast_states(enrichments: dict[str, Any] | None) -> dict[str, Any]:
+    """`{cast_id: {age_id: [state_id…]}}` — the pointer targets, without the prose.
+
+    Scenes and beats are required to emit `cast_age_state` pointers but used to be
+    handed only the *names* of enriched entities, so they guessed state ids. This
+    is the smallest slice that lets them point precisely.
+    """
+    cast_map = (enrichments or {}).get("cast")
+    if not isinstance(cast_map, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for cast_id, doc in cast_map.items():
+        if not isinstance(doc, dict):
+            continue
+        ages: dict[str, Any] = {}
+        for age in doc.get("ages") or []:
+            if not isinstance(age, dict):
+                continue
+            age_id = age.get("age_id") or age.get("id")
+            if not age_id:
+                continue
+            ages[str(age_id)] = [
+                {"state_id": state.get("id"), "name": state.get("name")}
+                for state in (age.get("states") or [])
+                if isinstance(state, dict) and state.get("id")
+            ]
+        if ages:
+            out[str(cast_id)] = ages
+    return out
+
+
+def shared_state_names(thinned: dict[str, Any] | None) -> dict[str, list[str]]:
+    """State *names* that more than one character uses, and who owns each id.
+
+    States are named for moments and characters share moments, so two people
+    coming out of the same scene each get a state for it — similar names, and
+    ids that are not interchangeable. A live issue put one character in
+    another's `state_post_falls` because that id read like the moment better
+    than his own `state_confession_moment` did. The pointer block is correct and
+    still lets that happen, because nothing in the id says whose it is. Naming
+    the overlaps explicitly is cheaper than hoping the grouping is noticed.
+    """
+    by_name: dict[str, list[str]] = {}
+    owners_by_name: dict[str, set[str]] = {}
+    for cast_id, ages in (thinned or {}).items():
+        for states in (ages or {}).values():
+            for state in states or []:
+                name = str((state or {}).get("name") or "").strip().lower()
+                if not name:
+                    continue
+                owner = f"{cast_id}:{state.get('state_id')}"
+                by_name.setdefault(name, [])
+                owners_by_name.setdefault(name, set()).add(str(cast_id))
+                if owner not in by_name[name]:
+                    by_name[name].append(owner)
+    # Two *characters*, not two ids. One character carrying the same state name
+    # across two ages — a child and an adult both "at the party" — is not a
+    # collision, and reporting it would hand the agent a warning about
+    # "different characters" naming one person twice.
+    return {
+        name: owners
+        for name, owners in by_name.items()
+        if len(owners_by_name.get(name, set())) > 1
+    }
+
+
+def thin_prop_states(enrichments: dict[str, Any] | None) -> dict[str, Any]:
+    """`{prop_id: [state_id…]}` — the same fix for `prop_state` pointers."""
+    prop_map = (enrichments or {}).get("props")
+    if not isinstance(prop_map, dict):
+        return {}
+    out: dict[str, Any] = {}
+    for prop_id, doc in prop_map.items():
+        if not isinstance(doc, dict):
+            continue
+        appearance = doc.get("appearance") if isinstance(doc.get("appearance"), dict) else {}
+        states = appearance.get("states") or doc.get("states") or []
+        rows = [
+            {"state_id": state.get("id"), "label": state.get("label") or state.get("name")}
+            for state in states
+            if isinstance(state, dict) and state.get("id")
+        ]
+        if rows:
+            out[str(prop_id)] = rows
+    return out
+
+
 def adjacent_scenes(scenes: list[dict[str, Any]], index: int) -> dict[str, Any]:
     def compact(scene: dict[str, Any] | None) -> dict[str, Any] | None:
         if not scene:
@@ -331,10 +418,18 @@ def map_frame_from_parents(
 
     edges = event.get("edges") or {}
     if not out.get("dialogue_block"):
+        # The beat's block is a *rollup* of its events' lines, so falling back to
+        # it hands every silent frame in a speaking beat the whole beat's
+        # dialogue. A live trailer turned 3 authored lines into 12 placements —
+        # one line printed across all six shots of its beat — and a short film
+        # turned 196 into 277. Only borrow it where the assignment is
+        # unambiguous: a beat holding a single event has nowhere else to put it.
+        beat_events = beat.get("events")
+        single_event_beat = not isinstance(beat_events, list) or len(beat_events) <= 1
         src_dg = (
             event.get("dialogue_block")
             or edges.get("dialogue")
-            or beat.get("dialogue_block")
+            or (beat.get("dialogue_block") if single_event_beat else None)
             or []
         )
         out["dialogue_block"] = normalize_dialogue_block(src_dg)

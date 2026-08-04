@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
 from storyatom.config import Config
 from storyatom.llm.xai_client import LlmError, LlmResult, OpenAICompatClient, parse_json_loose
+from storyatom.policy import RunPolicy, resolve_policy, resolve_scope
 from storyatom.sandbox.project import SandboxProject
 
 log = logging.getLogger("storyatom.agents")
@@ -24,6 +26,10 @@ class AgentBase:
         self.prompts_dir = config.prompts_dir
         # Once DeepSeek reports insufficient balance, skip it for the rest of the job.
         self._deepseek_disabled_reason: str | None = None
+        # Calls DeepSeek could not take that xAI served instead. Counted rather
+        # than merely logged: a run served largely by the fallback is a different
+        # run, and the report should be able to say so.
+        self._transient_failovers = 0
         # Stable conv id per project → better xAI prompt-cache hit rates (accurate cache billing)
         conv_id = f"storyatom-{project.project_id}"
         tier = getattr(config, "xai_service_tier", None) or "standard"
@@ -35,18 +41,41 @@ class AgentBase:
             conv_id=conv_id,
             service_tier=tier if tier in ("standard", "priority") else "standard",
         )
-        self.deepseek = OpenAICompatClient(
-            api_key=config.deepseek_api,
-            base_url=config.deepseek_base_url,
-            model=config.deepseek_model,
-            provider="deepseek",
-        )
+        # Built only when a key exists. OpenAICompatClient raises on an empty key
+        # at construction, which made the "DEEPSEEK_API not set → fall back to
+        # xAI" path in _resolve_provider unreachable and left an xAI-only setup
+        # unable to run any phase at all.
+        self.deepseek: OpenAICompatClient | None = None
+        if config.deepseek_api:
+            self.deepseek = OpenAICompatClient(
+                api_key=config.deepseek_api,
+                base_url=config.deepseek_base_url,
+                model=config.deepseek_model,
+                provider="deepseek",
+            )
+        else:
+            self._deepseek_disabled_reason = "DEEPSEEK_API not set"
 
     def read_prompt(self, name: str) -> str:
         path = self.prompts_dir / name
         if not path.is_file():
             raise AgentError(f"Missing prompt file: {path}")
         return path.read_text(encoding="utf-8").strip()
+
+    def read_role_prompt(self, name: str, scope: str) -> str:
+        """Base role prompt, plus the scope's overlay when one exists.
+
+        A trailer beat and a comic beat are different jobs, not the same job at a
+        different token budget. `agent_prompts/scope/<scope>/<role>.md` lets a
+        scope re-brief an agent for its medium without forking the base prompt.
+        """
+        base = self.read_prompt(name)
+        overlay = self.prompts_dir / "scope" / resolve_scope(scope).overlay_dir() / name
+        if overlay.is_file():
+            body = overlay.read_text(encoding="utf-8").strip()
+            if body:
+                return base + "\n\n" + body
+        return base
 
     def read_schema_example(self, name: str) -> str:
         """Load a schemas/*_graph_example.json file as a shape contract for the call."""
@@ -77,14 +106,28 @@ class AgentBase:
             return path.read_text(encoding="utf-8").strip()
         return self.read_prompt("scope/full-feature.md")
 
-    def build_system(self, role_prompt: str, freedom: str, scope: str) -> str:
+    def build_system(
+        self,
+        role_prompt: str,
+        freedom: str,
+        scope: str,
+        policy: RunPolicy | None = None,
+    ) -> str:
         from storyatom.ingest.excerpts import format_excerpt_system_help
 
+        # One source of truth for every selector. Reading the freedom/scope files
+        # from the raw arguments while taking the directive block from the
+        # resolved policy would let a trailer policy ship full-feature prompts.
+        effective = policy or resolve_policy(freedom, scope)
         return "\n\n".join(
             [
                 self.read_prompt("output_mandate.md"),
-                self.freedom_text(freedom),
-                self.scope_text(scope),
+                self.freedom_text(effective.freedom.key),
+                self.scope_text(effective.scope.key),
+                # The resolved band and permissions, as numbers the agent can act
+                # on while writing a single scene.
+                effective.directive_block(),
+                self.read_prompt("atmosphere_contract.md"),
                 self.read_prompt("context_contract.md"),
                 format_excerpt_system_help(),
                 role_prompt.strip(),
@@ -92,7 +135,7 @@ class AgentBase:
         )
 
     def client_for(self, provider: str) -> OpenAICompatClient:
-        if provider == "deepseek" and not self._deepseek_disabled_reason:
+        if provider == "deepseek" and self.deepseek and not self._deepseek_disabled_reason:
             return self.deepseek
         return self.xai
 
@@ -100,13 +143,16 @@ class AgentBase:
         req = (requested or "xai").strip().lower()
         if req == "deepseek" and self._deepseek_disabled_reason:
             return "xai"
-        if req == "deepseek" and not self.config.deepseek_api:
-            self._deepseek_disabled_reason = "DEEPSEEK_API not set"
-            return "xai"
         return req
 
-    # Fixed sampling for all primary + repair LLM calls
+    # Fixed sampling for all primary + repair LLM calls. Creative freedom is
+    # carried by the prompt, not by randomness.
     TEMPERATURE = 0.65
+
+    # How much of the user prompt the sandbox artifact keeps. Large enough that
+    # a realistic phase prompt lands whole — the pages phase runs ~150k — and
+    # the file states the omission when it does not.
+    BUNDLE_CHARS = 400_000
 
     async def run_json(
         self,
@@ -118,15 +164,16 @@ class AgentBase:
         context_block: str = "",
         freedom: str = "balanced",
         scope: str = "full-feature",
-        temperature: float | None = None,
         max_tokens: int = 32_768,
         images: list[tuple[Path, str]] | None = None,
         phase_dir_rel: str | None = None,
         extra_role_prompt: str = "",
         source_label: str = "SOURCE GRID",
         schema_example: str | None = None,
+        policy: RunPolicy | None = None,
     ) -> dict[str, Any]:
-        role_prompt = self.read_prompt(role_prompt_file)
+        effective_policy = policy or resolve_policy(freedom, scope)
+        role_prompt = self.read_role_prompt(role_prompt_file, effective_policy.scope.key)
         if extra_role_prompt:
             role_prompt = role_prompt + "\n\n" + extra_role_prompt
         if schema_example:
@@ -146,7 +193,7 @@ class AgentBase:
                     + example_body
                     + "\n```\n"
                 )
-        system = self.build_system(role_prompt, freedom, scope)
+        system = self.build_system(role_prompt, freedom, scope, effective_policy)
         user = ""
         if context_block.strip():
             user += "## GRAPH / AGENT CONTEXT\n" + context_block.strip() + "\n\n"
@@ -162,13 +209,36 @@ class AgentBase:
             + "read-only binding context.\n"
         )
 
-        # Always 0.65 unless an explicit override is passed (tests only)
-        effective_temp = self.TEMPERATURE if temperature is None else temperature
+        # Fixed for every call, with no way to pass an override. Freedom is an
+        # instruction and these agents follow instructions; making it a sampling
+        # knob would blur the directive rather than sharpen it. That claim is
+        # only worth making if the code cannot do otherwise — a caller-supplied
+        # temperature left it true by convention, and nothing ever supplied one.
 
         if phase_dir_rel:
+            # The bundle is the only record of what an agent was asked, and it
+            # used to lie twice: it kept `user[:20000]` of a prompt that ran to
+            # six figures, and every pass wrote the same filename, so a revision
+            # erased the call it was revising. Both together are how a reader
+            # concludes an agent never received context it was sent. The cut is
+            # far higher now and, where it still bites, says so in the file.
+            head, cut = user[:self.BUNDLE_CHARS], max(0, len(user) - self.BUNDLE_CHARS)
+            omission = (
+                f"\n\n[... {cut:,} of {len(user):,} characters omitted from this "
+                f"artifact — the model received all {len(user):,} ...]\n"
+                if cut
+                else ""
+            )
+            slug = re.sub(r"[^a-z0-9]+", "_", role.lower()).strip("_") or "call"
             self.project.write_text(
-                f"{phase_dir_rel}/prompt_bundle.md",
-                f"# {role}\n\n## SYSTEM\n\n{system}\n\n## USER (head)\n\n{user[:20000]}\n",
+                f"{phase_dir_rel}/prompt_bundle.{slug}.md",
+                f"# {role}\n\n"
+                f"- freedom: {effective_policy.freedom.key} · scope: {effective_policy.scope.key}\n"
+                f"- scenes: {effective_policy.scene_target()}-{effective_policy.scene_ceiling()} · "
+                f"beats/scene: {effective_policy.beat_target()}-{effective_policy.beat_ceiling()}\n"
+                f"- temperature: {self.TEMPERATURE} · max_tokens: {max_tokens}\n"
+                f"- user prompt: {len(user):,} chars sent, {len(head):,} recorded here\n\n"
+                f"## SYSTEM\n\n{system}\n\n## USER\n\n{head}{omission}",
             )
 
         effective_provider = self._resolve_provider(provider)
@@ -186,32 +256,45 @@ class AgentBase:
             result = await client.chat_json(
                 system,
                 user,
-                temperature=effective_temp,
+                temperature=self.TEMPERATURE,
                 max_tokens=max_tokens,
                 images=images,
             )
         except LlmError as e:
-            # DeepSeek out of credit / hard billing fail → switch job to xAI
-            if (
-                effective_provider == "deepseek"
-                and (e.is_insufficient_balance or e.status_code == 402)
-                and self.config.xai_api_key
-            ):
+            billing_fail = e.is_insufficient_balance or e.status_code == 402
+            # A busy provider is not a broken one. DeepSeek answers 503
+            # "Service is too busy. We advise users to temporarily switch to
+            # alternative LLM API service providers" — advice this runner used to
+            # ignore, because only billing failures crossed to xAI. One live
+            # trailer lost 8 of 17 frames to that gap and still reported
+            # `in_scope: True`, because each failed call becomes a stub frame
+            # rather than an error. `is_retryable_transport` already classified
+            # these correctly (408 / 429 / 5xx) and nothing read it.
+            transient_fail = e.is_retryable_transport and not billing_fail
+            can_cross = effective_provider == "deepseek" and bool(self.config.xai_api_key)
+
+            if can_cross and billing_fail:
+                # Billing does not heal on its own, so the whole job moves.
                 self._deepseek_disabled_reason = (
                     f"DeepSeek HTTP {e.status_code}: insufficient balance "
                     f"(top up at https://platform.deepseek.com). Falling back to xAI for this job."
                 )
                 log.error("deepseek.disabled %s", self._deepseek_disabled_reason)
-                self.project.update_status(
-                    provider_note=self._deepseek_disabled_reason,
+                self.project.update_status(provider_note=self._deepseek_disabled_reason)
+            elif can_cross and transient_fail:
+                # This call only. Leaving `_deepseek_disabled_reason` unset keeps
+                # DeepSeek first choice for the next one, so a momentary spike
+                # does not silently move a whole run onto the other provider.
+                self._transient_failovers += 1
+                log.warning(
+                    "provider.transient_failover role=%s deepseek HTTP %s -> xai (%s) [%s so far]",
+                    role, e.status_code, self.config.xai_model, self._transient_failovers,
                 )
-                client = self.xai
-                result = await client.chat_json(
-                    system,
-                    user,
-                    temperature=effective_temp,
-                    max_tokens=max_tokens,
-                    images=images,
+                self.project.update_status(
+                    provider_note=(
+                        f"DeepSeek HTTP {e.status_code} (transient) — {self._transient_failovers} "
+                        f"call(s) served by xAI {self.config.xai_model}. DeepSeek remains first choice."
+                    )
                 )
             elif e.is_insufficient_balance:
                 raise AgentError(
@@ -220,6 +303,15 @@ class AgentBase:
                 ) from e
             else:
                 raise
+
+            client = self.xai
+            result = await client.chat_json(
+                system,
+                user,
+                temperature=self.TEMPERATURE,
+                max_tokens=max_tokens,
+                images=images,
+            )
 
         self._record_usage(role, result)
 

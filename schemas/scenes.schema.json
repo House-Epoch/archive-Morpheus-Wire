@@ -3,22 +3,40 @@
   "$id": "https://storyatom.local/schemas/scenes.schema.json",
   "title": "Story Atom Scenes Phase Output",
   "type": "object",
-  "required": ["scenes"],
+  "required": [
+    "scenes"
+  ],
   "properties": {
     "scenes": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "title"],
+        "required": [
+          "id",
+          "title"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^scene_" },
-          "number": { "type": "integer", "minimum": 1 },
-          "title": { "type": "string" },
+          "id": {
+            "type": "string",
+            "pattern": "^scene_"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
           "summary": {
             "type": "string",
             "description": "Required when no sn scene-range excerpt is supplied; debrief of establishing / events / resolution"
           },
-          "narrative_edges": { "type": "array", "items": { "type": "string" } },
+          "narrative_edges": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "entities": {
             "type": "object",
             "properties": {
@@ -26,25 +44,50 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["cast_id"],
+                  "required": [
+                    "cast_id"
+                  ],
                   "properties": {
-                    "cast_id": { "type": "string" },
-                    "age_id": { "type": ["string", "null"] },
-                    "state_id": { "type": ["string", "null"] }
+                    "cast_id": {
+                      "type": "string"
+                    },
+                    "age_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "state_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
                   }
                 }
               },
               "main_locations": {
                 "type": "array",
-                "items": { "type": "string" },
+                "items": {
+                  "type": "string"
+                },
                 "description": "World main location loc_* ids"
               },
               "main_location": {
                 "description": "Singular alias; normalized into main_locations (may nest sub_location)",
                 "oneOf": [
-                  { "type": "string" },
-                  { "type": "array", "items": { "type": "string" } },
-                  { "type": "object" }
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "object"
+                  }
                 ]
               },
               "sub_locations": {
@@ -53,13 +96,28 @@
                 "items": {
                   "type": "object",
                   "properties": {
-                    "main_location_id": { "type": "string" },
-                    "zone": { "type": "string", "enum": ["interior", "exterior"] },
+                    "main_location_id": {
+                      "type": "string"
+                    },
+                    "zone": {
+                      "type": "string",
+                      "enum": [
+                        "interior",
+                        "exterior"
+                      ]
+                    },
                     "sub_location": {
                       "type": "object",
                       "properties": {
-                        "id": { "type": ["string", "null"] },
-                        "name": { "type": "string" }
+                        "id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": "string"
+                        }
                       }
                     }
                   }
@@ -68,36 +126,57 @@
               "sub_location": {
                 "description": "Singular alias; normalized into sub_locations",
                 "oneOf": [
-                  { "type": "object" },
-                  { "type": "array" },
-                  { "type": "string" }
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "type": "array"
+                  },
+                  {
+                    "type": "string"
+                  }
                 ]
               },
               "prop_state": {
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["prop_id"],
+                  "required": [
+                    "prop_id"
+                  ],
                   "properties": {
-                    "prop_id": { "type": "string" },
-                    "state_id": { "type": ["string", "null"] }
+                    "prop_id": {
+                      "type": "string"
+                    },
+                    "state_id": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
                   }
                 }
               },
               "cast": {
                 "type": "array",
                 "description": "Legacy bare cast ids; prefer cast_age_state",
-                "items": { "type": "string" }
+                "items": {
+                  "type": "string"
+                }
               },
               "locations": {
                 "type": "array",
                 "description": "Legacy alias for main_locations",
-                "items": { "type": "string" }
+                "items": {
+                  "type": "string"
+                }
               },
               "props": {
                 "type": "array",
                 "description": "Legacy bare prop ids; prefer prop_state",
-                "items": { "type": "string" }
+                "items": {
+                  "type": "string"
+                }
               }
             }
           },
@@ -112,21 +191,68 @@
           "excerpts": {
             "type": "object",
             "properties": {
-              "dialogue": { "type": "array" },
-              "lore": { "type": "array" },
+              "dialogue": {
+                "type": "array"
+              },
+              "lore": {
+                "type": "array"
+              },
               "scene": {
                 "description": "sn: full scene range when source supplies it",
                 "type": "object"
               },
-              "description": { "type": "array" }
+              "description": {
+                "type": "array"
+              }
             }
           },
-          "source_excerpt": { "type": "object" },
-          "has_more": { "type": "boolean" }
+          "source_excerpt": {
+            "type": "object"
+          },
+          "has_more": {
+            "type": "boolean"
+          },
+          "atmosphere": {
+            "type": "object",
+            "description": "Scene overlay on the world register. Omitted fields inherit from world.atmosphere.",
+            "properties": {
+              "mood": {
+                "type": "string"
+              },
+              "weather": {
+                "type": "string"
+              },
+              "light": {
+                "type": "string"
+              },
+              "palette": {
+                "type": "string"
+              },
+              "sound": {
+                "type": "string"
+              },
+              "tone": {
+                "type": "string"
+              },
+              "sensory_motifs": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         }
       }
     },
-    "has_more": { "type": "boolean" },
-    "assumptions": { "type": "array", "items": { "type": "string" } }
+    "has_more": {
+      "type": "boolean"
+    },
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
   }
 }

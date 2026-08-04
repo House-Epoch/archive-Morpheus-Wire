@@ -11,9 +11,11 @@ from typing import Any
 
 from storyatom.agents.base import AgentBase
 from storyatom.config import Config
+from storyatom.graph.atmosphere import atmosphere_prompt_block, world_atmosphere
 from storyatom.graph.coalesce import coalesce
 from storyatom.ingest.grid import SourceGrid
 from storyatom.ingest.multi import load_grid
+from storyatom.policy import RunPolicy, ScopePolicy, resolve_policy
 from storyatom.sandbox import paths as P
 from storyatom.sandbox.project import SandboxProject
 from storyatom.wiki.model import build_wiki_model
@@ -25,7 +27,19 @@ log = logging.getLogger("storyatom.pipeline")
 class PipelineOrchestrator:
     """Completion budgets are intentionally large so agents are not silently truncated."""
 
-    PHASE_ORDER = ("world", "story", "enrich", "scenes", "beats", "frames", "package")
+    # Superset across every scope's phase_plan, in DAG order. `cut` is the
+    # trailer's replacement for scenes+beats, so it sits where those would.
+    PHASE_ORDER = (
+        "world",
+        "story",
+        "enrich",
+        "scenes",
+        "cut",
+        "beats",
+        "pages",
+        "frames",
+        "package",
+    )
 
     # Phase completion ceilings (tokens) — not scope soft-mass guides
     TOK_WORLD = 48_000
@@ -36,6 +50,11 @@ class PipelineOrchestrator:
     TOK_SCENE = 65_536
     TOK_BEAT = 40_000
     TOK_FRAME = 8_192
+    TOK_CUT = 48_000
+    # One call authors every page of the issue, so this is the largest single
+    # generation in the pipeline. Panels are concepts, not previz, which is what
+    # keeps a whole issue inside one response.
+    TOK_PAGES = 100_000
 
     def __init__(self, config: Config, project: SandboxProject):
         self.config = config
@@ -43,6 +62,13 @@ class PipelineOrchestrator:
         self.agents = AgentBase(config, project)
         self.sem = asyncio.Semaphore(config.max_concurrency)
         self.source_grid: SourceGrid | None = None
+        self._policy: RunPolicy | None = None
+        # World-level aesthetic register, kept hot so every downstream phase can
+        # inherit it. Previously the world dossier stopped travelling after enrich.
+        self._world_atmosphere: dict[str, Any] = {}
+        # Separate flag: an empty atmosphere is a valid answer, not "unloaded".
+        self._world_atmosphere_loaded = False
+        self._references: dict[str, list[dict[str, Any]]] | None = None
 
     def _status(self) -> dict[str, Any]:
         return self.project.read_json(P.STATUS)
@@ -61,37 +87,60 @@ class PipelineOrchestrator:
         except Exception:
             return 0
 
-    def _scene_target(self, freedom: str, scope: str, story: dict[str, Any]) -> int:
-        """Minimum scenes before we stop continuation (outside optional scope soft mass)."""
-        lines = self._line_count()
-        key_events = len(story.get("key_events") or [])
-        base = max(key_events, max(1, lines // 50), 8)
-        scope_l = (scope or "").lower()
-        if "trailer" in scope_l:
-            base = max(4, min(base, 12))
-        elif "short" in scope_l:
-            base = max(8, min(base, 40))
-        elif "comic" in scope_l:
-            base = max(12, base)
-        else:
-            # full-feature / feature-length: push high coverage
-            base = max(base, 16 if lines >= 200 else 10)
-            if lines >= 1500:
-                base = max(base, 40)
-            if lines >= 4000:
-                base = max(base, 80)
-        free = (freedom or "").lower()
-        if free == "creative":
-            base = int(base * 1.25)
-        elif free == "strict":
-            base = max(key_events, max(1, lines // 80), 6)
-        return base
+    def policy(self, story: dict[str, Any] | None = None) -> RunPolicy:
+        """Resolve freedom + scope into the band and permissions for this run.
 
-    def _beat_target(self, scene: dict[str, Any], freedom: str) -> int:
-        summary = scene.get("summary") or ""
-        floor = 5 if (freedom or "").lower() != "strict" else 3
-        by_len = max(floor, len(summary) // 120)
-        return min(max(by_len, floor), 40)
+        Cached per run because it is read on every agent call. `story` only
+        sharpens the scene floor once key events exist.
+        """
+        if self._policy is None or story is not None:
+            freedom, scope = self._freedom_scope()
+            self._policy = resolve_policy(
+                freedom,
+                scope,
+                line_count=self._line_count(),
+                key_event_count=len((story or {}).get("key_events") or []),
+            )
+        return self._policy
+
+    def _atmosphere(self) -> dict[str, Any]:
+        """World aesthetic register, loaded from disk on a partial phase plan."""
+        if not self._world_atmosphere_loaded and self.project.exists(P.GRAPH_WORLD):
+            try:
+                self._world_atmosphere = world_atmosphere(self.project.read_json(P.GRAPH_WORLD))
+            except Exception:
+                log.warning("Could not load world atmosphere from %s", P.GRAPH_WORLD, exc_info=True)
+                self._world_atmosphere = {}
+            self._world_atmosphere_loaded = True
+        return self._world_atmosphere
+
+    def _reference_index(self) -> dict[str, list[dict[str, Any]]]:
+        """Entity id → the reference images that depict it.
+
+        Loaded from the world doc so a partial phase plan still resolves, and
+        cached because every downstream call asks for its own slice of it.
+        """
+        if self._references is None:
+            from storyatom.graph.references import index_references
+
+            try:
+                world = (
+                    self.project.read_json(P.GRAPH_WORLD)
+                    if self.project.exists(P.GRAPH_WORLD)
+                    else {}
+                )
+                self._references = index_references(world)
+            except Exception:
+                log.warning("Could not load references from %s", P.GRAPH_WORLD, exc_info=True)
+                self._references = {}
+        return self._references
+
+    def _reference_block(self, *entity_ids: Any, include_style: bool = False) -> str:
+        """References bearing on these entities, as a prompt block."""
+        from storyatom.graph.references import reference_block
+
+        ids = [str(x) for x in entity_ids if x]
+        return reference_block(self._reference_index(), *ids, include_style=include_style)
 
     def _images(self, grid: SourceGrid) -> list[tuple[Path, str]]:
         out: list[tuple[Path, str]] = []
@@ -109,8 +158,15 @@ class PipelineOrchestrator:
             self.source_grid = load_grid(self.project)
         return self.source_grid
 
-    def _source_excerpt_grid(self, *nodes: Any, pad: int = 1) -> str:
-        """Resolve only coordinate excerpts present in the supplied DAG slice."""
+    def _source_excerpt_grid(self, *nodes: Any, pad: int | None = None) -> str:
+        """Resolve only coordinate excerpts present in the supplied DAG slice.
+
+        The window widens under STRICT freedom, where the source is law and the
+        agent needs to see around what it was pointed at, and closes under
+        CREATIVE, where the source is a seed.
+        """
+        if pad is None:
+            pad = self.policy().excerpt_pad()
         grid = self._grid()
         bounds: list[tuple[int, int]] = []
 
@@ -248,6 +304,114 @@ class PipelineOrchestrator:
             raise ValueError("Phase plan must follow DAG order: " + ", ".join(cls.PHASE_ORDER))
         return plan
 
+    # Remarks worth spending another generation on. A warning is a note for a
+    # reader; an error is output the projection could not use, and asking again
+    # is the only thing that fixes it without editing the model's work.
+    REASK_SEVERITIES = ("error",)
+    # Enough to be specific, few enough that the list does not swamp the issue it
+    # is attached to. Codes are grouped first, so a systemic fault survives the
+    # cut even when one page produced fifty instances of it.
+    REASK_LIMIT = 25
+
+    @staticmethod
+    def _cast_pointer_block(entities: dict[str, Any]) -> str:
+        """The cast/age/state pointer targets, with the rule that governs them.
+
+        Every phase that emits `cast_age_state` gets the same block. It used to
+        be three near-copies and only the comic's carried the ownership rule, so
+        the scene and beat agents — which point at states just as often — were
+        handed the ids with no statement that they are per-character.
+
+        The collisions matter more than they look: states are named for moments,
+        characters share moments, and a per-character listing does not reveal
+        that two of those lists hold the same *name* under different ids. A live
+        short film shot its lead in another character's `state_night_walk` across
+        31 frames because that id described the scene better than her own did.
+        """
+        from storyatom.graph.slice import shared_state_names, thin_cast_states
+
+        pointers = thin_cast_states(entities)
+        collisions = shared_state_names(pointers)
+        note = ""
+        if collisions:
+            rows = "\n".join(
+                f'- "{name}": {", ".join(owners)}' for name, owners in sorted(collisions.items())
+            )
+            note = (
+                "\nSTATES SHARING A NAME (different characters, different ids — do not swap "
+                f"them):\n{rows}\n"
+            )
+        return (
+            "\n## CAST AGE / STATE POINTERS (binding — point at these, do not mint)\n"
+            "Each character owns its own states. A `state_id` listed under one character is not\n"
+            "valid on any other, however well the name fits the moment you are writing.\n"
+            + json.dumps(pointers, ensure_ascii=False)[:40_000]
+            + note
+        )
+
+    @staticmethod
+    def remark_feedback(remarks: list[dict[str, Any]], *, limit: int = REASK_LIMIT) -> str:
+        """The deterministic checks, written back for the agent that caused them.
+
+        These checks used to run *after* the revision loop closed, so the agent
+        that drew a spread onto a recto, or left forty-three panels without a
+        direction, never learned it had. The findings went to `synthesis_remarks`
+        and were read by a human or by nobody. This is the same information,
+        delivered while another pass can still act on it.
+
+        Grouped by code and capped, because a single systemic fault can produce
+        one remark per panel and an uncapped list would push the issue itself out
+        of the window it is supposed to be revising.
+        """
+        if not remarks:
+            return ""
+        by_code: dict[str, list[dict[str, Any]]] = {}
+        for remark in remarks:
+            by_code.setdefault(str(remark.get("code") or "?"), []).append(remark)
+
+        lines: list[str] = []
+        budget = limit
+        for code, rows in sorted(by_code.items(), key=lambda kv: -len(kv[1])):
+            if budget <= 0:
+                break
+            severity = str(rows[0].get("severity") or "warning")
+            head = f"- **{code}** ({severity}) x{len(rows)}" if len(rows) > 1 else f"- **{code}** ({severity})"
+            lines.append(head)
+            for row in rows[:2]:
+                lines.append(f"  - `{row.get('path')}` — {row.get('message')}")
+                budget -= 1
+            if len(rows) > 2:
+                lines.append(f"  - …and {len(rows) - 2} more of the same")
+        return (
+            "\n## WHAT THE CHECKS FOUND IN THE VERSION ABOVE\n"
+            "Deterministic checks, run on your own output. These are not opinions "
+            "and not style notes — each one names a place the result could not be "
+            "used as written. Fix them in the revision.\n" + "\n".join(lines) + "\n"
+        )
+
+    @classmethod
+    def resume_plan(cls, from_phase: str, scope: ScopePolicy) -> list[str]:
+        """The phases a resumed run should execute, inside this scope's pipeline.
+
+        `PHASE_ORDER` is the superset across every scope, so a suffix of it is
+        not a plan — `pages` replaces beats and frames, `cut` replaces scenes and
+        beats, and all of them write the same graph paths. A comic resumed at
+        `scenes` would therefore run beats and frames *after* pages and overwrite
+        the issue it had just synthesised.
+        """
+        key = from_phase.strip().lower()
+        if key not in cls.PHASE_ORDER:
+            raise ValueError(f"Unknown phase: {from_phase}")
+        plan = cls.normalize_phase_plan(list(scope.phase_plan))
+        if key not in plan:
+            # Silently resuming from the next phase this scope *does* run would
+            # start somewhere the caller did not ask for. Asking a comic to
+            # resume at `cut` is a mistake worth reporting, not interpreting.
+            raise ValueError(
+                f"Phase {key!r} is not part of scope {scope.key!r}: " + ", ".join(plan)
+            )
+        return [p for p in cls.PHASE_ORDER[cls.PHASE_ORDER.index(key):] if p in plan]
+
     async def run(
         self,
         *,
@@ -257,12 +421,12 @@ class PipelineOrchestrator:
         if from_phase and phases:
             raise ValueError("Use either from_phase or phases, not both")
         if from_phase:
-            key = from_phase.strip().lower()
-            if key not in self.PHASE_ORDER:
-                raise ValueError(f"Unknown phase: {from_phase}")
-            selected = list(self.PHASE_ORDER[self.PHASE_ORDER.index(key):])
-        else:
+            selected = self.resume_plan(from_phase, self.policy().scope)
+        elif phases:
             selected = self.normalize_phase_plan(phases)
+        else:
+            # Each scope declares the pipeline its form needs.
+            selected = self.normalize_phase_plan(list(self.policy().scope.phase_plan))
         self.project.update_status(ordered_phases=selected)
 
         grid = load_grid(self.project)
@@ -280,8 +444,12 @@ class PipelineOrchestrator:
                 await self.phase_enrich(grid_text, freedom, scope)
             if "scenes" in selected:
                 await self.phase_scenes(grid_text, images, freedom, scope)
+            if "cut" in selected:
+                await self.phase_cut(grid_text, images, freedom, scope)
             if "beats" in selected:
                 await self.phase_beats(grid_text, freedom, scope)
+            if "pages" in selected:
+                await self.phase_pages(grid_text, images, freedom, scope)
             if "frames" in selected:
                 await self.phase_frames(grid_text, freedom, scope)
             if "package" in selected:
@@ -311,13 +479,48 @@ class PipelineOrchestrator:
             scope=scope,
             max_tokens=self.TOK_WORLD,
             images=images or None,
+            policy=self.policy(),
             phase_dir_rel=P.PHASE_DIRS["world"],
             schema_example="world_graph_example.json",
             extra_role_prompt=(
                 self.agents.read_prompt("world_schema_directive.md")
                 + "\n\n"
                 + self.agents.read_prompt("species_enum.md")
-                + "\n\nExhaust entities. Never omit a character presented or implied by source — name or assign names. "
+                # Images are read here, once, and turned into graph nodes.
+                # Attaching the file to every downstream call would cost an
+                # image payload per call whether or not that call has anything
+                # to do with the picture, and would not work at all on the
+                # text-only provider that writes the shot descriptions.
+                + (
+                    "\n\nREFERENCE IMAGES: images were supplied with the source and you are the "
+                    "phase that reads them. Emit a top-level `references` array — one entry per "
+                    "image — and make each entry a NODE OF THIS GRAPH:\n"
+                    '  {"id": "ref_001", "asset": "<filename>", "depicts": ["cast_*|loc_*|prop_*"],\n'
+                    '   "kind": "cast|location|prop|style", "description": "…"}\n'
+                    "- `depicts` names the entities the image is a picture OF, by the ids you "
+                    "declared above. This is what routes the image: only the agents working on "
+                    "those nodes will ever be handed this description, so an unassigned reference "
+                    "reaches nobody.\n"
+                    "- `description` is what is actually VISIBLE, in enough detail to draw from "
+                    "without the picture: garment and its cut, colour, fabric, embroidery motif, "
+                    "hair length and styling, build, fixtures, and the setting behind it. Name a "
+                    "garment, fixture or object by its own name and culture — never a lookalike "
+                    "from a neighbouring one.\n"
+                    "- Use `kind: style` with an empty `depicts` for an image that sets the look "
+                    "of the piece without picturing any one entity.\n"
+                    "- Ignore screenshot furniture: app chrome, search bars, captions, like and "
+                    "comment counters, watermarks and usernames are not part of the story.\n"
+                    "- If an image depicts nothing in the graph, say so in `assumptions` rather "
+                    "than forcing a match."
+                    if images
+                    else ""
+                )
+                + "\n\nATMOSPHERE BASELINE (mandatory): fill world.atmosphere with genre, tone, "
+                "register, palette, light_signature, sound_signature, weather_baseline, season, "
+                "and sensory_motifs. This is the register the whole piece is shot in and every "
+                "downstream phase inherits it. Keep it out of location view prose — views stay "
+                "neutral base state. "
+                "\n\nExhaust entities. Never omit a character presented or implied by source — name or assign names. "
                 "Main locations: multi-sentence grounding description + scale. "
                 "Interior/exterior boolean: yes → sub_locations with **name and id only** "
                 "(listing only a name and id); no → null. "
@@ -337,6 +540,44 @@ class PipelineOrchestrator:
 
         data = normalize_world_doc(data)
         data = self._harvest_excerpts(data)
+        self._world_atmosphere = world_atmosphere(data)
+        self._world_atmosphere_loaded = True
+
+        # A supplied image becomes a node here and travels as graph data from
+        # now on, resolved per entity, so no later call needs to carry pixels.
+        from storyatom.graph.references import normalize_references
+
+        known_ids = {
+            str(entity.get("id"))
+            for group in ("cast", "locations", "props")
+            for entity in (data.get(group) or [])
+            if isinstance(entity, dict) and entity.get("id")
+        }
+        # Sub_locations live under `{zone: {"sub_locations": [...]}}`, not as a
+        # bare list — iterating the zone directly yields the key string and
+        # silently finds nothing, which would strip any reference depicting a
+        # room as pointing at an unknown node.
+        known_ids |= {
+            str(sub.get("id"))
+            for loc in (data.get("locations") or [])
+            if isinstance(loc, dict)
+            for _zone, sub in self._iter_location_sublocs(loc)
+            if sub.get("id")
+        }
+        references, remarks = normalize_references(data.get("references"), known_ids)
+        if references:
+            data["references"] = references
+            log.info(
+                "WORLD references=%s depicting %s node(s)",
+                len(references),
+                len({rid for ref in references for rid in ref["depicts"]}),
+            )
+        elif "references" in data:
+            data.pop("references")
+        for remark in remarks:
+            log.info("WORLD %s: %s", remark["code"], remark["message"])
+        self._references = None
+
         self.agents.dump_phase("world", data, P.GRAPH_WORLD)
         self.project.update_status(progress_pct=22)
         return data
@@ -361,6 +602,7 @@ class PipelineOrchestrator:
             scope=scope,
             max_tokens=self.TOK_STORY,
             images=images or None,
+            policy=self.policy(),
             phase_dir_rel=P.PHASE_DIRS["story"],
             schema_example="story_graph_example.json",
             extra_role_prompt=(
@@ -380,7 +622,12 @@ class PipelineOrchestrator:
         self.project.update_status(progress_pct=38)
         return data
 
-    async def phase_enrich(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
+    async def phase_enrich(
+        self,
+        grid_text: str,
+        freedom: str,
+        scope: str,
+    ) -> dict[str, Any]:
         self.project.update_status(status="running", phase="enrich", progress_pct=42)
         world = self.project.read_json(P.GRAPH_WORLD)
         cast = world.get("cast") or []
@@ -404,10 +651,15 @@ class PipelineOrchestrator:
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=[x for x in relation_ids if x.startswith('cast_')], location_ids=[x for x in relation_ids if x.startswith('loc_')], prop_ids=[x for x in relation_ids if x.startswith('prop_')], faction_ids=[x for x in relation_ids if x.startswith('fac_')]), ensure_ascii=False)}\n\n"
                     "## ADJACENT CONTINUITY\nWorld-declared ages and relations are binding. "
                     "Invent wardrobe/condition **states** implied by the story for each declared age only."
+                    # Whatever a supplied image showed about THIS character,
+                    # resolved from the reference nodes the world phase wrote.
+                    # Enrich authors wardrobe and physiology, so this is the
+                    # call the picture was taken for.
+                    + self._reference_block(cid)
                 )
                 data = await self.agents.run_json(
                     role=f"CAST_ENRICH:{cid}",
-                    provider="deepseek",
+                    provider="xai",
                     role_prompt_file="cast_agent.md",
                     source_grid=self._source_excerpt_grid(c, story),
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
@@ -415,6 +667,7 @@ class PipelineOrchestrator:
                     freedom=freedom,
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_CAST,
+                    policy=self.policy(),
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/cast",
                     schema_example="cast_graph_example.json",
                     extra_role_prompt=(
@@ -431,6 +684,23 @@ class PipelineOrchestrator:
                 from storyatom.graph.normalize import normalize_cast_enrichment
 
                 data = normalize_cast_enrichment(data)
+                # A state has to earn its place: caused by a story moment, and
+                # visibly different from the others. Neither is visible in a
+                # count — inventing appearances the story never shows raises the
+                # state total while describing less of the actual piece.
+                from storyatom.graph.cast_states import (
+                    settle_permanent_features,
+                    state_flags,
+                )
+
+                # A face does not change between two moments. Permanent features
+                # were being re-authored on every state and drifting as the
+                # moment got appended to them, so the age's first value is held
+                # and later disagreements are reported rather than shipped.
+                for flag in settle_permanent_features(data):
+                    log.info("CAST_ENRICH %s: %s", flag["code"], flag["path"])
+                for flag in state_flags(data):
+                    log.info("CAST_ENRICH %s: %s", flag["code"], flag["path"])
                 self.project.write_json(f"{P.PHASE_DIRS['enrich']}/cast/{cid}.json", data)
                 entities["cast"][cid] = data
 
@@ -479,10 +749,11 @@ class PipelineOrchestrator:
                     "## ADJACENT CONTINUITY\nWorld scaffolded this sub_location name/id. "
                     "Zone is applicable (boolean yes). Fill six directional visual objective views "
                     "(NW/N/NE/SE/S/SW). Neutral base state only — no cast, temporary props, or story events."
+                    + self._reference_block(sid, lid)
                 )
                 data = await self.agents.run_json(
                     role=f"LOC_SUBLOC:{lid}:{zone}:{sid}",
-                    provider="deepseek",
+                    provider="xai",
                     role_prompt_file="location_agent.md",
                     source_grid=self._source_excerpt_grid(loc, sub),
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
@@ -490,6 +761,7 @@ class PipelineOrchestrator:
                     freedom=freedom,
                     scope=scope,
                     max_tokens=min(self.TOK_ENRICH_LOC, 6_000),
+                    policy=self.policy(),
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                     schema_example="location_graph_example.json",
                     extra_role_prompt=(
@@ -625,10 +897,11 @@ class PipelineOrchestrator:
                         "## PARTICIPATING ENTITIES\nNo entity edges on this location node.\n\n"
                         "## ADJACENT CONTINUITY\nInvent rational sub_locations; complete six "
                         "directional visual objective views (NW/N/NE/SE/S/SW). Zone boolean no → null."
+                        + self._reference_block(lid)
                     )
                     data = await self.agents.run_json(
                         role=f"LOC_ENRICH:{lid}",
-                        provider="deepseek",
+                        provider="xai",
                         role_prompt_file="location_agent.md",
                         source_grid=self._source_excerpt_grid(loc),
                         source_label="ORIGINAL SOURCE EXCERPT GRID",
@@ -636,7 +909,8 @@ class PipelineOrchestrator:
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_ENRICH_LOC,
-                        phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
+                        policy=self.policy(),
+                    phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/locations",
                         schema_example="location_graph_example.json",
                         extra_role_prompt=(
                             "FALLBACK full main_location. Return hierarchical geography:\n"
@@ -662,10 +936,11 @@ class PipelineOrchestrator:
                     f"## ANCESTORS\n{json.dumps({'world': world.get('world') or {}}, ensure_ascii=False)}\n\n"
                     "## PARTICIPATING ENTITIES\nUse only entity ids already present in the target state/function context.\n\n"
                     "## ADJACENT CONTINUITY\nTreat existing appearance states as the ordered physical continuity."
+                    + self._reference_block(pid)
                 )
                 data = await self.agents.run_json(
                     role=f"PROP_ENRICH:{pid}",
-                    provider="deepseek",
+                    provider="xai",
                     role_prompt_file="prop_agent.md",
                     source_grid=self._source_excerpt_grid(p),
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
@@ -673,6 +948,7 @@ class PipelineOrchestrator:
                     freedom=freedom,
                     scope=scope,
                     max_tokens=self.TOK_ENRICH_PROP,
+                    policy=self.policy(),
                     phase_dir_rel=f"{P.PHASE_DIRS['enrich']}/props",
                     schema_example="prop_graph_example.json",
                     extra_role_prompt=(
@@ -715,9 +991,12 @@ class PipelineOrchestrator:
         entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         from storyatom.graph.normalize import normalize_scene_ids
 
-        target = self._scene_target(freedom, scope, story)
+        policy = self.policy(story)
+        target = policy.scene_target()
+        ceiling = policy.scene_ceiling()
         base_ctx = (
-            "## WORLD (ids are binding)\n"
+            atmosphere_prompt_block(world=self._atmosphere())
+            + "## WORLD (ids are binding)\n"
             + json.dumps(
                 {
                     "cast_ids": [c.get("id") for c in (world.get("cast") or [])],
@@ -731,18 +1010,26 @@ class PipelineOrchestrator:
             )[:100_000]
             + "\n## STORY\n"
             + json.dumps(story, ensure_ascii=False)[:80_000]
+            # Cast age/state ids, not just enrichment key names. Scenes are required
+            # to emit cast_age_state pointers, so they need the states to point at.
+            + self._cast_pointer_block(entities)
             + "\n## ENRICHMENT KEYS\n"
             + json.dumps(
                 {k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)},
                 ensure_ascii=False,
             )
-            + f"\n## DENSITY TARGET\nPrefer at least ~{target} scenes for this manuscript "
+            + f"\n## DENSITY BAND (binding)\nThis manuscript takes **{target}–{ceiling} scenes** "
             f"(line_count={self._line_count()}, freedom={freedom}, scope={scope}). "
-            "Over-segment rather than mega-summarize.\n"
+            "Segment to fill the band — neither mega-summarize below the floor nor run past "
+            f"the ceiling, which would make this a different scope. Count your scenes before "
+            f"closing the JSON; if you are over {ceiling}, merge the least distinct containers "
+            "rather than handing back an over-long list.\n"
         )
 
         collected: list[dict[str, Any]] = []
-        max_passes = 10
+        assumptions: list[Any] = []
+        max_passes = policy.scene_passes()
+        pass_i = 0
         for pass_i in range(max_passes):
             prior = "\n".join(
                 f"- {s.get('id')} #{s.get('number')} {s.get('title')}" for s in collected
@@ -765,20 +1052,39 @@ class PipelineOrchestrator:
                 freedom=freedom,
                 scope=scope,
                 max_tokens=self.TOK_SCENE,
-                images=images or None if pass_i == 0 else None,
+                policy=self.policy(),
                 phase_dir_rel=P.PHASE_DIRS["scenes"],
                 schema_example="scene_graph_example.json",
                 extra_role_prompt=(
-                    "Full scene debriefs. Prefer over-segmentation. "
-                    "If sn scene range is missing, create a summary. "
+                    "Full scene debriefs. "
+                    # Segmentation is scope's call: "prefer over-segmentation" and
+                    # "has_more until the source is covered" are right for a feature
+                    # and wrong for a trailer, which selects rather than covers.
+                    + policy.scope.segmentation_directive
+                    + " If sn scene range is missing, create a summary. "
                     "If dialogue is missing and freedom allows, write dialogue edged to cast_age_state. "
+                    "Set scene.atmosphere as an overlay on the world register — omit any field "
+                    "that simply inherits. "
                     "Entities: cast_age_state + prop_state + main_locations + sub_locations "
                     "(main_location_id + zone + sub_location id/name). "
-                    "Use excerpt tokens (sn:L1-L20, dg:L12) or coordinate objects. "
-                    "Set has_more=true if the source is not fully covered."
+                    "Use excerpt tokens (sn:L1-L20, dg:L12) or coordinate objects."
                 ),
             )
-            batch = list(data.get("scenes") or [])
+            for note in data.get("assumptions") or []:
+                if note and note not in assumptions:
+                    assumptions.append(note)
+            # A malformed element used to kill the whole run here — and it kills
+            # it *after* world, story and enrich have already been paid for.
+            # Coerce a bare string into a titled scene and drop anything else.
+            batch: list[dict[str, Any]] = []
+            for raw in data.get("scenes") or []:
+                if isinstance(raw, dict):
+                    batch.append(raw)
+                elif isinstance(raw, str) and raw.strip():
+                    log.warning("SCENES coerced a bare string scene: %.80s", raw)
+                    batch.append({"title": raw.strip(), "summary": raw.strip()})
+                else:
+                    log.warning("SCENES dropped a non-scene element: %r", type(raw).__name__)
             if not batch:
                 break
             # renumber continuously
@@ -789,22 +1095,534 @@ class PipelineOrchestrator:
             collected.extend(batch)
             has_more = bool(data.get("has_more"))
             log.info(
-                "SCENES pass=%s +%s total=%s has_more=%s target=%s",
-                pass_i, len(batch), len(collected), has_more, target,
+                "SCENES pass=%s +%s total=%s has_more=%s band=%s-%s",
+                pass_i, len(batch), len(collected), has_more, target, ceiling,
             )
+            # The scope ceiling is the first real upper bound in this loop. Without
+            # it, has_more kept a full-feature run going until the pass cap.
+            if len(collected) >= ceiling:
+                log.info("SCENES ceiling reached for scope=%s at %s", scope, len(collected))
+                break
             if not has_more and len(collected) >= target:
                 break
-            if not has_more and pass_i >= 2 and len(collected) >= max(8, target // 2):
+            if not has_more and pass_i >= 2 and len(collected) >= max(2, target // 2):
                 break
             if len(batch) < 2 and pass_i > 0:
                 break
 
+        # No truncation here either — the loop simply stops asking. Overage is
+        # reported by scope adherence at package time.
         collected = normalize_scene_ids(collected)
-        out = {"scenes": collected, "assumptions": [], "target_scenes": target, "passes": pass_i + 1}
+        out = {
+            "scenes": collected,
+            "assumptions": assumptions,
+            "target_scenes": target,
+            "scene_ceiling": ceiling,
+            "passes": pass_i + 1,
+        }
         out = self._harvest_excerpts(out)
         self.agents.dump_phase("scenes", out, P.GRAPH_SCENES)
         self.project.update_status(progress_pct=68)
         return out
+
+    @staticmethod
+    def _cut_shape_brief(policy, key_events: int = 0) -> str:
+        """State the cut's size in the unit the cut is actually authored in.
+
+        The movement count is not a density knob — the act shape names every
+        movement, so asking for "5-10 movements" against a four-name shape is a
+        contradiction the agent has to resolve on its own. Density in a cut is
+        carried by shots.
+        """
+        movement_floor, movement_ceiling = policy.movement_band()
+        shot_floor, shot_ceiling = policy.shot_band()
+        # A cut runs out of shots when the agent treats a key event as worth one
+        # image. There are only ever a handful of key events, so one-each lands
+        # far under the floor and the piece reads as a summary. Stating the ratio
+        # makes the floor reachable without inventing story.
+        per_event = ""
+        if key_events:
+            low = max(2, -(-shot_floor // key_events))
+            high = max(low, shot_ceiling // key_events)
+            per_event = (
+                f" You have {key_events} key events, so that is roughly {low}–{high} images drawn "
+                "from each one — a key event is a moment you take several fragments of, not a "
+                "single picture."
+            )
+        return (
+            "\n\n## SHAPE\n"
+            f"Movements: {' → '.join(policy.scope.act_shape)}. Run each one at least once, in "
+            f"that order, and repeat a movement when two consecutive runs share its job — "
+            f"{movement_floor}–{movement_ceiling} movements in total.\n"
+            f"Shots: {shot_floor}–{shot_ceiling} across the whole cut. This is where the size "
+            "of the piece lives, so spend it on the escalation: a montage run is several shots, "
+            "and a cut that holds one image per movement has no montage in it."
+            + per_event
+            + "\nChronology has no claim on the order.\n"
+        )
+
+    async def phase_cut(
+        self,
+        grid_text: str,
+        images: list[tuple[Path, str]],
+        freedom: str,
+        scope: str,
+    ) -> dict[str, Any]:
+        """Build a trailer directly from the graph, skipping scenes and beats.
+
+        The scene/beat cascade decomposes a story in order. A trailer is not a
+        decomposition — it selects images from anywhere in the graph and orders
+        them for effect. So this phase replaces both, then synthesises the scene
+        and beat containers the rest of the pipeline reads, because frames
+        inherit their location, dialogue, time of day, atmosphere and cast
+        blocking from a beat.
+        """
+        self.project.update_status(status="running", phase="cut", progress_pct=60)
+        world = self.project.read_json(P.GRAPH_WORLD)
+        story = self.project.read_json(P.GRAPH_STORY)
+        entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
+        policy = self.policy(story)
+        from storyatom.graph.slice import thin_location_enrichments
+
+        location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
+        shot_floor, shot_ceiling = policy.shot_band()
+        # The cut stands in for BOTH the scene and beat phases, so it is given
+        # everything either of them receives. Choosing and ordering is a small
+        # job next to decomposing a story, but it is only small when the agent
+        # can see the whole graph — a cut starved of ids invents them, and a cut
+        # starved of geography stages against fixtures that are not there.
+        base_ctx = (
+            atmosphere_prompt_block(world=self._atmosphere())
+            + "## WORLD (ids are binding)\n"
+            + json.dumps(
+                {
+                    "cast_ids": [c.get("id") for c in (world.get("cast") or [])],
+                    "location_ids": location_ids,
+                    "prop_ids": [c.get("id") for c in (world.get("props") or [])],
+                    "cast": world.get("cast"),
+                    "locations": world.get("locations"),
+                    "props": world.get("props"),
+                },
+                ensure_ascii=False,
+            )[:100_000]
+            # The whole story doc, as the scene phase gets — not a hand-picked
+            # subset. A cut that cannot see the time span or the themes is
+            # choosing images without knowing what the piece is about.
+            + "\n## STORY — select from any of it, in any order\n"
+            + json.dumps(story, ensure_ascii=False)[:80_000]
+            + self._cast_pointer_block(entities)
+            + "\n## ENRICHMENT KEYS\n"
+            + json.dumps(
+                {k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)},
+                ensure_ascii=False,
+            )
+            # From the beat phase: the cut authors staging, so it needs the same
+            # six-direction geography the beat agent stages against.
+            + "\n## SUB_LOCATION GEOGRAPHY (stage against fixtures these views describe)\n"
+            + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
+            + self._cut_shape_brief(policy, len(story.get("key_events") or []))
+            # The cut chooses and describes images, so every reference bears
+            # on it — including the style ones that picture no single node.
+            + self._reference_block(
+                *self._reference_index().keys(), include_style=True
+            )
+        )
+        extra = (
+            policy.scope.segmentation_directive
+            + " "
+            + policy.scope.dialogue_directive
+            + " Entities: cast_age_state + prop_state pointers, main_location_id and a "
+            "sub_location the location's directional views actually describe. "
+            "Use excerpt tokens (sn:L1-L20, dg:L12) or coordinate objects on a shot where the "
+            "source carries the image, so the cut stays traceable to the manuscript."
+        )
+
+        # The scene phase gets continuation passes to reach its floor, and
+        # without one the cut had a single attempt and landed under the shot
+        # floor on every live run.
+        #
+        # But a cut cannot be *continued* the way scenes can. Scenes continue
+        # because there is always more source left to cover; a cut is a
+        # selection, so "give me more" has nothing to point at and the agent
+        # pads — the first attempt at this returned the whole escalation a
+        # second time in reworded form and hit the band by duplication.
+        #
+        # So the second pass is a revision, not a continuation: it sees its own
+        # cut and returns a replacement. Nothing accumulates, so nothing can
+        # accumulate twice.
+        from storyatom.graph.cut import (
+            dedupe_shots,
+            order_movements,
+            synthesise_containers,
+        )
+
+        story_order = [
+            ev.get("id")
+            for ev in (story.get("key_events") or [])
+            if isinstance(ev, dict) and ev.get("id")
+        ]
+        data: dict[str, Any] = {"movements": [], "assumptions": []}
+        blocking: list[dict[str, Any]] = []
+        for pass_i in range(max(1, policy.scene_passes())):
+            shots = sum(
+                len(m.get("shots") or []) for m in data["movements"] if isinstance(m, dict)
+            )
+            # Hitting the shot floor is not the only reason to stop asking: a cut
+            # can sit inside the band and still carry shots the projection could
+            # not use. Errors only — a warning does not earn another generation.
+            if pass_i and shots >= shot_floor and not blocking:
+                break
+            ctx = base_ctx
+            if pass_i:
+                ctx += (
+                    f"\n## YOUR OWN CUT, RETURNED TO YOU — {shots} shots against a floor of "
+                    f"{shot_floor}\n"
+                    + json.dumps(data, ensure_ascii=False)[:60_000]
+                    + f"\n\nREVISION pass {pass_i}. This cut is thin: {shots} shots where the form "
+                    f"needs {shot_floor}–{shot_ceiling}. Return the **complete cut again**, not a "
+                    "list of additions — this response replaces the one above.\n"
+                    "Keep what works and deepen the rest. Deepening means **new images of moments "
+                    "you have shown only once** — the detail before the wide, the hand before the "
+                    "face, the object as it fails. It does **not** mean restating a shot in "
+                    "different words: two shots of the same thing are one shot and one wasted, and "
+                    "a near-duplicate is dropped before the count is taken, so padding cannot "
+                    "reach the floor.\n"
+                    "Spend the new shots in the escalation, where a trailer spends them. The "
+                    "button stays one image.\n"
+                    + self.remark_feedback(blocking)
+                )
+            revised = await self.agents.run_json(
+                role="CUT" if not pass_i else f"CUT:revise_{pass_i}",
+                provider="xai",
+                role_prompt_file="cut_agent.md",
+                source_grid=grid_text,
+                context_block=ctx,
+                freedom=freedom,
+                scope=scope,
+                max_tokens=self.TOK_CUT,
+                policy=policy,
+                phase_dir_rel=P.PHASE_DIRS["cut"],
+                schema_example="cut_graph_example.json",
+                extra_role_prompt=extra,
+            )
+            revised, dropped = dedupe_shots(revised)
+            if dropped:
+                log.info("CUT dropped %s shot(s) that restated another", dropped)
+            # A revision *replaces* the cut, so it only replaces it when it is
+            # not thinner. Assigning first would let a short or empty response
+            # delete a good cut and leave the run reporting `cut_empty`.
+            revised_shots = sum(
+                len(m.get("shots") or [])
+                for m in (revised.get("movements") or [])
+                if isinstance(m, dict)
+            )
+            if pass_i and revised_shots <= shots:
+                log.info(
+                    "CUT revision %s returned %s shots against %s — keeping the earlier cut",
+                    pass_i, revised_shots, shots,
+                )
+                break
+            data = revised
+            if not (data.get("movements") or []):
+                break
+            # Project inside the loop so the checks reach the pass that can still
+            # act on them. Story order is what lets the projection measure how far
+            # the cut departed from it — a trailer that walks the key events top
+            # to bottom passes every other check while being a synopsis.
+            blocking = [
+                r
+                for r in synthesise_containers(
+                    {**data, "movements": order_movements(data.get("movements") or [])},
+                    policy,
+                    story_order,
+                )[2]
+                if str(r.get("severity")) in self.REASK_SEVERITIES
+            ]
+            if blocking:
+                log.info(
+                    "CUT pass=%s %s blocking remark(s): %s",
+                    pass_i, len(blocking), sorted({r["code"] for r in blocking}),
+                )
+        data["movements"] = order_movements(data.get("movements") or [])
+
+        scenes_doc, beats_doc, remarks = synthesise_containers(data, policy, story_order)
+        scenes_doc = self._harvest_excerpts(scenes_doc)
+        if remarks:
+            data["synthesis_remarks"] = remarks
+        self.agents.dump_phase("cut", data)
+        self.project.write_json(P.GRAPH_SCENES, scenes_doc)
+        self.project.write_json(P.GRAPH_BEATS, beats_doc)
+        for remark in remarks:
+            log.info("CUT %s: %s", remark.get("code"), remark.get("message"))
+        chronology = scenes_doc.get("chronology") or {}
+        log.info(
+            "CUT movements=%s shots=%s forward_ratio=%s hook_position=%s",
+            len(scenes_doc.get("scenes") or []),
+            sum(len(b.get("events") or []) for v in beats_doc.get("by_scene", {}).values() for b in v.get("beats") or []),
+            chronology.get("forward_ratio"),
+            chronology.get("hook_position"),
+        )
+        self.project.update_status(progress_pct=85)
+        return {"scenes": scenes_doc, "beats": beats_doc, "remarks": remarks}
+
+    @staticmethod
+    def _page_position_block(beat: dict[str, Any], event: dict[str, Any]) -> str:
+        """Where this panel prints, for formats laid out on physical pages.
+
+        A panel is not composed in the abstract: the reader's eye enters a page
+        from the outer edge, a panel on the last tier of a page carries the turn,
+        and a panel that shares a spread with another is read beside it.
+        `phase_pages` decided all of this over the whole issue and stamped it on
+        `beat["layout"]`; this block carries it into `phase_frames`, without which
+        the frame agent would compose every panel as if it were alone.
+        """
+        layout = beat.get("layout")
+        if not isinstance(layout, dict) or not layout.get("page"):
+            return ""
+        events = [e for e in (beat.get("events") or []) if isinstance(e, dict)]
+        position = next(
+            (i + 1 for i, e in enumerate(events) if e.get("id") == event.get("id")), 0
+        )
+        panels = layout.get("panels") or len(events)
+        last = position and position == panels
+        lines = [
+            "## PAGE POSITION (binding — this panel prints on a physical page)",
+            f"- Page **{layout['page']}**, a **{layout.get('side')}**"
+            + (f", read as part of the spread {tuple(layout['spread'])}" if layout.get("spread") else ", read alone")
+            + ".",
+            f"- Panel **{position} of {panels}** on that page.",
+            "- The eye enters a recto from its left edge and a verso from the gutter; compose the "
+            "first panel so it catches the eye where the eye arrives.",
+        ]
+        if last and layout.get("carries_turn"):
+            lines.append(
+                "- This is the **last panel of a sequence-ending page**: it carries the page turn. "
+                + (
+                    "The turn is protected here — the reader cannot see this until they commit, so "
+                    "it can hold the reveal outright."
+                    if layout.get("turn_protected")
+                    else "The turn is spent here — this page faces its own setup, so the reader sees "
+                    "both at once. Compose it to raise a question rather than to answer one."
+                )
+            )
+        elif last:
+            lines.append("- This is the last panel on the page; it sets up the page break.")
+        return "\n".join(lines) + "\n\n"
+
+    async def phase_pages(
+        self,
+        grid_text: str,
+        images: list[tuple[Path, str]],
+        freedom: str,
+        scope: str,
+    ) -> dict[str, Any]:
+        """Lay out the whole comic issue in one pass, replacing beats and frames.
+
+        A comic page is composed as a whole: panel count, panel size and the page
+        turn are one decision. Deciding them per panel, in parallel, produced an
+        issue that was 49% undrawable — 22 of 45 pages claimed a full-page panel
+        beside other panels, one claiming three splashes across three panels.
+
+        A page authors at *concept* level rather than previz, which is what lets
+        a whole issue fit in one response and why no frame pass follows: the
+        panel's own visual is the shot.
+        """
+        self.project.update_status(status="running", phase="pages", progress_pct=70)
+        world = self.project.read_json(P.GRAPH_WORLD)
+        story = self.project.read_json(P.GRAPH_STORY)
+        entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
+        scenes_doc = self.project.read_json(P.GRAPH_SCENES) if self.project.exists(P.GRAPH_SCENES) else {}
+        scenes = scenes_doc.get("scenes") or []
+        policy = self.policy(story)
+        # The floor is clamped by how much story there is; a floor the source cannot
+        # fill is a floor that gets padded.
+        page_floor, page_ceiling = policy.page_band(len(scenes))
+
+        from storyatom.graph.slice import thin_location_enrichments
+
+        location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
+        ctx = (
+            atmosphere_prompt_block(world=self._atmosphere())
+            + "## WORLD (ids are binding)\n"
+            + json.dumps(
+                {
+                    "cast_ids": [c.get("id") for c in (world.get("cast") or [])],
+                    "location_ids": location_ids,
+                    "prop_ids": [c.get("id") for c in (world.get("props") or [])],
+                    "cast": world.get("cast"),
+                    "locations": world.get("locations"),
+                    "props": world.get("props"),
+                },
+                ensure_ascii=False,
+            )[:100_000]
+            + "\n## STORY\n"
+            + json.dumps(story, ensure_ascii=False)[:80_000]
+            + "\n## SEQUENCES (scene_id groups your pages; run them in this order)\n"
+            + json.dumps(
+                [
+                    {
+                        "id": s.get("id"),
+                        "number": s.get("number"),
+                        "title": s.get("title"),
+                        "summary": s.get("summary"),
+                        "atmosphere": s.get("atmosphere"),
+                        "entities": s.get("entities"),
+                    }
+                    for s in scenes
+                ],
+                ensure_ascii=False,
+            )[:90_000]
+            + self._cast_pointer_block(entities)
+            + "\n## SUB_LOCATION GEOGRAPHY (place panels against fixtures these views describe)\n"
+            + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
+            + self._reference_block(*self._reference_index().keys(), include_style=True)
+            + f"\n\n## THE ISSUE\n{page_floor}–{page_ceiling} pages across "
+            f"{len(scenes)} sequences. Page 1 is a recto and is seen alone; every page after that "
+            "sits in a spread, so an even page is only visible once the reader has turned.\n"
+            "Vary panel count page to page — no two consecutive pages on the same count — and put "
+            "each sequence's reveal on an even page, marked `carries_turn`.\n"
+        )
+
+        extra = (
+            policy.scope.dialogue_directive
+            + " You are the only phase that places dialogue and the only phase that describes a "
+            "panel — there is no frame pass after you, so a line or an image you leave out is "
+            "simply absent from the finished issue. "
+            "CAST: declare `cast` on every page — who appears anywhere on it, in what state — "
+            "drawn from the ids the sequence lists as present. Panels draw from that roster and "
+            "never add to it. When the page changes someone's state, declare it in "
+            "`state_changes` with the `during_panel` it lands on, otherwise the change is flagged "
+            "as a continuity break on the panel."
+        )
+
+        # An issue is a selection like a cut, not a walk through source like a
+        # scene list, so it cannot be *continued* — asking for more pages invites
+        # padding. The second pass is a revision: it sees its own issue and
+        # returns a replacement, so nothing accumulates twice.
+        from storyatom.graph.pages import synthesise_containers
+
+        data: dict[str, Any] = {"pages": []}
+        blocking: list[dict[str, Any]] = []
+        for pass_i in range(max(1, policy.scene_passes())):
+            drawn = len([p for p in (data.get("pages") or []) if isinstance(p, dict)])
+            covered = {
+                str(p.get("scene_id") or "").strip()
+                for p in (data.get("pages") or [])
+                if isinstance(p, dict)
+            }
+            missing = [s.get("id") for s in scenes if s.get("id") and s.get("id") not in covered]
+            # The band and the coverage rule are not the only reasons to ask
+            # again: an issue can sit perfectly inside both and still contain
+            # pages the projection cannot draw. Only errors are worth a pass —
+            # re-generating a whole issue to clear a warning costs more than the
+            # warning does.
+            if pass_i and drawn >= page_floor and not missing and not blocking:
+                break
+            pass_ctx = ctx
+            if pass_i:
+                pass_ctx += (
+                    f"\n## YOUR OWN ISSUE, RETURNED TO YOU — {drawn} pages against a floor of "
+                    f"{page_floor}\n"
+                    + json.dumps(data, ensure_ascii=False)[:80_000]
+                    + f"\n\nREVISION pass {pass_i}. Return the **complete issue again**, not extra "
+                    "pages — this response replaces the one above.\n"
+                    + (
+                        f"These sequences have no pages at all and are therefore not in the issue: "
+                        f"{missing}. Every sequence must be drawn.\n"
+                        if missing
+                        else ""
+                    )
+                    + f"The issue runs {page_floor}–{page_ceiling} pages. Reach that by giving the "
+                    "sequences you rushed more room **in place** — a moment worth a page should not "
+                    "be sharing one, and a page worth a splash should not be a grid.\n"
+                    "**Each sequence appears once, in order, and the issue ends where the story "
+                    "ends.** Do not return to a sequence you have already left: that replays the "
+                    "middle after the ending and is rejected. If you cannot reach the floor without "
+                    "repeating yourself, return fewer pages.\n"
+                    "Keep varying panel count page to page.\n"
+                    + self.remark_feedback(blocking)
+                )
+            revised = await self.agents.run_json(
+                role="PAGES" if not pass_i else f"PAGES:revise_{pass_i}",
+                provider="xai",
+                role_prompt_file="page_agent.md",
+                source_grid=grid_text,
+                context_block=pass_ctx,
+                freedom=freedom,
+                scope=scope,
+                max_tokens=self.TOK_PAGES,
+                images=(images or None) if pass_i == 0 else None,
+                policy=policy,
+                phase_dir_rel=P.PHASE_DIRS["pages"],
+                schema_example="pages_graph_example.json",
+                extra_role_prompt=extra,
+            )
+            # As with the cut: a revision replaces the issue, so it has to be at
+            # least as complete as what it replaces. An empty or shorter response
+            # would otherwise be written straight over the scenes, beats and
+            # frames the previous pass produced.
+            revised_pages = [p for p in (revised.get("pages") or []) if isinstance(p, dict)]
+            revised_covered = {
+                str(p.get("scene_id") or "").strip() for p in revised_pages
+            }
+            if pass_i and (
+                len(revised_pages) < drawn or not revised_covered >= (covered - {""})
+            ):
+                log.info(
+                    "PAGES revision %s returned %s pages over %s sequence(s) against %s/%s "
+                    "— keeping the earlier issue",
+                    pass_i, len(revised_pages), len(revised_covered), drawn, len(covered),
+                )
+                break
+            data = revised
+            if not revised_pages:
+                break
+            # Project now rather than only after the loop, so the checks are
+            # available to the pass that could still act on them. Deterministic
+            # and model-free, so the cost is arithmetic over the issue.
+            blocking = [
+                r
+                for r in synthesise_containers(
+                    data,
+                    scenes_doc,
+                    self._atmosphere(),
+                    entities.get("locations") or {},
+                    # Same arguments as the final projection below. Dropping
+                    # `entities` here made the in-loop check blind to every
+                    # enrichment-dependent remark, so the loop could stop on
+                    # `not blocking` while the final projection still reported
+                    # errors — and the revision pass never saw them.
+                    entities,
+                )[3]
+                if str(r.get("severity")) in self.REASK_SEVERITIES
+            ]
+            if blocking:
+                log.info(
+                    "PAGES pass=%s %s blocking remark(s): %s",
+                    pass_i, len(blocking), sorted({r["code"] for r in blocking}),
+                )
+
+        scenes_out, beats_doc, frames_doc, remarks = synthesise_containers(
+            data, scenes_doc, self._atmosphere(), entities.get("locations") or {}, entities
+        )
+        scenes_out = self._harvest_excerpts(scenes_out)
+        if remarks:
+            data["synthesis_remarks"] = remarks
+        self.agents.dump_phase("pages", data)
+        self.project.write_json(P.GRAPH_SCENES, scenes_out)
+        self.project.write_json(P.GRAPH_BEATS, beats_doc)
+        self.project.write_json(P.GRAPH_FRAMES, frames_doc)
+        for remark in remarks:
+            log.info("PAGES %s: %s", remark["code"], remark["message"])
+        pages = sum(len(v.get("beats") or []) for v in beats_doc.get("by_scene", {}).values())
+        log.info(
+            "PAGES pages=%s panels=%s errors=%s",
+            pages,
+            len(frames_doc.get("frames") or []),
+            sum(1 for r in remarks if r.get("severity") == "error"),
+        )
+        self.project.update_status(progress_pct=88)
+        return {"pages": data, "remarks": remarks}
 
     async def phase_beats(self, grid_text: str, freedom: str, scope: str) -> dict[str, Any]:
         self.project.update_status(status="running", phase="beats", progress_pct=72)
@@ -812,15 +1630,22 @@ class PipelineOrchestrator:
         story = self.project.read_json(P.GRAPH_STORY)
         scenes_doc = self.project.read_json(P.GRAPH_SCENES)
         scenes = scenes_doc.get("scenes") or []
+        # Graph-level assumptions carry cross-phase declarations — short-film puts
+        # the piece's single center here, and every beat is supposed to be tested
+        # against it. Without this the declaration dies in the scenes doc.
+        graph_assumptions = [a for a in (scenes_doc.get("assumptions") or []) if a]
         # Phase 3 geography: without this the Beat Agent sees only Phase 1
         # sub_location id/name scaffolds and assigns events to spaces blind.
         enrichments = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         by_scene: dict[str, Any] = {}
+        policy = self.policy(story)
+        beat_ceiling = policy.beat_ceiling()
+        event_floor, event_ceiling = policy.event_band()
         from storyatom.graph.normalize import normalize_beats_for_scene
 
         async def one_scene(sc: dict[str, Any]) -> None:
             sid = sc.get("id") or "scene_unknown"
-            target_beats = self._beat_target(sc, freedom)
+            target_beats = policy.beat_target(sc.get("summary") or "")
             scene_index = next((i for i, item in enumerate(scenes) if item.get("id") == sid), 0)
             entity_edges = sc.get("entities") or {}
             narrative_ids = set(sc.get("narrative_edges") or [])
@@ -847,11 +1672,14 @@ class PipelineOrchestrator:
             from storyatom.graph.slice import thin_location_enrichments
 
             edged_locations = [x for x in loc_ids if isinstance(x, str)]
+            # Beats are required to pick the right cast_age_state and prop_state per
+            # beat, so they need the enriched states — not just the world nodes.
             participants = self._world_participants(
                 world,
                 cast_ids=cast_ids,
                 location_ids=edged_locations,
                 prop_ids=prop_ids,
+                enrichments=enrichments,
             )
             # Six directional views for the edged locations — the geography the
             # beat must stage in. Trimmed to identity + views to bound tokens.
@@ -861,7 +1689,12 @@ class PipelineOrchestrator:
             ]
             async with self.sem:
                 committed: list[dict[str, Any]] = []
-                max_passes = 4
+                # What the previous batch got wrong, carried forward. Beats
+                # continue rather than replace, so a fault cannot be revised out
+                # — but it can stop being repeated in the next batch.
+                carried_remarks: list[dict[str, Any]] = []
+                max_passes = policy.beat_passes()
+                pass_i = 0
                 for pass_i in range(max_passes):
                     extra = (
                         f"parent_scene_id MUST be {sid}. Expand ONLY this scene. "
@@ -869,21 +1702,42 @@ class PipelineOrchestrator:
                         "entities.present must use cast_age_state + prop_state pointers "
                         "({cast_id,age_id,state_id} / {prop_id,state_id}) — never mix prop ids into cast slots. "
                         "Each event sets interior OR exterior → sub_location under main_location_id. "
-                        f"Target at least ~{target_beats} beats for this scene with dense events. "
-                        "Prefer over-segmentation of moments. "
-                        "MANDATORY: fully block dialogue by speaker on every beat "
-                        "(dialogue_block with order, speaker_id cast_*, cast_age_state, speaker_name, full line). "
-                        "Do not summarize speech — quote/block every spoken line for the beat."
+                        f"BAND (binding): this scene takes {target_beats}-{beat_ceiling} beats, "
+                        f"and each beat carries {event_floor}-{event_ceiling} events — "
+                        f"never more than {event_ceiling} events on any single beat. "
+                        "Count both before closing the JSON. If a beat has more moments than "
+                        "its event ceiling allows, split it into another beat rather than "
+                        "overloading one; if that would break the beat ceiling, merge the "
+                        "weakest moments instead. "
+                        "ATMOSPHERE: set beat.atmosphere (light_state, weather, sound, mood_shift) "
+                        "only where this moment bends the scene's register — omit a field to inherit it. "
+                        "Declare state_changes[] when a cast member's wardrobe or condition changes "
+                        "mid-scene, otherwise the change is flagged as a continuity break downstream; "
+                        "name the event it lands on in during_event_id whenever the beat has more "
+                        "than one event, since a declaration alone does not say where the change happens. "
+                        # Dialogue coverage is scope's call too: blocking every spoken
+                        # line is right for a feature and wrong for a trailer, where a
+                        # line is a stinger.
+                        "DIALOGUE: " + policy.scope.dialogue_directive + " "
+                        "Any line you do write uses dialogue_block with order, speaker_id cast_*, "
+                        "cast_age_state, speaker_name, and the full spoken text — never a paraphrase."
                     )
                     if committed:
                         extra += (
                             f"\n{len(committed)} beats already committed — do not repeat. "
                             f"Return ONLY additional beats starting at order {len(committed) + 1}. "
                             f"Set has_more if still incomplete."
+                            + self.remark_feedback(carried_remarks)
                         )
                     ctx = (
-                        f"## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
-                        f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice}, ensure_ascii=False)}\n\n"
+                        # Beats are written one scene per call, in parallel, so a
+                        # call cannot see the piece's shape. Without its position
+                        # every scene runs the same little arc and the whole thing
+                        # comes out flat.
+                        policy.position_brief(scene_index, len(scenes))
+                        + atmosphere_prompt_block(world=self._atmosphere(), scene=sc)
+                        + f"\n## DIRECT TARGET\n{json.dumps(sc, ensure_ascii=False)}\n\n"
+                        f"## ANCESTORS\n{json.dumps({'story': {'logline': story.get('logline'), 'time_span': story.get('time_span')}, 'narratives': narrative_slice, 'assumptions': graph_assumptions}, ensure_ascii=False)}\n\n"
                         f"## PARTICIPATING ENTITIES\n{json.dumps(participants, ensure_ascii=False)}\n\n"
                         + (
                             f"## SUB_LOCATION GEOGRAPHY (Phase 3 — binding)\n{json.dumps(geography, ensure_ascii=False)}\n"
@@ -905,13 +1759,24 @@ class PipelineOrchestrator:
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_BEAT,
+                        policy=self.policy(),
                         phase_dir_rel=P.PHASE_DIRS["beats"],
                         schema_example="beat_graph_example.json",
                         extra_role_prompt=extra,
                     )
                     remarks: list = []
                     # Temporarily assign orders relative to committed for normalize
-                    batch = list(data.get("beats") or [])
+                    # Same exposure as the scenes phase: one malformed element
+                    # would take down this scene's whole beat list.
+                    batch = []
+                    for raw in data.get("beats") or []:
+                        if isinstance(raw, dict):
+                            batch.append(raw)
+                        elif isinstance(raw, str) and raw.strip():
+                            log.warning("BEATS coerced a bare string beat on %s: %.80s", sid, raw)
+                            batch.append({"description": raw.strip(), "events": []})
+                        else:
+                            log.warning("BEATS dropped a non-beat element on %s", sid)
                     for i, b in enumerate(batch, start=1):
                         b["order"] = len(committed) + i
                     partial_doc = normalize_beats_for_scene(
@@ -921,15 +1786,59 @@ class PipelineOrchestrator:
                     if not new_beats:
                         break
                     committed.extend(new_beats)
+                    # `normalize_beats_for_scene` already reported what this batch
+                    # got wrong; hand it to the next batch instead of only to the
+                    # scene file nobody reads mid-run.
+                    carried_remarks = [
+                        r
+                        for r in remarks
+                        if str(r.get("severity")) in self.REASK_SEVERITIES
+                    ]
                     has_more = bool(data.get("has_more"))
                     log.info(
-                        "BEATS scene=%s pass=%s +%s total=%s target=%s has_more=%s",
-                        sid, pass_i, len(new_beats), len(committed), target_beats, has_more,
+                        "BEATS scene=%s pass=%s +%s total=%s band=%s-%s has_more=%s",
+                        sid, pass_i, len(new_beats), len(committed), target_beats, beat_ceiling, has_more,
                     )
+                    if len(committed) >= beat_ceiling:
+                        break
                     if not has_more and len(committed) >= target_beats:
                         break
-                    if not has_more and pass_i >= 1 and len(committed) >= max(3, target_beats // 2):
+                    if not has_more and pass_i >= 1 and len(committed) >= max(2, target_beats // 2):
                         break
+
+                # The ceiling is held by not asking for more (the loop above) and
+                # by the contract in the prompt — never by deleting what the agent
+                # wrote. Overage is recorded so it shows up as scope drift instead
+                # of quietly discarding story.
+                band_remarks: list[dict[str, Any]] = []
+                if len(committed) > beat_ceiling:
+                    band_remarks.append(
+                        {
+                            "code": "beats_over_ceiling",
+                            "path": sid,
+                            "message": (
+                                f"{len(committed)} beats against a scope ceiling of "
+                                f"{beat_ceiling}"
+                            ),
+                            "severity": "warning",
+                        }
+                    )
+                for beat in committed:
+                    events = beat.get("events")
+                    if isinstance(events, list) and len(events) > event_ceiling:
+                        band_remarks.append(
+                            {
+                                "code": "events_over_ceiling",
+                                "path": str(beat.get("id") or sid),
+                                "message": (
+                                    f"{len(events)} events against a scope ceiling of "
+                                    f"{event_ceiling}; each becomes one frame call"
+                                ),
+                                "severity": "warning",
+                            }
+                        )
+                if band_remarks:
+                    log.info("BEATS scene=%s band drift: %s remarks", sid, len(band_remarks))
 
                 # re-normalize whole scene once for clean sequential ids
                 final_remarks: list = []
@@ -938,6 +1847,7 @@ class PipelineOrchestrator:
                 final = normalize_beats_for_scene(
                     sid, {"beats": committed, "parent_scene_id": sid}, final_remarks
                 )
+                final_remarks.extend(band_remarks)
                 if final_remarks:
                     final["normalize_remarks"] = final_remarks
                 self.project.write_json(f"{P.PHASE_DIRS['beats']}/by_scene/{sid}.json", final)
@@ -1091,7 +2001,8 @@ class PipelineOrchestrator:
                     cast_ids=cast_ids or None,
                 )
                 ctx = (
-                    f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
+                    atmosphere_prompt_block(world=self._atmosphere(), scene=scene, beat=beat)
+                    + f"\n## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
                     f"## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n\n"
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
                     f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
@@ -1102,6 +2013,13 @@ class PipelineOrchestrator:
                         if staging_options
                         else ""
                     )
+                    + self._reference_block(
+                        *cast_ids,
+                        *[x for x in location_ids if x],
+                        *prop_ids,
+                        include_style=True,
+                    )
+                    + self._page_position_block(beat, ev)
                     + f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
                 )
                 source_excerpt = self._source_excerpt_grid(ev)
@@ -1118,7 +2036,8 @@ class PipelineOrchestrator:
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_FRAME,
-                        phase_dir_rel=P.PHASE_DIRS["frames"],
+                        policy=self.policy(),
+                            phase_dir_rel=P.PHASE_DIRS["frames"],
                         schema_example="frames_graph_example.json",
                         extra_role_prompt=(
                             f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
@@ -1133,6 +2052,9 @@ class PipelineOrchestrator:
                                 "position.facing one of northwest|north|northeast|southeast|south|southwest, "
                                 "and position.pose as a fallback. "
                             )
+                            + "Do NOT author atmosphere: time_of_day, weather, light and palette are "
+                            "resolved by the pipeline from the beat/scene/world cascade supplied above. "
+                            "Describe the supplied register in the shot prose; never contradict it. "
                             + "camera.facing_direction MUST be one of the six — the pipeline edges it "
                             "to camera_facing_direction selecting the assigned sub_location's matching "
                             "*_view field (description from location enrich). "
@@ -1185,6 +2107,17 @@ class PipelineOrchestrator:
                     event_id=eid,
                     location_enrichment=loc_enrich if isinstance(loc_enrich, dict) else None,
                 )
+                # Atmosphere is inherited the same way camera facing is: resolved from
+                # the graph, not re-decided per shot. That is what keeps a scene's
+                # light, weather and time of day agreeing across its cuts.
+                from storyatom.graph.atmosphere import resolve_frame_atmosphere
+
+                data = resolve_frame_atmosphere(
+                    data,
+                    beat=beat,
+                    scene=scene,
+                    world=self._atmosphere(),
+                )
                 if remarks:
                     data["normalize_remarks"] = remarks
                 safe = eid.replace("/", "_").replace("\\", "_")
@@ -1201,28 +2134,41 @@ class PipelineOrchestrator:
             elif isinstance(r, Exception):
                 log.warning("Frame gather error: %s", r)
 
-        # 180-degree axis is only checkable once a beat's frames exist in order,
-        # so it runs here rather than inside the per-event resolve.
+        # Both continuity sweeps need frames in order, so they run here rather than
+        # inside the per-event resolve. Geometry checks per beat; the pictorial
+        # checks (appearance, props, atmosphere) run per scene, which is the window
+        # over which a look is expected to hold.
+        from storyatom.graph.continuity import visual_continuity_flags
         from storyatom.graph.staging import axis_flags
 
         frames.sort(key=lambda f: (str(f.get("parent_scene_id")), str(f.get("parent_beat_id")), str(f.get("event_id"))))
-        axis_by_event: dict[str, list[dict[str, Any]]] = {}
+        flags_by_event: dict[str, list[dict[str, Any]]] = {}
         by_beat: dict[str, list[dict[str, Any]]] = {}
+        beats_by_id: dict[str, dict[str, Any]] = {}
+        for scene_beats in by_scene.values():
+            for beat in scene_beats.get("beats") or []:
+                if isinstance(beat, dict) and beat.get("id"):
+                    beats_by_id[str(beat["id"])] = beat
         for frame in frames:
             by_beat.setdefault(str(frame.get("parent_beat_id")), []).append(frame)
         for beat_frames in by_beat.values():
             for flag in axis_flags(beat_frames):
                 if flag.get("path"):
-                    axis_by_event.setdefault(str(flag["path"]), []).append(flag)
+                    flags_by_event.setdefault(str(flag["path"]), []).append(flag)
+        for event_id, visual_flags in visual_continuity_flags(
+            frames, beats_by_id=beats_by_id, enrichments=enrichments
+        ).items():
+            flags_by_event.setdefault(event_id, []).extend(visual_flags)
+
         for frame in frames:
-            flags = axis_by_event.get(str(frame.get("event_id")))
+            flags = flags_by_event.get(str(frame.get("event_id")))
             if flags:
                 frame["continuity_flags"] = list(frame.get("continuity_flags") or []) + flags
                 safe = str(frame.get("event_id") or "").replace("/", "_").replace("\\", "_")
                 self.project.write_json(f"{P.PHASE_DIRS['frames']}/by_event/{safe}.json", frame)
-        axis_total = sum(len(v) for v in axis_by_event.values())
-        if axis_total:
-            log.info("FRAMES axis continuity flags: %s across %s frames", axis_total, len(axis_by_event))
+        flag_total = sum(len(v) for v in flags_by_event.values())
+        if flag_total:
+            log.info("FRAMES continuity flags: %s across %s frames", flag_total, len(flags_by_event))
 
         out = {"frames": frames}
         self.project.write_json(P.GRAPH_FRAMES, out)
@@ -1244,6 +2190,74 @@ class PipelineOrchestrator:
         from storyatom.usage.calculator import format_usage_summary
 
         stats = graph.get("stats") or {}
+
+        # Scope stops being a claim and becomes a measurement.
+        from storyatom.graph.adherence import (
+            continuity_summary,
+            format_adherence_lines,
+            scope_adherence,
+        )
+
+        story = self.project.read_json(P.GRAPH_STORY) if self.project.exists(P.GRAPH_STORY) else {}
+        policy = self.policy(story)
+        scenes_doc = self.project.read_json(P.GRAPH_SCENES) if self.project.exists(P.GRAPH_SCENES) else {}
+        adherence = scope_adherence(graph, policy, chronology=scenes_doc.get("chronology"))
+        raw_frames = (
+            self.project.read_json(P.GRAPH_FRAMES).get("frames") or []
+            if self.project.exists(P.GRAPH_FRAMES)
+            else []
+        )
+        continuity = continuity_summary(raw_frames)
+
+        # Rhythm is independent of density: a run can sit inside every band and
+        # still be a flat line, so measure it separately.
+        from storyatom.graph.pacing import pacing_flags, pacing_profile
+
+        beats_doc = self.project.read_json(P.GRAPH_BEATS) if self.project.exists(P.GRAPH_BEATS) else {}
+        pacing = pacing_profile(scenes_doc.get("scenes") or [], beats_doc)
+        pacing["flags"] = pacing_flags(pacing, policy.scope.key)
+        graph["meta"]["scope_adherence"] = adherence
+        graph["meta"]["continuity"] = continuity
+        graph["meta"]["pacing"] = pacing
+        # How many appearance states the cast carries, and how many of them name
+        # the story moment that produces them. The bare count is not a quality
+        # signal on its own — a run can raise it by inventing appearances the
+        # story never shows — so `caused` is reported beside it.
+        from storyatom.graph.cast_states import state_summary
+
+        enriched = (
+            self.project.read_json(P.GRAPH_ENTITIES).get("cast") or {}
+            if self.project.exists(P.GRAPH_ENTITIES)
+            else {}
+        )
+        graph["meta"]["cast_states"] = state_summary(enriched)
+        # Page layout is a property of formats with a physical extent. The pages
+        # phase stamps it per beat, so it is summarised from there rather than
+        # from a separate pagination pass.
+        page_layouts = [
+            b["layout"]
+            for v in (beats_doc.get("by_scene") or {}).values()
+            for b in (v.get("beats") or [])
+            if isinstance(b.get("layout"), dict) and b["layout"].get("page")
+        ]
+        if page_layouts:
+            turns = [p for p in page_layouts if p.get("carries_turn")]
+            graph["meta"]["layout"] = {
+                "pages": len(page_layouts),
+                "panels": sum(p.get("panels") or 0 for p in page_layouts),
+                "spreads": sum(1 for p in page_layouts if (p.get("spans") or 1) > 1),
+                "turns": len(turns),
+                "turns_protected": sum(1 for p in turns if p.get("turn_protected")),
+            }
+        self.project.write_json(P.PROJECT_GRAPH, graph)
+        self.project.write_json(P.STORY_ATOM, graph)
+        self.project.update_status(
+            scope_adherence=adherence,
+            continuity=continuity,
+            pacing=pacing,
+            layout=graph["meta"].get("layout"),
+        )
+
         report_lines = [
             f"# Story Atom Report — {self.project.project_id}",
             "",
@@ -1254,6 +2268,17 @@ class PipelineOrchestrator:
             f"- Stats: {json.dumps(stats)}",
             "",
             "Packaging is deterministic from phase artifacts; wiki uses no LLM.",
+            "",
+            *format_adherence_lines(adherence, continuity),
+            "",
+            "## Pacing",
+            "",
+            f"- Shape expected: {policy.scope.pacing_shape}",
+            f"- Beats: {pacing.get('beats', 0)} · events/beat variance "
+            f"{(pacing.get('events_per_beat') or {}).get('variance')} · pace variance "
+            f"{(pacing.get('pace') or {}).get('variance')}",
+            f"- Flat line: **{'yes' if pacing.get('flatline') else 'no'}**",
+            *[f"  - `{f['code']}` ({f['severity']}): {f['message']}" for f in pacing.get("flags") or []],
             "",
             *format_usage_summary(usage_report),
         ]

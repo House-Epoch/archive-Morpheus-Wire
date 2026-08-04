@@ -6,6 +6,8 @@ import hashlib
 import json
 from typing import Any
 
+from storyatom.graph.atmosphere import world_atmosphere
+
 from storyatom.graph.normalize import (
     apply_cast_enrichment,
     apply_location_geography,
@@ -301,6 +303,15 @@ def coalesce(project: SandboxProject) -> dict[str, Any]:
         "world": {
             "era": (world.get("world") or {}).get("era"),
             "advancements": (world.get("world") or {}).get("advancements"),
+            # The aesthetic register every scene, beat and frame inherited.
+            # Same helper the prompts use, so packaging tolerates both nestings
+            # and drops placeholders instead of shipping "tone": "unknown".
+            "atmosphere": world_atmosphere(world),
+            # Reference images are graph nodes: what a supplied picture showed
+            # and which entities it depicts. They fed every downstream phase, so
+            # the packaged graph has to record them or the finished piece cannot
+            # say where its appearances came from.
+            "references": world.get("references") or [],
             "principles": (world.get("world") or {}).get("principles") or [],
             "species": (world.get("world") or {}).get("species") or {},
             "locations": locations,

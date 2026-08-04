@@ -56,9 +56,13 @@
           "pose": "shoulders forward, elbows tight"
         },
         "interaction_with": {
-          "cast": ["cast_2"],
+          "cast": [
+            "cast_2"
+          ],
           "environment": "fog and sodium spill on wet planks",
-          "prop": ["prop_1"]
+          "prop": [
+            "prop_1"
+          ]
         },
         "appearance_note": "rain shell, dark jeans, focused eyes"
       },
@@ -74,7 +78,9 @@
           "pose": "one hand on rail"
         },
         "interaction_with": {
-          "cast": ["cast_1"],
+          "cast": [
+            "cast_1"
+          ],
           "environment": "rail and waterline under third piling",
           "prop": []
         },
@@ -96,12 +102,18 @@
       "state_id": "state_on_duty",
       "action": "holds compass open toward pilings",
       "interaction_with": {
-        "cast": ["cast_2"],
+        "cast": [
+          "cast_2"
+        ],
         "environment": "fog and sodium spill",
-        "prop": ["prop_1"]
+        "prop": [
+          "prop_1"
+        ]
       },
       "interactions": {
-        "per_cast": ["shows spinning needle to Marco"],
+        "per_cast": [
+          "shows spinning needle to Marco"
+        ],
         "environment": "fog and sodium spill"
       },
       "position": {
@@ -141,10 +153,51 @@
       },
       "line": "It's pulling under the third piling.",
       "direction": "low, certain",
-      "excerpt": { "in": [12, 0], "out": [12, 48] }
+      "excerpt": {
+        "in": [
+          12,
+          0
+        ],
+        "out": [
+          12,
+          48
+        ]
+      }
     }
   ],
   "description_edges": [
-    { "in": [11, 0], "out": [11, 50] }
-  ]
+    {
+      "in": [
+        11,
+        0
+      ],
+      "out": [
+        11,
+        50
+      ]
+    }
+  ],
+  "atmosphere": {
+    "genre": "rain-soaked industrial noir",
+    "tone": "exhausted tenderness under constant threat",
+    "mood": "from wary politeness to open accusation",
+    "time_of_day": "night",
+    "weather": "persistent fine rain",
+    "light": "the overhead gutters once and steadies",
+    "palette": "wet slate, sodium orange, one recurring bruise-violet",
+    "sound": "rain, then the chair leg on tile",
+    "season": "late autumn",
+    "inherited_from": {
+      "time_of_day": "beat",
+      "weather": "world",
+      "light": "beat",
+      "palette": "world",
+      "sound": "beat",
+      "mood": "beat",
+      "tone": "world",
+      "genre": "world",
+      "season": "world"
+    }
+  },
+  "_comment_atmosphere": "RESOLVED BY THE PIPELINE from beat -> scene -> world. Do not author this."
 }
