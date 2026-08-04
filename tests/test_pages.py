@@ -547,6 +547,36 @@ class LetteringTests(unittest.TestCase):
         self.assertEqual(first["dialogue_block"][0]["style"], "whisper")
 
 
+class ViewMonotonyTests(unittest.TestCase):
+    """The camera is held to the same standard as the tiling and the framing.
+
+    A view was checked for existing and for being one of the six, never for
+    varying, so an issue could face one direction from first page to last and
+    pass cleanly. A live issue did: 72 panels, `north` on every one, while its
+    predecessor from the same source turned the camera five ways.
+    """
+
+    def _issue(self, views):
+        pages = []
+        for i in range(0, len(views), 3):
+            chunk = views[i:i + 3]
+            pages.append(page(1 + i // 3, *[panel(view=v) for v in chunk]))
+        return {"pages": pages}
+
+    def test_one_direction_across_a_whole_issue_is_reported(self):
+        _, _, _, remarks = synthesise_containers(self._issue(["north"] * 12), {})
+        self.assertIn("issue_view_monotone", codes(remarks))
+
+    def test_a_turning_camera_is_not_reported(self):
+        views = ["north", "south", "northeast", "west"] * 3
+        _, _, _, remarks = synthesise_containers(self._issue(views), {})
+        self.assertNotIn("issue_view_monotone", codes(remarks))
+
+    def test_a_short_sequence_may_honestly_hold_one_angle(self):
+        _, _, _, remarks = synthesise_containers(self._issue(["north"] * 3), {})
+        self.assertNotIn("issue_view_monotone", codes(remarks))
+
+
 class ComicContinuitySweepTests(unittest.TestCase):
     """The pictorial sweep lives in `phase_frames`, which a comic never runs.
 

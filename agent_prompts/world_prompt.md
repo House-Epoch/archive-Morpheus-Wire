@@ -61,6 +61,20 @@ You believe a story can be told through expert use of its geography. Take great 
 - **Do NOT write directional `*_view` fields in this phase** (`northwest_view` / `north_view` / `northeast_view` / `southeast_view` / `south_view` / `southwest_view`, or legacy west/east). Six-direction visual dossiers are Phase 3 Location Agent (per sub_location). Your job is stable ids + names so enrich can fan out deterministically.
 - Prefer many precise main locations and sub_locations over a few vague ones.
 - Outdoor-only: `"interior": null` + exterior sub_location name/id list. Indoor-only: `"exterior": null` + interior list. Mixed: both.
+- **A location is anywhere the story is set, not only somewhere on the ground.** Everything above
+  is written in the language of terrain, and terrain is the common case — but a story also happens
+  inside vehicles that move (a ship's hold, a shuttle cabin, a carriage, a train compartment), and
+  sometimes in places that are not on any map at all (open space, deep water, a dream, a memory,
+  the inside of a machine). These are locations. Give each one a `loc_*` id and sub_locations the
+  same way, and set `interior`/`exterior` by whether the setting actually has those parts — a
+  cabin in flight is interior-only; the void outside it has neither and takes an empty
+  sub_location list rather than being folded into somewhere it is not.
+- **Every setting the story visits needs a node, including the one it ends in.** A setting with no
+  location does not stay missing: the phases after you must still place their shots, and with
+  nothing to point at they will reach for the nearest thing you did build. That is how a scene of
+  stars and empty black ends up anchored to a forest walkway, drawing its light and its geography
+  from a place the characters left an act ago. Read the source for where it *finishes*, not only
+  where it spends its pages.
 - Main location `description` stays neutral base-state prose (architecture, lasting geography) — no cast, temporary props, or in-progress story events.
 
 ## Scale

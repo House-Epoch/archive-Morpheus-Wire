@@ -65,6 +65,10 @@ DEFAULT_TEMPLATE = "four_grid"
 
 LETTERING_STYLES = ("balloon", "caption", "thought", "whisper", "burst", "off_panel")
 
+# Below this an issue is too short for one direction to mean anything: a
+# four-panel sequence can honestly hold a single angle.
+VIEW_MONOTONY_FLOOR = 8
+
 
 def _clean(value: Any) -> str:
     return value.strip() if isinstance(value, str) and value.strip() else ""
@@ -911,6 +915,32 @@ def synthesise_containers(
                     f"{run['to_panel'] - run['from_panel'] + 1} panels in a row frame exactly "
                     f"{who} - the tiling varies but the shot does not, and a page whose panels "
                     "all hold the same people is one setup drawn several times"
+                ),
+                "severity": "warning",
+            }
+        )
+
+    # The camera, held to the same standard as the tiling and the framing. A view
+    # is checked for being present and for being one of the six, never for
+    # varying — so an issue can face one direction from first page to last and
+    # pass cleanly. A live issue did: 72 panels, `north` on every one, while its
+    # predecessor from the same source turned the camera five ways. Every view
+    # resolved, so the geography looked complete and described one walkway.
+    views = [
+        normalize_facing_direction(_clean(panel.get("view")))
+        for page in pages
+        for panel in (page.get("panels") or [])
+        if isinstance(panel, dict) and normalize_facing_direction(_clean(panel.get("view")))
+    ]
+    if len(views) >= VIEW_MONOTONY_FLOOR and len(set(views)) == 1:
+        remarks.append(
+            {
+                "code": "issue_view_monotone",
+                "path": "issue",
+                "message": (
+                    f"all {len(views)} panels look {views[0]} — the camera never turns, so the "
+                    "other five directional views of every sub_location are never drawn from and "
+                    "the geography is decorative rather than composed"
                 ),
                 "severity": "warning",
             }
