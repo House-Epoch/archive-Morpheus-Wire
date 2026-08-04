@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,10 @@ class AgentBase:
         self.prompts_dir = config.prompts_dir
         # Once DeepSeek reports insufficient balance, skip it for the rest of the job.
         self._deepseek_disabled_reason: str | None = None
+        # Calls DeepSeek could not take that xAI served instead. Counted rather
+        # than merely logged: a run served largely by the fallback is a different
+        # run, and the report should be able to say so.
+        self._transient_failovers = 0
         # Stable conv id per project → better xAI prompt-cache hit rates (accurate cache billing)
         conv_id = f"storyatom-{project.project_id}"
         tier = getattr(config, "xai_service_tier", None) or "standard"
@@ -144,6 +149,11 @@ class AgentBase:
     # carried by the prompt, not by randomness.
     TEMPERATURE = 0.65
 
+    # How much of the user prompt the sandbox artifact keeps. Large enough that
+    # a realistic phase prompt lands whole — the pages phase runs ~150k — and
+    # the file states the omission when it does not.
+    BUNDLE_CHARS = 400_000
+
     async def run_json(
         self,
         *,
@@ -206,14 +216,29 @@ class AgentBase:
         # temperature left it true by convention, and nothing ever supplied one.
 
         if phase_dir_rel:
+            # The bundle is the only record of what an agent was asked, and it
+            # used to lie twice: it kept `user[:20000]` of a prompt that ran to
+            # six figures, and every pass wrote the same filename, so a revision
+            # erased the call it was revising. Both together are how a reader
+            # concludes an agent never received context it was sent. The cut is
+            # far higher now and, where it still bites, says so in the file.
+            head, cut = user[:self.BUNDLE_CHARS], max(0, len(user) - self.BUNDLE_CHARS)
+            omission = (
+                f"\n\n[... {cut:,} of {len(user):,} characters omitted from this "
+                f"artifact — the model received all {len(user):,} ...]\n"
+                if cut
+                else ""
+            )
+            slug = re.sub(r"[^a-z0-9]+", "_", role.lower()).strip("_") or "call"
             self.project.write_text(
-                f"{phase_dir_rel}/prompt_bundle.md",
+                f"{phase_dir_rel}/prompt_bundle.{slug}.md",
                 f"# {role}\n\n"
                 f"- freedom: {effective_policy.freedom.key} · scope: {effective_policy.scope.key}\n"
                 f"- scenes: {effective_policy.scene_target()}-{effective_policy.scene_ceiling()} · "
                 f"beats/scene: {effective_policy.beat_target()}-{effective_policy.beat_ceiling()}\n"
-                f"- temperature: {self.TEMPERATURE} · max_tokens: {max_tokens}\n\n"
-                f"## SYSTEM\n\n{system}\n\n## USER (head)\n\n{user[:20000]}\n",
+                f"- temperature: {self.TEMPERATURE} · max_tokens: {max_tokens}\n"
+                f"- user prompt: {len(user):,} chars sent, {len(head):,} recorded here\n\n"
+                f"## SYSTEM\n\n{system}\n\n## USER\n\n{head}{omission}",
             )
 
         effective_provider = self._resolve_provider(provider)
@@ -236,27 +261,40 @@ class AgentBase:
                 images=images,
             )
         except LlmError as e:
-            # DeepSeek out of credit / hard billing fail → switch job to xAI
-            if (
-                effective_provider == "deepseek"
-                and (e.is_insufficient_balance or e.status_code == 402)
-                and self.config.xai_api_key
-            ):
+            billing_fail = e.is_insufficient_balance or e.status_code == 402
+            # A busy provider is not a broken one. DeepSeek answers 503
+            # "Service is too busy. We advise users to temporarily switch to
+            # alternative LLM API service providers" — advice this runner used to
+            # ignore, because only billing failures crossed to xAI. One live
+            # trailer lost 8 of 17 frames to that gap and still reported
+            # `in_scope: True`, because each failed call becomes a stub frame
+            # rather than an error. `is_retryable_transport` already classified
+            # these correctly (408 / 429 / 5xx) and nothing read it.
+            transient_fail = e.is_retryable_transport and not billing_fail
+            can_cross = effective_provider == "deepseek" and bool(self.config.xai_api_key)
+
+            if can_cross and billing_fail:
+                # Billing does not heal on its own, so the whole job moves.
                 self._deepseek_disabled_reason = (
                     f"DeepSeek HTTP {e.status_code}: insufficient balance "
                     f"(top up at https://platform.deepseek.com). Falling back to xAI for this job."
                 )
                 log.error("deepseek.disabled %s", self._deepseek_disabled_reason)
-                self.project.update_status(
-                    provider_note=self._deepseek_disabled_reason,
+                self.project.update_status(provider_note=self._deepseek_disabled_reason)
+            elif can_cross and transient_fail:
+                # This call only. Leaving `_deepseek_disabled_reason` unset keeps
+                # DeepSeek first choice for the next one, so a momentary spike
+                # does not silently move a whole run onto the other provider.
+                self._transient_failovers += 1
+                log.warning(
+                    "provider.transient_failover role=%s deepseek HTTP %s -> xai (%s) [%s so far]",
+                    role, e.status_code, self.config.xai_model, self._transient_failovers,
                 )
-                client = self.xai
-                result = await client.chat_json(
-                    system,
-                    user,
-                    temperature=self.TEMPERATURE,
-                    max_tokens=max_tokens,
-                    images=images,
+                self.project.update_status(
+                    provider_note=(
+                        f"DeepSeek HTTP {e.status_code} (transient) — {self._transient_failovers} "
+                        f"call(s) served by xAI {self.config.xai_model}. DeepSeek remains first choice."
+                    )
                 )
             elif e.is_insufficient_balance:
                 raise AgentError(
@@ -265,6 +303,15 @@ class AgentBase:
                 ) from e
             else:
                 raise
+
+            client = self.xai
+            result = await client.chat_json(
+                system,
+                user,
+                temperature=self.TEMPERATURE,
+                max_tokens=max_tokens,
+                images=images,
+            )
 
         self._record_usage(role, result)
 
