@@ -2638,7 +2638,7 @@ def _gateway_health_dependencies() -> _gateway_health.GatewayHealthDependencies:
     )
 
 
-async def app_version() -> dict[str, str]:
+async def app_version() -> dict[str, Any]:
     return _gateway_health.version_payload(_gateway_health_dependencies())
 
 

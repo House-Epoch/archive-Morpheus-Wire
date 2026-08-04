@@ -25,25 +25,31 @@ class GatewayHealthDependencies:
     client_error_writer: Callable[[dict[str, Any]], Awaitable[Any]] | None = None
 
 
-def version_payload(deps: GatewayHealthDependencies) -> dict[str, str]:
-    # storyAtomRef is the vendored Story Atom commit this image actually
-    # carries, which is NOT implied by the app commit: the image restores the
-    # vendor separately (scripts/restore_story_atom.sh). When the two drift the
-    # wire sends phase names the vendor has never heard of and stage 3 dies on
-    # an argparse usage string -- unreadable from outside unless the ref is
-    # published here.
+def version_payload(deps: GatewayHealthDependencies) -> dict[str, Any]:
+    # The vendored Story Atom commit this image actually carries is NOT implied
+    # by the app commit: the image restores the vendor separately
+    # (scripts/restore_story_atom.sh, driven by ARG STORY_ATOM_REF, which a
+    # deploy variable can override). When the two drift the wire sends phase
+    # names the vendor has never heard of and stage 3 dies on an argparse usage
+    # string. Publishing both the installed ref and the expected one makes that
+    # answerable with a single curl instead of a failed job.
+    story_atom_ref = "unknown"
+    story_atom_pinned = "unknown"
     try:
-        from pipeline.storyatom.adapter import installed_story_atom_ref
+        from core.vendor_pins import STORY_ATOM_PINNED_REF, story_atom_installed_ref
 
-        story_atom_ref = installed_story_atom_ref() or "unknown"
+        story_atom_pinned = STORY_ATOM_PINNED_REF
+        story_atom_ref = story_atom_installed_ref() or "unknown"
     except Exception:  # noqa: BLE001 - /version must never fail
-        story_atom_ref = "unknown"
+        pass
     return {
         "commit": deps.version_commit,
         "builtAt": deps.version_built_at,
         "service": "morpheuswire-gateway",
         "apiVersion": deps.api_version,
         "storyAtomRef": story_atom_ref,
+        "storyAtomPinnedRef": story_atom_pinned,
+        "storyAtomPinMatches": story_atom_ref == story_atom_pinned,
     }
 
 
@@ -148,7 +154,7 @@ def register_gateway_health_routes(
     deps_factory: Callable[[], GatewayHealthDependencies],
 ) -> None:
     @app.get("/version")
-    async def app_version_route() -> dict[str, str]:
+    async def app_version_route() -> dict[str, Any]:
         return version_payload(deps_factory())
 
     @app.get("/health")
