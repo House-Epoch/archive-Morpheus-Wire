@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-story_atom_ref="${STORY_ATOM_REF:-e962bcf9f1d837fa04006b2077e13eb1acb4a2c5}"
+story_atom_ref="${STORY_ATOM_REF:-e6a6cb29248b3ad342dd94db49607780c2c68e89}"
 story_atom_dir="/app/vendors/story_atom"
 
 if [ -f "${story_atom_dir}/storyatom/__init__.py" ]; then
