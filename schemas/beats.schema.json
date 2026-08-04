@@ -230,6 +230,10 @@
               "sound": {
                 "type": "string"
               },
+              "life": {
+                "type": "string",
+                "description": "How this moment changes who else is present and what the place is doing on its own — a room clearing, a crowd arriving, a tram passing. Omit when it holds from the scene. Background stays background: these people have no names, no lines and no ids."
+              },
               "mood_shift": {
                 "type": "string"
               }
