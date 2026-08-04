@@ -15,7 +15,10 @@ import sys
 from pathlib import Path
 
 from pipeline.graph.v5.models import NarrativeGraphV5
-from pipeline.project_runtime_config import read_onboarding_config
+from pipeline.project_runtime_config import (
+    SUPPORTED_PROJECT_SCOPES,
+    read_onboarding_config,
+)
 from pipeline.storyatom.adapter import (
     DEFAULT_TIMEOUT_SECONDS,
     StoryAtomEngine,
@@ -38,7 +41,7 @@ from pipeline.storyatom.translate import (
 )
 
 
-_WIRE_SCOPES = {"film", "short_story", "comic", "trailer", "music_video"}
+_WIRE_SCOPES = SUPPORTED_PROJECT_SCOPES
 _WIRE_FREEDOMS = {"strict", "balanced", "creative"}
 
 

@@ -33,13 +33,48 @@ def _scope_list(value: Any) -> list[str]:
     return list(dict.fromkeys(item for item in scopes if item))
 
 
+# The scopes a user can choose. Must stay in step with `ProjectScope` in
+# apps/morpheus-studio/src/types/index.ts and the cards in lib/projectScopes.ts
+# — tests/test_project_scope_vocabulary.py asserts they agree, because a scope
+# the backend supports and the frontend has never heard of is a project type
+# nobody can create.
+SELECTABLE_PROJECT_SCOPES: frozenset[str] = frozenset(
+    {"film", "short_story", "comic", "trailer"}
+)
+
+# Accepted, never offered.
+#
+# `music_video` has no pipeline of its own: it maps to Story Atom's
+# `short-film` (adapter.WIRE_SCOPE_TO_STORYATOM) and prompt_stack treats it as
+# `film`, so it is an alias rather than a form. It stays accepted because
+# `ProjectNode.scope` already admits it and graphs on disk may carry it —
+# removing it from that Literal would fail validation on load, which is a
+# worse outcome than an unused name. It is deliberately absent from the
+# selector until it means something the other scopes do not.
+#
+# Note there is a second, unrelated `music_video` in the `pipeline` enum
+# (`story_upload | pitch_idea | music_video`, graph/schema.py). Same word, two
+# axes; they are not interchangeable.
+RESERVED_PROJECT_SCOPES: frozenset[str] = frozenset({"music_video"})
+
+# Everything a stored project or a CLI invocation may legally carry.
+SUPPORTED_PROJECT_SCOPES: frozenset[str] = (
+    SELECTABLE_PROJECT_SCOPES | RESERVED_PROJECT_SCOPES
+)
+
+
 def project_scopes_from_config(config: dict[str, Any]) -> list[str]:
     """Ordered active scope list; primary first.
 
     Reads the multi-scope ``projectScopes`` list, falling back to the legacy
     single ``projectScope`` string so pre-multi-scope configs keep working.
-    Membership validation stays with the callers — legal scope sets differ
-    per surface (the runner additionally accepts ``music_video``).
+
+    A project selects one scope (see lib/projectScopes.ts). The list shape
+    stays because projects created while the selector was multi-choice carry
+    several, and every reader downstream is written against a list.
+
+    Membership validation stays with the callers; the legal set is
+    :data:`SUPPORTED_PROJECT_SCOPES`.
     """
     scopes = _scope_list(config.get("projectScopes"))
     if scopes:
