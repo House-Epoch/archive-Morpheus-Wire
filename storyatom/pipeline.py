@@ -304,6 +304,55 @@ class PipelineOrchestrator:
             raise ValueError("Phase plan must follow DAG order: " + ", ".join(cls.PHASE_ORDER))
         return plan
 
+    # Remarks worth spending another generation on. A warning is a note for a
+    # reader; an error is output the projection could not use, and asking again
+    # is the only thing that fixes it without editing the model's work.
+    REASK_SEVERITIES = ("error",)
+    # Enough to be specific, few enough that the list does not swamp the issue it
+    # is attached to. Codes are grouped first, so a systemic fault survives the
+    # cut even when one page produced fifty instances of it.
+    REASK_LIMIT = 25
+
+    @staticmethod
+    def remark_feedback(remarks: list[dict[str, Any]], *, limit: int = REASK_LIMIT) -> str:
+        """The deterministic checks, written back for the agent that caused them.
+
+        These checks used to run *after* the revision loop closed, so the agent
+        that drew a spread onto a recto, or left forty-three panels without a
+        direction, never learned it had. The findings went to `synthesis_remarks`
+        and were read by a human or by nobody. This is the same information,
+        delivered while another pass can still act on it.
+
+        Grouped by code and capped, because a single systemic fault can produce
+        one remark per panel and an uncapped list would push the issue itself out
+        of the window it is supposed to be revising.
+        """
+        if not remarks:
+            return ""
+        by_code: dict[str, list[dict[str, Any]]] = {}
+        for remark in remarks:
+            by_code.setdefault(str(remark.get("code") or "?"), []).append(remark)
+
+        lines: list[str] = []
+        budget = limit
+        for code, rows in sorted(by_code.items(), key=lambda kv: -len(kv[1])):
+            if budget <= 0:
+                break
+            severity = str(rows[0].get("severity") or "warning")
+            head = f"- **{code}** ({severity}) x{len(rows)}" if len(rows) > 1 else f"- **{code}** ({severity})"
+            lines.append(head)
+            for row in rows[:2]:
+                lines.append(f"  - `{row.get('path')}` — {row.get('message')}")
+                budget -= 1
+            if len(rows) > 2:
+                lines.append(f"  - …and {len(rows) - 2} more of the same")
+        return (
+            "\n## WHAT THE CHECKS FOUND IN THE VERSION ABOVE\n"
+            "Deterministic checks, run on your own output. These are not opinions "
+            "and not style notes — each one names a place the result could not be "
+            "used as written. Fix them in the revision.\n" + "\n".join(lines) + "\n"
+        )
+
     @classmethod
     def resume_plan(cls, from_phase: str, scope: ScopePolicy) -> list[str]:
         """The phases a resumed run should execute, inside this scope's pipeline.
@@ -1169,14 +1218,27 @@ class PipelineOrchestrator:
         # So the second pass is a revision, not a continuation: it sees its own
         # cut and returns a replacement. Nothing accumulates, so nothing can
         # accumulate twice.
-        from storyatom.graph.cut import dedupe_shots, order_movements
+        from storyatom.graph.cut import (
+            dedupe_shots,
+            order_movements,
+            synthesise_containers,
+        )
 
+        story_order = [
+            ev.get("id")
+            for ev in (story.get("key_events") or [])
+            if isinstance(ev, dict) and ev.get("id")
+        ]
         data: dict[str, Any] = {"movements": [], "assumptions": []}
+        blocking: list[dict[str, Any]] = []
         for pass_i in range(max(1, policy.scene_passes())):
             shots = sum(
                 len(m.get("shots") or []) for m in data["movements"] if isinstance(m, dict)
             )
-            if pass_i and shots >= shot_floor:
+            # Hitting the shot floor is not the only reason to stop asking: a cut
+            # can sit inside the band and still carry shots the projection could
+            # not use. Errors only — a warning does not earn another generation.
+            if pass_i and shots >= shot_floor and not blocking:
                 break
             ctx = base_ctx
             if pass_i:
@@ -1195,6 +1257,7 @@ class PipelineOrchestrator:
                     "reach the floor.\n"
                     "Spend the new shots in the escalation, where a trailer spends them. The "
                     "button stays one image.\n"
+                    + self.remark_feedback(blocking)
                 )
             revised = await self.agents.run_json(
                 role="CUT" if not pass_i else f"CUT:revise_{pass_i}",
@@ -1230,18 +1293,26 @@ class PipelineOrchestrator:
             data = revised
             if not (data.get("movements") or []):
                 break
+            # Project inside the loop so the checks reach the pass that can still
+            # act on them. Story order is what lets the projection measure how far
+            # the cut departed from it — a trailer that walks the key events top
+            # to bottom passes every other check while being a synopsis.
+            blocking = [
+                r
+                for r in synthesise_containers(
+                    {**data, "movements": order_movements(data.get("movements") or [])},
+                    policy,
+                    story_order,
+                )[2]
+                if str(r.get("severity")) in self.REASK_SEVERITIES
+            ]
+            if blocking:
+                log.info(
+                    "CUT pass=%s %s blocking remark(s): %s",
+                    pass_i, len(blocking), sorted({r["code"] for r in blocking}),
+                )
         data["movements"] = order_movements(data.get("movements") or [])
 
-        from storyatom.graph.cut import synthesise_containers
-
-        # Story order, so the projection can measure how far the cut departed
-        # from it. A trailer that walks the key events top to bottom passes every
-        # other check — act shape, acceleration, montage — while being a synopsis.
-        story_order = [
-            ev.get("id")
-            for ev in (story.get("key_events") or [])
-            if isinstance(ev, dict) and ev.get("id")
-        ]
         scenes_doc, beats_doc, remarks = synthesise_containers(data, policy, story_order)
         scenes_doc = self._harvest_excerpts(scenes_doc)
         if remarks:
@@ -1397,7 +1468,10 @@ class PipelineOrchestrator:
         # scene list, so it cannot be *continued* — asking for more pages invites
         # padding. The second pass is a revision: it sees its own issue and
         # returns a replacement, so nothing accumulates twice.
+        from storyatom.graph.pages import synthesise_containers
+
         data: dict[str, Any] = {"pages": []}
+        blocking: list[dict[str, Any]] = []
         for pass_i in range(max(1, policy.scene_passes())):
             drawn = len([p for p in (data.get("pages") or []) if isinstance(p, dict)])
             covered = {
@@ -1406,7 +1480,12 @@ class PipelineOrchestrator:
                 if isinstance(p, dict)
             }
             missing = [s.get("id") for s in scenes if s.get("id") and s.get("id") not in covered]
-            if pass_i and drawn >= page_floor and not missing:
+            # The band and the coverage rule are not the only reasons to ask
+            # again: an issue can sit perfectly inside both and still contain
+            # pages the projection cannot draw. Only errors are worth a pass —
+            # re-generating a whole issue to clear a warning costs more than the
+            # warning does.
+            if pass_i and drawn >= page_floor and not missing and not blocking:
                 break
             pass_ctx = ctx
             if pass_i:
@@ -1430,6 +1509,7 @@ class PipelineOrchestrator:
                     "middle after the ending and is rejected. If you cannot reach the floor without "
                     "repeating yourself, return fewer pages.\n"
                     "Keep varying panel count page to page.\n"
+                    + self.remark_feedback(blocking)
                 )
             revised = await self.agents.run_json(
                 role="PAGES" if not pass_i else f"PAGES:revise_{pass_i}",
@@ -1466,8 +1546,19 @@ class PipelineOrchestrator:
             data = revised
             if not revised_pages:
                 break
-
-        from storyatom.graph.pages import synthesise_containers
+            # Project now rather than only after the loop, so the checks are
+            # available to the pass that could still act on them. Deterministic
+            # and model-free, so the cost is arithmetic over the issue.
+            blocking = [
+                r
+                for r in synthesise_containers(data, scenes_doc, self._atmosphere(), entities.get("locations") or {})[3]
+                if str(r.get("severity")) in self.REASK_SEVERITIES
+            ]
+            if blocking:
+                log.info(
+                    "PAGES pass=%s %s blocking remark(s): %s",
+                    pass_i, len(blocking), sorted({r["code"] for r in blocking}),
+                )
 
         scenes_out, beats_doc, frames_doc, remarks = synthesise_containers(
             data, scenes_doc, self._atmosphere(), entities.get("locations") or {}
@@ -1556,6 +1647,10 @@ class PipelineOrchestrator:
             ]
             async with self.sem:
                 committed: list[dict[str, Any]] = []
+                # What the previous batch got wrong, carried forward. Beats
+                # continue rather than replace, so a fault cannot be revised out
+                # — but it can stop being repeated in the next batch.
+                carried_remarks: list[dict[str, Any]] = []
                 max_passes = policy.beat_passes()
                 pass_i = 0
                 for pass_i in range(max_passes):
@@ -1590,6 +1685,7 @@ class PipelineOrchestrator:
                             f"\n{len(committed)} beats already committed — do not repeat. "
                             f"Return ONLY additional beats starting at order {len(committed) + 1}. "
                             f"Set has_more if still incomplete."
+                            + self.remark_feedback(carried_remarks)
                         )
                     ctx = (
                         # Beats are written one scene per call, in parallel, so a
@@ -1648,6 +1744,14 @@ class PipelineOrchestrator:
                     if not new_beats:
                         break
                     committed.extend(new_beats)
+                    # `normalize_beats_for_scene` already reported what this batch
+                    # got wrong; hand it to the next batch instead of only to the
+                    # scene file nobody reads mid-run.
+                    carried_remarks = [
+                        r
+                        for r in remarks
+                        if str(r.get("severity")) in self.REASK_SEVERITIES
+                    ]
                     has_more = bool(data.get("has_more"))
                     log.info(
                         "BEATS scene=%s pass=%s +%s total=%s band=%s-%s has_more=%s",

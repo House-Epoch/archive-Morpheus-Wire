@@ -333,5 +333,65 @@ class ScopeAwareDirectiveTests(unittest.TestCase):
         self.assertIn("balloon", comic)
 
 
+
+
+class RemarkFeedbackTests(unittest.TestCase):
+    """The checks used to be computed after the loop that could have used them.
+
+    `synthesise_containers` ran once the revision passes were over, so the agent
+    that drew a spread onto a recto or left 43 panels without a direction never
+    learned it had — the findings went to `synthesis_remarks` and were read by a
+    human or by nobody.
+    """
+
+    def remarks(self, *codes, severity="error"):
+        return [
+            {"code": c, "path": f"page_{i:03d}", "message": f"{c} happened", "severity": severity}
+            for i, c in enumerate(codes, start=1)
+        ]
+
+    def test_nothing_found_produces_nothing(self):
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        self.assertEqual(P.remark_feedback([]), "")
+
+    def test_the_block_names_the_code_the_place_and_the_reason(self):
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        block = P.remark_feedback(self.remarks("page_spread_off_fold"))
+        self.assertIn("page_spread_off_fold", block)
+        self.assertIn("page_001", block)
+        self.assertIn("happened", block)
+        self.assertIn("WHAT THE CHECKS FOUND", block)
+
+    def test_a_systemic_fault_is_summarised_not_repeated(self):
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        # One fault per panel across a whole issue must not push the issue itself
+        # out of the window it is supposed to be revising.
+        block = P.remark_feedback(self.remarks(*(["panel_view_unset"] * 43)))
+        self.assertIn("x43", block)
+        self.assertIn("and 41 more of the same", block)
+        self.assertLess(len(block.splitlines()), 12)
+
+    def test_the_most_common_fault_survives_the_cap(self):
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        rows = self.remarks(*(["rare"] + ["everywhere"] * 40))
+        block = P.remark_feedback(rows, limit=2)
+        self.assertIn("everywhere", block)
+
+    def test_only_errors_are_worth_another_generation(self):
+        from storyatom.pipeline import PipelineOrchestrator as P
+
+        self.assertEqual(P.REASK_SEVERITIES, ("error",))
+        blocking = [
+            r
+            for r in self.remarks("a", severity="warning") + self.remarks("b")
+            if r["severity"] in P.REASK_SEVERITIES
+        ]
+        self.assertEqual([r["code"] for r in blocking], ["b"])
+
+
 if __name__ == "__main__":
     unittest.main()
