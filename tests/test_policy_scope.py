@@ -187,7 +187,11 @@ class ScopeOverlayTests(unittest.TestCase):
             self.assertIn("Where the source supplies no lines at all", block, freedom)
             # The authoring permission must no longer sit under invention, where
             # it read as a blanket override of the matrix above it.
-            invention = block[block.find("## Invention permissions"):]
+            # `find` returns -1 on a renamed heading, which slices to the last
+            # character and makes the assertion below pass for the wrong reason —
+            # the test would stop guarding the regression it was written for.
+            self.assertIn("## Invention permissions", block, freedom)
+            invention = block[block.index("## Invention permissions"):]
             self.assertNotIn("Authoring dialogue", invention, freedom)
 
     def test_a_prose_source_can_still_be_given_dialogue_at_balanced(self) -> None:

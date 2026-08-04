@@ -165,7 +165,7 @@ is the shot.
 
 **Geometry is a template, not free-form sizes.** "Sizes that add up to about one page" is an
 arithmetic constraint, and it did not hold — three live runs returned pages summing to 1.33, 1.50 and
-2.00 of a page, the last with the fractions written into the prompt. A page now picks one of eight
+2.00 of a page, the last with the fractions written into the prompt. A page now picks one of ten
 tilings and supplies exactly that many panels:
 
 | `layout` | panels | pages | the page |

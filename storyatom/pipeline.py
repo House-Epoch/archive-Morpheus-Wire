@@ -1582,7 +1582,18 @@ class PipelineOrchestrator:
             # and model-free, so the cost is arithmetic over the issue.
             blocking = [
                 r
-                for r in synthesise_containers(data, scenes_doc, self._atmosphere(), entities.get("locations") or {})[3]
+                for r in synthesise_containers(
+                    data,
+                    scenes_doc,
+                    self._atmosphere(),
+                    entities.get("locations") or {},
+                    # Same arguments as the final projection below. Dropping
+                    # `entities` here made the in-loop check blind to every
+                    # enrichment-dependent remark, so the loop could stop on
+                    # `not blocking` while the final projection still reported
+                    # errors — and the revision pass never saw them.
+                    entities,
+                )[3]
                 if str(r.get("severity")) in self.REASK_SEVERITIES
             ]
             if blocking:
