@@ -47,6 +47,17 @@ MEDIA_STYLE_PREFIX = {
 DEFAULT_MEDIA_STYLE = "live_clear"
 
 
+def _looks_like_slug(value: str) -> bool:
+    """True when ``value`` is shaped like a table key rather than prefix prose.
+
+    Every key in ``MEDIA_STYLE_PREFIX`` is a short lower_snake_case token;
+    every prefix is a comma-bearing sentence of several words. Whitespace is
+    the discriminator that matters — no slug contains any, and no real prefix
+    is a single bare word.
+    """
+    return bool(value) and not any(ch.isspace() for ch in value)
+
+
 def resolve_media_style_prefix(
     media_style_prefix: str | None,
     media_style: str | None = None,
@@ -56,9 +67,18 @@ def resolve_media_style_prefix(
     Priority chain (first non-empty wins):
     1. ``media_style_prefix`` — the onboarding-supplied prefix, verbatim.
     2. ``MEDIA_STYLE_PREFIX`` lookup from the ``media_style`` slug. A value
-       that is not a known slug is treated as prefix prose and returned
-       as-is, so callers holding either form can pass what they have.
+       that is prefix *prose* rather than a slug is returned as-is, so
+       callers holding either form can pass what they have.
     3. The ``live_clear`` prefix.
+
+    A value that is slug-SHAPED but not in the table is drift, not prose —
+    a renamed style, a typo, or a payload built against an older table. It
+    used to be returned verbatim, which meant ``media_style="anime"``
+    became the entire style envelope: a one-word prefix that satisfies
+    every "the prompt leads with the style" guard we have while carrying
+    almost none of the styling force the table entries carry. That failure
+    is invisible by construction — the render just comes back in house
+    style. Such a value falls back to the default instead.
     """
     # Callers pass raw onboarding/payload values, so coerce before stripping —
     # a non-string (int, dict, model field) must degrade to the fallback chain,
@@ -72,6 +92,8 @@ def resolve_media_style_prefix(
     table = MEDIA_STYLE_PREFIX.get(slug)
     if table:
         return table.strip()
+    if _looks_like_slug(slug):
+        return MEDIA_STYLE_PREFIX[DEFAULT_MEDIA_STYLE].strip()
     return slug
 
 
