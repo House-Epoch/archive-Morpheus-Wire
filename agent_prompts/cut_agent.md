@@ -170,7 +170,11 @@ came from. A line you wrote yourself has no coordinate; omit the field rather th
             }
           ],
           "props": [{"prop_id": "prop_*", "state_id": "state_*"}],
-          "line": {"speaker_id": "cast_*", "speaker_name": "…", "line": "…"}
+          "line": {
+            "speaker_id": "cast_*", "age_id": "age_*", "state_id": "state_*",
+            "speaker_name": "…", "line": "…",
+            "excerpt": {"in": [12, 0], "out": [12, 40], "cat": "dg"}
+          }
         }
       ]
     }

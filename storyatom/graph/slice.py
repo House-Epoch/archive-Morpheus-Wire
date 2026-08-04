@@ -160,6 +160,7 @@ def shared_state_names(thinned: dict[str, Any] | None) -> dict[str, list[str]]:
     the overlaps explicitly is cheaper than hoping the grouping is noticed.
     """
     by_name: dict[str, list[str]] = {}
+    owners_by_name: dict[str, set[str]] = {}
     for cast_id, ages in (thinned or {}).items():
         for states in (ages or {}).values():
             for state in states or []:
@@ -168,9 +169,18 @@ def shared_state_names(thinned: dict[str, Any] | None) -> dict[str, list[str]]:
                     continue
                 owner = f"{cast_id}:{state.get('state_id')}"
                 by_name.setdefault(name, [])
+                owners_by_name.setdefault(name, set()).add(str(cast_id))
                 if owner not in by_name[name]:
                     by_name[name].append(owner)
-    return {name: owners for name, owners in by_name.items() if len(owners) > 1}
+    # Two *characters*, not two ids. One character carrying the same state name
+    # across two ages — a child and an adult both "at the party" — is not a
+    # collision, and reporting it would hand the agent a warning about
+    # "different characters" naming one person twice.
+    return {
+        name: owners
+        for name, owners in by_name.items()
+        if len(owners_by_name.get(name, set())) > 1
+    }
 
 
 def thin_prop_states(enrichments: dict[str, Any] | None) -> dict[str, Any]:

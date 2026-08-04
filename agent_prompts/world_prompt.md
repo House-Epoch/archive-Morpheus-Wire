@@ -66,9 +66,11 @@ You believe a story can be told through expert use of its geography. Take great 
   inside vehicles that move (a ship's hold, a shuttle cabin, a carriage, a train compartment), and
   sometimes in places that are not on any map at all (open space, deep water, a dream, a memory,
   the inside of a machine). These are locations. Give each one a `loc_*` id and sub_locations the
-  same way, and set `interior`/`exterior` by whether the setting actually has those parts — a
-  cabin in flight is interior-only; the void outside it has neither and takes an empty
-  sub_location list rather than being folded into somewhere it is not.
+  same way, and set `interior`/`exterior` by whether the setting actually has those parts, using
+  the same `null` rule as everywhere else — a cabin in flight is interior-only, so `"exterior":
+  null`; open space has no interior *or* exterior, so **both** are `null` and it carries no
+  sub_locations at all. A setting with no parts is still a location worth building; it is not a
+  reason to fold it into somewhere it is not.
 - **Every setting the story visits needs a node, including the one it ends in.** A setting with no
   location does not stay missing: the phases after you must still place their shots, and with
   nothing to point at they will reach for the nearest thing you did build. That is how a scene of

@@ -49,6 +49,25 @@ class SharedStateNameTests(unittest.TestCase):
     def test_no_cast_sheet_is_not_a_finding(self):
         self.assertEqual(shared_state_names(thin_cast_states({})), {})
 
+    def test_one_character_across_two_ages_is_not_a_collision(self):
+        """A child and an adult who are both "at the party" are one person.
+
+        Counting owner *strings* rather than characters made that a collision,
+        which would hand the agent a warning about "different characters"
+        naming the same person twice.
+        """
+        one = {
+            "cast": {
+                "cast_lyra": {
+                    "ages": [
+                        {"age_id": "age_child", "states": [{"id": "state_child_party", "name": "at the party"}]},
+                        {"age_id": "age_adult", "states": [{"id": "state_adult_party", "name": "at the party"}]},
+                    ]
+                }
+            }
+        }
+        self.assertEqual(shared_state_names(thin_cast_states(one)), {})
+
 from storyatom.graph.cast_states import (
     settle_permanent_features,
     state_flags,
