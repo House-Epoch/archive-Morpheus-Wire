@@ -326,8 +326,26 @@ def _graph_facts(
         for item in exports
     )
 
+    # "Stage 1 has landed its containers" is NOT the same question as "are
+    # there scenes". A trailer's stage-1 plan stops after `enrich` and builds
+    # its containers in the stage-3 `cut` phase, so gating the ladder on scenes
+    # pinned every trailer at generating_assets forever and made _next_operation
+    # re-run atom_outline on a project that had already finished it.
+    # The world/story/enrich pass is what stage 1 owes such a scope: cast and
+    # locations on the graph.
+    try:
+        from pipeline.storyatom.adapter import stage1_authors_scenes
+
+        expects_scenes = stage1_authors_scenes(
+            str((graph.get("project") or {}).get("scope") or "film")
+        )
+    except Exception:  # noqa: BLE001 - readiness must never crash a summary
+        expects_scenes = True
+    containers_ready = bool(scenes) if expects_scenes else bool(cast and locations)
+
     return {
         "has_scenes": bool(scenes),
+        "containers_ready": containers_ready,
         "spatial_built": spatial_built,
         "spatial_ready": spatial_ready,
         "spatial_degraded": spatial_status == "failed",
@@ -627,9 +645,9 @@ def ensemble_phase_status(
     def approved(gate: str) -> bool:
         return _gate_approved(graph, approvals, gate)
 
-    if not facts["has_scenes"]:
+    if not facts["containers_ready"]:
         # Once the concept is submitted the project sits in the phase-1
-        # authoring window even though no scenes have landed on the graph
+        # authoring window even though stage 1 has not landed its containers
         # yet; reporting "onboarding" here would reopen the wizard.
         status = "generating_assets" if concept_submitted else "onboarding"
     elif not approved("outline"):
@@ -754,7 +772,7 @@ def ensemble_next_operation(
     def approved(gate: str) -> bool:
         return _gate_approved(graph, approvals, gate)
 
-    if not facts["has_scenes"]:
+    if not facts["containers_ready"]:
         return ("atom_outline", 1)
     if approved("outline") and not facts["spatial_ready"]:
         return ("preproduction_build", 3)

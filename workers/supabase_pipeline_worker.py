@@ -1842,17 +1842,43 @@ def _artifact_progress(project_dir: Path, target_phase: int) -> dict[str, Any]:
     }
 
 
+def _project_primary_scope(project_dir: Path, graph: dict) -> str:
+    """The one scope a project runs, preferring the graph's scalar.
+
+    Mirrors ``active_project_scopes``: the graph scalar leads, onboarding is the
+    fallback for graphs written before the field existed.
+    """
+    scope = str((graph.get("project") or {}).get("scope") or "").strip().lower()
+    if scope:
+        return scope
+    try:
+        from pipeline.project_runtime_config import read_project_scopes
+
+        return str((read_project_scopes(project_dir) or ["film"])[0]).strip().lower()
+    except Exception:  # noqa: BLE001 - contract must never crash the job
+        return "film"
+
+
 def _phase1_skeleton_success_contract_issues(project_dir: Path) -> list[str]:
-    # atom_outline / Stage 1 success = Story Atom 1–4 landed on graph-v5:
-    # schema v5 with at least one scene (scenes phase complete).
+    # atom_outline / Stage 1 success = the scope's Story Atom stage-1 plan
+    # landed on graph-v5. That plan is NOT the same for every scope: a trailer
+    # stops after `enrich` and builds its containers in the stage-3 `cut`
+    # phase, so demanding scenes here failed every trailer job the moment the
+    # per-scope plans landed (live: "Interknotted ep1", 2026-08-04).
     graph = _read_json_file(project_dir / "graph" / "narrative_graph.v5.json")
     if graph.get("schema_version") != 5:
         return ["narrative_graph.v5.json missing or invalid after atom_outline (Story Atom 1–4)"]
+    try:
+        from pipeline.storyatom.adapter import stage1_authors_scenes
+
+        expects_scenes = stage1_authors_scenes(_project_primary_scope(project_dir, graph))
+    except Exception:  # noqa: BLE001 - contract must never crash the job
+        expects_scenes = True
     # NarrativeGraphV5 defines scenes as a list; any other shape is an
     # invalid graph, not a countable scene collection.
     scenes = graph.get("scenes")
     scene_count = len(scenes) if isinstance(scenes, list) else 0
-    if scene_count == 0:
+    if expects_scenes and scene_count == 0:
         return [
             "narrative_graph.v5.json has 0 scenes after atom_outline "
             "(Story Atom stages world/story/enrich/scenes incomplete)"

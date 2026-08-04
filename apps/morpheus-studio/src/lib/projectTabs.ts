@@ -124,8 +124,36 @@ export function projectTabsForScopes(scopes: readonly ProjectScope[] | null | un
 /** Film-shaped default. Prefer projectTabsForScopes when scopes are known. */
 export const PROJECT_TABS: ProjectTabDef[] = projectTabsForScopes(null);
 
+/**
+ * Whether a scope mix's Story Atom stage 1 authors scene containers.
+ *
+ * Same answer as pipeline/storyatom/adapter.stage1_authors_scenes, reached a
+ * different way: the backend derives it from `_SCOPE_STAGE_PHASES` (the stage
+ * plans themselves), while the Studio has no copy of those plans and names the
+ * one scope that differs. A scope that later drops `scenes` from its stage-1
+ * plan needs an edit here too — the backend would not.
+ *
+ * A trailer stops after `enrich` and builds its containers in the stage-3
+ * `cut` phase; every other scope segments scenes at stage 1. A mix keeps the
+ * scene-shaped answer, because the other lane does author them.
+ */
+export function stage1AuthorsScenes(
+  scopes: readonly ProjectScope[] | null | undefined,
+): boolean {
+  const active = (scopes || [])
+    .map((scope) => String(scope || '').trim().toLowerCase())
+    .filter(Boolean);
+  return active.length === 0 || active.some((scope) => scope !== 'trailer');
+}
+
 export interface TabPopulationContext {
   projectStatus?: ProjectStatus | null;
+  /**
+   * The project's scopes. Only the Outline tab reads them: a trailer's stage 1
+   * authors the world, not scenes, so scenes are the wrong emptiness test for
+   * it (see stage1AuthorsScenes).
+   */
+  scopes?: readonly ProjectScope[] | null;
   skeletonPlan: {
     scenes?: Array<unknown>;
     markdown?: string | null;
@@ -265,8 +293,8 @@ export const REFERENCE_UPLOAD_TAB_IDS: ReadonlySet<TabType> = new Set<TabType>([
 export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boolean {
   switch (tabId) {
     case 'outline': {
-      // Empty while atom outline is running; populated only once committed
-      // scenes land (typically at skeleton_review).
+      // Empty while atom outline is running; populated only once the stage-1
+      // containers land (typically at skeleton_review).
       const status = String(ctx.projectStatus || '').trim().toLowerCase();
       if (
         status === 'generating_assets' ||
@@ -275,6 +303,12 @@ export function isTabPopulated(tabId: TabType, ctx: TabPopulationContext): boole
         status === ''
       ) {
         return false;
+      }
+      // A trailer's stage 1 stops after `enrich` — its containers arrive with
+      // the stage-3 cut — so scenes would leave its Outline tab permanently
+      // muted. What that pass owes is the world: cast and locations.
+      if (!stage1AuthorsScenes(ctx.scopes)) {
+        return ctx.cast.length > 0 && ctx.locations.length > 0;
       }
       return Boolean(ctx.skeletonPlan?.scenes?.length);
     }

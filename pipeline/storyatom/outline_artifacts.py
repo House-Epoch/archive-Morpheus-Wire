@@ -33,6 +33,16 @@ def _line(text: str) -> str:
     return str(text or "").strip()
 
 
+def _stage1_authors_scenes(project: dict[str, Any]) -> bool:
+    """Whether this project's scope segments scenes in its stage-1 plan."""
+    try:
+        from pipeline.storyatom.adapter import stage1_authors_scenes
+
+        return stage1_authors_scenes(str(project.get("scope") or "film"))
+    except Exception:  # noqa: BLE001 - outline copy must never break the phase
+        return True
+
+
 def atom_outline_markdown(graph: NarrativeGraphV5 | dict[str, Any]) -> str:
     """Render a human review markdown outline from a stage-1 graph."""
     if isinstance(graph, NarrativeGraphV5):
@@ -113,7 +123,14 @@ def atom_outline_markdown(graph: NarrativeGraphV5 | dict[str, Any]) -> str:
         lines.append("- _(none)_")
     lines.extend(["", "## Scenes", ""])
     if not scenes:
-        lines.append("_No scenes yet — Story Atom stage 4 (scenes) incomplete._")
+        # A trailer never runs the `scenes` phase: its containers are built by
+        # the stage-3 `cut`, which selects across the finished world. Calling
+        # that "incomplete" reads as a failure on a pass that did all it owed.
+        lines.append(
+            "_The cut assembles this trailer's shots after World approval._"
+            if not _stage1_authors_scenes(project)
+            else "_No scenes yet — Story Atom stage 4 (scenes) incomplete._"
+        )
     for scene in scenes:
         sid = str(scene.get("scene_id") or "")
         ordinal = int(scene.get("ordinal") or scene.get("number") or 0)

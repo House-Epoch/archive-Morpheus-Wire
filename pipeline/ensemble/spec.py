@@ -192,6 +192,12 @@ GATE_CONTRACTS: tuple[GateContinueContract, ...] = (
         approval_key="skeletonApprovedAt",
         stop_after="scene_outline",
         stop_status="skeleton_review",
+        # Declarative only -- nothing reads `evidence` at runtime. `scenes` is
+        # scope-dependent: a trailer's stage-1 plan stops after `enrich` and
+        # its containers arrive with the stage-3 `cut`, so its rung approves
+        # the world (Studio labels it "World Approval"). The executable form of
+        # this distinction is pipeline.storyatom.adapter.stage1_authors_scenes,
+        # which the phase-1 job contract and the status ladder both gate on.
         evidence=("world", "story", "cast", "props", "scenes"),
         continue_operation="preproduction_build",
         resume_phase=2,

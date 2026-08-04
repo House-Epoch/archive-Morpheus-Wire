@@ -57,6 +57,11 @@ const SCOPE_STATUS_LABELS: Record<string, Partial<Record<ProjectStatus, string>>
     video_review: 'Page Approval',
   },
   trailer: {
+    // A trailer's stage 1 runs world/story/enrich and stops: there is no
+    // scene outline to approve, because the `cut` phase builds the containers
+    // at stage 3. The first rung approves the world, the second the cut.
+    generating_assets: 'Building the World',
+    skeleton_review: 'World Approval',
     generating_script: 'Building the Cut',
     script_review: 'Cut Approval',
     generating_video: 'Rendering the Trailer',
@@ -69,6 +74,7 @@ const SCOPE_GATE_LABELS: Record<string, Partial<Record<WorkflowGate, string>>> =
     video: 'Page Review',
   },
   trailer: {
+    skeleton: 'World Approval',
     script: 'Cut Approval',
     video: 'Trailer Review',
   },

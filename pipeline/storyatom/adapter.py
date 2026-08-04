@@ -87,6 +87,22 @@ def stage_phases(storyatom_scope: str) -> tuple[tuple[str, ...], tuple[str, ...]
     )
 
 
+def stage1_authors_scenes(wire_scope: str) -> bool:
+    """Whether one wire scope's Story Atom stage 1 authors scene containers.
+
+    A trailer's stage 1 stops after ``enrich``: the ``cut`` phase builds its
+    containers at stage 3, selecting across the whole graph, so there is
+    nothing to segment beforehand (see :data:`_SCOPE_STAGE_PHASES`). Readers
+    that treat "no scenes yet" as "stage 1 has not finished" therefore wedge a
+    trailer permanently — the job contract fails it, and the status ladder can
+    never leave the phase-1 authoring window.
+
+    Derived from the stage plans rather than a scope name list so a scope that
+    later drops (or gains) ``scenes`` needs no second edit here.
+    """
+    return "scenes" in stage_phases(map_scope(wire_scope))[0]
+
+
 def project_scope(project_dir: Path | str, config: dict | None = None) -> str:
     """The story-atom scope one wire project runs under."""
     resolved = Path(project_dir)
@@ -625,5 +641,6 @@ __all__ = [
     "STAGE4_PHASES",
     "sandbox_root",
     "select_intake_files",
+    "stage1_authors_scenes",
     "storyatom_project_id",
 ]

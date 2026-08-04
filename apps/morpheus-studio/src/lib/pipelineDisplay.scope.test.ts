@@ -22,11 +22,24 @@ describe('statusLabelForScopes', () => {
     expect(statusLabelForScopes('generating_video', ['trailer'])).toBe('Rendering the Trailer');
   });
 
+  it('approves a world, not an outline, at a trailer first rung', () => {
+    // A trailer's stage 1 runs world/story/enrich and stops — the `cut` phase
+    // builds its containers at stage 3 — so there is no scene outline to
+    // approve here. Calling the rung "Outline Approval" described a pass the
+    // scope never runs.
+    expect(statusLabelForScopes('generating_assets', ['trailer'])).toBe('Building the World');
+    expect(statusLabelForScopes('skeleton_review', ['trailer'])).toBe('World Approval');
+  });
+
   it('leaves the shared stages alone', () => {
-    for (const scopes of [['comic'], ['trailer'], ['film']]) {
+    for (const scopes of [['comic'], ['film']]) {
       for (const status of ['skeleton_review', 'entity_review', 'reference_review'] as const) {
         expect(statusLabelForScopes(status, scopes)).toBe(PROJECT_STATUS_LABELS[status]);
       }
+    }
+    // A trailer only diverges at the rungs its pipeline actually changes.
+    for (const status of ['entity_review', 'reference_review'] as const) {
+      expect(statusLabelForScopes(status, ['trailer'])).toBe(PROJECT_STATUS_LABELS[status]);
     }
   });
 
@@ -58,9 +71,14 @@ describe('gateLabelForScopes', () => {
     expect(gateLabelForScopes('video', ['trailer'])).toBe('Trailer Review');
   });
 
+  it('approves the world at a trailer first gate', () => {
+    expect(gateLabelForScopes('skeleton', ['trailer'])).toBe('World Approval');
+  });
+
   it('keeps the default gate labels elsewhere', () => {
     expect(gateLabelForScopes('video', ['film'])).toBe('Film Review');
     expect(gateLabelForScopes('skeleton', ['comic'])).toBe('Outline Approval');
+    expect(gateLabelForScopes('skeleton', ['film'])).toBe('Outline Approval');
     expect(gateLabelForScopes('references', ['trailer'])).toBe('Reference Approval');
   });
 
