@@ -73,7 +73,7 @@ from pipeline.handlers.models import (
     VideoClipInput,
 )
 from pipeline.handlers.video_clip import video_prompt_sheet_overflow
-from pipeline.media_style import resolve_media_style_prefix
+from pipeline.media_style import lead_with_media_style_prefix, resolve_media_style_prefix
 from pipeline.project_runtime_config import active_project_scopes
 from pipeline.spatial.constructs import file_hash
 
@@ -240,6 +240,34 @@ class EnsembleMediaRuntime:
             self._reference_lane_semaphores[key] = asyncio.Semaphore(per_lane)
         return self._reference_lane_semaphores[key]
 
+    def _with_media_style_lead(self, payload: Any) -> Any:
+        """Guarantee the media-style prefix leads this render's prompt.
+
+        :meth:`_style` states that the prefix "must LEAD every image prompt
+        this runtime assembles" — but that was a convention every assembler had
+        to remember individually, and ``CastImageInput`` alone is built at eight
+        call sites. A lane that forgets renders in the default house style and
+        nothing reports it, because a prompt missing the envelope is still a
+        perfectly valid prompt. It fails silently and looks like a model mood.
+
+        Enforced here instead, at the single point every reference render
+        passes through. ``lead_with_media_style_prefix`` is idempotent and
+        case-insensitive, so the assemblers that already lead correctly are
+        untouched; this only catches the ones that drop it.
+        """
+        prompt = getattr(payload, "prompt", None)
+        if not isinstance(prompt, str) or not prompt.strip():
+            return payload
+        _, style = self._style()
+        led = lead_with_media_style_prefix(prompt, style)
+        if led == prompt:
+            return payload
+        try:
+            return payload.model_copy(update={"prompt": led})
+        except AttributeError:
+            payload.prompt = led
+            return payload
+
     async def _generate_reference(
         self,
         handler_name: str,
@@ -247,6 +275,7 @@ class EnsembleMediaRuntime:
         *,
         lane: str,
     ) -> Any:
+        payload = self._with_media_style_lead(payload)
         async with self._reference_lane_semaphore(lane):
             async with self._reference_semaphore():
                 handler = self._handler(handler_name)
