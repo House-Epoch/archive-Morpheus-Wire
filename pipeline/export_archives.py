@@ -116,12 +116,20 @@ class ArchiveEntry:
 
     ``row`` should pre-seed ``path_key`` (with ``None``) when index key order
     matters; the assembler overwrites it with the entry name or ``None``.
+
+    ``sidecar_*`` carries a text member written next to the asset — the frame
+    prompt beside its image. The sidecar is written even when the asset read
+    misses, because the prompt is authored data that exists independently of
+    whether the render landed; a missing image must not also lose its prompt.
     """
 
     entry_name: str
     source_rel: str | None
     row: dict[str, Any]
     path_key: str
+    sidecar_name: str | None = None
+    sidecar_text: str | None = None
+    sidecar_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -160,13 +168,17 @@ async def assemble_export_archive(
             data = await read_asset(entry.source_rel)
             row = dict(entry.row)
             row[entry.path_key] = entry.entry_name if data else None
+            if data:
+                archive.writestr(entry.entry_name, data)
+                written += 1
+            if entry.sidecar_name and entry.sidecar_text is not None:
+                archive.writestr(entry.sidecar_name, entry.sidecar_text)
+                if entry.sidecar_key:
+                    row[entry.sidecar_key] = entry.sidecar_name
             rows.append(row)
             if not data:
                 missing.append(row)
                 missing_names.append(entry.entry_name)
-                continue
-            archive.writestr(entry.entry_name, data)
-            written += 1
         archive.writestr(
             index_name,
             json.dumps(
@@ -194,6 +206,163 @@ async def assemble_export_archive(
     )
 
 
+# ── frame prompt sidecars ────────────────────────────────────────────────────
+
+
+def frame_prompt_sidecar_text(header: dict[str, Any], prompt: str) -> str:
+    """Body of the ``.txt`` written beside a frame image in the images zip.
+
+    Header lines are the frame's identity (sequence, ids, shot); the prompt
+    follows under a rule so the file stays readable when opened raw and still
+    greps cleanly. Blank header values are dropped rather than emitted empty.
+    """
+    lines = [
+        f"{key}: {str(value).strip()}"
+        for key, value in header.items()
+        if str(value or "").strip()
+    ]
+    body = str(prompt or "").strip() or "(no prompt recorded for this frame)"
+    return "\n".join(lines) + "\n\nPROMPT\n" + ("-" * 6) + "\n" + body + "\n"
+
+
+def frame_prompt_entry_name(image_entry_name: str) -> str:
+    """Sidecar name for an image member: same stem, ``.txt`` extension."""
+    return str(Path(image_entry_name).with_suffix(".txt").as_posix())
+
+
+# ── paged storyboard PDF (six frames per sheet) ──────────────────────────────
+
+STORYBOARD_PANELS_PER_PAGE = 6
+STORYBOARD_GRID_COLUMNS = 2
+STORYBOARD_GRID_ROWS = STORYBOARD_PANELS_PER_PAGE // STORYBOARD_GRID_COLUMNS
+_PANEL_GUTTER_X_MM = 8.0
+_PANEL_GUTTER_Y_MM = 7.0
+_PANEL_CAPTION_MM = 13.0
+_PANEL_IMAGE_PAD_MM = 1.5
+
+
+@dataclass(frozen=True)
+class StoryboardPanel:
+    """One cell of the paged storyboard: image bytes plus its two label lines."""
+
+    image: bytes
+    heading: str
+    caption: str = ""
+
+
+def _draw_storyboard_panel(
+    pdf: Any,
+    panel: StoryboardPanel,
+    *,
+    x: float,
+    y: float,
+    cell_w: float,
+    image_h: float,
+) -> None:
+    from io import BytesIO
+
+    from fpdf.enums import XPos, YPos
+    from PIL import Image, UnidentifiedImageError
+
+    from core.pdf_report import BODY_FONT, safe_pdf_text
+
+    try:
+        with Image.open(BytesIO(panel.image)) as image:
+            width, height = image.size
+    except (OSError, UnidentifiedImageError) as exc:
+        raise ExportArchiveError(f"storyboard panel image is unreadable: {exc}") from exc
+    if width <= 0 or height <= 0:
+        raise ExportArchiveError("storyboard panel image has no pixels")
+    box_w = cell_w - 2 * _PANEL_IMAGE_PAD_MM
+    box_h = image_h - 2 * _PANEL_IMAGE_PAD_MM
+    scale = min(box_w / width, box_h / height)
+    draw_w = width * scale
+    draw_h = height * scale
+    draw_x = x + (cell_w - draw_w) / 2
+    draw_y = y + (image_h - draw_h) / 2
+    # Rule the art itself rather than the cell: every frame in a project shares
+    # a render aspect, so tight borders still read as a regular grid, and a
+    # stray portrait frame gets a frame that fits instead of floating in a box.
+    pdf.set_draw_color(190, 190, 190)
+    pdf.rect(
+        draw_x - _PANEL_IMAGE_PAD_MM,
+        draw_y - _PANEL_IMAGE_PAD_MM,
+        draw_w + 2 * _PANEL_IMAGE_PAD_MM,
+        draw_h + 2 * _PANEL_IMAGE_PAD_MM,
+    )
+    pdf.image(BytesIO(panel.image), x=draw_x, y=draw_y, w=draw_w, h=draw_h)
+
+    pdf.set_xy(x, y + image_h + 1.5)
+    pdf.set_font(BODY_FONT, "B", 8)
+    pdf.multi_cell(
+        cell_w, 4, safe_pdf_text(panel.heading, limit=120),
+        new_x=XPos.LMARGIN, new_y=YPos.NEXT,
+    )
+    caption = safe_pdf_text(panel.caption, limit=400).strip()
+    if not caption:
+        return
+    pdf.set_font(BODY_FONT, "", 7)
+    # Clip to the two caption lines the cell reserves. fpdf2 has no clipping
+    # for multi_cell, so ask it to wrap without drawing and render the head.
+    wrapped = pdf.multi_cell(
+        cell_w, 3.4, caption, dry_run=True, output="LINES",
+    )
+    visible = list(wrapped)[:2]
+    if not visible:
+        return
+    if len(wrapped) > len(visible):
+        tail = visible[-1].rstrip()
+        visible[-1] = (tail[:-3] + "...") if len(tail) > 3 else tail
+    pdf.set_x(x)
+    pdf.multi_cell(
+        cell_w, 3.4, "\n".join(visible),
+        new_x=XPos.LMARGIN, new_y=YPos.NEXT,
+    )
+
+
+def write_frame_storyboard_pdf(
+    panels: Sequence[StoryboardPanel],
+    pdf_path: Path,
+    *,
+    title: str = "",
+) -> Path:
+    """Paged storyboard: a 2x3 grid of captioned frames per US-Letter sheet."""
+    from core.pdf_report import StandardReportPDF
+
+    if not panels:
+        raise ExportArchiveError("storyboard PDF requires at least one frame image")
+    pdf = StandardReportPDF(title=title)
+    # The grid is positioned by hand, so fpdf's flow-based page break must stay
+    # off or a caption near the bottom margin would open a stray blank sheet.
+    pdf.set_auto_page_break(False)
+    grid_top = 0.0
+    cell_w = (pdf.epw - _PANEL_GUTTER_X_MM * (STORYBOARD_GRID_COLUMNS - 1)) / STORYBOARD_GRID_COLUMNS
+    cell_h = 0.0
+    for index, panel in enumerate(panels):
+        slot = index % STORYBOARD_PANELS_PER_PAGE
+        if slot == 0:
+            pdf.add_page()
+            grid_top = pdf.get_y()
+            grid_h = pdf.h - pdf.b_margin - grid_top
+            cell_h = (
+                grid_h - _PANEL_GUTTER_Y_MM * (STORYBOARD_GRID_ROWS - 1)
+            ) / STORYBOARD_GRID_ROWS
+        column = slot % STORYBOARD_GRID_COLUMNS
+        row = slot // STORYBOARD_GRID_COLUMNS
+        _draw_storyboard_panel(
+            pdf,
+            panel,
+            x=pdf.l_margin + column * (cell_w + _PANEL_GUTTER_X_MM),
+            y=grid_top + row * (cell_h + _PANEL_GUTTER_Y_MM),
+            cell_w=cell_w,
+            image_h=cell_h - _PANEL_CAPTION_MM,
+        )
+    pdf_path = Path(pdf_path)
+    pdf_path.parent.mkdir(parents=True, exist_ok=True)
+    pdf.output(str(pdf_path))
+    return pdf_path
+
+
 # ── graph-v5 walkers (CLI/testbed parity with the web zip routes) ────────────
 
 
@@ -218,12 +387,14 @@ def frame_image_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
             index += 1
             source_rel = frame.image_artifact_id or None
             ext = _entry_ext(source_rel, IMAGE_EXTENSIONS, ".png")
+            entry_name = (
+                f"frames/{index:03d}_"
+                f"{zip_safe_name(frame.frame_id, f'frame_{index:03d}')}{ext}"
+            )
+            prompt_name = frame_prompt_entry_name(entry_name)
             entries.append(
                 ArchiveEntry(
-                    entry_name=(
-                        f"frames/{index:03d}_"
-                        f"{zip_safe_name(frame.frame_id, f'frame_{index:03d}')}{ext}"
-                    ),
+                    entry_name=entry_name,
                     source_rel=source_rel,
                     row={
                         "sequence": index,
@@ -232,9 +403,23 @@ def frame_image_entries(graph: NarrativeGraphV5) -> list[ArchiveEntry]:
                         "beatId": frame.beat_id,
                         "cameraRole": frame.camera.role if frame.camera else "",
                         "imagePath": None,
+                        "promptPath": prompt_name,
                         "sourceImageRel": source_rel,
                     },
                     path_key="imagePath",
+                    sidecar_name=prompt_name,
+                    sidecar_text=frame_prompt_sidecar_text(
+                        {
+                            "Frame": f"{index:03d}",
+                            "Frame ID": frame.frame_id,
+                            "Scene": frame.scene_id,
+                            "Beat": frame.beat_id,
+                            "Camera": frame.camera.role if frame.camera else "",
+                            "Image": entry_name,
+                        },
+                        frame.image_prompt,
+                    ),
+                    sidecar_key="promptPath",
                 )
             )
     return entries
@@ -457,6 +642,8 @@ __all__ = [
     "AssetReader",
     "ExportArchiveError",
     "IMAGE_EXTENSIONS",
+    "STORYBOARD_PANELS_PER_PAGE",
+    "StoryboardPanel",
     "VIDEO_EXTENSIONS",
     "assemble_comic_pages_zip",
     "assemble_export_archive",
@@ -464,10 +651,13 @@ __all__ = [
     "build_video_clips_zip",
     "comic_page_entries",
     "frame_image_entries",
+    "frame_prompt_entry_name",
+    "frame_prompt_sidecar_text",
     "project_disk_reader",
     "read_project_export_asset",
     "resolve_project_asset",
     "video_clip_entries",
     "write_comic_pdf",
+    "write_frame_storyboard_pdf",
     "zip_safe_name",
 ]

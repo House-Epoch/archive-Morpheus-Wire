@@ -149,6 +149,171 @@ def test_frame_review_downloads_frame_images_zip(tmp_path: Path) -> None:
     assert side_effects == [("refresh", "project-a")]
 
 
+def _frames_snapshot(frames: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"project": {"name": "Demo Project"}, "storyboardFrames": frames}
+
+
+def _write_png(path: Path, size: tuple[int, int] = (64, 36)) -> None:
+    from PIL import Image
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", size, (40, 80, 160)).save(path, format="PNG")
+
+
+def test_frame_review_images_zip_pairs_every_image_with_its_prompt_text(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    (project_dir / "frames" / "composed").mkdir(parents=True)
+    (project_dir / "frames" / "composed" / "f_001.png").write_bytes(b"png-bytes")
+    snapshot = _frames_snapshot(
+        [
+            {
+                "id": "f_001",
+                "sequence": 1,
+                "sceneId": "sc_1",
+                "beatId": "bt_1",
+                "shotType": "Frame",
+                "description": "Nova waits.",
+                "prompt": "Nova waits in the airlock, hard key light from the hatch.",
+                "imageUrl": "/api/project/file/frames/composed/f_001.png",
+            },
+            {
+                # No image rendered yet, and no `prompt` -- the shot description
+                # is the prompt the Frames tab shows, so it is what ships.
+                "id": "f_002",
+                "sequence": 2,
+                "sceneId": "sc_1",
+                "shotType": "Frame",
+                "description": "The corridor lights fail.",
+                "shotDescription": "Corridor lights fail one bank at a time.",
+                "imageUrl": "",
+            },
+        ]
+    )
+
+    response = _client_for(project_dir, snapshot=snapshot).get(
+        "/api/projects/project-a/storyboard/images.zip"
+    )
+
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        names = set(archive.namelist())
+        first_prompt = archive.read("frames/001_f_001.txt").decode("utf-8")
+        # A frame whose render is missing still ships its prompt: the prompt is
+        # authored data, and losing it with the image would be a silent loss.
+        second_prompt = archive.read("frames/002_f_002.txt").decode("utf-8")
+        index = json.loads(archive.read("frame_index.json").decode("utf-8"))
+
+    assert "frames/001_f_001.png" in names
+    assert "frames/002_f_002.png" not in names
+    assert "Nova waits in the airlock, hard key light from the hatch." in first_prompt
+    assert "Frame ID: f_001" in first_prompt
+    assert "Image: frames/001_f_001.png" in first_prompt
+    assert "Corridor lights fail one bank at a time." in second_prompt
+    assert index["imageCount"] == 1
+    assert index["missingCount"] == 1
+    assert [row["promptPath"] for row in index["frames"]] == [
+        "frames/001_f_001.txt",
+        "frames/002_f_002.txt",
+    ]
+
+
+def test_frame_review_images_zip_records_frames_with_no_prompt_at_all(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    (project_dir / "frames" / "composed").mkdir(parents=True)
+    (project_dir / "frames" / "composed" / "f_001.png").write_bytes(b"png-bytes")
+    snapshot = _frames_snapshot(
+        [
+            {
+                "id": "f_001",
+                "sequence": 1,
+                "shotType": "Frame",
+                "imageUrl": "/api/project/file/frames/composed/f_001.png",
+            }
+        ]
+    )
+
+    response = _client_for(project_dir, snapshot=snapshot).get(
+        "/api/projects/project-a/storyboard/images.zip"
+    )
+
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert "(no prompt recorded for this frame)" in archive.read(
+            "frames/001_f_001.txt"
+        ).decode("utf-8")
+
+
+def test_frame_review_downloads_paged_storyboard_pdf(tmp_path: Path) -> None:
+    from pypdf import PdfReader
+
+    project_dir = tmp_path / "project-a"
+    frames = []
+    for index in range(1, 8):
+        _write_png(project_dir / "frames" / "composed" / f"f_{index:03d}.png")
+        frames.append(
+            {
+                "id": f"f_{index:03d}",
+                "sequence": index,
+                "sceneId": "sc_1",
+                "shotType": "Frame",
+                "description": f"Beat {index}.",
+                "prompt": f"Prompt {index}.",
+                "imageUrl": f"/api/project/file/frames/composed/f_{index:03d}.png",
+            }
+        )
+    side_effects: list[tuple[str, str | None]] = []
+
+    response = _client_for(
+        project_dir, snapshot=_frames_snapshot(frames), side_effects=side_effects
+    ).get("/api/projects/project-a/storyboard/storyboard.pdf")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert "Demo_Project_storyboard.pdf" in response.headers["content-disposition"]
+    # Six frames per sheet: seven frames spill onto a second sheet.
+    assert len(PdfReader(io.BytesIO(response.content)).pages) == 2
+    assert side_effects == [("refresh", "project-a")]
+
+
+def test_frame_review_storyboard_pdf_skips_frames_with_no_rendered_image(tmp_path: Path) -> None:
+    from pypdf import PdfReader
+
+    project_dir = tmp_path / "project-a"
+    _write_png(project_dir / "frames" / "composed" / "f_001.png")
+    snapshot = _frames_snapshot(
+        [
+            {
+                "id": "f_001",
+                "sequence": 1,
+                "shotType": "Frame",
+                "description": "Rendered.",
+                "imageUrl": "/api/project/file/frames/composed/f_001.png",
+            },
+            {"id": "f_002", "sequence": 2, "shotType": "Frame", "imageUrl": ""},
+        ]
+    )
+
+    response = _client_for(project_dir, snapshot=snapshot).get(
+        "/api/projects/project-a/storyboard/storyboard.pdf"
+    )
+
+    assert response.status_code == 200
+    assert len(PdfReader(io.BytesIO(response.content)).pages) == 1
+
+
+def test_frame_review_storyboard_pdf_404s_when_nothing_is_rendered(tmp_path: Path) -> None:
+    project_dir = tmp_path / "project-a"
+    snapshot = _frames_snapshot(
+        [{"id": "f_001", "sequence": 1, "shotType": "Frame", "imageUrl": ""}]
+    )
+
+    response = _client_for(project_dir, snapshot=snapshot).get(
+        "/api/projects/project-a/storyboard/storyboard.pdf"
+    )
+
+    assert response.status_code == 404
+
+
 def test_frame_review_downloads_video_clips_zip(tmp_path: Path) -> None:
     project_dir = tmp_path / "project-a"
     clip_path = project_dir / "video" / "clips" / "f_001.mp4"

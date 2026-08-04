@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import tempfile
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -15,8 +16,13 @@ from pipeline.export_archives import (
     IMAGE_EXTENSIONS,
     VIDEO_EXTENSIONS,
     ArchiveEntry,
+    ExportArchiveError,
+    StoryboardPanel,
     assemble_export_archive,
+    frame_prompt_entry_name,
+    frame_prompt_sidecar_text,
     read_project_export_asset,
+    write_frame_storyboard_pdf,
     zip_safe_name,
 )
 from web.workspace_graph_v5 import attach_direct_frame_image
@@ -48,6 +54,31 @@ _read_project_export_asset = read_project_export_asset
 def _cleanup_temp_file(path: Path) -> None:
     with suppress(OSError):
         path.unlink(missing_ok=True)
+
+
+def _ordered_snapshot_frames(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """Frame-review records in story order — the order both exports ship in."""
+    return sorted(
+        [
+            frame
+            for frame in (snapshot.get("storyboardFrames") or [])
+            if isinstance(frame, dict)
+        ],
+        key=lambda item: int(item.get("sequence") or 0),
+    )
+
+
+def _frame_prompt_text(frame: dict[str, Any]) -> str:
+    """The prompt the Frames tab shows, minus its UI placeholder.
+
+    Mirrors DetailPanel's prompt/image toggle so an exported ``.txt`` says
+    exactly what the card said.
+    """
+    for key in ("prompt", "shotDescription", "description"):
+        text = str(frame.get(key) or "").strip()
+        if text:
+            return text
+    return ""
 
 
 def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
@@ -82,14 +113,7 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         project_dir = deps.assert_project(project_id)
         await deps.refresh_project_scaffold(project_id, force=True)
         snapshot = deps.workspace_snapshot(project_id)
-        frames = sorted(
-            [
-                frame
-                for frame in (snapshot.get("storyboardFrames") or [])
-                if isinstance(frame, dict)
-            ],
-            key=lambda item: int(item.get("sequence") or 0),
-        )
+        frames = _ordered_snapshot_frames(snapshot)
         entries: list[ArchiveEntry] = []
         for idx, frame in enumerate(frames, start=1):
             frame_id = str(frame.get("id") or f"frame_{idx:03d}")
@@ -97,9 +121,11 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
             ext = Path(image_rel or "").suffix.lower()
             if ext not in IMAGE_EXTENSIONS:
                 ext = ".png"
+            entry_name = f"frames/{idx:03d}_{zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}"
+            prompt_name = frame_prompt_entry_name(entry_name)
             entries.append(
                 ArchiveEntry(
-                    entry_name=f"frames/{idx:03d}_{zip_safe_name(frame_id, f'frame_{idx:03d}')}{ext}",
+                    entry_name=entry_name,
                     source_rel=image_rel,
                     row={
                         "sequence": frame.get("sequence") or idx,
@@ -108,9 +134,23 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
                         "shotType": frame.get("shotType") or "",
                         "description": frame.get("description") or "",
                         "imagePath": None,
+                        "promptPath": prompt_name,
                         "sourceImageRel": image_rel,
                     },
                     path_key="imagePath",
+                    sidecar_name=prompt_name,
+                    sidecar_text=frame_prompt_sidecar_text(
+                        {
+                            "Frame": f"{idx:03d}",
+                            "Frame ID": frame_id,
+                            "Scene": frame.get("sceneId") or "",
+                            "Beat": frame.get("beatId") or "",
+                            "Shot": frame.get("shotType") or "",
+                            "Image": entry_name,
+                        },
+                        _frame_prompt_text(frame),
+                    ),
+                    sidecar_key="promptPath",
                 )
             )
         tmp = tempfile.NamedTemporaryFile(
@@ -143,6 +183,80 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
             tmp_path,
             media_type="application/zip",
             filename=f"{project_name}_frame_images.zip",
+            background=BackgroundTask(_cleanup_temp_file, tmp_path),
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @router.get("/api/projects/{project_id}/storyboard/storyboard.pdf")
+    async def download_project_frame_storyboard_pdf(project_id: str) -> FileResponse:
+        """Second Frames-tab export style: a paged board, six frames per sheet.
+
+        The images zip ships the assets; this ships the read. Frames without a
+        rendered image are skipped rather than drawn as holes — a board is for
+        reading the story, and the zip's index is where missing renders are
+        already accounted for.
+        """
+        project_dir = deps.assert_project(project_id)
+        await deps.refresh_project_scaffold(project_id, force=True)
+        snapshot = deps.workspace_snapshot(project_id)
+        frames = _ordered_snapshot_frames(snapshot)
+        read_asset = _snapshot_asset_reader(project_dir)
+        panels: list[StoryboardPanel] = []
+        for idx, frame in enumerate(frames, start=1):
+            image_rel = deps.timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
+            data = await read_asset(image_rel)
+            if not data:
+                continue
+            shot = str(frame.get("shotType") or "").replace("_", " ").strip()
+            scene = str(frame.get("sceneId") or "").strip()
+            heading = f"#{frame.get('sequence') or idx}"
+            if shot:
+                heading += f"  {shot}"
+            if scene:
+                heading += f"  -  {scene}"
+            panels.append(
+                StoryboardPanel(
+                    image=data,
+                    heading=heading,
+                    caption=str(frame.get("description") or "").strip()
+                    or _frame_prompt_text(frame),
+                )
+            )
+        if not panels:
+            raise HTTPException(
+                status_code=404, detail="No frame images are available to export yet."
+            )
+
+        project_label = (snapshot.get("project") or {}).get("name") or project_id
+        tmp = tempfile.NamedTemporaryFile(
+            prefix=f"{zip_safe_name(project_id, 'project')}_storyboard_",
+            suffix=".pdf",
+            delete=False,
+        )
+        tmp_path = Path(tmp.name)
+        tmp.close()
+        try:
+            # Decoding and re-encoding every frame is CPU-bound and scales with
+            # the board; off the event loop so a long project's export does not
+            # stall every other request on this worker.
+            await asyncio.to_thread(
+                write_frame_storyboard_pdf,
+                panels,
+                tmp_path,
+                title=f"{project_label} - Storyboard",
+            )
+        except ExportArchiveError as exc:
+            _cleanup_temp_file(tmp_path)
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except Exception:
+            _cleanup_temp_file(tmp_path)
+            raise
+
+        project_name = zip_safe_name((snapshot.get("project") or {}).get("name"), project_id)
+        return FileResponse(
+            tmp_path,
+            media_type="application/pdf",
+            filename=f"{project_name}_storyboard.pdf",
             background=BackgroundTask(_cleanup_temp_file, tmp_path),
             headers={"Cache-Control": "no-store"},
         )

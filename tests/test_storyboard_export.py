@@ -1,7 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+from io import BytesIO
+from pathlib import Path
 
+import pytest
+
+from pipeline.export_archives import (
+    STORYBOARD_PANELS_PER_PAGE,
+    ExportArchiveError,
+    StoryboardPanel,
+    frame_prompt_entry_name,
+    frame_prompt_sidecar_text,
+    write_frame_storyboard_pdf,
+)
 from web.routes.frame_review import _read_project_export_asset
 
 
@@ -57,3 +69,91 @@ def test_read_project_export_asset_blocks_path_escape(tmp_path) -> None:
     )
 
     assert data is None
+
+
+# ── prompt sidecars (export style 1: images paired with prompt .txt) ─────────
+
+
+def test_frame_prompt_entry_name_swaps_the_image_extension() -> None:
+    assert frame_prompt_entry_name("frames/001_f_001.png") == "frames/001_f_001.txt"
+    assert frame_prompt_entry_name("frames/002_f_002.webp") == "frames/002_f_002.txt"
+
+
+def test_frame_prompt_sidecar_text_drops_blank_header_fields() -> None:
+    text = frame_prompt_sidecar_text(
+        {"Frame": "001", "Frame ID": "f_001", "Scene": "", "Beat": None},
+        "Nova waits in the airlock.",
+    )
+
+    assert "Frame: 001" in text
+    assert "Frame ID: f_001" in text
+    assert "Scene:" not in text
+    assert "Beat:" not in text
+    assert text.endswith("Nova waits in the airlock.\n")
+
+
+def test_frame_prompt_sidecar_text_marks_an_absent_prompt() -> None:
+    assert "(no prompt recorded for this frame)" in frame_prompt_sidecar_text(
+        {"Frame": "001"}, "   "
+    )
+
+
+# ── paged storyboard PDF (export style 2: six frames per sheet) ──────────────
+
+
+def _panel(index: int, size: tuple[int, int] = (320, 180)) -> StoryboardPanel:
+    from PIL import Image
+
+    buffer = BytesIO()
+    Image.new("RGB", size, (30, 90, 160)).save(buffer, format="PNG")
+    return StoryboardPanel(
+        image=buffer.getvalue(),
+        heading=f"#{index}  Frame  -  sc_1",
+        caption="Nova steps through the hatch as the corridor lights fail behind her. " * 6,
+    )
+
+
+@pytest.mark.parametrize(
+    ("panel_count", "expected_pages"),
+    [(1, 1), (6, 1), (7, 2), (12, 2), (13, 3)],
+)
+def test_write_frame_storyboard_pdf_paginates_six_frames_per_sheet(
+    tmp_path: Path, panel_count: int, expected_pages: int
+) -> None:
+    from pypdf import PdfReader
+
+    assert STORYBOARD_PANELS_PER_PAGE == 6
+    target = tmp_path / "board.pdf"
+
+    write_frame_storyboard_pdf(
+        [_panel(index) for index in range(1, panel_count + 1)],
+        target,
+        title="Demo Project - Storyboard",
+    )
+
+    assert len(PdfReader(str(target)).pages) == expected_pages
+
+
+def test_write_frame_storyboard_pdf_fits_portrait_and_landscape_frames(tmp_path: Path) -> None:
+    from pypdf import PdfReader
+
+    target = tmp_path / "board.pdf"
+
+    write_frame_storyboard_pdf(
+        [_panel(1, (320, 180)), _panel(2, (180, 320)), _panel(3, (256, 256))],
+        target,
+    )
+
+    assert len(PdfReader(str(target)).pages) == 1
+
+
+def test_write_frame_storyboard_pdf_rejects_an_empty_board(tmp_path: Path) -> None:
+    with pytest.raises(ExportArchiveError, match="at least one frame image"):
+        write_frame_storyboard_pdf([], tmp_path / "board.pdf")
+
+
+def test_write_frame_storyboard_pdf_rejects_an_unreadable_frame(tmp_path: Path) -> None:
+    panels = [_panel(1), StoryboardPanel(image=b"not-an-image", heading="#2")]
+
+    with pytest.raises(ExportArchiveError, match="unreadable"):
+        write_frame_storyboard_pdf(panels, tmp_path / "board.pdf")

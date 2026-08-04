@@ -229,7 +229,8 @@ export function DetailPanel() {
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
-  const [isDownloadingStoryboardZip, setIsDownloadingStoryboardZip] = useState(false);
+  /** Which Frames-tab export is in flight, if any (one at a time). */
+  const [storyboardExportKind, setStoryboardExportKind] = useState<'zip' | 'pdf' | null>(null);
   const [shouldAutoplayQueuedVideo, setShouldAutoplayQueuedVideo] = useState(false);
   const [activeVideoSlot, setActiveVideoSlot] = useState<0 | 1>(0);
   const [videoPlayerSlots, setVideoPlayerSlots] = useState<[VideoPlayerSlot, VideoPlayerSlot]>([
@@ -2080,28 +2081,45 @@ export function DetailPanel() {
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
           subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
         }));
-        const storyboardDownloadDisabled = !currentProject || storyboardFrames.length === 0 || isDownloadingStoryboardZip;
-        const downloadStoryboardZip = async () => {
-          if (!currentProject || storyboardFrames.length === 0 || isDownloadingStoryboardZip) {
+        const storyboardDownloadDisabled = !currentProject || storyboardFrames.length === 0 || storyboardExportKind !== null;
+        // The two Frames-tab export styles: assets you can re-prompt from
+        // (image + its prompt .txt) and a board you can read (six per sheet).
+        const STORYBOARD_EXPORTS = {
+          zip: {
+            label: 'Images + prompts',
+            fetch: API.storyboard.downloadImagesZip,
+            fallbackName: (name: string) => `${name}_frame_images.zip`,
+            failure: 'Failed to download the frame images ZIP.',
+          },
+          pdf: {
+            label: 'Storyboard PDF',
+            fetch: API.storyboard.downloadStoryboardPdf,
+            fallbackName: (name: string) => `${name}_storyboard.pdf`,
+            failure: 'Failed to build the storyboard PDF.',
+          },
+        } as const;
+        const downloadStoryboardExport = async (kind: keyof typeof STORYBOARD_EXPORTS) => {
+          if (!currentProject || storyboardFrames.length === 0 || storyboardExportKind !== null) {
             return;
           }
-          setIsDownloadingStoryboardZip(true);
+          const exportStyle = STORYBOARD_EXPORTS[kind];
+          setStoryboardExportKind(kind);
           try {
-            const { blob, filename } = await API.storyboard.downloadImagesZip(currentProject.id);
+            const { blob, filename } = await exportStyle.fetch(currentProject.id);
             const objectUrl = URL.createObjectURL(blob);
             const anchor = document.createElement('a');
             anchor.href = objectUrl;
-            anchor.download = filename || `${currentProject.name || currentProject.id}_frame_images.zip`;
+            anchor.download = filename || exportStyle.fallbackName(currentProject.name || currentProject.id);
             anchor.rel = 'noopener';
             document.body.appendChild(anchor);
             anchor.click();
             anchor.remove();
             window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
           } catch (error) {
-            console.error('Failed to download storyboard ZIP:', error);
-            toast.error(error instanceof Error ? error.message : 'Failed to download frame ZIP.');
+            console.error(`Failed to download storyboard ${kind}:`, error);
+            toast.error(error instanceof Error ? error.message : exportStyle.failure);
           } finally {
-            setIsDownloadingStoryboardZip(false);
+            setStoryboardExportKind(null);
           }
         };
         return (
@@ -2126,17 +2144,22 @@ export function DetailPanel() {
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                className={`storyboard-download-link${storyboardDownloadDisabled ? ' is-disabled' : ''}`.trim()}
-                disabled={storyboardDownloadDisabled}
-                onClick={() => {
-                  void downloadStoryboardZip();
-                }}
-              >
-                <Download size={15} />
-                {isDownloadingStoryboardZip ? 'Preparing...' : 'Download ZIP'}
-              </button>
+              <div className="storyboard-download-group" role="group" aria-label="Export frames">
+                {(['zip', 'pdf'] as const).map((kind) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    className={`storyboard-download-link${storyboardDownloadDisabled ? ' is-disabled' : ''}`.trim()}
+                    disabled={storyboardDownloadDisabled}
+                    onClick={() => {
+                      void downloadStoryboardExport(kind);
+                    }}
+                  >
+                    {kind === 'zip' ? <Download size={15} /> : <FileText size={15} />}
+                    {storyboardExportKind === kind ? 'Preparing...' : STORYBOARD_EXPORTS[kind].label}
+                  </button>
+                ))}
+              </div>
             </div>
             <div className="storyboard-grid">
               {storyboardFrames.map((frame, index) => {

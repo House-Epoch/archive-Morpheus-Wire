@@ -88,12 +88,21 @@ export function VideoExportWizard() {
     if (currentProject && imageCount > 0) {
       sources.push({
         id: 'images-zip',
-        label: 'Frame images ZIP',
+        label: 'Frame images + prompts ZIP',
         title: `${imageCount} frame image${imageCount === 1 ? '' : 's'}`,
-        description: 'All approved frame images in story order, plus a frame_index.json manifest.',
+        description: 'All approved frame images in story order, each paired with a .txt of its prompt, plus a frame_index.json manifest.',
         extension: 'zip',
         url: API.storyboard.downloadImagesZipUrl(currentProject.id),
         defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-frame-images.zip`,
+      });
+      sources.push({
+        id: 'storyboard-pdf',
+        label: 'Storyboard PDF',
+        title: `${imageCount} frame${imageCount === 1 ? '' : 's'} on ${Math.ceil(imageCount / 6)} sheet${Math.ceil(imageCount / 6) === 1 ? '' : 's'}`,
+        description: 'Paged storyboard — six captioned frames per sheet, in story order.',
+        extension: 'pdf',
+        url: API.storyboard.downloadStoryboardPdfUrl(currentProject.id),
+        defaultFilename: `${sanitizeFilename(currentProject.name || currentProject.id)}-storyboard.pdf`,
       });
     }
     // Comic deliverables (pages zip + PDF) only appear when the comic scope

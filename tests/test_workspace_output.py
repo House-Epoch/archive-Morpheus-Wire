@@ -85,7 +85,14 @@ def test_output_read_model_lists_film_and_comic_deliverables(tmp_path: Path) -> 
 
     assert payload["scopes"] == ["film", "comic"]
     items = _items(payload)
-    assert set(items) == {"film-final", "clips-zip", "images-zip", "comic-pages-zip", "comic-pdf"}
+    assert set(items) == {
+        "film-final",
+        "clips-zip",
+        "images-zip",
+        "storyboard-pdf",
+        "comic-pages-zip",
+        "comic-pdf",
+    }
     assert items["film-final"]["available"] is True
     assert items["film-final"]["url"].startswith(
         "/api/projects/project_story_order/file/video/export/"
@@ -94,6 +101,12 @@ def test_output_read_model_lists_film_and_comic_deliverables(tmp_path: Path) -> 
     assert items["clips-zip"]["count"] == 2
     assert items["images-zip"]["url"] == "/api/projects/project_story_order/storyboard/images.zip"
     assert items["images-zip"]["count"] == 3
+    assert (
+        items["storyboard-pdf"]["url"]
+        == "/api/projects/project_story_order/storyboard/storyboard.pdf"
+    )
+    assert items["storyboard-pdf"]["count"] == 3
+    assert items["storyboard-pdf"]["kind"] == "document"
     assert items["comic-pages-zip"]["url"].startswith(
         "/api/projects/project_story_order/file/comic/export/"
     )
@@ -116,12 +129,13 @@ def test_output_read_model_legacy_manifest_falls_back_to_snapshot(tmp_path: Path
 
     assert payload["scopes"] == ["film"]
     items = _items(payload)
-    assert set(items) == {"film-final", "clips-zip", "images-zip"}
+    assert set(items) == {"film-final", "clips-zip", "images-zip", "storyboard-pdf"}
     assert items["film-final"]["available"] is True
     assert items["film-final"]["url"].endswith("x_final.mp4")
     assert items["clips-zip"]["available"] is False
     assert items["clips-zip"]["url"] is None
     assert items["images-zip"]["available"] is False
+    assert items["storyboard-pdf"]["available"] is False
 
 
 def test_output_read_model_lists_short_story_film(tmp_path: Path) -> None:
@@ -168,8 +182,13 @@ def test_output_read_model_surfaces_failed_comic_export(tmp_path: Path) -> None:
     payload = build_workspace_output("project_story_order", project_dir, _snapshot())
 
     items = _items(payload)
-    # Comic-only project: no video deliverables, images zip still listed.
-    assert set(items) == {"images-zip", "comic-pages-zip", "comic-pdf"}
+    # Comic-only project: no video deliverables, frame exports still listed.
+    assert set(items) == {
+        "images-zip",
+        "storyboard-pdf",
+        "comic-pages-zip",
+        "comic-pdf",
+    }
     assert items["comic-pdf"]["available"] is False
     assert items["comic-pdf"]["error"] == "missing rendered pages: page_x"
     assert items["comic-pages-zip"]["error"] == "missing rendered pages: page_x"
