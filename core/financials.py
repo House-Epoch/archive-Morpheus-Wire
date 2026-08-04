@@ -98,7 +98,12 @@ MODEL_COSTS: dict[str, dict[str, Any]] = {
     "google/nano-banana-pro-4k":  {"unit": "image",  "usd": 0.30,   "use": "Frame fallback (4K = pro x2 multiplier)"},
     "grok-imagine-image-pro":     {"unit": "image",  "usd": 0.05,   "use": "xAI image rescue"},
     "bytedance/seedream-4.5":     {"unit": "image",  "usd": 0.04,   "use": "Image (alt SKU)"},
-    "xai/grok-imagine-r2v":       {"unit": "second", "usd": 0.05,   "use": "Reference-to-video"},
+    "xai/grok-imagine-r2v":       {"unit": "second", "usd": 0.05,   "use": "Reference-to-video (via Replicate; 720p bills x1.4 = $0.07/s)"},
+    # Native xAI video SKU (api.x.ai/v1/videos). docs.x.ai lists a FLAT
+    # $0.080/sec with no resolution and no mode tier -- 480p, 720p and 1080p
+    # all bill the same, so dropping resolution saves nothing here and the
+    # Replicate row's 1.4x 720p scaling must NOT be applied to this model.
+    "grok-imagine-video-1.5":     {"unit": "second", "usd": 0.08,   "use": "Reference-to-video (native xAI)"},
     "xai/grok-imagine-video-extension": {"unit": "second", "usd": 0.05, "use": "Dialogue extension loop"},
     "bytedance/seedance-2.0-fast": {"unit": "second", "usd": 0.022, "use": "Transition clips"},
     "vaibhavs10/incredibly-fast-whisper": {"unit": "call", "usd": 0.0062, "use": "Dialogue transcription"},
