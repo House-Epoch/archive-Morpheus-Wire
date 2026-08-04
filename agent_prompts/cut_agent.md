@@ -132,6 +132,19 @@ Return **one JSON object**, no prose, no markdown fence. Top-level keys: `moveme
 `movements` is the cut **in cut order** — the order a viewer watches. Each movement holds a run of
 shots.
 
+**A `state_id` belongs to one character.** Read it off the list under the character in that shot,
+never off another character's. States are named for *moments*, and a cut ranges across the whole
+story, so you will meet several characters carrying similarly-named states for the same night with
+different ids — the name that best fits the moment is very often on the wrong list. Where the
+character in your shot has no state for that moment, use their nearest listed one rather than
+borrowing the better-sounding id.
+
+**A stinger quoted from the source carries its coordinate.** When a shot's `line` is lifted from
+the manuscript, put `excerpt` on it in the same `dg` form the scene phase uses —
+`{"in": [line, indent], "out": [line, indent], "cat": "dg"}`, or the short `dg:L12-L14`. A trailer
+line is the one piece of text a viewer hears verbatim, so it should be traceable to the sentence it
+came from. A line you wrote yourself has no coordinate; omit the field rather than inventing one.
+
 ```json
 {
   "movements": [

@@ -81,6 +81,17 @@ Do not invent dialogue — focus on what the camera sees. Describe the shot cons
 ## Visible pointers (binding)
 Populate `visible` with graph pointers — not bare names alone:
 
+**A `state_id` belongs to one character.** Read it off the list under the character you are
+shooting, never off another character's list and never from memory. States are named for *moments*,
+and characters share moments, so the same night carries a state on several sheets with similar
+names and different ids. The name that best describes the moment is very often on the wrong list.
+
+If the character you are shooting has no state for this moment, use their nearest listed state.
+Do not borrow the better-fitting id from somebody else, and do not invent one — an id that is not
+on that character's list resolves to nothing, and the shot is drawn from no reference at all. A
+live short film shot its lead in another character's `state_night_walk` across **31 frames** for
+exactly this reason: the lead had no night state of her own, and that id described the scene.
+
 ### cast_age_state (each visible cast)
 ```json
 {

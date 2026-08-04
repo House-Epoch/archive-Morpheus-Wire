@@ -148,6 +148,31 @@ def thin_cast_states(enrichments: dict[str, Any] | None) -> dict[str, Any]:
     return out
 
 
+def shared_state_names(thinned: dict[str, Any] | None) -> dict[str, list[str]]:
+    """State *names* that more than one character uses, and who owns each id.
+
+    States are named for moments and characters share moments, so two people
+    coming out of the same scene each get a state for it — similar names, and
+    ids that are not interchangeable. A live issue put one character in
+    another's `state_post_falls` because that id read like the moment better
+    than his own `state_confession_moment` did. The pointer block is correct and
+    still lets that happen, because nothing in the id says whose it is. Naming
+    the overlaps explicitly is cheaper than hoping the grouping is noticed.
+    """
+    by_name: dict[str, list[str]] = {}
+    for cast_id, ages in (thinned or {}).items():
+        for states in (ages or {}).values():
+            for state in states or []:
+                name = str((state or {}).get("name") or "").strip().lower()
+                if not name:
+                    continue
+                owner = f"{cast_id}:{state.get('state_id')}"
+                by_name.setdefault(name, [])
+                if owner not in by_name[name]:
+                    by_name[name].append(owner)
+    return {name: owners for name, owners in by_name.items() if len(owners) > 1}
+
+
 def thin_prop_states(enrichments: dict[str, Any] | None) -> dict[str, Any]:
     """`{prop_id: [state_id…]}` — the same fix for `prop_state` pointers."""
     prop_map = (enrichments or {}).get("props")
@@ -383,10 +408,18 @@ def map_frame_from_parents(
 
     edges = event.get("edges") or {}
     if not out.get("dialogue_block"):
+        # The beat's block is a *rollup* of its events' lines, so falling back to
+        # it hands every silent frame in a speaking beat the whole beat's
+        # dialogue. A live trailer turned 3 authored lines into 12 placements —
+        # one line printed across all six shots of its beat — and a short film
+        # turned 196 into 277. Only borrow it where the assignment is
+        # unambiguous: a beat holding a single event has nowhere else to put it.
+        beat_events = beat.get("events")
+        single_event_beat = not isinstance(beat_events, list) or len(beat_events) <= 1
         src_dg = (
             event.get("dialogue_block")
             or edges.get("dialogue")
-            or beat.get("dialogue_block")
+            or (beat.get("dialogue_block") if single_event_beat else None)
             or []
         )
         out["dialogue_block"] = normalize_dialogue_block(src_dg)

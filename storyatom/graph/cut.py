@@ -227,19 +227,24 @@ def _dialogue(shot: dict[str, Any]) -> list[dict[str, Any]]:
     line = shot.get("line")
     if not isinstance(line, dict) or not _clean(line.get("line")):
         return []
-    return [
-        {
-            "order": 1,
-            "speaker_id": line.get("speaker_id"),
-            "speaker_name": line.get("speaker_name"),
-            "cast_age_state": {
-                "cast_id": line.get("speaker_id"),
-                "age_id": line.get("age_id"),
-                "state_id": line.get("state_id"),
-            },
-            "line": _clean(line.get("line")),
-        }
-    ]
+    row = {
+        "order": 1,
+        "speaker_id": line.get("speaker_id"),
+        "speaker_name": line.get("speaker_name"),
+        "cast_age_state": {
+            "cast_id": line.get("speaker_id"),
+            "age_id": line.get("age_id"),
+            "state_id": line.get("state_id"),
+        },
+        "line": _clean(line.get("line")),
+    }
+    # A stinger is quoted from somewhere. The scene phase edges every spoken line
+    # to a `dg` coordinate; a cut carried none, because this builder had no slot
+    # for one. Carry whatever the agent authored rather than dropping it.
+    excerpt = line.get("excerpt") or line.get("source_excerpt")
+    if excerpt:
+        row["excerpt"] = excerpt
+    return [row]
 
 
 def _group_shots(shots: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:

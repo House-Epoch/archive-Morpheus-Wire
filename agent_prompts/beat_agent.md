@@ -127,6 +127,14 @@ Inherit like every other atmosphere channel: state `life` when this moment chang
 when it holds. A room the scene filled can be emptied by the beat that clears it.
 
 ### `state_changes[]` — declare wardrobe and condition changes
+
+**First, a state belongs to one character.** Point at ids on the sheet of the character you are
+staging, never at another character's. States are named for *moments* and characters share moments,
+so the same scene produces a similarly-named state on several sheets with different ids — and the
+name that best fits the moment is very often on somebody else's list. Where your character has no
+state for this moment, use their nearest listed one; borrowing an id that reads better resolves to
+nothing downstream, and every frame in the beat inherits the broken pointer.
+
 A cast member's `state_id` is expected to hold across a scene. When the story genuinely changes it —
 they change clothes, get soaked, get injured, take off the coat — **declare it**:
 

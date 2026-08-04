@@ -358,6 +358,45 @@ class LocationOptionalTests(unittest.TestCase):
 
 
 class DialogueBlockTests(unittest.TestCase):
+    def test_lettering_style_and_appearance_survive_normalization(self):
+        """A comic panel's register must reach the graph.
+
+        `normalize_dialogue_block` emitted a fixed six-key line, so the
+        `balloon | caption | thought | whisper | burst | off_panel` vocabulary
+        `pages.py` assigns was discarded on the way in — a live issue whose
+        agent authored 28 balloons, 3 whispers and 3 bursts arrived carrying no
+        style at all. `cast_age_state` went the same way, which is the pointer
+        that says what the speaker looks like while saying it.
+        """
+        block = normalize_dialogue_block(
+            [
+                {
+                    "speaker_id": "cast_kirya",
+                    "speaker_name": "Kirya",
+                    "line": "I told you the High Forest throws the best parties!",
+                    "style": "balloon",
+                    "cast_age_state": {
+                        "cast_id": "cast_kirya",
+                        "age_id": "age_kirya_young_adult",
+                        "state_id": "state_party_dancer",
+                    },
+                },
+                {"speaker_id": "cast_lyra", "speaker_name": "Lyra", "line": "Wait.", "style": "WHISPER"},
+            ]
+        )
+        self.assertEqual(block[0]["style"], "balloon")
+        self.assertEqual(block[0]["cast_age_state"]["state_id"], "state_party_dancer")
+        # cased however the agent wrote it, stored lowercase
+        self.assertEqual(block[1]["style"], "whisper")
+
+    def test_a_line_without_a_style_gains_no_empty_key(self):
+        """Film dialogue has no lettering, so it must not sprout a blank one."""
+        block = normalize_dialogue_block(
+            [{"speaker_id": "cast_1", "speaker_name": "Monday", "line": "This is a cult."}]
+        )
+        self.assertNotIn("style", block[0])
+        self.assertNotIn("cast_age_state", block[0])
+
     def test_normalize_speaker_lines(self):
         block = normalize_dialogue_block(
             [

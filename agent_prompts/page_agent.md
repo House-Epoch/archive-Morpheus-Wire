@@ -96,6 +96,18 @@ different `state_id` than the roster gives them.
 This is why the roster is not a checklist. It is not a list of people to fit into every panel — it
 is the cast the page is allowed to draw from, and most panels will use a fraction of it.
 
+**A `state_id` belongs to one character, and only that character can be shot in it.** The pointer
+block gives you a list per character. Read the id off the list under the character you are drawing,
+never off another character's list and never from memory.
+
+This matters more than it sounds, because states are named for *moments*, and characters share
+moments. Two people walking out of the same waterfall scene will each have a state for it, with
+similar names and different ids — `state_post_falls` on one, `state_confession_moment` on the
+other. The name that best describes the moment is very often on the wrong list. If the character
+you are drawing has no state for this moment, use their nearest listed state; do not borrow the
+better-sounding id from somebody else, and do not invent one. An id that is not on that
+character's list resolves to nothing, and the panel is drawn from no reference at all.
+
 This is the same discipline as the rest of the graph: a scene declares `entities.cast_age_state`
 before its beats, and a beat declares `staging` before its frames. The page is the unit of
 composition, so it is the unit of declaration — deciding presence panel by panel is how five panels
@@ -191,6 +203,14 @@ restrained comic, it is a silent film with title cards.
   narration and time.
 - Roughly 3–5 balloons per panel is the ceiling, fewer on a big panel — a balloon covers drawing.
 - Order lines top-left to bottom-right so a letterer can place tails without crossing them.
+- **The tail has to land on a body.** Before you letter a `balloon`, `whisper` or `burst`, check
+  that the speaker is in that panel's own `cast`. If they are not, the line is `off_panel` — that
+  is what the style is for. Do not reach for `whisper` to mean "quietly, from somewhere else";
+  a whisper is still a tail on a mouth that is in the panel.
+- **A line lifted from the source carries its coordinate.** Put `excerpt` on the line, in the same
+  `dg` form the scene phase uses — `{"in": [line, indent], "out": [line, indent], "cat": "dg"}` or
+  the short `dg:L12-L14`. That is what lets a reader find the sentence you drew the balloon from.
+  A line you wrote yourself has no coordinate; omit the field rather than inventing one.
 - **A silent panel is a tool, not a gap.** The panel after a revelation usually carries nothing.
   Silence works because the pages around it are not silent.
 - Sound is drawn. Put SFX on the panel that makes the noise.

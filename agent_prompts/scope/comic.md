@@ -27,7 +27,16 @@ splash, spread, gutter, tier, inset, establishing panel, close-up, bleed, silent
 
 ## Dialogue and lettering
 Frame-level dialogue must carry styling notes so a letterer could work from it:
-- balloon (speech), caption (narration), thought, whisper (dotted), burst (shout), off-panel
+- `balloon` (speech), `caption` (narration), `thought` (unspoken), `whisper` (dotted),
+  `burst` (shout), `off_panel` (a voice from outside the frame)
+- Spell the style exactly as written above — `off_panel` with an underscore, not `off-panel`.
+  Nothing repairs a near miss for you: any token that is not one of these six is reported and
+  lettered as a `balloon`, which asserts the speaker is in the panel and is very likely the
+  opposite of what you meant.
+- **A balloon, whisper or burst has a tail, and the tail has to land on a body.** If the speaker
+  is not in that panel's `cast`, the only correct style is `off_panel`. Caption and thought need
+  no speaker on the panel: a caption is narration, and a thought may ride an insert of whatever
+  the character is looking at.
 - **SFX / onomatopoeia** are their own visual element — place them, describe their weight and where
   they sit in the panel. A comic without sound effects has thrown away one of its channels.
 

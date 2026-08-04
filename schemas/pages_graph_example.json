@@ -1,5 +1,5 @@
 {
-  "_note": "SHAPE ONLY. Built from an unrelated story — a lighthouse keeper in a storm — so no image, line or page here can be lifted into a real issue. Match field names and nesting; invent every word of your own content from the supplied graph.",
+  "_note": "SHAPE ONLY. Built from an unrelated story — a lighthouse keeper in a storm — so no image, line or page here can be lifted into a real issue. Match field names and nesting; invent every word of your own content from the supplied graph. Two pointer rules this example demonstrates and you must follow: (1) a state_id belongs to one character — cast_1 is only ever shot in state_oilskin and cast_2 only in state_keeper, and neither id is valid on the other person no matter how well the name fits the moment; (2) a balloon, whisper or burst names a speaker who is in that panel's own cast, while caption, thought and off_panel do not — page 3 letters cast_2 as off_panel precisely because cast_2 is not drawn in that panel.",
   "pages": [
     {
       "page": 1,

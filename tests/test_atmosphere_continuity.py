@@ -384,5 +384,159 @@ class LifeChannelTests(unittest.TestCase):
         self.assertIn("life", FRAME_ATMOSPHERE_FIELDS)
 
 
+class DialogueSpeakerTests(unittest.TestCase):
+    """Who is speaking, and are they in the panel to do it.
+
+    Nothing checked this before. A live comic issue lettered a `whisper` from a
+    character who was not drawn in the panel, and the run reported nothing.
+    """
+
+    @staticmethod
+    def _panel(*, style: str, speaker: str = "cast_lena", present: bool = True) -> dict:
+        """A panel where `speaker` is on/off camera but someone else always is.
+
+        Emptying the cast entirely tests a different fault (`dialogue_without_cast`),
+        so a bystander is kept in frame to isolate the speaker-visibility rule.
+        """
+        frame = _frame("e1")
+        rows = list(frame["visible"]["cast_age_state"])
+        if not present:
+            rows = [{"cast_id": "cast_bystander", "age_id": "age_now", "state_id": "state_coat_on"}]
+        frame["visible"]["cast_age_state"] = rows
+        frame["dialogue_block"] = [
+            {"order": 1, "speaker_id": speaker, "speaker_name": "Lena", "line": "Hm.", "style": style}
+        ]
+        return frame
+
+    def _codes_for(self, frame: dict) -> set[str]:
+        from storyatom.graph.continuity import dialogue_speaker_flags
+
+        return {f["code"] for f in dialogue_speaker_flags([frame])}
+
+    def test_a_balloon_needs_its_speaker_in_the_panel(self):
+        self.assertEqual(
+            self._codes_for(self._panel(style="balloon", present=False)),
+            {"dialogue_speaker_absent"},
+        )
+
+    def test_whisper_and_burst_need_a_body_too(self):
+        # The live defect was a whisper, not a balloon.
+        for style in ("whisper", "burst"):
+            with self.subTest(style=style):
+                self.assertEqual(
+                    self._codes_for(self._panel(style=style, present=False)),
+                    {"dialogue_speaker_absent"},
+                )
+
+    def test_off_panel_and_caption_are_exactly_the_exception(self):
+        for style in ("off_panel", "caption"):
+            with self.subTest(style=style):
+                self.assertEqual(self._codes_for(self._panel(style=style, present=False)), set())
+
+    def test_a_thought_may_ride_an_insert_of_what_is_being_looked_at(self):
+        # The shipped example holds Aud's thought over the open logbook she is
+        # staring at, with Aud herself out of frame. Ordinary comic grammar.
+        self.assertEqual(self._codes_for(self._panel(style="thought", present=False)), set())
+
+    def test_a_speaker_who_is_present_never_flags(self):
+        self.assertEqual(self._codes_for(self._panel(style="balloon", present=True)), set())
+
+    def test_a_spoken_line_with_no_speaker_is_flagged(self):
+        self.assertEqual(
+            self._codes_for(self._panel(style="balloon", speaker="")),
+            {"dialogue_speaker_unnamed"},
+        )
+
+    def test_the_check_runs_inside_the_pictorial_sweep(self):
+        frame = self._panel(style="balloon", present=False)
+        self.assertIn(
+            "dialogue_speaker_absent",
+            _codes(visual_continuity_flags([frame], enrichments=ENRICH)),
+        )
+
+    def test_a_silent_panel_is_not_a_finding(self):
+        frame = _frame("e1")
+        frame["dialogue_block"] = []
+        self.assertEqual(self._codes_for(frame), set())
+
+    def test_film_off_screen_dialogue_is_not_a_finding(self):
+        """A reaction shot with the other party speaking is ordinary film craft.
+
+        A live short film put a daughter alone in frame while her father made
+        the offer she is reacting to. Requiring the speaker on screen flagged
+        every such shot, so the rule applies only where lettering declares it.
+        """
+        frame = _frame("e1")  # cast_lena visible, no lettering styles at all
+        frame["dialogue_block"] = [
+            {"order": 1, "speaker_id": "cast_father", "speaker_name": "Lyron", "line": "Come with me."}
+        ]
+        self.assertEqual(self._codes_for(frame), set())
+
+    @staticmethod
+    def _beat_declaring(cast_present: bool) -> dict:
+        rows = [{"cast_id": "cast_lena", "age_id": "age_now", "state_id": "state_coat_on"}]
+        return {
+            "id": "b1",
+            "events": [{"id": "e1", "entities": {"present": {"cast_age_state": rows if cast_present else []}}}],
+        }
+
+    def _codes_with_beat(self, frame: dict, beat: dict) -> set[str]:
+        from storyatom.graph.continuity import dialogue_speaker_flags
+
+        return {f["code"] for f in dialogue_speaker_flags([frame], beats_by_id={"b1": beat})}
+
+    def test_a_frame_that_speaks_and_shows_nobody_its_event_named_is_a_finding(self):
+        """The event says Lena is there; the frame draws no one. Lost pointer."""
+        frame = _frame("e1")
+        frame["visible"]["cast_age_state"] = []
+        frame["dialogue_block"] = [
+            {"order": 1, "speaker_id": "cast_lena", "speaker_name": "Lena", "line": "I talk."}
+        ]
+        self.assertEqual(
+            self._codes_with_beat(frame, self._beat_declaring(True)), {"dialogue_without_cast"}
+        )
+
+    def test_a_comic_balloon_over_an_empty_panel_is_still_a_finding(self):
+        """A comic states its own rule, so it must not be decided from the event.
+
+        Gating this on "the event declares cast" let a panel with an empty cast
+        and a balloon pass, because the event declared nobody either — the tail
+        pointed at nothing and the sweep said nothing.
+        """
+        frame = _frame("e1")
+        frame["visible"]["cast_age_state"] = []
+        frame["dialogue_block"] = [
+            {"order": 1, "speaker_id": "cast_lena", "speaker_name": "Lena",
+             "line": "Dad?", "style": "balloon"}
+        ]
+        self.assertEqual(
+            self._codes_with_beat(frame, self._beat_declaring(False)),
+            {"dialogue_speaker_absent"},
+        )
+
+    def test_voice_over_an_empty_shot_is_not_a_finding(self):
+        """Film cannot declare a VO, so an empty event is how one looks.
+
+        Without this carve-out every voice-over riding B-roll, and every
+        establishing plate with dialogue running under it, would be flagged.
+        """
+        frame = _frame("e1")
+        frame["visible"]["cast_age_state"] = []
+        frame["dialogue_block"] = [
+            {"order": 1, "speaker_id": "cast_lena", "speaker_name": "Lena", "line": "I talk."}
+        ]
+        self.assertEqual(self._codes_with_beat(frame, self._beat_declaring(False)), set())
+
+    def test_a_caption_over_an_empty_establishing_shot_is_fine(self):
+        """The shipped comic example opens on exactly this."""
+        frame = _frame("e1")
+        frame["visible"]["cast_age_state"] = []
+        frame["dialogue_block"] = [
+            {"order": 1, "speaker_id": "cast_lena", "speaker_name": "Lena",
+             "line": "The lamp had been dark two hours.", "style": "caption"}
+        ]
+        self.assertEqual(self._codes_with_beat(frame, self._beat_declaring(True)), set())
+
+
 if __name__ == "__main__":
     unittest.main()

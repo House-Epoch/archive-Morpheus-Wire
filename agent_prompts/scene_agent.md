@@ -45,6 +45,13 @@ Rules:
 ## Entities present (binding pointers)
 Do **not** list bare cast/prop id strings alone for presence. Point into the graph:
 
+**A `state_id` belongs to one character.** Take it from the list under the character you are
+placing, never from another character's. States are named for *moments* and characters share
+moments, so the same scene produces similarly-named states on several sheets with different ids —
+and the name that best fits the moment is very often somebody else's. Where your character has no
+state for this moment, use their nearest listed one. Everything downstream inherits this pointer,
+so a borrowed id becomes wrong in every beat and frame built from the scene.
+
 ### cast_age_state (required for each present cast)
 ```json
 { "cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*" }

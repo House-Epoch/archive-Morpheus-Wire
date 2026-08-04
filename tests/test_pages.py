@@ -473,6 +473,107 @@ class LetteringTests(unittest.TestCase):
         _, _, frames, _ = synthesise_containers(self.issue(), {})
         self.assertTrue(all(f["panel"]["silent"] for f in frames["frames"]))
 
+    def test_casing_is_not_meaning(self):
+        _, beats, _, remarks = synthesise_containers(
+            self.issue({"speaker_id": "cast_2", "line": "Aud?", "style": "OFF_PANEL"}), {}
+        )
+        block = beats["by_scene"]["scene_001"]["beats"][0]["dialogue_block"]
+        self.assertEqual(block[0]["style"], "off_panel")
+        self.assertNotIn("lettering_style_unknown", codes(remarks))
+
+    def test_a_near_miss_is_reported_not_repaired(self):
+        """`off-panel` is not `off_panel`, and nothing rewrites it into one.
+
+        The set of ways a token can be misspelled is open, so a repair table can
+        only chase the variants already seen — and each entry it does cover hides
+        an authoring fault instead of surfacing it. The prompt names the six
+        tokens; the agent is responsible for using one.
+        """
+        for written in ("off-panel", "off panel"):
+            with self.subTest(written=written):
+                _, beats, _, remarks = synthesise_containers(
+                    self.issue({"speaker_id": "cast_2", "line": "Aud?", "style": written}), {}
+                )
+                block = beats["by_scene"]["scene_001"]["beats"][0]["dialogue_block"]
+                self.assertEqual(block[0]["style"], "balloon")
+                self.assertIn("lettering_style_unknown", codes(remarks))
+
+    def test_a_style_that_is_not_a_style_is_reported_not_swallowed(self):
+        _, beats, _, remarks = synthesise_containers(
+            self.issue({"speaker_id": "cast_1", "line": "Dad?", "style": "skywriting"}), {}
+        )
+        self.assertEqual(
+            beats["by_scene"]["scene_001"]["beats"][0]["dialogue_block"][0]["style"], "balloon"
+        )
+        self.assertIn("lettering_style_unknown", codes(remarks))
+
+    def test_a_quoted_line_keeps_the_coordinate_it_was_lifted_from(self):
+        """The scene phase edges every spoken line to a `dg` coordinate.
+
+        A live comic issue carried none — 0 of 30 lines — not because the agent
+        refused but because `_dialogue` emitted a fixed shape with nowhere to put
+        one. Film managed 392 of 392 on the same source.
+        """
+        excerpt = {"in": [14, 0], "out": [14, 48], "cat": "dg"}
+        _, beats, _, _ = synthesise_containers(
+            self.issue(
+                {"speaker_id": "cast_1", "line": "Dad?", "style": "balloon", "excerpt": excerpt}
+            ),
+            {},
+        )
+        line = beats["by_scene"]["scene_001"]["beats"][0]["dialogue_block"][0]
+        self.assertEqual(line["excerpt"], excerpt)
+
+    def test_an_invented_line_gains_no_empty_coordinate(self):
+        _, beats, _, _ = synthesise_containers(
+            self.issue({"speaker_id": "cast_1", "line": "Dad?", "style": "balloon"}), {}
+        )
+        self.assertNotIn(
+            "excerpt", beats["by_scene"]["scene_001"]["beats"][0]["dialogue_block"][0]
+        )
+
+    def test_a_comic_frame_carries_its_own_lines_like_a_film_frame(self):
+        """`normalize_frame` gives a film frame `dialogue_block`; a comic frame
+        had none, so every check reading dialogue off a frame saw a silent issue.
+        """
+        _, _, frames, _ = synthesise_containers(
+            self.issue(
+                {"speaker_id": "cast_1", "speaker_name": "Aud", "line": "Dad?", "style": "whisper"}
+            ),
+            {},
+        )
+        first = frames["frames"][0]
+        self.assertEqual(first["dialogue_block"][0]["line"], "Dad?")
+        self.assertEqual(first["dialogue_block"][0]["style"], "whisper")
+
+
+class ComicContinuitySweepTests(unittest.TestCase):
+    """The pictorial sweep lives in `phase_frames`, which a comic never runs.
+
+    Until it was wired in here, an issue was checked for geometry, roster and
+    view and for nothing else — a live run drew one character in another's
+    wardrobe state across three panels and said nothing.
+    """
+
+    def issue(self, **panel_kwargs):
+        return {"pages": [page(1, panel(**panel_kwargs), panel(), panel())]}
+
+    def test_a_state_that_is_not_on_the_sheet_is_caught(self):
+        enrich = {"cast": {"cast_1": {"ages": [{"age_id": "age_now", "states": [{"id": "state_a"}]}]}}}
+        _, _, _, remarks = synthesise_containers(
+            self.issue(cast=[{"cast_id": "cast_1", "age_id": "age_now", "state_id": "state_borrowed"}]),
+            {},
+            None,
+            None,
+            enrich,
+        )
+        self.assertIn("appearance_state_unknown", codes(remarks))
+
+    def test_the_sweep_is_silent_without_enrichments(self):
+        # No sheet means nothing to check against, not everything is wrong.
+        _, _, _, remarks = synthesise_containers(self.issue(), {})
+        self.assertNotIn("appearance_state_unknown", codes(remarks))
+
 
 class ShippedExampleTests(unittest.TestCase):
     """The example is the shape contract, so it must not model the wrong thing."""

@@ -8,6 +8,47 @@ of the piece, and two states carrying one wardrobe are two rows and one drawing.
 
 import unittest
 
+from storyatom.graph.slice import shared_state_names, thin_cast_states
+
+
+class SharedStateNameTests(unittest.TestCase):
+    """States are named for moments, and characters share moments.
+
+    A live issue put one character in another's `state_post_falls` because that
+    id described the moment better than his own `state_confession_moment` did.
+    The per-character listing is correct and still allows the borrow, so the
+    overlaps are named explicitly in the prompt.
+    """
+
+    ENRICH = {
+        "cast": {
+            "cast_bok": {"ages": [{"age_id": "age_bok", "states": [
+                {"id": "state_party_attendee", "name": "at the party"},
+                {"id": "state_confession_moment", "name": "at the falls"},
+            ]}]},
+            "cast_kirya": {"ages": [{"age_id": "age_kirya", "states": [
+                {"id": "state_party_dancer", "name": "at the party"},
+                {"id": "state_post_falls", "name": "after the falls"},
+            ]}]},
+        }
+    }
+
+    def test_a_name_two_characters_share_is_reported_with_both_ids(self):
+        shared = shared_state_names(thin_cast_states(self.ENRICH))
+        self.assertIn("at the party", shared)
+        self.assertEqual(
+            sorted(shared["at the party"]),
+            ["cast_bok:state_party_attendee", "cast_kirya:state_party_dancer"],
+        )
+
+    def test_a_name_only_one_character_uses_is_not_reported(self):
+        shared = shared_state_names(thin_cast_states(self.ENRICH))
+        self.assertNotIn("after the falls", shared)
+        self.assertNotIn("at the falls", shared)
+
+    def test_no_cast_sheet_is_not_a_finding(self):
+        self.assertEqual(shared_state_names(thin_cast_states({})), {})
+
 from storyatom.graph.cast_states import (
     settle_permanent_features,
     state_flags,

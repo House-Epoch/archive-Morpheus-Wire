@@ -731,8 +731,17 @@ def normalize_dialogue_block(
 ) -> list[dict[str, Any]]:
     """
     Normalize dialogue into ordered speaker-blocked lines:
-      {order, speaker_id, speaker_name, line, direction?, excerpt?}
+      {order, speaker_id, speaker_name, line, direction?, excerpt?, style?,
+       cast_age_state?}
     Accepts legacy shapes: plain strings, {speaker,line}, {speaker_id,line}, etc.
+
+    `style` and `cast_age_state` are carried through rather than rebuilt. This
+    used to emit a fixed six-key line, which silently discarded both: a comic
+    panel's lettering register — the whole `balloon | caption | thought |
+    whisper | burst | off_panel` vocabulary `pages.py` assigns — never survived
+    into the graph, and neither did the speaker's appearance pointer. The page
+    phase validates `style` against `LETTERING_STYLES` before writing it, so
+    the contract here is only not to destroy it.
     """
     remarks = remarks if remarks is not None else []
     cast_name_by_id = cast_name_by_id or {}
@@ -848,16 +857,21 @@ def normalize_dialogue_block(
         except (TypeError, ValueError):
             order_i = i
 
-        out.append(
-            {
-                "order": order_i,
-                "speaker_id": speaker_id if is_cast_id(speaker_id) else speaker_id,
-                "speaker_name": speaker_name or (speaker_id if speaker_id else "UNKNOWN"),
-                "line": line,
-                "direction": direction,
-                "excerpt": excerpt,
-            }
-        )
+        row = {
+            "order": order_i,
+            "speaker_id": speaker_id if is_cast_id(speaker_id) else speaker_id,
+            "speaker_name": speaker_name or (speaker_id if speaker_id else "UNKNOWN"),
+            "line": line,
+            "direction": direction,
+            "excerpt": excerpt,
+        }
+        style = str(entry.get("style") or "").strip().lower()
+        if style:
+            row["style"] = style
+        appearance = entry.get("cast_age_state")
+        if isinstance(appearance, dict) and appearance.get("cast_id"):
+            row["cast_age_state"] = appearance
+        out.append(row)
 
     out.sort(key=lambda x: int(x.get("order") or 0))
     for i, row in enumerate(out, start=1):

@@ -382,6 +382,161 @@ def wardrobe_reference_flags(
     return flags
 
 
+# Lettering that does not need its speaker drawn. A caption is narration in a
+# box and an `off_panel` line is explicitly from off-stage. `thought` belongs
+# here too, and less obviously: a thought balloon riding an insert of what the
+# character is looking at is ordinary comic grammar — the shipped example does
+# exactly this, holding Aud's "He never left it open" over the open logbook she
+# is staring at, with Aud herself out of frame.
+#
+# What is left is the lettering with a tail that has to land on a mouth. A
+# balloon, whisper or burst drawn in a panel its speaker is absent from asks the
+# letterer to point the tail at nobody.
+_SPEAKER_OPTIONAL_STYLES = {"caption", "off_panel", "thought"}
+
+# Kept local rather than imported from `pages`, which imports this module.
+LETTERING_STYLES = {"balloon", "caption", "thought", "whisper", "burst", "off_panel"}
+
+
+def _event_declares_cast(beat: dict[str, Any] | None, event_id: str) -> bool:
+    """Does this frame's own event say people are present?
+
+    The discriminator between a lost pointer and a deliberate empty shot. A
+    voice-over riding B-roll, an establishing plate, a prop insert — all have an
+    event with no cast, so silence there is intended. An event that names three
+    people whose frame draws none is a pointer that went missing.
+    """
+    if not isinstance(beat, dict) or not event_id:
+        return False
+    for event in beat.get("events") or []:
+        if not isinstance(event, dict) or str(event.get("id") or "") != event_id:
+            continue
+        entities = event.get("entities") if isinstance(event.get("entities"), dict) else {}
+        present = entities.get("present")
+        if isinstance(present, dict):
+            rows = present.get("cast_age_state") or []
+        elif isinstance(present, list):
+            rows = present
+        else:
+            rows = entities.get("cast_age_state") or []
+        return any(isinstance(r, dict) and r.get("cast_id") for r in rows)
+    return False
+
+
+def dialogue_speaker_flags(
+    frames: list[dict[str, Any]],
+    *,
+    beats_by_id: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Whether a spoken line can be traced to somebody.
+
+    Two media, two different rules, because off-stage speech means different
+    things in each:
+
+    - **A comic declares it.** A balloon, whisper or burst has a tail that must
+      land on a mouth in that panel; a voice from outside is lettered
+      `off_panel`. Styling such a line `whisper` is a tail pointing at nobody.
+    - **A film does not.** Off-screen dialogue over a reaction shot is ordinary
+      craft — a close-up of a daughter hearing her father's offer, with only the
+      daughter in frame, is correct and needs no marker. Flagging it produced a
+      false positive for every one of those, so a frame with *some* cast visible
+      is left alone.
+
+    What is wrong in both media is a frame that carries dialogue, points at
+    nobody, **and sits on an event that says people are there**. That last
+    clause is what separates a lost pointer from a directorial choice: film has
+    no `off_panel` to declare a voice-over with, so without it every VO over
+    B-roll and every establishing plate with dialogue running under it would be
+    flagged. A live short film described "Kirya arrives with two glowing blue
+    drinks and hands one to Lyra", gave both of them lines, and listed no
+    visible cast — while its event named them both.
+    """
+    beats_by_id = beats_by_id or {}
+    flags: list[dict[str, Any]] = []
+    for frame in frames:
+        block = frame.get("dialogue_block")
+        if not isinstance(block, list) or not block:
+            continue
+        spoken = [
+            line for line in block
+            if isinstance(line, dict) and str(line.get("line") or "").strip()
+        ]
+        if not spoken:
+            continue
+        visible = {str(r.get("cast_id")) for r in _cast_rows(frame)}
+        # A comic panel is identifiable by its lettering vocabulary.
+        lettered = any(
+            str(line.get("style") or "").strip().lower() in LETTERING_STYLES for line in spoken
+        )
+
+        # Lines that need nobody on screen: narration in a caption box, a voice
+        # declared off_panel, interiority in a thought over an insert. A splash
+        # page carrying only a caption is an establishing image, not a fault.
+        needs_a_body = [
+            line for line in spoken
+            if str(line.get("style") or "").strip().lower() not in _SPEAKER_OPTIONAL_STYLES
+        ]
+        # A comic states its own rule, so it needs no inference: a balloon points
+        # at a mouth in this panel or it is `off_panel`. Deciding that from the
+        # event instead let a panel with an empty cast and a balloon pass, because
+        # the event declared nobody either — the tail pointed at nothing and the
+        # sweep said nothing. Only the unlettered media fall through to the
+        # weaker signal below.
+        declared = _event_declares_cast(beats_by_id.get(_beat_of(frame)), _path(frame))
+        if not lettered and not visible and needs_a_body and declared:
+            names = ", ".join(
+                sorted({
+                    str(line.get("speaker_name") or line.get("speaker_id") or "?")
+                    for line in needs_a_body
+                })
+            )
+            flags.append(
+                {
+                    "code": "dialogue_without_cast",
+                    "path": _path(frame),
+                    "message": (
+                        f"{len(needs_a_body)} line(s) are spoken here ({names}) and no cast is "
+                        "visible at all — the shot points at nobody, so nothing downstream knows "
+                        "who is on screen"
+                    ),
+                    "severity": _SEV,
+                }
+            )
+            continue
+        if not visible and not lettered:
+            continue
+
+        for line in spoken:
+            style = str(line.get("style") or "").strip().lower()
+            speaker = str(line.get("speaker_id") or "").strip()
+            name = str(line.get("speaker_name") or speaker or "someone")
+            if not speaker:
+                flags.append(
+                    {
+                        "code": "dialogue_speaker_unnamed",
+                        "path": _path(frame),
+                        "message": (
+                            f"a {style or 'spoken'} line carries no speaker_id, so nothing says "
+                            "whose mouth it comes out of"
+                        ),
+                        "severity": _SEV,
+                    }
+                )
+            elif lettered and style not in _SPEAKER_OPTIONAL_STYLES and speaker not in visible:
+                flags.append(
+                    {
+                        "code": "dialogue_speaker_absent",
+                        "path": _path(frame),
+                        "message": (
+                            f"{name} speaks a {style or 'spoken'} line but is not visible in this "
+                            "panel — a line from outside the frame has to be lettered `off_panel`"
+                        ),
+                        "severity": _SEV,
+                    }
+                )
+    return flags
+
+
 def visual_continuity_flags(
     frames: list[dict[str, Any]],
     *,
@@ -404,6 +559,7 @@ def visual_continuity_flags(
             + prop_continuity_flags(scene_frames)
             + atmosphere_continuity_flags(scene_frames, beats_by_id=beats_by_id)
             + wardrobe_reference_flags(scene_frames, enrichments=enrichments)
+            + dialogue_speaker_flags(scene_frames, beats_by_id=beats_by_id)
         )
         for flag in collected:
             path = flag.get("path")

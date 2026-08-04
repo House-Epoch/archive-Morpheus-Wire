@@ -80,28 +80,79 @@ def template_slots(page: dict[str, Any]) -> tuple[str, ...] | None:
     return PAGE_TEMPLATES.get(_clean(page.get("layout")).lower())
 
 
+def _normalise_style(raw: Any) -> str | None:
+    """A lettering style, or None when the token is not one of the six.
+
+    Case is not meaning, so `BALLOON` is a balloon. Nothing else is repaired.
+    An earlier version folded separators so `off-panel` resolved to `off_panel`,
+    which is the wrong shape of fix: the set of ways a model can misspell a token
+    is open, a rewrite table can only ever chase the variants already seen, and
+    every entry hides an authoring fault the agent should have been told about.
+    The prompt names the six tokens; anything else is reported.
+    """
+    style = _clean(raw).lower()
+    return style if style in LETTERING_STYLES else None
+
+
 def _dialogue(panel: dict[str, Any]) -> list[dict[str, Any]]:
     """Lettering on this panel, in reading order."""
     out: list[dict[str, Any]] = []
     for order, line in enumerate(panel.get("dialogue") or [], start=1):
         if not isinstance(line, dict) or not _clean(line.get("line")):
             continue
-        style = _clean(line.get("style")).lower()
-        out.append(
-            {
-                "order": order,
-                "speaker_id": line.get("speaker_id"),
-                "speaker_name": line.get("speaker_name"),
-                "cast_age_state": {
-                    "cast_id": line.get("speaker_id"),
-                    "age_id": line.get("age_id"),
-                    "state_id": line.get("state_id"),
-                },
-                "line": _clean(line.get("line")),
-                "style": style if style in LETTERING_STYLES else "balloon",
-            }
-        )
+        row = {
+            "order": order,
+            "speaker_id": line.get("speaker_id"),
+            "speaker_name": line.get("speaker_name"),
+            "cast_age_state": {
+                "cast_id": line.get("speaker_id"),
+                "age_id": line.get("age_id"),
+                "state_id": line.get("state_id"),
+            },
+            "line": _clean(line.get("line")),
+            "style": _normalise_style(line.get("style")) or "balloon",
+        }
+        # Where the line came from in the source, as the page authored it. The
+        # scene phase edges every spoken line to a `dg` coordinate and a comic
+        # issue carried none at all — not because the agent refused, but because
+        # this builder emitted a fixed shape and had nowhere to put one.
+        excerpt = line.get("excerpt") or line.get("source_excerpt")
+        if excerpt:
+            row["excerpt"] = excerpt
+        out.append(row)
     return out
+
+
+def lettering_flags(page: dict[str, Any], number: int) -> list[dict[str, Any]]:
+    """Say so when a style was not understood, instead of quietly relettering.
+
+    Falling back to `balloon` is the safe default and also the loudest one: it
+    puts a tail on a mouth. A run that silently relettered every `off-panel` as
+    a balloon looked, from every artifact, like an agent that never used the
+    style at all.
+    """
+    flags: list[dict[str, Any]] = []
+    for position, panel in enumerate(page.get("panels") or [], start=1):
+        if not isinstance(panel, dict):
+            continue
+        for line in panel.get("dialogue") or []:
+            if not isinstance(line, dict) or not _clean(line.get("line")):
+                continue
+            raw = _clean(line.get("style"))
+            if raw and _normalise_style(raw) is None:
+                flags.append(
+                    {
+                        "code": "lettering_style_unknown",
+                        "path": f"page_{number:03d}.panel_{position}",
+                        "message": (
+                            f"lettering style {raw!r} is not one of "
+                            f"{', '.join(LETTERING_STYLES)} — lettered as a balloon, which "
+                            "asserts the speaker is in the panel"
+                        ),
+                        "severity": "warning",
+                    }
+                )
+    return flags
 
 
 def _present(panel: dict[str, Any]) -> dict[str, Any]:
@@ -480,6 +531,7 @@ def synthesise_containers(
     scenes_doc: dict[str, Any] | None = None,
     world_atmosphere: dict[str, Any] | None = None,
     location_enrichments: dict[str, Any] | None = None,
+    enrichments: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     """Project an authored issue onto `(scenes, beats, frames, remarks)`.
 
@@ -530,6 +582,7 @@ def synthesise_containers(
             cast_flags(page, number, sequence_cast.get(_clean(page.get("scene_id"))))
         )
         remarks.extend(view_flags(page, number))
+        remarks.extend(lettering_flags(page, number))
         # The projection paginates positionally, so an authored gap or a page
         # number that ignores a spread's second side is absorbed silently and the
         # issue reads as if it had been numbered correctly. Say so once — a run
@@ -632,6 +685,11 @@ def synthesise_containers(
                         "sfx": _clean(panel.get("sfx")),
                     },
                     "visible": _present(panel),
+                    # A film frame carries its own lines (`normalize_frame` sets
+                    # `frame.dialogue_block`); a comic frame did not, so every
+                    # check that reads dialogue off a frame saw a silent issue.
+                    # Its own list, not an alias — see the note on the event above.
+                    "dialogue_block": _dialogue(panel),
                     "main_location_id": _clean(page.get("main_location_id")) or None,
                     # The panel's space, carried on the frame and not only on the
                     # event. Without it a comic frame named a main location and
@@ -871,6 +929,30 @@ def synthesise_containers(
                 "severity": "warning",
             }
         )
+
+    # The pictorial sweep runs in `phase_frames`, and a comic has no frames
+    # phase — so appearance, props, atmosphere, wardrobe and speaker checks never
+    # ran on an issue at all. The panels these pages synthesise are frames in
+    # every respect the checks care about, so they are swept here instead. A live
+    # issue drew one character in another's wardrobe state across three panels
+    # and nothing in the run said so.
+    from storyatom.graph.continuity import visual_continuity_flags
+
+    beats_by_id = {
+        str(b["id"]): b
+        for v in by_scene.values()
+        for b in v.get("beats") or []
+        if isinstance(b, dict) and b.get("id")
+    }
+    flags_by_event = visual_continuity_flags(
+        frames, beats_by_id=beats_by_id, enrichments=enrichments
+    )
+    for frame in frames:
+        found = flags_by_event.get(str(frame.get("event_id")))
+        if found:
+            frame["continuity_flags"] = list(frame.get("continuity_flags") or []) + found
+    for found in flags_by_event.values():
+        remarks.extend(found)
 
     return (
         {"scenes": scenes, "assumptions": issue.get("assumptions") or []},

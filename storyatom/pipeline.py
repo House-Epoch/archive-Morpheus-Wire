@@ -314,6 +314,42 @@ class PipelineOrchestrator:
     REASK_LIMIT = 25
 
     @staticmethod
+    def _cast_pointer_block(entities: dict[str, Any]) -> str:
+        """The cast/age/state pointer targets, with the rule that governs them.
+
+        Every phase that emits `cast_age_state` gets the same block. It used to
+        be three near-copies and only the comic's carried the ownership rule, so
+        the scene and beat agents — which point at states just as often — were
+        handed the ids with no statement that they are per-character.
+
+        The collisions matter more than they look: states are named for moments,
+        characters share moments, and a per-character listing does not reveal
+        that two of those lists hold the same *name* under different ids. A live
+        short film shot its lead in another character's `state_night_walk` across
+        31 frames because that id described the scene better than her own did.
+        """
+        from storyatom.graph.slice import shared_state_names, thin_cast_states
+
+        pointers = thin_cast_states(entities)
+        collisions = shared_state_names(pointers)
+        note = ""
+        if collisions:
+            rows = "\n".join(
+                f'- "{name}": {", ".join(owners)}' for name, owners in sorted(collisions.items())
+            )
+            note = (
+                "\nSTATES SHARING A NAME (different characters, different ids — do not swap "
+                f"them):\n{rows}\n"
+            )
+        return (
+            "\n## CAST AGE / STATE POINTERS (binding — point at these, do not mint)\n"
+            "Each character owns its own states. A `state_id` listed under one character is not\n"
+            "valid on any other, however well the name fits the moment you are writing.\n"
+            + json.dumps(pointers, ensure_ascii=False)[:40_000]
+            + note
+        )
+
+    @staticmethod
     def remark_feedback(remarks: list[dict[str, Any]], *, limit: int = REASK_LIMIT) -> str:
         """The deterministic checks, written back for the agent that caused them.
 
@@ -958,8 +994,6 @@ class PipelineOrchestrator:
         policy = self.policy(story)
         target = policy.scene_target()
         ceiling = policy.scene_ceiling()
-        from storyatom.graph.slice import thin_cast_states
-
         base_ctx = (
             atmosphere_prompt_block(world=self._atmosphere())
             + "## WORLD (ids are binding)\n"
@@ -978,8 +1012,7 @@ class PipelineOrchestrator:
             + json.dumps(story, ensure_ascii=False)[:80_000]
             # Cast age/state ids, not just enrichment key names. Scenes are required
             # to emit cast_age_state pointers, so they need the states to point at.
-            + "\n## CAST AGE / STATE POINTERS (binding — point at these, do not mint)\n"
-            + json.dumps(thin_cast_states(entities), ensure_ascii=False)[:40_000]
+            + self._cast_pointer_block(entities)
             + "\n## ENRICHMENT KEYS\n"
             + json.dumps(
                 {k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)},
@@ -1149,7 +1182,7 @@ class PipelineOrchestrator:
         story = self.project.read_json(P.GRAPH_STORY)
         entities = self.project.read_json(P.GRAPH_ENTITIES) if self.project.exists(P.GRAPH_ENTITIES) else {}
         policy = self.policy(story)
-        from storyatom.graph.slice import thin_cast_states, thin_location_enrichments
+        from storyatom.graph.slice import thin_location_enrichments
 
         location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
         shot_floor, shot_ceiling = policy.shot_band()
@@ -1177,8 +1210,7 @@ class PipelineOrchestrator:
             # choosing images without knowing what the piece is about.
             + "\n## STORY — select from any of it, in any order\n"
             + json.dumps(story, ensure_ascii=False)[:80_000]
-            + "\n## CAST AGE / STATE POINTERS (binding — point at these, do not mint)\n"
-            + json.dumps(thin_cast_states(entities), ensure_ascii=False)[:40_000]
+            + self._cast_pointer_block(entities)
             + "\n## ENRICHMENT KEYS\n"
             + json.dumps(
                 {k: list(v.keys()) for k, v in entities.items() if isinstance(v, dict)},
@@ -1406,7 +1438,7 @@ class PipelineOrchestrator:
         # fill is a floor that gets padded.
         page_floor, page_ceiling = policy.page_band(len(scenes))
 
-        from storyatom.graph.slice import thin_cast_states, thin_location_enrichments
+        from storyatom.graph.slice import thin_location_enrichments
 
         location_ids = [loc.get("id") for loc in (world.get("locations") or []) if loc.get("id")]
         ctx = (
@@ -1440,8 +1472,7 @@ class PipelineOrchestrator:
                 ],
                 ensure_ascii=False,
             )[:90_000]
-            + "\n## CAST AGE / STATE POINTERS (binding — point at these, do not mint)\n"
-            + json.dumps(thin_cast_states(entities), ensure_ascii=False)[:40_000]
+            + self._cast_pointer_block(entities)
             + "\n## SUB_LOCATION GEOGRAPHY (place panels against fixtures these views describe)\n"
             + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
             + self._reference_block(*self._reference_index().keys(), include_style=True)
@@ -1561,7 +1592,7 @@ class PipelineOrchestrator:
                 )
 
         scenes_out, beats_doc, frames_doc, remarks = synthesise_containers(
-            data, scenes_doc, self._atmosphere(), entities.get("locations") or {}
+            data, scenes_doc, self._atmosphere(), entities.get("locations") or {}, entities
         )
         scenes_out = self._harvest_excerpts(scenes_out)
         if remarks:
