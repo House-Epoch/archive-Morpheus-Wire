@@ -5,6 +5,7 @@ import { DetailPanel } from './DetailPanel';
 import { AgentChat } from './AgentChat';
 import { PageLoader } from './PageLoader';
 import { TimelineBar } from './TimelineBar';
+import { ComicPageStrip } from './ComicPageStrip';
 import { WorkerOverlay } from './WorkerOverlay';
 import { MobileAgentChat } from './MobileAgentChat';
 import { MobileTimelineTray } from './MobileTimelineTray';
@@ -13,6 +14,7 @@ import { workerStatusUnavailable } from './workerActivityState';
 import API from '../services/api';
 import { bridgeService } from '../services/bridge';
 import { showFullErrorToast } from '../lib/errorToast';
+import { showsComicPageStrip } from '../lib/projectScopes';
 import { projectDisplayName } from '../lib/projectDisplay';
 import type { ProjectStatus, TimelineFrame, WorkspaceSnapshot, WorkerStatus } from '../types';
 import type { WorkflowGate } from '../lib/pipelineDisplay';
@@ -722,7 +724,11 @@ export function ProjectWorkspace() {
     return (
       <div className="project-workspace-mobile" data-testid="project-workspace-mobile">
         {mobileView === 'chat' ? <MobileAgentChat /> : <MobileDetailView />}
-        {isTimelineTrayOpen && <MobileTimelineTray />}
+        {isTimelineTrayOpen && (
+          showsComicPageStrip(currentProject?.projectScopes)
+            ? <ComicPageStrip />
+            : <MobileTimelineTray />
+        )}
         {showWorkers && <WorkerOverlay />}
       </div>
     );
@@ -736,7 +742,9 @@ export function ProjectWorkspace() {
           <DetailPanel />
           <AgentChat />
         </div>
-        <TimelineBar />
+        {/* A comic has no clips and no durations to lay out, so its timeline
+            is the page strip rather than the video one. */}
+        {showsComicPageStrip(currentProject?.projectScopes) ? <ComicPageStrip /> : <TimelineBar />}
       </div>
     </div>
   );

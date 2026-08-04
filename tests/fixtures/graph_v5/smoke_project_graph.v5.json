@@ -1,8 +1,8 @@
 {
   "schema_version": 5,
   "revision": 1,
-  "content_hash": "4ec51565d7e7d084677d54bbd1de1f9f25e6622f55e3f91db37427996f45d581",
-  "authoring_hash": "d2ba6ad44a6d7c9d2ba8e546043f3b63d20f1da92db8e76d1cc2b4d1f61467c8",
+  "content_hash": "6c24698ac877b6ce804182f85d764abbfcce0e507bbf9ae111eb915d48fd75fa",
+  "authoring_hash": "ae372327a760a0d62fe65c949ae47bf023356582a02a20bab396ac0da81ae164",
   "project": {
     "project_id": "testbed_hash-stability-fixture",
     "title": "Pipeline Testbed Smoke",
@@ -94,6 +94,7 @@
     "narratives": [
       {
         "narrative_id": "nar_main",
+        "title": "",
         "description": "Arrival and illumination",
         "event_ids": [
           "evt_mara_lights_lantern"
@@ -230,10 +231,12 @@
             "hair_style": "loose"
           },
           "appearance_delta": "",
-          "reference_artifact_ids": []
+          "reference_artifact_ids": [],
+          "user_uploaded_reference": false
         }
       ],
       "age_ids": [],
+      "uploaded_base_identity": "",
       "source_spans": [
         {
           "document_id": "source_2ea3ecb43ef7686b",
@@ -616,9 +619,11 @@
           "trigger": "scene start",
           "wardrobe": {},
           "appearance_delta": "unlit",
-          "reference_artifact_ids": []
+          "reference_artifact_ids": [],
+          "user_uploaded_reference": false
         }
       ],
+      "uploaded_base_identity": "",
       "source_spans": [
         {
           "document_id": "source_2ea3ecb43ef7686b",
@@ -677,6 +682,7 @@
       "location_id": "loc_observatory",
       "sublocation_id": "",
       "time_of_day": "night",
+      "atmosphere": "",
       "initial_action": "Mara stands beside the unlit lantern.",
       "resolving_action": "Mara lights the lantern.",
       "performance": [
@@ -808,11 +814,15 @@
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -936,11 +946,15 @@
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1064,11 +1078,15 @@
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1192,11 +1210,15 @@
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1320,11 +1342,15 @@
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",
@@ -1447,11 +1473,15 @@
       "authored_camera": {
         "angle": "",
         "focus": "",
-        "focal_length": ""
+        "focal_length": "",
+        "facing_direction": "",
+        "facing_view": "",
+        "facing_description": ""
       },
       "cast_blocking": [],
       "prop_blocking": [],
       "time_of_day_note": "",
+      "atmosphere": "",
       "annotations": [
         {
           "entity_id": "cast_mara",

@@ -99,6 +99,7 @@ from pipeline.graph.v5.models import (
 )
 from pipeline.project_runtime_config import (
     STORY_ENGINE_STORYATOM,
+    SUPPORTED_PROJECT_SCOPES,
     active_project_scopes,
     project_scopes_from_config,
     story_engine_from_config,
@@ -627,7 +628,7 @@ class EnsemblePipeline:
 
         scopes = project_scopes_from_config(self.config)
         for item in scopes:
-            if item not in {"film", "short_story", "comic", "trailer", "music_video"}:
+            if item not in SUPPORTED_PROJECT_SCOPES:
                 raise ValueError(f"unsupported project scope: {item}")
         # The strict graph keeps a scalar primary scope; the full active list
         # stays in onboarding_config and is re-read at execution time (a new

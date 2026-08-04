@@ -38,6 +38,24 @@ export const SELECTABLE_PROJECT_SCOPES: readonly ProjectScope[] =
   PROJECT_SCOPE_OPTIONS.map((option) => option.id);
 
 /**
+ * Whether a project's timeline is a strip of drawn pages rather than a time
+ * axis of clips.
+ *
+ * True only for a comic-only project. A comic renders no clips and no frames —
+ * `pages` replaced beats and frames for the scope — so a duration-based
+ * timeline has nothing to lay out. A mix that also ships film keeps the video
+ * timeline, because that lane still produces clips.
+ */
+export function showsComicPageStrip(
+  scopes: readonly ProjectScope[] | null | undefined,
+): boolean {
+  const active = (scopes || [])
+    .map((scope) => String(scope || '').trim().toLowerCase())
+    .filter(Boolean);
+  return active.length > 0 && active.every((scope) => scope === 'comic');
+}
+
+/**
  * Normalize a stored scope list down to the one scope a project runs.
  *
  * Legacy rows can carry several. The first is the primary the backend already
