@@ -74,6 +74,22 @@ def test_an_unreadable_report_does_not_break_the_snapshot(tmp_path: Path) -> Non
     assert _build_dialogue_coverage(tmp_path) is None
 
 
+def test_the_report_can_invalidate_the_snapshot_cache(tmp_path: Path) -> None:
+    """It has to be a watched path, or the snapshot never picks it up.
+
+    `build_workspace_snapshot` refreshes the cache timestamp whenever the
+    signature matches, so a project whose watched paths have stopped changing
+    keeps its cached copy indefinitely. A finished comic served
+    `dialogueCoverage: null` forever while the report sat on disk beside it.
+    """
+    from web.workspace_state import _workspace_snapshot_signature
+
+    before = _workspace_snapshot_signature(tmp_path)
+    _write(tmp_path, _COVERAGE)
+
+    assert _workspace_snapshot_signature(tmp_path) != before
+
+
 def test_the_snapshot_carries_the_coverage_under_reports(tmp_path: Path) -> None:
     from web.workspace_snapshot import _build_workspace_snapshot_uncached
 
