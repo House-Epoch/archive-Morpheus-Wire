@@ -11125,6 +11125,9 @@ button.nav-project-spend:hover {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  /* Narrow panel: the export pair drops to its own row together rather than
+     splitting one button off under the other. */
+  flex-wrap: wrap;
 }
 
 .storyboard-toolbar-count {
@@ -11133,6 +11136,12 @@ button.nav-project-spend:hover {
   text-transform: uppercase;
   letter-spacing: 0.12em;
   color: var(--text-muted);
+}
+
+.storyboard-download-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .storyboard-download-link {

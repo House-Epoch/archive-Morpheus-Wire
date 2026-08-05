@@ -201,8 +201,8 @@ function shouldAttachAccessToken(parsed: URL): boolean {
     path.startsWith('/bridge/projects/') ||
     /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
     /^\/api\/projects\/[^/]+\/(?:file|thumbnail)\//.test(path) ||
-    /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/storyboard\/images\.zip$/.test(path) ||
-    /^\/api\/projects\/[^/]+\/storyboard\/images\.zip$/.test(path)
+    /^\/runtime\/[^/]+\/api\/projects\/[^/]+\/storyboard\/(?:images\.zip|storyboard\.pdf)$/.test(path) ||
+    /^\/api\/projects\/[^/]+\/storyboard\/(?:images\.zip|storyboard\.pdf)$/.test(path)
   );
 }
 
@@ -1818,10 +1818,17 @@ export const StoryboardAPI = {
     }).then((result) => ({ imageUrl: normalizeAssetUrl(result.imageUrl) || result.imageUrl }));
   },
 
+  // Frames tab export style 1: every frame image plus a .txt of its prompt.
   downloadImagesZipUrl: (projectId: string): string =>
     normalizeAssetUrl(`/api/projects/${projectId}/storyboard/images.zip`) || `/api/projects/${projectId}/storyboard/images.zip`,
   downloadImagesZip: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
     fetchApiBlob(`/api/projects/${projectId}/storyboard/images.zip`),
+
+  // Frames tab export style 2: paged storyboard, six frames per sheet.
+  downloadStoryboardPdfUrl: (projectId: string): string =>
+    normalizeAssetUrl(`/api/projects/${projectId}/storyboard/storyboard.pdf`) || `/api/projects/${projectId}/storyboard/storyboard.pdf`,
+  downloadStoryboardPdf: (projectId: string): Promise<{ blob: Blob; filename?: string }> =>
+    fetchApiBlob(`/api/projects/${projectId}/storyboard/storyboard.pdf`),
 };
 
 // ============================================================================

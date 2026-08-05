@@ -150,9 +150,26 @@ def build_workspace_output(
             form="images",
             scope=None,
             kind="archive",
-            label="Frame images ZIP",
-            description="All approved frame images in story order, plus a frame_index.json manifest.",
+            label="Frame images + prompts ZIP",
+            description=(
+                "All approved frame images in story order, each paired with a .txt of its "
+                "prompt, plus a frame_index.json manifest."
+            ),
             url=f"/api/projects/{project_id}/storyboard/images.zip" if image_count else None,
+            count=image_count,
+        )
+    )
+    outputs.append(
+        _output_item(
+            item_id="storyboard-pdf",
+            form="images",
+            scope=None,
+            kind="document",
+            label="Storyboard PDF",
+            description="Paged storyboard — six captioned frames per sheet, in story order.",
+            url=(
+                f"/api/projects/{project_id}/storyboard/storyboard.pdf" if image_count else None
+            ),
             count=image_count,
         )
     )

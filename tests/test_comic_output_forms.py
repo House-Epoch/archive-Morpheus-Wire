@@ -568,15 +568,24 @@ def test_build_frame_images_zip_walks_the_project_dir(tmp_path: Path) -> None:
     with zipfile.ZipFile(assembly.archive_path) as archive:
         names = archive.namelist()
         index = json.loads(archive.read("frame_index.json").decode("utf-8"))
-    # Story order (scene ordinals), not scene-id string order.
-    assert names[:3] == [
+    # Story order (scene ordinals), not scene-id string order. Each image is
+    # followed by the .txt carrying the prompt that produced it.
+    assert names[:6] == [
         "frames/001_frame_beat_opening_first_01.png",
+        "frames/001_frame_beat_opening_first_01.txt",
         "frames/002_frame_beat_opening_second_01.png",
+        "frames/002_frame_beat_opening_second_01.txt",
         "frames/003_frame_beat_finale_only_01.png",
+        "frames/003_frame_beat_finale_only_01.txt",
     ]
     assert index["imageCount"] == 3
     assert index["missingCount"] == 0
     assert index["projectId"] == "project_story_order"
+    assert [row["promptPath"] for row in index["frames"]] == [
+        "frames/001_frame_beat_opening_first_01.txt",
+        "frames/002_frame_beat_opening_second_01.txt",
+        "frames/003_frame_beat_finale_only_01.txt",
+    ]
 
 
 def test_build_video_clips_zip_walks_the_project_dir(tmp_path: Path) -> None:
