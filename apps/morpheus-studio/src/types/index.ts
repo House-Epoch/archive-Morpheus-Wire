@@ -1025,6 +1025,10 @@ export interface WorkspaceSnapshot {
   entities: Entity[];
   storyboardFrames: StoryboardFrame[];
   timelineFrames: TimelineFrame[];
+  // The comic scope's render output. Optional because only a comic-active
+  // project has any; the store already read it off the snapshot, but the type
+  // never declared it, so nothing caught normalizeWorkspace dropping it.
+  comicPages?: ComicPage[];
   beatFrameSets?: BeatFrameSet[];
   timelineBeatSlots?: TimelineBeatSlot[];
   dialogueBlocks: DialogueBlock[];
