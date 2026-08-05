@@ -40,12 +40,22 @@ export function ProfilePage({
     initialPrivacyPreferences?.submitDataForImprovement || false,
   );
   const [loading, setLoading] = useState(!initialProfile);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Auto-expire the "Saved." toast. The old render-time Date.now() check
+  // had no timer behind it, so the toast stuck around until an unrelated
+  // re-render happened to occur.
+  useEffect(() => {
+    if (!savedAt) return;
+    const timer = window.setTimeout(() => setSavedAt(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
 
   const handleAvatarSelected = async (file: File | null) => {
     if (!file) return;
@@ -87,12 +97,15 @@ export function ProfilePage({
       .then((next) => {
         if (!active || !next) return;
         setProfile(next);
+        setLoadFailed(false);
         setDisplayName(next.display_name || '');
         setSocialHandle(next.social_handle || '');
         setNewsletter(next.newsletter_opt_in);
       })
       .catch(() => {
-        // swallow — the form is still editable with empty defaults
+        // Saving over a failed load would overwrite the user's real
+        // stored values with the empty defaults — block Save instead.
+        if (active) setLoadFailed(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -307,15 +320,20 @@ export function ProfilePage({
           </fieldset>
 
           <div className="profile-actions">
+            {loadFailed && !profile ? (
+              <div className="profile-error" role="alert">
+                Could not load your saved profile — saving is disabled so it is not overwritten. Reload to try again.
+              </div>
+            ) : null}
             {saveError ? <div className="profile-error" role="alert">{saveError}</div> : null}
-            {!saveError && savedAt && Date.now() - savedAt < 4000 ? (
+            {!saveError && savedAt ? (
               <div className="profile-saved-toast" role="status">Saved.</div>
             ) : null}
             <button
               type="button"
               className="btn-accent"
               onClick={() => void handleSave()}
-              disabled={saving}
+              disabled={saving || (loadFailed && !profile)}
             >
               {saving ? (
                 <>

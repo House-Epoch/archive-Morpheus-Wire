@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, BookOpen, Download, Film, X } from 'lucide-react';
 import API, { backendConfig } from '../services/api';
 import { useMorpheusStore } from '../store';
@@ -141,10 +141,20 @@ export function VideoExportWizard() {
     exportSources[0] ??
     null;
 
+  // Reset only when the wizard OPENS. exportSources gets a new identity on
+  // every background workspace hydrate (worker progress, chat replies), and
+  // keying this reset on it snapped the filename field back to the default
+  // while the user was typing.
+  const wasOpenRef = useRef(false);
   useEffect(() => {
     if (!isExportWizardOpen) {
+      wasOpenRef.current = false;
       return;
     }
+    if (wasOpenRef.current) {
+      return;
+    }
+    wasOpenRef.current = true;
     const initial = exportSources[0] ?? null;
     setSelectedSourceId(initial?.id ?? null);
     setFilename(initial?.defaultFilename ?? '');

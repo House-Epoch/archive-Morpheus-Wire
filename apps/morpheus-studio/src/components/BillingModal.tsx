@@ -192,6 +192,7 @@ export default function BillingModal() {
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const pollRef = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
 
   const opts = useMemo(() => ({ accessToken }), [accessToken]);
 
@@ -233,8 +234,15 @@ export default function BillingModal() {
     loadAll(token);
   }, [open, billing.tab, loadAll]);
 
-  useEffect(() => () => {
-    if (pollRef.current) window.clearTimeout(pollRef.current);
+  useEffect(() => {
+    unmountedRef.current = false;
+    return () => {
+      // Also flag unmount: an order-status request in flight at unmount
+      // would otherwise re-arm a fresh timer after this cleanup cleared
+      // the current one, polling the API for the rest of the session.
+      unmountedRef.current = true;
+      if (pollRef.current) window.clearTimeout(pollRef.current);
+    };
   }, []);
 
   const refreshBalance = useCallback(() => {
@@ -323,6 +331,7 @@ export default function BillingModal() {
       attempts += 1;
       getOrder(checkout.orderId, opts)
         .then((order) => {
+          if (unmountedRef.current) return;
           if (order.status === 'succeeded') {
             setPhase('done');
             refreshBalance();
@@ -337,7 +346,17 @@ export default function BillingModal() {
           }
         })
         .catch(() => {
-          if (attempts < 20) pollRef.current = window.setTimeout(poll, 1500);
+          if (unmountedRef.current) return;
+          if (attempts < 20) {
+            pollRef.current = window.setTimeout(poll, 1500);
+          } else {
+            // The card may already be charged; going silent here parked the
+            // UI on the checkout frame forever and invited a re-purchase.
+            setError(
+              'Payment submitted, but confirming it is taking longer than expected. Your balance will update automatically — do not purchase again.',
+            );
+            setPhase('browse');
+          }
         });
     };
     poll();
