@@ -496,7 +496,15 @@ def project_graph_v5_for_workspace(
             "prop_visible": prop_visible,
             "cast_blocking": cast_blocking,
             "prop_blocking": prop_blocking,
-            "dialogue_ids": list(beat.get("dialogue_ids") or []),
+            # The lines THIS shot speaks, falling back to the beat's for a graph
+            # whose frames carry no binding of their own. Handing every frame the
+            # beat's whole list captions each shot with the entire beat: a
+            # three-shot exchange showed all three lines three times, and the
+            # timeline could not say which picture said which. Story Atom places
+            # each line on the moment that speaks it, so the frame is the
+            # narrower and correct answer wherever it has one.
+            "dialogue_ids": list(item.get("dialogue_ids") or [])
+            or list(beat.get("dialogue_ids") or []),
             "narrative_beat": beat.get("resolving_action") or beat.get("initial_action") or "",
             "action_summary": beat.get("resolving_action") or "",
             "shot_description": item.get("image_prompt")

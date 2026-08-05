@@ -43,6 +43,8 @@ from pipeline.storyatom.outline_artifacts import (
     materialize_atom_outline_artifacts,
 )
 from pipeline.storyatom.translate import (
+    dialogue_coverage_losses,
+    load_dialogue_coverage,
     translate_stage1,
     translate_stage3,
     write_graph,
@@ -66,6 +68,8 @@ __all__ = [
     "SubprocessStoryAtomEngine",
     "WIRE_FREEDOM_TO_STORYATOM",
     "WIRE_SCOPE_TO_STORYATOM",
+    "dialogue_coverage_losses",
+    "load_dialogue_coverage",
     "map_creative_freedom",
     "map_scope",
     "materialize_atom_outline_artifacts",

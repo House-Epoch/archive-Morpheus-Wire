@@ -36,6 +36,21 @@ drifted, and these fields accumulated unnoticed across several changes —
 
 :func:`describe_model_dump_drift` now names the paths, so the next change says
 which field moved instead of only that something did.
+
+Re-stamped since, deliberately:
+
+    frames[].dialogue_ids
+
+    pre-drift content_hash:   6c24698ac877b6ce804182f85d764abbfcce0e507bbf9ae111eb915d48fd75fa
+    pre-drift authoring_hash: ae372327a760a0d62fe65c949ae47bf023356582a02a20bab396ac0da81ae164
+
+Story Atom places every spoken line on the moment that speaks it — a comic
+panel, a cut's shot — and builds the beat rollup from those. The wire read only
+the rollup, so it knew what a beat said and not which picture said it, and the
+page renderer put every line on the first panel. Binding the lines to the frame
+is what a page needs to be drawn with its balloons where they were written, and
+it cannot be carried anywhere else: the beat is the container above the moment,
+which is the placement the dialogue contract calls unplaceable.
 """
 from __future__ import annotations
 

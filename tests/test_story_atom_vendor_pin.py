@@ -13,7 +13,10 @@ that way, because the image still carried a pre-per-scope Story Atom whose
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
 
 import core.vendor_pins as vendor_pins
 from core.vendor_pins import (
@@ -29,6 +32,36 @@ from pipeline.storyatom.adapter import StoryAtomRunResult, installed_story_atom_
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RESTORE_SCRIPT = REPO_ROOT / "scripts" / "restore_story_atom.sh"
 DOCKERFILE = REPO_ROOT / "Dockerfile"
+
+
+def recorded_story_atom_ref() -> str:
+    """The submodule commit this repo is *written against*, from the gitlink.
+
+    Not the same question as :func:`story_atom_installed_ref`, and the pin check
+    needs this one. "Installed" is what is actually on disk — empty when the
+    submodule is not checked out, which is CI's normal state: ``actions/checkout``
+    does not fetch submodules, and it could not fetch these anyway because
+    ``GITHUB_TOKEN`` is scoped to this repository and story-atom is a different
+    one.
+
+    Comparing the Dockerfile ARG against the installed ref therefore asserted
+    ``sha == ""`` on every CI run, so the guard on the pin that CI is supposed to
+    protect had been failing for reasons that had nothing to do with the pin.
+
+    The gitlink is recorded in this repo's own tree, so it is readable wherever
+    the repo is checked out at all — which is what makes the three-way agreement
+    (Dockerfile ARG, submodule pointer, runtime constant) checkable in CI.
+    """
+    out = subprocess.run(
+        ["git", "ls-tree", "HEAD", f"vendors/{vendor_pins.STORY_SUBMODULE}"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    match = re.search(r"\b160000 commit ([0-9a-f]{40})\b", out)
+    assert match, f"no story-atom gitlink recorded in HEAD; got {out!r}"
+    return match.group(1)
 
 
 def _result(returncode: int, stderr_tail: str) -> StoryAtomRunResult:
@@ -75,7 +108,12 @@ def test_an_unknowable_ref_is_empty_not_a_crash(tmp_path: Path, monkeypatch) -> 
 
 
 def test_this_checkout_reports_its_own_submodule_commit() -> None:
-    # A real submodule keeps a gitlink *file*, not a `.git` directory.
+    # A real submodule keeps a gitlink *file*, not a `.git` directory. Where the
+    # submodule is not checked out at all there is no installed ref to read and
+    # nothing for this test to say — see `recorded_story_atom_ref` for why that
+    # is CI's normal state, and for the check that still runs there.
+    if not (REPO_ROOT / "vendors" / vendor_pins.STORY_SUBMODULE / ".git").exists():
+        pytest.skip("story-atom submodule is not checked out in this tree")
     ref = story_atom_installed_ref()
     assert re.fullmatch(r"[0-9a-f]{40}", ref), f"expected a commit sha, got {ref!r}"
     # The adapter alias must agree; runner diagnostics go through it.
@@ -165,7 +203,7 @@ def test_the_dockerfile_pin_matches_the_submodule_and_the_constant() -> None:
     dockerfile = DOCKERFILE.read_text(encoding="utf-8")
     match = re.search(r"ARG STORY_ATOM_REF=([0-9a-f]{40})", dockerfile)
     assert match, "Dockerfile must pin STORY_ATOM_REF to a full sha"
-    assert match.group(1) == story_atom_installed_ref()
+    assert match.group(1) == recorded_story_atom_ref()
     assert match.group(1) == STORY_ATOM_PINNED_REF
 
 

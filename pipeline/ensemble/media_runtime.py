@@ -40,6 +40,7 @@ from pipeline.ensemble.media_plan import (
     scoped_render_plan,
 )
 from pipeline.ensemble.prompt_stack import read_prompt_module
+from pipeline.storyatom.translate import spoken_key
 from pipeline.ensemble.spend import (
     SpendAuthorizationError,
     build_spend_plan,
@@ -3888,28 +3889,91 @@ class EnsembleMediaRuntime:
         "demonstrated desired scene in full. "
     )
 
+    # Lettering styles that say the speaker is not talking inside this panel.
+    # `balloon` is the only one that puts a tail on a mouth, so it is the only
+    # one the prompt can leave unqualified — a caption drawn as a balloon
+    # asserts a speaker who is not in the picture.
+    _LETTERING_NOTE = {
+        "caption": " (caption box)",
+        "thought": " (thought balloon)",
+        "off-panel": " (off-panel, speaker not in frame)",
+        "off_panel": " (off-panel, speaker not in frame)",
+        "whisper": " (whisper balloon)",
+        "shout": " (shout balloon)",
+    }
+
     def _page_dialogue_lines(self, graph: NarrativeGraphV5, page: Any) -> list[str]:
-        """Speaker-attributed lines for one page, in reading order."""
+        """Every line this page speaks, panel by panel, in reading order.
+
+        Two things have to be true at once, and the old version got neither.
+
+        **Placed.** Story Atom's page phase is the last place a comic's line can
+        land, and it places each one inside the panel that speaks it. Carrying
+        that binding into the prompt is what lets the page be drawn with its
+        balloons where they were written. The beat rollup knows the words and
+        not the panel, so a page built from it puts the whole page's dialogue on
+        whichever picture the model reads first.
+
+        **Complete.** A comic has no frame pass after the page, so a line this
+        prompt leaves out is not spoken in the finished issue — and a silent
+        panel and a panel that lost its balloon are the same picture, so nothing
+        downstream notices. That is why the sources below accumulate instead of
+        returning at the first one that yields anything: a line the beat carries
+        and no panel claimed is a placement fault upstream, but dropping it here
+        turns that into missing speech. It goes in unplaced rather than not at
+        all.
+        """
         cast_names = {item.cast_id: item.name or item.cast_id for item in graph.cast}
+        dialogue = {item.dialogue_id: item for item in graph.dialogue}
         lines: list[str] = []
+        # Same identity story-atom's coverage pass uses, so a line reaching this
+        # method from two sources — the page's map and the beat rollup behind it
+        # — is recognised as one line rather than lettered twice.
+        seen: set[str] = set()
+
+        def _add(speaker: str, text: str, *, where: str, style: str = "") -> None:
+            if not text:
+                return
+            key = spoken_key(speaker, text)
+            if key in seen:
+                return
+            seen.add(key)
+            name = cast_names.get(speaker, speaker) or "voice"
+            lines.append(f"{where}{name}{self._LETTERING_NOTE.get(style, '')}: {text}")
+
         for entry in page.dialogue_map:
             if not isinstance(entry, dict):
                 continue
             speaker = str(entry.get("speaker") or entry.get("speaker_id") or "").strip()
-            text = str(entry.get("line") or entry.get("text") or "").strip()
-            if text:
-                lines.append(f"{cast_names.get(speaker, speaker) or 'voice'}: {text}")
-        if lines:
-            return lines
-        dialogue = {item.dialogue_id: item for item in graph.dialogue}
+            panel = entry.get("panel")
+            _add(
+                speaker,
+                str(entry.get("line") or entry.get("text") or "").strip(),
+                where=f"Panel {panel} — " if isinstance(panel, int) and panel >= 1 else "",
+                style=str(entry.get("style") or "").strip().lower(),
+            )
+
+        def _say(dialogue_id: str, where: str) -> None:
+            line = dialogue.get(dialogue_id)
+            if line:
+                _add(line.speaker_id, line.text, where=where)
+
+        # The frames still carry the panel binding even when the page's own map
+        # does not — a graph translated before pages carried one, or a scope
+        # whose pages were bucketed mechanically rather than authored.
+        frames = {frame.frame_id: frame for frame in graph.frames}
+        for position, frame_id in enumerate(page_panel_frame_ids(graph, page), 1):
+            frame = frames.get(frame_id)
+            for dialogue_id in frame.dialogue_ids if frame else []:
+                _say(dialogue_id, f"Panel {position} — ")
+
+        # Anything the beat holds that no panel claimed. Unplaced, and said so:
+        # the renderer letters it somewhere rather than not at all.
         beats = {item.beat_id: item for item in graph.beats}
         for beat_id in page.beat_ids:
             beat = beats.get(beat_id)
             for dialogue_id in beat.dialogue_ids if beat else []:
-                line = dialogue.get(dialogue_id)
-                if line and line.text:
-                    speaker = cast_names.get(line.speaker_id, line.speaker_id) or "voice"
-                    lines.append(f"{speaker}: {line.text}")
+                _say(dialogue_id, "Unplaced — ")
         return lines
 
     def _page_panel_prose(self, graph: NarrativeGraphV5, page: Any) -> str:
@@ -3959,7 +4023,23 @@ class EnsembleMediaRuntime:
             prompt += (
                 "\nDialogue as lettered balloons, in reading order: "
                 + "; ".join(lines)
-                + "."
+                # Only when the last balloon does not already end a sentence.
+                # An unconditional period gave "...what is behind it.." — and a
+                # stray double stop inside quoted speech is exactly the kind of
+                # thing that gets lettered.
+                + ("" if lines[-1].rstrip().endswith((".", "!", "?", "…", '"')) else ".")
+                # Each line is given as `Panel N — SPEAKER: words` because the
+                # renderer has to know which panel and which mouth. Models
+                # letter that string literally, so balloons came back reading
+                # "MARCO: The pier lights failed" — the attribution drawn inside
+                # the balloon as though the character says their own name. Say
+                # plainly that the label is addressed to the artist and only the
+                # words are lettered.
+                + " The panel number and the speaker name before each colon are "
+                "directions telling you where the balloon goes and whose mouth "
+                "it points at — they are not part of what is said. Letter only "
+                "the words after the colon. Never write a character's name "
+                "inside a balloon or caption, and never begin a line with it."
             )
         if page.onomatopoeia_cues:
             prompt += (
@@ -4220,6 +4300,66 @@ class EnsembleMediaRuntime:
 
     # ── clips (Phase 5 plan execution) ──────────────────────────────────
 
+    def _clip_dialogue_script(
+        self, graph: NarrativeGraphV5, beat: Any, dialogue: dict[str, Any]
+    ) -> str:
+        """Everything this beat says, as ``Speaker: line`` rows in shot order.
+
+        A clip is where dialogue is actually *performed*, so unlike a frame
+        still it gets the whole script — the words, who says them, and in what
+        order. Two things downstream depend on the shape, not just the content:
+
+        * ``whisper_check.quote_dialogue_for_video_request`` reads the prompt
+          line by line and quotes the spoken half of each ``Speaker: line`` row,
+          so the provider is told what to say and who says it.
+        * ``whisper_check.dialogue_speaker_from_text`` recovers the speakers from
+          those same labels, and the dialogue-completion pass uses them to name
+          the character in an extension clip.
+
+        This was ``" ".join(...)`` over the line texts: no labels and no line
+        breaks, so a beat's whole exchange arrived as one run-on quoted blob
+        with every attribution gone. Grok was asked to lip-sync a paragraph with
+        no idea which mouth it belonged to, and the extension pass could not
+        name a speaker because there was none left to find.
+
+        Frame order first: the frames carry the line-to-shot binding, so a beat
+        whose lines were placed on its shots is delivered in the order the
+        pictures show them. The beat rollup is the fallback and also the mop-up
+        — a line no frame claimed still has to be spoken.
+        """
+        rows: list[str] = []
+        seen: set[str] = set()
+
+        def _add(dialogue_id: str) -> None:
+            line = dialogue.get(dialogue_id)
+            if line is None or not line.text.strip():
+                return
+            key = spoken_key(line.speaker_id, line.text)
+            if key in seen:
+                return
+            seen.add(key)
+            speaker = next(
+                (
+                    item.name
+                    for item in graph.cast
+                    if item.cast_id == line.speaker_id and item.name
+                ),
+                line.speaker_id,
+            )
+            # Unlabelled rather than labelled with a blank: the quoting pass
+            # falls back to quoting the whole row, which is right for a line
+            # whose speaker the graph never resolved.
+            rows.append(f"{speaker}: {line.text}" if speaker else line.text)
+
+        for frame in graph.frames:
+            if frame.beat_id != beat.beat_id:
+                continue
+            for dialogue_id in frame.dialogue_ids:
+                _add(dialogue_id)
+        for dialogue_id in beat.dialogue_ids:
+            _add(dialogue_id)
+        return "\n".join(rows)
+
     async def _complete_clip_dialogue(
         self,
         report: MediaRenderReport,
@@ -4359,11 +4499,7 @@ class EnsembleMediaRuntime:
             if beat.clip.status == "complete" or (self.project_dir / target_rel).exists():
                 report.skipped.append(target_rel)
             else:
-                dialogue_text = " ".join(
-                    dialogue[item].text
-                    for item in beat.dialogue_ids
-                    if item in dialogue and dialogue[item].text
-                )
+                dialogue_text = self._clip_dialogue_script(graph, beat, dialogue)
                 references = [
                     self.project_dir / item
                     for item in clip_plan.reference_images
