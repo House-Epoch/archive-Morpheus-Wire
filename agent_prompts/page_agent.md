@@ -196,6 +196,11 @@ decline, only to letter and place. Count the lines in the sequence, then count t
 panels — a supplied line you never place is missing from the issue, and a silent panel looks exactly
 like a panel that lost its balloon.
 
+**Letter a supplied line by pointing at it.** Give the `excerpt` coordinates the sequence carries and
+omit `line`; the pipeline fills the words in verbatim. You still choose the panel, the speaker
+pointer and the `style` — those are the lettering decisions. Write `line` out in full only for the
+dialogue you author yourself, which in a comic is most of it.
+
 **A source with no quoted dialogue is not a story with no dialogue.** Pitches, synopses and prose
 summaries narrate what people said instead of quoting it — "she refuses him", "they argue about the
 price" — and the scenes you are given will carry that same narration with empty `dialogue`. That is
@@ -289,7 +294,9 @@ Return **one JSON object**, no prose, no markdown fence. Pages in reading order,
           "sfx": "optional — what the drawn sound says",
           "dialogue": [
             {"speaker_id": "cast_*", "speaker_name": "…", "age_id": "age_*",
-             "state_id": "state_*", "line": "…", "style": "balloon"}
+             "state_id": "state_*", "excerpt": {"in": [12, 0], "out": [12, 48]}, "style": "balloon"},
+            {"speaker_id": "cast_*", "speaker_name": "…", "age_id": "age_*",
+             "state_id": "state_*", "line": "a line you wrote yourself", "style": "balloon"}
           ]
         }
       ]

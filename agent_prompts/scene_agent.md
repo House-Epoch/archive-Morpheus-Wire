@@ -85,6 +85,23 @@ Point into enriched geography for where the scene primarily stages:
 - Put spoken lines in `excerpts.dialogue` (`dg`) and also edge them under `dialogue` with `cast_age_state`.
 - Fill lore (`lr`) / description (`ds`) arrays when applicable.
 
+## Dialogue: you are the register every later phase works from
+
+You are the first phase to see the source, so the dialogue you record is the dialogue the piece has.
+A spoken line you do not capture here is not quiet — it does not exist for the beat, page or cut
+phase, and none of them can go back and find it.
+
+- **Capture every spoken line in the source range**, each edged to its speaker's `cast_age_state`.
+  Miss one and it is gone from the finished piece.
+- **Give coordinates, not text.** A source line is `{"speaker_id": ..., "excerpt": {"in": [...],
+  "out": [...]}}` with no `line` field — the pipeline resolves the words. Write `line` out in full
+  only for dialogue you author yourself under creative freedom, where there is nothing to point at.
+- **Where you declare `units`, put each line on the unit that speaks it** as well. That is what lets
+  the beat or page phase place it without re-deciding which moment it belongs to.
+- Narrated speech is still speech. "She refuses him", "they argue about the price" — a summary that
+  reports talking is a scene with dialogue in it, and your freedom tier decides whether you quote
+  what the source states or write what it only reports. What you must not do is record neither.
+
 OUTPUT JSON shape:
 {
   "scenes": [{

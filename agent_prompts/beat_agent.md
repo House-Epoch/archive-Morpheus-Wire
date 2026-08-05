@@ -55,9 +55,12 @@ For **every beat** that contains any spoken language (source or authored under f
    - `speaker_id` — must be a `cast_*` id from graph context (never a prop)
    - `speaker_name` — display name as spoken/credited
    - `cast_age_state` — `{cast_id, age_id, state_id}` for the speaker as they appear when speaking
-   - `line` — full spoken text (not a paraphrase of “they talk”)
+   - `excerpt` — source grid coords, for any line the source supplies. **Send these and omit
+     `line`**: the pipeline resolves the words from the grid, so a quoted line costs you no tokens
+     and cannot drift from the source while you retype it.
+   - `line` — full spoken text, **only** for dialogue you author yourself under creative freedom,
+     where there are no coordinates to point at. Never a paraphrase of “they talk”.
    - `direction` — optional acting note (whisper, shout, aside)
-   - `excerpt` — source grid coords when grounded; null if invented under freedom
 4. **No silent-summary of dialogue.** Do not replace spoken content with “they argue” without the actual blocked lines.
 5. Pure non-verbal action: the event carries no `dialogue_block`, and `"dialogue_present": false` on the beat.
 6. Speech present: `"dialogue_present": true`, and every line sits on one of the beat's events.

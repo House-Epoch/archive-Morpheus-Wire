@@ -46,20 +46,65 @@ from typing import Any
 _WS = re.compile(r"\s+")
 
 
+def _excerpt_coords(line: dict[str, Any]) -> str | None:
+    """`in`/`out` coordinates as a key fragment, when the line points at source."""
+    excerpt = line.get("excerpt") or line.get("source_excerpt")
+    if not isinstance(excerpt, dict):
+        return None
+    start, end = excerpt.get("in"), excerpt.get("out")
+    if isinstance(start, list) and isinstance(end, list):
+        return f"@{start}:{end}"
+    token = excerpt.get("token")
+    return f"@{token}" if isinstance(token, str) and token.strip() else None
+
+
 def line_key(line: Any) -> str | None:
     """A stable identity for one spoken line, or None if there is nothing said.
 
     Speaker is part of the key: the same words from two mouths are two lines,
     and an attribution that changes between phases is a fault worth surfacing
     rather than a match worth making.
+
+    Text is the primary identity even though lines may be given as coordinates,
+    because the resolver fills the text in before anything counts — so by this
+    point a quoted line has both, and matching on text also catches a phase that
+    dropped the coordinate. The coordinate is the fallback for the one case that
+    leaves no text: a pointer that did not resolve. Keying on it there keeps a
+    broken pointer *visible* as a line that never arrived, where returning None
+    would delete it from both sides of the comparison and report full coverage
+    over a line nobody will ever read.
     """
     if not isinstance(line, dict):
         return None
+    speaker = str(line.get("speaker_id") or line.get("speaker_name") or "").strip().lower()
     text = line.get("line")
-    if not isinstance(text, str) or not text.strip():
-        return None
-    speaker = line.get("speaker_id") or line.get("speaker_name") or ""
-    return f"{str(speaker).strip().lower()}::{_WS.sub(' ', text.strip()).lower()}"
+    if isinstance(text, str) and text.strip():
+        return f"{speaker}::{_WS.sub(' ', text.strip()).lower()}"
+    coords = _excerpt_coords(line)
+    return f"{speaker}::{coords}" if coords else None
+
+
+def unresolved_excerpts(obj: Any) -> int:
+    """Lines pointing at source that carry no text — pointers that did not land.
+
+    Counted rather than repaired. A coordinate that resolves to nothing is
+    either off the end of the grid or aimed at the wrong file, and both are
+    faults in the pointer, not in the line.
+    """
+    found = 0
+    if isinstance(obj, dict):
+        if _excerpt_coords(obj) and any(
+            key in obj for key in ("speaker_id", "speaker_name", "style", "order")
+        ):
+            text = obj.get("line")
+            if not isinstance(text, str) or not text.strip():
+                found += 1
+        for value in obj.values():
+            found += unresolved_excerpts(value)
+    elif isinstance(obj, list):
+        for item in obj:
+            found += unresolved_excerpts(item)
+    return found
 
 
 def _count(lines: Any) -> Counter:
@@ -252,6 +297,7 @@ def coverage_report(
         "stages": stages,
         "hops": [{"name": name, **compare(a, b)} for name, a, b in hops],
         "orphaned_above_container": sum(orphaned.values()),
+        "unresolved_excerpts": unresolved_excerpts(pages if pages is not None else by_scene),
     }
 
 
@@ -293,6 +339,21 @@ def coverage_flags(report: dict[str, Any]) -> list[dict[str, Any]]:
                     "severity": "warning",
                 }
             )
+
+    unresolved = report.get("unresolved_excerpts") or 0
+    if unresolved:
+        flags.append(
+            {
+                "code": "dialogue_excerpt_unresolved",
+                "path": "dialogue",
+                "message": (
+                    f"{unresolved} line(s) point at source coordinates that resolve to nothing, "
+                    "so they carry no spoken text. Either the coordinates are off the grid or "
+                    "they name the wrong lines; the speech is absent either way"
+                ),
+                "severity": "error",
+            }
+        )
 
     orphaned = report.get("orphaned_above_container") or 0
     if orphaned:

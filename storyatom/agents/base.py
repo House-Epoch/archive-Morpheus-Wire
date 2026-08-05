@@ -128,6 +128,14 @@ class AgentBase:
                 # on while writing a single scene.
                 effective.directive_block(),
                 self.read_prompt("atmosphere_contract.md"),
+                # Every phase that can carry a spoken line gets the same three
+                # rules — point at source rather than retyping it, place a line
+                # on the moment that speaks it, lose none of them. Kept as one
+                # contract in the stable prefix rather than copied into the
+                # scene, beat, page and cut prompts, because four copies of a
+                # rule is four places for it to drift, and the beat prompt
+                # drifting from the pipeline is exactly what dropped dialogue.
+                self.read_prompt("dialogue_contract.md"),
                 self.read_prompt("context_contract.md"),
                 format_excerpt_system_help(),
                 role_prompt.strip(),

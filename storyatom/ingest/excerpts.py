@@ -467,6 +467,66 @@ def expand_excerpts_in_obj(
     return obj
 
 
+def _looks_like_a_spoken_line(obj: dict[str, Any]) -> bool:
+    """A dialogue line, as opposed to any other object carrying an excerpt.
+
+    Deliberately narrow. Excerpt coordinates hang off descriptions, scene ranges
+    and lore too, and resolving prose into a `line` field on one of those would
+    invent dialogue nobody wrote.
+    """
+    if not obj.get("excerpt") and not obj.get("source_excerpt"):
+        return False
+    return any(key in obj for key in ("speaker_id", "speaker_name", "style", "order"))
+
+
+def fill_dialogue_lines(obj: Any, grid: SourceGrid) -> int:
+    """Resolve `line` from the excerpt wherever the agent gave coords and no text.
+
+    Why this exists
+    ---------------
+    A quoted line was being paid for twice: once as coordinates into the source
+    grid, and again as the full text retyped into the completion. On a feature
+    that is the single largest repeated payload in the run, and the copy is the
+    less trustworthy of the two — a model retyping a paragraph of speech can
+    drop a clause or normalise a contraction, and the pipeline forbids exactly
+    that ("the full spoken text, never a paraphrase") precisely because it kept
+    happening.
+
+    Coordinates cannot drift. Where the source supplies the line, the agent
+    points at it and this fills the text in mechanically, so the output is
+    verbatim by construction rather than by instruction. Dialogue authored under
+    creative freedom has no coordinates to point at and is written out in full
+    as before.
+
+    Returns the number of lines filled. Mutates in place, because it runs over
+    whole phase documents and copying them to change one field per line is
+    wasteful at feature scale.
+    """
+    filled = 0
+    if isinstance(obj, dict):
+        if _looks_like_a_spoken_line(obj):
+            text = obj.get("line")
+            if not isinstance(text, str) or not text.strip():
+                excerpt = obj.get("excerpt") or obj.get("source_excerpt")
+                resolved = ""
+                try:
+                    resolved = (grid.resolve_excerpt(excerpt) or "").strip()
+                except Exception:
+                    # A coordinate that does not land is a broken pointer, not a
+                    # reason to fail the phase. It stays empty and the coverage
+                    # pass reports it as a line that never arrived.
+                    resolved = ""
+                if resolved:
+                    obj["line"] = resolved
+                    filled += 1
+        for value in obj.values():
+            filled += fill_dialogue_lines(value, grid)
+    elif isinstance(obj, list):
+        for item in obj:
+            filled += fill_dialogue_lines(item, grid)
+    return filled
+
+
 def harvest_and_stamp(
     obj: Any,
     registry: ExcerptRegistry | None = None,

@@ -268,6 +268,24 @@ class PipelineOrchestrator:
         self.project.write_json(P.SOURCE_EXCERPTS, reg.to_dict())
         return out[0] if len(out) == 1 else out
 
+    def _resolve_dialogue_text(self, doc: Any, *, phase: str) -> Any:
+        """Fill spoken text from excerpt coordinates, for lines the source supplies.
+
+        Runs on every phase that can carry dialogue, so an agent never has to
+        retype a quoted line to have it survive. Silent when the run has no grid
+        — a phase invoked directly in a test still behaves, it simply has nothing
+        to resolve against.
+        """
+        from storyatom.ingest.excerpts import fill_dialogue_lines
+
+        grid = getattr(self, "source_grid", None)
+        if grid is None:
+            return doc
+        filled = fill_dialogue_lines(doc, grid)
+        if filled:
+            log.info("%s resolved %s line(s) from excerpt coordinates", phase.upper(), filled)
+        return doc
+
     @staticmethod
     def _iter_location_sublocs(loc: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         """Yield (zone, sub_location_dict) scaffolds from a main location."""
@@ -1213,6 +1231,9 @@ class PipelineOrchestrator:
         # No truncation here either — the loop simply stops asking. Overage is
         # reported by scope adherence at package time.
         collected = normalize_scene_ids(collected)
+        # Before anything counts lines: a line given as coordinates has no text
+        # yet, and every check downstream compares text.
+        self._resolve_dialogue_text(collected, phase="scenes")
 
         # Units and knowledge are cleaned here, in the phase that authored them,
         # rather than in whichever phase later reads them.
@@ -1790,6 +1811,7 @@ class PipelineOrchestrator:
             # Project now rather than only after the loop, so the checks are
             # available to the pass that could still act on them. Deterministic
             # and model-free, so the cost is arithmetic over the issue.
+            self._resolve_dialogue_text(data, phase="pages")
             projected = synthesise_containers(
                 data,
                 scenes_doc,
@@ -1823,6 +1845,9 @@ class PipelineOrchestrator:
                     pass_i, len(blocking), sorted({r["code"] for r in blocking}),
                 )
 
+        # A comic runs one call over the whole issue, so this is the only place
+        # its lettering is resolved before the projection counts it.
+        self._resolve_dialogue_text(data, phase="pages")
         scenes_out, beats_doc, frames_doc, remarks = synthesise_containers(
             data, scenes_doc, self._atmosphere(), entities.get("locations") or {}, entities
         )
@@ -2030,6 +2055,10 @@ class PipelineOrchestrator:
                             log.warning("BEATS dropped a non-beat element on %s", sid)
                     for i, b in enumerate(batch, start=1):
                         b["order"] = len(committed) + i
+                    # Coordinates become text before normalisation, so the
+                    # unassigned-dialogue and coverage checks below compare
+                    # against the line the source actually holds.
+                    self._resolve_dialogue_text(batch, phase="beats")
                     partial_doc = normalize_beats_for_scene(
                         sid, {"beats": batch, "parent_scene_id": sid}, remarks
                     )
