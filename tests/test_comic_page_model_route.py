@@ -5,7 +5,7 @@ conditioning image on its way to r2v, which is also why it is capped at 1K.
 A comic page is the opposite — it is the deliverable, the only output a reader
 looks at directly, and nothing downstream consumes it.
 
-`RESOLUTION_SPECS` already knew that (`comic_page` is 9:16 / 4K). The MODEL
+`RESOLUTION_SPECS` already knew that (`comic_page` is 3:4 / 4K). The MODEL
 chain did not: `FrameHandler.generate` branched the spec on `reference_mode`
 but passed `self.handler_name` to `_run_model_chain`, so every page was drawn
 at print proportions and top resolution on the economy tier.
@@ -39,7 +39,7 @@ def test_the_page_route_is_the_full_model_and_the_frame_route_is_not() -> None:
 
 def test_the_page_spec_is_print_shaped_and_top_tier() -> None:
     spec = RESOLUTION_SPECS["comic_page"]
-    assert (spec.aspect_ratio, spec.resolution) == ("9:16", "4K")
+    assert (spec.aspect_ratio, spec.resolution) == ("3:4", "4K")
     # The frame lane is deliberately different; this is not a global bump.
     assert RESOLUTION_SPECS["frame"].resolution == "1K"
 

@@ -11352,7 +11352,7 @@ button.nav-project-spend:hover {
 
 /* Comic page card (Pages tab).
    The frames grid uses .storyboard-panel; a page is a different object —
-   portrait 9:16 rather than 16:9, and captioned with its page number and
+   portrait 3:4 rather than 16:9, and captioned with its page number and
    panel count rather than a shot description — so it has its own card, the
    same reasoning that gave the comic its own ComicPageStrip.
    These rules did not exist: the markup referenced .storyboard-card* class
@@ -11383,7 +11383,7 @@ button.nav-project-spend:hover {
   /* The proportions the page was drawn and will be printed at
      (RESOLUTION_SPECS "comic_page"). `contain` because a page is the finished
      artwork — cropping it to fill a tile cuts panels off. */
-  aspect-ratio: 9 / 16;
+  aspect-ratio: 3 / 4;
   object-fit: contain;
   background: rgba(0, 0, 0, 0.24);
   display: block;
@@ -21930,7 +21930,7 @@ button.outline-section-item {
 
 /* ── comic page strip ─────────────────────────────────────────────────────
    The comic scope's timeline. Shares .timeline-bar chrome with the video
-   timeline so the shell reads the same, but lays out drawn pages at 9:16 —
+   timeline so the shell reads the same, but lays out drawn pages at 3:4 —
    the proportions they were generated and will be printed at — instead of
    sizing thumbnails by clip duration. */
 .comic-page-strip-rail {

@@ -49,9 +49,9 @@ describe('comic page card styling', () => {
   });
 
   it('shows a page at the proportions it was drawn', () => {
-    // 9:16 (RESOLUTION_SPECS "comic_page"). A 16:9 tile crops panels off.
+    // 3:4 (RESOLUTION_SPECS "comic_page"). A 16:9 tile crops panels off.
     const img = css.slice(css.indexOf('.storyboard-card img'));
     const block = img.slice(0, img.indexOf('}'));
-    expect(block).toMatch(/aspect-ratio:\s*9\s*\/\s*16/);
+    expect(block).toMatch(/aspect-ratio:\s*3\s*\/\s*4/);
   });
 });

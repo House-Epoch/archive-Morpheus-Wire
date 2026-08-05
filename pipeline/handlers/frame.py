@@ -60,7 +60,11 @@ LOCAL_FRAME_RENDER_SIZES = {
     ("16:9", "4K"): (3840, 2160),
     ("16:9", "2K"): (2048, 1152),
     # Comic pages render portrait; without an entry the local sentinel path
-    # would silently fall back to a landscape frame size.
+    # would silently fall back to a landscape frame size. 3:4 is the page
+    # shape (RESOLUTION_SPECS "comic_page"); 9:16 stays for any caller still
+    # asking for the taller portrait.
+    ("3:4", "4K"): (2880, 3840),
+    ("3:4", "2K"): (1536, 2048),
     ("9:16", "4K"): (2160, 3840),
     ("9:16", "2K"): (1152, 2048),
 }
@@ -260,7 +264,7 @@ class FrameHandler(BaseHandler):
     3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
 
     A comic page renders through this handler too (``reference_mode`` is
-    ``page_panels``) but on the ``comic_page`` route: 9:16 4K on
+    ``page_panels``) but on the ``comic_page`` route: 3:4 4K on
     nano-banana-2, not 16:9 1K on the lite tier.
     """
 
@@ -273,7 +277,8 @@ class FrameHandler(BaseHandler):
         # conditions on it (which is what caps frames at 1K).
         #
         # ONE route name for both lookups. The resolution spec branched here
-        # and the model chain did not, so a page was drawn 9:16 at 4K -- and on
+        # and the model chain did not, so a page was drawn at page
+        # proportions and 4K -- and on
         # nano-banana-2-lite, the cheap tier the frame lane uses because frames
         # are conditioning images. A page is the only output a reader looks at
         # directly; it is the last thing that should ride the economy model.

@@ -255,7 +255,7 @@ def test_authored_frames_group_by_semantic_beat_and_persist_one_hero(tmp_path):
 
 
 def test_comic_page_thumbnails_are_portrait_not_the_frame_tile_shape(tmp_path):
-    """A page is drawn 9:16; the 16:9 timeline-tile default would crop it.
+    """A page is drawn 3:4; the 16:9 timeline-tile default would crop it.
 
     project_thumbnail_url defaults to 200x113 `cover` -- the frame-tile policy.
     Applied to a comic page that is exactly the wrong aspect, so every page in
@@ -292,7 +292,7 @@ def test_comic_page_thumbnails_are_portrait_not_the_frame_tile_shape(tmp_path):
 
     assert len(pages) == 1
     thumb = pages[0]["thumbnailUrl"]
-    assert "w=180" in thumb and "h=320" in thumb, thumb
+    assert "w=240" in thumb and "h=320" in thumb, thumb
     # The frame-tile default must not survive here.
     assert "w=200" not in thumb and "h=113" not in thumb, thumb
     # The full-size page still points at the real file (plus its cache-buster).
