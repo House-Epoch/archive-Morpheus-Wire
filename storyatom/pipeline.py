@@ -13,6 +13,7 @@ from storyatom.agents.base import AgentBase
 from storyatom.config import Config
 from storyatom.graph.atmosphere import atmosphere_prompt_block, world_atmosphere
 from storyatom.graph.coalesce import coalesce
+from storyatom.graph.dialogue_coverage import coverage_flags, coverage_report
 from storyatom.graph.knowledge import (
     knowledge_flags,
     knowledge_ledger,
@@ -1811,6 +1812,21 @@ class PipelineOrchestrator:
             data, scenes_doc, self._atmosphere(), entities.get("locations") or {}, entities
         )
         scenes_out = self._harvest_excerpts(scenes_out)
+        # A comic runs no frame pass, so the page phase is the last place a line
+        # can be placed and the only place a loss can still be caught. Lines left
+        # on a page rather than inside one of its panels are read by nothing at
+        # all — the same silent drop as the beat one, with a different cause.
+        coverage = coverage_report(
+            scenes=scenes, pages=data.get("pages") or [], frames=frames_doc.get("frames") or []
+        )
+        remarks = list(remarks) + coverage_flags(coverage)
+        data["dialogue_coverage"] = coverage
+        log.info(
+            "PAGES dialogue coverage: %s placed of %s lettered, %s stranded above a panel",
+            coverage["stages"][-1]["lines"],
+            coverage["stages"][0]["lines"],
+            coverage["orphaned_above_container"],
+        )
         if remarks:
             data["synthesis_remarks"] = remarks
         self.agents.dump_phase("pages", data)
@@ -2380,7 +2396,26 @@ class PipelineOrchestrator:
         if flag_total:
             log.info("FRAMES continuity flags: %s across %s frames", flag_total, len(flags_by_event))
 
-        out = {"frames": frames}
+        # Nothing else can see a dropped line. A frame that lost its dialogue and
+        # a frame that never had any are the same object, so the run completes and
+        # the piece is simply quieter than it was written to be. Counted here,
+        # against the two stages upstream, so the loss is a number instead.
+        coverage = coverage_report(
+            scenes=scenes, by_scene=by_scene, frames=frames
+        )
+        coverage_remarks = coverage_flags(coverage)
+        out = {"frames": frames, "dialogue_coverage": coverage}
+        if coverage_remarks:
+            out["dialogue_remarks"] = coverage_remarks
+            for remark in coverage_remarks:
+                log.warning(
+                    "FRAMES dialogue %s %s: %s",
+                    remark["severity"], remark["code"], remark["message"],
+                )
+        log.info(
+            "FRAMES dialogue coverage: %s placed of %s authored across %s frames",
+            coverage["stages"][-1]["lines"], coverage["stages"][0]["lines"], len(frames),
+        )
         self.project.write_json(P.GRAPH_FRAMES, out)
         self.project.write_json(P.phase_output("frames"), out)
         self.project.update_status(progress_pct=94)
