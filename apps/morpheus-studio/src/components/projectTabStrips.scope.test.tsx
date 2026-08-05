@@ -109,6 +109,37 @@ describe.each([
     expect(labels).not.toContain('Pages');
   });
 
+  it('gives a trailer its Cut tab in place of Script', () => {
+    // Story Atom gives a trailer its own stage-3 phase: `cut` selects and
+    // orders shots across the whole graph instead of decomposing a story into
+    // beats. All three panels have rendered a `cut` case since that landed --
+    // the two film-shaped strips just never offered the tab that reaches it,
+    // so the trailer's authoring surface looked like it had been reverted.
+    selectProjectWithScopes(['trailer']);
+
+    const { container } = renderStrip();
+    const labels = stripLabels(container);
+
+    expect(labels).toContain('Cut');
+    expect(labels).not.toContain('Script');
+    // A trailer still draws frames and renders clips; only the authoring slot
+    // differs from film.
+    expect(labels).toContain('Frames');
+    expect(labels).toContain('Video');
+  });
+
+  it('shows a film+trailer mix both authoring tabs', () => {
+    // Two pipelines on one graph: hiding whichever lane the project was not
+    // named for loses half its authoring surface.
+    selectProjectWithScopes(['film', 'trailer']);
+
+    const { container } = renderStrip();
+    const labels = stripLabels(container);
+
+    expect(labels).toContain('Script');
+    expect(labels).toContain('Cut');
+  });
+
   it('keeps the film-shaped strip when the summary carries no scopes', () => {
     // Legacy rows and cold row-only summaries: hiding a tab the project may
     // need is worse than showing one it does not.
