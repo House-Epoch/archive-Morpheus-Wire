@@ -13,7 +13,11 @@ from storyatom.agents.base import AgentBase
 from storyatom.config import Config
 from storyatom.graph.atmosphere import atmosphere_prompt_block, world_atmosphere
 from storyatom.graph.coalesce import coalesce
-from storyatom.graph.dialogue_coverage import coverage_flags, coverage_report
+from storyatom.graph.dialogue_coverage import (
+    coverage_flags,
+    coverage_report,
+    unplaced_from_scene,
+)
 from storyatom.graph.knowledge import (
     knowledge_flags,
     knowledge_ledger,
@@ -1786,21 +1790,32 @@ class PipelineOrchestrator:
             # Project now rather than only after the loop, so the checks are
             # available to the pass that could still act on them. Deterministic
             # and model-free, so the cost is arithmetic over the issue.
+            projected = synthesise_containers(
+                data,
+                scenes_doc,
+                self._atmosphere(),
+                entities.get("locations") or {},
+                # Same arguments as the final projection below. Dropping
+                # `entities` here made the in-loop check blind to every
+                # enrichment-dependent remark, so the loop could stop on
+                # `not blocking` while the final projection still reported
+                # errors — and the revision pass never saw them.
+                entities,
+            )
+            # Dialogue coverage is computed from the projection rather than
+            # reported by it, so it has to be added here explicitly. Leaving it
+            # out would repeat exactly the fault the comment above records: the
+            # loop closing clean while the final pass reports a dropped line
+            # that the revision could still have placed.
+            candidates = list(projected[3]) + coverage_flags(
+                coverage_report(
+                    scenes=scenes,
+                    pages=data.get("pages") or [],
+                    frames=projected[2].get("frames") or [],
+                )
+            )
             blocking = [
-                r
-                for r in synthesise_containers(
-                    data,
-                    scenes_doc,
-                    self._atmosphere(),
-                    entities.get("locations") or {},
-                    # Same arguments as the final projection below. Dropping
-                    # `entities` here made the in-loop check blind to every
-                    # enrichment-dependent remark, so the loop could stop on
-                    # `not blocking` while the final projection still reported
-                    # errors — and the revision pass never saw them.
-                    entities,
-                )[3]
-                if str(r.get("severity")) in self.REASK_SEVERITIES
+                r for r in candidates if str(r.get("severity")) in self.REASK_SEVERITIES
             ]
             if blocking:
                 log.info(
@@ -1941,7 +1956,17 @@ class PipelineOrchestrator:
                         # line is a stinger.
                         "DIALOGUE: " + policy.scope.dialogue_directive + " "
                         "Any line you do write uses dialogue_block with order, speaker_id cast_*, "
-                        "cast_age_state, speaker_name, and the full spoken text — never a paraphrase."
+                        "cast_age_state, speaker_name, and the full spoken text — never a paraphrase. "
+                        # Placement, not just shape. A line on the beat names no
+                        # moment, so the frame builder cannot tell which shot
+                        # speaks it and has to guess; the beat's own block is a
+                        # rollup this pipeline builds from the events, never an
+                        # authoring slot.
+                        "PLACE every line on the EVENT that speaks it — `events[].dialogue_block`. "
+                        "Never write dialogue_block on the beat itself: that field is a rollup the "
+                        "pipeline builds from your events, and a line left there names no shot. "
+                        "Every line this scene supplies must land on exactly one event; a line you "
+                        "do not place is absent from the finished piece."
                     )
                     if committed:
                         extra += (
@@ -2020,6 +2045,28 @@ class PipelineOrchestrator:
                         for r in remarks
                         if str(r.get("severity")) in self.REASK_SEVERITIES
                     ]
+                    # Dialogue the scene supplied and no event has taken. The
+                    # source hands these over as `dg:` excerpts and the scene
+                    # phase edges each to a speaker, so they are not this phase's
+                    # to decline — an unplaced line is absent from the finished
+                    # piece. Named here rather than counted at package time,
+                    # because a pass is still open and an agent told *which*
+                    # lines are missing can put them on an event.
+                    missing = unplaced_from_scene(sc, committed, kind="beat")
+                    if missing:
+                        carried_remarks.append(
+                            {
+                                "code": "scene_dialogue_unplaced",
+                                "path": sid,
+                                "message": (
+                                    f"{len(missing)} line(s) this scene supplies are on no event. "
+                                    "Every supplied line belongs on the event that speaks it: "
+                                    + "; ".join(repr(line[:60]) for line in missing[:6])
+                                    + ("; …" if len(missing) > 6 else "")
+                                ),
+                                "severity": "error",
+                            }
+                        )
                     has_more = bool(data.get("has_more"))
                     log.info(
                         "BEATS scene=%s pass=%s +%s total=%s band=%s-%s has_more=%s",

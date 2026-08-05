@@ -59,30 +59,6 @@
         ]
       },
       "dialogue_present": true,
-      "dialogue_block": [
-        {
-          "order": 1,
-          "speaker_id": "cast_1",
-          "speaker_name": "Lila Chen",
-          "cast_age_state": {
-            "cast_id": "cast_1",
-            "age_id": "age_1",
-            "state_id": "state_on_duty"
-          },
-          "line": "It's pulling under the third piling.",
-          "direction": "low, certain",
-          "excerpt": {
-            "in": [
-              12,
-              0
-            ],
-            "out": [
-              12,
-              48
-            ]
-          }
-        }
-      ],
       "events": [
         {
           "id": "evt_beat_scene_001_001_001",

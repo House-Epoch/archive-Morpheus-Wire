@@ -180,13 +180,15 @@
                   }
                 },
                 "dialogue_block": {
-                  "type": "array"
+                  "type": "array",
+                  "description": "Where dialogue belongs. An event becomes a shot, so this is the only place a line can name the moment it is spoken in. Every line the parent scene supplies must land on exactly one event."
                 }
               }
             }
           },
           "dialogue_block": {
             "type": "array",
+            "description": "DERIVED, not authored. The pipeline rolls this up from events[].dialogue_block so the wiki has a per-beat view. Write your lines on the event that speaks them: a line placed here names no event, so nothing downstream can tell which shot says it, and it is reported as unassigned.",
             "items": {
               "type": "object",
               "properties": {

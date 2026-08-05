@@ -30,6 +30,7 @@ from storyatom.graph.dialogue_coverage import (
     line_key,
     panel_lines,
     scene_lines,
+    unplaced_from_scene,
 )
 from storyatom.graph.normalize import normalize_beats_for_scene
 from storyatom.graph.pages import synthesise_containers
@@ -249,6 +250,116 @@ class ComicDialogueCoverageTests(unittest.TestCase):
         report = coverage_report(pages=issue["pages"], frames=frames)
         self.assertEqual(report["stages"][0]["lines"], 0)
         self.assertEqual(coverage_flags(report), [])
+
+
+class RoutingTests(unittest.TestCase):
+    """Dialogue must be *assigned* to an event or a panel, not merely present.
+
+    The fallback in the frame builder keeps an unassigned line from vanishing,
+    but placing three lines on one shot is a guess standing in for an authoring
+    decision. These cover the checks that make the agent do the assigning.
+    """
+
+    def test_a_beat_holding_lines_its_events_do_not_is_an_error(self):
+        remarks: list[dict] = []
+        normalize_beats_for_scene(
+            "scene_001",
+            {
+                "beats": [
+                    {
+                        "id": "b1",
+                        "order": 1,
+                        "dialogue_block": [_line("cast_1", "One."), _line("cast_1", "Two.")],
+                        "events": [{"id": "e1", "description": "x"}, {"id": "e2", "description": "y"}],
+                    }
+                ]
+            },
+            remarks,
+        )
+        flag = next(r for r in remarks if r["code"] == "beat_dialogue_unassigned")
+        self.assertEqual(
+            flag["severity"], "error",
+            "only errors are carried back into the next pass, and being told is the fix",
+        )
+        self.assertIn("One.", flag["message"])
+
+    def test_a_beat_whose_events_own_their_lines_is_clean(self):
+        remarks: list[dict] = []
+        normalize_beats_for_scene(
+            "scene_001",
+            {
+                "beats": [
+                    {
+                        "id": "b1",
+                        "order": 1,
+                        "events": [{"id": "e1", "dialogue_block": [_line("cast_1", "One.")]}],
+                    }
+                ]
+            },
+            remarks,
+        )
+        self.assertEqual([r for r in remarks if r["code"] == "beat_dialogue_unassigned"], [])
+
+    def test_supplied_scene_lines_that_reach_no_event_are_named(self):
+        """Named, not counted — an agent can act on which lines it missed."""
+        scene = {
+            "id": "scene_001",
+            "dialogue_block": [
+                _line("cast_1", "Where were you?"),
+                _line("cast_2", "Out."),
+                _line("cast_1", "That is not an answer."),
+            ],
+        }
+        beats = [
+            _beat(
+                {
+                    "id": "b1",
+                    "order": 1,
+                    "events": [{"id": "e1", "dialogue_block": [_line("cast_1", "Where were you?")]}],
+                }
+            )
+        ]
+        missing = unplaced_from_scene(scene, beats, kind="beat")
+        self.assertEqual(sorted(missing), ["out.", "that is not an answer."])
+
+    def test_a_fully_placed_scene_reports_nothing_unplaced(self):
+        scene = {"id": "scene_001", "dialogue_block": [_line("cast_1", "One.")]}
+        beats = [
+            _beat({"id": "b1", "order": 1, "events": [{"id": "e1", "dialogue_block": [_line("cast_1", "One.")]}]})
+        ]
+        self.assertEqual(unplaced_from_scene(scene, beats, kind="beat"), [])
+
+    def test_the_panel_side_uses_the_same_check(self):
+        scene = {"id": "scene_001", "dialogue_block": [_line("cast_1", "A."), _line("cast_1", "B.")]}
+        pages = [{"panels": [{"dialogue": [_line("cast_1", "A.")]}, {"image": "silent"}]}]
+        self.assertEqual(unplaced_from_scene(scene, pages, kind="panel"), ["b."])
+
+    def test_a_reworded_line_counts_as_unplaced(self):
+        """The prompts require the full spoken text, so a paraphrase is a loss."""
+        scene = {"id": "scene_001", "dialogue_block": [_line("cast_1", "It is pulling under the third piling.")]}
+        beats = [
+            _beat({"id": "b1", "order": 1, "events": [{"id": "e1", "dialogue_block": [_line("cast_1", "It's pulling.")]}]})
+        ]
+        self.assertEqual(len(unplaced_from_scene(scene, beats, kind="beat")), 1)
+
+    def test_the_shipped_beat_example_places_dialogue_on_events_only(self):
+        """The example is a shape contract — the agent copies what it is shown.
+
+        It previously carried the same line on the beat and on the event, which
+        is the shape that produced the unassigned rollups in the first place.
+        """
+        import json
+
+        doc = json.loads((ROOT / "schemas" / "beat_graph_example.json").read_text(encoding="utf-8"))
+        for beat in doc.get("beats") or []:
+            self.assertEqual(
+                beat.get("dialogue_block") or [], [],
+                "the example must not teach authoring dialogue at beat level",
+            )
+            self.assertTrue(
+                any((e.get("dialogue_block") or []) for e in beat.get("events") or []),
+                "and it must still demonstrate a line on the event that speaks it",
+            )
 
 
 class CoverageArithmeticTests(unittest.TestCase):

@@ -1355,6 +1355,40 @@ def normalize_beats_for_scene(
                     "severity": "info",
                 }
             )
+        # The inverse: lines on the beat that no event claims.
+        #
+        # A beat's block is a rollup — a summary of what its events say, built
+        # above for the wiki. It is not an authoring slot, and dialogue written
+        # there names no moment, so nothing downstream can decide which shot
+        # speaks it. The frame builder places these on the beat's first event so
+        # they are not lost, but that is a guess standing in for an assignment.
+        #
+        # Reported per beat, naming the lines, because this remark is carried
+        # into the next beat pass as feedback: an agent told which lines have no
+        # event can put them on one, which is the actual fix.
+        if beat_dg and not event_dg_accum and (b.get("events") or []):
+            unassigned = [ln.get("line") for ln in beat_dg if ln.get("line")]
+            remarks.append(
+                {
+                    "code": "beat_dialogue_unassigned",
+                    "path": f"beats[{i-1}].dialogue_block",
+                    "message": (
+                        f"{len(unassigned)} line(s) sit on the beat and on none of its "
+                        f"{len(b.get('events') or [])} events, so no shot is named as speaking "
+                        "them. Put each line on the event that speaks it: "
+                        + "; ".join(repr(line[:60]) for line in unassigned[:4])
+                        + ("; …" if len(unassigned) > 4 else "")
+                    ),
+                    # An error, not a note. The bar here is "output the projection
+                    # could not use", and this is exactly that: the frame builder
+                    # has to guess which shot speaks. Only errors are carried back
+                    # into the next pass, and being told is the whole point — an
+                    # agent that learns which lines have no event can put them on
+                    # one, which is the fix a fallback only papers over.
+                    "severity": "error",
+                }
+            )
+
         b["dialogue_block"] = beat_dg
         b["dialogue_present"] = bool(beat_dg) if b.get("dialogue_present") is None else bool(
             b.get("dialogue_present") or beat_dg

@@ -43,8 +43,13 @@ Track:
 ## DIALOGUE BLOCKING (mandatory — full coverage)
 For **every beat** that contains any spoken language (source or authored under freedom), you MUST fully block dialogue by speaker.
 
-1. Put a complete ordered `dialogue_block` on the **beat** (all lines spoken during that beat, in performance order).
-2. Also attach the subset of lines that land on each **event** under `events[].dialogue_block` and mirror into `events[].edges.dialogue`.
+1. **Every line goes on the EVENT that speaks it** — `events[].dialogue_block`, mirrored into
+   `events[].edges.dialogue`. The event is the unit that becomes a shot, so the event is the only
+   place a line can name the moment it is spoken in.
+2. **Do not write `dialogue_block` on the beat.** That field is a rollup the pipeline builds from
+   your events. A line written there names no event, so nothing downstream can tell which shot
+   speaks it — it is placed on the beat's first event as a guess, and reported as an error against
+   you. If a line feels like it belongs to the whole beat, the beat needs another event.
 3. Each line object:
    - `order` — 1-based order within the beat
    - `speaker_id` — must be a `cast_*` id from graph context (never a prop)
@@ -54,9 +59,14 @@ For **every beat** that contains any spoken language (source or authored under f
    - `direction` — optional acting note (whisper, shout, aside)
    - `excerpt` — source grid coords when grounded; null if invented under freedom
 4. **No silent-summary of dialogue.** Do not replace spoken content with “they argue” without the actual blocked lines.
-5. Pure non-verbal action: `"dialogue_block": []` and `"dialogue_present": false`.
-6. Speech present: `"dialogue_present": true` and never leave `dialogue_block` empty.
+5. Pure non-verbal action: the event carries no `dialogue_block`, and `"dialogue_present": false` on the beat.
+6. Speech present: `"dialogue_present": true`, and every line sits on one of the beat's events.
 7. Cover **all** speakers in the beat.
+8. **Every line the scene supplies must land on exactly one event.** The source hands these over and
+   the scene phase has already edged each to a speaker — they are not yours to decline. A supplied
+   line you do not place is not trimmed, it is missing from the finished piece, and a silent shot is
+   indistinguishable from a shot that lost its line. Count the lines in the scene before you close
+   the JSON, and count them again across your events.
 
 ## PACING (`tension.pace` — measured, not decorative)
 
@@ -266,17 +276,6 @@ OUTPUT JSON shape:
       ]
     },
     "dialogue_present": true,
-    "dialogue_block": [
-      {
-        "order": 1,
-        "speaker_id": "cast_*",
-        "speaker_name": "string",
-        "cast_age_state": {"cast_id": "cast_*", "age_id": "age_*", "state_id": "state_*"},
-        "line": "full spoken line",
-        "direction": "optional",
-        "excerpt": {"in": [line, indent], "out": [line, indent]}
-      }
-    ],
     "events": [{
       "id": "evt_beat_scene_001_001_001",
       "description": "string",

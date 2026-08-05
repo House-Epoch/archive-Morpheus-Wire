@@ -185,6 +185,17 @@ background: these people have no names, no lines and no ids. The moment one matt
 
 You are the only phase that places a line. A line you leave out is not spoken in the finished issue.
 
+**Every line goes inside the panel that speaks it — `panels[].dialogue`.** A page has no lettering of
+its own: dialogue written at page level, outside any panel, is read by nothing and is absent from the
+finished issue. There is no frame pass after you to catch it, so this is the last place a line can
+land. If a line belongs to the page rather than to one of its panels, the page needs another panel.
+
+**Every line the sequence supplies must land on exactly one panel.** The scenes you are given carry
+dialogue the source provided and the scene phase already edged to a speaker; those are not yours to
+decline, only to letter and place. Count the lines in the sequence, then count them across your
+panels — a supplied line you never place is missing from the issue, and a silent panel looks exactly
+like a panel that lost its balloon.
+
 **A source with no quoted dialogue is not a story with no dialogue.** Pitches, synopses and prose
 summaries narrate what people said instead of quoting it — "she refuses him", "they argue about the
 price" — and the scenes you are given will carry that same narration with empty `dialogue`. That is

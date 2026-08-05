@@ -145,6 +145,52 @@ def frame_lines(frames: list[dict[str, Any]] | None) -> Counter:
     return counts
 
 
+def unplaced_from_scene(
+    scene: dict[str, Any],
+    containers: list[dict[str, Any]] | None,
+    *,
+    kind: str = "beat",
+) -> list[str]:
+    """Lines this scene supplied that no event or panel has taken, as raw text.
+
+    The source grid supplies dialogue as `dg:` excerpts and the scene phase edges
+    every one of them to a speaker. That is *provided* dialogue — it is not the
+    structural phase's to decline. A line it never places is not trimmed, it is
+    missing from the finished piece, and because a silent shot looks exactly like
+    a shot that lost its line, nothing downstream can notice.
+
+    Returned as text rather than as a report because the caller feeds this
+    straight back to the agent that dropped them, and an agent can act on "you
+    did not place these three lines" in a way it cannot act on a count.
+    """
+    provided = scene_lines([scene])
+    if not provided:
+        return []
+
+    taken: Counter = Counter()
+    for container in containers or []:
+        if not isinstance(container, dict):
+            continue
+        if kind == "beat":
+            for event in container.get("events") or []:
+                if isinstance(event, dict):
+                    taken += _count(
+                        event.get("dialogue_block") or (event.get("edges") or {}).get("dialogue")
+                    )
+        else:
+            for panel in container.get("panels") or []:
+                if isinstance(panel, dict):
+                    taken += _count(panel.get("dialogue"))
+
+    # Keyed on speaker+text, so a line the agent reworded counts as unplaced —
+    # which it is, since the prompts require the full spoken text verbatim.
+    missing: list[str] = []
+    for key, wanted in provided.items():
+        for _ in range(max(0, wanted - taken.get(key, 0))):
+            missing.append(key.split("::", 1)[-1])
+    return missing
+
+
 def compare(authored: Counter, placed: Counter) -> dict[str, Any]:
     """Line-by-line difference between two stages, both directions.
 
