@@ -1963,6 +1963,18 @@ _GATE_FACT_FAILURE_TEXT = {
     ),
 }
 
+# A comic's phase 5 lays out pages instead of rendering frames, so the shared
+# text above describes a pass it never runs. Its real failure is a page the
+# render set would drop, which would ship a silently shorter issue.
+_COMIC_GATE_FACT_FAILURE_TEXT = {
+    "frames_rendered": (
+        "frames_rendered is still false after frame_generation -- one or more "
+        "authored pages resolve to no panel, so comic_page_render_set would "
+        "drop them and the issue would be drawn short; the timeline gate can "
+        "never open"
+    ),
+}
+
 
 def _required_gate_fact(operation: str, target_phase: int) -> str | None:
     """Which fact to assert for this job, preferring the operation over the phase.
@@ -2036,7 +2048,13 @@ def _gate_fact_success_contract_issues(
 
     if required in _GATE_FACT_FAILURE_TEXT:
         if not facts.get(required):
-            return [_GATE_FACT_FAILURE_TEXT[required]]
+            _, renders_comic = _project_deliverable_lanes(project_dir, graph)
+            texts = (
+                _COMIC_GATE_FACT_FAILURE_TEXT
+                if renders_comic and required in _COMIC_GATE_FACT_FAILURE_TEXT
+                else _GATE_FACT_FAILURE_TEXT
+            )
+            return [texts[required]]
     elif required == "deliverable_lanes":
         # Every lane the active scopes ship must have closed, not just one of
         # them. The old `clips_done or pages_done` disagreed with the Studio's

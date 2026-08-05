@@ -56,6 +56,30 @@ STATUS_MESSAGES = {
     "complete": "Production complete.",
 }
 
+# Statuses whose default copy describes work only a frame-rendering scope does.
+# A comic's phase 5 lays out pages and draws nothing, and its phase 6 renders
+# pages rather than clips, so the shared strings named a pass the scope never
+# runs ("Rendering Story Atom frame images..." while it was laying out an
+# issue). Only the statuses that actually differ are overridden.
+COMIC_STATUS_MESSAGES = {
+    "generating_script": "Laying out the issue...",
+    "generating_frames": "Composing pages and panels...",
+    "timeline_review": "Page layout ready for review.",
+    "generating_video": "Drawing comic pages...",
+    "video_review": "Pages ready for review.",
+}
+
+
+def status_message(status: str, *, renders_comic: bool = False, renders_video: bool = True) -> str:
+    """The lane message for one status, in the vocabulary of the active scope.
+
+    Comic-only mixes take COMIC_STATUS_MESSAGES; a mix that also ships film or
+    a trailer keeps the shared copy, because those passes really do run.
+    """
+    if renders_comic and not renders_video:
+        return COMIC_STATUS_MESSAGES.get(status, STATUS_MESSAGES[status])
+    return STATUS_MESSAGES[status]
+
 # Worker/runtime phase bands per status (drives job active_phase display).
 STATUS_ACTIVE_PHASE = {
     "onboarding": 0,
@@ -108,6 +132,81 @@ def spatial_bypassed() -> bool:
         return not preferred_spatial_enabled()
     except Exception:  # noqa: BLE001 - readiness must never depend on the import
         return True
+
+
+def _renders_frame_images(
+    graph: dict[str, Any],
+    project_dir: Path | None,
+) -> bool:
+    """Whether the active scope mix renders frame images, or only authors them.
+
+    Phase 5 has two jobs, and only one of them is universal. Every scope
+    *authors* frames -- the panel/shot records Story Atom writes to
+    ``graph/frames.json``. Only a frame-rendering scope then draws each one as
+    an image: ``MediaRuntime.render_frames`` returns early for a comic-only mix
+    ("scopes draw pages whole; no frame images to render") because a comic's
+    render unit is the page, composed from the panel prose rather than from
+    separately rendered panels.
+
+    Same shape as :func:`ensemble_renders_video` / :func:`ensemble_renders_comic`,
+    with a short-circuit on the graph's scalar primary scope first: this runs on
+    every status poll, and only a comic-primary project reaches the config read.
+    """
+    from pipeline.ensemble.media_plan import FRAME_RENDER_SCOPES
+    from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
+
+    project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
+    primary = str(project.get("scope") or "").strip().lower() or "film"
+    if primary in FRAME_RENDER_SCOPES:
+        return True
+    config = read_onboarding_config(Path(project_dir)) if project_dir is not None else {}
+    return bool(FRAME_RENDER_SCOPES & set(active_project_scopes(config, primary)))
+
+
+def _page_panel_ids(page: dict[str, Any], beats: list[dict[str, Any]]) -> tuple[str, ...]:
+    """The panels one comic page draws: authored ``frame_ids``, else its beats'.
+
+    Dict mirror of ``pipeline.ensemble.media_plan.page_panel_frame_ids``, which
+    is the single definition of what a page renders and what the pages spend
+    plan prices. Reimplemented rather than imported for the same reason
+    ``_clip_selection_beat_ids`` mirrors ``scoped_render_plan``: _graph_facts
+    runs on every status poll and works on raw dicts, never the graph model.
+    Both fall back the same way and must keep doing so -- a page the gate calls
+    drawable but ``comic_page_render_set`` drops is a silently shorter issue.
+    """
+    authored = [str(value) for value in (page.get("frame_ids") or []) if str(value or "").strip()]
+    if authored:
+        return tuple(dict.fromkeys(authored))
+    by_id = {str(beat.get("beat_id") or ""): beat for beat in beats}
+    return tuple(
+        dict.fromkeys(
+            frame_id
+            for beat_id in (page.get("beat_ids") or [])
+            if str(beat_id or "") in by_id
+            for frame_id in _timeline_selected_frame_ids(by_id[str(beat_id)])
+        )
+    )
+
+
+def _timeline_selected_frame_ids(beat: dict[str, Any]) -> tuple[str, ...]:
+    """Dict mirror of ``media_plan.timeline_selected_frame_ids``.
+
+    Falls back, never unions: a curated ``frames`` selection wins, and the
+    authored ``frame_ids`` pool is only consulted when nothing was curated.
+    """
+    slot = beat.get("timeline_slot") if isinstance(beat.get("timeline_slot"), dict) else {}
+    curated = [
+        str(item.get("frame_id") or "")
+        for item in (slot.get("frames") or [])
+        if isinstance(item, dict) and str(item.get("frame_id") or "").strip()
+    ]
+    if curated:
+        return tuple(dict.fromkeys(curated))
+    return tuple(
+        dict.fromkeys(
+            str(value) for value in (slot.get("frame_ids") or []) if str(value or "").strip()
+        )
+    )
 
 
 def _clip_selection_beat_ids(
@@ -264,14 +363,44 @@ def _graph_facts(
     )
     references_rendered = cast_refs and location_refs and sublocation_refs and prop_refs
 
-    # Frame readiness is per authored Story Atom frame. Timeline/hero
-    # selection is a downstream editorial choice and must not hide missing
-    # frame images or imply a fixed count per beat.
-    frames_rendered = bool(frames) and all(
-        str(item.get("image_artifact_id") or "").strip()
-        for item in frames.values()
-        if isinstance(item, dict)
-    )
+    # Phase-5 readiness, in the unit the scope's own graph is shaped in.
+    #
+    # A comic's graph is not a film's with a different label on it. Story Atom's
+    # `pages` phase replaces beats AND frames for the scope, so the issue is
+    # scenes -> pages -> panels, and the panels live in `graph.frames` only
+    # because that is the file contract translate.py reads. Phase 5 for a comic
+    # *authors* those panels and wires them onto pages; it renders no images at
+    # all (render_frames returns early for the scope). So the frame-shaped
+    # question -- "does every frame carry an image_artifact_id?" -- has no
+    # answer a comic can ever give, and asking it made frames_rendered
+    # unreachable: the frame_generation job failed its own gate contract
+    # ("frames_rendered is still false after frame_generation"),
+    # ensemble_next_operation re-queued the same job forever, and the ladder
+    # could never reach the timeline gate. Live on `Interknotted ep 1`,
+    # 2026-08-04.
+    #
+    # The page-shaped question is the one that means something, and it is
+    # deliberately the set the deliverable actually prices and draws
+    # (media_plan.comic_page_render_set): a page that resolves to no panel is
+    # dropped from the render, so a lane that closed with one would silently
+    # ship a shorter issue -- or 409 the pages plan outright, which is how the
+    # same wedge reappeared one rung later. Requiring EVERY authored page to
+    # carry panels fails before any spend, and names the reason (see
+    # _GATE_FACT_FAILURE_TEXT), rather than paying for a partial issue.
+    if _renders_frame_images(graph, project_dir):
+        # Per authored Story Atom frame. Timeline/hero selection is a
+        # downstream editorial choice and must not hide missing frame images
+        # or imply a fixed count per beat.
+        frames_rendered = bool(frames) and all(
+            str(item.get("image_artifact_id") or "").strip()
+            for item in frames.values()
+            if isinstance(item, dict)
+        )
+    else:
+        authored_pages = [item for item in (graph.get("pages") or []) if isinstance(item, dict)]
+        frames_rendered = bool(authored_pages) and all(
+            _page_panel_ids(page, beats) for page in authored_pages
+        )
 
     # Clip readiness is per beat the deliverable actually renders, not per
     # authored beat. A trailer's render plan is a *selection*: phase 5 writes
@@ -435,6 +564,17 @@ def _lane_counts(
         return "beats", done, len(beats)
 
     if status == "generating_frames":
+        # Same split as the gate fact: a comic's phase 5 authors pages, so
+        # counting frame images reported "0 of 100" forever for a lane that
+        # renders nothing and was in fact finished. Count the unit the scope
+        # is shaped in -- pages that have their panels wired.
+        if renders_comic and not renders_video:
+            pages = [item for item in (graph.get("pages") or []) if isinstance(item, dict)]
+            if not pages:
+                return None
+            beats = [item for item in (graph.get("beats") or []) if isinstance(item, dict)]
+            done = sum(1 for page in pages if _page_panel_ids(page, beats))
+            return "pages", done, len(pages)
         frames = [item for item in (graph.get("frames") or []) if isinstance(item, dict)]
         if not frames:
             return None
@@ -740,7 +880,11 @@ def ensemble_runtime_progress(
     return {
         "activePhase": STATUS_ACTIVE_PHASE[status],
         "progress": progress,
-        "message": STATUS_MESSAGES[status],
+        "message": status_message(
+            status,
+            renders_comic=ensemble_renders_comic(graph, config),
+            renders_video=ensemble_renders_video(graph, config),
+        ),
         "subProgress": sub_progress,
         "status": status,
         "spatialDegraded": spatial_degraded,
@@ -801,6 +945,7 @@ def ensemble_next_operation(
 
 
 __all__ = [
+    "COMIC_STATUS_MESSAGES",
     "GATE_APPROVAL_KEYS",
     "STATUS_ACTIVE_PHASE",
     "STATUS_MESSAGES",
@@ -811,4 +956,5 @@ __all__ = [
     "ensemble_renders_comic",
     "ensemble_renders_video",
     "ensemble_runtime_progress",
+    "status_message",
 ]
