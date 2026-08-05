@@ -357,7 +357,11 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
     return [row for row in rows if str(row.get("line") or row.get("rawLine") or "").strip()]
 
 
-def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _build_dialogue_blocks(
+    project_dir: Path,
+    timeline_frames: list[dict[str, Any]],
+    storyboard_frames: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     dialogue_path = project_dir / "dialogue.json"
     graph = _graph_data(project_dir)
     overrides = load_timeline_overrides(project_dir)
@@ -366,14 +370,31 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
     lines = raw.get("dialogue", []) if isinstance(raw, dict) else raw
     if not lines:
         lines = _graph_dialogue_lines(graph)
-    frame_index = {frame["id"]: frame["sequence"] for frame in timeline_frames}
-    frame_duration = {frame["id"]: frame["duration"] for frame in timeline_frames}
+    # Every frame the project has, storyboard first and timeline merged over
+    # the top: the two lists share ids for a scope that renders both, and the
+    # timeline entry is the richer one (it carries a real duration). A comic
+    # has only the storyboard half — it draws panels and never renders a clip —
+    # and indexing the timeline alone left its dialogue with nothing to hang
+    # on, so every line fell out at the `not linked_frame_ids` guard below.
+    merged: dict[str, dict[str, Any]] = {}
+    for frame in [*(storyboard_frames or []), *timeline_frames]:
+        frame_id = str(frame.get("id") or "")
+        if not frame_id:
+            continue
+        merged[frame_id] = {**merged.get(frame_id, {}), **frame}
+    # Sorted, because the span walk below reads this in frame order and a
+    # merged list is otherwise in list-concatenation order.
+    indexed = sorted(merged.values(), key=lambda frame: frame.get("sequence") or 0)
+    frame_index = {frame["id"]: frame.get("sequence") or 0 for frame in indexed}
+    # `.get`, not `[...]`: a storyboard frame is a drawn panel and carries no
+    # duration. The per-line fallback below covers a zero.
+    frame_duration = {frame["id"]: frame.get("duration") or 0.0 for frame in indexed}
 
     # Forward-compat back-reference: still pick up frame.dialogueId linkage
     # for any dialogue authored via the legacy dialogue.json flow that
     # hasn't been updated to carry startFrameId/endFrameId yet.
     legacy_frames_by_dialogue: dict[str, list[str]] = {}
-    for frame in timeline_frames:
+    for frame in indexed:
         dialogue_ids = [
             str(dialogue_id).strip()
             for dialogue_id in (frame.get("dialogueIds") or [])
@@ -412,8 +433,8 @@ def _build_dialogue_blocks(project_dir: Path, timeline_frames: list[dict[str, An
             end_seq = frame_index[end_frame_id]
             span_ids = [
                 frame["id"]
-                for frame in timeline_frames
-                if start_seq <= frame["sequence"] <= end_seq
+                for frame in indexed
+                if start_seq <= (frame.get("sequence") or 0) <= end_seq
             ]
 
         # Union with explicit reaction frame ids and legacy back-ref.

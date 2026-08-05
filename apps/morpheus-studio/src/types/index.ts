@@ -827,6 +827,23 @@ export interface WorkspaceReports {
   projectCoverMeta?: string | null;
   greenlightReport?: string | null;
   uiPhaseReport?: string | null;
+  dialogueCoverage?: DialogueCoverageReport | null;
+}
+
+/**
+ * Story Atom's hop-by-hop count of the spoken lines that survived authoring.
+ *
+ * A dropped line leaves no trace in the artifact — a silent panel and a panel
+ * that lost its balloon are the same picture — so this count is the only thing
+ * that can say it happened. `losses` carries one sentence per hop that lost or
+ * duplicated lines, already severity-prefixed by the vendor.
+ */
+export interface DialogueCoverageReport {
+  losses: string[];
+  lost: number;
+  stage: string;
+  phase: string;
+  url?: string | null;
 }
 
 // GET /api/projects/:id/output — Stage 6 read model (web/workspace_output.py).
