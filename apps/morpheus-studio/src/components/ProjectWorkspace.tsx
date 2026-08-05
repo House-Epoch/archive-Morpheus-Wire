@@ -198,19 +198,31 @@ export function ProjectWorkspace() {
 	        content: 'Entity review is ready. Open Cast, Locations, or Props, review the authored entities, upload any references you already have, then accept to generate the missing reference assets.',
 	        actions: ['edit', 'accept'],
 	      },
+      // A comic runs a different ladder from here down: `pages` replaced beats
+      // and frames for the scope, so phase 5 lays the issue out instead of
+      // rendering frame images and phase 6 draws pages instead of clips. The
+      // shared copy named passes it never runs -- a comic parked at Timeline
+      // Approval was told to "review the frame pass" of frames that do not
+      // exist. Same scope branch as skeleton_review above.
       script_review: {
         gate: 'script',
-        content: 'The script and beat details are ready. Review every scene, beat, and dialogue block, request changes, or accept the script to generate Story Atom frame prompts.',
+        content: showsComicPageStrip(projectScopes)
+          ? 'The script and beat details are ready. Review every scene, beat, and dialogue block, request changes, or accept the script to lay the issue out into pages and panels.'
+          : 'The script and beat details are ready. Review every scene, beat, and dialogue block, request changes, or accept the script to generate Story Atom frame prompts.',
         actions: ['edit', 'accept'],
       },
       timeline_review: {
         gate: 'timeline',
-        content: 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',
+        content: showsComicPageStrip(projectScopes)
+          ? 'The page layout is ready. Review the pages and their panels, request changes, or accept it to draw the issue.'
+          : 'Generated frames are ready. Review the frame pass, request changes, or accept it to begin video generation.',
         actions: ['edit', 'accept'],
       },
       video_review: {
         gate: 'video',
-        content: 'Rendered film clips are ready. Review the Video tab, request changes, or accept the film to assemble final deliverables.',
+        content: showsComicPageStrip(projectScopes)
+          ? 'The drawn pages are ready. Review the Pages tab, request changes, or accept the issue to assemble final deliverables.'
+          : 'Rendered film clips are ready. Review the Video tab, request changes, or accept the film to assemble final deliverables.',
         actions: ['edit', 'accept'],
       },
     };

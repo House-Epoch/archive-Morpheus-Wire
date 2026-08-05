@@ -68,12 +68,31 @@ def _project(tmp_path: Path, scope: str) -> Path:
 
 
 def _facts_graph(scope: str, *, frames: int, stamped: bool) -> dict:
-    """The live shape: authored panels carrying no image stamp."""
+    """The live shape: authored panels carrying no image stamp.
+
+    A comic's phase-5 lane is graded on pages, not frames (see
+    tests/test_comic_phase5_gates_on_pages.py), so the panels are wired onto a
+    page here — authoring panels and leaving every page empty is the wedged
+    state, not the finished one.
+    """
     payload = json.loads(_graph(scope).model_dump_json())
     payload["frames"] = [
         {**frame, "image_artifact_id": f"frames/{frame['frame_id']}.png" if stamped else ""}
         for frame in payload["frames"][:frames]
     ]
+    payload["pages"] = [
+        {
+            "page_id": "page_001",
+            "scene_id": payload["scenes"][0]["scene_id"],
+            "number": 1,
+            "beat_ids": [payload["beats"][0]["beat_id"]],
+            "frame_ids": [frame["frame_id"] for frame in payload["frames"]],
+            "dialogue_map": [],
+            "render_status": "pending",
+            "media_artifact_id": "",
+            "onomatopoeia_cues": [],
+        }
+    ] if frames else []
     return payload
 
 
@@ -152,10 +171,10 @@ def test_authored_comic_panels_satisfy_the_frame_gate_without_images(tmp_path) -
 
 
 def test_a_comic_with_no_authored_panels_still_owes_phase_5(tmp_path) -> None:
-    # `bool(frames)` still gates the lane: an empty frame set means stage 4 has
-    # not lifted graph/frames.json onto the graph yet, which is exactly what
-    # keeps frame_generation queued. Relaxing that too would park the comic at
-    # the timeline gate with no panels and 409 the pages plan instead.
+    # The lane still gates: no panels means stage 4 has not lifted
+    # graph/frames.json onto the graph yet, which is exactly what keeps
+    # frame_generation queued. Relaxing that would park the comic at the
+    # timeline gate with nothing to draw and 409 the pages plan instead.
     project_dir = _project(tmp_path, "comic")
     facts = _graph_facts(_facts_graph("comic", frames=0, stamped=False), project_dir=project_dir)
     assert facts["frames_rendered"] is False
