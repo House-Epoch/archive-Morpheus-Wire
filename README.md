@@ -538,6 +538,27 @@ deepseek.deepseek-v4-flash.output
 tool.web_search
 ```
 
+### Where the prompt cache breaks
+
+`usage.json` says what a run cost. It does not say what the run *could* have cost, because
+the expensive part is invisible to a token count: providers bill on a matching prefix, so a
+block that never changes across forty calls is still paid forty times if one per-call line
+sits in front of it. `scripts/audit_prompt_cache.py` measures that boundary.
+
+```powershell
+python scripts/audit_prompt_cache.py                  # static — the stack every call re-sends
+python scripts/audit_prompt_cache.py sandboxes/<id>   # measured — a real run's prompt bundles
+```
+
+Static mode needs no run and no key: it builds the real system prompts from
+`agent_prompts/` and prices the shared stack. Sandbox mode reads the `prompt_bundle.*.md`
+artifacts a run already writes, reconstructs what went on the wire, and reports per phase
+the true common prefix, which `##` block first diverges, and how many **stable bytes sit
+behind that break** — the recoverable number. Chars-per-token is calibrated against the
+provider's own `prompt_tokens` when `usage.json` is present, rather than assumed.
+
+Findings and the ranked change list are in [`EFFICIENCY.md`](EFFICIENCY.md).
+
 ## CLI
 
 ```powershell
