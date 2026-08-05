@@ -835,6 +835,7 @@ class PipelineOrchestrator:
                     provider="xai",
                     role_prompt_file="cast_agent.md",
                     source_grid=self._source_excerpt_grid(c, story),
+                    source_is_call_scoped=True,
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
@@ -949,6 +950,7 @@ class PipelineOrchestrator:
                     provider="xai",
                     role_prompt_file="location_agent.md",
                     source_grid=self._source_excerpt_grid(loc, sub),
+                    source_is_call_scoped=True,
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
@@ -1098,6 +1100,7 @@ class PipelineOrchestrator:
                         provider="xai",
                         role_prompt_file="location_agent.md",
                         source_grid=self._source_excerpt_grid(loc),
+                        source_is_call_scoped=True,
                         source_label="ORIGINAL SOURCE EXCERPT GRID",
                         context_block=ctx,
                         freedom=freedom,
@@ -1140,6 +1143,7 @@ class PipelineOrchestrator:
                     provider="xai",
                     role_prompt_file="prop_agent.md",
                     source_grid=self._source_excerpt_grid(p),
+                    source_is_call_scoped=True,
                     source_label="ORIGINAL SOURCE EXCERPT GRID",
                     context_block=ctx,
                     freedom=freedom,
@@ -2197,6 +2201,7 @@ class PipelineOrchestrator:
                         provider="xai",
                         role_prompt_file="beat_agent.md",
                         source_grid=self._source_excerpt_grid(sc),
+                        source_is_call_scoped=True,
                         source_label="ORIGINAL SOURCE EXCERPT GRID",
                         context_block=ctx,
                         freedom=freedom,
@@ -2469,10 +2474,19 @@ class PipelineOrchestrator:
                     focal_length=None,
                     cast_ids=cast_ids or None,
                 )
-                ctx = (
+                # Split by how often each block changes, not by what it is about.
+                # Every event under one beat receives the same atmosphere and the
+                # same scene/beat ancestors — byte for byte — so those go in
+                # front, where a provider's prefix cache can reach them once and
+                # serve them to the rest of the beat. Everything keyed to the
+                # event follows. Same blocks, same bytes, regrouped: a frames
+                # call reads exactly what it read before.
+                stable_ctx = (
                     atmosphere_prompt_block(world=self._atmosphere(), scene=scene, beat=beat)
-                    + f"\n## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
-                    f"## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n\n"
+                    + f"\n## ANCESTORS\n{json.dumps({'scene': scene, 'beat': beat_parent, 'narratives': narratives}, ensure_ascii=False)}\n"
+                )
+                call_ctx = (
+                    f"## DIRECT TARGET\n{json.dumps(ev, ensure_ascii=False)}\n\n"
                     f"## PARTICIPATING ENTITIES\n{json.dumps(self._world_participants(world, cast_ids=cast_ids, location_ids=[x for x in location_ids if x], prop_ids=prop_ids, enrichments=enrichments), ensure_ascii=False)}\n\n"
                     f"## ADJACENT CONTINUITY\n{json.dumps({'previous_event': previous_event, 'next_event': next_event}, ensure_ascii=False)}\n\n"
                     f"## ASSIGNED SUBLOCATION / STAGE SPACE\n{json.dumps(stage_space, ensure_ascii=False)}\n\n"
@@ -2489,7 +2503,12 @@ class PipelineOrchestrator:
                         include_style=True,
                     )
                     + self._page_position_block(beat, ev)
-                    + f"## REQUIRED IDS\nparent_scene_id={sid}\nparent_beat_id={bid}\nevent_id={eid}\n"
+                    # `## REQUIRED IDS` used to name parent_scene_id,
+                    # parent_beat_id and event_id here. `normalize_frame` stamps
+                    # all three unconditionally from the job tuple, so the model
+                    # was reading ids it could not affect and writing them back
+                    # at output rates. The pipeline knows which event it asked
+                    # about; it does not need to be told.
                 )
                 source_excerpt = self._source_excerpt_grid(ev)
                 if source_excerpt.startswith("(no coordinate excerpt"):
@@ -2500,18 +2519,35 @@ class PipelineOrchestrator:
                         provider="deepseek",
                         role_prompt_file="frame_agent.md",
                         source_grid=source_excerpt,
+                        source_is_call_scoped=True,
                         source_label="ORIGINAL SOURCE EXCERPT GRID",
-                        context_block=ctx,
+                        context_block=stable_ctx,
+                        call_context=call_ctx,
                         freedom=freedom,
                         scope=scope,
                         max_tokens=self.TOK_FRAME,
                         policy=self.policy(),
                             phase_dir_rel=P.PHASE_DIRS["frames"],
-                        schema_example="frames_graph_example.json",
+                        # The *response* shape, not the graph shape. The graph
+                        # example demonstrates seventeen keys and the pipeline
+                        # then authors or overwrites eleven of them — atmosphere,
+                        # camera_facing_direction, edges, assigned_by_beat,
+                        # dialogue_block, description_edges, the ids, and the
+                        # entities_visible / props_visible mirrors. Measured, 61%
+                        # of that example was shape the model must not author,
+                        # and a model shown a shape returns it. On DeepSeek an
+                        # output token costs a hundred cached input tokens, so
+                        # demonstrating discarded fields is the most expensive
+                        # thing this prompt could do. `normalize_frame` prefers
+                        # `visible.{cast_age_state,prop_state}` and builds the
+                        # mirrors itself, so nothing downstream notices.
+                        schema_example="frames_response_example.json",
                         extra_role_prompt=(
-                            f"You MUST set event_id={eid}, parent_beat_id={bid}, parent_scene_id={sid}. "
-                            "visible uses cast_age_state + prop_state pointers "
-                            "(entities_visible cast-only; props_visible as prop_state). "
+                            "Author ONLY shot_description, camera and visible. The pipeline sets "
+                            "the ids, atmosphere, camera_facing_direction, assigned_by_beat, "
+                            "dialogue and description edges from the graph above — emitting them "
+                            "is discarded work. "
+                            "visible uses cast_age_state + prop_state pointers. "
                             + (
                                 "Do NOT author position — cast blocking is inherited from the beat "
                                 "staging placement supplied under BEAT STAGING. "
@@ -2521,15 +2557,15 @@ class PipelineOrchestrator:
                                 "position.facing one of northwest|north|northeast|southeast|south|southwest, "
                                 "and position.pose as a fallback. "
                             )
-                            + "Do NOT author atmosphere: time_of_day, weather, light and palette are "
-                            "resolved by the pipeline from the beat/scene/world cascade supplied above. "
-                            "Describe the supplied register in the shot prose; never contradict it. "
+                            + "Describe the supplied atmosphere in the shot prose; never contradict "
+                            "it, and never emit an atmosphere field. "
                             + "camera.facing_direction MUST be one of the six — the pipeline edges it "
                             "to camera_facing_direction selecting the assigned sub_location's matching "
                             "*_view field (description from location enrich). "
-                            "shot_description is DeepSeek plain-text previz prose (full multi-sentence). "
-                            "Do not invent dialogue; the pipeline maps dialogue/time_of_day/"
-                            "assigned_by_beat and resolves camera_facing_direction from location enrich."
+                            "shot_description is plain-text previz prose, full multi-sentence — it is "
+                            "the one field worth spending length on, because it is the only one no "
+                            "later pass can rebuild. "
+                            "Do not invent dialogue; the lines are already placed on the event."
                         ),
                     )
                 except Exception as e:
@@ -2593,10 +2629,48 @@ class PipelineOrchestrator:
                 self.project.write_json(f"{P.PHASE_DIRS['frames']}/by_event/{safe}.json", data)
                 return data
 
-        results = await asyncio.gather(
-            *[one_event(sid, bid, beat, ev, scene, previous_event, next_event) for sid, bid, beat, ev, scene, previous_event, next_event in jobs],
-            return_exceptions=True,
-        )
+        # Warm each prefix before fanning out behind it.
+        #
+        # A prompt cache is *written* by the first request that misses it, so N
+        # concurrent siblings all start before any of them has landed and all N
+        # miss. Firing every event at once therefore pays the full input rate on
+        # the entire first wave and repeats that per wave — a stampede, and the
+        # more parallel the phase, the worse it gets.
+        #
+        # There are two prefixes to warm, because the prompt has two stable
+        # tiers. The run-stable head — system stack, role prompt, schema example,
+        # and the source excerpt's leading blocks — is shared by every frame call
+        # in the piece. The beat-stable block (atmosphere + scene/beat ancestors)
+        # is shared only by the events of one beat. So the dispatch is three
+        # stages: one call, then one per remaining beat, then everything else.
+        # Jobs are already collected beat-major, so a beat's lead event is simply
+        # its first.
+        #
+        # Ordering is free here: `frames` is sorted by (scene, beat, event)
+        # immediately below, so nothing downstream can tell what order the calls
+        # returned in.
+        jobs_by_beat: dict[str, list[tuple]] = {}
+        for job in jobs:
+            jobs_by_beat.setdefault(str(job[1]), []).append(job)
+        leads = [group[0] for group in jobs_by_beat.values()]
+        followers = [job for group in jobs_by_beat.values() for job in group[1:]]
+
+        async def _wave(batch: list[tuple]) -> list[Any]:
+            if not batch:
+                return []
+            return await asyncio.gather(
+                *[one_event(*job) for job in batch], return_exceptions=True
+            )
+
+        results: list[Any] = []
+        if leads:
+            # One call alone, to write the head every other call will match.
+            try:
+                results.append(await one_event(*leads[0]))
+            except Exception as exc:  # a lead failing must not cancel the phase
+                results.append(exc)
+            results.extend(await _wave(leads[1:]))
+        results.extend(await _wave(followers))
         for r in results:
             if isinstance(r, dict):
                 frames.append(r)

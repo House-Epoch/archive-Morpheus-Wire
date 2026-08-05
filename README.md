@@ -559,6 +559,22 @@ provider's own `prompt_tokens` when `usage.json` is present, rather than assumed
 
 Findings and the ranked change list are in [`EFFICIENCY.md`](EFFICIENCY.md).
 
+**The prompt is ordered by how often each block changes**, most stable first, because that
+is what a provider bills on. The system message carries only run-stable text — shared
+stack, role prompt, schema example — and per-call instruction travels as a `CALL DIRECTIVE`
+block at the tail of the user message, declared binding in `context_contract.md`. A phase
+whose source grid is a coordinate slice rather than the whole grid sets
+`source_is_call_scoped=True`, so the slice moves behind the shared context instead of
+diverging on the user message's first line. Measured on eight frames-shaped calls, that
+took the cacheable prefix from 70% to 87% of the phase and cut stable-bytes-behind-the-break
+by two thirds.
+
+**A response shape is not a graph shape.** `schemas/frames_response_example.json` shows the
+four keys the frames agent authors; `frames_graph_example.json` remains the contract for
+`normalize_*` and the wiki. The graph example demonstrated seventeen keys of which the
+pipeline overwrites eleven — 61% of the example was shape the model must not author, paid
+for on input and returned at output rates on the one phase where output dominates.
+
 ## CLI
 
 ```powershell

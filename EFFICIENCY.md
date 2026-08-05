@@ -20,6 +20,34 @@ that break.
 
 ---
 
+## What changed, and what it did
+
+§1–§5 are **applied**. §6–§9 are still design. Measured on eight frames-shaped calls driven
+through the real `run_json` on both revisions — same blocks, same sizes, same fake provider:
+
+| | before | after |
+|---|---:|---:|
+| prompt sent | 397,384 chars | 379,832 chars |
+| cacheable prefix | 34,648 chars — **70%** of the phase | 41,167 chars — **87%** |
+| first divergence | `## Parent linkage (mandatory)` — inside the *system* message | `## excerpt_01` — the per-call slice, in the user message |
+| stable bytes behind the break | 106,288 (~26,571 tok) | **36,376 (~9,093 tok)** |
+
+Recoverable waste fell **66%**, and the break moved out of the system message and into the
+one block that genuinely cannot be shared. The "before" divergence landing inside
+`## Parent linkage (mandatory)` — the closing section of `frame_agent.md`, which is exactly
+where `extra_role_prompt` was spliced — is the diagnosis confirming itself.
+
+Reproduce with `python scripts/audit_prompt_cache.py sandboxes/<id>` before and after.
+
+> **The bench found something the reading missed.** With the ordering fixed, the frames
+> prompt *still* diverged on its first user line, because `source_grid` was emitted first
+> unconditionally — right for world/story/scenes/cut/pages, which read the whole grid, and
+> wrong for enrich/beats/frames, which resolve a coordinate slice per call. Those three are
+> most of the calls in a run. `source_is_call_scoped=True` moves the slice back behind the
+> shared context. It is in the table above, and it was not in the original analysis.
+
+---
+
 ## The shape of the bill
 
 Two rate cards, and they push in opposite directions.
@@ -43,7 +71,7 @@ Both are below.
 
 ---
 
-## 1. The cache boundary is in the wrong message — *measured*
+## 1. The cache boundary is in the wrong message — *measured · **fixed***
 
 `run_json` already reorders the **user** message for the prompt cache, and the comment
 explaining why is correct:
@@ -97,16 +125,32 @@ byte-identical. In the three phases that make the most calls — frames, beats, 
 they never are.
 
 **The fix is a reorder, not a redesign.** Per-call text belongs at the *end of the last
-message*, not the middle of the first:
+message*, not the middle of the first. As applied, the whole prompt is now ordered by how
+often each block changes:
 
-```python
-# system: shared stack → role prompt → schema example.  Nothing per-call.
-# user:   source grid → graph context → PER-CALL DIRECTIVE → output instruction.
+```
+system : shared stack → role prompt → schema example              run-stable
+user   : source grid, when whole                                  run-stable
+         GRAPH / AGENT CONTEXT                                    scene/beat-stable
+         source grid, when a per-call slice                       call-unique
+         THIS CALL                                                call-unique
+         CALL DIRECTIVE                                           call-unique
+         OUTPUT INSTRUCTION                                       run-stable, tiny
 ```
 
 Nothing about what the agent reads changes. The directive still binds, still names the
 ids, still carries `remark_feedback`. It simply stops standing in front of forty kilobytes
 of text that never varies.
+
+**Authority does not depend on which message carries it**, but it does depend on saying
+so. `context_contract.md` — which lives in the stable prefix, so it costs nothing to state
+— now declares `CALL DIRECTIVE` a binding slice label alongside `DIRECT TARGET` and
+`ANCESTORS`, and the output instruction repeats it. Moving text without that declaration
+would have traded input cost for instruction-following, which is not a trade worth making.
+
+*Applied in `AgentBase.run_json` / `agent_prompts/context_contract.md`. Locked by
+`tests/test_prompt_cache_order.py::PromptOrderTests` — six assertions, including that two
+calls of one role now produce a byte-identical system message.*
 
 > **One honest uncertainty.** xAI is sent `x-grok-conv-id`, and a conversation-scoped
 > cache may not be strict prefix matching. The audit script does not have to guess: the
@@ -116,7 +160,7 @@ of text that never varies.
 
 ---
 
-## 2. The fan-out is a cache stampede — *measured shape, projected saving*
+## 2. The fan-out is a cache stampede — *measured shape · **fixed***
 
 Frames and enrich issue their calls with `asyncio.gather` under a semaphore of
 `STORYATOM_MAX_CONCURRENCY` (default 4). A prefix cache is *written* by the first request
@@ -124,19 +168,28 @@ that misses it. Four concurrent siblings all start before any of them has return
 four miss, and the pattern repeats for every wave.
 
 With a 4-wide semaphore the ceiling on hit rate is roughly `1 − 4/N`; the first wave is
-pure loss. The repair is one line of sequencing:
+pure loss. The repair is sequencing, and there are **two** prefixes to warm because §3
+gives the prompt two stable tiers: the run-stable head every frame call shares, and the
+beat-stable block only a beat's own events share. So frames now dispatches in three stages:
 
 ```python
-first = await one_event(*jobs[0])          # warms the prefix
-rest  = await asyncio.gather(*[one_event(*j) for j in jobs[1:]])
+results.append(await one_event(*leads[0]))   # one call — warms the run-stable head
+results.extend(await _wave(leads[1:]))       # one per beat — warms each beat's block
+results.extend(await _wave(followers))       # everything else, now behind a warm prefix
 ```
 
-One miss, then N−1 hits, instead of a miss per wave. This is worth doing *only after* §1 —
-warming a prefix that nothing else can match is warming nothing.
+Jobs were already collected beat-major, so a beat's lead event is simply its first, and
+`frames.sort(...)` runs immediately after collection — dispatch order is invisible
+downstream. A lead that raises is caught and recorded rather than cancelling the phase.
+
+This was worth doing *only after* §1: warming a prefix that nothing else can match is
+warming nothing.
+
+*Applied in `PipelineOrchestrator.frames`.*
 
 ---
 
-## 3. Context is stratified but sent flat — *measured shape, projected saving*
+## 3. Context is stratified but sent flat — *measured shape · **fixed for frames***
 
 The frames context is assembled per event, and almost none of it is per-event. Classified
 by how often each block actually changes:
@@ -167,11 +220,34 @@ argument as §1, applied one level down.
 It also implies an ordering constraint on the *work*: events should be dispatched
 beat-major, so consecutive calls share the longest possible prefix. Scattering the fan-out
 across beats defeats a correctly ordered prompt just as thoroughly as a badly ordered
-prompt defeats a warm cache.
+prompt defeats a warm cache. Jobs were already collected beat-major; §2 now dispatches in
+that order rather than flattening it.
+
+**As applied**, `run_json` takes `call_context` beside `context_block`, and frames splits
+its eleven blocks across the two: the atmosphere block and `ANCESTORS` (the scene and beat
+JSON — the largest thing in the prompt) go in the stable half, and the direct target,
+participating entities, adjacent continuity, stage space, beat staging, references and page
+position go in the call half. Same blocks, same bytes, regrouped — a frames call reads
+exactly what it read before.
+
+Two things this does **not** yet do, both visible in the audit output and both left alone
+deliberately:
+
+- `PARTICIPATING ENTITIES` is stable across a beat whenever its events share an entity set,
+  which is common but not guaranteed — it keys off the event's cast/prop ids. The audit
+  flags it as *recoverable* when a run makes it so. Hoisting it requires computing the
+  beat's union, which changes what a call reads, so it is a content decision rather than a
+  reorder and is not being made silently.
+- `beats`, `enrich`, `cut` and `pages` still pass one undifferentiated `context_block`.
+  They get §1 and the `source_is_call_scoped` fix, not the split. Frames was done first
+  because it is one call per event and therefore where the multiplier lives.
+
+*Applied in `AgentBase.run_json` (`call_context`, `source_is_call_scoped`) and
+`PipelineOrchestrator.frames`.*
 
 ---
 
-## 4. The model is paid to write fields the pipeline overwrites — *measured*
+## 4. The model is paid to write fields the pipeline overwrites — *measured · **fixed for frames***
 
 This is the output-token finding, and on DeepSeek output is the bill.
 
@@ -213,6 +289,24 @@ the graph rather than from a model's recollection of the graph. A `schemas/*_res
 beside each `*_graph_example.json` is the whole change; the graph example stays as the
 contract for `normalize_*` and the wiki.
 
+**As applied**, `schemas/frames_response_example.json` carries four keys —
+`shot_description`, `camera`, `visible`, and a `_comment` naming what the pipeline owns —
+and is 2,615 chars against the graph example's 5,560, a **53% cut** to what every frame
+call is shown. The freed room went back into the one field that earns it: the example's
+`shot_description` is now a full multi-sentence previz paragraph over two characters and
+two props, because that is the only field in the response no later pass can rebuild. The
+`extra_role_prompt` stopped demanding the three ids (`normalize_frame` stamps them
+unconditionally) and stopped listing the `entities_visible` / `props_visible` mirrors
+(`normalize_frame` builds them from `visible`).
+
+The trade is only free if the graph comes out identical, so that is asserted rather than
+assumed: `test_normalize_frame_rebuilds_the_mirrors_the_response_drops` feeds the response
+example through `normalize_frame` and checks the ids, the minted frame id, and both
+mirrors come back populated.
+
+*Applied in `schemas/frames_response_example.json` + the frames call site. Locked by
+`tests/test_prompt_cache_order.py::FramesResponseShapeTests`.*
+
 Two things follow, and the second is the one that matters:
 
 - **Input** drops by ~2.6 KB per frame call (the demonstration nobody should copy).
@@ -229,7 +323,7 @@ the fact.
 
 ---
 
-## 5. The repair call throws away the warm prefix — *measured shape*
+## 5. The repair call throws away the warm prefix — *measured shape · **fixed***
 
 `_repair` builds a **new** system string:
 
@@ -244,6 +338,14 @@ tail costs nothing in clarity and inherits the phase's warm prefix. It also stop
 repair agent from being briefed without the contracts the original call was held to, which
 is its own quiet quality bug: a repair told only "fix the JSON" is free to fix it into a
 shape `normalize_*` rejects.
+
+**As applied**, `_repair` takes the phase's `system` verbatim and puts the error, the
+broken content and a `## REPAIR` instruction in the user message. It also receives the
+schema example's filename as a hint, so the re-ask names the shape it is repairing toward.
+
+*Applied in `AgentBase._repair`. Locked by
+`tests/test_prompt_cache_order.py::RepairPrefixTests` — a call that returns unparseable
+content must produce two requests with the same system message.*
 
 ---
 
@@ -379,17 +481,28 @@ sub-location. After it runs, the same manifest is a diff. Three consequences:
 Ranked by dollars per line of diff. The first three are contained, checkable, and do not
 touch a single authoring contract.
 
-| # | change | lever | risk |
+| # | change | lever | status |
 |---|---|---|---|
-| 1 | Move `extra_role_prompt` from mid-system to the user tail (§1) | input, every phase | none — same text, later |
-| 2 | Split response shape from graph shape for `frames` (§4) | **output**, the expensive side | low — `normalize_frame` already fills absent fields |
-| 3 | Same system message for `_repair` (§5) | input, on the calls that already failed | none |
-| 4 | Warm one call, then fan out; dispatch beat-major (§2, §3) | input, frames + enrich | low — ordering only |
-| 5 | Stratify the user message by scope of variance (§3) | input, frames + beats | low — reorder + a classifier |
-| 6 | Hash-keyed response store behind `--reuse` (§6) | re-runs and iteration | low, opt-in |
-| 7 | Fact projection at phase boundaries (§7) | input **and** precision | medium — new derived layer |
-| 8 | Derived indexes beyond dialogue (§8) | quality first, tokens second | medium, per channel |
-| 9 | Coverage manifests as pre-computed worklists (§9) | passes, and honesty | medium |
+| 1 | Move `extra_role_prompt` from mid-system to the user tail (§1) | input, every phase | **done** |
+| 2 | Route a per-call source slice behind the shared context (§1) | input, enrich + beats + frames | **done** |
+| 3 | Split response shape from graph shape for `frames` (§4) | **output**, the expensive side | **done** |
+| 4 | Same system message for `_repair` (§5) | input, on the calls that already failed | **done** |
+| 5 | Warm one call, then one per beat, then fan out (§2) | input, frames | **done** |
+| 6 | Stratify the frames user message by scope of variance (§3) | input, frames | **done** |
+| 7 | The same split for `beats`, `enrich`, `cut`, `pages` (§3) | input | open — same shape, five more call sites |
+| 8 | Response shapes for `cut`, `pages`, `scenes` (§4) | **output** | open — needs the same overwrite audit run per phase |
+| 9 | Hash-keyed response store behind `--reuse` (§6) | re-runs and iteration | open — low, opt-in |
+| 10 | Fact projection at phase boundaries (§7) | input **and** precision | open — medium, new derived layer |
+| 11 | Derived indexes beyond dialogue (§8) | quality first, tokens second | open — medium, per channel |
+| 12 | Coverage manifests as pre-computed worklists (§9) | passes, and honesty | open — medium |
 
-Run `python scripts/audit_prompt_cache.py sandboxes/<id>` before and after each of 1–5.
-The script exists so that none of the above has to be taken on argument.
+Run `python scripts/audit_prompt_cache.py sandboxes/<id>` before and after each one. The
+script exists so that none of the above has to be taken on argument — and it has already
+earned that once: item 2 is a finding the reading missed and the benchmark caught.
+
+**What has not been proven yet.** Every number above is a *prompt-shape* measurement:
+bytes, prefixes, and where a break falls. Whether a provider bills the way this assumes is
+a separate question, and one live run answers it — `usage.json` records `cache_hit_tokens`
+and `cache_source` per call. Until that run exists, §1–§3 and §5 are correct about the
+prompts and unverified about the invoice. §4 is the exception: fewer demonstrated fields
+means fewer generated fields, whatever any cache does.

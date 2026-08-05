@@ -246,7 +246,18 @@ def calibrate(root: Path) -> tuple[float, str]:
         chars += len(head) - i - len(SYSTEM_DELIM) - len(USER_DELIM)
         toks += by_slug[slug]
     if toks and chars:
-        return chars / toks, f"measured over {len(by_slug)} priced calls"
+        ratio = chars / toks
+        # A ratio outside this band is not a language, it is a broken pairing —
+        # a usage.json whose calls never matched their bundles, a stubbed token
+        # count, or a partially written run. Silently trusting it would scale
+        # every figure in the report by the size of the mistake, so the guess is
+        # used instead and the report says which it used.
+        if 1.5 <= ratio <= 12.0:
+            return ratio, f"measured over {len(by_slug)} priced calls"
+        return (
+            DEFAULT_CHARS_PER_TOKEN,
+            f"assumed (measured {ratio:,.1f} is out of range — check usage.json)",
+        )
     return DEFAULT_CHARS_PER_TOKEN, "assumed (no matched calls)"
 
 
