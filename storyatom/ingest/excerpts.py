@@ -488,6 +488,48 @@ def _looks_like_a_spoken_line(obj: dict[str, Any]) -> bool:
     )
 
 
+_SPEAKER_TAG = re.compile(r"^[A-ZÀ-Þ][A-ZÀ-Þ0-9 .'\-]{0,38}:\s*", re.MULTILINE)
+_QUOTED_SPAN = re.compile(r"[“\"]([^“”\"]{1,600})[”\"]")
+
+
+def spoken_text(resolved: str) -> tuple[str, int]:
+    """The words actually said inside a resolved source block, and how many voices it holds.
+
+    Why this is not just the resolved text
+    -------------------------------------
+    Excerpt coordinates are line-granular: `excerpt_line_bounds` reads `in[0]`
+    and `out[0]` only — the second element is the line's *indent*, not a column —
+    so a range always delivers whole source lines. A screenplay line carries its
+    speaker tag, and a range covering several lines carries the narration and the
+    other speakers between them. Measured on a live comic, one entry attributed
+    to a single character resolved to:
+
+        LYRA:  "This place is great!"
+        Lyra cried.
+        Kirya laughed.
+        KIRYA:  "You say that about anywhere with food and drums."
+
+    Written into `line` unchanged, that is a balloon containing a character name,
+    two stage directions and somebody else's dialogue.
+
+    So the spoken words are extracted rather than assumed. Quoted spans are the
+    reliable signal in this format; where there are none, the tag is stripped and
+    the remainder stands. The count of speaker tags is returned alongside,
+    because a block holding more than one is a range too coarse to attribute and
+    the caller should say so rather than silently keep the first voice.
+    """
+    if not resolved.strip():
+        return "", 0
+    voices = len(_SPEAKER_TAG.findall(resolved))
+    quoted = _QUOTED_SPAN.findall(resolved)
+    if quoted:
+        # The range starts on the line the agent pointed at, so the first span is
+        # the one it meant. Later spans belong to lines it swept up.
+        return quoted[0].strip(), voices
+    stripped = _SPEAKER_TAG.sub("", resolved).strip()
+    return " ".join(stripped.split()), voices
+
+
 def fill_dialogue_lines(obj: Any, grid: SourceGrid) -> int:
     """Resolve `line` from the excerpt wherever the agent gave coords and no text.
 
@@ -526,8 +568,15 @@ def fill_dialogue_lines(obj: Any, grid: SourceGrid) -> int:
                     # pass reports it as a line that never arrived.
                     resolved = ""
                 if resolved:
-                    obj["line"] = resolved
-                    filled += 1
+                    said, voices = spoken_text(resolved)
+                    if said:
+                        obj["line"] = said
+                        filled += 1
+                    if voices > 1:
+                        # Kept on the node rather than raised here, because this
+                        # function walks whole phase documents and has no remark
+                        # channel. The coverage pass reads it and reports.
+                        obj["excerpt_voices"] = voices
         for value in obj.values():
             filled += fill_dialogue_lines(value, grid)
     elif isinstance(obj, list):

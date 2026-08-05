@@ -29,8 +29,16 @@ no source to point at. Then the text is the record and there are no coordinates 
 If you have both — a source line you are quoting — send the coordinates. Sending both is not safer,
 it is the case where the two can disagree.
 
+**One excerpt covers one spoken line.** Ranges are resolved whole-line — the second number in
+`[line, indent]` is the line's indentation, not a column — so `{"in": [22, 0], "out": [25, 0]}`
+brings back everything on lines 22 to 25: both sides of an exchange, and the narration between them.
+Attributed to a single speaker that is a balloon containing someone else's dialogue. Point at the one
+line that holds the words this entry is for, and emit a separate entry for the next line of the
+exchange.
+
 A coordinate that resolves to nothing is reported as an error: the line carries no speech and is
-absent from the finished piece. Check the `in`/`out` you emit against the grid you were given.
+absent from the finished piece. A range holding more than one speaker is reported as an error too —
+only the line it starts on survives. Check the `in`/`out` you emit against the grid you were given.
 
 ---
 

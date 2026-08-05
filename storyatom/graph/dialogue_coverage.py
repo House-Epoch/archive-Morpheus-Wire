@@ -124,6 +124,27 @@ def line_key(line: Any) -> str | None:
     return f"{speaker}::{coords}" if coords else None
 
 
+def multi_voice_excerpts(obj: Any) -> int:
+    """Dialogue entries whose coordinate range swept up more than one speaker.
+
+    Excerpt ranges are whole-line, so a range covering an exchange delivers both
+    sides of it plus the narration between. `fill_dialogue_lines` keeps the first
+    quoted span — the line the range starts on, which is the one the agent
+    pointed at — and stamps the voice count so this can report the rest as lost
+    rather than let them disappear into a truncation nobody sees.
+    """
+    found = 0
+    if isinstance(obj, dict):
+        if obj.get("excerpt_voices"):
+            found += 1
+        for value in obj.values():
+            found += multi_voice_excerpts(value)
+    elif isinstance(obj, list):
+        for item in obj:
+            found += multi_voice_excerpts(item)
+    return found
+
+
 def unresolved_excerpts(obj: Any) -> int:
     """Lines pointing at source that carry no text — pointers that did not land.
 
@@ -375,6 +396,8 @@ def coverage_report(
         ],
         "orphaned_above_container": sum(orphaned.values()),
         "unresolved_excerpts": unresolved_excerpts(pages if pages is not None else by_scene),
+        "multi_voice_excerpts": multi_voice_excerpts(scenes)
+        + multi_voice_excerpts(pages if pages is not None else by_scene),
         "supplied_is_binding": supplied_is_binding,
     }
 
@@ -442,6 +465,22 @@ def coverage_flags(report: dict[str, Any]) -> list[dict[str, Any]]:
                     "severity": "warning",
                 }
             )
+
+    coarse = report.get("multi_voice_excerpts") or 0
+    if coarse:
+        flags.append(
+            {
+                "code": "dialogue_excerpt_covers_several_speakers",
+                "path": "dialogue",
+                "message": (
+                    f"{coarse} dialogue excerpt(s) cover a range holding more than one speaker. "
+                    "Ranges are whole-line, so an exchange comes back with its narration and both "
+                    "voices in it; only the line the range starts on is kept and the rest are lost. "
+                    "Point at one spoken line per excerpt"
+                ),
+                "severity": "error",
+            }
+        )
 
     unresolved = report.get("unresolved_excerpts") or 0
     if unresolved:

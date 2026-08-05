@@ -23,7 +23,7 @@ from storyatom.graph.dialogue_coverage import (
     line_key,
     unresolved_excerpts,
 )
-from storyatom.ingest.excerpts import fill_dialogue_lines
+from storyatom.ingest.excerpts import fill_dialogue_lines, spoken_text
 from storyatom.ingest.grid import SourceGrid
 
 SOURCE = """The fog had come in early.
@@ -85,6 +85,86 @@ class FillFromCoordinatesTests(unittest.TestCase):
             ]
         }
         self.assertEqual(fill_dialogue_lines(doc, _grid()), 2)
+
+
+class DeliveryAccuracyTests(unittest.TestCase):
+    """What a coordinate delivers must be the words said, not the source block.
+
+    Ranges resolve whole-line — `excerpt_line_bounds` reads `in[0]`/`out[0]` and
+    the second element is the line's indent, not a column. So a screenplay line
+    arrives with its speaker tag, and a multi-line range arrives with the
+    narration and the other speakers inside it. Measured on a live comic, one
+    entry attributed to a single character resolved to four source lines
+    carrying two voices and two stage directions; written into `line` unchanged
+    that is a balloon with somebody else's dialogue in it. 7 of that issue's 15
+    dialogue excerpts were that shape.
+    """
+
+    def test_a_speaker_tag_is_not_part_of_what_was_said(self):
+        said, voices = spoken_text('KIRYA:  “I told you the High Forest throws the best parties!”')
+        self.assertEqual(said, "I told you the High Forest throws the best parties!")
+        self.assertEqual(voices, 1)
+
+    def test_a_range_over_an_exchange_keeps_the_line_it_starts_on(self):
+        block = (
+            'LYRA:  “This place is great!”\n'
+            "Lyra cried.\n"
+            "Kirya laughed.\n"
+            'KIRYA:  “You say that about anywhere with food and drums.”'
+        )
+        said, voices = spoken_text(block)
+        self.assertEqual(said, "This place is great!")
+        self.assertEqual(voices, 2, "both voices counted so the loss can be reported")
+
+    def test_narration_around_a_quote_is_dropped(self):
+        said, _ = spoken_text('Bok caught her wrist. “Don\'t go,” he said.')
+        self.assertEqual(said, "Don't go,")
+
+    def test_an_unquoted_line_still_yields_its_text(self):
+        said, _ = spoken_text("LYRON: Lyra.")
+        self.assertEqual(said, "Lyra.")
+
+    def test_empty_stays_empty(self):
+        self.assertEqual(spoken_text("   "), ("", 0))
+
+    def test_the_filled_line_carries_the_voice_count_when_coarse(self):
+        block = [
+            {
+                "speaker_id": "cast_1",
+                "excerpt": {"in": [1, 0], "out": [4, 0]},
+            }
+        ]
+        grid = SourceGrid()
+        grid.add_text(
+            "s.txt",
+            'LYRA:  “This place is great!”\nLyra cried.\nKirya laughed.\nKIRYA:  “You say that.”\n',
+        )
+        fill_dialogue_lines(block, grid)
+        self.assertEqual(block[0]["line"], "This place is great!")
+        self.assertEqual(block[0]["excerpt_voices"], 2)
+
+    def test_a_coarse_range_is_reported_as_an_error(self):
+        report = coverage_report(
+            scenes=[{"dialogue": [{"speaker_id": "cast_1", "line": "A.", "excerpt_voices": 3}]}],
+            by_scene={},
+            frames=[],
+        )
+        flag = next(
+            f
+            for f in coverage_flags(report)
+            if f["code"] == "dialogue_excerpt_covers_several_speakers"
+        )
+        self.assertEqual(flag["severity"], "error")
+
+    def test_a_clean_single_line_range_raises_nothing(self):
+        report = coverage_report(
+            scenes=[{"dialogue": [{"speaker_id": "cast_1", "line": "A."}]}],
+            by_scene={"s": {"beats": [{"id": "b", "events": [{"id": "e", "dialogue_block": [{"speaker_id": "cast_1", "line": "A."}]}]}]}},
+            frames=[{"dialogue_block": [{"speaker_id": "cast_1", "line": "A."}]}],
+        )
+        self.assertEqual(
+            [f for f in coverage_flags(report) if "excerpt" in f["code"]], []
+        )
 
 
 class SceneAttributionShapeTests(unittest.TestCase):
