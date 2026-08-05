@@ -4023,7 +4023,23 @@ class EnsembleMediaRuntime:
             prompt += (
                 "\nDialogue as lettered balloons, in reading order: "
                 + "; ".join(lines)
-                + "."
+                # Only when the last balloon does not already end a sentence.
+                # An unconditional period gave "...what is behind it.." — and a
+                # stray double stop inside quoted speech is exactly the kind of
+                # thing that gets lettered.
+                + ("" if lines[-1].rstrip().endswith((".", "!", "?", "…", '"')) else ".")
+                # Each line is given as `Panel N — SPEAKER: words` because the
+                # renderer has to know which panel and which mouth. Models
+                # letter that string literally, so balloons came back reading
+                # "MARCO: The pier lights failed" — the attribution drawn inside
+                # the balloon as though the character says their own name. Say
+                # plainly that the label is addressed to the artist and only the
+                # words are lettered.
+                + " The panel number and the speaker name before each colon are "
+                "directions telling you where the balloon goes and whose mouth "
+                "it points at — they are not part of what is said. Letter only "
+                "the words after the colon. Never write a character's name "
+                "inside a balloon or caption, and never begin a line with it."
             )
         if page.onomatopoeia_cues:
             prompt += (

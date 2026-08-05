@@ -136,6 +136,42 @@ def test_a_line_reaching_the_page_from_two_sources_is_lettered_once() -> None:
     assert sum(1 for line in lines if LINES[0].text in line) == 1
 
 
+def test_the_page_prompt_says_the_speaker_label_is_not_lettered() -> None:
+    """The attribution is addressed to the artist, not to the balloon.
+
+    Lines reach the prompt as ``Panel N — SPEAKER: words`` because the renderer
+    has to know which panel and whose mouth. Models letter that literally, so
+    balloons came back reading "MARCO: The pier lights failed" — the character
+    saying their own name.
+    """
+    graph = _graph(
+        page_map=[{"panel": 1, "speaker": "cast_1", "line": LINES[0].text, "style": "balloon"}]
+    )
+    runtime = _runtime()
+    runtime._style = lambda: ("comic", "comic book art. ")
+
+    prompt = runtime._page_prompt(graph, graph.pages[0], 2)
+
+    assert "Letter only the words after the colon." in prompt
+    assert "Never write a character's name inside a balloon or caption" in prompt
+    # The instruction has to sit with the dialogue it governs, not trail the
+    # page's layout directions where it reads as a note about annotations.
+    assert prompt.index("Letter only the words") > prompt.index(LINES[0].text)
+
+
+def test_the_page_prompt_carries_no_such_rule_when_nothing_is_spoken() -> None:
+    """A silent page has no labels to mistake for speech."""
+    graph = _graph()
+    graph.pages[0].beat_ids = []
+    graph.frames = []
+    runtime = _runtime()
+    runtime._style = lambda: ("comic", "comic book art. ")
+
+    prompt = runtime._page_prompt(graph, graph.pages[0], 2)
+
+    assert "Letter only the words after the colon." not in prompt
+
+
 # --- a film/short-film frame still gets none ------------------------------
 
 
