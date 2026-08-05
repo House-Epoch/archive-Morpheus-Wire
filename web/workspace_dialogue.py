@@ -77,8 +77,25 @@ def dedupe_dialogue_records(records: list[dict[str, Any]] | None) -> list[dict[s
 
 
 def _graph_data(project_dir: Path) -> dict[str, Any]:
-    graph_path = project_dir / "graph" / "narrative_graph.json"
-    return load_json(graph_path, {})
+    """The graph this module reads dialogue out of, v5 included.
+
+    This used to load `graph/narrative_graph.json` and nothing else — a file a
+    graph-v5 project never writes. So `graph` was `{}` for every v5 project:
+    no dialogue registry, no frames, and `_graph_dialogue_lines` returned an
+    empty list before it could look at anything. That is the whole reason the
+    workspace reported zero dialogue blocks on every v5 project of every scope
+    while the graph held the lines (live 2026-08-05).
+
+    `load_workspace_graph_data` is the loader the rest of the workspace already
+    uses: it reads the legacy file when there is one and projects graph-v5 into
+    the same registry shape on top, so both lineages arrive here identical.
+    The name was previously a module-local shadow of it — workspace_snapshot
+    imports the real one under this exact alias, which is why the difference
+    was invisible from either side.
+    """
+    from web.workspace_graph_data import load_workspace_graph_data
+
+    return load_workspace_graph_data(project_dir)
 
 
 def _frame_dialogue_records_from_graph(frame: dict[str, Any], graph: dict[str, Any]) -> list[dict[str, str]]:
