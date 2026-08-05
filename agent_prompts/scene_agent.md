@@ -93,6 +93,13 @@ phase, and none of them can go back and find it.
 
 - **Capture every spoken line in the source range**, each edged to its speaker's `cast_age_state`.
   Miss one and it is gone from the finished piece.
+- **A `dg` excerpt covers the spoken words and nothing else.** Not the attribution tag, not the
+  action around it. `Bok asked.` · `Bok caught her wrist.` · `Bok said from behind her.` are
+  narration; edged as dialogue they become balloons of stage direction on the page. Where the source
+  writes `Bok caught her wrist. “Don't go,” he said.`, the dialogue is `Don't go,` — the rest is
+  description and belongs in `ds`, not `dg`.
+- **One line, one excerpt.** Do not emit two overlapping ranges over the same speech; the second is
+  counted as a line that was never placed.
 - **Give coordinates, not text.** A source line is `{"speaker_id": ..., "excerpt": {"in": [...],
   "out": [...]}}` with no `line` field — the pipeline resolves the words. Write `line` out in full
   only for dialogue you author yourself under creative freedom, where there is nothing to point at.

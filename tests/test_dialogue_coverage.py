@@ -28,6 +28,7 @@ from storyatom.graph.dialogue_coverage import (
     coverage_flags,
     coverage_report,
     line_key,
+    normalize_line_text,
     panel_lines,
     scene_lines,
     unplaced_from_scene,
@@ -360,6 +361,51 @@ class RoutingTests(unittest.TestCase):
                 any((e.get("dialogue_block") or []) for e in beat.get("events") or []),
                 "and it must still demonstrate a line on the event that speaks it",
             )
+
+
+class SpanNormalisationTests(unittest.TestCase):
+    """Two phases pointing at one line may resolve different text.
+
+    Measured on a live short film: the scene phase edges the whole source line
+    and picks up the speaker tag — `KIRYA:  "I told you..."` — while the beat
+    phase points at the speech alone. Both correct, both the same line, and
+    compared literally they were two: 28% of a correctly-routed piece read as
+    lost. Normalising the presentation lifted the match from 72% to 87% on that
+    run, and the shortfall from 108 keys to 52.
+    """
+
+    def test_a_speaker_tag_does_not_make_two_lines_out_of_one(self):
+        self.assertEqual(
+            line_key({"speaker_id": "cast_1", "line": 'KIRYA:  “I told you.”'}),
+            line_key({"speaker_id": "cast_1", "line": "I told you."}),
+        )
+
+    def test_a_multi_word_tag_is_handled(self):
+        self.assertEqual(
+            normalize_line_text('ELDERLY DANCER:  “After you learn the first one!”'),
+            "after you learn the first one!",
+        )
+
+    def test_prose_is_never_mistaken_for_a_tag(self):
+        """A sentence with a lowercase letter early is not a speaker tag."""
+        self.assertEqual(
+            normalize_line_text("She said: it was over."), "she said: it was over."
+        )
+
+    def test_normalisation_is_not_a_fuzzy_match(self):
+        """Nothing inside the speech is touched, so a reword is still a reword."""
+        self.assertNotEqual(
+            line_key({"speaker_id": "cast_1", "line": "It is pulling under the third piling."}),
+            line_key({"speaker_id": "cast_1", "line": "It's pulling."}),
+        )
+
+    def test_a_line_that_is_only_a_speaker_tag_falls_back_to_coordinates(self):
+        """Stripping to nothing must not silently uncount the line."""
+        key = line_key(
+            {"speaker_id": "cast_1", "line": "KIRYA:", "excerpt": {"in": [3, 0], "out": [3, 9]}}
+        )
+        self.assertIsNotNone(key)
+        self.assertIn("@", key)
 
 
 class CoverageArithmeticTests(unittest.TestCase):

@@ -45,6 +45,35 @@ from typing import Any
 
 _WS = re.compile(r"\s+")
 
+# A screenplay speaker tag at the head of a resolved line: `KIRYA:`, `ELDERLY
+# DANCER:`, `LYRON THE ELDER:`. Anchored, all-caps-ish and colon-terminated, so
+# ordinary prose cannot match it — a sentence with a lowercase letter in the
+# first forty characters is not a tag.
+_SPEAKER_TAG = re.compile(r"^[A-ZÀ-Þ][A-ZÀ-Þ0-9 .'\-]{0,38}:\s*")
+
+# Curly and straight quotes, either side of a line.
+_QUOTES = "“”‘’\"'"
+
+
+def normalize_line_text(raw: str) -> str:
+    """The spoken words, stripped of how the source happened to present them.
+
+    Two phases can point at the same line and resolve different text, because
+    they choose different spans over it. Measured on a live short film: the
+    scene phase edges the whole source line and picks up the speaker tag —
+    `KIRYA:  “I told you…”` — while the beat phase points at the speech alone,
+    `I told you…`. Both are correct and both are the same line, but compared
+    literally they are two, so 28% of a correctly-routed piece read as lost.
+
+    Stripping the tag and the surrounding quotes makes the comparison about what
+    was said rather than about where each phase drew its brackets. It is not a
+    fuzzy match — nothing inside the speech is touched, so a reworded line is
+    still a different line and still reported.
+    """
+    text = _SPEAKER_TAG.sub("", raw.strip())
+    text = text.strip().strip(_QUOTES)
+    return _WS.sub(" ", text).strip().strip(_QUOTES).strip().lower()
+
 
 def _excerpt_coords(line: dict[str, Any]) -> str | None:
     """`in`/`out` coordinates as a key fragment, when the line points at source."""
@@ -88,7 +117,9 @@ def line_key(line: Any) -> str | None:
     ).strip().lower()
     text = line.get("line")
     if isinstance(text, str) and text.strip():
-        return f"{speaker}::{_WS.sub(' ', text.strip()).lower()}"
+        spoken = normalize_line_text(text)
+        if spoken:
+            return f"{speaker}::{spoken}"
     coords = _excerpt_coords(line)
     return f"{speaker}::{coords}" if coords else None
 
