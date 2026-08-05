@@ -284,6 +284,28 @@ def create_concept_router(deps: ConceptRouteDependencies) -> APIRouter:
                     level=logging.WARNING,
                     project_id=project_dir.name,
                 )
+            # `user_projects.concept` persists onboarding_config, and it was
+            # written exactly once -- at project creation, where the Studio
+            # deliberately sends no scope because the onboarding wizard's scope
+            # step is the authority. Every scope the wizard then wrote landed on
+            # disk only, so the durable row kept saying "film" for the life of
+            # the project: the dashboard listed a comic with film status copy,
+            # any summary served off the row (cold pod, unhydrated replica) gave
+            # the workspace the film tab strip and the video timeline, and
+            # re-entering the wizard pre-selected Film -- re-submitting from
+            # there overwrote the user's comic selection on disk.
+            update_row = getattr(persistence, "update_user_project_listing_fields", None)
+            if callable(update_row):
+                try:
+                    await update_row(project_dir.name, {"concept": onboarding})
+                except Exception as exc:  # noqa: BLE001 - row mirror is advisory
+                    deps.log_exception(
+                        "SupabasePersistence",
+                        "concept_user_project_row_update_failed",
+                        exc,
+                        level=logging.WARNING,
+                        project_id=project_dir.name,
+                    )
 
         try:
             await deps.ensure_pipeline_catchup(project_id)

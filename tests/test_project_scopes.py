@@ -59,6 +59,24 @@ def test_active_project_scopes_leads_with_graph_primary() -> None:
     assert active_project_scopes(config, "film") == ("film", "comic")
 
 
+def test_active_project_scopes_keeps_the_selection_when_the_graph_has_no_scope() -> None:
+    # The graph scalar is missing whenever the checkpoint has not been stamped
+    # (pre-phase-0) or this pod's replica has not hydrated it. Defaulting that
+    # to film used to prepend a scope the user never chose, so a comic ran as
+    # ("film", "comic") -- clip render, video export and frame images all
+    # scheduled for a project whose deliverable is a printed page.
+    config = {"projectScope": "comic", "projectScopes": ["comic"]}
+    assert active_project_scopes(config, "") == ("comic",)
+
+
+def test_active_project_scopes_selection_wins_over_a_stale_graph_scalar() -> None:
+    # Scope changed after the graph was stamped: the graph carries the old
+    # value until phase 0 re-runs, and it is a copy of this same selection, so
+    # it can never be the better answer.
+    config = {"projectScope": "comic", "projectScopes": ["comic"]}
+    assert active_project_scopes(config, "film") == ("comic",)
+
+
 def test_active_project_scopes_legacy_config_stays_single_scope() -> None:
     # A legacy config (no projectScopes list) must stay single-scope on the
     # graph's scalar even when its projectScope disagrees with a graph edited

@@ -146,6 +146,7 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
     setCreativityLevel,
     setCreativeConcept,
     updateProjectStatus,
+    updateProjectScopes,
     setWorkers,
   } = useMorpheusStore();
 
@@ -403,6 +404,13 @@ export function OnboardingWizard({ viewerRole: _viewerRole }: { viewerRole?: str
           visualReferences,
         });
         setCreativeConcept(savedConcept);
+        // The scope is now the project's, so the shell must stop rendering the
+        // one it was opened with. currentProject came from a summary fetched
+        // before this choice existed (and a row-served summary carries whatever
+        // creation defaulted to), so without this the workspace opened a comic
+        // with the film tab strip, the video timeline and film gate copy until
+        // some later snapshot corrected it.
+        updateProjectScopes(currentProject.id, projectScopes);
 
         const job = await API.skeleton.generate(currentProject.id);
         // Seed the row the backend just created — queued at 0 until the worker
