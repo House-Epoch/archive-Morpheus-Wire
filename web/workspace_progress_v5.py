@@ -148,23 +148,25 @@ def _renders_frame_images(
     render unit is the page, composed from the panel prose rather than from
     separately rendered panels.
 
-    Same shape as :func:`ensemble_renders_video` / :func:`ensemble_renders_comic`,
-    with a short-circuit on the graph's scalar primary scope first: this runs on
-    every status poll, and only a comic-primary project reaches the config read.
+    Same shape as :func:`ensemble_renders_video` / :func:`ensemble_renders_comic`
+    -- and, like them, it answers from the resolved scope set rather than from
+    the graph alone.
 
-    The short-circuit requires a scope the graph actually carries. An absent
-    one is not evidence of film -- a graph that has not been stamped (or a
-    replica that has not hydrated it) says nothing about the scope, and
-    defaulting it to film here answered "yes, render frames" for a comic
-    without ever reading the selection that says otherwise.
+    This used to short-circuit on the graph's scalar primary scope, returning
+    True the moment it read a frame-rendering one so that "only a comic-primary
+    project reaches the config read". That shortcut was sound only while the
+    graph scalar led the scope resolution. It no longer does
+    (:func:`active_project_scopes`), and the scalar is stale by construction
+    between a scope change and the phase-0 re-stamp that copies it -- so a
+    comic whose graph still said ``film`` was answered "yes, render frames"
+    without the selection ever being read. The config read is one small JSON
+    load on a path that already performs it (``_clip_selection_beat_ids``).
     """
     from pipeline.ensemble.media_plan import FRAME_RENDER_SCOPES
     from pipeline.project_runtime_config import active_project_scopes, read_onboarding_config
 
     project = graph.get("project") if isinstance(graph.get("project"), dict) else {}
     primary = str(project.get("scope") or "").strip().lower()
-    if primary and primary in FRAME_RENDER_SCOPES:
-        return True
     config = read_onboarding_config(Path(project_dir)) if project_dir is not None else {}
     return bool(FRAME_RENDER_SCOPES & set(active_project_scopes(config, primary)))
 

@@ -170,6 +170,34 @@ def test_authored_comic_panels_satisfy_the_frame_gate_without_images(tmp_path) -
     assert facts["frames_rendered"] is True
 
 
+def test_a_comic_selection_beats_a_graph_still_stamped_film(tmp_path) -> None:
+    """The gate fact follows the selection, not a scope the graph has outgrown.
+
+    The graph's scalar is a copy of ``projectScopes[0]`` taken at phase 0, so
+    between a scope change and the re-stamp that copies it, it says film for a
+    comic. Reading it first answered the frame-shaped question -- "does every
+    frame carry an image_artifact_id?" -- which a comic can never satisfy: the
+    frame_generation job fails its own gate contract, ensemble_next_operation
+    re-queues it forever, and the ladder never reaches the timeline gate. Same
+    wedge as `Interknotted ep 1` above, reached by a stale scalar instead of an
+    unconditional frame lane.
+    """
+    project_dir = _project(tmp_path, "comic")
+    stale = json.loads(
+        (project_dir / "graph" / "narrative_graph.v5.json").read_text(encoding="utf-8")
+    )
+    stale["project"]["scope"] = "film"
+    (project_dir / "graph" / "narrative_graph.v5.json").write_text(
+        json.dumps(stale), encoding="utf-8"
+    )
+    graph = _facts_graph("comic", frames=6, stamped=False)
+    graph["project"]["scope"] = "film"
+
+    facts = _graph_facts(graph, project_dir=project_dir)
+
+    assert facts["frames_rendered"] is True
+
+
 def test_a_comic_with_no_authored_panels_still_owes_phase_5(tmp_path) -> None:
     # The lane still gates: no panels means stage 4 has not lifted
     # graph/frames.json onto the graph yet, which is exactly what keeps
