@@ -21,6 +21,11 @@ SOURCE_GRID_JSON = "source/source_grid.json"
 SOURCE_GRID_TXT = "source/source_grid.txt"
 SOURCE_ASSETS = "source/assets"
 SOURCE_EXCERPTS = "source/excerpts.json"
+# Every spoken line the source holds, located mechanically: coordinates, speaker
+# and words. Written once and read by each phase that has to route dialogue
+# downward, so the list a phase is working against is inspectable after the run
+# rather than only existing inside a prompt nobody kept.
+SOURCE_DIALOGUE_INDEX = "source/dialogue_index.json"
 
 GRAPH_WORLD = "graph/world.json"
 GRAPH_STORY = "graph/story.json"

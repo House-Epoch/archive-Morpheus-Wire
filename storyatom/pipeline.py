@@ -269,16 +269,73 @@ class PipelineOrchestrator:
         return out[0] if len(out) == 1 else out
 
     def _dialogue_candidates(self) -> list[dict[str, Any]]:
-        """Every spoken line the source holds, located mechanically. Cached per run."""
+        """Every spoken line the source holds, located mechanically.
+
+        Computed once per run and written to `source/dialogue_index.json`, so the
+        list every phase is routing against survives the run. A prompt block
+        alone would mean the only record of what the pipeline believed the source
+        said lived inside a call nobody kept.
+
+        Read back from that file when it exists, so a resumed run routes against
+        the same list the earlier phases did rather than a freshly derived one.
+        """
         from storyatom.ingest.excerpts import dialogue_candidates
 
         cached = getattr(self, "_dialogue_index_cache", None)
         if cached is not None:
             return cached
-        grid = getattr(self, "source_grid", None)
-        found = dialogue_candidates(grid) if grid is not None else []
+
+        if self.project.exists(P.SOURCE_DIALOGUE_INDEX):
+            found = self.project.read_json(P.SOURCE_DIALOGUE_INDEX).get("lines") or []
+        else:
+            grid = getattr(self, "source_grid", None)
+            found = dialogue_candidates(grid) if grid is not None else []
+            if found:
+                self.project.write_json(
+                    P.SOURCE_DIALOGUE_INDEX,
+                    {"count": len(found), "lines": found},
+                )
         self._dialogue_index_cache = found
         return found
+
+    @staticmethod
+    def _dialogue_to_place(container: dict[str, Any], *, unit: str) -> str:
+        """The lines this container already owns, restated as a placement list.
+
+        The container carries them anyway — a scene's `dialogue` array reaches the
+        beat phase inside DIRECT TARGET, and a sequence's reaches the page phase.
+        What that does not do is say how many there are or that all of them have
+        to land, so they read as context rather than as work. Restating them as a
+        numbered list with a count turns the handoff into something the agent can
+        check itself against, which is the whole reason the index exists one level
+        up.
+        """
+        lines = container.get("dialogue") or container.get("dialogue_block") or []
+        rows: list[str] = []
+        for entry in lines:
+            if not isinstance(entry, dict):
+                continue
+            said = (entry.get("line") or "").strip()
+            cas = entry.get("cast_age_state")
+            speaker = entry.get("speaker_id") or (
+                cas.get("cast_id") if isinstance(cas, dict) else None
+            )
+            excerpt = entry.get("excerpt") if isinstance(entry.get("excerpt"), dict) else {}
+            at = excerpt.get("in")
+            if not said and not at:
+                continue
+            rows.append(
+                "%s | %s | %s" % (at or "-", speaker or "-", said[:160] or "(points at source)")
+            )
+        if not rows:
+            return ""
+        return (
+            f"\n## DIALOGUE TO PLACE ({len(rows)} line(s))\n"
+            f"Every one of these belongs on exactly one {unit}. They are already yours — the source "
+            "supplied them and this container was given them. Point at each with its coordinates and "
+            f"the words are filled in for you; a line you leave off every {unit} is absent from the "
+            "finished piece.\n" + "\n".join(rows) + "\n"
+        )
 
     def _dialogue_index_block(self) -> str:
         """The index as a prompt block, or nothing when the source has no speech."""
@@ -1765,6 +1822,18 @@ class PipelineOrchestrator:
                 ensure_ascii=False,
             )[:90_000]
             + self._authored_structure_directive(scenes, policy.scope.key)
+            # A comic runs no beat phase, so the page call is the only hop the
+            # sequences' dialogue gets. Listed per sequence rather than as one
+            # pile, because a line has to reach the panel of the sequence it
+            # belongs to and a flat list loses that.
+            + "".join(
+                (
+                    f"\n### {s.get('id')} — {s.get('title') or ''}"
+                    + self._dialogue_to_place(s, unit="panel")
+                )
+                for s in scenes
+                if (s.get("dialogue") or s.get("dialogue_block"))
+            )
             + self._cast_pointer_block(entities)
             + "\n## SUB_LOCATION GEOGRAPHY (place panels against fixtures these views describe)\n"
             + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
@@ -2090,6 +2159,10 @@ class PipelineOrchestrator:
                         # is that they bind — and a field the agent is left to
                         # weigh is a field it re-segments around.
                         + self._authored_structure_directive([sc], policy.scope.key)
+                        # The same argument for the scene's dialogue: present in
+                        # DIRECT TARGET, but as one field among many rather than
+                        # as a list that has to be exhausted.
+                        + self._dialogue_to_place(sc, unit="event")
                     )
                     data = await self.agents.run_json(
                         role=f"BEAT:{sid}:p{pass_i}",

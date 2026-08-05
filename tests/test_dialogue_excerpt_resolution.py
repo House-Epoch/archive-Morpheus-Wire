@@ -148,6 +148,61 @@ class DialogueIndexTests(unittest.TestCase):
         self.assertIn("exactly one scene", block)
 
 
+class HandoffTests(unittest.TestCase):
+    """Each hop is handed the lines it owns, as a list that has to be exhausted.
+
+    The container carried them anyway — a scene's `dialogue` reaches the beat
+    phase inside DIRECT TARGET. What that does not say is how many there are or
+    that all of them must land, so they read as context rather than as work.
+    """
+
+    def _block(self, container, unit="event"):
+        from storyatom.pipeline import PipelineOrchestrator
+
+        return PipelineOrchestrator._dialogue_to_place(container, unit=unit)
+
+    def test_it_counts_the_lines_and_names_the_unit(self):
+        block = self._block(
+            {
+                "dialogue": [
+                    {"speaker_id": "cast_1", "line": "One.", "excerpt": {"in": [3, 0]}},
+                    {"speaker_id": "cast_2", "line": "Two.", "excerpt": {"in": [4, 0]}},
+                ]
+            },
+            unit="panel",
+        )
+        self.assertIn("2 line(s)", block)
+        self.assertIn("exactly one panel", block)
+        self.assertIn("One.", block)
+        self.assertIn("[3, 0]", block)
+
+    def test_the_scene_pointer_shape_is_understood(self):
+        """The scene phase attributes with `cast_age_state`, not `speaker_id`."""
+        block = self._block(
+            {
+                "dialogue": [
+                    {
+                        "cast_age_state": {"cast_id": "cast_kirya"},
+                        "line": "I told you.",
+                        "excerpt": {"in": [13, 0]},
+                    }
+                ]
+            }
+        )
+        self.assertIn("cast_kirya", block)
+
+    def test_a_line_still_unresolved_is_listed_rather_than_hidden(self):
+        block = self._block(
+            {"dialogue": [{"speaker_id": "cast_1", "excerpt": {"in": [9, 0]}}]}
+        )
+        self.assertIn("[9, 0]", block)
+        self.assertIn("points at source", block)
+
+    def test_a_silent_container_produces_nothing(self):
+        self.assertEqual(self._block({}), "")
+        self.assertEqual(self._block({"dialogue": []}), "")
+
+
 class DeliveryAccuracyTests(unittest.TestCase):
     """What a coordinate delivers must be the words said, not the source block.
 
