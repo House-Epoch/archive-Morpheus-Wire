@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  assetKindForRelativePath,
   configureBackendBase,
   markProjectRuntimeSelectStarted,
   normalizeAssetUrl,
@@ -39,5 +40,11 @@ describe('project-scoped media routing', () => {
       '/runtime/project_b/api/projects/project_b/file/reports/project_cover.png',
     );
     expect(normalized).not.toContain('/runtime/project_a/api/projects/project_b/');
+  });
+
+  it('does not classify arbitrary report images as the canonical cover', () => {
+    expect(assetKindForRelativePath('reports/project_cover.png')).toBe('covers');
+    expect(assetKindForRelativePath('reports/uploaded.png')).toBeNull();
+    expect(assetKindForRelativePath('reports/project_cover_meta.json')).toBeNull();
   });
 });

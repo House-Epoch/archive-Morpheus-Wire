@@ -210,6 +210,31 @@ class Economy(Usage):
         )
         return rows[0] if rows else None
 
+    async def reserve_hold_atomic(
+        self,
+        *,
+        user_id: str,
+        pipeline_job_id: str,
+        hold_credits: float,
+        estimated_cost_usd: float,
+        tier_id: str,
+        api_markup_rate: float,
+        description: str | None = None,
+    ) -> dict[str, Any]:
+        """Atomically reserve one job hold and append its wallet ledger row."""
+        return await self.rpc(
+            "economy_reserve_credit_hold",
+            payload={
+                "p_user_id": user_id,
+                "p_pipeline_job_id": pipeline_job_id,
+                "p_hold_credits": hold_credits,
+                "p_estimated_cost_usd": estimated_cost_usd,
+                "p_tier_id": tier_id,
+                "p_api_markup_rate": api_markup_rate,
+                "p_description": description,
+            },
+        )
+
     # Hold status transitions are filtered PATCHes, never upserts. The old
     # upsert_rows(..., on_conflict="id") could not possibly succeed: a
     # PostgREST upsert is an INSERT with a conflict clause, and the INSERT half
@@ -706,6 +731,14 @@ class Economy(Usage):
             },
             columns=HOLD_COLUMNS,
         )
+
+    async def get_wallet_spend_summary(self, user_id: str) -> dict[str, Any]:
+        """Return aggregate open holds and completed job spend for billing."""
+        result = await self.rpc(
+            "economy_wallet_spend_summary",
+            payload={"p_user_id": user_id},
+        )
+        return result if isinstance(result, dict) else {}
 
     async def get_project_names(self, project_ids: list[str]) -> dict[str, str]:
         clean_ids = [str(i).strip() for i in project_ids if str(i or "").strip()]

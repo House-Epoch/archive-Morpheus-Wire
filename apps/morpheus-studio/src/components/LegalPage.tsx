@@ -1,5 +1,6 @@
 import { createElement, useEffect, useState, type ReactNode } from 'react';
 import { fetchLegalDoc } from '../lib/auth';
+import { canonicalLegalDocSlug } from '../lib/legalDocuments';
 
 const DOC_TITLES: Record<string, string> = {
   'terms-of-service': 'Terms of Service',
@@ -189,24 +190,25 @@ function renderMarkdown(md: string): ReactNode {
 }
 
 export function LegalPage({ doc }: { doc: string }) {
+  const canonicalDoc = canonicalLegalDocSlug(doc);
   const [result, setResult] = useState<{
     doc: string;
     markdown: string | null;
     error: string | null;
-  }>({ doc, markdown: null, error: null });
+  }>({ doc: canonicalDoc, markdown: null, error: null });
 
   useEffect(() => {
     let cancelled = false;
-    fetchLegalDoc(doc)
+    fetchLegalDoc(canonicalDoc)
       .then((loaded) => {
         if (!cancelled) {
-          setResult({ doc, markdown: loaded.markdown, error: null });
+          setResult({ doc: loaded.doc, markdown: loaded.markdown, error: null });
         }
       })
       .catch((err) => {
         if (!cancelled) {
           setResult({
-            doc,
+            doc: canonicalDoc,
             markdown: null,
             error: err instanceof Error ? err.message : 'Document not found.',
           });
@@ -215,11 +217,11 @@ export function LegalPage({ doc }: { doc: string }) {
     return () => {
       cancelled = true;
     };
-  }, [doc]);
+  }, [canonicalDoc]);
 
-  const title = DOC_TITLES[doc] ?? 'Legal';
-  const markdown = result.doc === doc ? result.markdown : null;
-  const error = result.doc === doc ? result.error : null;
+  const title = DOC_TITLES[canonicalDoc] ?? 'Legal';
+  const markdown = result.doc === canonicalDoc ? result.markdown : null;
+  const error = result.doc === canonicalDoc ? result.error : null;
 
   return (
     <div className="legal-page">

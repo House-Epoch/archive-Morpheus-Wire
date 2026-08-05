@@ -34,6 +34,8 @@ export interface SubscriptionTier {
 
 export interface WalletBalance {
   balance_credits: number;
+  held_credits: number;
+  settled_spent_credits: number;
   lifetime_purchased: number;
   lifetime_spent: number;
   lifetime_granted: number;

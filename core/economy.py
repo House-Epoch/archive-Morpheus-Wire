@@ -358,82 +358,134 @@ async def economy_preflight_gate(
 
     wallet = await persistence.get_wallet(user_id)
     balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
-
-    if hold_amount > 0 and balance < hold_amount:
-        reason = "insufficient_credits"
-        logger.warning(
-            "economy_preflight_blocked user=%s tier=%s balance=%.4f required=%.4f audit=%s",
-            user_id, tier_id, balance, hold_amount, audit_only,
-        )
-        if audit_only:
-            return EconomyPreflightResult(
-                allowed=True,
-                reason=f"audit:{reason}",
-                tier_id=tier_id,
-                markup_rate=markup_rate,
-                estimated_cost_credits=estimated_credits,
-                hold_id=None,
-                balance_credits=balance,
-                audit_only=True,
-            )
-        return EconomyPreflightResult(
-            allowed=False,
-            reason=reason,
-            tier_id=tier_id,
-            markup_rate=markup_rate,
-            estimated_cost_credits=estimated_credits,
-            hold_id=None,
-            balance_credits=balance,
-            audit_only=False,
-            required_hold_credits=hold_amount,)
-
     hold_id: str | None = None
+    reservation_reason = "no_hold_needed"
     if hold_amount > 0:
         try:
-            # One open hold per pipeline_job_id. Retries and double-submit used
-            # to debit again and insert another held row, so the wallet and the
-            # holds table diverged while settlement only closed one of them.
-            existing = None
-            if hasattr(persistence, "get_active_hold_for_job"):
-                try:
-                    existing = await persistence.get_active_hold_for_job(pipeline_job_id)
-                except Exception as lookup_exc:  # pragma: no cover - best-effort
-                    logger.debug(
-                        "economy_preflight_hold_lookup_failed job=%s err=%s",
-                        pipeline_job_id,
-                        lookup_exc,
-                    )
-            if existing and existing.get("id"):
-                hold_id = str(existing.get("id") or "")
-                logger.info(
-                    "economy_preflight_reuse_hold user=%s job=%s hold=%s credits=%.4f",
-                    user_id,
-                    pipeline_job_id,
-                    hold_id,
-                    float(existing.get("hold_credits") or 0),
-                )
-            else:
-                await persistence.debit_credits(
-                    user_id,
-                    hold_amount,
-                    "job_hold",
-                    reference_id=pipeline_job_id,
-                    reference_kind="pipeline_job",
-                    tier_id=tier_id,
-                    markup_rate=markup_rate,
-                    description=f"Hold — {stage_label_from_job_ref(pipeline_job_id)} (refunds if unused)",
-                )
-                hold_row = await persistence.create_hold(
+            description = (
+                f"Hold — {stage_label_from_job_ref(pipeline_job_id)} "
+                "(refunds if unused)"
+            )
+            reserve_atomic = getattr(persistence, "reserve_hold_atomic", None)
+            if callable(reserve_atomic):
+                reservation = await reserve_atomic(
                     user_id=user_id,
                     pipeline_job_id=pipeline_job_id,
                     hold_credits=hold_amount,
                     estimated_cost_usd=estimated_base_cost_usd,
                     tier_id=tier_id,
                     api_markup_rate=markup_rate,
+                    description=description,
                 )
-                hold_id = str(hold_row.get("id") or "")
-            wallet = await persistence.get_wallet(user_id)
-            balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
+                if not isinstance(reservation, dict):
+                    raise RuntimeError("invalid_hold_reservation_response")
+                balance = float(reservation.get("balance_credits") or 0)
+                hold_id = str(reservation.get("hold_id") or "") or None
+                reservation_reason = str(reservation.get("reason") or "hold_failed")
+                if not bool(reservation.get("allowed")):
+                    logger.warning(
+                        "economy_preflight_blocked user=%s tier=%s balance=%.4f "
+                        "required=%.4f audit=%s",
+                        user_id,
+                        tier_id,
+                        balance,
+                        hold_amount,
+                        audit_only,
+                    )
+                    return EconomyPreflightResult(
+                        allowed=audit_only,
+                        reason=(
+                            f"audit:{reservation_reason}"
+                            if audit_only
+                            else reservation_reason
+                        ),
+                        tier_id=tier_id,
+                        markup_rate=markup_rate,
+                        estimated_cost_credits=estimated_credits,
+                        hold_id=hold_id,
+                        balance_credits=balance,
+                        audit_only=audit_only,
+                        required_hold_credits=hold_amount,
+                    )
+                if not hold_id:
+                    raise RuntimeError("hold_reservation_missing_id")
+            else:
+                # Compatibility path for lightweight test doubles. The
+                # production Economy implementation always uses the atomic RPC.
+                lookup_active = getattr(persistence, "get_active_hold_for_job", None)
+                existing = (
+                    await lookup_active(pipeline_job_id)
+                    if callable(lookup_active)
+                    else None
+                )
+                if existing and existing.get("id"):
+                    owner_id = str(existing.get("user_id") or "")
+                    existing_credits = float(existing.get("hold_credits") or 0)
+                    if owner_id != user_id:
+                        raise RuntimeError("hold_owner_mismatch")
+                    if existing_credits < hold_amount:
+                        raise RuntimeError("existing_hold_below_required_amount")
+                    hold_id = str(existing.get("id") or "")
+                    reservation_reason = "hold_reused"
+                else:
+                    if balance < hold_amount:
+                        logger.warning(
+                            "economy_preflight_blocked user=%s tier=%s balance=%.4f "
+                            "required=%.4f audit=%s",
+                            user_id,
+                            tier_id,
+                            balance,
+                            hold_amount,
+                            audit_only,
+                        )
+                        return EconomyPreflightResult(
+                            allowed=audit_only,
+                            reason=(
+                                "audit:insufficient_credits"
+                                if audit_only
+                                else "insufficient_credits"
+                            ),
+                            tier_id=tier_id,
+                            markup_rate=markup_rate,
+                            estimated_cost_credits=estimated_credits,
+                            hold_id=None,
+                            balance_credits=balance,
+                            audit_only=audit_only,
+                            required_hold_credits=hold_amount,
+                        )
+                    await persistence.debit_credits(
+                        user_id,
+                        hold_amount,
+                        "job_hold",
+                        reference_id=pipeline_job_id,
+                        reference_kind="pipeline_job",
+                        tier_id=tier_id,
+                        markup_rate=markup_rate,
+                        description=description,
+                    )
+                    hold_row = await persistence.create_hold(
+                        user_id=user_id,
+                        pipeline_job_id=pipeline_job_id,
+                        hold_credits=hold_amount,
+                        estimated_cost_usd=estimated_base_cost_usd,
+                        tier_id=tier_id,
+                        api_markup_rate=markup_rate,
+                    )
+                    hold_id = str(hold_row.get("id") or "") or None
+                    if not hold_id:
+                        raise RuntimeError("hold_creation_missing_id")
+                    reservation_reason = "hold_placed"
+                wallet = await persistence.get_wallet(user_id)
+                balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
+
+            if reservation_reason == "hold_reused":
+                logger.info(
+                    "economy_preflight_reuse_hold user=%s job=%s hold=%s credits=%.4f",
+                    user_id,
+                    pipeline_job_id,
+                    hold_id,
+                    hold_amount,
+                )
         except Exception as exc:
             logger.warning(
                 "economy_preflight_hold_failed user=%s job=%s err=%s",
@@ -449,17 +501,20 @@ async def economy_preflight_gate(
                     hold_id=None,
                     balance_credits=balance,
                     audit_only=False,
+                    required_hold_credits=hold_amount,
                 )
+            reservation_reason = "audit:hold_failed"
 
     return EconomyPreflightResult(
         allowed=True,
-        reason="hold_placed" if hold_id else "no_hold_needed",
+        reason=reservation_reason,
         tier_id=tier_id,
         markup_rate=markup_rate,
         estimated_cost_credits=estimated_credits,
         hold_id=hold_id,
         balance_credits=balance,
         audit_only=audit_only,
+        required_hold_credits=hold_amount,
     )
 
 

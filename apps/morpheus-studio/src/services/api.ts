@@ -463,10 +463,6 @@ export async function refreshApiAccessToken(): Promise<string | null> {
 type ResolvableMediaKind = 'covers' | 'cast' | 'locations' | 'props' | 'frames' | 'clips' | 'exports';
 
 const MEDIA_KIND_PREFIXES: Array<[string, ResolvableMediaKind]> = [
-  // Covers live under reports/ (project_cover.png). Without this prefix,
-  // parseProjectMediaSource returns null and <img> falls back to the raw
-  // /file/ URL — which used to cross-wire through a stale runtime base.
-  ['reports/', 'covers'],
   ['cast/', 'cast'],
   ['locations/', 'locations'],
   ['props/', 'props'],
@@ -479,8 +475,11 @@ function isMirrorableMediaFilename(filename: string): boolean {
   return /\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(filename);
 }
 
-function assetKindForRelativePath(relPath: string): ResolvableMediaKind | null {
+export function assetKindForRelativePath(relPath: string): ResolvableMediaKind | null {
   const normalized = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  // The covers endpoint always resolves to this canonical file. Treating the
+  // whole reports/ directory as a cover rewrites unrelated report images.
+  if (normalized === 'reports/project_cover.png') return 'covers';
   for (const [prefix, kind] of MEDIA_KIND_PREFIXES) {
     if (normalized.startsWith(prefix)) return kind;
   }

@@ -156,6 +156,11 @@ fails.
   rounding is forbidden because it makes realized margin drift from the model.
 - A pipeline hold reserves the full current media plan ceiling. Image plans
   include the explicit retry headroom defined by the versioned rate card.
+- Pipeline preflight hold reservation is one database transaction per
+  `pipeline_job_id`: it
+  serializes same-job requests, reuses or increases the single open hold, and
+  mutates the wallet, hold, and immutable ledger together. Billing reports
+  completed `settled_credits` separately from provisional open holds.
 - Unlimited provider generation is not a supported product.
 
 Stripe card fees are a payment cost, not provider COGS. Financial reporting

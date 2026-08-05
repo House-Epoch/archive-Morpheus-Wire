@@ -107,14 +107,21 @@ async def get_balance(request: Request) -> JSONResponse:
     if persistence is None:
         return JSONResponse(content={
             "balance_credits": 0,
+            "held_credits": 0,
+            "settled_spent_credits": 0,
             "tier_id": "payg",
             "markup_rate": FALLBACK_MARKUP_RATES["payg"],
         })
 
     wallet = await persistence.get_wallet(user_id)
+    spend_summary = await persistence.get_wallet_spend_summary(user_id)
     tier_id, markup_rate = await resolve_user_tier(user_id)
     return JSONResponse(content={
         "balance_credits": float(wallet.get("balance_credits") or 0) if wallet else 0,
+        "held_credits": float(spend_summary.get("held_credits") or 0),
+        "settled_spent_credits": float(
+            spend_summary.get("settled_spent_credits") or 0
+        ),
         "lifetime_purchased": float(wallet.get("lifetime_purchased") or 0) if wallet else 0,
         "lifetime_spent": float(wallet.get("lifetime_spent") or 0) if wallet else 0,
         "lifetime_granted": float(wallet.get("lifetime_granted") or 0) if wallet else 0,
