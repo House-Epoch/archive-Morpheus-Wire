@@ -46,6 +46,13 @@ _WORKSPACE_SNAPSHOT_KEY_FILES = (
     "reports/project_cover_summary.md",
     "reports/project_cover.png",
     "reports/project_cover_meta.json",
+    # The snapshot reads this into `reports.dialogueCoverage`, so it has to be
+    # able to invalidate the snapshot. A signature match refreshes the cache
+    # timestamp (see build_workspace_snapshot), so a project whose watched
+    # paths have stopped changing keeps its cached copy indefinitely — a
+    # finished comic served `dialogueCoverage: null` forever while the report
+    # sat on disk beside it (live 2026-08-05).
+    "reports/storyatom_dialogue_coverage.json",
 )
 _WORKSPACE_SNAPSHOT_KEY_DIRS = (
     "source_files",

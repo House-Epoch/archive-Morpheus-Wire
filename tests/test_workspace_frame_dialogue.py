@@ -93,6 +93,101 @@ def test_workspace_dialogue_blocks_fallback_to_frame_owned_graph(tmp_path) -> No
     assert blocks[0]["videoExtensionRequired"] is True
 
 
+def _v5_shaped_graph() -> dict:
+    """The registries the workspace projects out of a graph-v5 project.
+
+    Field names taken from `pipeline.graph.v5.models`: a DialogueLine carries
+    `text`/`speaker_id`/`delivery` and no frame pointer at all, and the
+    placement lives on `FrameNode.dialogue_ids` — "Story Atom places every
+    spoken line on the moment that speaks it".
+    """
+    return {
+        "frames": {
+            "f_001": {
+                "frame_id": "f_001",
+                "scene_id": "scene_1",
+                "parent_beat_id": "beat_1",
+                "sequence_index": 0,
+                "dialogue_ids": ["dlg_001"],
+            },
+            "f_002": {
+                "frame_id": "f_002",
+                "scene_id": "scene_1",
+                "parent_beat_id": "beat_1",
+                "sequence_index": 1,
+                "dialogue_ids": ["dlg_001", "dlg_002"],
+            },
+        },
+        "frame_order": ["f_001", "f_002"],
+        "dialogue": {
+            "dlg_001": {
+                "dialogue_id": "dlg_001",
+                "speaker_id": "cast_kaelin",
+                "text": "The bridges are dying and nobody wants to hear it.",
+                "delivery": "flat",
+            },
+            "dlg_002": {
+                "dialogue_id": "dlg_002",
+                "speaker_id": "cast_veyra",
+                "text": "We have listened to those bridges for six hundred years.",
+                "delivery": "measured",
+            },
+        },
+        "dialogue_order": ["dlg_001", "dlg_002"],
+    }
+
+
+def test_v5_dialogue_survives_its_own_field_names(tmp_path) -> None:
+    """A v5 line has `text`, not `line`.
+
+    This reader was written against the legacy shape and never read `text`,
+    `speaker_id` or `delivery`, so every row came out with an empty line and
+    was dropped by the filter at the end of `_graph_dialogue_lines`. Live on
+    2026-08-05 that was zero dialogue blocks on every v5 project of every
+    scope, while the graph held the lines the whole time.
+    """
+    _write_graph(tmp_path, _v5_shaped_graph())
+
+    lines = {row["dialogueId"]: row for row in _graph_dialogue_lines(_v5_shaped_graph())}
+
+    assert set(lines) == {"dlg_001", "dlg_002"}
+    assert lines["dlg_001"]["line"] == "The bridges are dying and nobody wants to hear it."
+    assert lines["dlg_001"]["castId"] == "cast_kaelin"
+    assert lines["dlg_001"]["performanceDirection"] == "flat"
+
+
+def test_v5_placement_comes_from_the_frame_that_speaks_it(tmp_path) -> None:
+    # A v5 DialogueLine carries no frame pointer; `frame.dialogue_ids` is the
+    # assignment, and it is the only thing that says which picture speaks.
+    lines = {row["dialogueId"]: row for row in _graph_dialogue_lines(_v5_shaped_graph())}
+
+    assert lines["dlg_001"]["primaryVisualFrame"] == "f_001"
+    assert lines["dlg_001"]["startFrameId"] == "f_001"
+    # Spoken across both frames, so the span ends on the last one that holds it.
+    assert lines["dlg_001"]["endFrameId"] == "f_002"
+    # Placed on one frame only.
+    assert lines["dlg_002"]["primaryVisualFrame"] == "f_002"
+    assert lines["dlg_002"]["endFrameId"] == "f_002"
+
+
+def test_v5_lines_reach_the_blocks_a_comic_renders(tmp_path) -> None:
+    # End to end for the comic case: v5 field names, placement off the frames,
+    # and panels rather than timeline frames as the index.
+    _write_graph(tmp_path, _v5_shaped_graph())
+    storyboard_frames = [
+        {"id": "f_001", "sequence": 1, "dialogueIds": ["dlg_001"]},
+        {"id": "f_002", "sequence": 2, "dialogueIds": ["dlg_001", "dlg_002"]},
+    ]
+
+    blocks = {block["id"]: block for block in _build_dialogue_blocks(tmp_path, [], storyboard_frames)}
+
+    assert set(blocks) == {"dlg_001", "dlg_002"}
+    assert blocks["dlg_001"]["text"] == "The bridges are dying and nobody wants to hear it."
+    assert blocks["dlg_001"]["character"] == "cast_kaelin"
+    assert blocks["dlg_001"]["linkedFrameIds"] == ["f_001", "f_002"]
+    assert blocks["dlg_002"]["linkedFrameIds"] == ["f_002"]
+
+
 def test_a_comic_keeps_its_dialogue_though_it_renders_no_timeline_frames(tmp_path) -> None:
     """The comic case: panels exist, clips never will.
 

@@ -226,15 +226,27 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
         turn: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         turn = turn or {}
+        # `text` and `speaker_id` are the graph-v5 DialogueLine field names.
+        # This reader was written against the legacy shape — `line`/`raw_line`
+        # and `speaker` — which v5 never populates, so every row came out with
+        # an empty line and was dropped by the filter at the end of this
+        # function. That is why a v5 project of any scope reported zero
+        # dialogue blocks while its graph held the lines (live 2026-08-05).
         line = str(
             turn.get("text")
             or turn.get("raw_line")
             or turn.get("line")
             or legacy.get("raw_line")
             or legacy.get("line")
+            or legacy.get("text")
             or ""
         ).strip()
-        cast_id = str(turn.get("cast_id") or legacy.get("cast_id") or "").strip()
+        cast_id = str(
+            turn.get("cast_id")
+            or legacy.get("cast_id")
+            or legacy.get("speaker_id")
+            or ""
+        ).strip()
         speaker = str(
             turn.get("speaker_tag")
             or turn.get("speaker")
@@ -242,13 +254,25 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
             or cast_id
             or "UNKNOWN"
         ).strip()
+        # Where the line is spoken. Story Atom places every spoken line on the
+        # moment that speaks it — a comic panel, a cut's shot, a film frame —
+        # and `FrameNode.dialogue_ids` is that placement; the beat and scene
+        # lists are rollups built from it. `linked_frames_by_dialogue` is that
+        # assignment read back off the frames, in authored order, so it is the
+        # answer whenever the legacy pointers are absent.
+        placed = linked_frames_by_dialogue.get(dialogue_id, [])
         primary_frame = str(
             legacy.get("primary_visual_frame")
             or legacy.get("start_frame")
             or frame_id
+            or (placed[0] if placed else "")
         ).strip()
         start_frame = str(legacy.get("start_frame") or primary_frame).strip()
-        end_frame = str(legacy.get("end_frame") or start_frame).strip()
+        end_frame = str(
+            legacy.get("end_frame")
+            or (placed[-1] if placed else "")
+            or start_frame
+        ).strip()
         reaction_ids = [
             str(fid).strip()
             for fid in list(legacy.get("reaction_frame_ids") or []) + linked_frames_by_dialogue.get(dialogue_id, [])
@@ -267,6 +291,8 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
                 turn.get("tone_delivery")
                 or turn.get("performance_direction")
                 or legacy.get("performance_direction")
+                # graph-v5 calls it `delivery`.
+                or legacy.get("delivery")
                 or ""
             ).strip(),
             "primaryVisualFrame": primary_frame,
@@ -345,6 +371,12 @@ def _graph_dialogue_lines(graph: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         legacy = legacy_dialogue.get(dialogue_id) or {}
         primary_frame = str(legacy.get("primary_visual_frame") or legacy.get("start_frame") or "").strip()
+        if not primary_frame:
+            # The frame Story Atom placed it on. Without this the row is built
+            # against an empty frame, so its atmosphere, extension prompts and
+            # dialogue environment all come back blank for a v5 project.
+            placed_frames = linked_frames_by_dialogue.get(dialogue_id, [])
+            primary_frame = placed_frames[0] if placed_frames else ""
         frame = frames.get(primary_frame) or {}
         rows.append(
             _line_from_values(
