@@ -258,6 +258,10 @@ class FrameHandler(BaseHandler):
     1. Upload all reference images (cast + prop + location)
     2. Generate at 16:9 1K via nano-banana-2-lite (fallback: pro)
     3. On transient 4K failure: capacity rescue — 2K + allow_fallback_model
+
+    A comic page renders through this handler too (``reference_mode`` is
+    ``page_panels``) but on the ``comic_page`` route: 9:16 4K on
+    nano-banana-2, not 16:9 1K on the lite tier.
     """
 
     handler_name = "frame"
@@ -267,9 +271,14 @@ class FrameHandler(BaseHandler):
         # A comic page is not a frame: it is the deliverable itself, drawn at
         # print proportions and the highest tier, and nothing downstream
         # conditions on it (which is what caps frames at 1K).
-        spec = RESOLUTION_SPECS[
-            "comic_page" if inp.reference_mode == "page_panels" else self.handler_name
-        ]
+        #
+        # ONE route name for both lookups. The resolution spec branched here
+        # and the model chain did not, so a page was drawn 9:16 at 4K -- and on
+        # nano-banana-2-lite, the cheap tier the frame lane uses because frames
+        # are conditioning images. A page is the only output a reader looks at
+        # directly; it is the last thing that should ride the economy model.
+        route_name = "comic_page" if inp.reference_mode == "page_panels" else self.handler_name
+        spec = RESOLUTION_SPECS[route_name]
 
         # Build output path
         output_path = inp.output_dir / frame_image_path(inp.frame_id, f".{inp.output_format}")
@@ -371,7 +380,7 @@ class FrameHandler(BaseHandler):
                 output_asset_path=rel_output_path,
             ):
                 prediction, model_used = await self._run_model_chain(
-                    self.handler_name,
+                    route_name,
                     pred_input,
                     extra_headers=request_headers,
                     generation_metadata={
@@ -425,7 +434,7 @@ class FrameHandler(BaseHandler):
                     output_asset_path=rel_output_path,
                 ):
                     prediction, model_used = await self._run_model_chain(
-                        self.handler_name,
+                        route_name,
                         retry_input,
                         extra_headers=request_headers,
                         generation_metadata={

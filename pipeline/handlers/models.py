@@ -67,6 +67,16 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
         primary="google/nano-banana-2-lite",
         fallback=["google/nano-banana-pro"],
     ),
+    # A comic page is the deliverable, not a conditioning image. The frame lane
+    # runs on the lite tier because a frame exists to be fed to r2v; a page is
+    # the only output a reader looks at directly, so it takes the full model.
+    # FrameHandler renders both (a page is `reference_mode="page_panels"`) and
+    # picks the route by the same name it picks RESOLUTION_SPECS by -- the two
+    # used to disagree, so a page was drawn 9:16 at 4K on the economy model.
+    "comic_page": ModelRoute(
+        primary="google/nano-banana-2",
+        fallback=["google/nano-banana-pro"],
+    ),
     "video_clip": ModelRoute(
         primary="xai/grok-imagine-r2v",
     ),
