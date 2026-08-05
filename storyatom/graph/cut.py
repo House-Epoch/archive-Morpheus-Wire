@@ -458,6 +458,108 @@ def chronology_flags(profile: dict[str, Any]) -> list[dict[str, Any]]:
     return flags
 
 
+def rhythm_flags(cut: dict[str, Any]) -> list[dict[str, Any]]:
+    """Rhythm findings on the roles a movement's shots declare.
+
+    The trailer reuses the same role vocabulary the other scopes put on their
+    units, so this is the same check `pages` and `beats` get, applied per
+    movement. Worth having here specifically: a cut is the scope most able to
+    string together images that each work alone and have no rhythm together,
+    because nothing in it is anchored to a continuous scene.
+
+    Silent for a cut that declares no roles — the field is optional and its
+    absence is not a defect.
+    """
+    from storyatom.graph.units import unit_flags
+
+    flags: list[dict[str, Any]] = []
+    for index, movement in enumerate(cut.get("movements") or []):
+        if not isinstance(movement, dict):
+            continue
+        shots = [s for s in (movement.get("shots") or []) if isinstance(s, dict)]
+        roled = [
+            {"order": position + 1, "image": s.get("image") or "", "role": s.get("role")}
+            for position, s in enumerate(shots)
+            if s.get("role")
+        ]
+        if not roled:
+            continue
+        movement_id = movement.get("title") or f"movement {index + 1}"
+        for flag in unit_flags(roled, container_id=movement_id, scope_key="trailer"):
+            flags.append(
+                {
+                    "code": flag["code"],
+                    "path": f"movements[{index}]",
+                    "message": f"{movement_id}: {flag['message']}",
+                    "severity": flag["severity"],
+                }
+            )
+    return flags
+
+
+def disclosure_flags(cut: dict[str, Any]) -> list[dict[str, Any]]:
+    """Whether the cut's information decision was made at all, and held.
+
+    A trailer is an information decision before it is anything else: what the
+    viewer walks away holding, and what the piece keeps. The other scopes track
+    that per character across scenes; a trailer has one party who matters and
+    one boundary, so it declares the pair directly.
+
+    Two failures are worth naming, and they are opposites — showing the turn,
+    and promising nothing. Both are reported rather than corrected, because
+    which facts belong on which side is the authorial decision this phase exists
+    to make.
+    """
+    block = cut.get("knowledge")
+    if not isinstance(block, dict) or not block:
+        return []
+
+    discloses = [f for f in (block.get("discloses") or []) if isinstance(f, str) and f.strip()]
+    withholds = [f for f in (block.get("withholds") or []) if isinstance(f, str) and f.strip()]
+    flags: list[dict[str, Any]] = []
+
+    both = sorted({f.strip() for f in discloses} & {f.strip() for f in withholds})
+    if both:
+        flags.append(
+            {
+                "code": "cut_discloses_what_it_withholds",
+                "path": "knowledge",
+                "message": (
+                    "the cut claims to both give and keep: "
+                    + ", ".join(both)
+                    + " — a fact cannot be on both sides of the decision"
+                ),
+                "severity": "error",
+            }
+        )
+    if discloses and not withholds:
+        flags.append(
+            {
+                "code": "cut_withholds_nothing",
+                "path": "knowledge",
+                "message": (
+                    "the cut names what it gives away and nothing it keeps back — a trailer "
+                    "that withholds nothing has shown the piece, and there is no reason left "
+                    "to watch it"
+                ),
+                "severity": "warning",
+            }
+        )
+    if withholds and not discloses:
+        flags.append(
+            {
+                "code": "cut_promises_nothing",
+                "path": "knowledge",
+                "message": (
+                    "the cut names what it keeps back and nothing it gives — withholding is "
+                    "only tension when something was promised first"
+                ),
+                "severity": "warning",
+            }
+        )
+    return flags
+
+
 def synthesise_containers(
     cut: dict[str, Any],
     policy: RunPolicy,
@@ -646,6 +748,10 @@ def synthesise_containers(
     )
     if story_order:
         remarks.extend(chronology_flags(profile))
+    # Both are silent unless the cut declared the optional fields they read, so
+    # a trailer authored before these existed reports exactly what it did before.
+    remarks.extend(rhythm_flags(cut))
+    remarks.extend(disclosure_flags(cut))
 
     return (
         {

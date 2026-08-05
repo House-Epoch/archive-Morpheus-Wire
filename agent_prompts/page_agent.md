@@ -185,12 +185,38 @@ background: these people have no names, no lines and no ids. The moment one matt
 
 You are the only phase that places a line. A line you leave out is not spoken in the finished issue.
 
-**A source with no quoted dialogue is not a story with no dialogue.** Pitches, synopses and prose
-summaries narrate what people said instead of quoting it — "she refuses him", "they argue about the
-price" — and the scenes you are given will carry that same narration with empty `dialogue`. That is
-the raw material, not a verdict. Unless your freedom tier forbids authoring dialogue, those moments
-are yours to write: characters who negotiate, refuse, plead and lie in summary must do it out loud
-on the page, because a comic has no narrator to do it for them.
+**Every line goes inside the panel that speaks it — `panels[].dialogue`.** A page has no lettering of
+its own: dialogue written at page level, outside any panel, is read by nothing and is absent from the
+finished issue. There is no frame pass after you to catch it, so this is the last place a line can
+land. If a line belongs to the page rather than to one of its panels, the page needs another panel.
+
+**Every line the sequence supplies must land on exactly one panel.** The scenes you are given carry
+dialogue the source provided and the scene phase already edged to a speaker; those are not yours to
+decline, only to letter and place. Count the lines in the sequence, then count them across your
+panels — a supplied line you never place is missing from the issue, and a silent panel looks exactly
+like a panel that lost its balloon.
+
+**Letter a supplied line by pointing at it.** Give the `excerpt` coordinates the sequence carries and
+omit `line`; the pipeline fills the words in verbatim. You still choose the panel, the speaker
+pointer and the `style` — those are the lettering decisions. Write `line` out in full only for the
+dialogue you author yourself, which in a comic is most of it.
+
+**Supplied dialogue is the source's, not yours.** Every line the sequence hands you is a line the
+source actually contains. Letter all of them. You choose the panel, the speaker pointer and the
+`style`; you do not choose whether the line appears. Cutting one because the picture implies it, or
+because the page felt full, is not an edit — it removes speech the source wrote. Your freedom tier
+states in the directive block above whether you may reword a supplied line at all, and at most tiers
+you may not.
+
+**Authoring new dialogue is a separate permission, and it is usually off.** Check the directive
+block: `add new lines` is `no` at every tier except the most permissive. Where it is `no`, a line
+that is not in the sequence must not appear on the page — however much a panel seems to want one.
+
+**Where it is `yes`, a source with no quoted dialogue is not a story with no dialogue.** Pitches,
+synopses and prose summaries narrate what people said instead of quoting it — "she refuses him",
+"they argue about the price" — and the scenes you are given will carry that same narration with
+empty `dialogue`. Those moments are then yours to write: characters who negotiate, refuse, plead and
+lie in summary must do it out loud on the page, because a comic has no narrator to do it for them.
 
 Measured on live issues, this is the single largest gap in the output: **43 panels with 2 lines,
 73 panels with 3, 62 panels with 2** — and every one of those lines a `caption`. That is not a
@@ -278,7 +304,9 @@ Return **one JSON object**, no prose, no markdown fence. Pages in reading order,
           "sfx": "optional — what the drawn sound says",
           "dialogue": [
             {"speaker_id": "cast_*", "speaker_name": "…", "age_id": "age_*",
-             "state_id": "state_*", "line": "…", "style": "balloon"}
+             "state_id": "state_*", "excerpt": {"in": [12, 0], "out": [12, 48]}, "style": "balloon"},
+            {"speaker_id": "cast_*", "speaker_name": "…", "age_id": "age_*",
+             "state_id": "state_*", "line": "a line you wrote yourself", "style": "balloon"}
           ]
         }
       ]

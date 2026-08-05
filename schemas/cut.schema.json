@@ -21,6 +21,22 @@
       "type": "array",
       "description": "Anything inferred that the supplied graph did not state.",
       "items": {"type": "string"}
+    },
+    "knowledge": {
+      "type": "object",
+      "description": "What this cut tells the viewer, and what it deliberately keeps. A trailer's whole craft is an information decision — the other scopes track knowledge per character across scenes, but a trailer has one party who matters and one boundary, so it declares the pair directly instead of a per-scene ledger.",
+      "properties": {
+        "discloses": {
+          "type": "array",
+          "description": "Facts the viewer walks away holding. These are what the cut promises.",
+          "items": {"type": "string"}
+        },
+        "withholds": {
+          "type": "array",
+          "description": "Facts the piece contains that this cut deliberately keeps back — the turn, the identity, the cost. A trailer that withholds nothing has shown the film; one that withholds the promise as well has shown nothing. Naming both is how that balance becomes checkable rather than a matter of taste.",
+          "items": {"type": "string"}
+        }
+      }
     }
   },
   "$defs": {
@@ -90,6 +106,19 @@
           "description": "The key event in the supplied graph this image is drawn from — where in the STORY it comes from, which is not where it sits in the CUT. Cut order is measured against story order using this."
         },
         "pace": {"$ref": "#/$defs/pace"},
+        "role": {
+          "type": "string",
+          "enum": [
+            "establishment",
+            "motion",
+            "action",
+            "dialogue",
+            "reaction",
+            "weight",
+            "transition"
+          ],
+          "description": "The job this moment does, in the same vocabulary the other scopes use for their units. Not a shot type: `dialogue` means the shot exists because someone speaks. Shared across scopes on purpose — a trailer of six talking heads and a comic page of six talking heads fail for one reason, and one vocabulary is what lets a single analyser say so about both. `weight` is the held beat a cut needs before its button; a trailer that never stops is a trailer with no turn."
+        },
         "montage_run": {
           "type": "boolean",
           "description": "Groups this shot with its neighbours into one compressed run. Consecutive montage shots at one pace become a single beat downstream; a change of pace closes the run, so an accelerating montage is written as consecutive runs."

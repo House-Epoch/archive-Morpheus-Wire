@@ -13,6 +13,19 @@ from storyatom.agents.base import AgentBase
 from storyatom.config import Config
 from storyatom.graph.atmosphere import atmosphere_prompt_block, world_atmosphere
 from storyatom.graph.coalesce import coalesce
+from storyatom.graph.dialogue_coverage import (
+    coverage_flags,
+    coverage_report,
+    route_unassigned_dialogue,
+    unplaced_from_scene,
+)
+from storyatom.graph.knowledge import (
+    knowledge_flags,
+    knowledge_ledger,
+    knowledge_summary,
+    normalize_scene_knowledge,
+)
+from storyatom.graph.units import normalize_units, unit_flags
 from storyatom.ingest.grid import SourceGrid
 from storyatom.ingest.multi import load_grid
 from storyatom.policy import RunPolicy, ScopePolicy, resolve_policy
@@ -255,6 +268,102 @@ class PipelineOrchestrator:
         # Persist registry without requiring resolved text yet
         self.project.write_json(P.SOURCE_EXCERPTS, reg.to_dict())
         return out[0] if len(out) == 1 else out
+
+    def _dialogue_candidates(self) -> list[dict[str, Any]]:
+        """Every spoken line the source holds, located mechanically.
+
+        Computed once per run and written to `source/dialogue_index.json`, so the
+        list every phase is routing against survives the run. A prompt block
+        alone would mean the only record of what the pipeline believed the source
+        said lived inside a call nobody kept.
+
+        Read back from that file when it exists, so a resumed run routes against
+        the same list the earlier phases did rather than a freshly derived one.
+        """
+        from storyatom.ingest.excerpts import dialogue_candidates
+
+        cached = getattr(self, "_dialogue_index_cache", None)
+        if cached is not None:
+            return cached
+
+        if self.project.exists(P.SOURCE_DIALOGUE_INDEX):
+            found = self.project.read_json(P.SOURCE_DIALOGUE_INDEX).get("lines") or []
+        else:
+            grid = getattr(self, "source_grid", None)
+            found = dialogue_candidates(grid) if grid is not None else []
+            if found:
+                self.project.write_json(
+                    P.SOURCE_DIALOGUE_INDEX,
+                    {"count": len(found), "lines": found},
+                )
+        self._dialogue_index_cache = found
+        return found
+
+    @staticmethod
+    def _dialogue_to_place(container: dict[str, Any], *, unit: str) -> str:
+        """The lines this container already owns, restated as a placement list.
+
+        The container carries them anyway — a scene's `dialogue` array reaches the
+        beat phase inside DIRECT TARGET, and a sequence's reaches the page phase.
+        What that does not do is say how many there are or that all of them have
+        to land, so they read as context rather than as work. Restating them as a
+        numbered list with a count turns the handoff into something the agent can
+        check itself against, which is the whole reason the index exists one level
+        up.
+        """
+        lines = container.get("dialogue") or container.get("dialogue_block") or []
+        rows: list[str] = []
+        for entry in lines:
+            if not isinstance(entry, dict):
+                continue
+            said = (entry.get("line") or "").strip()
+            cas = entry.get("cast_age_state")
+            speaker = entry.get("speaker_id") or (
+                cas.get("cast_id") if isinstance(cas, dict) else None
+            )
+            excerpt = entry.get("excerpt") if isinstance(entry.get("excerpt"), dict) else {}
+            at = excerpt.get("in")
+            if not said and not at:
+                continue
+            rows.append(
+                "%s | %s | %s" % (at or "-", speaker or "-", said[:160] or "(points at source)")
+            )
+        if not rows:
+            return ""
+        return (
+            f"\n## DIALOGUE TO PLACE ({len(rows)} line(s))\n"
+            f"Every one of these belongs on exactly one {unit}. They are already yours — the source "
+            "supplied them and this container was given them. Point at each with its coordinates and "
+            f"the words are filled in for you; a line you leave off every {unit} is absent from the "
+            "finished piece.\n" + "\n".join(rows) + "\n"
+        )
+
+    def _dialogue_index_block(self) -> str:
+        """The index as a prompt block, or nothing when the source has no speech."""
+        from storyatom.ingest.excerpts import format_dialogue_index
+
+        found = self._dialogue_candidates()
+        if found:
+            log.info("SCENES dialogue index: %s spoken line(s) located in source", len(found))
+        return format_dialogue_index(found)
+
+    def _resolve_dialogue_text(self, doc: Any, *, phase: str) -> Any:
+        """Fill spoken text from excerpt coordinates, for lines the source supplies.
+
+        Runs on every phase that can carry dialogue, so an agent never has to
+        retype a quoted line to have it survive. Silent when the run has no grid
+        — a phase invoked directly in a test still behaves, it simply has nothing
+        to resolve against.
+        """
+        from storyatom.ingest.excerpts import fill_dialogue_lines
+
+        grid = getattr(self, "source_grid", None)
+        if grid is None:
+            return doc
+        filled = fill_dialogue_lines(doc, grid)
+        if filled:
+            log.info("%s resolved %s line(s) from excerpt coordinates", phase.upper(), filled)
+        return doc
 
     @staticmethod
     def _iter_location_sublocs(loc: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
@@ -1112,6 +1221,13 @@ class PipelineOrchestrator:
             f"the ceiling, which would make this a different scope. Count your scenes before "
             f"closing the JSON; if you are over {ceiling}, merge the least distinct containers "
             "rather than handing back an over-long list.\n"
+            # The dialogue, already located. This phase was being asked to
+            # segment a long source *and* find several hundred spoken lines
+            # inside it while doing so; measured, the second job lost — a comic
+            # recorded 15 of 468 and another 39. Finding them is mechanical, so
+            # it is done here and the agent is left with the part that is not:
+            # deciding which scene each line belongs to.
+            + self._dialogue_index_block()
         )
 
         collected: list[dict[str, Any]] = []
@@ -1201,6 +1317,113 @@ class PipelineOrchestrator:
         # No truncation here either — the loop simply stops asking. Overage is
         # reported by scope adherence at package time.
         collected = normalize_scene_ids(collected)
+        # Before anything counts lines: a line given as coordinates has no text
+        # yet, and every check downstream compares text.
+        self._resolve_dialogue_text(collected, phase="scenes")
+
+        # Units and knowledge are cleaned here, in the phase that authored them,
+        # rather than in whichever phase later reads them.
+        #
+        # Both are optional declarations, so the only thing this can do is clean
+        # what arrived and report what did not survive. Normalising downstream
+        # instead would mean the comic path and the two film paths each did it
+        # separately, which is how two copies of one rule drift apart — and the
+        # remarks would surface against `pages` or `beats`, blaming the phase
+        # that read the declaration rather than the one that wrote it.
+        structure_remarks: list[dict[str, Any]] = []
+        for scene in collected:
+            scene_path = scene.get("id") or "scene"
+            declared = normalize_units(
+                scene.get("units"),
+                remarks=structure_remarks,
+                path=f"{scene_path}.units",
+            )
+            if declared:
+                scene["units"] = declared
+                structure_remarks.extend(
+                    unit_flags(declared, container_id=scene_path, scope_key=scope)
+                )
+            else:
+                # An absent declaration is not a defect — it is a scene authored
+                # the way every scene was authored before this existed, and the
+                # structural phase still derives its own atoms downstream. Drop
+                # the empty key so nothing reads `units: []` as "declared none".
+                scene.pop("units", None)
+
+            block = normalize_scene_knowledge(
+                scene.get("knowledge"),
+                remarks=structure_remarks,
+                path=f"{scene_path}.knowledge",
+            )
+            if block:
+                scene["knowledge"] = block
+            else:
+                scene.pop("knowledge", None)
+
+        ledger = knowledge_ledger(collected)
+        structure_remarks.extend(knowledge_flags(collected, ledger))
+
+        # Capture, measured against the index the phase was handed.
+        #
+        # Every other dialogue check in this pipeline looks at speech *after* it
+        # enters the graph, so a phase that recorded three percent of the source
+        # reported nothing wrong — the lines it did place travelled perfectly. A
+        # comic issue read as a silent film with title cards and the fault was
+        # attributed to the page phase, which could only letter what it was
+        # given.
+        candidates = self._dialogue_candidates()
+        if candidates:
+            declared_before = sum(
+                len(scene.get("dialogue") or scene.get("dialogue_block") or [])
+                for scene in collected
+            )
+            # Whatever the agent did not record is routed by range. Handing it the
+            # located list made recording *worse* — 376 lines became 34, because
+            # "already located for you" reads as "already handled". The
+            # assignment was never a judgement call, so it stops being asked for.
+            cast_by_name = {
+                (c.get("name") or "").strip(): c.get("id")
+                for c in (world.get("cast") or [])
+                if c.get("id") and c.get("name")
+            }
+            routed, routing_remarks = route_unassigned_dialogue(
+                collected, candidates, cast_by_name
+            )
+            structure_remarks.extend(routing_remarks)
+            if routed:
+                self._resolve_dialogue_text(collected, phase="scenes")
+                log.info(
+                    "SCENES dialogue routed by range: %s line(s) the agent did not record",
+                    routed,
+                )
+            declared = sum(
+                len(scene.get("dialogue") or scene.get("dialogue_block") or [])
+                for scene in collected
+            )
+            log.info(
+                "SCENES dialogue authored=%s auto_routed=%s total=%s",
+                declared_before, routed, declared,
+            )
+            rate = declared / len(candidates)
+            log.info(
+                "SCENES dialogue capture: %s of %s located lines routed (%.0f%%)",
+                declared, len(candidates), rate * 100,
+            )
+            if rate < 0.75:
+                structure_remarks.append(
+                    {
+                        "code": "dialogue_capture_low",
+                        "path": "scenes",
+                        "message": (
+                            f"{declared} of {len(candidates)} spoken lines in the source were "
+                            f"routed to a scene ({rate:.0%}). The index lists every one of them "
+                            "with its coordinates; a line not routed here reaches no beat, no "
+                            "panel and no frame, and is absent from the finished piece"
+                        ),
+                        "severity": "error",
+                    }
+                )
+
         out = {
             "scenes": collected,
             "assumptions": assumptions,
@@ -1208,10 +1431,70 @@ class PipelineOrchestrator:
             "scene_ceiling": ceiling,
             "passes": pass_i + 1,
         }
+        if any(scene.get("knowledge") for scene in collected):
+            # Only carried when something was declared. An empty ledger in the
+            # graph would read as "no information moves in this story", which is
+            # a claim about the story rather than about what was written down.
+            out["knowledge_ledger"] = ledger
+            out["knowledge_summary"] = knowledge_summary(ledger)
+        if structure_remarks:
+            out["structure_remarks"] = structure_remarks
+            for remark in structure_remarks:
+                log.info(
+                    "SCENES structure %s %s: %s",
+                    remark.get("severity", "info"),
+                    remark.get("code", ""),
+                    remark.get("message", ""),
+                )
         out = self._harvest_excerpts(out)
         self.agents.dump_phase("scenes", out, P.GRAPH_SCENES)
         self.project.update_status(progress_pct=68)
         return out
+
+    @staticmethod
+    def _authored_structure_directive(scenes: list[dict[str, Any]], scope_key: str) -> str:
+        """Tell a structural phase how to treat boundaries the author already set.
+
+        The point of the declaration is that the phase reading it stops deciding
+        where moments begin. Without this block the units arrive as one more
+        field to weigh, and the phase re-segments anyway — which is the behaviour
+        the declaration exists to replace, now costing an extra payload.
+
+        Silent when nothing was declared, so a scope or a run that never used
+        this reads exactly as it did before.
+        """
+        from storyatom.graph.units import unit_noun
+
+        declared = [s for s in scenes if s.get("units")]
+        if not declared:
+            return ""
+
+        noun = unit_noun(scope_key)
+        plural = unit_noun(scope_key, plural=True)
+        total = sum(len(s["units"]) for s in declared)
+        block = (
+            f"\n## AUTHORED MOMENTS ({total} across {len(declared)} sequences)\n"
+            f"These sequences carry `units` — the moments their author already decided on, in "
+            f"order. They are boundaries, not suggestions: one unit becomes one {noun}. Do not "
+            f"merge two, split one, reorder them, or add a {noun} between them. The writing call "
+            "held the source text when it drew these lines; you are reading a summary of that "
+            "same material, so re-segmenting here can only lose what the summary dropped.\n"
+            f"Your job on a declared unit is everything it did not fix: staging, framing, the "
+            "state pointers, lighting, how it sits with its neighbours. Where a unit names a "
+            "`view` or a `sub_location`, honour it.\n"
+            f"Sequences with no `units` are undeclared — segment those yourself as you always "
+            f"have, and keep your {plural} consistent in density with the declared ones.\n"
+        )
+
+        if any(s.get("knowledge") for s in scenes):
+            block += (
+                "`knowledge` states what each party understands at that sequence's edges, and "
+                "'reader' is one of the parties. Where a sequence reveals something, the moment "
+                "that delivers it is the one to give weight to — a reveal cut small reads as a "
+                "restatement. Where the reader knows what a character does not, that gap is the "
+                "point of the scene and the staging should let it show.\n"
+            )
+        return block
 
     @staticmethod
     def _cut_shape_brief(policy, key_events: int = 0) -> str:
@@ -1555,11 +1838,30 @@ class PipelineOrchestrator:
                         "summary": s.get("summary"),
                         "atmosphere": s.get("atmosphere"),
                         "entities": s.get("entities"),
+                        # Carried only when the sequence declared them. The keys
+                        # are dropped rather than sent empty, because `units: []`
+                        # would read as "this sequence contains no moments"
+                        # instead of "nobody wrote any down".
+                        **({"units": s.get("units")} if s.get("units") else {}),
+                        **({"knowledge": s.get("knowledge")} if s.get("knowledge") else {}),
                     }
                     for s in scenes
                 ],
                 ensure_ascii=False,
             )[:90_000]
+            + self._authored_structure_directive(scenes, policy.scope.key)
+            # A comic runs no beat phase, so the page call is the only hop the
+            # sequences' dialogue gets. Listed per sequence rather than as one
+            # pile, because a line has to reach the panel of the sequence it
+            # belongs to and a flat list loses that.
+            + "".join(
+                (
+                    f"\n### {s.get('id')} — {s.get('title') or ''}"
+                    + self._dialogue_to_place(s, unit="panel")
+                )
+                for s in scenes
+                if (s.get("dialogue") or s.get("dialogue_block"))
+            )
             + self._cast_pointer_block(entities)
             + "\n## SUB_LOCATION GEOGRAPHY (place panels against fixtures these views describe)\n"
             + json.dumps(thin_location_enrichments(entities, location_ids), ensure_ascii=False)[:40_000]
@@ -1668,21 +1970,34 @@ class PipelineOrchestrator:
             # Project now rather than only after the loop, so the checks are
             # available to the pass that could still act on them. Deterministic
             # and model-free, so the cost is arithmetic over the issue.
+            self._resolve_dialogue_text(data, phase="pages")
+            projected = synthesise_containers(
+                data,
+                scenes_doc,
+                self._atmosphere(),
+                entities.get("locations") or {},
+                # Same arguments as the final projection below. Dropping
+                # `entities` here made the in-loop check blind to every
+                # enrichment-dependent remark, so the loop could stop on
+                # `not blocking` while the final projection still reported
+                # errors — and the revision pass never saw them.
+                entities,
+            )
+            # Dialogue coverage is computed from the projection rather than
+            # reported by it, so it has to be added here explicitly. Leaving it
+            # out would repeat exactly the fault the comment above records: the
+            # loop closing clean while the final pass reports a dropped line
+            # that the revision could still have placed.
+            candidates = list(projected[3]) + coverage_flags(
+                coverage_report(
+                    scenes=scenes,
+                    pages=data.get("pages") or [],
+                    frames=projected[2].get("frames") or [],
+                    freedom=policy.freedom,
+                )
+            )
             blocking = [
-                r
-                for r in synthesise_containers(
-                    data,
-                    scenes_doc,
-                    self._atmosphere(),
-                    entities.get("locations") or {},
-                    # Same arguments as the final projection below. Dropping
-                    # `entities` here made the in-loop check blind to every
-                    # enrichment-dependent remark, so the loop could stop on
-                    # `not blocking` while the final projection still reported
-                    # errors — and the revision pass never saw them.
-                    entities,
-                )[3]
-                if str(r.get("severity")) in self.REASK_SEVERITIES
+                r for r in candidates if str(r.get("severity")) in self.REASK_SEVERITIES
             ]
             if blocking:
                 log.info(
@@ -1690,10 +2005,31 @@ class PipelineOrchestrator:
                     pass_i, len(blocking), sorted({r["code"] for r in blocking}),
                 )
 
+        # A comic runs one call over the whole issue, so this is the only place
+        # its lettering is resolved before the projection counts it.
+        self._resolve_dialogue_text(data, phase="pages")
         scenes_out, beats_doc, frames_doc, remarks = synthesise_containers(
             data, scenes_doc, self._atmosphere(), entities.get("locations") or {}, entities
         )
         scenes_out = self._harvest_excerpts(scenes_out)
+        # A comic runs no frame pass, so the page phase is the last place a line
+        # can be placed and the only place a loss can still be caught. Lines left
+        # on a page rather than inside one of its panels are read by nothing at
+        # all — the same silent drop as the beat one, with a different cause.
+        coverage = coverage_report(
+            scenes=scenes,
+            pages=data.get("pages") or [],
+            frames=frames_doc.get("frames") or [],
+            freedom=policy.freedom,
+        )
+        remarks = list(remarks) + coverage_flags(coverage)
+        data["dialogue_coverage"] = coverage
+        log.info(
+            "PAGES dialogue coverage: %s placed of %s lettered, %s stranded above a panel",
+            coverage["stages"][-1]["lines"],
+            coverage["stages"][0]["lines"],
+            coverage["orphaned_above_container"],
+        )
         if remarks:
             data["synthesis_remarks"] = remarks
         self.agents.dump_phase("pages", data)
@@ -1808,7 +2144,17 @@ class PipelineOrchestrator:
                         # line is a stinger.
                         "DIALOGUE: " + policy.scope.dialogue_directive + " "
                         "Any line you do write uses dialogue_block with order, speaker_id cast_*, "
-                        "cast_age_state, speaker_name, and the full spoken text — never a paraphrase."
+                        "cast_age_state, speaker_name, and the full spoken text — never a paraphrase. "
+                        # Placement, not just shape. A line on the beat names no
+                        # moment, so the frame builder cannot tell which shot
+                        # speaks it and has to guess; the beat's own block is a
+                        # rollup this pipeline builds from the events, never an
+                        # authoring slot.
+                        "PLACE every line on the EVENT that speaks it — `events[].dialogue_block`. "
+                        "Never write dialogue_block on the beat itself: that field is a rollup the "
+                        "pipeline builds from your events, and a line left there names no shot. "
+                        "Every line this scene supplies must land on exactly one event; a line you "
+                        "do not place is absent from the finished piece."
                     )
                     if committed:
                         extra += (
@@ -1836,6 +2182,15 @@ class PipelineOrchestrator:
                         )
                         + f"## ADJACENT CONTINUITY\n{json.dumps(self._adjacent_scenes(scenes, scene_index), ensure_ascii=False)}\n"
                         + (f"\n## COMMITTED BEAT IDS\n{[b.get('id') for b in committed]}\n" if committed else "")
+                        # DIRECT TARGET already carries this scene's `units`, so
+                        # the data is present either way. What it does not carry
+                        # is that they bind — and a field the agent is left to
+                        # weigh is a field it re-segments around.
+                        + self._authored_structure_directive([sc], policy.scope.key)
+                        # The same argument for the scene's dialogue: present in
+                        # DIRECT TARGET, but as one field among many rather than
+                        # as a list that has to be exhausted.
+                        + self._dialogue_to_place(sc, unit="event")
                     )
                     data = await self.agents.run_json(
                         role=f"BEAT:{sid}:p{pass_i}",
@@ -1867,6 +2222,10 @@ class PipelineOrchestrator:
                             log.warning("BEATS dropped a non-beat element on %s", sid)
                     for i, b in enumerate(batch, start=1):
                         b["order"] = len(committed) + i
+                    # Coordinates become text before normalisation, so the
+                    # unassigned-dialogue and coverage checks below compare
+                    # against the line the source actually holds.
+                    self._resolve_dialogue_text(batch, phase="beats")
                     partial_doc = normalize_beats_for_scene(
                         sid, {"beats": batch, "parent_scene_id": sid}, remarks
                     )
@@ -1882,6 +2241,28 @@ class PipelineOrchestrator:
                         for r in remarks
                         if str(r.get("severity")) in self.REASK_SEVERITIES
                     ]
+                    # Dialogue the scene supplied and no event has taken. The
+                    # source hands these over as `dg:` excerpts and the scene
+                    # phase edges each to a speaker, so they are not this phase's
+                    # to decline — an unplaced line is absent from the finished
+                    # piece. Named here rather than counted at package time,
+                    # because a pass is still open and an agent told *which*
+                    # lines are missing can put them on an event.
+                    missing = unplaced_from_scene(sc, committed, kind="beat")
+                    if missing:
+                        carried_remarks.append(
+                            {
+                                "code": "scene_dialogue_unplaced",
+                                "path": sid,
+                                "message": (
+                                    f"{len(missing)} line(s) this scene supplies are on no event. "
+                                    "Every supplied line belongs on the event that speaks it: "
+                                    + "; ".join(repr(line[:60]) for line in missing[:6])
+                                    + ("; …" if len(missing) > 6 else "")
+                                ),
+                                "severity": "error",
+                            }
+                        )
                     has_more = bool(data.get("has_more"))
                     log.info(
                         "BEATS scene=%s pass=%s +%s total=%s band=%s-%s has_more=%s",
@@ -2258,7 +2639,26 @@ class PipelineOrchestrator:
         if flag_total:
             log.info("FRAMES continuity flags: %s across %s frames", flag_total, len(flags_by_event))
 
-        out = {"frames": frames}
+        # Nothing else can see a dropped line. A frame that lost its dialogue and
+        # a frame that never had any are the same object, so the run completes and
+        # the piece is simply quieter than it was written to be. Counted here,
+        # against the two stages upstream, so the loss is a number instead.
+        coverage = coverage_report(
+            scenes=scenes, by_scene=by_scene, frames=frames, freedom=self.policy().freedom
+        )
+        coverage_remarks = coverage_flags(coverage)
+        out = {"frames": frames, "dialogue_coverage": coverage}
+        if coverage_remarks:
+            out["dialogue_remarks"] = coverage_remarks
+            for remark in coverage_remarks:
+                log.warning(
+                    "FRAMES dialogue %s %s: %s",
+                    remark["severity"], remark["code"], remark["message"],
+                )
+        log.info(
+            "FRAMES dialogue coverage: %s placed of %s authored across %s frames",
+            coverage["stages"][-1]["lines"], coverage["stages"][0]["lines"], len(frames),
+        )
         self.project.write_json(P.GRAPH_FRAMES, out)
         self.project.write_json(P.phase_output("frames"), out)
         self.project.update_status(progress_pct=94)

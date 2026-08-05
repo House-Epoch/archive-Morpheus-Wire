@@ -15,6 +15,7 @@
           "image": "A field of wheat stands absolutely motionless under a white sky, every head upright, not one stalk moving.",
           "source_event_id": "ke_11",
           "pace": "still",
+          "role": "establishment",
           "montage_run": false,
           "main_location_id": "loc_2",
           "sub_location": {
@@ -233,6 +234,18 @@
     }
   ],
   "assumptions": [
-    "the drought is stated in the source; the stalled train's cargo is not, and is left unnamed"
-  ]
+    "the drought is stated in the source; the stalled train's cargo is not, and is left unnamed",
+    "role names the job each shot does, in the vocabulary the other scopes use for their units — never two dialogue shots running, and at least one weight shot so the cut stops before its button",
+    "knowledge states the information decision explicitly: what the viewer leaves holding, and what this cut keeps back"
+  ],
+  "knowledge": {
+    "discloses": [
+      "a freight train has stopped in open country and the crew are gone",
+      "someone walked away from it on foot"
+    ],
+    "withholds": [
+      "what is in the carriages",
+      "whether the walker reached anything"
+    ]
+  }
 }
