@@ -4197,6 +4197,15 @@ class EnsembleMediaRuntime:
             report.completed.append(f"page:{page.page_id}")
             if scoped and page.page_id in dirty_pages:
                 resolved.append(("page", page.page_id))
+            # Live Studio: each page appears in the strip as it is drawn, the
+            # same cadence render_frames uses per still.
+            #
+            # Without this the whole issue stayed local until the closing
+            # _save_graph, so a 30-page render showed "0 of 30 pages drawn" for
+            # its entire run and then filled in at once -- with the provider
+            # visibly returning images the whole time. ComicPageStrip already
+            # paints per page off `media_artifact_id`; nothing was reaching it.
+            self._publish_live_media(target_rel)
             progress.finish(
                 kind="page",
                 item_id=page.page_id,
