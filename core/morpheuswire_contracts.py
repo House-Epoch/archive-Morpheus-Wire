@@ -231,6 +231,88 @@ def default_dialogue_workflow() -> dict:
     return deepcopy(DEFAULT_DIALOGUE_WORKFLOW)
 
 
+# The onboarding wizard's choices, as they land in onboarding_config.json.
+#
+# Everything else in that file is authored later and per-pod: uploads append
+# `sourceFiles` / `normalizedSources` without touching the durable row, so a
+# blanket "row wins" would drop them. Only these keys move together, written by
+# one POST /concept, and only these are restored from the row.
+_WIZARD_SELECTION_KEYS: tuple[str, ...] = (
+    "projectScope",
+    "projectScopes",
+    "mediaStyle",
+    "mediaStylePrefix",
+    "beatBudget",
+    "frameBudget",
+    "framesPerBeat",
+    "creativeFreedom",
+    "creativeFreedomPermission",
+    "creativeFreedomFailureModes",
+    "dialoguePolicy",
+    "dialogueWorkflow",
+    "conceptSubmittedAt",
+)
+
+
+def onboarding_selection_recorded(config: dict[str, Any]) -> bool:
+    """Whether this onboarding config carries a wizard submission.
+
+    ``scripts/create_project.py`` scaffolds every project with an explicit
+    ``projectScope`` — ``film``, because the Studio deliberately sends no scope
+    at creation (the wizard's scope step is the authority). So "has a scope" is
+    not evidence of a choice; only ``conceptSubmittedAt``, which the wizard's
+    POST /concept stamps and creation never writes, distinguishes a recorded
+    selection from the default.
+    """
+    return bool(str(config.get("conceptSubmittedAt") or "").strip())
+
+
+def reconcile_project_selection(
+    local: dict[str, Any],
+    durable: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """One project's onboarding config with the selection the user actually made.
+
+    ``user_projects.concept`` is the durable copy of onboarding_config, patched
+    by POST /concept in the same call that writes disk. A pod's local replica
+    can still be older than it: replica hydration is debounced and time-bounded
+    (see ``_HYDRATE_TTL_SECONDS`` and the 5s cap in the bridge list route), so a
+    pod that hydrated a project before the wizard ran keeps serving the creation
+    scaffold until its next refresh.
+
+    Every disk-derived summary trusted that replica unconditionally, and the
+    scaffold says ``film``. Live on 2026-08-05 that made a comic project whose
+    durable row read ``comic`` report ``film`` from the bridge list and the
+    workspace snapshot minutes apart, which is the whole tab strip: Frames and
+    Video for a scope that renders neither, and no Pages tab at all
+    (``projectTabsForScopes``). The scope also picks the Story Atom phase plan
+    (``adapter._SCOPE_STAGE_PHASES``), so the same staleness runs the film
+    cascade — ``beats``/``frames`` — for a project whose only deliverable is a
+    printed page.
+
+    The row wins only when it records a submission the local copy does not.
+    A local config that has been through the wizard is never overridden: it is
+    either the same write or a newer one, and the row trails it by design for
+    the upload-authored keys.
+
+    Lives in ``core`` rather than beside the other onboarding-config readers
+    because ``persistence`` restores the selection during hydration, and
+    persistence may only import persistence or core
+    (tests/test_module_boundaries).
+    """
+    if not isinstance(local, dict):
+        local = {}
+    if not isinstance(durable, dict) or not durable:
+        return local
+    if onboarding_selection_recorded(local) or not onboarding_selection_recorded(durable):
+        return local
+    merged = dict(local)
+    for key in _WIZARD_SELECTION_KEYS:
+        if key in durable:
+            merged[key] = durable[key]
+    return merged
+
+
 def normalize_frame_budget(value: Any, *, role: str | None = None) -> int | None:
     """Normalize onboarding/runtime frame budget values.
 

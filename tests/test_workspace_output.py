@@ -182,16 +182,58 @@ def test_output_read_model_surfaces_failed_comic_export(tmp_path: Path) -> None:
     payload = build_workspace_output("project_story_order", project_dir, _snapshot())
 
     items = _items(payload)
-    # Comic-only project: no video deliverables, frame exports still listed.
-    assert set(items) == {
-        "images-zip",
-        "storyboard-pdf",
-        "comic-pages-zip",
-        "comic-pdf",
-    }
+    # Comic-only project: the issue, and nothing else. No video deliverables,
+    # and no frame exports either — see the frame-render note below.
+    assert set(items) == {"comic-pages-zip", "comic-pdf"}
     assert items["comic-pdf"]["available"] is False
     assert items["comic-pdf"]["error"] == "missing rendered pages: page_x"
     assert items["comic-pages-zip"]["error"] == "missing rendered pages: page_x"
+
+
+def test_comic_is_not_offered_frame_exports_it_can_never_render(tmp_path: Path) -> None:
+    """A comic renders no frame images, so both image deliverables are moot.
+
+    Its `pages` phase replaced beats and frames: the panels stay prose that the
+    page render consumes, and `FRAME_RENDER_SCOPES` excludes comic for exactly
+    that reason (it is also why a comic gets no Frames tab). Live on
+    2026-08-05, a comic with 11 drawn pages showed "Frame images + prompts ZIP"
+    and "Storyboard PDF" pending under an IMAGES heading, and no amount of
+    rendering could have resolved them.
+    """
+    project_dir = tmp_path / "comic_only"
+    _write_graph(project_dir, _story_order_graph("comic"))
+    _write_onboarding(project_dir, {"projectScopes": ["comic"]})
+
+    # `images=4` proves the gate is the scope, not an empty board: a comic
+    # authors frame records, it just never renders them.
+    payload = build_workspace_output("comic_only", project_dir, _snapshot(images=4))
+
+    assert {item["form"] for item in payload["outputs"]} == {"comic"}
+
+
+def test_a_scope_that_renders_frames_still_gets_the_image_exports(tmp_path: Path) -> None:
+    project_dir = tmp_path / "trailer_only"
+    _write_graph(project_dir, _story_order_graph("trailer"))
+    _write_onboarding(project_dir, {"projectScopes": ["trailer"]})
+
+    payload = build_workspace_output("trailer_only", project_dir, _snapshot(images=4))
+
+    items = _items(payload)
+    assert items["images-zip"]["available"] is True
+    assert items["images-zip"]["count"] == 4
+    assert items["storyboard-pdf"]["available"] is True
+
+
+def test_a_mix_that_ships_film_keeps_the_image_exports(tmp_path: Path) -> None:
+    # The comic lane adds its pages; it does not take the film lane's frames
+    # away, because that lane really does render them.
+    project_dir = tmp_path / "film_and_comic"
+    _write_graph(project_dir, _story_order_graph("film"))
+    _write_onboarding(project_dir, {"projectScopes": ["film", "comic"]})
+
+    payload = build_workspace_output("film_and_comic", project_dir, _snapshot(images=2))
+
+    assert {item["form"] for item in payload["outputs"]} == {"video", "images", "comic"}
 
 
 def test_comic_export_rels_matches_only_export_naming(tmp_path: Path) -> None:

@@ -31,6 +31,18 @@ describe('statusLabelForScopes', () => {
     expect(statusLabelForScopes('skeleton_review', ['trailer'])).toBe('World Approval');
   });
 
+  it('reviews a page layout, not a timeline, at a comic stage-5 rung', () => {
+    // A comic has no timeline — the workspace draws a page strip there, and
+    // the checkpoint body already reads "The page layout is ready ... accept
+    // it to draw the issue". Only the heading still said "Timeline Approval",
+    // over a strip captioned "0 of 11 pages drawn" (live 2026-08-05).
+    expect(statusLabelForScopes('timeline_review', ['comic'])).toBe('Page Layout Approval');
+    // A trailer does render a timeline of clips, so it keeps the default.
+    expect(statusLabelForScopes('timeline_review', ['trailer'])).toBe(
+      PROJECT_STATUS_LABELS.timeline_review,
+    );
+  });
+
   it('leaves the shared stages alone', () => {
     for (const scopes of [['comic'], ['film']]) {
       for (const status of ['skeleton_review', 'entity_review', 'reference_review'] as const) {
@@ -73,6 +85,15 @@ describe('gateLabelForScopes', () => {
 
   it('approves the world at a trailer first gate', () => {
     expect(gateLabelForScopes('skeleton', ['trailer'])).toBe('World Approval');
+  });
+
+  it('approves a page layout at a comic stage-5 gate', () => {
+    expect(gateLabelForScopes('timeline', ['comic'])).toBe('Page Layout Approval');
+    // Distinct from the `video` gate above: that one approves drawn pages,
+    // this one the layout they will be drawn from.
+    expect(gateLabelForScopes('timeline', ['trailer'])).toBe(
+      gateLabelForScopes('timeline', ['film']),
+    );
   });
 
   it('keeps the default gate labels elsewhere', () => {

@@ -37,6 +37,32 @@ def test_pipeline_job_labels_and_statuses() -> None:
     assert default_job_complete_message("script_generation", 5) == "Script authoring completed"
 
 
+def test_atom_outline_phase_list_follows_the_scope_plan() -> None:
+    from web.sidecar_pipeline_jobs import atom_outline_phase_list
+
+    # A trailer's stage 1 stops after enrich -- its containers come from the
+    # stage-3 `cut` -- so naming `scenes` told a live trailer it was running a
+    # phase its plan excludes (adapter._SCOPE_STAGE_PHASES).
+    assert atom_outline_phase_list(["trailer"]) == "world → story → enrich"
+    assert atom_outline_phase_list(["comic"]) == "world → story → enrich → scenes"
+    assert atom_outline_phase_list(["film"]) == "world → story → enrich → scenes"
+
+
+def test_atom_outline_message_stays_silent_when_the_scope_is_unknown() -> None:
+    from web.sidecar_pipeline_jobs import atom_outline_phase_list
+
+    # Better no phase list than the film one: a cold summary that has not
+    # resolved the scope must not assert a plan the project may not run.
+    assert atom_outline_phase_list(None) == ""
+    assert atom_outline_phase_list([]) == ""
+    assert atom_outline_phase_list([""]) == ""
+    assert default_job_running_message("atom_outline", 1, 1) == "Running Story Atom outline..."
+    assert (
+        default_job_running_message("atom_outline", 1, 1, ["trailer"])
+        == "Running Story Atom outline (world → story → enrich)..."
+    )
+
+
 def test_build_pipeline_job_command_requires_a_project_dir() -> None:
     """Every job now runs through the worker bridge, which is project-scoped.
 

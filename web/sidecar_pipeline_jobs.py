@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -25,9 +26,31 @@ def _is_atom_outline_job(job_name: str) -> bool:
     return job_name in {"atom_outline", "skeleton_generation"}
 
 
+def atom_outline_phase_list(scopes: Sequence[str] | None) -> str:
+    """The stage-1 phases this scope actually runs, as display text.
+
+    Story Atom runs a different stage-1 plan per scope
+    (``pipeline.storyatom.adapter._SCOPE_STAGE_PHASES``): a trailer stops after
+    ``enrich``, because its containers are built by the stage-3 ``cut`` phase
+    and there is nothing to segment beforehand. The progress line named
+    ``scenes`` unconditionally, so a live trailer reported that it was running
+    a phase its plan excludes — which reads as "the scope was lost" during
+    exactly the checks meant to catch a lost scope.
+
+    Returns "" when the scope is unknown, so the caller can stay silent about
+    the phase list rather than guess the film one.
+    """
+    from pipeline.storyatom.adapter import map_scope, stage_phases
+
+    names = [str(scope or "").strip().lower() for scope in (scopes or [])]
+    primary = next((name for name in names if name), "")
+    if not primary:
+        return ""
+    return " → ".join(stage_phases(map_scope(primary))[0])
+
+
 def default_job_name(job_name: str, target_phase: int) -> str:
     if _is_atom_outline_job(job_name):
-        # Story Atom stages 1–4 (world → story → enrich → scenes)
         return "Atom Outline"
     if job_name == "preproduction_build" or target_phase == 3:
         return "Spatial Scene Plan"
@@ -42,9 +65,19 @@ def default_job_name(job_name: str, target_phase: int) -> str:
     return job_name.replace("_", " ").title()
 
 
-def default_job_running_message(job_name: str, target_phase: int, active_phase: int) -> str:
+def default_job_running_message(
+    job_name: str,
+    target_phase: int,
+    active_phase: int,
+    scopes: Sequence[str] | None = None,
+) -> str:
     if _is_atom_outline_job(job_name):
-        return "Running Story Atom outline (world → story → enrich → scenes)..."
+        phases = atom_outline_phase_list(scopes)
+        return (
+            f"Running Story Atom outline ({phases})..."
+            if phases
+            else "Running Story Atom outline..."
+        )
     if job_name == "preproduction_build" or target_phase == 3:
         if active_phase <= 0:
             return "Preparing the spatial scene plan..."
