@@ -162,6 +162,14 @@ export async function bridgeFetch<T>(path: string, options: RequestInit = {}, al
     return undefined as T;
   }
 
+  // During a gateway restart the proxy can serve the SPA shell (HTML, 200)
+  // for /bridge/* paths. Surfacing that as a JSON SyntaxError toast is
+  // useless to the user — detect it and throw a readable, retryable error.
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error('Bridge returned an unexpected response (the service may be restarting). Try again shortly.');
+  }
+
   return response.json() as Promise<T>;
 }
 
@@ -264,12 +272,13 @@ export const bridgeService = {
       offset: number;
       nextOffset: number | null;
     }>(`/bridge/projects?${qs}`);
+    const items = Array.isArray(payload.items) ? payload.items.map(toProject) : [];
     return {
-      items: payload.items.map(toProject),
-      total: payload.total,
-      limit: payload.limit,
-      offset: payload.offset,
-      nextOffset: payload.nextOffset,
+      items,
+      total: typeof payload.total === 'number' ? payload.total : items.length,
+      limit: typeof payload.limit === 'number' ? payload.limit : limit,
+      offset: typeof payload.offset === 'number' ? payload.offset : offset,
+      nextOffset: payload.nextOffset ?? null,
     };
   },
 

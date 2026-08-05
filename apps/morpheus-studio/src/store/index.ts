@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { useShallow } from 'zustand/react/shallow';
 import { SkeletonAPI, precacheWorkspaceMedia } from '../services/api';
 import type {
   Project,
@@ -1016,8 +1017,11 @@ export const useMorpheusStore = create<MorpheusState>()(
 // Domain-scoped selector hooks. Components should prefer these over
 // useMorpheusStore(s => s.x) to avoid re-renders from unrelated slices.
 // This is a stepping stone toward splitting into separate Zustand stores.
+// useShallow is REQUIRED here: these selectors return a fresh object every
+// call, and zustand v5 compares snapshots with Object.is — without shallow
+// equality the first consumer render-loops ("getSnapshot should be cached").
 export const useProjectSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     projects: s.projects,
     setProjects: s.setProjects,
     currentProject: s.currentProject,
@@ -1027,10 +1031,10 @@ export const useProjectSlice = () =>
     updateProjectProgress: s.updateProjectProgress,
     userDismissedAutoSelect: s.userDismissedAutoSelect,
     setUserDismissedAutoSelect: s.setUserDismissedAutoSelect,
-  }));
+  })));
 
 export const useTimelineSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     timelineFrames: s.timelineFrames,
     dialogueBlocks: s.dialogueBlocks,
     selectedFrameId: s.selectedFrameId,
@@ -1043,10 +1047,10 @@ export const useTimelineSlice = () =>
     linkFrameToDialogue: s.linkFrameToDialogue,
     unlinkFrameFromDialogue: s.unlinkFrameFromDialogue,
     distributeFrameDurations: s.distributeFrameDurations,
-  }));
+  })));
 
 export const useChatSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     messages: s.messages,
     setMessages: s.setMessages,
     addMessage: s.addMessage,
@@ -1060,18 +1064,18 @@ export const useChatSlice = () =>
     removeConversation: s.removeConversation,
     currentConversationId: s.currentConversationId,
     setCurrentConversationId: s.setCurrentConversationId,
-  }));
+  })));
 
 export const useWorkerSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     workers: s.workers,
     setWorkers: s.setWorkers,
     updateWorkerStatus: s.updateWorkerStatus,
-  }));
+  })));
 
 export const useVideoSlice = () =>
-  useMorpheusStore((s) => ({
+  useMorpheusStore(useShallow((s) => ({
     videoExports: s.videoExports,
     addVideoExport: s.addVideoExport,
     reports: s.reports,
-  }));
+  })));

@@ -101,6 +101,11 @@ export async function readImageBlob(url: string): Promise<Blob | null> {
       resolve(null);
       return;
     }
+    // A transaction can abort without the request handlers ever firing
+    // (version change from another tab, disk pressure) — without these the
+    // promise never settles and the caller's await leaks forever.
+    tx.onabort = () => resolve(null);
+    tx.onerror = () => resolve(null);
     const store = tx.objectStore(STORE_NAME);
     const req = store.get(key);
     req.onerror = () => resolve(null);
@@ -132,6 +137,10 @@ export async function writeImageBlob(url: string, blob: Blob): Promise<void> {
       resolve();
       return;
     }
+    // Same abort guard as readImageBlob — a quota-aborted write must not
+    // leave the returned promise pending forever.
+    tx.onabort = () => resolve();
+    tx.onerror = () => resolve();
     const store = tx.objectStore(STORE_NAME);
     const entry: Entry = {
       url: key,

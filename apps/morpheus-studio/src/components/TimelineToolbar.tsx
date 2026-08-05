@@ -44,6 +44,7 @@ export function TimelineToolbar() {
   const [job, setJob] = useState<JobState | null>(null);
   const pollTimer = useRef<number | null>(null);
   const dismissTimer = useRef<number | null>(null);
+  const unmountedRef = useRef(false);
 
   const selectedFrameIds = selectedItems
     .filter((item) => item.type === 'frame')
@@ -54,7 +55,11 @@ export function TimelineToolbar() {
   const isJobTerminal = job !== null && (job.status === 'complete' || job.status === 'error');
 
   useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      // The unmounted flag also stops an in-flight pollOnce from re-arming
+      // a fresh timer after this cleanup already cleared the current one.
+      unmountedRef.current = true;
       if (pollTimer.current !== null) window.clearTimeout(pollTimer.current);
       if (dismissTimer.current !== null) window.clearTimeout(dismissTimer.current);
     };
@@ -80,6 +85,7 @@ export function TimelineToolbar() {
     async (projectId: string, jobId: string) => {
       try {
         const snapshot = await getOperationStatus(projectId, jobId);
+        if (unmountedRef.current) return;
         setJob({
           jobId,
           status: snapshot.status,
@@ -95,6 +101,7 @@ export function TimelineToolbar() {
           );
         }
       } catch (err) {
+        if (unmountedRef.current) return;
         setJob((prev) =>
           prev
             ? { ...prev, status: 'error', error: err instanceof Error ? err.message : String(err) }
