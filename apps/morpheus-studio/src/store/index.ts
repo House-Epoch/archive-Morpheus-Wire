@@ -237,18 +237,10 @@ interface MorpheusState {
   // Video
   videoExports: VideoExport[];
   addVideoExport: (export_: VideoExport) => void;
-  reports: {
-    projectReport?: string | null;
-    videoPromptProjection?: string | null;
-    finalExport?: string | null;
-    comicPagesZip?: string | null;
-    comicPdf?: string | null;
-    projectCover?: string | null;
-    projectCoverSummary?: string | null;
-    projectCoverMeta?: string | null;
-    greenlightReport?: string | null;
-    uiPhaseReport?: string | null;
-  };
+  // The backend's WorkspaceSnapshot.reports, verbatim. Referenced rather than
+  // re-declared: the shape was written out twice here and a field added to the
+  // snapshot reached neither copy.
+  reports: import('../types').WorkspaceReports;
   workflow: WorkflowState;
   setWorkflow: (workflow: WorkflowState) => void;
   // Mirrors the backend's WorkspaceSnapshot.pipelineBlocked field — see
@@ -275,18 +267,7 @@ interface MorpheusState {
     workflow?: WorkflowState;
     pipelineBlocked?: import('../types').PipelineBlockedRecord | null;
     schemaUpdate?: import('../types').SchemaUpdateRecord | null;
-    reports?: {
-      projectReport?: string | null;
-      videoPromptProjection?: string | null;
-      finalExport?: string | null;
-      comicPagesZip?: string | null;
-      comicPdf?: string | null;
-      projectCover?: string | null;
-      projectCoverSummary?: string | null;
-      projectCoverMeta?: string | null;
-      greenlightReport?: string | null;
-      uiPhaseReport?: string | null;
-    };
+    reports?: import('../types').WorkspaceReports;
   }) => void;
 
   // UI State

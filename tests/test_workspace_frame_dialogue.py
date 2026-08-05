@@ -93,6 +93,63 @@ def test_workspace_dialogue_blocks_fallback_to_frame_owned_graph(tmp_path) -> No
     assert blocks[0]["videoExtensionRequired"] is True
 
 
+def test_a_comic_keeps_its_dialogue_though_it_renders_no_timeline_frames(tmp_path) -> None:
+    """The comic case: panels exist, clips never will.
+
+    A comic draws pages and renders no clips, so `timelineFrames` is empty for
+    the life of the project. Indexing only that list left every line with no
+    frame to hang on and the `not linked_frame_ids` guard dropped all of them —
+    live on 2026-08-05 a comic with four authored lines and drawn speech
+    balloons reported zero dialogue blocks. Its panels are storyboard frames,
+    and those carry the same `dialogue_ids` linkage.
+    """
+    _write_graph(tmp_path, _frame_owned_graph())
+    storyboard_frames = [
+        # No `duration`: a drawn panel has none, and this used to KeyError.
+        {"id": "f_001", "sequence": 1, "dialogueIds": ["dlg_f_001_01"]},
+        {"id": "f_002", "sequence": 2, "dialogueIds": ["dlg_f_001_01"]},
+    ]
+
+    blocks = _build_dialogue_blocks(tmp_path, [], storyboard_frames)
+
+    assert len(blocks) == 1
+    assert blocks[0]["id"] == "dlg_f_001_01"
+    assert blocks[0]["text"] == "They're early."
+    assert blocks[0]["linkedFrameIds"] == ["f_001", "f_002"]
+    # A panel carries no duration, so the block falls back rather than
+    # reporting a zero-length line.
+    assert blocks[0]["duration"] > 0
+
+
+def test_a_timeline_frame_still_wins_the_index_when_both_lists_hold_it(tmp_path) -> None:
+    # Film and trailer emit the same frame on both lists; the timeline entry is
+    # the one with a real duration, so it must be the one that lands.
+    _write_graph(tmp_path, _frame_owned_graph())
+    timeline_frames = [
+        {"id": "f_001", "sequence": 1, "duration": 4.0, "dialogueId": "dlg_f_001_01"},
+        {"id": "f_002", "sequence": 2, "duration": 4.0, "dialogueId": "dlg_f_001_01"},
+    ]
+    storyboard_frames = [
+        {"id": "f_001", "sequence": 1, "dialogueIds": ["dlg_f_001_01"]},
+        {"id": "f_002", "sequence": 2, "dialogueIds": ["dlg_f_001_01"]},
+    ]
+
+    blocks = _build_dialogue_blocks(tmp_path, timeline_frames, storyboard_frames)
+
+    assert len(blocks) == 1
+    assert blocks[0]["duration"] == 8.0
+
+
+def test_omitting_storyboard_frames_keeps_the_old_behaviour(tmp_path) -> None:
+    # The argument is optional so every other caller is unchanged.
+    _write_graph(tmp_path, _frame_owned_graph())
+    timeline_frames = [
+        {"id": "f_001", "sequence": 1, "duration": 4.0, "dialogueId": "dlg_f_001_01"},
+    ]
+
+    assert _build_dialogue_blocks(tmp_path, timeline_frames)[0]["id"] == "dlg_f_001_01"
+
+
 def test_workspace_reaction_frame_context_resolves_frame_owned_dialogue() -> None:
     graph = _frame_owned_graph()
 
