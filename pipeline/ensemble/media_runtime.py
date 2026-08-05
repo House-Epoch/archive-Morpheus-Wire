@@ -282,8 +282,9 @@ class EnsembleMediaRuntime:
         try:
             return payload.model_copy(update=update)
         except AttributeError:
-            for field, value in update.items():
-                setattr(payload, field, value)
+            # `field` would shadow the dataclasses import (flake8 F402).
+            for field_name, value in update.items():
+                setattr(payload, field_name, value)
             return payload
 
     async def _generate_reference(

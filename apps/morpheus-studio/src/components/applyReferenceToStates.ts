@@ -40,8 +40,11 @@ export function branchApplyCandidates(
   const primary = primaryTag ? all.find((item) => item.tag === primaryTag) : undefined;
   // A base-portrait drop has no state of its own to take a branch from, so it
   // offers the default branch — the one whose plates a base upload would
-  // otherwise be the only source for.
-  const branch = String(primary?.ageTag ?? all[0]?.ageTag ?? '').trim();
+  // otherwise be the only source for. When a primary IS found its branch is
+  // the answer even if that branch is '': falling through to the first
+  // variant there would offer a graph mixing flat and age-tagged states a
+  // branch the dropped state does not belong to.
+  const branch = String((primary ? primary.ageTag : all[0]?.ageTag) ?? '').trim();
 
   return all
     .filter((variant) => String(variant.ageTag || '').trim() === branch)

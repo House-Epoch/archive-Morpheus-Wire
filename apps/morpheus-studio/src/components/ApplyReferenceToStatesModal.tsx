@@ -13,7 +13,7 @@
 // teenage plate; offering to apply across branches would quietly undo the
 // distinction the age nodes exist to make.
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Image as ImageIcon, X } from 'lucide-react';
 
@@ -65,11 +65,32 @@ export function ApplyReferenceToStatesModal({
     });
   };
 
+  // The portal renders outside the panel's focus order, so without this the
+  // keyboard stays on whatever was behind it and Escape does nothing — the
+  // modal appears over a drop the operator has already committed to.
+  const applyRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    applyRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Escape is "just the card I dropped on", matching the header's X.
+      if (event.key === 'Escape' && !busy) onSkip();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [busy, onSkip]);
+
   const modal = (
     <div className="edit-media-modal-backdrop" data-testid="apply-reference-backdrop">
-      <div className="edit-media-modal apply-reference-modal">
+      <div
+        className="edit-media-modal apply-reference-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="apply-reference-title"
+      >
         <div className="edit-media-modal-header">
-          <span className="edit-media-modal-title">Apply this reference to {entityName}'s states</span>
+          <span className="edit-media-modal-title" id="apply-reference-title">
+            Apply this reference to {entityName}'s states
+          </span>
           <button
             type="button"
             className="edit-media-modal-close"
@@ -159,6 +180,7 @@ export function ApplyReferenceToStatesModal({
           >Just this one</button>
           <button
             type="button"
+            ref={applyRef}
             className="edit-media-modal-apply"
             onClick={() => onApply(Array.from(selected))}
             disabled={busy || selected.size === 0}

@@ -4164,7 +4164,15 @@ def assemble_video_prompt(graph: NarrativeGraph, frame_id: str,
 # Statuses that mean "this composite is a supplied image, not a render this
 # assembler may reinterpret" — the operator dropped a photograph on the card,
 # or an agent locked one in on their behalf.
-_LOCKED_COMPOSITE_STATUSES = {"user_uploaded", "user-upload", "uploaded", "agent_locked"}
+# Statuses that mean "an operator supplied these pixels" in a graph shape with
+# no `uploaded_base_identity` field. `agent_locked` is deliberately NOT one of
+# them: the agent sets it after every composite regeneration, so counting it
+# here made a cast's own first regeneration look like an upload to its second.
+# From then on the assembler would edit the previous render and drop every
+# authored descriptor, and no path ever clears the status — a cast nobody
+# uploaded would silently stop being rendered from its graph identity, with
+# later edits to those fields having no effect at all.
+_LOCKED_COMPOSITE_STATUSES = {"user_uploaded", "user-upload", "uploaded"}
 
 # The upload branch mirrors EnsembleMediaRuntime's contract for the same case:
 # the supplied image is the identity, so every graph-derived physical

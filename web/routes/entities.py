@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import shutil
@@ -161,22 +162,42 @@ async def _apply_upload_to_states(
                 results.append(entry)
                 continue
             rel_path, state_label = resolved
-            replaced = _version_aside(project_dir / rel_path)
-            target = deps.save_entity_state_upload_as_png(project_dir, rel_path, raw_bytes)
-            deps.attach_entity_state_image(
-                project_dir,
-                entity_type,
-                entity_id,
-                tag,
-                target,
-                modified_by="ui_upload",
-            )
-            try:
-                from media.image_tagger import tag_image
 
-                tag_image(target, state_label, project_dir, force=True)
-            except Exception as exc:  # noqa: BLE001 - tagging is advisory
-                deps.log("ImageTagger", f"Inline tag failed for upload {target.name}: {exc}")
+            def _write_state() -> Path:
+                """Version aside, decode, re-encode and tag — all blocking."""
+                replaced = _version_aside(project_dir / rel_path)
+                if replaced:
+                    # Record the rename the moment it succeeds. If the write
+                    # below then raises, this is the only name under which the
+                    # operator's previous image still exists — reporting just
+                    # the error would leave them unable to find it.
+                    entry["replaced"] = replaced
+                written = deps.save_entity_state_upload_as_png(
+                    project_dir, rel_path, raw_bytes
+                )
+                deps.attach_entity_state_image(
+                    project_dir,
+                    entity_type,
+                    entity_id,
+                    tag,
+                    written,
+                    modified_by="ui_upload",
+                )
+                try:
+                    from media.image_tagger import tag_image
+
+                    tag_image(written, state_label, project_dir, force=True)
+                except Exception as exc:  # noqa: BLE001 - tagging is advisory
+                    deps.log(
+                        "ImageTagger", f"Inline tag failed for upload {written.name}: {exc}"
+                    )
+                return written
+
+            # PIL decode/re-encode plus tagging, up to MAX_APPLY_STATE_TARGETS
+            # times, would otherwise stall the event loop for the whole fan-out.
+            # Still sequential: the versioned filenames and the tag manifest are
+            # shared state, and racing them is how two states collide on one.
+            target = await asyncio.to_thread(_write_state)
             await deps.sync_project_asset_if_needed(
                 project_dir, target.relative_to(project_dir)
             )
@@ -188,8 +209,6 @@ async def _apply_upload_to_states(
                     "imageUrl": deps.project_file_url(target.relative_to(project_dir)),
                 }
             )
-            if replaced:
-                entry["replaced"] = replaced
         except (ValueError, KeyError) as exc:
             entry["error"] = str(exc) or type(exc).__name__
         except Exception as exc:  # noqa: BLE001 - one bad state must not sink the rest

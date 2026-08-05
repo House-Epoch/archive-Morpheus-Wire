@@ -259,6 +259,11 @@ def _frame_cast_state_counts(graph: dict[str, Any], cast_id: str) -> dict[str, i
     for frame in (graph.get("frames") or {}).values():
         if not isinstance(frame, dict):
             continue
+        # One frame is one appearance. Collect this cast's tags for the frame
+        # and count them once at the end: a frame can carry the same state on
+        # BOTH `bound_states` and `cast_visible`, and double-counting it would
+        # outrank a state that a project happens to author only one way.
+        frame_tags: set[str] = set()
         # Graph-v5 pins per-frame state on `bound_states`; the projected
         # `cast_visible` this module synthesizes carries only a role, so
         # counting that alone found zero usage on every v5 project and the
@@ -268,7 +273,9 @@ def _frame_cast_state_counts(graph: dict[str, Any], cast_id: str) -> dict[str, i
                 continue
             if str(binding.get("entity_id") or "").strip() != cast_id:
                 continue
-            bump(binding.get("state_id") or "")
+            tag = str(binding.get("state_id") or "").strip()
+            if tag:
+                frame_tags.add(tag)
         for state in frame.get("cast_visible") or []:
             if not isinstance(state, dict):
                 continue
@@ -279,8 +286,10 @@ def _frame_cast_state_counts(graph: dict[str, Any], cast_id: str) -> dict[str, i
             for key in ("active_state_tag", "state_tag", "state", "clothing_state"):
                 tag = str(state.get(key) or "").strip()
                 if tag:
-                    bump(tag)
+                    frame_tags.add(tag)
                     break
+        for tag in frame_tags:
+            bump(tag)
     beats = graph.get("beats") or {}
     beat_values = beats.values() if isinstance(beats, dict) else beats
     for beat in beat_values:
@@ -1104,9 +1113,11 @@ def write_project_cover_summary(project_dir: Path, payload: dict[str, Any]) -> P
     ]
     if payload.get("tagline"):
         lines.extend(["## Tagline", "", payload["tagline"], ""])
-    lines.append("## Top 3 Most Used Entities")
-    lines.append("")
     top_entities = payload.get("topEntities") or []
+    # The list is as long as the selection quota allows, which is no longer 3 —
+    # a fixed heading would have the report contradict its own rows.
+    lines.append(f"## Top {len(top_entities) or PROJECT_COVER_FOCUS_ENTITIES} Most Used Entities")
+    lines.append("")
     if top_entities:
         for item in top_entities:
             desc = f" — {item['description']}" if item.get("description") else ""

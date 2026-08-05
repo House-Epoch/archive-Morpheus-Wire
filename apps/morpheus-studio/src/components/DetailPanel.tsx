@@ -244,6 +244,14 @@ export function DetailPanel() {
     previewUrl: string;
   } | null>(null);
   const [applyingStates, setApplyingStates] = useState(false);
+  // onApply/onSkip revoke the preview themselves, but neither runs if the panel
+  // unmounts with the modal still open — the blob would then be held for the
+  // life of the document.
+  useEffect(() => {
+    const url = pendingStateApply?.previewUrl;
+    if (!url) return;
+    return () => URL.revokeObjectURL(url);
+  }, [pendingStateApply?.previewUrl]);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   /** Which Frames-tab export is in flight, if any (one at a time). */

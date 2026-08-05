@@ -508,6 +508,24 @@ def test_assembler_reads_the_upload_off_either_graph_shape() -> None:
     assert cast_uploaded_reference_path(
         {"composite_status": "complete", "composite_path": "cast/composites/cast_ada_ref.png"}
     ) == ""
+    # Nor is an agent-locked one. The agent stamps `agent_locked` after EVERY
+    # composite regeneration, so treating it as a supplied identity would make
+    # a cast's own first regeneration look like an upload to its second: from
+    # then on the assembler edits the previous render instead of the graph
+    # identity, drops every authored descriptor, and — since nothing ever
+    # clears the status — never renders that cast from its graph again.
+    assert cast_uploaded_reference_path(
+        {"composite_status": "agent_locked", "composite_path": "cast/composites/cast_ada_ref.png"}
+    ) == ""
+    # An operator upload still wins in that shape, because the explicit field
+    # is checked before the status is consulted at all.
+    assert cast_uploaded_reference_path(
+        {
+            "uploaded_base_identity": "cast/composites/cast_ada_upload.png",
+            "composite_status": "agent_locked",
+            "composite_path": "cast/composites/cast_ada_ref.png",
+        }
+    ) == "cast/composites/cast_ada_upload.png"
 
 
 def test_assembler_ships_the_uploaded_identity_as_a_reference_image() -> None:

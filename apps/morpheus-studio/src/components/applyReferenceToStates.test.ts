@@ -84,3 +84,18 @@ describe('variantLabel', () => {
     expect(variantLabel({ tag: 'storm', status: 'pending' } as CastStateVariant)).toBe('storm');
   });
 });
+
+describe('branchApplyCandidates — mixed legacy and age-tagged graphs', () => {
+  it('binds to the primary’s own branch even when that branch is flat', () => {
+    // A found primary always decides the branch. Falling through to the first
+    // variant here would offer age_old's plates for a drop on a flat state.
+    const mixed = [
+      variant('age_old:on_duty', 'age_old'),
+      variant('storm', ''),
+      variant('ruined', ''),
+    ];
+    const candidates = branchApplyCandidates(mixed, 'storm');
+    expect(candidates.map((item) => item.tag)).toEqual(['ruined']);
+    expect(candidates.every((item) => item.ageTag === '')).toBe(true);
+  });
+});
