@@ -960,6 +960,7 @@ export function DetailPanel() {
     const isDragOver = dragState.isDragging && dragState.entityId === uploadRef;
     const isCastEntity = entity.type === 'cast';
     const isWideEntity = entity.type === 'location';
+    const isPropEntity = entity.type === 'prop';
     const variantLabel = variantOverride
       ? variantOverride.tag.replace(/_/g, ' ')
       : null;
@@ -990,7 +991,7 @@ export function DetailPanel() {
     return (
       <div
         key={cardKey}
-        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${entityImageUrl ? 'has-image' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''} ${variantOverride ? 'entity-card-variant' : ''}`}
+        className={`entity-card ${isCastEntity ? 'entity-card-cast' : ''} ${isWideEntity ? 'entity-card-wide' : ''} ${isPropEntity ? 'entity-card-prop' : ''} ${entityImageUrl ? 'has-image' : ''} ${isSelected ? 'is-selected' : ''} ${isDragOver ? 'is-drag-over' : ''} ${variantOverride ? 'entity-card-variant' : ''}`}
         data-testid={cardTestId}
         data-variant-tag={variantOverride?.tag ?? undefined}
         data-variant-status={variantOverride?.status ?? undefined}
@@ -1022,7 +1023,7 @@ export function DetailPanel() {
         onDragLeave={(e) => handleDragLeave(e, uploadRef)}
         onDrop={(e) => handleDrop(e, uploadRef)}
       >
-        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''}`}>
+        <div className={`entity-card-image ${isCastEntity ? 'cast' : ''} ${isWideEntity ? 'wide' : ''} ${isPropEntity ? 'prop' : ''}`}>
           {!isObserver && (
             <button
               type="button"

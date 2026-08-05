@@ -228,16 +228,19 @@ export function MainStage() {
           const imageUrl = entity.thumbnailUrl || entity.imageUrl;
           const isLocation = entity.type === 'location';
           const isCast = entity.type === 'cast' || entity.type === 'cast_variant';
+          const isProp = entity.type === 'prop';
           const cardClassName = [
             'entity-card',
             isLocation ? 'entity-card-wide' : '',
             isCast ? 'entity-card-cast' : '',
+            isProp ? 'entity-card-prop' : '',
             imageUrl ? 'has-image' : '',
           ].filter(Boolean).join(' ');
           const imageClassName = [
             'entity-card-image',
             isLocation ? 'wide' : '',
             isCast ? 'cast' : '',
+            isProp ? 'prop' : '',
           ].filter(Boolean).join(' ');
           const tabTarget = entity.type === 'location'
             ? 'locations'

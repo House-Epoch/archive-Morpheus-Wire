@@ -68,6 +68,7 @@ from pipeline.graph.v5.models import (
 from pipeline.handlers import get_handler
 from pipeline.handlers._placeholders import log_missing_reference
 from pipeline.handlers.models import (
+    PROP_REFERENCE_ASPECT_RATIO,
     CastImageInput,
     FrameInput,
     LocationGridInput,
@@ -2719,6 +2720,9 @@ class EnsembleMediaRuntime:
                     output_dir=self.project_dir,
                     base_image=base if base is not None and base.exists() else None,
                     output_path=staged,
+                    # Square, not the lane's 9:16 cast default: the grid's
+                    # cells share a canvas, and the Studio prop card is 1:1.
+                    aspect_ratio=PROP_REFERENCE_ASPECT_RATIO,
                 ),
                 lane="prop",
             )

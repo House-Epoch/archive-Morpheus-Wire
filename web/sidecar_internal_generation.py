@@ -19,8 +19,12 @@ from media.paths import (
     entity_descriptor_from_relative_path,
     frame_id_from_frame_image_path,
     frame_id_from_frame_video_path,
+    normalize_media_path_text,
+    prop_generated_dir,
+    prop_variants_dir,
 )
 from pipeline.handlers import (
+    PROP_REFERENCE_ASPECT_RATIO,
     CastImageInput,
     FrameInput,
     LocationGridInput,
@@ -268,6 +272,16 @@ async def refine_video_prompts(req: Any, *, deps: InternalGenerationUtilityDepen
         return results
 
 
+def _is_prop_output(project_dir: Path, output: Path) -> bool:
+    """Whether ``output`` is a prop reference — hero upload or state grid."""
+    try:
+        rel = normalize_media_path_text(output.relative_to(project_dir))
+    except ValueError:
+        rel = normalize_media_path_text(output)
+    rel = rel.lstrip("/")
+    return rel.startswith((f"{prop_generated_dir()}/", f"{prop_variants_dir()}/"))
+
+
 async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencies) -> dict[str, Any]:
     project_dir = deps.project_dir()
     output = deps.resolve_output(req.output_path)
@@ -280,6 +294,11 @@ async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencie
     asset_kind = str((descriptor or ("cast_asset", cast_id))[0])
     entity_id = str((descriptor or ("cast_asset", cast_id))[1] or cast_id)
     entity_type = deps.entity_type_for_asset_kind(asset_kind)
+    # Props share the cast lane but render square, not portrait — see
+    # PROP_REFERENCE_ASPECT_RATIO. The state grid is caught by the path check:
+    # it lives under props/variants/, which carries no asset-kind descriptor,
+    # so the descriptor alone would send it down the 9:16 cast default.
+    is_prop = entity_type == "prop" or _is_prop_output(project_dir, output)
     if entity_type in {"cast", "prop"} and deps.entity_reference_is_locked(project_dir, entity_type, entity_id, output):
         return {
             "success": True,
@@ -310,6 +329,7 @@ async def generate_image(req: Any, *, deps: InternalGenerationHandlerDependencie
                 seed=req.seed,
                 run_id=req.run_id,
                 phase=req.phase,
+                aspect_ratio=PROP_REFERENCE_ASPECT_RATIO if is_prop else "",
             ))
     finally:
         await handler.close()

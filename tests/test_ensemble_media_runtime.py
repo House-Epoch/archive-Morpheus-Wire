@@ -44,6 +44,10 @@ class _FakeHandler:
             # portraits keep the default empty override (handler → 9:16).
             if "locations" in path.as_posix() and "primary" in path.as_posix():
                 assert str(getattr(inp, "aspect_ratio", "") or "") == "16:9"
+            # A prop's state grid is square — a grid of equal cells, shown in
+            # a 1:1 Studio card. Only cast portraits ride the 9:16 default.
+            if path.as_posix().startswith(output_dir.as_posix() + "/props/"):
+                assert str(getattr(inp, "aspect_ratio", "") or "") == "1:1"
             path.write_bytes(b"png:" + inp.cast_id.encode() + b":" + path.name.encode())
             return SimpleNamespace(image_path=path)
         if self.name == "location_grid":
@@ -731,6 +735,58 @@ def test_prop_states_render_one_grid_bound_to_every_state(tmp_path: Path) -> Non
     assert "grid of 3 cells" in grid_prompt
     assert "Wick burning." in grid_prompt
     assert "Guttering low." in grid_prompt
+
+
+def test_prop_state_grid_renders_square_not_the_cast_portrait(tmp_path: Path) -> None:
+    """Props ride the cast lane but request 1:1, never the lane's 9:16 default.
+
+    The grid draws equal cells of one object and the Studio prop card is a 1:1
+    box, so a portrait render was letterboxed by the prompt and then
+    centre-cropped by the card.
+    """
+    pipeline = _built_pipeline(tmp_path)
+    graph = pipeline._graph()
+    prop = graph.props[0].model_copy(
+        update={
+            "states": [
+                EntityState(state_id="base"),
+                EntityState(state_id="state_lit", label="Lit", description="Wick burning."),
+            ]
+        }
+    )
+    pipeline.graph = graph.model_copy(update={"props": [prop]})
+    pipeline._save_graph()
+
+    calls: list[tuple[str, str]] = []
+
+    class _AspectCapturingHandler(_FakeHandler):
+        async def generate(self, inp):  # noqa: ANN001
+            if self.name == "cast_image":
+                calls.append((
+                    str(getattr(inp, "output_path", "") or ""),
+                    str(getattr(inp, "aspect_ratio", "") or ""),
+                ))
+            return await super().generate(inp)
+
+    runtime = EnsembleMediaRuntime(
+        pipeline,
+        replicate_token="test-token",
+        xai_key="test-key",
+        handler_factory=lambda name, **_kwargs: _AspectCapturingHandler(name),
+    )
+    report = asyncio.run(runtime.render_references())
+
+    assert not report.failures
+    prop_aspects = [
+        aspect for output, aspect in calls if "/props/" in Path(output).as_posix()
+    ]
+    assert prop_aspects == ["1:1"]
+    # Cast portraits on the same lane are untouched: no override, so the
+    # handler's own 9:16 default stands.
+    cast_aspects = [
+        aspect for output, aspect in calls if "/cast/" in Path(output).as_posix()
+    ]
+    assert all(aspect == "" for aspect in cast_aspects)
 
 
 def test_prop_state_grid_prompt_covers_every_state_including_base(
