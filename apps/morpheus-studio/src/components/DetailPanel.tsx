@@ -2081,7 +2081,10 @@ export function DetailPanel() {
           imageUrl: frame.thumbnailUrl || frame.imageUrl,
           subtitle: frame.shotType ? `Shot · ${frame.shotType.replace(/_/g, ' ')}` : 'Frame',
         }));
-        const storyboardDownloadDisabled = !currentProject || storyboardFrames.length === 0 || storyboardExportKind !== null;
+        // Both exports read `imageUrl` server-side and 404 when nothing has
+        // rendered, so a board of prompt-only frames must not offer them.
+        const hasExportableFrameImage = storyboardFrames.some((frame) => Boolean(frame.imageUrl));
+        const storyboardDownloadDisabled = !currentProject || !hasExportableFrameImage || storyboardExportKind !== null;
         // The two Frames-tab export styles: assets you can re-prompt from
         // (image + its prompt .txt) and a board you can read (six per sheet).
         const STORYBOARD_EXPORTS = {
@@ -2099,7 +2102,7 @@ export function DetailPanel() {
           },
         } as const;
         const downloadStoryboardExport = async (kind: keyof typeof STORYBOARD_EXPORTS) => {
-          if (!currentProject || storyboardFrames.length === 0 || storyboardExportKind !== null) {
+          if (!currentProject || !hasExportableFrameImage || storyboardExportKind !== null) {
             return;
           }
           const exportStyle = STORYBOARD_EXPORTS[kind];

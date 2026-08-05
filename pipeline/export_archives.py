@@ -250,6 +250,28 @@ class StoryboardPanel:
     caption: str = ""
 
 
+def is_renderable_image(data: bytes | None) -> bool:
+    """True when Pillow can decode ``data``, so the PDF writer will accept it.
+
+    Lets a caller assembling a board drop the odd unreadable asset instead of
+    handing it to the strict writer and losing every other frame with it.
+    Decompression bombs answer False for the same reason: one hostile or
+    corrupt frame should cost that frame, not the whole export.
+    """
+    from io import BytesIO
+
+    from PIL import Image
+
+    if not data:
+        return False
+    try:
+        with Image.open(BytesIO(data)) as image:
+            image.verify()
+    except Exception:  # noqa: bare-except-ok - any decode failure means "not renderable"
+        return False
+    return True
+
+
 def _draw_storyboard_panel(
     pdf: Any,
     panel: StoryboardPanel,
@@ -334,7 +356,11 @@ def write_frame_storyboard_pdf(
     pdf = StandardReportPDF(title=title)
     # The grid is positioned by hand, so fpdf's flow-based page break must stay
     # off or a caption near the bottom margin would open a stray blank sheet.
-    pdf.set_auto_page_break(False)
+    # Pass the current bottom margin back in: fpdf's setter *assigns* b_margin
+    # from its `margin` arg (default 0), and the grid height below is measured
+    # from b_margin -- disabling the break bare would silently stretch the last
+    # row past the page's bottom margin into the print cutoff.
+    pdf.set_auto_page_break(False, margin=pdf.b_margin)
     grid_top = 0.0
     cell_w = (pdf.epw - _PANEL_GUTTER_X_MM * (STORYBOARD_GRID_COLUMNS - 1)) / STORYBOARD_GRID_COLUMNS
     cell_h = 0.0
@@ -653,6 +679,7 @@ __all__ = [
     "frame_image_entries",
     "frame_prompt_entry_name",
     "frame_prompt_sidecar_text",
+    "is_renderable_image",
     "project_disk_reader",
     "read_project_export_asset",
     "resolve_project_asset",

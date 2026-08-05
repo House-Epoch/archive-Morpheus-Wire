@@ -301,6 +301,43 @@ def test_frame_review_storyboard_pdf_skips_frames_with_no_rendered_image(tmp_pat
     assert len(PdfReader(io.BytesIO(response.content)).pages) == 1
 
 
+def test_frame_review_storyboard_pdf_skips_a_corrupt_image_and_keeps_the_rest(
+    tmp_path: Path,
+) -> None:
+    from pypdf import PdfReader
+
+    project_dir = tmp_path / "project-a"
+    _write_png(project_dir / "frames" / "composed" / "f_001.png")
+    # Nonempty but undecodable: the asset read succeeds, so only a decode check
+    # catches it. Before that check this 422'd the whole board.
+    (project_dir / "frames" / "composed" / "f_002.png").write_bytes(b"not-a-png-at-all")
+    snapshot = _frames_snapshot(
+        [
+            {
+                "id": "f_001",
+                "sequence": 1,
+                "shotType": "Frame",
+                "description": "Rendered.",
+                "imageUrl": "/api/project/file/frames/composed/f_001.png",
+            },
+            {
+                "id": "f_002",
+                "sequence": 2,
+                "shotType": "Frame",
+                "description": "Corrupt.",
+                "imageUrl": "/api/project/file/frames/composed/f_002.png",
+            },
+        ]
+    )
+
+    response = _client_for(project_dir, snapshot=snapshot).get(
+        "/api/projects/project-a/storyboard/storyboard.pdf"
+    )
+
+    assert response.status_code == 200
+    assert len(PdfReader(io.BytesIO(response.content)).pages) == 1
+
+
 def test_frame_review_storyboard_pdf_404s_when_nothing_is_rendered(tmp_path: Path) -> None:
     project_dir = tmp_path / "project-a"
     snapshot = _frames_snapshot(

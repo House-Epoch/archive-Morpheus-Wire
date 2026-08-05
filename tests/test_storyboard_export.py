@@ -6,12 +6,14 @@ from pathlib import Path
 
 import pytest
 
+from core.pdf_report import PAGE_MARGIN_MM
 from pipeline.export_archives import (
     STORYBOARD_PANELS_PER_PAGE,
     ExportArchiveError,
     StoryboardPanel,
     frame_prompt_entry_name,
     frame_prompt_sidecar_text,
+    is_renderable_image,
     write_frame_storyboard_pdf,
 )
 from web.routes.frame_review import _read_project_export_asset
@@ -145,6 +147,61 @@ def test_write_frame_storyboard_pdf_fits_portrait_and_landscape_frames(tmp_path:
     )
 
     assert len(PdfReader(str(target)).pages) == 1
+
+
+def test_write_frame_storyboard_pdf_keeps_the_bottom_row_inside_the_margin(
+    tmp_path: Path,
+) -> None:
+    """A full sheet's last row must not run into the page's bottom margin.
+
+    fpdf's ``set_auto_page_break(auto, margin=0)`` *assigns* ``b_margin``, so
+    disabling the automatic break without passing the margin back zeroes it --
+    and the grid height is measured from ``b_margin``. That silently stretched
+    the third row into the print cutoff.
+    """
+    from pypdf import PdfReader
+
+    target = tmp_path / "board.pdf"
+    write_frame_storyboard_pdf(
+        [_panel(index) for index in range(1, STORYBOARD_PANELS_PER_PAGE + 1)],
+        target,
+        title="Demo Project - Storyboard",
+    )
+
+    page = PdfReader(str(target)).pages[0]
+    baselines: list[float] = []
+
+    def record(text: str, _cm, tm, _font, _size) -> None:
+        # The visitor also fires for the empty begin/end of each text object,
+        # which carries an unset matrix; only drawn glyphs place ink.
+        if text.strip():
+            baselines.append(tm[5])
+
+    page.extract_text(visitor_text=record)
+    bottom_margin_pt = PAGE_MARGIN_MM * 72 / 25.4
+
+    assert len(baselines) >= STORYBOARD_PANELS_PER_PAGE, "expected a caption per panel"
+    assert min(baselines) >= bottom_margin_pt
+
+
+def test_is_renderable_image_separates_decodable_bytes_from_the_rest() -> None:
+    assert is_renderable_image(_panel(1).image) is True
+    assert is_renderable_image(b"not-an-image") is False
+    assert is_renderable_image(b"") is False
+    assert is_renderable_image(None) is False
+
+
+def test_is_renderable_image_rejects_a_decompression_bomb() -> None:
+    from PIL import Image
+
+    # A header claiming far more pixels than Pillow's bomb threshold. It must
+    # answer False rather than raise, so one hostile frame costs one panel.
+    original = Image.MAX_IMAGE_PIXELS
+    Image.MAX_IMAGE_PIXELS = 16
+    try:
+        assert is_renderable_image(_panel(1, (320, 180)).image) is False
+    finally:
+        Image.MAX_IMAGE_PIXELS = original
 
 
 def test_write_frame_storyboard_pdf_rejects_an_empty_board(tmp_path: Path) -> None:

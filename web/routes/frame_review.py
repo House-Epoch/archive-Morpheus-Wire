@@ -21,6 +21,7 @@ from pipeline.export_archives import (
     assemble_export_archive,
     frame_prompt_entry_name,
     frame_prompt_sidecar_text,
+    is_renderable_image,
     read_project_export_asset,
     write_frame_storyboard_pdf,
     zip_safe_name,
@@ -205,7 +206,10 @@ def create_frame_review_router(deps: FrameReviewRouteDependencies) -> APIRouter:
         for idx, frame in enumerate(frames, start=1):
             image_rel = deps.timeline_image_rel_from_url(str(frame.get("imageUrl") or ""))
             data = await read_asset(image_rel)
-            if not data:
+            # An unreadable asset costs its own panel, not the whole board: the
+            # writer is strict for direct callers, so handing it corrupt bytes
+            # would 422 an export whose other frames are all fine.
+            if not is_renderable_image(data):
                 continue
             shot = str(frame.get("shotType") or "").replace("_", " ").strip()
             scene = str(frame.get("sceneId") or "").strip()
