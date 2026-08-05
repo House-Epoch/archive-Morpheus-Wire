@@ -84,7 +84,11 @@ def _path_for_io(path: Path) -> Path:
 _STAGE_ROUTE_KEYS: dict[str, str] = {
     "references": "cast_image",
     "frames": "frame",
-    "pages": "frame",
+    # A page renders through the frame HANDLER but the `comic_page` ROUTE: the
+    # full model, not the lite tier the conditioning-image lanes use, because a
+    # page is the deliverable rather than an input to one. Pointing this at
+    # "frame" priced every page at the lite rate the call does not pay.
+    "pages": "comic_page",
     "clips": "video_clip",
 }
 
@@ -134,6 +138,21 @@ def _rate_card_unit_max(stage: MediaStage) -> float | None:
         # real plan prices each clip's own duration and adds no retry headroom.
         return round(row.per_call_usd * _WORST_CASE_CLIP_SECONDS, 6)
     return round(row.per_call_usd * _IMAGE_RETRY_HEADROOM, 6)
+
+
+def _stage_route_primary(stage: MediaStage) -> str | None:
+    """The model id a stage's handler route actually calls first, or None.
+
+    One source for both the plan's ``model`` field and its ceiling, so the two
+    cannot name different models -- which is what let a comic page be priced
+    and reconciled as nano-banana-2-lite while the call ran nano-banana-2.
+    """
+    try:
+        from pipeline.handlers.models import MODEL_ROUTES
+    except Exception:  # noqa: bare-except-ok - fall back to the caller's default
+        return None
+    route = MODEL_ROUTES.get(_STAGE_ROUTE_KEYS.get(stage, ""))
+    return str(route.primary) if route is not None and route.primary else None
 
 
 def _rate_card_row(stage: MediaStage) -> Any | None:
@@ -516,9 +535,14 @@ def build_spend_plan(
         provider = "xai" if image_stage else "replicate"
         model = env_model
     elif image_stage:
-        # Actual primary image lane (pipeline/handlers/models.py MODEL_ROUTES),
-        # so plan-vs-actual reconciliation matches a real model id.
-        provider, model = "replicate", "google/nano-banana-2-lite"
+        # The stage's OWN route primary (pipeline/handlers/models.py
+        # MODEL_ROUTES), read through the same _STAGE_ROUTE_KEYS the ceiling is
+        # derived from, so plan-vs-actual reconciliation names the model the
+        # call actually used and cannot drift from the price. Hardcoding the
+        # lite tier here mislabelled every comic page, which renders on the
+        # full model.
+        provider = "replicate"
+        model = _stage_route_primary(stage) or "google/nano-banana-2-lite"
     else:
         provider, model = "replicate", "xai/grok-imagine-r2v"
     unsigned = {

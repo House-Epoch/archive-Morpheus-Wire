@@ -63,10 +63,27 @@ def test_ceiling_is_no_longer_the_retired_constant(stage):
     assert _price(stage) < _RETIRED_DEFAULTS[stage]
 
 
-def test_image_stages_price_off_nano_banana_2_lite():
-    """$0.034 primary x one retry = $0.068/unit."""
-    for stage in ("references", "frames", "pages"):
+def test_conditioning_image_stages_price_off_nano_banana_2_lite():
+    """$0.034 primary x one retry = $0.068/unit.
+
+    References and frames are inputs to something else -- a frame exists to be
+    fed to r2v, which is also why it is capped at 1K -- so they run the lite
+    tier and are priced for it.
+    """
+    for stage in ("references", "frames"):
         assert _price(stage) == pytest.approx(0.068)
+
+
+def test_a_comic_page_prices_off_the_full_model():
+    """$0.039 primary x one retry = $0.078/unit.
+
+    A page is the deliverable, not a conditioning image: it renders through the
+    `comic_page` route on nano-banana-2 at 9:16/4K. Pricing it off the frame
+    route quoted the lite rate for a call that never runs lite, and made
+    plan-vs-actual reconciliation name the wrong model.
+    """
+    assert _price("pages") == pytest.approx(0.078)
+    assert _price("pages") > _price("frames")
 
 
 def test_the_sixty_four_frame_comic_holds_one_retry_per_frame():

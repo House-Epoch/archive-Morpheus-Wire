@@ -12,6 +12,7 @@ import pytest
 from PIL import Image
 
 from pipeline.ensemble.media_plan import comic_page_render_set, page_panel_frame_ids
+from pipeline.handlers.models import MODEL_ROUTES
 from pipeline.media_style import resolve_media_style_prefix
 from pipeline.ensemble.media_runtime import (
     RENDER_OPERATIONS,
@@ -364,12 +365,14 @@ def test_render_pages_real_frame_handler_ships_panel_semantics(
     monkeypatch.setattr(frame_module, "build_reference_pack", capture_pack)
 
     model_calls: list[dict] = []
+    routes: list[str] = []
 
     def factory(name: str, **_kwargs) -> FrameHandler:
         assert name == "frame"
         handler = FrameHandler(replicate_token="stub-token", xai_key="stub-key")
 
         async def fake_run_model_chain(handler_name, base_input, **_chain_kwargs):
+            routes.append(handler_name)
             model_calls.append(dict(base_input))
             out = tmp_path / "stub_outputs" / f"out_{len(model_calls)}.png"
             out.parent.mkdir(parents=True, exist_ok=True)
@@ -425,6 +428,15 @@ def test_render_pages_real_frame_handler_ships_panel_semantics(
         # tier — not the 1K a frame is capped to for r2v conditioning.
         assert call["aspect_ratio"] == "9:16"
         assert call["resolution"] == "4K"
+
+    # ...and on the top MODEL, not just the top resolution. The spec branched
+    # to "comic_page" while the model chain still passed handler_name, so every
+    # page was drawn 9:16 at 4K on nano-banana-2-lite — the economy tier the
+    # frame lane uses precisely because a frame is a conditioning image and a
+    # page is the thing a reader looks at. Asserting the resolution alone is
+    # what let that survive.
+    assert routes == ["comic_page"] * len(EXPECTED_PAGE_IDS)
+    assert MODEL_ROUTES["comic_page"].primary == "google/nano-banana-2"
 
 
 def test_run_render_operation_dispatches_pages(monkeypatch, tmp_path: Path) -> None:
