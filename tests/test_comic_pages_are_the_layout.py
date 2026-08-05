@@ -23,6 +23,7 @@ scope over.
 """
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -51,15 +52,26 @@ class _Graph:
         self.scenes: list[Any] = []
 
 
-def _pipeline(engine: str, monkeypatch) -> EnsemblePipeline:
+def _pipeline(engine: str, monkeypatch, tmp_path, *, primary: str = "comic") -> EnsemblePipeline:
+    """A pipeline whose vendor phase plan follows `primary`, as the adapter does.
+
+    ``project_scope`` reads the PRIMARY ``projectScope`` only, so `primary` is
+    what decides whether Story Atom ever ran the `pages` phase for this project.
+    """
+    (tmp_path / "source_files").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "source_files" / "onboarding_config.json").write_text(
+        json.dumps({"projectScope": primary, "projectScopes": [primary, "comic"]}),
+        encoding="utf-8",
+    )
     instance = EnsemblePipeline.__new__(EnsemblePipeline)
+    instance.project_dir = tmp_path
     monkeypatch.setattr(EnsemblePipeline, "_story_engine", lambda _self: engine)
     return instance
 
 
-def test_story_atom_pages_are_used_as_authored(monkeypatch) -> None:
+def test_story_atom_pages_are_used_as_authored(monkeypatch, tmp_path) -> None:
     graph = _Graph([_page(number) for number in range(1, 31)])
-    pipeline = _pipeline(STORY_ENGINE_STORYATOM, monkeypatch)
+    pipeline = _pipeline(STORY_ENGINE_STORYATOM, monkeypatch, tmp_path)
 
     def _must_not_run(*_args: Any, **_kwargs: Any) -> tuple[PageNode, ...]:
         raise AssertionError("the wire must not re-lay out a Story Atom comic")
@@ -74,12 +86,12 @@ def test_story_atom_pages_are_used_as_authored(monkeypatch) -> None:
     assert len(pages) == len(graph.pages)
 
 
-def test_the_panels_the_vendor_wired_are_not_rebuilt(monkeypatch) -> None:
+def test_the_panels_the_vendor_wired_are_not_rebuilt(monkeypatch, tmp_path) -> None:
     # The failure was a page whose frames did not match its beats. Passing the
     # authored pages straight through makes that class of mismatch impossible:
     # the frame_ids ARE the ones translate wired onto the page.
     graph = _Graph([_page(1)])
-    pipeline = _pipeline(STORY_ENGINE_STORYATOM, monkeypatch)
+    pipeline = _pipeline(STORY_ENGINE_STORYATOM, monkeypatch, tmp_path)
     monkeypatch.setattr(
         EnsemblePipeline,
         "_phase5_comic_pass",
@@ -92,11 +104,11 @@ def test_the_panels_the_vendor_wired_are_not_rebuilt(monkeypatch) -> None:
     assert pages[0].beat_ids == graph.pages[0].beat_ids
 
 
-def test_no_comic_key_is_written(monkeypatch) -> None:
+def test_no_comic_key_is_written(monkeypatch, tmp_path) -> None:
     # Matches the trailer: nothing reads reports/scope_authoring.json's comic
     # key, and writing a partial record invites a reader to trust it later.
     graph = _Graph([_page(1), _page(2)])
-    pipeline = _pipeline(STORY_ENGINE_STORYATOM, monkeypatch)
+    pipeline = _pipeline(STORY_ENGINE_STORYATOM, monkeypatch, tmp_path)
     authoring: dict[str, Any] = {}
 
     pipeline._comic_page_layout(graph, authoring)
@@ -104,10 +116,10 @@ def test_no_comic_key_is_written(monkeypatch) -> None:
     assert "comic" not in authoring
 
 
-def test_the_retained_ensemble_lane_still_lays_out_its_own_issue(monkeypatch) -> None:
+def test_the_retained_ensemble_lane_still_lays_out_its_own_issue(monkeypatch, tmp_path) -> None:
     # When the wire authored the story, page_batch is still the layout.
     graph = _Graph([])
-    pipeline = _pipeline(STORY_ENGINE_ENSEMBLE, monkeypatch)
+    pipeline = _pipeline(STORY_ENGINE_ENSEMBLE, monkeypatch, tmp_path)
     called: list[str] = []
 
     def _pass(_self: Any, _graph: Any, authoring: dict[str, Any]) -> tuple[PageNode, ...]:
@@ -126,7 +138,53 @@ def test_the_retained_ensemble_lane_still_lays_out_its_own_issue(monkeypatch) ->
 
 
 @pytest.mark.parametrize("count", [1, 5, 30, 60])
-def test_the_issue_is_as_long_as_the_vendor_laid_it_out(monkeypatch, count: int) -> None:
+def test_the_issue_is_as_long_as_the_vendor_laid_it_out(monkeypatch, tmp_path, count: int) -> None:
     graph = _Graph([_page(number) for number in range(1, count + 1)])
-    pipeline = _pipeline(STORY_ENGINE_STORYATOM, monkeypatch)
+    pipeline = _pipeline(STORY_ENGINE_STORYATOM, monkeypatch, tmp_path)
     assert len(pipeline._comic_page_layout(graph, {})) == count
+
+
+# ── multi-scope: the vendor did NOT lay this one out ───────────────────────
+
+
+@pytest.mark.parametrize("primary", ["film", "short_story", "trailer"])
+def test_a_comic_the_vendor_never_paginated_is_still_laid_out_here(
+    monkeypatch, tmp_path, primary: str
+) -> None:
+    """The engine alone is not the question.
+
+    Story Atom picks its phase plan from the PRIMARY projectScope, so a
+    film+comic mix runs the film plan and never runs `pages`. Its graph carries
+    no vendor layout — short-circuiting on the engine would have handed the
+    comic render an empty issue, losing the deliverable outright.
+    """
+    graph = _Graph([])  # no vendor pages: the film plan authored beats/frames
+    pipeline = _pipeline(STORY_ENGINE_STORYATOM, monkeypatch, tmp_path, primary=primary)
+    called: list[str] = []
+
+    def _pass(_self: Any, _graph: Any, authoring: dict[str, Any]) -> tuple[PageNode, ...]:
+        called.append("ran")
+        return (_page(1),)
+
+    monkeypatch.setattr(EnsemblePipeline, "_phase5_comic_pass", _pass)
+
+    pages = pipeline._comic_page_layout(graph, {})
+
+    assert called == ["ran"], f"{primary}+comic must still get a wire layout"
+    assert [page.page_id for page in pages] == ["page_001"]
+
+
+def test_the_helper_tracks_the_vendor_phase_plan(tmp_path) -> None:
+    # Asserted against the adapter rather than restated, so the two cannot
+    # drift: whether `pages` is in the stage-3 plan IS the question.
+    from pipeline.storyatom.adapter import stage_phases, storyatom_authors_pages
+
+    for primary, expected in (("comic", True), ("film", False), ("trailer", False)):
+        (tmp_path / "source_files").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "source_files" / "onboarding_config.json").write_text(
+            json.dumps({"projectScope": primary, "projectScopes": [primary, "comic"]}),
+            encoding="utf-8",
+        )
+        assert storyatom_authors_pages(tmp_path) is expected, primary
+    assert "pages" in stage_phases("comic")[1]
+    assert "pages" not in stage_phases("feature-length")[1]

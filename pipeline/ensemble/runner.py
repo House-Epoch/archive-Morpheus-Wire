@@ -114,6 +114,7 @@ from pipeline.storyatom.adapter import (
     run_stage1,
     run_stage3,
     run_stage4,
+    storyatom_authors_pages,
 )
 from pipeline.storyatom.translate import (
     translate_stage1,
@@ -2374,8 +2375,19 @@ class EnsemblePipeline:
         the trailer: nothing reads it (only the "trailer" selection is consumed,
         by media_plan.scoped_render_plan and
         workspace_progress_v5._clip_selection_beat_ids).
+
+        The engine alone is NOT the question, which is why this asks
+        ``storyatom_authors_pages`` rather than whether comic is an active
+        scope. The vendor's phase plan comes from the PRIMARY ``projectScope``
+        (adapter.project_scope), so a film+comic mix runs the film plan and
+        never runs `pages` at all -- its graph carries no vendor layout, and
+        short-circuiting on the engine alone would hand the render an empty
+        issue. Those pages are the wire's to lay out, from the beats and frames
+        the film plan authored.
         """
-        if self._story_engine() == STORY_ENGINE_STORYATOM:
+        if self._story_engine() == STORY_ENGINE_STORYATOM and storyatom_authors_pages(
+            self.project_dir
+        ):
             return tuple(graph.pages)
         return self._phase5_comic_pass(graph, authoring)
 
