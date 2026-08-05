@@ -87,6 +87,102 @@ class FillFromCoordinatesTests(unittest.TestCase):
         self.assertEqual(fill_dialogue_lines(doc, _grid()), 2)
 
 
+class SceneAttributionShapeTests(unittest.TestCase):
+    """The scene phase attributes with `cast_age_state`, not `speaker_id`.
+
+    Found on a live comic run, not in a fixture. The scene phase emits exactly
+    what it is asked for — a coordinate and a speaker pointer, no text:
+
+        {"excerpt": {"in": [13, 0], "out": [13, 48], "token": "dg:01"},
+         "cast_age_state": {"cast_id": "cast_kirya", ...}}
+
+    Recognising only `speaker_id` meant none of it resolved and every line
+    keyed onto an empty speaker: 46 supplied lines, 0 filled, nothing matching
+    anything downstream.
+    """
+
+    def _scene_line(self, line_no: int, cast: str) -> dict:
+        return {
+            "excerpt": {"in": [line_no, 0], "out": [line_no, 200], "token": "dg:01", "cat": "dg"},
+            "cast_age_state": {"cast_id": cast, "age_id": "age_1", "state_id": "state_1"},
+        }
+
+    def test_a_scene_pointer_line_resolves(self):
+        block = [self._scene_line(3, "cast_1")]
+        self.assertEqual(fill_dialogue_lines(block, _grid()), 1)
+        self.assertIn("third piling", block[0]["line"])
+
+    def test_the_speaker_comes_from_the_pointer(self):
+        scene_shape = self._scene_line(3, "cast_1")
+        scene_shape["line"] = "It's pulling under the third piling."
+        panel_shape = {
+            "speaker_id": "cast_1",
+            "line": "It's pulling under the third piling.",
+        }
+        self.assertEqual(
+            line_key(scene_shape), line_key(panel_shape),
+            "a scene line and the panel that letters it must be the same line",
+        )
+
+    def test_a_pointer_line_is_not_silently_uncounted(self):
+        self.assertIsNotNone(line_key(self._scene_line(3, "cast_1")))
+
+
+class HopSeverityTests(unittest.TestCase):
+    """A comic re-voices; the pipeline does not lose things in transport."""
+
+    def test_the_comic_scene_hop_is_a_warning(self):
+        """Live: 28 lettered against 46 supplied, plus 23 the page authored.
+
+        None of that is a fault — the page phase is told dialogue is partly its
+        own. Reported as errors it produced 40 of them, burying the one hop that
+        matters and driving revision passes at nothing.
+        """
+        report = coverage_report(
+            scenes=[{"dialogue": [{"speaker_id": "cast_1", "line": "Not lettered."}]}],
+            pages=[{"panels": [{"dialogue": [{"speaker_id": "cast_1", "line": "Something else."}]}]}],
+            frames=[{"dialogue_block": [{"speaker_id": "cast_1", "line": "Something else."}]}],
+        )
+        by_name = {h["name"]: h for h in report["hops"]}
+        self.assertEqual(by_name["scene_to_panel"]["severity"], "warning")
+        self.assertEqual(by_name["panel_to_frame"]["severity"], "error")
+        self.assertEqual([f["severity"] for f in coverage_flags(report)], ["warning"])
+
+    def test_the_film_scene_hop_stays_an_error(self):
+        """A film scope has no licence to re-voice between scene and beat."""
+        report = coverage_report(
+            scenes=[{"dialogue": [{"speaker_id": "cast_1", "line": "Placed nowhere."}]}],
+            by_scene={},
+            frames=[],
+        )
+        flag = next(f for f in coverage_flags(report) if f["code"] == "dialogue_dropped")
+        self.assertEqual(flag["severity"], "error")
+
+    def test_dialogue_the_phase_authored_is_not_a_duplicate(self):
+        """Placed-but-not-supplied is new writing, not a repetition."""
+        report = coverage_report(
+            scenes=[],
+            pages=[{"panels": [{"dialogue": [{"speaker_id": "cast_1", "line": "Mine."}]}]}],
+            frames=[{"dialogue_block": [{"speaker_id": "cast_1", "line": "Mine."}]}],
+        )
+        self.assertEqual(
+            [f for f in coverage_flags(report) if f["code"] == "dialogue_over_placed"], []
+        )
+
+    def test_a_genuine_repetition_is_still_reported(self):
+        report = coverage_report(
+            by_scene={
+                "s1": {"beats": [{"id": "b1", "events": [{"id": "e1", "dialogue_block": [{"speaker_id": "cast_1", "line": "Once."}]}]}]}
+            },
+            frames=[
+                {"dialogue_block": [{"speaker_id": "cast_1", "line": "Once."}]},
+                {"dialogue_block": [{"speaker_id": "cast_1", "line": "Once."}]},
+            ],
+        )
+        flag = next(f for f in coverage_flags(report) if f["code"] == "dialogue_over_placed")
+        self.assertEqual(flag["severity"], "warning")
+
+
 class BrokenPointerVisibilityTests(unittest.TestCase):
     """A pointer that does not resolve must stay visible as a missing line."""
 

@@ -76,7 +76,16 @@ def line_key(line: Any) -> str | None:
     """
     if not isinstance(line, dict):
         return None
-    speaker = str(line.get("speaker_id") or line.get("speaker_name") or "").strip().lower()
+    # Two attribution shapes, both first-class. A panel or an event names the
+    # speaker with `speaker_id`; the scene phase names them inside
+    # `cast_age_state`, which is the pointer it edges every quoted line to.
+    # Reading only the first collapsed every scene-supplied line onto an empty
+    # speaker, so nothing a scene provided could match anything placed.
+    cas = line.get("cast_age_state")
+    from_pointer = cas.get("cast_id") if isinstance(cas, dict) else None
+    speaker = str(
+        line.get("speaker_id") or from_pointer or line.get("speaker_name") or ""
+    ).strip().lower()
     text = line.get("line")
     if isinstance(text, str) and text.strip():
         return f"{speaker}::{_WS.sub(' ', text.strip()).lower()}"
@@ -276,26 +285,46 @@ def coverage_report(
     stages: list[dict[str, Any]] = []
     placed = frame_lines(frames)
 
+    # Severity is per hop, because the hops do not mean the same thing.
+    #
+    # Inside the pipeline — panel to frame, beat to frame — a missing line is a
+    # transport loss with no author in it: something was placed and did not
+    # arrive. That is always an error.
+    #
+    # From the scene into a comic's panels it is a different claim. The page
+    # phase is told dialogue is partly its own, and a comic re-voices: it
+    # letters a supplied line in fewer words, splits one exchange across two
+    # balloons, or drops a line the pictures already say. A live issue lettered
+    # 28 lines against 46 supplied and authored 23 of its own, and none of that
+    # is a fault — reporting it as 40 errors buried the one hop that mattered
+    # and would have driven revision passes chasing nothing. It is a warning:
+    # worth reading, never blocking.
+    #
+    # From the scene into beats it stays an error. A film scope has no licence
+    # to re-voice at that step; beats place what the scene supplies.
     if pages is not None:
         on_panels, above_panels = panel_lines(pages)
         stages.append({"name": "panels", "lines": sum(on_panels.values())})
         stages.append({"name": "above_panels", "lines": sum(above_panels.values())})
-        hops = [("panel_to_frame", on_panels, placed)]
+        hops = [("panel_to_frame", on_panels, placed, "error")]
         if scenes:
-            hops.insert(0, ("scene_to_panel", scene_lines(scenes), on_panels))
+            hops.insert(0, ("scene_to_panel", scene_lines(scenes), on_panels, "warning"))
         orphaned = above_panels
     else:
         beats = beat_lines(by_scene)
         stages.append({"name": "beats", "lines": sum(beats.values())})
-        hops = [("beat_to_frame", beats, placed)]
+        hops = [("beat_to_frame", beats, placed, "error")]
         if scenes:
-            hops.insert(0, ("scene_to_beat", scene_lines(scenes), beats))
+            hops.insert(0, ("scene_to_beat", scene_lines(scenes), beats, "error"))
         orphaned = Counter()
 
     stages.append({"name": "placed", "lines": sum(placed.values())})
     return {
         "stages": stages,
-        "hops": [{"name": name, **compare(a, b)} for name, a, b in hops],
+        "hops": [
+            {"name": name, "severity": severity, **compare(a, b)}
+            for name, a, b, severity in hops
+        ],
         "orphaned_above_container": sum(orphaned.values()),
         "unresolved_excerpts": unresolved_excerpts(pages if pages is not None else by_scene),
     }
@@ -312,6 +341,7 @@ def coverage_flags(report: dict[str, Any]) -> list[dict[str, Any]]:
     flags: list[dict[str, Any]] = []
 
     for hop in report.get("hops") or []:
+        severity = hop.get("severity") or "error"
         for entry in hop.get("dropped") or []:
             lost = entry["authored"] - entry["placed"]
             flags.append(
@@ -322,10 +352,16 @@ def coverage_flags(report: dict[str, Any]) -> list[dict[str, Any]]:
                         f"{lost} of {entry['authored']} placement(s) lost crossing "
                         f"{hop['name'].replace('_', ' ')}: {entry['line'].split('::', 1)[-1][:90]!r}"
                     ),
-                    "severity": "error",
+                    "severity": severity,
                 }
             )
+        # A line placed that nothing upstream supplied is new dialogue, not a
+        # duplicate — and on a hop where authoring is licensed it is the phase
+        # doing its job. Only report the case that is actually a repetition:
+        # something supplied once and placed more than once.
         for entry in hop.get("duplicated") or []:
+            if not entry["authored"]:
+                continue
             extra = entry["placed"] - entry["authored"]
             flags.append(
                 {

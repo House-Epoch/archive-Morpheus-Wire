@@ -476,7 +476,16 @@ def _looks_like_a_spoken_line(obj: dict[str, Any]) -> bool:
     """
     if not obj.get("excerpt") and not obj.get("source_excerpt"):
         return False
-    return any(key in obj for key in ("speaker_id", "speaker_name", "style", "order"))
+    # `cast_age_state` is how the scene phase attributes a line, and it is the
+    # only marker those records carry — no `speaker_id`, no `line`, just the
+    # pointer and the speaker. Omitting it from this list meant every quoted
+    # line a scene edged was skipped by the resolver and reached the page phase
+    # with no text at all. Measured on a live comic run: 46 supplied lines, none
+    # of them resolved.
+    return any(
+        key in obj
+        for key in ("speaker_id", "speaker_name", "style", "order", "cast_age_state")
+    )
 
 
 def fill_dialogue_lines(obj: Any, grid: SourceGrid) -> int:
