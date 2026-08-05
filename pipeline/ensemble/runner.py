@@ -114,6 +114,7 @@ from pipeline.storyatom.adapter import (
     run_stage1,
     run_stage3,
     run_stage4,
+    storyatom_authors_pages,
 )
 from pipeline.storyatom.translate import (
     translate_stage1,
@@ -2305,7 +2306,7 @@ class EnsemblePipeline:
         )
         authoring: dict[str, Any] = {}
         if "comic" in scopes:
-            plan = replace(plan, pages=self._phase5_comic_pass(graph, authoring))
+            plan = replace(plan, pages=self._comic_page_layout(graph, authoring))
         if "trailer" in scopes:
             selected_beats = self._trailer_selected_beats(graph, authoring)
             clips_by_beat = {item.beat_id: item for item in plan.clips}
@@ -2338,6 +2339,57 @@ class EnsemblePipeline:
         self.phase5_plan = plan
         self._save_graph(phase=5)
         return plan
+
+    def _comic_page_layout(
+        self, graph: NarrativeGraphV5, authoring: dict[str, Any]
+    ) -> tuple[PageNode, ...]:
+        """The pages this issue is made of.
+
+        Story Atom's `pages` phase IS the comic's layout pass, and deliberately
+        a single one: panel count, panel size and the page turn are one
+        decision taken over the whole issue, because deciding them per unit
+        produced an issue that was 49% undrawable (vendor pipeline.phase_pages).
+        It authors the panels, places the dialogue, and writes the result as the
+        scenes, beats and frames the comic is made of.
+
+        The wire's own `page_batch` agent predates that — it was the layout back
+        when the wire authored its own story — so running it afterwards lays the
+        issue out twice, exactly as `trailer_cut` cut a trailer twice (see
+        :meth:`_trailer_selected_beats`). It re-derives pages scene by scene
+        from a graph that already has them, and its own validator then rejects
+        the result: live 2026-08-05, `Interknotted ep 1` died at
+
+            ValueError: page page_scene_003_2 frame frame_beat_scene_003_01_...
+            is not attached to one of its beats
+
+        after three repair attempts, taking the whole video_generation job with
+        it. The page ids in that error are the tell — the graph's pages were
+        page_001..page_030 from the vendor, and nothing on the graph is named
+        page_scene_003_2.
+
+        Under the Story Atom engine the authored pages ARE the layout. The
+        retained in-process ensemble lane keeps its own page_batch pass, which
+        is still the right answer when the wire did the authoring.
+
+        Leaving ``authoring`` without a "comic" key is deliberate and matches
+        the trailer: nothing reads it (only the "trailer" selection is consumed,
+        by media_plan.scoped_render_plan and
+        workspace_progress_v5._clip_selection_beat_ids).
+
+        The engine alone is NOT the question, which is why this asks
+        ``storyatom_authors_pages`` rather than whether comic is an active
+        scope. The vendor's phase plan comes from the PRIMARY ``projectScope``
+        (adapter.project_scope), so a film+comic mix runs the film plan and
+        never runs `pages` at all -- its graph carries no vendor layout, and
+        short-circuiting on the engine alone would hand the render an empty
+        issue. Those pages are the wire's to lay out, from the beats and frames
+        the film plan authored.
+        """
+        if self._story_engine() == STORY_ENGINE_STORYATOM and storyatom_authors_pages(
+            self.project_dir
+        ):
+            return tuple(graph.pages)
+        return self._phase5_comic_pass(graph, authoring)
 
     def _phase5_comic_pass(
         self, graph: NarrativeGraphV5, authoring: dict[str, Any]

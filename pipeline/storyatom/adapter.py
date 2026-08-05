@@ -129,6 +129,26 @@ def project_scope(project_dir: Path | str, config: dict | None = None) -> str:
     return map_scope(str(config.get("projectScope") or ""))
 
 
+def storyatom_authors_pages(project_dir: Path | str, config: dict | None = None) -> bool:
+    """Whether Story Atom's stage 3 lays THIS project's issue out in pages.
+
+    Not the same question as "is comic an active scope". The vendor's phase
+    plan is chosen by :func:`project_scope`, which reads the PRIMARY
+    ``projectScope`` only — so a ``film``+``comic`` mix runs the film plan
+    (``beats``/``frames``) and never runs ``pages`` at all, even though the
+    wire counts comic among its active scopes and still owes a comic
+    deliverable. Its pages are laid out by the wire's own phase-5 pass, from
+    the beats and frames the film plan authored.
+
+    Callers that treat the graph's pages as the vendor's layout must ask this
+    first, or a multi-scope comic loses its layout entirely.
+
+    Derived from the stage plans rather than a scope name list, for the same
+    reason as :func:`stage1_authors_scenes`.
+    """
+    return "pages" in stage_phases(project_scope(project_dir, config))[1]
+
+
 # Wire onboarding vocabulary -> story-atom CLI vocabulary.  The wire's "film"
 # scope maps to story-atom's "feature-length" by default, while the onboarding
 # "short_story" option selects Story Atom's "short-film" scope. "comic" and
@@ -661,5 +681,6 @@ __all__ = [
     "sandbox_root",
     "select_intake_files",
     "stage1_authors_scenes",
+    "storyatom_authors_pages",
     "storyatom_project_id",
 ]
