@@ -396,9 +396,26 @@ export default function BillingModal() {
             <span className="billing-stat-label">Purchased</span>
             <span className="billing-stat-value">{formatCr(balance?.lifetime_purchased ?? 0)}</span>
           </div>
-          <div className="billing-stat">
+          <div
+            className="billing-stat"
+            title={
+              // lifetime_spent still counts open job_hold debits until settle
+              // rewinds them. Net spent is the wallet identity users expect:
+              // granted + purchased − balance.
+              `Gross ledger spent: ${formatCr(balance?.lifetime_spent ?? 0)} (includes open holds until settlement)`
+            }
+          >
             <span className="billing-stat-label">Spent</span>
-            <span className="billing-stat-value">{formatCr(balance?.lifetime_spent ?? 0)}</span>
+            <span className="billing-stat-value">
+              {formatCr(
+                Math.max(
+                  0,
+                  (balance?.lifetime_purchased ?? 0) +
+                    (balance?.lifetime_granted ?? 0) -
+                    (balance?.balance_credits ?? 0),
+                ),
+              )}
+            </span>
           </div>
           <div className="billing-stat">
             <span className="billing-stat-label">Granted</span>

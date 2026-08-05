@@ -463,6 +463,10 @@ export async function refreshApiAccessToken(): Promise<string | null> {
 type ResolvableMediaKind = 'covers' | 'cast' | 'locations' | 'props' | 'frames' | 'clips' | 'exports';
 
 const MEDIA_KIND_PREFIXES: Array<[string, ResolvableMediaKind]> = [
+  // Covers live under reports/ (project_cover.png). Without this prefix,
+  // parseProjectMediaSource returns null and <img> falls back to the raw
+  // /file/ URL — which used to cross-wire through a stale runtime base.
+  ['reports/', 'covers'],
   ['cast/', 'cast'],
   ['locations/', 'locations'],
   ['props/', 'props'],

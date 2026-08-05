@@ -125,6 +125,16 @@ def test_legal_document_served_and_unknown_is_404() -> None:
     assert "Terms of Service" in ok.json()["markdown"]
     assert ok.json()["doc"] == "terms-of-service"
 
+    # Marketing / footer short links must resolve to the same canonical docs.
+    alias = client.get("/api/legal/terms")
+    assert alias.status_code == 200
+    assert alias.json()["doc"] == "terms-of-service"
+    assert "Terms of Service" in alias.json()["markdown"]
+
+    privacy = client.get("/api/legal/privacy")
+    assert privacy.status_code == 200
+    assert privacy.json()["doc"] == "privacy-policy"
+
     missing = client.get("/api/legal/not-a-real-doc")
     assert missing.status_code == 404
 

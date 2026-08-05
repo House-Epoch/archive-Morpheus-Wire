@@ -27,4 +27,17 @@ describe('project-scoped media routing', () => {
 
     expect(normalized).toContain('/runtime/project_b/api/projects/project_b/file/video/clip_1.webm');
   });
+
+  it('routes project covers from reports/ through the cover project runtime, not a stale base', () => {
+    configureBackendBase('/runtime/project_a');
+
+    const normalized = normalizeAssetUrl(
+      '/api/projects/project_b/file/reports/project_cover.png',
+    );
+
+    expect(normalized).toContain(
+      '/runtime/project_b/api/projects/project_b/file/reports/project_cover.png',
+    );
+    expect(normalized).not.toContain('/runtime/project_a/api/projects/project_b/');
+  });
 });

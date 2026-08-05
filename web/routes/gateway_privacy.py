@@ -60,6 +60,23 @@ ALLOWED_LEGAL_DOCS: frozenset[str] = frozenset(
     }
 )
 
+# Public short aliases used in marketing links and footers. Canonical slugs
+# remain the filenames under legal/; aliases only rewrite the request slug.
+LEGAL_DOC_ALIASES: dict[str, str] = {
+    "terms": "terms-of-service",
+    "tos": "terms-of-service",
+    "privacy": "privacy-policy",
+    "aup": "acceptable-use-policy",
+    "acceptable-use": "acceptable-use-policy",
+    "beta": "beta-agreement",
+    "billing": "billing-terms",
+    "refund": "refund-policy",
+    "refunds": "refund-policy",
+    "cookies": "cookie-and-ai-notice",
+    "ai": "cookie-and-ai-notice",
+    "ai-notice": "cookie-and-ai-notice",
+}
+
 # repo-root/web/routes/gateway_privacy.py -> repo-root/legal
 LEGAL_DIR = Path(__file__).resolve().parents[2] / "legal"
 
@@ -606,7 +623,8 @@ async def delete_account(
 
 
 async def get_legal_document(doc: str) -> dict[str, Any]:
-    slug = (doc or "").strip().lower()
+    raw = (doc or "").strip().lower()
+    slug = LEGAL_DOC_ALIASES.get(raw, raw)
     if slug not in ALLOWED_LEGAL_DOCS:
         raise HTTPException(status_code=404, detail="Document not found.")
     path = LEGAL_DIR / f"{slug}.md"

@@ -390,25 +390,48 @@ async def economy_preflight_gate(
     hold_id: str | None = None
     if hold_amount > 0:
         try:
-            txn = await persistence.debit_credits(
-                user_id,
-                hold_amount,
-                "job_hold",
-                reference_id=pipeline_job_id,
-                reference_kind="pipeline_job",
-                tier_id=tier_id,
-                markup_rate=markup_rate,
-                description=f"Hold — {stage_label_from_job_ref(pipeline_job_id)} (refunds if unused)",
-            )
-            hold_row = await persistence.create_hold(
-                user_id=user_id,
-                pipeline_job_id=pipeline_job_id,
-                hold_credits=hold_amount,
-                estimated_cost_usd=estimated_base_cost_usd,
-                tier_id=tier_id,
-                api_markup_rate=markup_rate,
-            )
-            hold_id = str(hold_row.get("id") or "")
+            # One open hold per pipeline_job_id. Retries and double-submit used
+            # to debit again and insert another held row, so the wallet and the
+            # holds table diverged while settlement only closed one of them.
+            existing = None
+            if hasattr(persistence, "get_active_hold_for_job"):
+                try:
+                    existing = await persistence.get_active_hold_for_job(pipeline_job_id)
+                except Exception as lookup_exc:  # pragma: no cover - best-effort
+                    logger.debug(
+                        "economy_preflight_hold_lookup_failed job=%s err=%s",
+                        pipeline_job_id,
+                        lookup_exc,
+                    )
+            if existing and existing.get("id"):
+                hold_id = str(existing.get("id") or "")
+                logger.info(
+                    "economy_preflight_reuse_hold user=%s job=%s hold=%s credits=%.4f",
+                    user_id,
+                    pipeline_job_id,
+                    hold_id,
+                    float(existing.get("hold_credits") or 0),
+                )
+            else:
+                await persistence.debit_credits(
+                    user_id,
+                    hold_amount,
+                    "job_hold",
+                    reference_id=pipeline_job_id,
+                    reference_kind="pipeline_job",
+                    tier_id=tier_id,
+                    markup_rate=markup_rate,
+                    description=f"Hold — {stage_label_from_job_ref(pipeline_job_id)} (refunds if unused)",
+                )
+                hold_row = await persistence.create_hold(
+                    user_id=user_id,
+                    pipeline_job_id=pipeline_job_id,
+                    hold_credits=hold_amount,
+                    estimated_cost_usd=estimated_base_cost_usd,
+                    tier_id=tier_id,
+                    api_markup_rate=markup_rate,
+                )
+                hold_id = str(hold_row.get("id") or "")
             wallet = await persistence.get_wallet(user_id)
             balance = float(wallet.get("balance_credits") or 0) if wallet else 0.0
         except Exception as exc:
