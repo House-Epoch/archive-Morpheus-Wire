@@ -4217,6 +4217,7 @@ def assemble_cast_identity_prompt(
     *,
     age_tag: str = "default",
     uploaded_reference: str = "",
+    upload_resolved: bool = False,
 ) -> dict:
     """Build an identity-only cast reference prompt for one age tier.
 
@@ -4229,13 +4230,22 @@ def assemble_cast_identity_prompt(
     different person. ``uploaded_reference`` lets a caller that already
     resolved the path (against disk, or against a graph shape this one cannot
     see) pass it in; absent, it is read off the node.
+
+    ``upload_resolved`` makes ``uploaded_reference`` authoritative, INCLUDING
+    when it is empty. Only a caller holding a project root can tell a declared
+    upload from a readable one, and the upload branch both claims a supplied
+    photograph and drops every physical descriptor on the premise that the
+    pixels carry them — so assembling it for a file that will not be attached
+    renders an unconstrained stranger. Such a caller passes the flag to say
+    "I checked; there is no usable upload" and get the descriptor prompt.
     """
     cast = graph.cast.get(cast_id)
     if not cast:
         raise KeyError(f"Cast {cast_id} not found")
 
     style_prefix = _resolve_style_prefix(graph)
-    upload_rel = str(uploaded_reference or "").strip() or cast_uploaded_reference_path(cast)
+    declared = str(uploaded_reference or "").strip()
+    upload_rel = declared if upload_resolved else (declared or cast_uploaded_reference_path(cast))
     requested_age_tag = str(age_tag or "").strip() or "default"
     if upload_rel:
         return _assemble_uploaded_cast_identity_prompt(
@@ -4498,7 +4508,11 @@ def _assemble_uploaded_cast_identity_prompt(
 
 
 def assemble_composite_prompt(
-    graph: NarrativeGraph, cast_id: str, *, uploaded_reference: str = ""
+    graph: NarrativeGraph,
+    cast_id: str,
+    *,
+    uploaded_reference: str = "",
+    upload_resolved: bool = False,
 ) -> dict:
     """Build the default-age CastIdentity reference prompt.
 
@@ -4507,7 +4521,11 @@ def assemble_composite_prompt(
     the matching age identity reference.
     """
     return assemble_cast_identity_prompt(
-        graph, cast_id, age_tag="default", uploaded_reference=uploaded_reference
+        graph,
+        cast_id,
+        age_tag="default",
+        uploaded_reference=uploaded_reference,
+        upload_resolved=upload_resolved,
     )
 
 
