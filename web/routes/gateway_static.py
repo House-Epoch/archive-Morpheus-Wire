@@ -58,12 +58,26 @@ _API_PREFIXES = (
     "metrics",
 )
 
+# Client-side routes that live under an API prefix. Supabase email links
+# (confirmation, recovery, invite) land on /auth/action and /auth/confirm —
+# see apps/morpheus-studio/src/lib/authRoutes.ts and supabase/config.toml's
+# additional_redirect_urls. These must render the SPA shell, not the
+# /auth/* JSON 404, or every emailed auth link dead-ends on raw JSON.
+_SPA_CLIENT_ROUTES = frozenset(
+    {
+        "auth/action",
+        "auth/confirm",
+    }
+)
+
 
 def _is_api_or_infra_path(full_path: str) -> bool:
     normalized = str(full_path or "").lstrip("/")
     if not normalized:
         return False
     lower = normalized.lower()
+    if lower.rstrip("/") in _SPA_CLIENT_ROUTES:
+        return False
     for prefix in _API_PREFIXES:
         if lower == prefix.rstrip("/") or lower.startswith(prefix):
             return True
