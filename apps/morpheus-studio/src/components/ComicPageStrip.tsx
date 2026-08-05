@@ -9,7 +9,7 @@
 // through every one of those paths; a comic strip is a different object, so it
 // gets its own component and shares only the chrome.
 //
-// Pages render 9:16 — the proportions they were drawn at (RESOLUTION_SPECS
+// Pages render 3:4 — the proportions they were drawn at (RESOLUTION_SPECS
 // "comic_page" in pipeline/handlers/models.py) and the proportions they print
 // at. Sizing them 16:9 like a frame would letterbox every page in the strip.
 

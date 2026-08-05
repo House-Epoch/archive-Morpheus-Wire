@@ -72,7 +72,8 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
     # the only output a reader looks at directly, so it takes the full model.
     # FrameHandler renders both (a page is `reference_mode="page_panels"`) and
     # picks the route by the same name it picks RESOLUTION_SPECS by -- the two
-    # used to disagree, so a page was drawn 9:16 at 4K on the economy model.
+    # used to disagree, so a page was drawn at page proportions and 4K on the
+    # economy model.
     "comic_page": ModelRoute(
         primary="google/nano-banana-2",
         fallback=["google/nano-banana-pro"],
@@ -126,7 +127,10 @@ RESOLUTION_SPECS: dict[str, ResolutionSpec] = {
     # the 1K cap above exists to keep frames inside the r2v payload limit, and
     # a page is never sent to r2v. It is also the only output a reader looks at
     # directly, at print proportions rather than screen ones.
-    "comic_page": ResolutionSpec(aspect_ratio="9:16", resolution="4K"),
+    # 3:4 is the comic page proportion (roughly US trim, 6.625" x 10.25"),
+    # not the 9:16 a phone screen wants — a page is read as a page, and the
+    # extra width is what makes a multi-panel tier legible.
+    "comic_page": ResolutionSpec(aspect_ratio="3:4", resolution="4K"),
     "video_clip": ResolutionSpec(resolution="720p"),
     "xai_image": ResolutionSpec(aspect_ratio="16:9", resolution="1k"),
 }

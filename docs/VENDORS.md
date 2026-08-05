@@ -171,7 +171,7 @@ Rolling back is the same flow with an older `<sha>` in step 2.
   The page is the render unit, not a composite of separately rendered panels:
   `media_runtime.render_pages` draws each page in one call from the panel prose
   Story Atom authored onto the frame records, plus the cast / location / prop
-  references, at the `comic_page` spec (9:16, 4K — a page is the deliverable
+  references, at the `comic_page` spec (3:4, 4K — a page is the deliverable
   and nothing conditions on it, which is what caps a frame at 1K). A
   comic-only mix therefore renders no frame images at all
   (`media_plan.FRAME_RENDER_SCOPES`), spends nothing on the `frames` stage,

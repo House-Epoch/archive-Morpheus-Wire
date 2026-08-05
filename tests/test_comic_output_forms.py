@@ -426,15 +426,15 @@ def test_render_pages_real_frame_handler_ships_panel_semantics(
         assert len(call["image_input"]) == len(shipped)
         # A page is the deliverable, drawn at print proportions and the top
         # tier — not the 1K a frame is capped to for r2v conditioning.
-        assert call["aspect_ratio"] == "9:16"
+        assert call["aspect_ratio"] == "3:4"
         assert call["resolution"] == "4K"
 
     # ...and on the top MODEL, not just the top resolution. The spec branched
     # to "comic_page" while the model chain still passed handler_name, so every
-    # page was drawn 9:16 at 4K on nano-banana-2-lite — the economy tier the
-    # frame lane uses precisely because a frame is a conditioning image and a
-    # page is the thing a reader looks at. Asserting the resolution alone is
-    # what let that survive.
+    # page was drawn at print proportions and 4K on nano-banana-2-lite — the
+    # economy tier the frame lane uses precisely because a frame is a
+    # conditioning image and a page is the thing a reader looks at. Asserting
+    # the resolution alone is what let that survive.
     assert routes == ["comic_page"] * len(EXPECTED_PAGE_IDS)
     assert MODEL_ROUTES["comic_page"].primary == "google/nano-banana-2"
 

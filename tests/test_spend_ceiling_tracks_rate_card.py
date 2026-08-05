@@ -78,7 +78,7 @@ def test_a_comic_page_prices_off_the_full_model():
     """$0.039 primary x one retry = $0.078/unit.
 
     A page is the deliverable, not a conditioning image: it renders through the
-    `comic_page` route on nano-banana-2 at 9:16/4K. Pricing it off the frame
+    `comic_page` route on nano-banana-2 at 3:4/4K. Pricing it off the frame
     route quoted the lite rate for a call that never runs lite, and made
     plan-vs-actual reconciliation name the wrong model.
     """

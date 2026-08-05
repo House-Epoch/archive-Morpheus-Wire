@@ -23,11 +23,11 @@ function page(overrides: Partial<ComicPage> & { id: string; number: number }): C
 }
 
 describe('pageWidthForHeight', () => {
-  // A page is generated and printed at 9:16 (RESOLUTION_SPECS "comic_page").
+  // A page is generated and printed at 3:4 (RESOLUTION_SPECS "comic_page").
   // Sizing it like a 16:9 frame would letterbox every page in the strip.
   it('derives a portrait width from the rail height', () => {
-    expect(pageWidthForHeight(160)).toBe(90);
-    expect(pageWidthForHeight(92)).toBe(52);
+    expect(pageWidthForHeight(160)).toBe(120);
+    expect(pageWidthForHeight(92)).toBe(69);
   });
 
   it('is always narrower than it is tall', () => {

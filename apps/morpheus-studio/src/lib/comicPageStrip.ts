@@ -11,11 +11,12 @@ import type { ComicPage } from '../types';
 export const COMPACT_PAGE_HEIGHT = 92;
 export const EXPANDED_PAGE_HEIGHT = 156;
 
-// A comic page is generated at 9:16 and printed at 9:16
+// A comic page is generated at 3:4 and printed at 3:4
 // (RESOLUTION_SPECS "comic_page", pipeline/handlers/models.py). Sizing it like
-// a 16:9 frame would letterbox every page in the strip.
-const PAGE_ASPECT_W = 9;
-const PAGE_ASPECT_H = 16;
+// a 16:9 frame would letterbox every page in the strip, and the older 9:16
+// tile pillarboxed it.
+const PAGE_ASPECT_W = 3;
+const PAGE_ASPECT_H = 4;
 
 export function pageWidthForHeight(height: number): number {
   return Math.round((height * PAGE_ASPECT_W) / PAGE_ASPECT_H);
