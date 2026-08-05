@@ -25,6 +25,11 @@ import {
   Image as ImageIcon,
   FileText,
 } from 'lucide-react';
+import { ApplyReferenceToStatesModal } from './ApplyReferenceToStatesModal';
+import {
+  branchApplyCandidates,
+  type StateApplyCandidate,
+} from './applyReferenceToStates';
 import type {
   Entity,
   Location,
@@ -227,6 +232,18 @@ export function DetailPanel() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoPreviewRefs = useRef<Array<HTMLVideoElement | null>>([null, null]);
   const [uploadTargetEntity, setUploadTargetEntity] = useState<string | null>(null);
+  /** In-flight reference drop awaiting the operator's apply-to-states answer. */
+  const [pendingStateApply, setPendingStateApply] = useState<{
+    entityId: string;
+    entityName: string;
+    stateTag: string | null;
+    primaryLabel: string;
+    branchLabel: string;
+    candidates: StateApplyCandidate[];
+    file: File;
+    previewUrl: string;
+  } | null>(null);
+  const [applyingStates, setApplyingStates] = useState(false);
   const [isVideoPreviewPlaying, setIsVideoPreviewPlaying] = useState(false);
   const [videoPlaybackMode, setVideoPlaybackMode] = useState<'isolate' | 'playthrough'>('isolate');
   /** Which Frames-tab export is in flight, if any (one at a time). */
@@ -666,6 +683,60 @@ export function DetailPanel() {
       uploadEntityImage(entityId, URL.createObjectURL(file));
       return;
     }
+
+    // Offer to occupy the rest of this age branch with the same image before
+    // uploading. Cast and prop only; a location's cells are six views of one
+    // place, not interchangeable plates of one subject.
+    const entity = entities.find((item) => item.id === entityId);
+    if (entity && (entity.type === 'cast' || entity.type === 'prop')) {
+      const candidates = branchApplyCandidates(entity.stateVariants, stateTag);
+      if (candidates.length > 0) {
+        const primary = stateTag
+          ? (entity.stateVariants || []).find((item) => item.tag === stateTag)
+          : undefined;
+        setPendingStateApply({
+          entityId,
+          entityName: entity.name,
+          stateTag,
+          primaryLabel: stateTag
+            ? String(primary?.stateTag || stateTag).replace(/^.*:/, '').replace(/_/g, ' ')
+            : 'base portrait',
+          branchLabel: candidates[0]?.ageTag || '',
+          candidates,
+          file,
+          previewUrl: URL.createObjectURL(file),
+        });
+        return;
+      }
+    }
+
+    await runImageUpload(entityId, stateTag, file);
+  };
+
+  /** Perform the upload itself, optionally fanning out to `applyStateTags`. */
+  const runImageUpload = async (
+    entityId: string,
+    stateTag: string | null,
+    file: File,
+    applyStateTags?: string[],
+  ) => {
+    if (!currentProject) return;
+    const fanOut = applyStateTags && applyStateTags.length > 0 ? applyStateTags : undefined;
+
+    /** Report a partial apply precisely — a count alone would read as success. */
+    const reportFanOut = (result: Awaited<ReturnType<typeof API.entities.uploadImage>>) => {
+      if (!fanOut) return;
+      const applied = result.appliedStateCount ?? 0;
+      const failed = result.failedStates || [];
+      if (failed.length > 0) {
+        toast.warning(`Applied to ${applied} of ${fanOut.length} states`, {
+          description: `${failed.map((item) => item.stateTag).join(', ')} could not be written — those cards still generate.`,
+        });
+      } else if (applied > 0) {
+        toast.success(`Reference applied to ${applied} more state${applied === 1 ? '' : 's'}`);
+      }
+    };
+
     if (stateTag) {
       // Unlike the base path there is no card status to flip, so a loading
       // toast is the in-flight signal — without it a slow upload looks like
@@ -673,7 +744,10 @@ export function DetailPanel() {
       const stateLabel = stateTag.replace(/_/g, ' ').replace(':', ' / ');
       const pendingToast = toast.loading(`Uploading ${stateLabel} reference...`);
       try {
-        await API.entities.uploadImage(currentProject.id, entityId, file, undefined, stateTag);
+        const result = await API.entities.uploadImage(
+          currentProject.id, entityId, file, undefined, stateTag, fanOut,
+        );
+        reportFanOut(result);
         // The uploaded image belongs to one state card, not the base
         // portrait — refresh the entity so its stateVariants pick up the
         // new variant imageUrl.
@@ -694,8 +768,16 @@ export function DetailPanel() {
     }
     updateEntity(entityId, { status: 'generating' });
     try {
-      const result = await API.entities.uploadImage(currentProject.id, entityId, file);
+      const result = await API.entities.uploadImage(
+        currentProject.id, entityId, file, undefined, undefined, fanOut,
+      );
       uploadEntityImage(entityId, result.imageUrl);
+      reportFanOut(result);
+      if (fanOut) {
+        // The fan-out wrote state cards the base upload does not refresh.
+        const fresh = await API.entities.get(currentProject.id, entityId);
+        updateEntity(entityId, { stateVariants: fresh.stateVariants });
+      }
     } catch (error) {
       console.error('Failed to upload entity image:', error);
       toast.error('Entity image upload failed', {
@@ -2528,6 +2610,37 @@ export function DetailPanel() {
         isOpen={lightboxOpen}
         onClose={() => setLightboxOpen(false)}
       />
+
+      {/* Reference drop landed; ask which of this age branch's other states
+          the same image should occupy before sending it. */}
+      {pendingStateApply ? (
+        <ApplyReferenceToStatesModal
+          entityName={pendingStateApply.entityName}
+          primaryLabel={pendingStateApply.primaryLabel}
+          branchLabel={pendingStateApply.branchLabel}
+          candidates={pendingStateApply.candidates}
+          previewUrl={pendingStateApply.previewUrl}
+          busy={applyingStates}
+          onApply={(tags) => {
+            const pending = pendingStateApply;
+            setApplyingStates(true);
+            void runImageUpload(pending.entityId, pending.stateTag, pending.file, tags)
+              .finally(() => {
+                URL.revokeObjectURL(pending.previewUrl);
+                setApplyingStates(false);
+                setPendingStateApply(null);
+              });
+          }}
+          onSkip={() => {
+            const pending = pendingStateApply;
+            // Dismissing is "just the card I dropped on", never "discard my
+            // upload" — the operator already chose the file.
+            setPendingStateApply(null);
+            void runImageUpload(pending.entityId, pending.stateTag, pending.file)
+              .finally(() => URL.revokeObjectURL(pending.previewUrl));
+          }}
+        />
+      ) : null}
     </div>
   );
 }
