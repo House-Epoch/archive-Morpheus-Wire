@@ -1559,11 +1559,19 @@ export const PAID_STAGES_BY_GATE: Readonly<
   timeline: ['clips', 'pages'],
 };
 
-/** Worker job keys that spend provider budget when retried. */
-export const PAID_STAGE_BY_WORKER: Readonly<Partial<Record<string, MediaSpendStage>>> = {
-  reference_build: 'references',
-  frame_generation: 'frames',
-  video_generation: 'clips',
+/**
+ * Worker job keys that spend provider budget when retried.
+ *
+ * A job does not map to ONE stage: video_generation renders clips for a film,
+ * pages for a comic, and both for a comic+trailer mix. Listing every stage the
+ * job might render is safe because the server answers `plan: null` for a stage
+ * the active scopes do not render, and `authorizeStage` treats that as a no-op
+ * — the same shape as PAID_STAGES_BY_GATE.timeline above.
+ */
+export const PAID_STAGES_BY_WORKER: Readonly<Partial<Record<string, readonly MediaSpendStage[]>>> = {
+  reference_build: ['references'],
+  frame_generation: ['frames'],
+  video_generation: ['clips', 'pages'],
 };
 
 function dispatchEconomyRefresh(): void {
@@ -2199,10 +2207,12 @@ export const WorkersAPI = {
     fetchApi(`/api/projects/${projectId}/workers/${workerId}/clear-failure`, { method: 'POST' }),
 
   // POST /api/projects/:id/workers/:workerId/retry - Retry a failed worker
-  // Approving/retrying a paid worker is also the spend yes for that stage.
+  // Approving/retrying a paid worker is also the spend yes for the stages it
+  // renders. A stage this project's scopes do not render answers plan:null and
+  // authorizeStage no-ops, so listing both video lanes costs nothing.
   retry: async (projectId: string, workerId: string): Promise<void> => {
-    const paidStage = PAID_STAGE_BY_WORKER[String(workerId || '').trim()];
-    if (paidStage) {
+    const paidStages = PAID_STAGES_BY_WORKER[String(workerId || '').trim()] ?? [];
+    for (const paidStage of paidStages) {
       try {
         await MediaSpendAPI.authorizeStage(projectId, paidStage);
       } catch (err) {

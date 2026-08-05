@@ -573,24 +573,34 @@ def build_spend_plan(
     )
 
 
-def job_spend_plans(
+def paid_stages_for_job(
     graph: NarrativeGraphV5,
     job_name: str,
     *,
     project_dir: Path | str | None = None,
-) -> tuple[MediaSpendPlan, ...]:
-    """Current immutable media plans consumed by a queued pipeline job."""
+) -> tuple[MediaStage, ...]:
+    """The paid media stages one pipeline job actually renders, for this scope.
+
+    ONE definition, because a job does not map to a fixed stage. A
+    ``video_generation`` renders clips for a film, pages for a comic, and both
+    for a comic+trailer mix; a comic's ``frame_generation`` renders nothing at
+    all. Every caller that assumed one stage per job refused some scope:
+
+    * the spawn handler priced `frames` for a comic and 409'd the job,
+    * the retry endpoint authorized `clips` for a comic and answered
+      "clips plan has no payable items" -- surfaced in the Studio as
+      "Could not retry project" (live 2026-08-05, `Interknotted ep 1`).
+
+    An empty result means the job spends nothing, which is a valid answer and
+    must not be read as "nothing to run".
+    """
     normalized = str(job_name or "").strip().lower()
     stages: list[MediaStage] = []
     if normalized == "reference_build":
         stages.append("references")
     elif normalized == "frame_generation":
-        # Same inactive-scope guard the video_generation branch below already
-        # applies. A comic's frame_generation *authors* its panels and renders
-        # nothing, so `_expected` returns () for the stage and build_spend_plan
-        # raises -- which the spawn handler turns into "Cannot price the
-        # complete frame_generation plan" and a 409, blocking the job that was
-        # never going to spend anything.
+        # A comic's frame_generation *authors* its panels and renders nothing,
+        # so `_expected` returns () and build_spend_plan raises.
         if frame_render_scope_active(graph, project_dir):
             stages.append("frames")
     elif normalized == "video_generation":
@@ -598,10 +608,65 @@ def job_spend_plans(
             stages.append("clips")
         if comic_render_scope_active(graph, project_dir):
             stages.append("pages")
+    return tuple(stages)
+
+
+def job_spend_plans(
+    graph: NarrativeGraphV5,
+    job_name: str,
+    *,
+    project_dir: Path | str | None = None,
+) -> tuple[MediaSpendPlan, ...]:
+    """Current immutable media plans consumed by a queued pipeline job."""
     return tuple(
         build_spend_plan(graph, stage, project_dir=project_dir)
-        for stage in stages
+        for stage in paid_stages_for_job(graph, job_name, project_dir=project_dir)
     )
+
+
+# What each job used to be assumed to spend on, before scope mixes existed.
+# Only reached for a project with no graph-v5 on disk, where no scope can be
+# read: keeping the historical answer there preserves legacy behaviour rather
+# than silently authorizing nothing.
+_LEGACY_JOB_STAGES: dict[str, tuple[MediaStage, ...]] = {
+    "reference_build": ("references",),
+    "frame_generation": ("frames",),
+    "video_generation": ("clips",),
+}
+
+
+def paid_stages_for_project_job(
+    project_dir: Path | str,
+    job_name: str,
+) -> tuple[MediaStage, ...]:
+    """:func:`paid_stages_for_job` for callers holding only a project dir.
+
+    The retry endpoint is the caller that needs this: it spawns a job directly
+    and must record spend consent for the stages that job will actually render,
+    which depends on the project's scope mix and so cannot be a constant.
+    """
+    root = Path(project_dir)
+    graph_path = root / "graph" / "narrative_graph.v5.json"
+    normalized = str(job_name or "").strip().lower()
+    if not graph_path.is_file():
+        return _LEGACY_JOB_STAGES.get(normalized, ())
+    try:
+        payload = json.loads(graph_path.read_text(encoding="utf-8"))
+        # Same tolerance as the gate path: cloud-first pointer fields stamped
+        # for UI readiness must not make a spend question unanswerable.
+        for frame in payload.get("frames") or []:
+            if isinstance(frame, dict):
+                for key in (
+                    "storage_object_path",
+                    "storage_bucket",
+                    "video_storage_object_path",
+                    "video_storage_bucket",
+                ):
+                    frame.pop(key, None)
+        graph = NarrativeGraphV5.model_validate(payload)
+    except (OSError, ValueError):
+        return _LEGACY_JOB_STAGES.get(normalized, ())
+    return paid_stages_for_job(graph, normalized, project_dir=root)
 
 
 def job_spend_ceiling_usd(
@@ -1010,6 +1075,8 @@ __all__ = [
     "build_spend_plan",
     "job_spend_ceiling_usd",
     "job_spend_plans",
+    "paid_stages_for_job",
+    "paid_stages_for_project_job",
     "dirty_only_scope",
     "gate_approval_rel_path",
     "gate_spend_buffer_multiplier",
